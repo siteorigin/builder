@@ -1,9 +1,10 @@
 /**
- * The theme catalogue's pictures in the main process (#5062): the covers its index lists by address, size and SHA-256,
- * fetched when a picker asks for one, checked against the index, and kept by digest in `userData`, within a size cap
- * that lets go of the pictures used longest ago first. The editor gets them only from here, never from the network.
+ * The theme catalogue's pictures in the main process (#5062): the covers and full-length page renders (#5139) its index
+ * lists by address, size and SHA-256, fetched when a picker asks for one, checked against the index, and kept by digest
+ * in `userData`, within a size cap that lets go of the pictures used longest ago first. The editor gets them only from
+ * here, never from the network.
  *
- * A picture is asked for by its digest alone, and only one the catalogue offers now (ThemeCatalogue.offeredCover) is
+ * A picture is asked for by its digest alone, and only one the catalogue offers now (ThemeCatalogue.offeredPicture) is
  * fetched or served: the editor never names an address. A kept copy is checked again each time it is read, so one that
  * changed on disk is let go of and fetched again. A file whose size or digest is not the index's is never kept.
  *
@@ -16,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CatalogueFile } from '@catalogue/catalogue-index';
+import { CATALOGUE_PICTURE_LIMITS, type CatalogueFile } from '@catalogue/catalogue-index';
 import type { CatalogueImage } from '@catalogue/theme-catalogue';
 import { atomicWrite } from '../project/fsutil';
 import { sniff, type SafeFetch, type SafeFetchErrorCode, type Sniffed } from '../safe-fetch';
@@ -26,8 +27,11 @@ import { FIXTURE_IMAGES_DIR, type ThemeCatalogueSource } from './theme-catalogue
 export const CATALOGUE_IMAGES_DIR = 'catalog-images';
 /** The most the kept pictures may add up to: past it, the ones used longest ago are let go of. */
 export const CATALOGUE_IMAGES_MAX_BYTES = 64 * 1024 * 1024;
-/** The largest picture fetched: a cover is a screenshot, and one larger is refused before any of it is fetched. */
-export const CATALOGUE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * The largest picture fetched, a cover or a render: one larger is refused before any of it is fetched. The index's own
+ * limit (CATALOGUE_PICTURE_LIMITS), so a render the index accepts is always one this fetches.
+ */
+export const CATALOGUE_IMAGE_MAX_BYTES = CATALOGUE_PICTURE_LIMITS.bytes;
 /** How long one picture's fetch may take, once it has its turn. */
 export const CATALOGUE_IMAGE_TIMEOUT_MS = 30_000;
 /**
@@ -53,7 +57,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 
 export interface CatalogueImagesOptions {
   source: ThemeCatalogueSource;
-  /** The cover the catalogue offers now with this digest, as its index lists it (ThemeCatalogue.offeredCover). */
+  /** The picture the catalogue offers now with this digest, as its index lists it (ThemeCatalogue.offeredPicture). */
   offered: (sha256: string) => Promise<CatalogueFile | null>;
   fetch: SafeFetch;
   /** The folder a remote catalogue's pictures are kept in. */
@@ -66,7 +70,7 @@ export interface CatalogueImagesOptions {
 }
 
 export interface CatalogueImages {
-  /** The cover with SHA-256 `sha256`: kept, fetched or read from the fixture, checked against the index. */
+  /** The picture with SHA-256 `sha256`: kept, fetched or read from the fixture, checked against the index. */
   get(sha256: string): Promise<CatalogueImage>;
   /** Stop every fetch under way, and keep nothing more: the app is quitting. */
   dispose(): void;

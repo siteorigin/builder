@@ -13,7 +13,13 @@ import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign, veri
 import { z } from 'zod';
 import { SITE_TYPES } from '@catalogue/content';
 import { PACK_ID_RE, PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
-import { CATALOGUE_INDEX_FORMAT, discoveryProblem, type CatalogueIndex, type SignedCatalogueIndex } from '@catalogue/catalogue-index';
+import {
+  CATALOGUE_INDEX_FORMAT,
+  CATALOGUE_PICTURE_LIMITS,
+  discoveryProblem,
+  type CatalogueIndex,
+  type SignedCatalogueIndex
+} from '@catalogue/catalogue-index';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { jsonShapeProblem } from './verify';
 
@@ -166,25 +172,43 @@ const kit = z.strictObject({
   samplePictures: z.boolean()
 });
 
+/** A picture of a kit's page on a viewport, as covers and renders list it. */
+const picture = {
+  kit: CONTENT_ID,
+  page: CONTENT_ID,
+  viewport: z.enum(['desktop', 'phone']),
+  ...file,
+  alt: text(400).min(1)
+};
+const cover = z.strictObject({
+  ...picture,
+  width: z.number().int().positive().max(10000),
+  height: z.number().int().positive().max(10000)
+});
+/** A whole page (#5139): within the limits the picture fetcher reads, so the index never lists one it won't fetch. */
+const render = z.strictObject({
+  ...picture,
+  size: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes),
+  width: z.number().int().positive(),
+  height: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.renderHeight)
+});
+
 const offers = z
   .strictObject({
     siteKits: z.array(kit).max(60),
     defaultKit: CONTENT_ID.optional(),
     styleVariations: z.array(z.strictObject({ id: CONTENT_ID, name, swatches: z.array(swatch).max(12) })).max(60),
     fonts: z.array(name).max(32),
-    covers: z
-      .array(
-        z.strictObject({
-          kit: CONTENT_ID,
-          page: CONTENT_ID,
-          viewport: z.enum(['desktop', 'phone']),
-          ...file,
-          width: z.number().int().positive().max(10000),
-          height: z.number().int().positive().max(10000),
-          alt: text(400).min(1)
-        })
-      )
-      .max(2000)
+    covers: z.array(cover).max(2000),
+    // As the manifest caps them (manifest-schema.ts): a release can't bring more.
+    counts: z
+      .strictObject({
+        components: z.number().int().min(0).max(400),
+        pageLayouts: z.number().int().min(0).max(400),
+        patterns: z.number().int().min(0).max(800)
+      })
+      .optional(),
+    renders: z.array(render).max(2000).optional()
   })
   .superRefine((o, ctx) => {
     const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
@@ -199,15 +223,23 @@ const offers = z
       if (k.variation !== undefined && !variations.has(k.variation))
         problem(`names the style variation "${k.variation}", which the release lacks`, ['siteKits', i, 'variation']);
     });
-    const covered = new Set<string>();
-    o.covers.forEach((c, i) => {
-      const k = kits.get(c.kit);
-      if (!k) problem(`is a cover of the kit "${c.kit}", which the release lacks`, ['covers', i, 'kit']);
-      else if (!k.pages.some((p) => p.key === c.page))
-        problem(`is a cover of the page "${c.page}", which the kit lacks`, ['covers', i, 'page']);
-      const at = `${c.kit}/${c.page}/${c.viewport}`;
-      if (covered.has(at)) problem(`is a second ${c.viewport} cover of that page`, ['covers', i]);
-      covered.add(at);
+    const pictures = (list: 'covers' | 'renders', what: string) => {
+      const seen = new Set<string>();
+      (o[list] ?? []).forEach((c, i) => {
+        const k = kits.get(c.kit);
+        if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
+        else if (!k.pages.some((p) => p.key === c.page))
+          problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
+        const at = `${c.kit}/${c.page}/${c.viewport}`;
+        if (seen.has(at)) problem(`is a second ${c.viewport} ${what} of that page`, [list, i]);
+        seen.add(at);
+      });
+    };
+    pictures('covers', 'cover');
+    pictures('renders', 'render');
+    o.renders?.forEach((r, i) => {
+      const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
+      if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
     });
   });
 
@@ -227,6 +259,35 @@ const release = z.strictObject({
   offers
 });
 
+/** The kits any release of a theme offers. */
+const kitsOf = (releases: readonly { offers: { siteKits: readonly { id: string }[] } }[]) =>
+  new Set(releases.flatMap((r) => r.offers.siteKits.map((k) => k.id)));
+
+const theme = z
+  .strictObject({
+    id: z.string().regex(PACK_ID_RE),
+    name,
+    description: text(600),
+    author: name,
+    license: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.+-]{0,79}$/),
+    tags,
+    releases: z.array(release).min(1).max(500),
+    firstPublishedAt: instant.optional(),
+    kitDebuts: z
+      .array(z.strictObject({ kit: CONTENT_ID, firstPublishedAt: instant }))
+      .max(1000)
+      .optional()
+  })
+  .superRefine((t, ctx) => {
+    if (!t.kitDebuts) return;
+    if (!unique(t.kitDebuts, (d) => d.kit)) ctx.addIssue({ code: 'custom', message: 'dates a site kit twice', path: ['kitDebuts'] });
+    const kits = kitsOf(t.releases);
+    t.kitDebuts.forEach((d, i) => {
+      if (!kits.has(d.kit))
+        ctx.addIssue({ code: 'custom', message: `dates the kit "${d.kit}", which no release offers`, path: ['kitDebuts', i, 'kit'] });
+    });
+  });
+
 const indexSchema = z
   .strictObject({
     format: z.literal(CATALOGUE_INDEX_FORMAT),
@@ -236,22 +297,26 @@ const indexSchema = z
     revoked: z
       .array(z.strictObject({ theme: z.string().regex(PACK_ID_RE), version: VERSION, digest: SHA256, reason: text(400).min(1) }))
       .max(10000),
-    themes: z
-      .array(
-        z.strictObject({
-          id: z.string().regex(PACK_ID_RE),
-          name,
-          description: text(600),
-          author: name,
-          license: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.+-]{0,79}$/),
-          tags,
-          releases: z.array(release).min(1).max(500)
-        })
-      )
+    themes: z.array(theme).max(1000),
+    featured: z
+      .array(z.strictObject({ theme: z.string().regex(PACK_ID_RE), kit: CONTENT_ID }))
       .max(1000)
+      .optional()
   })
   .refine((i) => Date.parse(i.expiresAt) > Date.parse(i.issuedAt), { message: 'expires before it is issued', path: ['expiresAt'] })
-  .refine((i) => unique(i.themes, (t) => t.id), { message: 'names a theme twice', path: ['themes'] });
+  .refine((i) => unique(i.themes, (t) => t.id), { message: 'names a theme twice', path: ['themes'] })
+  .superRefine((i, ctx) => {
+    if (!i.featured) return;
+    const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
+    if (!unique(i.featured, (f) => `${f.theme}/${f.kit}`)) problem('features a design twice', ['featured']);
+    const themes = new Map(i.themes.map((t) => [t.id, t]));
+    i.featured.forEach((f, n) => {
+      const t = themes.get(f.theme);
+      if (!t) problem(`features the theme "${f.theme}", which the index lacks`, ['featured', n, 'theme']);
+      else if (!kitsOf(t.releases).has(f.kit))
+        problem(`features the kit "${f.kit}", which no release of ${f.theme} offers`, ['featured', n, 'kit']);
+    });
+  });
 
 const refuse = (code: CatalogueRefusalCode, reason: string): CatalogueRefusal => ({ ok: false, code, reason });
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');

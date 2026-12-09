@@ -10,15 +10,25 @@
  */
 import { useMemo } from 'react';
 import { listThemes } from '@catalogue/index';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { useStore } from '../store';
 import { projectThemeChoices, type ProjectThemeChoices } from './catalogue-project';
 import { useThemeCatalogue } from './theme-catalogue-view';
 
-/** The themes to offer, or null until the catalogue has been read, whether a check is under way, and a way to check again. */
-export function useProjectThemes(): { themes: ProjectThemeChoices | null; checking: boolean; retry: () => void } {
+/**
+ * The themes to offer, or null until the catalogue has been read, whether a check is under way, and a way to check again.
+ * `view` is the catalogue as it was read, for what the choices leave out (#5139): its featured order, and the dates of
+ * the themes installed.
+ */
+export function useProjectThemes(): {
+  themes: ProjectThemeChoices | null;
+  view: ThemeCatalogueView | null;
+  checking: boolean;
+  retry: () => void;
+} {
   // The installed themes change with an install or a removal: the choices are worked out again.
   const packs = useStore((s) => s.packs);
   const { view, checking, retry } = useThemeCatalogue();
   const themes = useMemo(() => (view ? projectThemeChoices(view, listThemes(), checking) : null), [view, packs, checking]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { themes, checking, retry };
+  return { themes, view, checking, retry };
 }

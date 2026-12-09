@@ -9,7 +9,9 @@
 import {
   offeredReleases,
   type AppCompatibility,
+  type CatalogueFeatured,
   type CatalogueIndex,
+  type CatalogueKitDebut,
   type CatalogueOffers,
   type CatalogueReleaseProblem,
   type RevokedRelease
@@ -24,7 +26,10 @@ export interface ThemeCatalogueRelease {
   publishedAt: string;
   /** The size of its `.sopack` in bytes: what installing it downloads. Its address stays in the main process. */
   size: number;
-  /** Its site kits (with their site types), style variations, fonts and cover records. */
+  /**
+   * Its site kits (with their site types), style variations, fonts and cover records, and when the index has them, its
+   * content counts and full-length page renders (#5139).
+   */
   offers: CatalogueOffers;
 }
 
@@ -53,6 +58,10 @@ export interface ThemeCatalogueEntry {
    */
   releases: ThemeCatalogueRelease[];
   installed: ThemeCatalogueInstalled;
+  /** When it first appeared in the catalogue, when the index says (#5139). */
+  firstPublishedAt?: string;
+  /** When each of its site kits first appeared, for the kits the index dates (#5139). */
+  kitDebuts?: CatalogueKitDebut[];
 }
 
 /**
@@ -80,6 +89,12 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
    * so an installed release they name is flagged even when nothing can be offered in its place.
    */
   revoked: RevokedRelease[];
+  /**
+   * The designs a gallery leads with, in SiteOrigin's order (#5139), while themes are offered from the index shown:
+   * each a theme's site kit, which a picker matches against the designs it shows (one it doesn't show is passed over).
+   * Empty when the index has none, or offers nothing now.
+   */
+  featured: CatalogueFeatured[];
   /**
    * Whether asking for the catalogue again can fetch it (BuilderApi.app.checkThemeCatalogue, #4991): false for a launch
    * that names no catalogue, and for one that reads only a test's fixture, so a picker offers no Try again that can't work.
@@ -217,7 +232,9 @@ export function catalogueEntries(index: CatalogueIndex, app: AppCompatibility, n
       size: r.archive.size,
       offers: r.offers
     })),
-    installed: installedState(theme.id, releases[0]?.version, loaded)
+    installed: installedState(theme.id, releases[0]?.version, loaded),
+    ...(theme.firstPublishedAt !== undefined ? { firstPublishedAt: theme.firstPublishedAt } : {}),
+    ...(theme.kitDebuts ? { kitDebuts: theme.kitDebuts.map((d) => ({ ...d })) } : {})
   }));
 }
 
@@ -243,7 +260,7 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
 }
 
 /**
- * One of the catalogue's pictures (a release's cover) as the main process hands it to the editor (#5062), which never
+ * One of the catalogue's pictures (a release's cover or full-length render) as the main process hands it to the editor (#5062), which never
  * fetches one itself:
  * - `ready`: the picture, checked against the size and SHA-256 the index lists, with its MIME type;
  * - `offline`: the catalogue's server could not be reached and no copy is kept;

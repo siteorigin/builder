@@ -11,7 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT } from '@catalogue/pack';
-import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
+import type { AppCompatibility, CatalogueIndex, CatalogueRelease, CatalogueRender } from '@catalogue/catalogue-index';
 import {
   catalogueEntries,
   installedState,
@@ -469,10 +469,10 @@ describe('checking the catalogue', () => {
     const { net, published } = await publish(index());
     const { service } = catalogue({ fetch: net.fetch });
     // Nothing before an index is shown.
-    expect(await service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await service.offeredPicture(digestOf('f'))).toBeNull();
     await service.check();
-    expect(await service.offeredCover(digestOf('f'))).toEqual(cover);
-    expect(await service.offeredCover(digestOf('c'))).toBeNull();
+    expect(await service.offeredPicture(digestOf('f'))).toEqual(cover);
+    expect(await service.offeredPicture(digestOf('c'))).toBeNull();
 
     // The same running catalogue takes a newer index that revokes the release and archives the other.
     published.file = signed(
@@ -490,7 +490,7 @@ describe('checking the catalogue', () => {
     published.etag = '"v2"';
     await service.check();
     expect(await service.view()).toMatchObject({ index: { sequence: 6 } });
-    expect(await service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await service.offeredPicture(digestOf('f'))).toBeNull();
 
     // A first index that already revokes it offers it no more than a later one does.
     const revokedFirst = catalogue({
@@ -509,13 +509,13 @@ describe('checking the catalogue', () => {
       ).net.fetch
     });
     await revokedFirst.service.check();
-    expect(await revokedFirst.service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await revokedFirst.service.offeredPicture(digestOf('f'))).toBeNull();
 
     const fresh = catalogue({ fetch: (await publish(index())).net.fetch });
     await fresh.service.check();
-    expect(await fresh.service.offeredCover(digestOf('f'))).toEqual(cover);
+    expect(await fresh.service.offeredPicture(digestOf('f'))).toEqual(cover);
     fresh.clock.now = new Date('2026-12-16T00:00:00Z');
-    expect(await fresh.service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await fresh.service.offeredPicture(digestOf('f'))).toBeNull();
   });
 
   it('finds no cover two offered releases list at one address with different sizes (#5062)', async () => {
@@ -526,7 +526,7 @@ describe('checking the catalogue', () => {
     const { service } = catalogue({ fetch: net.fetch });
     await service.check();
     expect((await service.view()).themes[0].releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
-    expect(await service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await service.offeredPicture(digestOf('f'))).toBeNull();
 
     // At two addresses too.
     const apart = release('1.1.0', digestOf('b'));
@@ -535,7 +535,87 @@ describe('checking the catalogue', () => {
       fetch: (await publish(index({ themes: [{ ...index().themes[0], releases: [release('1.0.0', digestOf('a')), apart] }] }))).net.fetch
     });
     await elsewhere.service.check();
-    expect(await elsewhere.service.offeredCover(digestOf('f'))).toBeNull();
+    expect(await elsewhere.service.offeredPicture(digestOf('f'))).toBeNull();
+  });
+
+  it('tells the editor the discovery details of the index shown, and offers none of them once it expires (#5139)', async () => {
+    const detailed = index({ featured: [{ theme: 'aurora', kit: 'business' }] });
+    const theme = detailed.themes[0];
+    theme.firstPublishedAt = '2026-03-01T00:00:00Z';
+    theme.kitDebuts = [{ kit: 'business', firstPublishedAt: '2026-03-01T00:00:00Z' }];
+    const newest = theme.releases[1].offers;
+    newest.counts = { components: 48, pageLayouts: 22, patterns: 0 };
+    newest.renders = [
+      {
+        ...newest.covers[0],
+        url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
+        sha256: digestOf('9'),
+        size: 900_000,
+        height: 6400
+      }
+    ];
+    const { net } = await publish(detailed);
+    const { service, clock } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const view = await service.view();
+    expect(view.featured).toEqual([{ theme: 'aurora', kit: 'business' }]);
+    expect(view.themes[0]).toMatchObject({ firstPublishedAt: '2026-03-01T00:00:00Z', kitDebuts: theme.kitDebuts });
+    // Each release with its own: the older one has neither.
+    expect(view.themes[0].releases.map((r) => [r.version, r.offers.counts, r.offers.renders])).toEqual([
+      ['1.1.0', newest.counts, newest.renders],
+      ['1.0.0', undefined, undefined]
+    ]);
+    // An index without them says nothing of them.
+    const plain = catalogueEntries(index(), APP, NOW, NOTHING_LOADED)[0];
+    expect(plain).not.toHaveProperty('firstPublishedAt');
+    expect(plain).not.toHaveProperty('kitDebuts');
+
+    // Nothing is offered from an expired index, its featured designs included.
+    clock.now = new Date('2026-12-16T00:00:00Z');
+    expect(await service.view()).toMatchObject({ state: 'expired', themes: [], featured: [] });
+  });
+
+  it('finds a full-length render the catalogue offers by its digest, and no picture a cover and a render list at different sizes (#5139)', async () => {
+    const withRender = (over: Partial<CatalogueRender>, i = index()) => {
+      const offers = i.themes[0].releases[1].offers;
+      offers.renders = [
+        {
+          ...offers.covers[0],
+          url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
+          sha256: digestOf('9'),
+          size: 900_000,
+          height: 6400,
+          ...over
+        }
+      ];
+      return i;
+    };
+    const { net, published } = await publish(withRender({}));
+    const { service } = catalogue({ fetch: net.fetch });
+    await service.check();
+    expect(await service.offeredPicture(digestOf('9'))).toEqual({
+      url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
+      size: 900_000,
+      sha256: digestOf('9')
+    });
+    expect(await service.offeredPicture(digestOf('f'))).toMatchObject({ size: 40960 });
+
+    // Withdrawn with its release.
+    published.file = signed(
+      withRender(
+        {},
+        index({ sequence: 6, revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }] })
+      )
+    );
+    published.etag = '"v2"';
+    await service.check();
+    expect(await service.view()).toMatchObject({ index: { sequence: 6 } });
+    expect(await service.offeredPicture(digestOf('9'))).toBeNull();
+
+    // A render with a cover's digest at another size: neither can be checked against the index.
+    const both = catalogue({ fetch: (await publish(withRender({ sha256: digestOf('f') }))).net.fetch });
+    await both.service.check();
+    expect(await both.service.offeredPicture(digestOf('f'))).toBeNull();
   });
 
   it('refuses a 304 it did not ask for', async () => {
@@ -827,6 +907,7 @@ describe('the schedule', () => {
       index: null,
       themes: [],
       revoked: [],
+      featured: [],
       canCheck: false
     });
     expect(net.asked).toEqual([]);

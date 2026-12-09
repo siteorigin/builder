@@ -7,6 +7,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoS
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
 import {
+  CATALOGUE_PICTURE_LIMITS,
   catalogueRelease,
   discoveryProblem,
   offeredReleases,
@@ -16,7 +17,8 @@ import {
   runsIn,
   type AppCompatibility,
   type CatalogueIndex,
-  type CatalogueRelease
+  type CatalogueRelease,
+  type CatalogueRender
 } from '@catalogue/catalogue-index';
 import {
   CATALOGUE_INDEX_LIMITS,
@@ -396,6 +398,135 @@ describe('the verifier refuses', () => {
     if (!behind.ok) return;
     expect(behind.discovery).toMatchObject({ ok: false, reason: expect.stringContaining("This computer's clock is behind") });
     expect(behind.seen.sequence).toBe(5);
+  });
+});
+
+describe('discovery details (#5139)', () => {
+  const render = (over: Partial<CatalogueRender> = {}): CatalogueRender => ({
+    kit: 'business',
+    page: 'about',
+    viewport: 'phone',
+    url: 'https://themes.example.com/aurora/renders/business-about-phone.webp',
+    size: 900_000,
+    sha256: digestOf('9'),
+    width: 390,
+    height: 9000,
+    alt: 'The Business kit about page on a phone screen, the whole page',
+    ...over
+  });
+  /** An index with every one: dated theme and kit, a featured design, and counts and renders on its newest release. */
+  const detailed = (): CatalogueIndex => {
+    const i = index({ featured: [{ theme: 'aurora', kit: 'business' }] });
+    const t = i.themes[0];
+    t.firstPublishedAt = '2026-03-01T00:00:00Z';
+    t.kitDebuts = [{ kit: 'business', firstPublishedAt: '2026-03-01T09:30:00.250Z' }];
+    t.releases[1].offers.counts = { components: 48, pageLayouts: 0, patterns: 64 };
+    // The largest render the limits take, and a smaller one of another page.
+    t.releases[1].offers.renders = [
+      render({
+        page: 'home',
+        viewport: 'desktop',
+        sha256: digestOf('8'),
+        size: CATALOGUE_PICTURE_LIMITS.bytes,
+        width: CATALOGUE_PICTURE_LIMITS.renderWidth.desktop,
+        height: CATALOGUE_PICTURE_LIMITS.renderHeight
+      }),
+      render()
+    ];
+    return i;
+  };
+  const edit = (change: (i: CatalogueIndex) => void) => {
+    const i = detailed();
+    change(i);
+    return i;
+  };
+  const newest = (i: CatalogueIndex) => i.themes[0].releases[1].offers;
+
+  it('are optional: an index reads back as it was signed with all of them or none', () => {
+    for (const i of [index(), detailed()]) {
+      const v = verify(signed(i));
+      expect(v.ok).toBe(true);
+      if (v.ok) expect(v.index).toEqual(i);
+    }
+  });
+
+  it('are refused when malformed, each at its place, by the verifier and the signer alike', () => {
+    const at = 'themes.0.releases.1.offers';
+    const cases: [CatalogueIndex, string, RegExp][] = [
+      [edit((i) => (i.themes[0].firstPublishedAt = '2026-02-30T00:00:00Z')), 'themes.0.firstPublishedAt', /not a real date/],
+      [edit((i) => (i.themes[0].kitDebuts![0].firstPublishedAt = '2026-03-01')), 'themes.0.kitDebuts.0.firstPublishedAt', /pattern/],
+      [edit((i) => i.themes[0].kitDebuts!.push({ ...i.themes[0].kitDebuts![0] })), 'themes.0.kitDebuts', /dates a site kit twice/],
+      [
+        edit((i) => (i.themes[0].kitDebuts![0].kit = 'studio')),
+        'themes.0.kitDebuts.0.kit',
+        /dates the kit "studio", which no release offers/
+      ],
+      [
+        edit((i) => (i.featured = [{ theme: 'zephyr', kit: 'business' }])),
+        'featured.0.theme',
+        /features the theme "zephyr", which the index lacks/
+      ],
+      [
+        edit((i) => (i.featured = [{ theme: 'aurora', kit: 'studio' }])),
+        'featured.0.kit',
+        /features the kit "studio", which no release of aurora offers/
+      ],
+      [edit((i) => i.featured!.push({ theme: 'aurora', kit: 'business' })), 'featured', /features a design twice/],
+      [edit((i) => (i.featured = [{ theme: 'aurora' } as never])), 'featured.0.kit', /expected string/],
+      [edit((i) => (newest(i).counts!.patterns = 801)), `${at}.counts.patterns`, /<=800/],
+      [edit((i) => (newest(i).counts!.components = -1)), `${at}.counts.components`, />=0/],
+      [edit((i) => (newest(i).counts!.pageLayouts = 1.5)), `${at}.counts.pageLayouts`, /expected int/],
+      [edit((i) => ((newest(i).counts as unknown as Record<string, number>).sections = 3)), `${at}.counts`, /Unrecognized key/],
+      [edit((i) => (newest(i).renders![0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.size`, /<=4194304/],
+      [edit((i) => (newest(i).renders![0].height = CATALOGUE_PICTURE_LIMITS.renderHeight + 1)), `${at}.renders.0.height`, /<=16383/],
+      [edit((i) => (newest(i).renders![1].width = 780)), `${at}.renders.1.width`, /780 pixels wide; a phone render is 390/],
+      [edit((i) => (newest(i).renders![1].page = 'contact')), `${at}.renders.1.page`, /render of the page "contact", which the kit lacks/],
+      [edit((i) => (newest(i).renders![1].kit = 'studio')), `${at}.renders.1.kit`, /render of the kit "studio", which the release lacks/],
+      [
+        edit((i) => newest(i).renders!.push({ ...newest(i).renders![1], sha256: digestOf('7') })),
+        `${at}.renders.2`,
+        /second phone render of that page/
+      ],
+      [edit((i) => (newest(i).renders![1].url = 'http://themes.example.com/r.webp')), `${at}.renders.1.url`, /not an https URL/],
+      [edit((i) => ((newest(i).renders![1] as unknown as Record<string, string>).file = 'r.webp')), `${at}.renders.1`, /Unrecognized key/]
+    ];
+    for (const [i, path, why] of cases) {
+      const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
+      expect(v?.code, path).toBe('malformed');
+      expect(v?.reason, path).toMatch(new RegExp(`^The theme catalog index is malformed at ${path.replace(/\./g, '\\.')}: `));
+      expect(v?.reason, path).toMatch(why);
+      expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
+    }
+  });
+
+  it('leave covers as they were: one heavier than the picture fetcher reads still verifies, so its revocations still apply', () => {
+    const i = withRelease((r) => (r.offers.covers[0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1));
+    i.revoked = [{ theme: 'aurora', version: '0.9.0', digest: digestOf('d'), reason: 'It broke forms.' }];
+    const v = verify(signed(i));
+    expect(v.ok && v.seen.revoked).toEqual([digestOf('d')]);
+  });
+
+  it('may name a kit only a release this app can’t offer has, and change the featured order with no new release', () => {
+    const i = detailed();
+    // The older release runs only in a later app, and alone offers a Studio kit, which is dated and featured.
+    const older = i.themes[0].releases[0];
+    older.compatibility.app = { min: '9.0.0' };
+    older.offers.siteKits.push({ ...older.offers.siteKits[0], id: 'studio', name: 'Studio' });
+    i.themes[0].kitDebuts!.push({ kit: 'studio', firstPublishedAt: '2026-04-01T00:00:00Z' });
+    i.featured = [
+      { theme: 'aurora', kit: 'studio' },
+      { theme: 'aurora', kit: 'business' }
+    ];
+    const seen = seenAfter(i);
+    const offered = offeredReleases(i, APP, NOW);
+    expect(offered.ok && offered.themes[0].releases.flatMap((r) => r.offers.siteKits.map((k) => k.id))).toEqual(['business']);
+    // SiteOrigin reorders them: a new index, its releases as they were.
+    const reordered = { ...i, sequence: 6, featured: [...i.featured].reverse() };
+    const v = verify(signed(reordered), seen);
+    expect(v.ok && v.index.featured).toEqual([
+      { theme: 'aurora', kit: 'business' },
+      { theme: 'aurora', kit: 'studio' }
+    ]);
   });
 });
 

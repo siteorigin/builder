@@ -7,11 +7,25 @@
  * main process, so the editor can read an index the main process has handed it. Reading, verifying and signing the
  * file are main/packs/catalogue-index.ts.
  */
-import type { SiteType } from './content';
+import { COVER_VIEWPORTS, type SiteType } from './content';
 import { comparePackVersions, type ThemePack } from './pack';
 
 /** The index format this version of the app reads. */
 export const CATALOGUE_INDEX_FORMAT = 1;
+
+/**
+ * The most the pictures an index lists may be (#5139), which the picture fetcher (main/packs/catalogue-images.ts) reads
+ * no more than:
+ * - `bytes`: any picture, a cover or a render. The fetcher refuses a larger cover when it is asked for; the index
+ *   refuses a larger render, so builder-themes can never publish a render the app won't fetch;
+ * - a render is a whole page at its viewport's cover width (`renderWidth`, COVER_VIEWPORTS) and at most
+ *   `renderHeight` pixels tall, the most a WebP picture can be: a page taller than that is cut there.
+ */
+export const CATALOGUE_PICTURE_LIMITS = {
+  bytes: 4 * 1024 * 1024,
+  renderWidth: { desktop: COVER_VIEWPORTS.desktop.width, phone: COVER_VIEWPORTS.phone.width },
+  renderHeight: 16383
+} as const;
 
 /**
  * The file builder-themes publishes: the index and its signature as one object, so a cache can never pair an index
@@ -37,6 +51,18 @@ export interface CatalogueIndex {
   /** Every release SiteOrigin has withdrawn, ever: a release once listed here stays listed. */
   revoked: RevokedRelease[];
   themes: CatalogueTheme[];
+  /**
+   * The designs a gallery leads with, in SiteOrigin's order (#5139): each a site kit of a theme in `themes` that one of
+   * its releases offers. SiteOrigin changes it by publishing a new index, with no new release of any theme. A design
+   * the app can't offer (its releases don't run here, or are withdrawn) is passed over. Absent when there is none.
+   */
+  featured?: CatalogueFeatured[];
+}
+
+/** A featured design: a theme's site kit. */
+export interface CatalogueFeatured {
+  theme: string;
+  kit: string;
 }
 
 /** A withdrawn release, named as a project pins it. */
@@ -59,6 +85,22 @@ export interface CatalogueTheme {
   tags: string[];
   /** Every published release of it, newest or not, in any order. */
   releases: CatalogueRelease[];
+  /**
+   * When it first appeared in the catalogue, ISO 8601 in UTC (#5139): unlike a release's `publishedAt`, a fix release
+   * doesn't move it. Absent when the index doesn't say.
+   */
+  firstPublishedAt?: string;
+  /**
+   * When each of its site kits first appeared, each a kit one of its releases offers, at most once (#5139). On the
+   * theme rather than its releases, so every release that offers a kit agrees on it. A kit left out has no date.
+   */
+  kitDebuts?: CatalogueKitDebut[];
+}
+
+/** When a theme's site kit first appeared in the catalogue, ISO 8601 in UTC. */
+export interface CatalogueKitDebut {
+  kit: string;
+  firstPublishedAt: string;
 }
 
 /** A file the index points at: where it is published, and the size and hash it must have. */
@@ -100,6 +142,24 @@ export interface CatalogueOffers {
   /** The names of the fonts its tokens use, as a person reads them. */
   fonts: string[];
   covers: CatalogueCover[];
+  /**
+   * What the release brings, counted (#5139): its components (shell parts aside, as Settings → Themes counts an
+   * installed theme's), page layouts and patterns. Absent when the index doesn't say; a zero is a count.
+   */
+  counts?: CatalogueCounts;
+  /**
+   * Pictures of its kits' pages from top to bottom, beside the covers' first screens (#5139), within
+   * CATALOGUE_PICTURE_LIMITS: at most one of each page on each viewport. A page may have a render, a cover, both or
+   * neither. Absent when it has none.
+   */
+  renders?: CatalogueRender[];
+}
+
+/** How much a release brings: each a count of what installing it adds. */
+export interface CatalogueCounts {
+  components: number;
+  pageLayouts: number;
+  patterns: number;
 }
 
 export interface CatalogueKit {
@@ -125,8 +185,8 @@ export interface CatalogueVariation {
   swatches: string[];
 }
 
-/** A picture of one of a kit's pages, as the release's own covers are drawn. */
-export interface CatalogueCover extends CatalogueFile {
+/** A picture of one of a kit's pages on a viewport, with its size in pixels and what it shows, in words. */
+export interface CataloguePicture extends CatalogueFile {
   kit: string;
   page: string;
   viewport: 'desktop' | 'phone';
@@ -134,6 +194,15 @@ export interface CatalogueCover extends CatalogueFile {
   height: number;
   alt: string;
 }
+
+/** The first screen of one of a kit's pages, as the release's own covers are drawn. */
+export type CatalogueCover = CataloguePicture;
+
+/**
+ * One of a kit's pages from top to bottom (#5139): as wide as its viewport's cover, as tall as the page up to
+ * CATALOGUE_PICTURE_LIMITS.renderHeight, and no heavier than CATALOGUE_PICTURE_LIMITS.bytes.
+ */
+export type CatalogueRender = CataloguePicture;
 
 /*
  * Revocation. SiteOrigin withdraws a release by adding it to the index's `revoked` list, which only ever grows, and a

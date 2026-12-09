@@ -65,6 +65,7 @@ const fresh = (themes: ThemeCatalogueEntry[]): ThemeCatalogueView => ({
   index: head,
   themes,
   revoked: [],
+  featured: [],
   canCheck: true
 });
 const OFFLINE_REASON = 'The theme catalog could not be checked. The server could not be reached.';
@@ -75,6 +76,7 @@ const stale = (themes: ThemeCatalogueEntry[], canCheck = true): ThemeCatalogueVi
   index: head,
   themes,
   revoked: [],
+  featured: [],
   canCheck
 });
 
@@ -167,7 +169,7 @@ describe('the themes a picker offers for a new project', () => {
 
   it('offers nothing from an expired index, even one that lists themes, and says a current one is fetched by Try again (#5137)', () => {
     const reason = 'The theme catalog is out of date: it expired at 2026-12-01 00:00 UTC.';
-    const expired: ThemeCatalogueView = { state: 'expired', reason, index: head, themes: [entry('aurora')], revoked: [], canCheck: true };
+    const expired: ThemeCatalogueView = { state: 'expired', reason, index: head, themes: [entry('aurora')], revoked: [], featured: [], canCheck: true };
     const { choices, canDownload, notice } = projectThemeChoices(expired, [pack('meadow'), pack('lantern')]);
     expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
       ['installed', 'meadow'],
@@ -252,6 +254,7 @@ describe('the themes a picker offers for a new project', () => {
       index: null,
       themes: [],
       revoked: [],
+      featured: [],
       canCheck: false
     } as ThemeCatalogueView;
     expect(projectThemeChoices(none, []).notice).toEqual({

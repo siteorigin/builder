@@ -158,6 +158,7 @@ const fresh = (themes: ThemeCatalogueEntry[]): ThemeCatalogueView => ({
   index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
   themes,
   revoked: [],
+  featured: [],
   canCheck: true
 });
 const offline: ThemeCatalogueView = {
@@ -166,6 +167,7 @@ const offline: ThemeCatalogueView = {
   index: null,
   themes: [],
   revoked: [],
+  featured: [],
   canCheck: true
 };
 const site = (): ProjectState => createStarterState('blank', 'Test Studio', false, 'foundation');
