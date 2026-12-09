@@ -30,8 +30,8 @@ export type DesignContent =
 function fieldsOf(node: GraphNode): ContentField[] {
   switch (node.kind) {
     case 'text':
-      // Plain words that lead somewhere as a whole (a linked heading) have a destination.
-      return !node.rich && node.link !== undefined ? ['text', 'link'] : ['text'];
+      // Plain words can lead somewhere as a whole (a linked heading), so they offer a destination, none until chosen.
+      return node.rich ? ['text'] : ['text', 'link'];
     case 'link':
       // A button's icon is offered when the design shows one; adding one is a design change made on the canvas.
       return node.icon !== undefined ? ['label', 'link', 'icon'] : ['label', 'link'];
@@ -73,7 +73,8 @@ export function designContent(def: ComponentDefinition, node: GraphNode): Design
       });
       continue;
     }
-    out.push({ field, source: 'design', value: raw });
+    // A text with no destination of its own yet goes nowhere.
+    out.push({ field, source: 'design', value: raw === undefined && field === 'link' ? { type: 'none', target: '' } : raw });
   }
   return out;
 }

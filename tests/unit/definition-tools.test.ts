@@ -257,8 +257,8 @@ describe('choosing the definition tools', () => {
       'appearDelay',
       'text',
       'tag',
-      'label',
       'link',
+      'label',
       'appearance'
     ]);
     expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'exposeAsPart').properties!)).toEqual(['partId', 'label']);

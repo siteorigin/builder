@@ -9,7 +9,9 @@ import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { createRawSnippet, type Component } from 'svelte';
 import type { ComponentDefinition, ElementNode, InstanceNode, NodeTree, OwnerRef, ProjectState, TextNode } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
+import { SCHEMA_VERSION, isBinding } from '@shared/types';
+import { pageMarkdown } from '@generator/markdown';
+import { contentModeChecker } from '@pipeline/content-mode';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -189,6 +191,53 @@ describe('a page’s linked heading', () => {
     const words = node(s).text;
     const link = siteLinks(publishedState(s)).find((l) => l.nodeId === 'n_title');
     expect(link).toMatchObject({ link: { type: 'url', target: 'https://example.com/work' }, label: words });
+  });
+
+  it('leads Markdown readers there too, as a linked heading', () => {
+    const s = heading(createStarterState('blank', 'Plain', false), { type: 'url', target: 'https://example.com/work' });
+    const words = String(node(s).text);
+    const md = pageMarkdown(
+      { state: s, route: '/', listedPage: () => true, listedEntry: () => true, href: (p) => p },
+      s.pages[s.site.homePageId]
+    );
+    expect(md).toContain(`## [${words}](https://example.com/work)`);
+  });
+
+  it('leaves empty words unlinked, so no link goes without a name', async () => {
+    const s = heading(createStarterState('blank', 'Plain', false), { type: 'url', target: 'https://example.com/work' });
+    const empty = run(s, { type: 'node.setContent', owner: home(s), nodeId: 'n_title', field: 'text', value: '' } as EditOperation);
+    expect(node(empty).link).toEqual({ type: 'url', target: 'https://example.com/work' });
+    const html = await (await renderSite(empty))('src/routes/+page.svelte');
+    expect(html).not.toContain('https://example.com/work');
+  });
+
+  it('can be retargeted in content mode, never given or relieved of its link', () => {
+    const plain = heading(createStarterState('blank', 'Plain', false));
+    const linked = run(plain, {
+      type: 'node.setContent',
+      owner: home(plain),
+      nodeId: 'n_title',
+      field: 'link',
+      value: { type: 'url', target: 'https://example.com/work' }
+    } as EditOperation);
+    const set = (value: unknown) =>
+      ({ type: 'node.setContent', owner: home(plain), nodeId: 'n_title', field: 'link', value }) as EditOperation;
+    for (const state of [plain, linked]) state.manifest.editingMode = 'content';
+    const to = { type: 'url', target: 'https://example.com/elsewhere' };
+    expect(contentModeChecker(linked)(set(to))).toBeNull();
+    expect(contentModeChecker(linked)(set({ type: 'none', target: '' }))).toBeTruthy();
+    expect(contentModeChecker(plain)(set(to))).toBeTruthy();
+  });
+
+  it('makes its destination each placement’s own when it becomes a component', () => {
+    const s = heading(createStarterState('blank', 'Plain', false), { type: 'url', target: 'https://example.com/work' });
+    const made = run(s, { type: 'component.createFromNode', owner: home(s), nodeId: 'n_title', name: 'Linked title' } as EditOperation);
+    const def = Object.values(made.components).find((d) => d.name === 'Linked title')!;
+    const root = def.tree!.nodes[def.tree!.rootIds[0]] as TextNode;
+    expect(isBinding(root.link)).toBe(true);
+    const prop = (root.link as { $prop: string }).$prop;
+    expect(def.properties[prop]).toMatchObject({ type: 'link', default: { type: 'url', target: 'https://example.com/work' } });
+    expect(errors(made)).toEqual([]);
   });
 
   it('refuses one destination for rich text, which links its words span by span', () => {

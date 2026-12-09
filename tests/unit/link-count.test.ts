@@ -753,9 +753,9 @@ describe('a counted link on the published site', () => {
   it('is recorded by a script in every published page’s head while a service the site added records events, never in the preview', () => {
     const none = blank();
     expect([recordsEvents(none.site), linkEventsScript(none.site), eventServices(none.site)]).toEqual([false, '', []]);
-    // Every anchor the site's Link and Action draw carries the name.
+    // Every anchor the site's Link (a link, a whole card, a text's linked words) and Action draw carries the name.
     expect([linkSvelte(false).match(/data-siteorigin-event=/g)?.length, ACTION_SVELTE.match(/data-siteorigin-event=/g)?.length]).toEqual([
-      2, 1
+      3, 1
     ]);
     // Cloudflare Web Analytics records no events.
     const cloudflare = run(none, {

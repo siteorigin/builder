@@ -378,14 +378,16 @@ export function pageMarkdown(
       add(plain ? linked(md.text, cardLink()) : md.text, md.heading);
     }
   };
-  const addPlain = (value: unknown, level?: number) => {
+  /** Plain words, as a heading (`level`) or paragraphs, linked by their own destination (`own`) or else the card's. */
+  const addPlain = (value: unknown, level?: number, own?: string | null) => {
     const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value : '';
+    const href = () => own || cardLink();
     if (level) {
       const words = inline(text);
-      if (words) add(linked(words, cardLink()), level);
+      if (words) add(linked(words, href()), level);
       return;
     }
-    paragraphs(text).forEach((lines, i) => add(i === 0 ? linked(brokenLines(lines), cardLink()) : brokenLines(lines)));
+    paragraphs(text).forEach((lines, i) => add(i === 0 ? linked(brokenLines(lines), href()) : brokenLines(lines)));
   };
 
   /** What is hidden at every size: the page's own layers, and a component's parts its design, options or placement hide. */
@@ -697,7 +699,9 @@ export function pageMarkdown(
         if (paras.length) add(paras.map(quoted).join('\n>\n'));
         return;
       }
-      addPlain(value, TAG_LEVEL[tag]);
+      // Words that lead somewhere as a whole (a linked heading) are that link's words.
+      const own = n.link !== undefined ? markdownHref(ctx, evaluate(n.link, scope) as LinkValue | undefined) : null;
+      addPlain(value, TAG_LEVEL[tag], own);
     },
     link: (n, scope) => {
       const label = evaluate(n.label, scope);

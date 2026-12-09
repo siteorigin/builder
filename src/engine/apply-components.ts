@@ -342,6 +342,12 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
         ? { type: 'richtext', label: titleCase(name), default: clone(n.text as RichText) }
         : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading };
       n.text = { $prop: name };
+      // Where linked words lead is each placement's too, as a button's destination is.
+      if (!n.rich && n.link !== undefined && n.link !== null && !isBinding(n.link)) {
+        const key = propName(`${name}Link`);
+        properties[key] = { type: 'link', label: `${titleCase(name)} link`, default: clone(n.link) };
+        n.link = { $prop: key };
+      }
       part(name);
     } else if (n.kind === 'image' && !isBinding(n.image)) {
       const name = propName('image');

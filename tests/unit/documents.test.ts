@@ -308,9 +308,9 @@ describe('linking to a document', () => {
     const page = files.get('src/routes/+page.svelte')!;
     expect(page).toContain('/assets/exhibitor-guide-1a2b3c4d.pdf');
     expect(page).toContain('Exhibitor Guide 2026.pdf');
-    // The Link helper gives both its anchors (a link, and a whole card) the download name, for site files only; the
-    // client router leaves such a link to the browser.
-    expect(LINK_SVELTE.match(/<a\s+\{href\}\s+\{download\}/g)).toHaveLength(2);
+    // The Link helper gives each of its anchors (a link, a whole card, and a text's linked words) the download name, for
+    // site files only; the client router leaves such a link to the browser.
+    expect(LINK_SVELTE.match(/<a\s+\{href\}\s+\{download\}/g)).toHaveLength(3);
     expect(LINK_SVELTE).toContain(
       "const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);"
     );

@@ -3431,9 +3431,9 @@ describe('selection tools', () => {
     const plain = await setup([() => finish()], focused, 'blank', button);
     await plain.run('Change this', { owner: { kind: 'page', id: plain.session.state.site.homePageId }, instancePath: [], nodeId: 'n_btn' });
     expect(plain.adapter.requests[0].tools.map((t) => t.name)).not.toContain('search_assets');
-    // Nor does plain text with no link, even with a document in the library.
+    // Nor does rich text, which links its words span by span, even with a document in the library.
     const text = await setup([() => finish()], focused, 'blank', (s) => {
-      inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' });
+      inSection(s, { id: 'n_text', kind: 'text', tag: 'div', rich: true, text: 'Opening soon' });
       s.assets.assets[guide.id] = guide;
     });
     await text.run('Change this', { owner: { kind: 'page', id: text.session.state.site.homePageId }, instancePath: [], nodeId: 'n_text' });
@@ -3517,7 +3517,8 @@ describe('selection tools', () => {
         ).props.properties
       );
     expect(fieldsOf('n_rich')).toEqual(['text']);
-    expect(fieldsOf('n_boundTag')).toEqual(['text']);
+    // Plain text's words can lead somewhere as a whole (a linked heading, #5040); rich text links them span by span.
+    expect(fieldsOf('n_boundTag')).toEqual(['text', 'link']);
     expect(fieldsOf('n_boundBtn')).toEqual(['label', 'link']);
   });
 

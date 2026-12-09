@@ -702,7 +702,7 @@ function selectable(state: ProjectState, ref: ElementRef): boolean {
   if (!r.node) return false;
   if (ref.partId) return true;
   const n = r.node;
-  if (n.kind === 'text') return isBinding(n.text);
+  if (n.kind === 'text') return isBinding(n.text) || (!n.rich && isBinding(n.link));
   if (n.kind === 'image') return isBinding(n.image);
   if (n.kind === 'link') return isBinding(n.label) || isBinding(n.link);
   return false;

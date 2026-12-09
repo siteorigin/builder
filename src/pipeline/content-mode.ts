@@ -157,7 +157,9 @@ function operationProblem(
       if (!node) return STRUCTURE;
       if (op.field === 'link') {
         // A container that links nowhere is not a card: giving it a destination makes it one.
-        if (node.kind !== 'link' && !(node.kind === 'element' && keepsLink(node.link))) return STRUCTURE;
+        // So do plain words: an existing linked heading can be retargeted, never given or relieved of a link.
+        if (node.kind !== 'link' && !((node.kind === 'element' || (node.kind === 'text' && !node.rich)) && keepsLink(node.link)))
+          return STRUCTURE;
         return keepsLink(op.value) ? null : LINK_KEPT;
       }
       if (op.field === 'ariaLabel') return null;
