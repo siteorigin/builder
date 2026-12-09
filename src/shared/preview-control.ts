@@ -42,6 +42,11 @@ export interface PreviewControlRequest extends PreviewControlSettings {
   requestId: string;
   /** When the main process stops waiting for an answer (Date.now() time): a request reaching the editor later is not applied. */
   deadline: number;
+  /**
+   * The opening of the project the request's run works on (#5167): an editor showing another one by the time the request
+   * is applied (it was still loading while a project was opened) changes nothing.
+   */
+  workspaceKey: string;
 }
 
 /** One setting the editor could not change, and why, in words the author reads too. */

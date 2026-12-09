@@ -406,6 +406,9 @@ const setRunStatus = (runId: string, status: Parameters<typeof withRunStatus>[2]
  */
 export function pinRunEvent(e: AiEvent) {
   const s = getState();
+  // A request whose project closed while it ended is filed in no conversation (#5167): nothing it says moves this
+  // opening's pins, which were read for how it was left.
+  if (!e.conversationId) return;
   if (!s.commentPins.pins.some((p) => p.sent?.runId === e.runId)) return;
   if (e.kind === 'status' || e.kind === 'message') heard.set(e.runId, (heard.get(e.runId) ?? 0) + 1);
   if (e.kind === 'status' && e.status && !['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status))

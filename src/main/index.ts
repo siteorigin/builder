@@ -963,10 +963,11 @@ function previewControlAnswer(r: unknown): PreviewControlResult {
 
 /**
  * Change the editor's preview controls for the assistant's set_preview (#1405), and give back what they show after:
- * the editor applies it as its toolbar would. `signal` stops waiting (the run was stopped); a window that has gone or
- * does not answer is an error, never a change reported as made.
+ * the editor applies it as its toolbar would, only while it shows opening `workspaceKey` of the project (the run's).
+ * `signal` stops waiting (the run was stopped); a window that has gone or does not answer is an error, never a change
+ * reported as made.
  */
-function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult> {
+function controlPreview(settings: PreviewControlSettings, workspaceKey: string, signal?: AbortSignal): Promise<PreviewControlResult> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ error: 'Stopped.' });
     if (!win || win.isDestroyed()) return resolve({ error: 'The editor window is closed.' });
@@ -985,7 +986,8 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
       controller.send('preview-control:request', {
         requestId,
         deadline: Date.now() + PREVIEW_CONTROL_MS,
-        ...settings
+        ...settings,
+        workspaceKey
       } satisfies PreviewControlRequest);
     } catch (e) {
       settle({ error: e instanceof Error ? e.message : String(e) });
@@ -1511,7 +1513,9 @@ const RUN_PROJECT_GONE = 'The project this request was working on is no longer o
  * preview after that finds nothing to measure, never another project's pages.
  */
 function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
-  const live = () => controller.session === session;
+  // This opening of the project: the editor applies a request for the run's preview only while it still shows it.
+  const opening = controller.openingKey ?? '';
+  const live = () => controller.session === session && controller.openingKey === opening;
   return {
     session,
     compileAll: async (): Promise<Diagnostic[]> => {
@@ -1526,7 +1530,8 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
       }
     },
     inspectLayout: (pageId, width, opts) => (live() ? inspectLayout(pageId, width, opts) : Promise.resolve({ error: RUN_PROJECT_GONE })),
-    controlPreview: (settings, signal) => (live() ? controlPreview(settings, signal) : Promise.resolve({ error: RUN_PROJECT_GONE })),
+    controlPreview: (settings, signal) =>
+      live() ? controlPreview(settings, opening, signal) : Promise.resolve({ error: RUN_PROJECT_GONE }),
     fileDiagnostics: () => controller.fileDiagnostics(),
     performance: () => controller.performanceStatus(),
     reviewEditions: () => controller.reviewEditions(),

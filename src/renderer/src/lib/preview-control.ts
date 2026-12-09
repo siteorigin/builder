@@ -128,7 +128,7 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
 }
 
 /** Apply what `req` asks to the editor as it is now, and say what it shows. */
-export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId' | 'deadline'>): PreviewControlResult {
+export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId' | 'deadline' | 'workspaceKey'>): PreviewControlResult {
   const s = getState();
   if (s.screen !== 'editor' || !s.snapshot) return { error: 'No project is open in the editor.' };
   if (s.leaving) return { error: 'The project is closing.' };
@@ -256,9 +256,16 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
 export function runPreviewControl(req: PreviewControlRequest) {
   let result: PreviewControlResult;
   try {
-    const { requestId: _id, deadline, ...settings } = req;
+    const { requestId: _id, deadline, workspaceKey, ...settings } = req;
     // Arrived after the main process stopped waiting (the editor was still loading): the request was answered already.
-    result = Date.now() > deadline ? { error: 'The editor answered too late.' } : applyPreviewControl(settings);
+    // Nor is another project's preview changed for it: one opened while the editor loaded is not the run's.
+    const shown = getState().snapshot?.workspaceKey;
+    result =
+      Date.now() > deadline
+        ? { error: 'The editor answered too late.' }
+        : shown !== undefined && shown !== workspaceKey
+          ? { error: 'Another project is open now, so the preview was not changed.' }
+          : applyPreviewControl(settings);
   } catch (e) {
     result = { error: e instanceof Error ? e.message : String(e) };
   }

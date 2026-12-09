@@ -113,6 +113,10 @@ describe('a sent pin’s status', () => {
     expect(statuses()).toEqual(['needs-you', 'needs-you']);
     event({ status: 'running' });
     expect(statuses()).toEqual(['working', 'working']);
+    // A request whose project closed while it ended (filed in no conversation) moves nothing of the next opening's (#5167).
+    pins.pinRunEvent({ runId: RUN.runId, conversationId: '', kind: 'status', status: 'awaiting-input' });
+    event({ kind: 'message', conversationId: '', message: turn(RUN.runId, { status: 'cancelled' }) });
+    expect(statuses()).toEqual(['working', 'working']);
     // Another request's events are not theirs, nor is a turn of another run.
     pins.pinRunEvent({ runId: 'run_other', conversationId: RUN.conversationId, kind: 'status', status: 'awaiting-input' });
     expect(statuses()).toEqual(['working', 'working']);
