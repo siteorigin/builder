@@ -64,7 +64,8 @@ await themes.getByRole('button', { name: 'Start with this design' }).click();
 const newProject = win.getByRole('dialog', { name: 'New project' });
 await newProject.waitFor();
 assert.equal(await newProject.getByText('Step 2 of 2: Name your site').count(), 1, 'it opens on naming the site');
-assert.equal(await newProject.locator('.np-summary').getByText(installedName).count(), 1, 'with the design chosen');
+// Once it is checked to be still on offer, the design chosen is summed up above the name.
+await newProject.locator('.np-summary-name', { hasText: installedName }).waitFor({ timeout: 30000 });
 // Back returns to the preview it came from.
 await newProject.getByRole('button', { name: 'Back', exact: true }).click();
 await newProject.waitFor({ state: 'detached' });
