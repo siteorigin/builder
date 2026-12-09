@@ -540,6 +540,12 @@ nowhere, so installing one of its themes fails to download.
 
 ### Covers and renders
 
+A release draws each site kit's pages as a visitor first sees them, on a desktop and a phone, in the kit's own style and
+again in each other style variation of the theme (#5133, `renderCovers` in `scripts/packs/previews.ts`). A cover drawn in
+another style names that variation (`variation`, in the release's `covers` and the index's alike), so a picker shows a
+kit in the style chosen for it: New project's Style choice, and the variation App settings › Themes names for a theme
+the catalogue offers.
+
 The pickers show a release's covers (`offers.covers`) before it is installed, and its full-length renders
 (`offers.renders`) are served the same way for a detail view to show; the editor gets either only from the main
 process (#5062,
@@ -558,7 +564,7 @@ launch reads pictures from its fixture's `images/` folder, each file named by it
 
 Besides its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
 gallery can show a page below its first screen. `renderPreviews(pack, files, cacheDir, { captures: true })`
-(`scripts/packs/previews.ts`) draws them in the same pass as the covers, each page loaded once for both, and returns
+(`scripts/packs/previews.ts`) draws them in the kit's own style, in the same pass as the covers, each page loaded once for both, and returns
 them as `captures`; `writeCaptures(dir, captures, { id, version, digest })` writes them into a folder of the build's
 output: `captures/<viewport>.<kit>.<page>.webp` (`captureFile`) and `captures.json`, which names the release they show
 (theme, version and manifest digest) and lists each capture with its kit, page, screen, size in pixels, whether it was

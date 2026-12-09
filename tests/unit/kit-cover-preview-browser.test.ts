@@ -1,9 +1,9 @@
 /**
  * A site kit pictured by its covers (#4990, renderer/src/components/KitCoverPreview.tsx), in a real browser with its
  * styles: at a glance, Home's desktop cover from the installed release, asked for by its file in the release loaded
- * now, with the style named beside it, and the drawn starter in its place when the release has no picture to give;
+ * now in the style named beside it (#5133), and the drawn starter in its place when the release has no picture to give;
  * inspected, each page on a desktop and a phone, the pictures from the catalogue going from loading to offline to
- * failed to drawn as each is asked for again.
+ * failed to drawn as each is asked for again, and following the style chosen without showing another's under its name.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -17,9 +17,12 @@ const SITE = 'http://kit-cover-preview.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const sha = (name: string) => name.padEnd(64, '0');
 
-/** Three previews side by side: Business at a glance, a kit whose cover the release can't give, one without covers, and a catalogue kit inspected. */
+/**
+ * The previews side by side: Business at a glance in Night, a kit whose cover the release can't give, one without
+ * covers, a catalogue kit inspected, and another inspected in the style `window.__style` chooses.
+ */
 const ENTRY = [
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { registerPacks, getTheme } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -33,22 +36,44 @@ const ENTRY = [
   "const fallback = h('span', { className: 'drawn' }, 'Drawn starter');",
   "const unreadable = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'unreadable') })) };",
   "const broken = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'broken') })) };",
+  // Business with its covers drawn in Night as well, as a release built with its style variations' covers lists them.
+  "const night = { ...kit, covers: [...kit.covers, ...kit.covers.map((c) => ({ ...c, variation: 'night', file: c.file.replace(/^covers\\/(desktop|phone)\\.(.*)\\.webp$/, 'covers/$1-style.$2.night.webp') }))] };",
+  'function Styled() {',
+  '  const [style, setStyle] = useState(undefined);',
+  '  window.__style = (s) => flushSync(() => setStyle(s));',
+  "  return h(KitCoverInspector, { label: 'Styled', pages: catalogueKitCovers(window.__offers, 'styled', style), variation: catalogueVariation('Harbor', window.__offers, style) });",
+  '}',
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
-  "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, kit), variation: installedVariation(theme, 'night', kit.variation), fallback })),",
+  "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, night, 'night'), variation: installedVariation(theme, 'night'), fallback })),",
   "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, unreadable), fallback })),",
   "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, broken), fallback })),",
   "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, { ...kit, covers: undefined }), fallback })),",
-  "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, 'dusk', undefined) }))",
+  "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, undefined) })),",
+  "  h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
   ')));'
 ].join('\n');
 
 /**
  * The preload bridge. A release's picture is answered with a picture naming its file and release (none for an
- * `unreadable` one); a catalogue picture with `window.__answers[sha256]`, taken in turn, each ask recorded.
+ * `unreadable` one); a catalogue picture naming its SHA-256 with `window.__answers[sha256]`, taken in turn, each ask
+ * recorded. An ask with no answer left waits until `window.__answer(sha256, answer)` gives it one.
  */
 const BRIDGE = `
   window.__releaseAsks = [];
   window.__catalogueAsks = [];
+  window.__held = {};
+  const answered = (sha, answer) =>
+    // Bytes main checked that the browser can't draw.
+    answer.state === 'broken'
+      ? { state: 'ready', type: 'image/webp', bytes: new Uint8Array([0, 0, 0, 0]) }
+      : answer.state !== 'ready'
+        ? answer
+        : { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode(picture(sha)) };
+  window.__answer = (sha, answer) => {
+    const waiting = (window.__held[sha] ?? []).shift();
+    if (waiting) waiting(answered(sha, answer));
+    return !!waiting;
+  };
   const picture = (text) => '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + text + '</desc><rect width="1280" height="800" fill="#dddddd"/></svg>';
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
@@ -63,11 +88,8 @@ const BRIDGE = `
       if (path === 'app.catalogueImage') {
         window.__catalogueAsks.push(args[0]);
         const next = (window.__answers[args[0]] ?? []).shift();
-        if (!next) return new Promise(() => {});
-        // Bytes main checked that the browser can't draw.
-        if (next.state === 'broken') return Promise.resolve({ state: 'ready', type: 'image/webp', bytes: new Uint8Array([0, 0, 0, 0]) });
-        if (next.state !== 'ready') return Promise.resolve(next);
-        return Promise.resolve({ state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode(picture(args[0])) });
+        if (!next) return new Promise((resolve) => (window.__held[args[0]] ??= []).push(resolve));
+        return Promise.resolve(answered(args[0], next));
       }
       return path === 'on' ? () => undefined : Promise.resolve(null);
     }
@@ -82,7 +104,27 @@ const css = [
   .map((p) => readFileSync(resolve(p), 'utf8'))
   .join('\n');
 
-/** A catalogue release offering one kit, Shop: Home with both covers, Products with a desktop one, About with none. */
+/** A Styled kit's cover in the kit's own style, or in `variation`. */
+const styledCover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => {
+  const name = ['styled', page, viewport, variation].filter(Boolean).join('-');
+  return {
+    kit: 'styled',
+    page,
+    viewport,
+    ...(variation ? { variation } : {}),
+    width: viewport === 'desktop' ? 1280 : 390,
+    height: viewport === 'desktop' ? 800 : 844,
+    alt: `Styled’s ${page} page on a ${viewport}${variation ? ` in ${variation}` : ''}.`,
+    url: `https://themes.example/${name}.webp`,
+    size: 100,
+    sha256: sha(name)
+  };
+};
+
+/**
+ * A catalogue release offering two kits: Shop, Home with both covers, Products with a desktop one, About with none;
+ * and Styled, its Home on both screens and its Products on a desktop, in its own style, Dusk and Ember.
+ */
 const offers = {
   siteKits: [
     {
@@ -98,15 +140,45 @@ const offers = {
       ],
       home: 'home',
       samplePictures: false
+    },
+    {
+      id: 'styled',
+      name: 'Styled',
+      description: '',
+      siteTypes: ['business'],
+      tags: [],
+      pages: [
+        { key: 'home', title: 'Home' },
+        { key: 'products', title: 'Products' }
+      ],
+      home: 'home',
+      samplePictures: false
     }
   ],
-  styleVariations: [{ id: 'dusk', name: 'Dusk', swatches: ['#101820', '#f2efe9', '#e07a5f'] }],
+  styleVariations: [
+    { id: 'dusk', name: 'Dusk', swatches: ['#101820', '#f2efe9', '#e07a5f'] },
+    { id: 'ember', name: 'Ember', swatches: ['#2b1d14', '#fbf3ea', '#c2410c'] }
+  ],
   fonts: [],
   covers: [
-    { page: 'home', viewport: 'desktop', width: 1280, height: 800, alt: 'Shop’s Home page on a desktop.', sha: 'home-desktop' },
-    { page: 'home', viewport: 'phone', width: 390, height: 844, alt: 'Shop’s Home page on a phone.', sha: 'home-phone' },
-    { page: 'products', viewport: 'desktop', width: 1280, height: 800, alt: 'Shop’s Products page on a desktop.', sha: 'products-desktop' }
-  ].map(({ sha: name, ...c }) => ({ ...c, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) }))
+    ...[
+      { page: 'home', viewport: 'desktop', width: 1280, height: 800, alt: 'Shop’s Home page on a desktop.', sha: 'home-desktop' },
+      { page: 'home', viewport: 'phone', width: 390, height: 844, alt: 'Shop’s Home page on a phone.', sha: 'home-phone' },
+      {
+        page: 'products',
+        viewport: 'desktop',
+        width: 1280,
+        height: 800,
+        alt: 'Shop’s Products page on a desktop.',
+        sha: 'products-desktop'
+      }
+    ].map(({ sha: name, ...c }) => ({ ...c, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) })),
+    ...[undefined, 'dusk', 'ember'].flatMap((v) => [
+      styledCover('home', 'desktop', v),
+      styledCover('home', 'phone', v),
+      styledCover('products', 'desktop', v)
+    ])
+  ]
 };
 
 async function bundle(): Promise<string> {
@@ -160,7 +232,8 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
 
   /** Opens the page, with each catalogue picture answered in turn by `answers` (none: it never answers). */
   async function open(answers: Record<string, unknown[]>) {
-    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    // Tall enough to show every preview at once: the editor's styles let no page scroll.
+    context = await browser.newContext({ viewport: { width: 1200, height: 2000 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -177,19 +250,23 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await page.locator('#catalogue .kit-inspect').waitFor();
   }
 
-  /** What a picture says it is: the text its bridge drew into it. */
+  /** What a picture says it is: the text its bridge drew into it (a catalogue picture's, its SHA-256). */
   const named = (selector: string) =>
-    page.evaluate<string | null>(`(() => {
+    page.evaluate<string | null>(`(async () => {
       const img = document.querySelector(${JSON.stringify(selector)});
       if (!img) return null;
-      if (img.src.startsWith('data:')) return decodeURIComponent(img.src).split('<desc>')[1].split('</desc>')[0];
-      return 'blob';
+      const svg = img.src.startsWith('data:') ? decodeURIComponent(img.src) : await (await fetch(img.src)).text();
+      return svg.split('<desc>')[1].split('</desc>')[0];
     })()`);
 
   it('shows Home’s desktop cover from the release loaded now, with the style named beside it, and asks the catalogue nothing for it', async () => {
     await open({});
     const kit = foundation.siteKits!.find((k) => k.id === 'business')!;
-    const home = kit.covers!.find((c) => c.page === kit.pages.find((p) => p.route === '/')!.key && c.viewport === 'desktop')!;
+    const own = kit.covers!.find(
+      (c) => c.page === kit.pages.find((p) => p.route === '/')!.key && c.viewport === 'desktop' && !c.variation
+    )!;
+    // Its picture drawn in Night, the style named beside it, never the kit's own (#5133).
+    const home = { file: own.file.replace(/^covers\/desktop\.(.*)\.webp$/, 'covers/desktop-style.$1.night.webp') };
     // Asked for by the release loaded now: its digest, or for a release without one, the catalogue it was loaded in.
     await expect.poll(() => named('#installed img')).toBe(`foundation ${home.file} ${foundation.digest ?? 'loaded 1'}`);
     // Decorative at a glance: the card it sits in names the kit.
@@ -231,9 +308,8 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     });
     const desktop = page.locator('#catalogue .kit-screen[data-viewport="desktop"]');
     const phone = page.locator('#catalogue .kit-screen[data-viewport="phone"]');
-    // The variation the release names, by its name and swatches, and that the covers were drawn in another style.
-    expect(await page.locator('#catalogue .kit-variation').innerText()).toContain('Dusk');
-    expect(await page.locator('#catalogue .kit-variation-note').innerText()).toBe('The pictures show the kit’s own style.');
+    // The style the covers are drawn in, by its name, with nothing said of another style (#5133).
+    expect(await page.locator('#catalogue .kit-variation').innerText()).toBe('Harbor default');
     // Only the pages that have covers, Home first and chosen.
     const pages = page.getByRole('group', { name: 'Shop pages' }).getByRole('button');
     expect(await pages.allInnerTexts()).toEqual(['Home', 'Products']);
@@ -249,7 +325,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await desktop.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('ready');
     expect(await desktop.getByRole('img').getAttribute('alt')).toBe('Shop’s Home page on a desktop.');
-    expect(await named('#catalogue .kit-screen[data-viewport="desktop"] img')).toBe('blob');
+    expect(await named('#catalogue .kit-screen[data-viewport="desktop"] img')).toBe(sha('home-desktop'));
     expect(await desktop.locator('figcaption').innerText()).toBe('Home on a desktop');
     // Products isn't asked for until it is chosen.
     expect(await page.evaluate<string[]>('window.__catalogueAsks')).not.toContain(sha('products-desktop'));
@@ -277,5 +353,47 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       .poll(() => page.evaluate<number>('document.querySelector("#catalogue .kit-screen[data-viewport=desktop] img").naturalWidth'))
       .toBeGreaterThan(0);
     expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => s === sha('home-desktop'))).toHaveLength(2);
+  });
+
+  it('follows the style chosen, keeping the page chosen, and never shows another style’s picture under its name (#5133)', async () => {
+    await open({
+      [sha('styled-home-desktop')]: [{ state: 'ready' }],
+      [sha('styled-products-desktop')]: [{ state: 'ready' }, { state: 'ready' }]
+    });
+    const desktop = page.locator('#styled .kit-screen[data-viewport="desktop"]');
+    const shown = () => named('#styled .kit-screen[data-viewport="desktop"] img');
+    const style = (id: string | undefined) => page.evaluate(`window.__style(${id === undefined ? 'undefined' : JSON.stringify(id)})`);
+    const answer = (name: string) => page.evaluate<boolean>(`window.__answer(${JSON.stringify(sha(name))}, { state: 'ready' })`);
+    const settle = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    const label = page.locator('#styled .kit-variation-name');
+    await expect.poll(shown).toBe(sha('styled-home-desktop'));
+    expect(await label.innerText()).toBe('Harbor default');
+    const pages = page.getByRole('group', { name: 'Styled pages' }).getByRole('button');
+    await pages.nth(1).click();
+    await expect.poll(shown).toBe(sha('styled-products-desktop'));
+
+    // Dusk chosen: Products stays chosen, named Dusk, and loading until Dusk's own picture comes, never the last one.
+    await style('dusk');
+    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    expect(await label.innerText()).toBe('Dusk');
+    expect(await desktop.locator('.kit-cover').getAttribute('data-state')).toBe('loading');
+    expect(await desktop.locator('img').count()).toBe(0);
+    expect(await page.evaluate<string[]>('window.__catalogueAsks')).toContain(sha('styled-products-desktop-dusk'));
+    // Ember chosen before Dusk's picture came: Dusk's coming late is never drawn under Ember's name.
+    await style('ember');
+    expect(await label.innerText()).toBe('Ember');
+    expect(await answer('styled-products-desktop-dusk')).toBe(true);
+    await settle();
+    expect(await desktop.locator('.kit-cover').getAttribute('data-state')).toBe('loading');
+    expect(await desktop.locator('img').count()).toBe(0);
+    expect(await answer('styled-products-desktop-ember')).toBe(true);
+    await expect.poll(shown).toBe(sha('styled-products-desktop-ember'));
+    expect(await desktop.getByRole('img').getAttribute('alt')).toBe('Styled’s products page on a desktop in ember.');
+    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+
+    // Back to the kit's own style: its own picture again, under its own name.
+    await style(undefined);
+    expect(await label.innerText()).toBe('Harbor default');
+    await expect.poll(shown).toBe(sha('styled-products-desktop'));
   });
 });

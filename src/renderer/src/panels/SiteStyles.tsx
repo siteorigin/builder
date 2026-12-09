@@ -1469,7 +1469,7 @@ function catalogueCovers({ theme, release }: Extract<ProjectThemeChoice, { kind:
   const kit = offers.siteKits.find((k) => k.id === offers.defaultKit) ?? offers.siteKits[0];
   if (!kit) return null;
   const pages = catalogueKitCovers(offers, kit.id);
-  return pages.length ? { kit, pages, variation: catalogueVariation(theme.name, offers, kit.variation, kit.variation) } : null;
+  return pages.length ? { kit, pages, variation: catalogueVariation(theme.name, offers, kit.variation) } : null;
 }
 
 /**
@@ -1817,7 +1817,7 @@ function ThemeChooser({
           name={nextCovers.kit.name}
           subtitle={`A site kit of the ${next.name} theme`}
           pages={nextCovers.pages}
-          variation={installedVariation(next, nextCovers.kit.variation, nextCovers.kit.variation)}
+          variation={installedVariation(next, nextCovers.kit.variation)}
           onClose={() => setInspecting(false)}
         />
       )}

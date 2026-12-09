@@ -266,6 +266,37 @@ describe('the verifier refuses', () => {
       [withRelease((r) => (r.offers.siteKits[0].variation = 'dawn')), `${at}.offers.siteKits.0.variation`, /style variation "dawn"/],
       [withRelease((r) => (r.offers.covers[0].page = 'contact')), `${at}.offers.covers.0.page`, /page "contact", which the kit lacks/],
       [withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0] })), `${at}.offers.covers.1`, /second desktop cover/],
+      // A cover in another style names one the release has (#5133), never the kit's own, and once per page and screen.
+      [
+        withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0], variation: 'dawn' })),
+        `${at}.offers.covers.1.variation`,
+        /style variation "dawn", which the release lacks/
+      ],
+      [
+        withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0], variation: 'dusk' })),
+        `${at}.offers.covers.1.variation`,
+        /kit's own style variation "dusk"/
+      ],
+      [
+        withRelease((r) => {
+          delete r.offers.siteKits[0].variation;
+          // Two pictures of one page and screen in one style, wherever they are and however their bytes differ.
+          const own = r.offers.covers[0];
+          const other = { sha256: digestOf('e'), url: 'https://themes.example.com/aurora/covers/other.webp' };
+          r.offers.covers.push({ ...own, variation: 'dusk' }, { ...own, variation: 'dusk', ...other });
+        }),
+        `${at}.offers.covers.2`,
+        /second desktop cover of that page in that style/
+      ],
+      [
+        withRelease((r) => {
+          // Dawn drawn on a desktop only, and of Home only.
+          r.offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fdf6e3'] });
+          r.offers.covers.push({ ...r.offers.covers[0], variation: 'dawn' });
+        }),
+        `${at}.offers.covers`,
+        /kit "business" in the style variation "dawn", but none of its page "home" on a phone screen/
+      ],
       [withRelease((r) => (r.archive.url = 'http://themes.example.com/a.sopack')), `${at}.archive.url`, /not an https URL/],
       [
         withRelease((r) => (r.offers.covers[0].url = 'https://user:secret@themes.example.com/c.webp')),
@@ -292,6 +323,50 @@ describe('the verifier refuses', () => {
       expect(v?.reason, path).toMatch(why);
       expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
     }
+  });
+
+  it('takes a kit’s covers in each other style of the release beside its own, each page and screen once a style (#5133)', () => {
+    const i = withRelease((r) => {
+      r.offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fdf6e3'] });
+      const own = r.offers.covers[0];
+      for (const page of ['home', 'about'])
+        for (const viewport of ['desktop', 'phone'] as const)
+          r.offers.covers.push({
+            ...own,
+            page,
+            viewport,
+            variation: 'dawn',
+            sha256: digestOf('a'),
+            url: `https://themes.example.com/aurora/covers/dawn-${page}-${viewport}.webp`
+          });
+    });
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))).toBeNull();
+    expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).not.toThrow();
+  });
+
+  it('takes as many covers as a release’s pack can hold, every page on both screens in each style, and no more (#5133)', () => {
+    // One kit of 60 pages drawn in its own style and 20 others: 2,520 covers.
+    const many = () =>
+      withRelease((r) => {
+        const own = r.offers.covers[0];
+        const kit = r.offers.siteKits[0];
+        delete kit.variation;
+        kit.pages = Array.from({ length: 60 }, (_, p) => ({ key: p ? `page-${p}` : kit.home, title: `Page ${p}` }));
+        const styles = Array.from({ length: 20 }, (_, s) => `style-${s}`);
+        r.offers.styleVariations = styles.map((id) => ({ id, name: id, swatches: ['#000000'] }));
+        r.offers.covers = [undefined, ...styles].flatMap((variation) =>
+          kit.pages.flatMap((p) =>
+            (['desktop', 'phone'] as const).map((viewport) => ({ ...own, page: p.key, viewport, ...(variation ? { variation } : {}) }))
+          )
+        );
+      });
+    const taken = many();
+    expect(taken.themes[0].releases[0].offers.covers).toHaveLength(2520);
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(taken)))))).toBeNull();
+    const past = many();
+    const covers = past.themes[0].releases[0].offers.covers;
+    while (covers.length <= 4096) covers.push({ ...covers[0] });
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(past)))))?.reason).toMatch(/offers\.covers: .*4096/);
   });
 
   it('takes a kit whose Home is any one of its pages, not only its first (#4990)', () => {

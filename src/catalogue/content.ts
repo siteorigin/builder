@@ -196,7 +196,8 @@ export interface SiteKit extends ContentCard {
   collections?: KitCollection[];
   /**
    * Pictures of its pages as a visitor first sees them, drawn when the theme is built: each page at every one of
-   * COVER_VIEWPORTS, in the kit's page order. Absent when the build drew none.
+   * COVER_VIEWPORTS, in the kit's page order, in the kit's own style and again in each other style variation of the
+   * theme (#5133). Absent when the build drew none.
    */
   covers?: KitCover[];
   /**
@@ -217,11 +218,19 @@ export const COVER_VIEWPORTS = {
 
 export type CoverViewport = keyof typeof COVER_VIEWPORTS;
 
-/** One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, as a WebP file in the release. */
+/**
+ * One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, in the style the kit is made in or in another
+ * of the theme's style variations (#5133), as a WebP file in the release.
+ */
 export interface KitCover {
   /** The page's key in the kit. */
   page: string;
   viewport: CoverViewport;
+  /**
+   * The style variation it is drawn in, when it is not the one the kit is made in: one of the theme's, never the kit's
+   * own `variation`. Absent for the kit's own style.
+   */
+  variation?: string;
   /** Its release file (coverFile). */
   file: string;
   width: number;
@@ -299,12 +308,17 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
 }
 
 /**
- * The release file of a kit page's cover: `covers/<viewport>.<kit>.<page>.webp`, which no two covers share, since a
- * kit's ID and a page's key hold no dots, and whose name never starts with one a computer reserves (a kit named `con`).
- * IDs too long for a release file name are shortened, and told apart by a hash of the whole of both.
+ * The release file of a kit page's cover: `covers/<viewport>.<kit>.<page>.webp` in the kit's own style, and
+ * `covers/<viewport>-style.<kit>.<page>.<variation>.webp` in another of the theme's style variations (#5133). No two
+ * covers share one, since a kit's ID, a page's key and a variation's ID hold no dots and the two kinds start apart, and
+ * none starts with a name a computer reserves (a kit named `con`). IDs too long for a release file name are shortened,
+ * and told apart by a hash of the whole of them.
  */
-export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
-  return `covers/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
+export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
+  if (variation === undefined) return `covers/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
+  const stem = `${kitId}.${pageKey}.${variation}`;
+  const short = `${kitId.slice(0, 28)}.${pageKey.slice(0, 28)}.${variation.slice(0, 16)}.${sha256Hex(stem).slice(0, 24)}`;
+  return `covers/${viewport}-style.${stem.length <= 96 ? stem : short}.webp`;
 }
 
 /** The file of a kit page's full-length capture: `captures/<viewport>.<kit>.<page>.webp`, named as coverFile names a cover. */

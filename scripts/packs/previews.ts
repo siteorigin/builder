@@ -421,10 +421,12 @@ const COVER_WEBP = { quality: 80, effort: 6 } as const;
 /** Where the site's own head files are asked for; a cover has none of the site's icons to show, and needs none. */
 const SITE_HEAD_FILES = /^\/(favicon\.(ico|png|svg)|apple-touch-icon(-[\w-]+)?\.png|manifest\.webmanifest)$/;
 
-/** A page of a site kit, rendered as the exported site serves it. */
+/** A page of a site kit, rendered as the exported site serves it, in the kit's own style or another `variation`. */
 export interface KitPageHtml {
   kit: SiteKit;
   page: KitPage;
+  /** The style variation it is made in when not the kit's own (KitCover.variation). */
+  variation?: string;
   html: string;
 }
 
@@ -472,44 +474,65 @@ export async function renderSitePages(generated: Map<string, string>, state: Pro
 }
 
 /**
- * Every page of each of the pack's site kits as a visitor first sees it: each kit made as New project makes it (its
- * pages, header and footer, collections, style variation and sample pictures), generated, and every page rendered
- * whole (renderSitePages). The pack is the registered theme of its ID (registerPacks), as when the build draws.
+ * The styles each kit's covers are drawn in (#5133): the kit's own (undefined), then each of the theme's style variations
+ * but the kit's own, in the theme's order, as New project offers them to choose.
  */
-export async function kitPagesHtml(pack: ThemePack): Promise<KitPageHtml[]> {
+export function coverStyles(pack: Pick<ThemePack, 'styleVariations'>, kit: Pick<SiteKit, 'variation'>): (string | undefined)[] {
+  return [undefined, ...(pack.styleVariations ?? []).map((v) => v.id).filter((id) => id !== kit.variation)];
+}
+
+/**
+ * Every page of each of the pack's site kits as a visitor first sees it, in each of the kit's cover styles
+ * (coverStyles), or with `styles` false in its own alone: each kit made as New project makes it (its pages, header and
+ * footer, collections, style variation and sample pictures, or the variation chosen in place of its own), generated,
+ * and every page rendered whole (renderSitePages). The pack is the registered theme of its ID (registerPacks), as when
+ * the build draws.
+ */
+export async function kitPagesHtml(pack: ThemePack, { styles = true }: { styles?: boolean } = {}): Promise<KitPageHtml[]> {
   const out: KitPageHtml[] = [];
-  for (const kit of pack.siteKits ?? []) {
-    // The same kit makes the same IDs, so the same pages render the same html and their covers are found in the cache.
-    const { state, generated } = withFixedIds(() => {
-      const state = createStarterState(kit.id, COVER_SITE_NAME, true, pack.id);
-      // Shop sections show sample products: a cover reads no store.
-      return { state, generated: generateProject(state, { shopSamples: true }) };
-    });
-    const pageIds = kit.pages.map((p) => {
-      const id = state.site.pageOrder.find((pageId) => state.pages[pageId].route === p.route);
-      if (!id) throw new Error(`${pack.id}: the ${kit.name} site kit made no page at ${p.route} for "${p.key}".`);
-      return id;
-    });
-    const html = await renderSitePages(generated, state, pageIds);
-    kit.pages.forEach((page, i) => out.push({ kit, page, html: html[i] }));
-  }
+  for (const kit of pack.siteKits ?? [])
+    for (const variation of styles ? coverStyles(pack, kit) : [undefined]) {
+      // The same kit makes the same IDs, so the same pages render the same html and their covers are found in the cache.
+      const { state, generated } = withFixedIds(() => {
+        const state = createStarterState(kit.id, COVER_SITE_NAME, true, pack.id, variation);
+        // Shop sections show sample products: a cover reads no store.
+        return { state, generated: generateProject(state, { shopSamples: true }) };
+      });
+      const pageIds = kit.pages.map((p) => {
+        const id = state.site.pageOrder.find((pageId) => state.pages[pageId].route === p.route);
+        if (!id) throw new Error(`${pack.id}: the ${kit.name} site kit made no page at ${p.route} for "${p.key}".`);
+        return id;
+      });
+      const html = await renderSitePages(generated, state, pageIds);
+      kit.pages.forEach((page, i) => out.push({ kit, page, ...(variation ? { variation } : {}), html: html[i] }));
+    }
   return out;
 }
 
-/** What a cover says it shows, for a reader who cannot see it. */
+/** The name of a theme's style variation `id`, as a person reads it. */
+const variationName = (pack: Pick<ThemePack, 'styleVariations'>, id: string) => pack.styleVariations?.find((v) => v.id === id)?.name ?? id;
+
+/** What a cover says it shows, for a reader who cannot see it: in another style than the kit's own, which. */
 export function coverAlt(
-  pack: Pick<ThemePack, 'name'>,
+  pack: Pick<ThemePack, 'name' | 'styleVariations'>,
   kit: Pick<SiteKit, 'name'>,
   page: Pick<KitPage, 'title'>,
-  viewport: CoverViewport
+  viewport: CoverViewport,
+  variation?: string
 ): string {
-  return `${pack.name}: the ${page.title} page of its ${kit.name} site kit, ${viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`;
+  const style = variation === undefined ? '' : ` in its ${variationName(pack, variation)} style`;
+  return `${pack.name}: the ${page.title} page of its ${kit.name} site kit${style}, ${viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`;
 }
 
-/** A kit page on one screen, and the pictures of it to draw or found already drawn: its cover, its capture, or both. */
+/**
+ * A kit page on one screen, in the kit's own style or another `variation` (#5133), and the pictures of it to draw or
+ * found already drawn: its cover, its capture (in the kit's own style only), or both.
+ */
 interface KitPageDoc {
+  pack: ThemePack;
   kit: SiteKit;
   page: KitPage;
+  variation?: string;
   viewport: CoverViewport;
   html: string;
   /** Its cover: its release file and where it is cached. */
@@ -518,9 +541,9 @@ interface KitPageDoc {
   capture?: { file: string; cached: string };
 }
 
-/** `name` for a kit page's picture in messages: its kit, page and screen. */
-const coverName = (d: Pick<KitPageDoc, 'kit' | 'page' | 'viewport'>) =>
-  `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
+/** `name` for a kit page's picture in messages: its kit, page, style when not the kit's own, and screen. */
+const coverName = (d: Pick<KitPageDoc, 'pack' | 'kit' | 'page' | 'variation' | 'viewport'>) =>
+  `the ${d.kit.name} site kit's ${d.page.title} page${d.variation === undefined ? '' : ` in its ${variationName(d.pack, d.variation)} style`} on a ${d.viewport} screen`;
 
 /** The kinds of request whose answer shows on a page's first screen (Playwright's resource types). */
 const DRAWN = new Set(['document', 'stylesheet', 'image', 'media', 'font', 'texttrack']);
@@ -852,11 +875,12 @@ export function captureAlt(
 
 /**
  * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
- * page loaded once for its pictures: with `opts.covers`, its cover, and with `opts.captures`, its full-length capture.
- * Each picture is found in `cacheDir` when the same page was drawn with the same fonts and pictures before. `files` and
- * `opts.media` are as renderPreviews takes them. A kit gets all its covers or none, and all its captures or none: with
- * `opts.require`, a picture that cannot be drawn whole, or one heavier than its screen allows, fails the build; without
- * it, its kit goes without that kind of picture.
+ * page loaded once for its pictures: with `opts.covers`, its cover in each of the kit's cover styles (#5133), and with
+ * `opts.captures`, its full-length capture in the kit's own style. Each picture is found in `cacheDir` when the same page
+ * was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
+ * gets all its covers, in every style, or none, and all its captures or none: with `opts.require`, a picture that cannot
+ * be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without that kind of
+ * picture.
  */
 export async function renderKitPictures(
   pack: ThemePack,
@@ -879,19 +903,28 @@ export async function renderKitPictures(
         JSON.stringify([CAPTURE_RENDERER, CAPTURE_VIEWPORTS[viewport], CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
       )
       .digest('hex');
-  const docs: KitPageDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
+  // The html is the page in its style, its tokens and fonts included, so a style that draws it differently has a key of
+  // its own; two that draw it the same share the picture, each under its own release file.
+  // Captures alone need the kit's own style alone.
+  const pages = await kitPagesHtml(pack, { styles: opts.covers !== false });
+  const docs: KitPageDoc[] = pages.flatMap(({ kit, page, variation, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
       const key = (settings: string) => createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
       const capture = key(captureSettings(viewport));
       return {
+        pack,
         kit,
         page,
+        ...(variation ? { variation } : {}),
         viewport,
         html,
         ...(opts.covers !== false
-          ? { cover: { file: coverFile(kit.id, page.key, viewport), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) } }
+          ? {
+              cover: { file: coverFile(kit.id, page.key, viewport, variation), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) }
+            }
           : {}),
-        ...(opts.captures
+        // A capture shows the kit in its own style only.
+        ...(opts.captures && variation === undefined
           ? {
               capture: {
                 file: captureFile(kit.id, page.key, viewport),
@@ -970,7 +1003,15 @@ export async function renderKitPictures(
           );
           continue;
         }
-        made.push({ page: d.page.key, viewport: d.viewport, file: shot.file, width, height, alt: coverAlt(pack, kit, d.page, d.viewport) });
+        made.push({
+          page: d.page.key,
+          viewport: d.viewport,
+          ...(d.variation ? { variation: d.variation } : {}),
+          file: shot.file,
+          width,
+          height,
+          alt: coverAlt(pack, kit, d.page, d.viewport, d.variation)
+        });
         own.set(shot.file, webp);
       }
       if (kitProblems(kit, problems, 'covers')) return withoutCovers(kit);
@@ -993,7 +1034,7 @@ export async function renderKitPictures(
       const problems: string[] = [];
       const made: KitCapture[] = [];
       const own = new Map<string, Buffer>();
-      for (const d of docs.filter((x) => x.kit === kit)) {
+      for (const d of docs.filter((x) => x.kit === kit && x.capture)) {
         const shot = d.capture!;
         const found = failed.has(shot.file) ? null : cachedCapture(shot.cached, CAPTURE_VIEWPORTS[d.viewport]);
         if (!found) {

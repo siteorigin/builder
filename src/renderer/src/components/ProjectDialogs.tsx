@@ -355,17 +355,20 @@ function StarterArt({
   );
 }
 
-/** A kit starter's covers from the theme's installed release (#4990); none for the blank site, the showcase or a kit without. */
-function starterCovers(themeId: string, starter: StarterId) {
+/**
+ * A kit starter's covers in style `variation` (none: the kit's own) from the theme's installed release (#4990, #5133);
+ * none for the blank site, the showcase or a kit without.
+ */
+function starterCovers(themeId: string, starter: StarterId, variation: string | undefined) {
   const theme = findTheme(themeId);
   const kit = starter === 'blank' || starter === 'showcase' ? undefined : theme?.siteKits?.find((k) => k.id === starter);
-  return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit) } : null;
+  return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit, variation) } : null;
 }
 
 /**
- * What a starter makes, as New project pictures it: a site kit by its release's own cover of Home (#4990), with the
- * style it will be made in named beside it; the blank site, the showcase and a kit its release drew no covers of by
- * StarterArt.
+ * What a starter makes, as New project pictures it: a site kit by its release's cover of Home in the style it will be
+ * made in (#4990, #5133), that style named beside it; the blank site, the showcase and a kit its release drew no covers
+ * of in that style by StarterArt.
  */
 function StarterPicture({
   starter,
@@ -379,13 +382,13 @@ function StarterPicture({
   variation?: string;
 }) {
   const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
-  const covers = starterCovers(themeId, starter);
+  const covers = starterCovers(themeId, starter, variation);
   if (!covers || !hasCovers(covers.pages)) return art;
   return (
     <KitCoverCard
       className="starter-art cover"
       pages={covers.pages}
-      variation={installedVariation(covers.theme, variation, covers.kit.variation)}
+      variation={installedVariation(covers.theme, variation)}
       fallback={art}
     />
   );

@@ -2140,14 +2140,20 @@ describe('site kit covers (#5058)', () => {
     const { pack, files } = await loadPackDir(dir, bundled(root));
     expect(pack.siteKits!.length).toBeGreaterThan(1);
     for (const kit of pack.siteKits!) {
-      // Each page, in the kit's order, at desktop width and then on a phone.
-      expect(kit.covers!.map((c) => `${c.page} ${c.viewport}`)).toEqual(kit.pages.flatMap((p) => [`${p.key} desktop`, `${p.key} phone`]));
+      // Each page, in the kit's order, at desktop width and then on a phone, in its own style and any other it is drawn in.
+      const styles = [...new Set(kit.covers!.map((c) => c.variation))];
+      expect(styles[0]).toBeUndefined();
+      for (const style of styles)
+        expect(kit.covers!.filter((c) => c.variation === style).map((c) => `${c.page} ${c.viewport}`)).toEqual(
+          kit.pages.flatMap((p) => [`${p.key} desktop`, `${p.key} phone`])
+        );
       for (const c of kit.covers!) {
         const screen = COVER_VIEWPORTS[c.viewport];
-        expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport));
+        expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport, c.variation));
         expect([c.width, c.height]).toEqual([screen.width, screen.height]);
+        const style = c.variation ? ` in its ${pack.styleVariations!.find((v) => v.id === c.variation)!.name} style` : '';
         expect(c.alt).toBe(
-          `Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`
+          `Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit${style}, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`
         );
         expect(files.get(c.file)!.size).toBeLessThanOrEqual(screen.maxBytes);
         const picture = await sharp(join(dir, c.file)).metadata();
@@ -2248,6 +2254,90 @@ describe('site kit covers (#5058)', () => {
     await expect(loadPackDir(third.dir, bundled(third.root))).rejects.toThrow(
       'covers/phone.business.home.webp is 360×844, but the pack lists 390×844.'
     );
+  });
+
+  /** Business's covers drawn again in `variation`: each of its own covers' pictures, listed under its file in that style. */
+  const styled = (dir: string, variation: string) =>
+    edit(dir, (m) => {
+      const kit = business(m);
+      for (const c of kit.covers!.filter((x) => !x.variation)) {
+        const file = coverFile(kit.id, c.page, c.viewport, variation);
+        cpSync(join(dir, c.file), join(dir, file));
+        m.files[file] = m.files[c.file];
+        kit.covers!.push({ ...c, variation, file });
+      }
+    });
+
+  it('loads a kit’s covers in another of the theme’s style variations beside its own, and the editor can show them (#5133)', async () => {
+    const { root, dir } = foundationCopy();
+    styled(dir, 'night');
+    const { pack, files } = await loadPackDir(dir, bundled(root));
+    const kit = pack.siteKits!.find((k) => k.id === 'business')!;
+    const night = kit.covers!.filter((c) => c.variation === 'night');
+    expect(night.map((c) => `${c.page} ${c.viewport}`)).toEqual(kit.pages.flatMap((p) => [`${p.key} desktop`, `${p.key} phone`]));
+    expect(night[0].file).toBe('covers/desktop-style.business.home.night.webp');
+    registerPackFiles(pack.id, files);
+    expect(await packPreview(pack.id, night[0].file)).toMatch(/^data:image\/webp;base64,./);
+  });
+
+  it('refuses covers in another style that the theme lacks, that are the kit’s own, or that miss a page or a screen (#5133)', async () => {
+    const cases: Array<[string, (dir: string) => void, string]> = [
+      [
+        'covers in a style the theme does not have',
+        (dir) => styled(dir, 'dawn'),
+        'Site kit Business\'s cover of the page "home" is drawn in the style variation "dawn", which the pack does not have.'
+      ],
+      [
+        'covers that name the kit’s own style',
+        (dir) => {
+          styled(dir, 'night');
+          edit(dir, (m) => (business(m).variation = 'night'));
+        },
+        'Site kit Business\'s cover of the page "home" names the kit\'s own style variation "night": its own covers name none.'
+      ],
+      [
+        'a page with no cover on a phone in that style',
+        (dir) => {
+          styled(dir, 'night');
+          edit(dir, (m) => {
+            const kit = business(m);
+            const at = kit.covers!.findIndex((c) => c.variation === 'night' && c.viewport === 'phone');
+            delete m.files[kit.covers![at].file];
+            kit.covers!.splice(at, 1);
+          });
+        },
+        'Site kit Business has covers in the style variation "night", but none of the page "home" on a phone screen in it.'
+      ],
+      [
+        'a whole set in another style and none in the kit’s own',
+        (dir) => {
+          styled(dir, 'night');
+          edit(dir, (m) => {
+            const kit = business(m);
+            for (const c of kit.covers!.filter((x) => !x.variation)) delete m.files[c.file];
+            kit.covers = kit.covers!.filter((c) => c.variation);
+          });
+        },
+        'Site kit Business has covers, but none of the page "home" on a desktop screen.'
+      ],
+      [
+        'two of one page on one screen in that style',
+        (dir) => {
+          styled(dir, 'night');
+          edit(dir, (m) => {
+            const kit = business(m);
+            const first = kit.covers!.find((c) => c.variation === 'night')!;
+            kit.covers!.push({ ...first, file: 'covers/desktop-style.business.home.night2.webp' });
+          });
+        },
+        'Site kit Business has two desktop covers of the page "home" in the style variation "night".'
+      ]
+    ];
+    for (const [name, change, reason] of cases) {
+      const { root, dir } = foundationCopy();
+      change(dir);
+      await expect(loadPackDir(dir, bundled(root)), name).rejects.toThrow(reason);
+    }
   });
 
   it('reads the size a WebP picture says it is, lossy, lossless or extended', async () => {

@@ -2,7 +2,8 @@
  * New project in two steps (#4988), in a real browser with its real styles: a gallery of every site kit of the installed
  * themes and of those the theme catalogue offers, filtered by kind of site and searched, that wraps rather than
  * scrolling sideways however many themes there are; a preview of each design with its pages on a desktop and a phone,
- * the other starting points of its theme and its styles; then the name, with the folder and sample images under
+ * the other starting points of its theme and its styles, the pictures redrawn in the style chosen (#5133); then the
+ * name, with the folder and sample images under
  * Project options, which opens itself for a problem with where the project goes; and Create, which downloads a
  * catalogue theme first and then makes the project, once.
  */
@@ -116,7 +117,10 @@ const css = [
 
 const HASH = (n: number) => n.toString(16).padStart(64, '0');
 
-/** A catalogue theme with `kits` site kits, each for `types`, the first with covers of its Home and its Menu page. */
+/**
+ * A catalogue theme with `kits` site kits, each for `types`, the first with covers of its Home and its Menu page in its
+ * own style and in Night.
+ */
 function entry(
   id: string,
   name: string,
@@ -154,18 +158,21 @@ function entry(
             home: 'home',
             samplePictures: true
           })),
-          covers: (['home', 'menu'] as const).flatMap((page, p) =>
-            (['desktop', 'phone'] as const).map((viewport, v) => ({
-              kit: kits[0].id,
-              page,
-              viewport,
-              width: viewport === 'desktop' ? 1440 : 390,
-              height: viewport === 'desktop' ? 900 : 844,
-              alt: `${kits[0].name} ${page} on a ${viewport}`,
-              url: `https://example.test/${id}/${page}-${viewport}.webp`,
-              sha256: HASH(n * 10 + p * 2 + v + 1),
-              size: 1
-            }))
+          covers: [undefined, 'night'].flatMap((variation, s) =>
+            (['home', 'menu'] as const).flatMap((page, p) =>
+              (['desktop', 'phone'] as const).map((viewport, v) => ({
+                kit: kits[0].id,
+                page,
+                viewport,
+                ...(variation ? { variation } : {}),
+                width: viewport === 'desktop' ? 1440 : 390,
+                height: viewport === 'desktop' ? 900 : 844,
+                alt: `${kits[0].name} ${page} on a ${viewport}${variation ? ` in ${variation}` : ''}`,
+                url: `https://example.test/${id}/${page}-${viewport}${variation ? `-${variation}` : ''}.webp`,
+                sha256: HASH(n * 10 + s * 4 + p * 2 + v + 1),
+                size: 1
+              }))
+            )
           )
         }
       }
@@ -398,6 +405,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
     );
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  /** What the naming step's picture shows: the file or digest its picture names, from the release or the catalogue. */
+  const summaryShot = () =>
+    page.evaluate<string | null>(`(async () => {
+      const img = document.querySelector('.np-summary img');
+      if (!img) return null;
+      const svg = img.src.startsWith('data:') ? decodeURIComponent(img.src) : await (await fetch(img.src)).text();
+      return svg.split('<desc>')[1].split('</desc>')[0];
+    })()`);
   const kitNames = foundation.siteKits!.map((k) => k.name);
 
   it('lists every kit of the installed themes and the catalogue’s, opens on the search, and never offers the showcase', async () => {
@@ -479,13 +494,93 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await more.allInnerTexts()).toEqual(['Café', 'Gallery', 'Blank site']);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
+    const alts = () => page.evaluate<string[]>(`[...document.querySelectorAll('.kit-screen img')].map((i) => i.getAttribute('alt'))`);
+    await expect.poll(alts).toEqual(['Café home on a desktop', 'Café home on a phone']);
+    // Night chosen: the pages are drawn in Night (#5133), its covers asked for by their own digests, named Night.
     await style.getByRole('radio', { name: 'Night' }).click();
     expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe('Night');
+    await expect.poll(alts).toEqual(['Café home on a desktop in night', 'Café home on a phone in night']);
+    expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16)]));
+    // Another page chosen stays chosen as the style changes back, in the theme's own style again.
+    await pages.nth(1).click();
+    await expect.poll(alts).toEqual(['Café menu on a desktop in night', 'Café menu on a phone in night']);
+    await style.getByRole('radio', { name: 'Harbor default' }).click();
+    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(alts).toEqual(['Café menu on a desktop', 'Café menu on a phone']);
+    expect(await page.getByText('pictures show', { exact: false }).count()).toBe(0);
     expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
     // Back to the gallery, on the card it was opened from.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
     await expect.poll(focused).toBe('CaféHarbor themeDownload');
+  });
+
+  it('redraws an installed design’s pages in the style chosen from its release, offline, and draws it instead in a style without covers (#5133)', async () => {
+    // Foundation as a release drawn with its kits' covers in Night too lists them; it drew none in its other styles.
+    const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
+    const styled: ThemePack = {
+      ...foundation,
+      siteKits: foundation.siteKits!.map((k) => ({
+        ...k,
+        covers: [
+          ...(k.covers ?? []),
+          ...(k.covers ?? []).map((c) => ({
+            ...c,
+            variation: night.id,
+            file: c.file.replace(/^covers\/(desktop|phone)\./, 'covers/$1-style.').replace(/\.webp$/, '.night.webp')
+          }))
+        ]
+      }))
+    };
+    await open({ installed: [styled] });
+    const kit = styled.siteKits![0];
+    await card(kit.name).click();
+    await page.getByRole('heading', { name: kit.name }).waitFor();
+    // What each picture shown says it is: the release file the bridge drew into it.
+    const drawn = () =>
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('.kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0])`
+      );
+    const own = kit.covers!.filter((c) => !c.variation && c.page === kit.pages.find((p) => p.route === '/')!.key);
+    await expect.poll(drawn).toEqual(own.map((c) => c.file));
+    const style = page.getByRole('radiogroup', { name: 'Style' });
+    const fetched = (await calls('app.catalogueImage')).length;
+    await style.getByRole('radio', { name: night.name }).click();
+    await expect.poll(drawn).toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
+    expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe(night.name);
+    // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
+    expect(await calls('app.catalogueImage')).toHaveLength(fetched);
+    // Another page looked at in Night.
+    const pages = page.getByRole('group', { name: `${kit.name} pages` }).getByRole('button');
+    await pages.nth(1).click();
+    // That page's pictures in Night, on a desktop and a phone.
+    const title = await pages.nth(1).innerText();
+    const key = kit.pages.find((p) => p.title === title)!.key;
+    const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === key).map((c) => c.file);
+    expect(looked).toHaveLength(2);
+    await expect.poll(drawn).toEqual(looked);
+    // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
+    const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
+    await style.getByRole('radio', { name: other.name }).click();
+    await expect.poll(() => page.locator('.kit-screen').count()).toBe(0);
+    expect(await page.locator('.np-preview-shots .starter-art').count()).toBe(1);
+    // Night again: the page looked at before is still the one shown, not Home.
+    await style.getByRole('radio', { name: night.name }).click();
+    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(drawn).toEqual(looked);
+    // Another of the theme's kits looked at and this one chosen again, it opens on its Home.
+    const more = page.getByRole('group', { name: `More from ${styled.name}` });
+    await more.getByRole('button', { name: styled.siteKits![1].name, exact: true }).click();
+    await page.getByRole('heading', { name: styled.siteKits![1].name }).waitFor();
+    await more.getByRole('button', { name: kit.name, exact: true }).click();
+    await page.getByRole('heading', { name: kit.name }).waitFor();
+    expect(await pages.nth(0).getAttribute('aria-pressed')).toBe('true');
+    // Carried to the name in Night, it is pictured by Home on a desktop in Night.
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;
+    await expect.poll(summaryShot).toBe(home.file);
+    expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
   });
 
   it('carries the design to the name, and keeps the folder and sample images under Project options', async () => {
@@ -549,6 +644,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
     expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    // The design carried to the name is pictured in the style chosen: Home on a desktop in Night (#5133).
+    await expect.poll(summaryShot).toBe(HASH(15));
     await page.locator('#new-project-name').fill('Harbour Rooms');
     await page.locator('#new-project-name').press('Enter');
     await page.getByRole('dialog', { name: 'Creating Harbour Rooms' }).waitFor();

@@ -182,6 +182,8 @@ const picture = {
 };
 const cover = z.strictObject({
   ...picture,
+  // The style variation the kit is drawn in when it isn't the kit's own (#5133).
+  variation: CONTENT_ID.optional(),
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000)
 });
@@ -199,7 +201,8 @@ const offers = z
     defaultKit: CONTENT_ID.optional(),
     styleVariations: z.array(z.strictObject({ id: CONTENT_ID, name, swatches: z.array(swatch).max(12) })).max(60),
     fonts: z.array(name).max(32),
-    covers: z.array(cover).max(2000),
+    // Every page on each screen in each style (#5133): as many as the release's pack may hold files (loader LIMITS).
+    covers: z.array(cover).max(4096),
     // As the manifest caps them (manifest-schema.ts): a release can't bring more.
     counts: z
       .strictObject({
@@ -230,17 +233,40 @@ const offers = z
         if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
         else if (!k.pages.some((p) => p.key === c.page))
           problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
-        const at = `${c.kit}/${c.page}/${c.viewport}`;
-        if (seen.has(at)) problem(`is a second ${c.viewport} ${what} of that page`, [list, i]);
+        // A cover in another style than the kit's own names one the release has; the kit's own names none.
+        const variation = 'variation' in c ? (c.variation as string | undefined) : undefined;
+        if (variation !== undefined && !variations.has(variation))
+          problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
+        else if (variation !== undefined && variation === k?.variation)
+          problem(`names its kit's own style variation "${variation}", which its own covers leave out`, [list, i, 'variation']);
+        const at = `${c.kit}/${variation ?? ''}/${c.page}/${c.viewport}`;
+        if (seen.has(at))
+          problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
       });
+      return seen;
     };
-    pictures('covers', 'cover');
+    const covered = pictures('covers', 'cover');
     pictures('renders', 'render');
     o.renders?.forEach((r, i) => {
       const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
       if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
     });
+    // A kit drawn in another style is drawn whole in it: every page on both screens, as the loader asks of a pack, so a
+    // picker that shows the style has a picture of each page to show (#5133).
+    const styled = new Map<string, Set<string>>();
+    for (const c of o.covers)
+      if (c.variation !== undefined && variations.has(c.variation) && kits.has(c.kit) && c.variation !== kits.get(c.kit)!.variation)
+        styled.set(c.kit, (styled.get(c.kit) ?? new Set()).add(c.variation));
+    for (const [kitId, styles] of styled)
+      for (const style of styles)
+        for (const p of kits.get(kitId)!.pages)
+          for (const viewport of ['desktop', 'phone'] as const)
+            if (!covered.has(`${kitId}/${style}/${p.key}/${viewport}`))
+              problem(
+                `has covers of the kit "${kitId}" in the style variation "${style}", but none of its page "${p.key}" on a ${viewport} screen`,
+                ['covers']
+              );
   });
 
 const release = z.strictObject({
