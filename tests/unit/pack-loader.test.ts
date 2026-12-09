@@ -295,8 +295,8 @@ describe('loading a theme pack release', () => {
       ],
       // One in a product too.
       [
-        { products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId: 'a_pic' }] }] },
-        /its sample shop shows "a_pic", which is not one of the pack's pictures/
+        { products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ url: 'https://example.com/loaf.jpg' }] }] },
+        /its sample shop shows "https:\/\/example\.com\/loaf\.jpg", which is not one of the pack's pictures/
       ],
       [shop({ assetId: '@media:nope' }), /its sample shop shows the sample picture "nope", which the pack does not have/],
       [shop({ assetId: `@media:${media}` }, 'Bread Loaves'), /malformed at siteKits\.0\.shopSamples\.collections\.0\.handle/]

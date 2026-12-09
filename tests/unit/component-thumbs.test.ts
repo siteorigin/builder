@@ -878,7 +878,11 @@ describe('a variant’s thumbnail (#3464)', () => {
     expect(withShop).not.toBe(before);
     // Another file under the same picture.
     state.assets.assets.cover = { ...state.assets.assets.cover, hash: 'two' };
-    expect(keyContent(state, grid)).not.toBe(withShop);
+    const rehashed = keyContent(state, grid);
+    expect(rehashed).not.toBe(withShop);
+    // The same file at another place.
+    state.assets.assets.cover = { ...state.assets.assets.cover, file: 'static/images/c2.webp' };
+    expect(keyContent(state, grid)).not.toBe(rehashed);
     // A component that is not a shop's shows none of it.
     expect(keyContent(state, hero)).toBe(heroBefore);
     // A site with a store reads that instead.

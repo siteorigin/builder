@@ -318,7 +318,8 @@ function replaceProblem(
   formDestination: (definitionId: string, prop: string) => boolean
 ): string | null {
   if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
-  const uses = imageUses(state, op.assetId);
+  // The site's sample shop (#5045) shows only in the editor, never to visitors: no place of the design's.
+  const uses = imageUses(state, op.assetId).filter((u) => !u.shop);
   if (uses.length > 1) return 'This picture is used in more than one place: choose another picture in each place instead.';
   const [use] = uses;
   if (!use) return null;

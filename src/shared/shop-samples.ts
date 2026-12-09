@@ -20,6 +20,8 @@ export const MAX_SAMPLE_PRODUCTS = 100;
 export const MAX_SAMPLE_COLLECTIONS = 48;
 
 const text = (max: number) => z.string().max(max);
+/** The longest description a picture of the catalogue has. */
+export const MAX_SAMPLE_ALT = 500;
 const handle = z.string().refine(isShopifyHandle, 'is not a Shopify handle (lowercase letters, digits, hyphens and underscores)');
 const gid = (type: ShopifyGidType) =>
   z.string().refine((v) => isShopifyGid(v, type), `is not a Shopify ${type} ID (gid://shopify/${type}/…)`);
@@ -31,10 +33,10 @@ const amount = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/, 'is not an amount suc
  * `@media:<id>`), or an https:// address.
  */
 const image = z.union([
-  z.strictObject({ assetId: z.string().min(1).max(200), alt: text(500).optional() }),
+  z.strictObject({ assetId: z.string().min(1).max(200), alt: text(MAX_SAMPLE_ALT).optional() }),
   z.strictObject({
     url: z.string().max(2048).refine(isHttpsAddress, 'is not an https:// address'),
-    alt: text(500).optional(),
+    alt: text(MAX_SAMPLE_ALT).optional(),
     width: z.number().int().positive().max(10000).optional(),
     height: z.number().int().positive().max(10000).optional()
   })
@@ -75,7 +77,7 @@ const collection = z.strictObject({
 });
 
 function isHttpsAddress(v: string): boolean {
-  if (/\s/.test(v)) return false;
+  if (/\s/.test(v) || !/^https:\/\/[^/?#]/i.test(v)) return false;
   try {
     const at = new URL(v);
     return at.protocol === 'https:' && !!at.hostname;

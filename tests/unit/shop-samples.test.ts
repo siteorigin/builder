@@ -12,6 +12,7 @@ import { combinationStates, hasChoices, startingOptions, variantOf } from '@shar
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
+import { contentModeRefusal } from '@pipeline/content-mode';
 import { assetPlaces } from '@engine/asset-places';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { publicationState } from '../../src/main/publication';
@@ -88,6 +89,15 @@ describe('reading a sample shop', () => {
     );
     expect(problem({ products: [{ ...bun, title: '  ' }] })).toContain('products.0.title');
     expect(problem({ products: [{ ...bun, images: [{ url: 'https://?cover' }] }] })).toContain('products.0.images.0');
+    expect(problem({ products: [{ ...bun, images: [{ url: 'https:/example.com/a.jpg' }] }] })).toContain('products.0.images.0');
+    expect(
+      problem({
+        collections: [
+          { handle: 'buns', title: 'Buns' },
+          { handle: 'rolls', title: 'Rolls', id: 'gid://shopify/Collection/site-buns' }
+        ]
+      })
+    ).toBe('collections name the ID "gid://shopify/Collection/site-buns" twice');
     expect(problem({ products: [bun], collections: [{ handle: 'buns', title: 'Buns', products: ['scone'] }] })).toBe(
       'collections.0.products name "scone", which is not a product'
     );
@@ -191,6 +201,7 @@ describe('the sample shop as the shop runtime reads it', () => {
   it('is none for a site that supplies none, or a catalogue that cannot be read', () => {
     expect(siteShopSamples(bakery(null))).toBeNull();
     expect(siteShopSamples(bakery({}))).toBeNull();
+    expect(siteShopSamples(bakery({ products: [], collections: [] }))).toBeNull();
     expect(siteShopSamples(bakery({ products: [{ handle: 'bun' }] }))).toBeNull();
     // One kind alone: the other is the built-in samples'.
     expect(siteShopSamples(bakery({ products: [{ handle: 'bun', title: 'Bun', price: '2' }] }))).toMatchObject({
@@ -270,6 +281,21 @@ describe('the sample shop in the project', () => {
       applyOperations(s, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other', keepAlt: true }]).state.site.shopSamples!
         .collections![0].image
     ).toEqual({ assetId: 'img-other', alt: 'Loaves' });
+    // A suggestion longer than the catalogue keeps, or none: the picture takes its collection's name.
+    s.assets.assets['img-other'].altSuggestion = 'R'.repeat(501);
+    const long = applyOperations(s, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }]).state;
+    expect(long.site.shopSamples!.collections![0].image).toEqual({ assetId: 'img-other' });
+    expect(validateState(long).filter((d) => d.code === 'SHOP_SAMPLES_INVALID' && d.message.includes('cannot be read'))).toEqual([]);
+  });
+
+  it('leaves Content mode to replace a page’s picture the sample shop also shows', () => {
+    const s = bakery();
+    const at = Object.values(s.pages).flatMap((p) =>
+      Object.values(p.nodes).flatMap((n) => (n.kind === 'instance' && 'image' in n.props ? [{ page: p, node: n }] : []))
+    )[0];
+    at.node.props.image = { assetId: 'img-bread', alt: 'Loaves' };
+    const content = { ...s, manifest: { ...s.manifest, editingMode: 'content' as const } };
+    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }])).toBeNull();
   });
 
   it('counts only images: an ID naming a document is no use of it', () => {
