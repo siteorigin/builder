@@ -126,7 +126,7 @@ describe('a published release, taken from the release build (#5064)', () => {
       [
         'another size',
         (r) => ({ ...r, archive: { ...r.archive, bytes: r.archive.bytes + 1 } }),
-        /could not be read \(it is not the \d+ bytes release\.json records\)/
+        /is not the archive release\.json records/
       ],
       ['another archive', (r) => ({ ...r, archive: { ...r.archive, sha256: '0'.repeat(64) } }), /is not the archive release\.json records/],
       ['another manifest', (r) => ({ ...r, manifestDigest: '0'.repeat(64) }), /pack\.json is not the manifest release\.json records/],

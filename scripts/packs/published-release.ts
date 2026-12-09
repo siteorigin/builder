@@ -124,19 +124,21 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
   const record = readReleaseRecord(releaseDir, id, commit);
   const where = `${id}/${record.archive.path}`;
   // The bytes checked are the bytes unpacked: read once, checked, and unpacked from a copy no one else writes.
+  const differs = `${where} is not the archive ${RELEASE_RECORD} records (its size or SHA-256 differs).`;
   const bytes = (() => {
+    const file = join(releaseDir, id, record.archive.path);
+    let size: number;
     try {
-      const file = join(releaseDir, id, record.archive.path);
-      // Its size first, so a file far larger than its record says is never read whole.
-      if (statSync(file).size !== record.archive.bytes)
-        throw new Error(`it is not the ${record.archive.bytes} bytes ${RELEASE_RECORD} records`);
-      return readFileSync(file);
+      size = statSync(file).size;
     } catch (e) {
       throw new Error(`${where} could not be read: ${(e as Error).message}`);
     }
+    // Its size first, so a file far larger than its record says is never read whole.
+    if (size !== record.archive.bytes) throw new Error(differs);
+    return readFileSync(file);
   })();
   if (bytes.length !== record.archive.bytes || sha256(bytes) !== record.archive.sha256)
-    throw new Error(`${where} is not the archive ${RELEASE_RECORD} records (its size or SHA-256 differs).`);
+    throw new Error(differs);
   const scratch = mkdtempSync(join(tmpdir(), 'so-published-release-'));
   const staged = join(dir, STAGING, id);
   try {
