@@ -11,10 +11,17 @@ export function effectiveTokens(state: ProjectState, scheme: PaletteScheme = 'li
   return siteTokens(state.site.themeId, state.tokens, scheme);
 }
 
-/** The tokens of a site on theme `themeId` with tokens document `tokens` (see effectiveTokens). */
-export function siteTokens(themeId: string, tokens: TokensDoc, scheme: PaletteScheme = 'light'): TokenDef[] {
-  const theme = getTheme(themeId);
-  const list: TokenDef[] = [...theme.tokens, ...tokens.custom];
+/**
+ * The tokens of a site on theme `themeId` with tokens document `tokens` (see effectiveTokens). `themeTokens`: the
+ * theme's own tokens as a release gave them (a stored design state's), in place of the installed pack's.
+ */
+export function siteTokens(
+  themeId: string,
+  tokens: TokensDoc,
+  scheme: PaletteScheme = 'light',
+  themeTokens: readonly TokenDef[] = getTheme(themeId).tokens
+): TokenDef[] {
+  const list: TokenDef[] = [...themeTokens, ...tokens.custom];
   const light = list.map((t) => (t.id in tokens.overrides ? { ...t, value: tokens.overrides[t.id] } : t));
   return scheme === 'dark' ? withDarkPalette(light, tokens.darkOverrides) : light;
 }

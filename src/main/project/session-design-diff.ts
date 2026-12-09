@@ -4,7 +4,7 @@
  * refs it compared (content hashes, so the same pair always compares alike), and each document read for one by its
  * blob's hash, so lookups from the branch list and from a prompt read nothing they read before.
  */
-import type { ComponentDefinition, PageDoc, SiteDoc, ThemeLock, TokensDoc } from '@shared/types';
+import type { ComponentDefinition, PageDoc, SiteDoc, ThemeLock, TokenDef, TokensDoc } from '@shared/types';
 import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
 import { getTheme } from '@catalogue/index';
 import { designSwatches, diffDesign, type DesignSide } from '@engine/design-diff';
@@ -73,6 +73,12 @@ async function sideOf(session: DesignDiffHost, manifest: Manifest): Promise<Desi
     if (typeof def.sourcePath === 'string') sources[def.id] = manifest.get(def.sourcePath) ?? '';
   }
   if (Object.keys(sources).length) side.sources = sources;
+  // The theme's own tokens as the state was saved with them: a list, or the state's tokens resolve against the pack
+  // installed now.
+  if (manifest.theme) {
+    const theme = await parsedDoc(session, manifest.theme);
+    if (Array.isArray(theme)) side.themeTokens = theme as TokenDef[];
+  }
   return side;
 }
 
@@ -96,10 +102,20 @@ async function compare(session: DesignDiffHost, entry: CachedDiff): Promise<Desi
     if (e instanceof Unreadable) return { ok: false, unavailable: 'state-unreadable' };
     throw e;
   }
+  // Only a side stored without its theme's tokens depends on the pack installed now.
   const themeId = (s: DesignSide) => (typeof s.site?.themeId === 'string' ? s.site.themeId : '');
-  entry.themes = [themeId(a), themeId(b)].map((id) => [id, getTheme(id)]);
+  entry.themes = [a, b].filter((s) => !s.themeTokens).map((s) => [themeId(s), getTheme(themeId(s))]);
   const diff = diffDesign(a, b);
-  return { ok: true, diff, swatches: designSwatches(diff, b) };
+  // Shared by every caller that asks for the pair: none can change what the next is given.
+  return deepFreeze({ ok: true, diff, swatches: designSwatches(diff, b) });
+}
+
+function deepFreeze<T>(v: T): T {
+  if (v && typeof v === 'object' && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const x of Object.values(v)) deepFreeze(x);
+  }
+  return v;
 }
 
 /**
@@ -144,8 +160,14 @@ export function compareDesignStates(session: DesignDiffHost, base: string, head:
  * compared now.
  */
 export async function branchDesignSwatches(session: DesignDiffHost, id: string): Promise<DesignSwatches | null> {
-  const branch = branchOf(session.history, id);
-  if (!branch?.base || !branch.head) return null;
-  const r = await compareDesignStates(session, branch.base, branch.head);
-  return r.ok ? r.swatches : null;
+  // The branch as the saves queued before the question leave it, and again if a save moved it on meanwhile.
+  const branch = () => session.serialize(async () => branchOf(session.history, id), false);
+  for (let tries = 0; tries < 2; tries++) {
+    const b = await branch();
+    if (!b?.base || !b.head) return null;
+    const r = await compareDesignStates(session, b.base, b.head);
+    if (r.ok) return r.swatches;
+    if (r.unavailable !== 'state-missing') return null;
+  }
+  return null;
 }

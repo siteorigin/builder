@@ -207,8 +207,10 @@ export abstract class ConversationStore {
         // A comparison that fails leaves its row without a design: the list is never lost for it.
         const design = await session.branchDesignSwatches(s.id).catch(() => null);
         if (design) s.design = design;
+        // Closed or opened again meanwhile: what follows would be another opening's.
+        this.sameSession(session);
+        if (this.opening !== opening) throw new Error('The project changed while its conversations were loading.');
       }
-      this.sameSession(session);
     }
     // Each thread's request, working or waiting its turn, and whether it has news to read (#5169), as they are now.
     const threads = this.threadRuns();

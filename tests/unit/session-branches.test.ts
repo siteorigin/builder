@@ -15,7 +15,8 @@ import type { EditOperation } from '@shared/ops';
 import { readFields } from '@shared/held';
 import { ProjectSession } from '../../src/main/project/session';
 import { sha } from '../../src/main/project/fsutil';
-import { manifestText, readManifest } from '../../src/main/project/design-state';
+import { manifestText, readManifest, withTheme } from '../../src/main/project/design-state';
+import { getTheme } from '@catalogue/index';
 import { asRequest } from '../../src/main/project/asked-branch';
 import { stateToDocs } from '../../src/main/project/documents';
 
@@ -111,7 +112,9 @@ describe('design states (#5168)', () => {
       expect(sha(readFileSync(blob(dir, hash), 'utf8'))).toBe(hash);
     }
     // Written in path order whatever order the documents came in.
-    expect(manifestText(new Map([...docs].reverse()))).toBe(readFileSync(blob(dir, a.ref), 'utf8'));
+    expect(manifestText(withTheme(new Map([...docs].reverse()), docs.theme ?? null))).toBe(readFileSync(blob(dir, a.ref), 'utf8'));
+    // With the theme's own tokens as the installed release gives them (#5171), stored once.
+    expect(JSON.parse(readFileSync(blob(dir, docs.theme!), 'utf8'))).toEqual(getTheme(s.state.site.themeId).tokens);
     await s.forkAbandon(a, 'c_a', null);
     await s.forkAbandon(b, 'c_a', null);
   });
@@ -393,8 +396,9 @@ describe('design states (#5168)', () => {
     await rename(s, 'After the fork');
     const head = history(dir).branches!.c_a.head!;
     await s.collectGarbage();
-    // The fork's state, and every document it names, even one the project no longer has as it was.
+    // The fork's state, and every document it names, even one the project no longer has as it was, and its theme's tokens.
     expect(existsSync(blob(dir, forked))).toBe(true);
+    expect(existsSync(blob(dir, manifest(dir, forked).theme!))).toBe(true);
     for (const h of manifest(dir, forked).values()) expect(existsSync(blob(dir, h))).toBe(true);
     expect(existsSync(blob(dir, head))).toBe(true);
 

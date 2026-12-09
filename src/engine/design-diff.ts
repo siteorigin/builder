@@ -5,6 +5,7 @@
  * share as one object (the same stored blob, read once) is never compared further.
  */
 import type {
+  ColorSchemeMode,
   ComponentDefinition,
   GraphNode,
   InstanceNode,
@@ -41,13 +42,15 @@ import { childLists } from './tree';
 
 /**
  * One side of a comparison: the documents of a design state a diff reads. A document missing from the state is null
- * (no tokens document: the theme's own look). `sources`: each code component's source, by definition ID, as anything
- * that differs when the code does (its stored blob's hash will do).
+ * (no tokens document: the theme's own look). `themeTokens`: the theme's own tokens as the state stored them, in place
+ * of the installed pack's. `sources`: each code component's source, by definition ID, as anything that differs when
+ * the code does (its stored blob's hash will do).
  */
 export interface DesignSide {
   site: SiteDoc | null;
   tokens: TokensDoc | null;
   themeLock?: ThemeLock | null;
+  themeTokens?: readonly TokenDef[];
   pages: Readonly<Record<string, PageDoc>>;
   components: Readonly<Record<string, ComponentDefinition>>;
   sources?: Readonly<Record<string, string>>;
@@ -57,10 +60,13 @@ export interface DesignSide {
 const MAIN_COLORS = ['color.brand', 'color.accent', 'color.background', 'color.text'];
 /** The font families a branch's swatches name first, when it changed more than SWATCH_FONTS. */
 const MAIN_FONTS = ['font.display', 'font.body'];
+/** What a token shows that can't be followed starts with this. */
+const MISSING = 'missing style ';
 
 const EMPTY_TOKENS: TokensDoc = { schemaVersion: 0, overrides: {}, custom: [] };
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Every token of a side, the theme's and the site's own, with the site's values, in one palette. */
 function tokensOf(side: DesignSide, scheme: 'light' | 'dark'): TokenDef[] {
@@ -71,13 +77,14 @@ function tokensOf(side: DesignSide, scheme: 'light' | 'dark'): TokenDef[] {
     overrides: record(doc.overrides) ? doc.overrides : {},
     custom: Array.isArray(doc.custom) ? doc.custom.filter((t) => record(t) && typeof t.id === 'string') : []
   };
-  return siteTokens(typeof side.site?.themeId === 'string' ? side.site.themeId : '', safe, scheme);
+  const theme = Array.isArray(side.themeTokens) ? side.themeTokens : undefined;
+  return siteTokens(str(side.site?.themeId), safe, scheme, theme);
 }
 
-/** Whether a side's visitors can see its dark palette. */
-const hasDark = (side: DesignSide) => {
+/** How a side gives its visitors colour palettes: absent is one palette. */
+const schemeMode = (side: DesignSide): ColorSchemeMode => {
   const mode = side.tokens?.colorSchemeMode;
-  return mode === 'system' || mode === 'toggle';
+  return mode === 'system' || mode === 'toggle' ? mode : 'single';
 };
 
 /** The font family a stack names first, without its quotes: `'Inter Variable', sans-serif` is Inter Variable. */
@@ -90,13 +97,14 @@ function familyName(stack: unknown): string | null {
 
 /** A token's value with its links followed (and a text style's font): what a side shows, or why it shows nothing. */
 function resolved(tokens: TokenDef[], t: TokenDef): { value: unknown; family: string | null } {
-  const v = followToken(tokens, t.id);
+  const v: unknown = followToken(tokens, t.id);
   if (v === undefined) {
     const to = linkOf(t.value, t.group);
     return { value: { unresolved: to ?? t.id }, family: null };
   }
   if (t.group === 'text' && record(v)) {
-    const family = linkOf(v.family) ? followToken(tokens, linkOf(v.family)!) : v.family;
+    const link = linkOf(v.family);
+    const family = link ? followToken(tokens, link) : v.family;
     return { value: { ...v, family }, family: familyName(family) };
   }
   return { value: v, family: t.group === 'font' ? familyName(v) : null };
@@ -106,23 +114,33 @@ function resolved(tokens: TokenDef[], t: TokenDef): { value: unknown; family: st
 function valueText(group: TokenDef['group'], v: unknown): string {
   if (typeof v === 'string') return v.trim();
   if (typeof v === 'number') return String(v);
-  if (record(v) && typeof v.unresolved === 'string') return `missing style ${v.unresolved}`;
+  if (record(v) && typeof v.unresolved === 'string') return `${MISSING}${v.unresolved}`;
   if (group === 'text' && record(v)) {
-    const family = familyName(v.family) ?? (typeof v.family === 'string' ? v.family : '');
-    const parts = [family, v.weight, v.size && v.lineHeight ? `${v.size}/${v.lineHeight}` : v.size]
+    const family = familyName(v.family) ?? str(v.family);
+    const parts = [family, v.weight, v.size && v.lineHeight ? `${str(v.size)}/${str(v.lineHeight)}` : v.size]
       .map((p) => (typeof p === 'string' || typeof p === 'number' ? String(p).trim() : ''))
       .filter(Boolean);
-    if (typeof v.tracking === 'string' && v.tracking.trim() && v.tracking.trim() !== '0em') parts.push(v.tracking.trim());
+    const tracking = str(v.tracking).trim();
+    if (tracking && tracking !== '0em') parts.push(tracking);
     if (typeof v.transform === 'string' && !['none', 'inherit'].includes(v.transform)) parts.push(v.transform);
+    // OpenType features and variable axes are part of how the text looks: a change of them alone shows.
+    for (const k of ['features', 'variations'] as const) {
+      const set = str(v[k]).trim();
+      if (set && set !== 'normal') parts.push(`${k} ${set}`);
+    }
     return parts.join(' ');
   }
   return JSON.stringify(v as TokenValue) ?? '';
 }
 
-/** The tokens whose resolved values differ, in one palette. */
+/**
+ * The tokens whose resolved values differ, in one palette. For the dark palette, a side whose visitors never see one
+ * shows its dark-mode visitors the light palette, so a dark palette turned on or off shows as the colours it changes.
+ */
 function tokenChanges(before: DesignSide, after: DesignSide, scheme: 'light' | 'dark'): TokenChange[] {
-  const a = tokensOf(before, scheme);
-  const b = tokensOf(after, scheme);
+  const palette = (side: DesignSide) => (scheme === 'dark' && schemeMode(side) !== 'single' ? 'dark' : 'light');
+  const a = tokensOf(before, palette(before));
+  const b = tokensOf(after, palette(after));
   const byIdA = new Map(a.map((t) => [t.id, t]));
   const byIdB = new Map(b.map((t) => [t.id, t]));
   const ids = [...new Set([...byIdB.keys(), ...byIdA.keys()])];
@@ -154,14 +172,14 @@ function tokenChanges(before: DesignSide, after: DesignSide, scheme: 'light' | '
   return out;
 }
 
-/** A side's theme as ID and version, as its lock pins it. */
+/** A side's theme as ID and version, as its lock pins it, and its copy when the lock names one. */
 function themeText(side: DesignSide): string {
-  const id = typeof side.site?.themeId === 'string' ? side.site.themeId : '';
+  const id = str(side.site?.themeId);
   const lock = side.themeLock?.theme;
-  const same = lock && lock.id === id;
-  const version = same && typeof lock.version === 'string' ? lock.version : '';
+  const same = !!lock && lock.id === id;
+  const version = same ? str(lock.version) : '';
   // A different copy under the same version is another theme: its digest tells them apart.
-  const digest = same && typeof lock.digest === 'string' && lock.digest ? `(${lock.digest.slice(0, 12)})` : '';
+  const digest = same && str(lock.digest) ? `(${lock.digest!.slice(0, 12)})` : '';
   return [id, version, digest].filter(Boolean).join(' ');
 }
 
@@ -189,6 +207,17 @@ export function propText(v: unknown): string {
   return '';
 }
 
+/** A page's node `id`, when the page holds one there: a document damaged by hand can name anything. */
+function nodeAt(page: PageDoc, id: string): GraphNode | undefined {
+  const n: unknown = Object.hasOwn(page.nodes, id) ? page.nodes[id] : undefined;
+  return record(n) && typeof n.kind === 'string' ? (n as unknown as GraphNode) : undefined;
+}
+
+/** A node's child lists, each a list of IDs: a list damaged by hand is none. */
+function childIds(node: GraphNode): string[][] {
+  return childLists(node).flatMap((l) => (Array.isArray(l.ids) ? [l.ids.filter((c) => typeof c === 'string')] : []));
+}
+
 /** A node's name as the layers panel shows it: its own, else its component's, else its kind. */
 function nodeLabel(node: GraphNode, defs: DesignSide['components']): string {
   if (typeof node.name === 'string' && node.name.trim()) return node.name.trim();
@@ -199,20 +228,29 @@ function nodeLabel(node: GraphNode, defs: DesignSide['components']): string {
   return node.kind === 'element' ? 'Section' : node.kind[0].toUpperCase() + node.kind.slice(1);
 }
 
-/** Every node ID under (and including) `rootId`, slots and all, each once. */
-function subtree(page: PageDoc, rootId: string): string[] {
+/** Every node ID under (and including) `rootId`, slots and all, each once, none already in `seen`. */
+function subtree(page: PageDoc, rootId: string, seen = new Set<string>()): string[] {
   const out: string[] = [];
-  const seen = new Set<string>();
   const walk = (id: string) => {
     if (seen.has(id)) return;
     seen.add(id);
-    const node = Object.hasOwn(page.nodes, id) ? page.nodes[id] : undefined;
+    const node = nodeAt(page, id);
     if (!node) return;
     out.push(id);
-    for (const list of childLists(node)) for (const c of list.ids) if (typeof c === 'string') walk(c);
+    for (const ids of childIds(node)) for (const c of ids) walk(c);
   };
   walk(rootId);
   return out;
+}
+
+/** The instance fields a component change reports on its own: everything else of the placement is its settings. */
+const REPORTED = ['props', 'variants', 'overrides', 'itemOverrides', 'styles', 'definitionId', 'slots', 'startStyles'] as const;
+
+/** A placement's own settings: its anchor, entrance, visibility conditions, data source and the rest. */
+function settingsOf(node: InstanceNode): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...node };
+  for (const k of REPORTED) delete rest[k];
+  return rest;
 }
 
 /** What differs between two placements of components with the same ID; null when nothing that is theirs does. */
@@ -222,8 +260,8 @@ function instanceChange(a: InstanceNode, b: InstanceNode, label: string): Compon
   const props: PropChange[] = [];
   for (const name of [...new Set([...Object.keys(pb), ...Object.keys(pa)])]) {
     const has = (p: Record<string, unknown>) => Object.hasOwn(p, name) && p[name] !== undefined;
-    if (has(pa) && has(pb) && sameValue(pa[name], pb[name])) continue;
     if (!has(pa) && !has(pb)) continue;
+    if (has(pa) && has(pb) && sameValue(pa[name], pb[name])) continue;
     const change: PropChange = { name };
     if (has(pa)) change.before = propText(pa[name]);
     if (has(pb)) change.after = propText(pb[name]);
@@ -234,8 +272,9 @@ function instanceChange(a: InstanceNode, b: InstanceNode, label: string): Compon
     !sameValue(a.overrides ?? {}, b.overrides ?? {}) ||
     !sameValue(a.itemOverrides ?? {}, b.itemOverrides ?? {}) ||
     !sameValue(a.styles ?? {}, b.styles ?? {});
+  const settings = !sameValue(settingsOf(a), settingsOf(b));
   const replaced = a.definitionId !== b.definitionId;
-  if (!props.length && !variants && !styles && !replaced) return null;
+  if (!props.length && !variants && !styles && !settings && !replaced) return null;
   const out: ComponentChange = { id: b.id, label, definitionId: b.definitionId, change: 'modified' };
   if (props.length) {
     out.props = props.slice(0, PROP_PREVIEWS);
@@ -243,6 +282,7 @@ function instanceChange(a: InstanceNode, b: InstanceNode, label: string): Compon
   }
   if (variants) out.variants = true;
   if (styles) out.styles = true;
+  if (settings) out.settings = true;
   if (replaced) out.replaced = { from: a.definitionId };
   return out;
 }
@@ -253,60 +293,81 @@ function ownPart(node: GraphNode): unknown {
   return rest;
 }
 
-/** What changed inside a section both sides have: the components placed in it, and how many other nodes changed. */
-function sectionInside(
-  a: PageDoc,
-  b: PageDoc,
-  rootId: string,
-  before: DesignSide,
-  after: DesignSide
-): { components: ComponentChange[]; edits: number } {
-  const ia = subtree(a, rootId);
-  const ib = subtree(b, rootId);
-  const inA = new Set(ia);
-  const inB = new Set(ib);
+/** A page's two sides as their sections reach them: which section holds each node, so a node that moved is followed. */
+interface Reach {
+  a: PageDoc;
+  b: PageDoc;
+  inA: Map<string, string>;
+  inB: Map<string, string>;
+  /** Each section's nodes, each node in the first section that reaches it. */
+  nodesA: Map<string, string[]>;
+  nodesB: Map<string, string[]>;
+}
+
+function reach(page: PageDoc, sections: string[]): { of: Map<string, string>; nodes: Map<string, string[]> } {
+  const seen = new Set<string>();
+  const of = new Map<string, string>();
+  const nodes = new Map<string, string[]>();
+  for (const s of sections) {
+    const ids = subtree(page, s, seen);
+    nodes.set(s, ids);
+    for (const id of ids) of.set(id, s);
+  }
+  return { of, nodes };
+}
+
+/**
+ * What changed inside section `rootId`: the components placed in it (added, removed, changed, or come from another
+ * section), and how many of its other nodes changed. A node that moved here from another section is compared with
+ * what it was there, and is reported here only; a node whose children were reordered or regrouped changed too.
+ */
+function sectionInside(r: Reach, rootId: string, before: DesignSide, after: DesignSide): { components: ComponentChange[]; edits: number } {
   const components: ComponentChange[] = [];
   let edits = 0;
-  // A node whose children were reordered or regrouped changed too, though each child is the same.
-  let structural = false;
-  for (const id of ib) {
-    const nb = b.nodes[id];
-    const na = inA.has(id) ? a.nodes[id] : undefined;
+  const added = (n: GraphNode) => {
+    if (n.kind === 'instance')
+      components.push({ id: n.id, label: nodeLabel(n, after.components), definitionId: n.definitionId, change: 'added' });
+    else edits++;
+  };
+  const removed = (n: GraphNode) => {
+    if (n.kind === 'instance')
+      components.push({ id: n.id, label: nodeLabel(n, before.components), definitionId: n.definitionId, change: 'removed' });
+    else edits++;
+  };
+  for (const id of r.nodesB.get(rootId) ?? []) {
+    const nb = nodeAt(r.b, id)!;
+    const from = r.inA.get(id);
+    const na = from === undefined ? undefined : nodeAt(r.a, id);
     if (!na) {
-      if (nb.kind === 'instance')
-        components.push({ id, label: nodeLabel(nb, after.components), definitionId: nb.definitionId, change: 'added' });
-      else edits++;
+      added(nb);
       continue;
     }
-    if (na === nb) continue;
-    if (!sameValue(childLists(na), childLists(nb))) structural = true;
+    const moved = from !== rootId;
+    if (na === nb && !moved) continue;
+    const regrouped = !sameValue(childIds(na), childIds(nb));
     if (na.kind === 'instance' && nb.kind === 'instance') {
-      const c = instanceChange(na, nb, nodeLabel(nb, after.components));
-      if (c) components.push(c);
+      const label = nodeLabel(nb, after.components);
+      const c = instanceChange(na, nb, label) ?? (moved ? { id, label, definitionId: nb.definitionId, change: 'modified' as const } : null);
+      if (c) components.push(moved ? { ...c, moved: true } : c);
+      else if (regrouped) edits++;
     } else if (na.kind !== nb.kind) {
-      if (na.kind === 'instance')
-        components.push({ id, label: nodeLabel(na, before.components), definitionId: na.definitionId, change: 'removed' });
-      if (nb.kind === 'instance')
-        components.push({ id, label: nodeLabel(nb, after.components), definitionId: nb.definitionId, change: 'added' });
-      else edits++;
-    } else if (!sameValue(ownPart(na), ownPart(nb))) edits++;
+      removed(na);
+      added(nb);
+    } else if (moved || regrouped || !sameValue(ownPart(na), ownPart(nb))) edits++;
   }
-  for (const id of ia) {
-    if (inB.has(id)) continue;
-    const na = a.nodes[id];
-    if (na.kind === 'instance')
-      components.push({ id, label: nodeLabel(na, before.components), definitionId: na.definitionId, change: 'removed' });
-    else edits++;
+  for (const id of r.nodesA.get(rootId) ?? []) {
+    // Still on the page in another section: reported there.
+    if (r.inB.has(id)) continue;
+    removed(nodeAt(r.a, id)!);
   }
-  // Children reordered or regrouped with nothing else changed is one edit of the section.
-  return { components, edits: edits || (structural && !components.length ? 1 : 0) };
+  return { components, edits };
 }
 
 /**
  * The positions in `order` that keep their relative order with the most of the rest (a longest increasing run of
  * `order`'s values): the sections that stayed, so one section moved shows as one move, not as all the rest moving.
  */
-function steady(order: number[]): Set<number> {
+export function steady(order: number[]): Set<number> {
   const tails: number[] = [];
   const prev: number[] = new Array(order.length).fill(-1);
   for (let i = 0; i < order.length; i++) {
@@ -327,14 +388,16 @@ function steady(order: number[]): Set<number> {
 
 /** A page's sections: its top-level node IDs that name nodes, each once. */
 function sectionsOf(page: PageDoc): string[] {
-  const ids = Array.isArray(page.rootIds) ? page.rootIds : [];
-  return [...new Set(ids.filter((id) => typeof id === 'string' && record(page.nodes) && Object.hasOwn(page.nodes, id)))];
+  return [...new Set(page.rootIds.filter((id) => typeof id === 'string' && !!nodeAt(page, id)))];
 }
 
-/** What changed among the sections of a page both sides have. */
+/** What changed among the sections of a page, `a` and `b` being its two sides (an empty page for one that has none). */
 function sectionChanges(a: PageDoc, b: PageDoc, before: DesignSide, after: DesignSide): SectionChange[] {
   const sa = sectionsOf(a);
   const sb = sectionsOf(b);
+  const ra = reach(a, sa);
+  const rb = reach(b, sb);
+  const r: Reach = { a, b, inA: ra.of, inB: rb.of, nodesA: ra.nodes, nodesB: rb.nodes };
   const inA = new Set(sa);
   const inB = new Set(sb);
   const kept = sb.filter((id) => inA.has(id));
@@ -343,46 +406,36 @@ function sectionChanges(a: PageDoc, b: PageDoc, before: DesignSide, after: Desig
   const movedIds = new Set(kept.filter((_, i) => !stayed.has(i)));
   const out: SectionChange[] = [];
   sb.forEach((id, index) => {
-    const node = b.nodes[id];
-    const label = nodeLabel(node, after.components);
+    const label = nodeLabel(nodeAt(b, id)!, after.components);
+    const inside = sectionInside(r, id, before, after);
     if (!inA.has(id)) {
-      const components: ComponentChange[] = subtree(b, id)
-        .map((n) => b.nodes[n])
-        .filter((n): n is InstanceNode => n.kind === 'instance')
-        .map((n) => ({ id: n.id, label: nodeLabel(n, after.components), definitionId: n.definitionId, change: 'added' }));
-      out.push({ id, label, change: 'added', index, components, edits: 0 });
+      // A new section is one change: what it holds is listed, its other nodes are part of it.
+      out.push({ id, label, change: 'added', index, components: inside.components, edits: 0 });
       return;
     }
-    const inside = sectionInside(a, b, id, before, after);
     const moved = movedIds.has(id);
     if (!moved && !inside.components.length && !inside.edits) return;
-    out.push({
-      id,
-      label,
-      change: moved ? 'moved' : 'modified',
-      index,
-      components: inside.components,
-      edits: inside.edits
-    });
+    out.push({ id, label, change: moved ? 'moved' : 'modified', index, components: inside.components, edits: inside.edits });
   });
   sa.forEach((id, index) => {
     if (inB.has(id)) return;
-    const node = a.nodes[id];
-    const components: ComponentChange[] = subtree(a, id)
-      .map((n) => a.nodes[n])
-      .filter((n): n is InstanceNode => n.kind === 'instance')
-      .map((n) => ({ id: n.id, label: nodeLabel(n, before.components), definitionId: n.definitionId, change: 'removed' }));
-    out.push({ id, label: nodeLabel(node, before.components), change: 'removed', index, components, edits: 0 });
+    const inside = sectionInside(r, id, before, after);
+    out.push({
+      id,
+      label: nodeLabel(nodeAt(a, id)!, before.components),
+      change: 'removed',
+      index,
+      components: inside.components,
+      edits: 0
+    });
   });
   return out;
 }
 
 /** A page document as far as a diff reads it: one damaged by hand is a page with no sections. */
 function usablePage(p: PageDoc): PageDoc {
-  return record(p.nodes) && Array.isArray(p.rootIds) ? p : { ...p, nodes: {}, rootIds: [] };
+  return record(p) && record(p.nodes) && Array.isArray(p.rootIds) ? p : { ...p, nodes: {}, rootIds: [] };
 }
-
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** The pages of a side in its page order, then any it doesn't order, by ID. */
 function pageIds(side: DesignSide): string[] {
@@ -401,8 +454,8 @@ function pageChanges(before: DesignSide, after: DesignSide): PageChange[] {
   const inB = new Set(idsB);
   for (const id of idsB) {
     const b = usablePage(after.pages[id]);
-    const empty = { ...b, nodes: {}, rootIds: [] } as PageDoc;
     if (!Object.hasOwn(before.pages, id)) {
+      const empty = { ...b, nodes: {}, rootIds: [] } as PageDoc;
       out.push({ id, title: str(b.title), route: str(b.route), change: 'added', sections: sectionChanges(empty, b, before, after) });
       continue;
     }
@@ -442,10 +495,14 @@ function definitionChanges(before: DesignSide, after: DesignSide): DefinitionCha
 export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
   const tokens = Object.fromEntries(DESIGN_DOMAINS.map((d) => [d, [] as TokenChange[]])) as Record<DesignDomain, TokenChange[]>;
   // Tokens are worked out only when what they come from differs: the same documents resolve alike.
-  const sameTokens = before.tokens === after.tokens && str(before.site?.themeId) === str(after.site?.themeId);
+  const sameTokens =
+    before.tokens === after.tokens &&
+    str(before.site?.themeId) === str(after.site?.themeId) &&
+    (before.themeTokens ?? null) === (after.themeTokens ?? null);
   if (!sameTokens) {
     for (const t of tokenChanges(before, after, 'light')) tokens[tokenDomain(t.group)].push(t);
-    if (hasDark(before) || hasDark(after)) for (const t of tokenChanges(before, after, 'dark')) tokens.color.push(t);
+    if (schemeMode(before) !== 'single' || schemeMode(after) !== 'single')
+      for (const t of tokenChanges(before, after, 'dark')) tokens.color.push(t);
   }
   const diff: DesignDiff = {
     tokens,
@@ -456,6 +513,9 @@ export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
   const themeA = themeText(before);
   const themeB = themeText(after);
   if (themeA !== themeB) diff.theme = { before: themeA, after: themeB };
+  const modeA = schemeMode(before);
+  const modeB = schemeMode(after);
+  if (modeA !== modeB) diff.colorScheme = { before: modeA, after: modeB };
   diff.counts = countsOf(diff);
   return diff;
 }
@@ -463,7 +523,7 @@ export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
 function countsOf(diff: DesignDiff): DesignCounts {
   const sections = diff.pages.flatMap((p) => p.sections);
   return {
-    color: diff.tokens.color.length,
+    color: diff.tokens.color.length + (diff.colorScheme ? 1 : 0),
     typography: diff.tokens.typography.length,
     spacing: diff.tokens.spacing.length,
     shape: diff.tokens.shape.length,
@@ -476,14 +536,14 @@ function countsOf(diff: DesignDiff): DesignCounts {
 /**
  * What a branch's row shows of `diff` at a glance, `after` being its head: the colours it changed (the light palette's
  * first), then its main colours, up to SWATCH_COLORS; and the font families it changed to, the display and body fonts
- * first, up to SWATCH_FONTS.
+ * first, up to SWATCH_FONTS. A colour that can't be followed, or a font that only inherits, is never shown.
  */
 export function designSwatches(diff: DesignDiff, after: DesignSide): DesignSwatches {
   const colors: DesignSwatch[] = [];
   const seen = new Set<string>();
   const add = (id: string, value: string | null, changed: boolean) => {
-    const key = value?.toLowerCase();
-    if (!value || !key || seen.has(key) || colors.length >= SWATCH_COLORS) return;
+    const key = value?.trim().toLowerCase();
+    if (!value || !key || key.startsWith(MISSING) || seen.has(key) || colors.length >= SWATCH_COLORS) return;
     seen.add(key);
     colors.push({ id, value, changed });
   };
@@ -498,9 +558,14 @@ export function designSwatches(diff: DesignDiff, after: DesignSide): DesignSwatc
   }
   const typography = [...diff.tokens.typography].sort((x, y) => rank(x.id) - rank(y.id));
   const fonts: string[] = [];
+  const fontKeys = new Set<string>();
   for (const t of typography) {
     const f = t.family?.after;
-    if (f && t.family?.before !== f && !fonts.includes(f) && fonts.length < SWATCH_FONTS) fonts.push(f);
+    const key = f?.toLowerCase();
+    if (!f || !key || key === 'inherit' || key === t.family?.before?.toLowerCase() || fontKeys.has(key)) continue;
+    if (fonts.length >= SWATCH_FONTS) break;
+    fontKeys.add(key);
+    fonts.push(f);
   }
   return { colors, fonts, counts: diff.counts };
 }

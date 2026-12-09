@@ -3,7 +3,7 @@
  * tokens, pages, sections and components, worked out from the documents themselves (engine/design-diff.ts) without
  * asking a model. Compact enough for a branch list's row and a model's prompt alike.
  */
-import type { TokenGroup } from './types';
+import type { ColorSchemeMode, TokenGroup } from './types';
 
 /** The kinds of design token a diff groups its changes by. */
 export type DesignDomain = 'color' | 'typography' | 'spacing' | 'shape';
@@ -53,6 +53,10 @@ export interface ComponentChange {
   variants?: true;
   /** Its own styles (overrides for its parts or items) differ. */
   styles?: true;
+  /** Its other settings differ: its anchor, entrance, when it shows, the data it lists. */
+  settings?: true;
+  /** It was in another section of the page before (`change` is then `modified`, whether or not it changed too). */
+  moved?: true;
   /** It is another component's placement now (`definitionId` is the new one). */
   replaced?: { from: string };
 }
@@ -104,6 +108,8 @@ export interface DesignCounts {
 export interface DesignDiff {
   /** The theme, by ID and version, when it differs (`foundation 1.4.0`). */
   theme?: { before: string; after: string };
+  /** Which colour palettes visitors get, when that differs (a dark palette turned on or off): counted as a colour change. */
+  colorScheme?: { before: ColorSchemeMode; after: ColorSchemeMode };
   tokens: Record<DesignDomain, TokenChange[]>;
   /** In the head's page order, then the pages it no longer has. */
   pages: PageChange[];
