@@ -177,7 +177,7 @@ import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
-import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
+import { Orchestrator, type RunDelegation, type RunHost } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
@@ -963,10 +963,11 @@ function previewControlAnswer(r: unknown): PreviewControlResult {
 
 /**
  * Change the editor's preview controls for the assistant's set_preview (#1405), and give back what they show after:
- * the editor applies it as its toolbar would. `signal` stops waiting (the run was stopped); a window that has gone or
- * does not answer is an error, never a change reported as made.
+ * the editor applies it as its toolbar would, only while it shows opening `workspaceKey` of the project (the run's).
+ * `signal` stops waiting (the run was stopped); a window that has gone or does not answer is an error, never a change
+ * reported as made.
  */
-function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult> {
+function controlPreview(settings: PreviewControlSettings, workspaceKey: string, signal?: AbortSignal): Promise<PreviewControlResult> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ error: 'Stopped.' });
     if (!win || win.isDestroyed()) return resolve({ error: 'The editor window is closed.' });
@@ -985,7 +986,8 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
       controller.send('preview-control:request', {
         requestId,
         deadline: Date.now() + PREVIEW_CONTROL_MS,
-        ...settings
+        ...settings,
+        workspaceKey
       } satisfies PreviewControlRequest);
     } catch (e) {
       settle({ error: e instanceof Error ? e.message : String(e) });
@@ -998,12 +1000,19 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
  * says which project revision the preview served when the page was loaded for it (`previewRevision`). `targets`: measure
  * only these elements; `focus`: only findings on these elements are listed.
  */
-function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}): Promise<unknown> {
+function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}, live: () => boolean = () => true): Promise<unknown> {
   const requestId = Math.random().toString(36).slice(2);
   // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
   // The deadline covers waiting for a window to be free too, and then for a private copy of the project to catch up.
-  const answer = measureWhenPublished(publishedPreview, (signal, admitted) =>
+  // Measured only while the project it was asked of is still the one open (`live`), once a window is free and the
+  // preview has caught up: a project that closed meanwhile has no page of its loaded.
+  const published = async () => {
+    const r = await publishedPreview();
+    if (!live()) throw new Error(RUN_PROJECT_GONE);
+    return r;
+  };
+  const answer = measureWhenPublished(published, (signal, admitted) =>
     layoutInspector.inspect(
       {
         requestId,
@@ -1502,8 +1511,151 @@ async function learnHistory<T>(via: string, act: () => T): Promise<Awaited<T>> {
 /** The web pages and sitemaps the assistant fetches are read on the task threads, never the main process (#4290). */
 const webPageParser = threadParser(runThreadTask);
 
+/** What a run's preview steps hear once the project it was admitted in is no longer the one open. */
+const RUN_PROJECT_GONE = 'The project this request was working on is no longer open.';
+
+/**
+ * The live canvas as the host a run admitted in `session` works on (#5167): that project, compiled and checked as it is
+ * now, with the editor's own preview, which shows it only while it is the project open. A step that reaches the
+ * preview after that finds nothing to measure, never another project's pages.
+ */
+function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
+  // This opening of the project: the editor applies a request for the run's preview only while it still shows it.
+  const opening = controller.openingKey ?? '';
+  const live = () => controller.session === session && controller.openingKey === opening;
+  return {
+    session,
+    compileAll: async (): Promise<Diagnostic[]> => {
+      const end = perf.span('ai.compile');
+      try {
+        return await compileProject(session.state, session.websiteFiles(), {
+          cache: compileCacheFor(session),
+          offload: (files) => compileWorkers.compile(files)
+        });
+      } finally {
+        end();
+      }
+    },
+    inspectLayout: (pageId, width, opts) =>
+      live() ? inspectLayout(pageId, width, opts, live) : Promise.resolve({ error: RUN_PROJECT_GONE }),
+    controlPreview: (settings, signal) =>
+      live() ? controlPreview(settings, opening, signal) : Promise.resolve({ error: RUN_PROJECT_GONE }),
+    fileDiagnostics: () => controller.fileDiagnostics(),
+    performance: () => controller.performanceStatus(),
+    reviewEditions: () => controller.reviewEditions(),
+    captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
+    notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
+    inspectComponent: (steps, signal, scheme) =>
+      live()
+        ? previewComponents(
+            steps,
+            { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) },
+            signal
+          )
+        : Promise.resolve([]),
+    checkMotion: async (at, signal) => {
+      if (!win || win.isDestroyed()) return { status: 'unchecked', why: 'The editor is closed.' };
+      if (!live()) return { status: 'unchecked', why: RUN_PROJECT_GONE };
+      if ('definitionId' in at) {
+        // On no page yet: its isolated preview (Component Studio's), once the preview has what the run left.
+        if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted || !live())
+          return {
+            status: 'unchecked',
+            why: signal.aborted
+              ? 'The check was called off.'
+              : !live()
+                ? RUN_PROJECT_GONE
+                : 'The preview has not caught up with the latest changes.'
+          };
+        const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
+        const server = controller.previewServerUrl();
+        if (!made.ok || !server || signal.aborted || !live()) {
+          if (made.ok) void controller.releaseComponentPreview(made.key);
+          return {
+            status: 'unchecked',
+            why: !made.ok
+              ? made.message
+              : signal.aborted
+                ? 'The check was called off.'
+                : !live()
+                  ? RUN_PROJECT_GONE
+                  : 'The preview is not running.'
+          };
+        }
+        try {
+          return await motionChecker.check(server, made.path, [{ ctx: previewCtx(at.definitionId), node: PREVIEW_NODE_ID }], signal);
+        } finally {
+          void controller.releaseComponentPreview(made.key);
+        }
+      }
+      const { pageId, targets } = at;
+      const page = Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
+      if (!page) return { status: 'unchecked', why: 'There is no such page on the site.' };
+      // Loaded once the preview serves the page as the run left it.
+      const ready = await controller.previewRouteReady(page.route, session.revision);
+      const server = controller.previewServerUrl();
+      if (!ready || !server || signal.aborted || !live())
+        return {
+          status: 'unchecked',
+          why: signal.aborted
+            ? 'The check was called off.'
+            : !live()
+              ? RUN_PROJECT_GONE
+              : 'The preview is not running, or has not caught up with the latest changes.'
+        };
+      return motionChecker.check(server, page.route, targets, signal);
+    },
+    // A picture of the project the run is in, while it is still the one open (#4267): described as the editor's own
+    // requests are, and stopped with the run, AI features turning off, a key removed or the project closing.
+    describeImage: async (session, request, signal, disclosed) => {
+      const open = controller.session;
+      const opening = controller.openingKey;
+      // A project closing has no opening any more: nothing of it is described from then on.
+      if (!open || open !== session || controller.quitting || !opening)
+        return {
+          ok: false as const,
+          reason: 'cancelled' as const,
+          message: 'The project was closed before the picture could be described.'
+        };
+      const target = describeTarget(open.state, open.dir, request);
+      if (typeof target === 'string') return { ok: false as const, reason: 'image' as const, message: target };
+      // Only where the run told the model (and so the author) a picture goes: the models its chat named, never a plan
+      // from Settings as they are now.
+      const named = disclosedTries.get(disclosed);
+      if (!named) return { ok: false as const, reason: 'failed' as const, message: SETTINGS_CHANGED };
+      const described = await imageDescriber.describe(target, {
+        signal,
+        pinned: {
+          tries: named.tries,
+          // The local server as Settings name it now, with its key as it is now, read once the description is under way:
+          // a server moved since the run started gets nothing.
+          local: async () => {
+            const endpoint = await localEndpoint((await loadSettings()).settings.ai);
+            return named.server !== null && localServerKey(endpoint.baseURL) !== named.server ? null : endpoint;
+          }
+        },
+        current: () => !controller.quitting && controller.session === open && controller.openingKey === opening
+      });
+      // A picture the assistant has described is never described again automatically (#4269), even once its request is
+      // undone or rolled back.
+      if (described.ok) autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
+      return described;
+    },
+    sources: (signal, runId) => controller.agentSources(signal, runId),
+    endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
+    shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
+    library: () => controller.agentLibrary(),
+    fontLibrary: () => controller.agentFontLibrary(),
+    images: () => controller.agentImages()
+  };
+}
+
 const orchestrator = new Orchestrator({
   session: () => controller.session,
+  // A request works on the project open as it is admitted, and only while that is still the one open: one closing has
+  // no opening any more (its requests are stopped as it goes), so nothing more is admitted to it.
+  host: (session) =>
+    controller.session && controller.session === session && controller.openingKey ? liveRunHost(controller.session) : null,
   learning: () => learning,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
@@ -1515,108 +1667,11 @@ const orchestrator = new Orchestrator({
     // A live-session collaborator's request is followed by that guest too (#769), as far as it is safe to share.
     controller.live.aiEvent(e);
   },
-  compileAll: async (): Promise<Diagnostic[]> => {
-    const session = controller.session;
-    if (!session) return [];
-    const end = perf.span('ai.compile');
-    try {
-      return await compileProject(session.state, session.websiteFiles(), {
-        cache: compileCacheFor(session),
-        offload: (files) => compileWorkers.compile(files)
-      });
-    } finally {
-      end();
-    }
-  },
-  inspectLayout,
-  controlPreview,
-  fileDiagnostics: () => controller.fileDiagnostics(),
-  performance: () => controller.performanceStatus(),
-  reviewEditions: () => controller.reviewEditions(),
-  captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
-  notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
-  inspectComponent: (steps, signal, scheme) =>
-    previewComponents(
-      steps,
-      { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) },
-      signal
-    ),
-  checkMotion: async (at, signal) => {
-    const session = controller.session;
-    if (!win || win.isDestroyed()) return { status: 'unchecked', why: 'The editor is closed.' };
-    if (!session) return { status: 'unchecked', why: 'No project is open.' };
-    if ('definitionId' in at) {
-      // On no page yet: its isolated preview (Component Studio's), once the preview has what the run left.
-      if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted)
-        return {
-          status: 'unchecked',
-          why: signal.aborted ? 'The check was called off.' : 'The preview has not caught up with the latest changes.'
-        };
-      const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
-      const server = controller.previewServerUrl();
-      if (!made.ok || !server) {
-        if (made.ok) void controller.releaseComponentPreview(made.key);
-        return { status: 'unchecked', why: made.ok ? 'The preview is not running.' : made.message };
-      }
-      try {
-        return await motionChecker.check(server, made.path, [{ ctx: previewCtx(at.definitionId), node: PREVIEW_NODE_ID }], signal);
-      } finally {
-        void controller.releaseComponentPreview(made.key);
-      }
-    }
-    const { pageId, targets } = at;
-    const page = Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
-    if (!page) return { status: 'unchecked', why: 'There is no such page on the site.' };
-    // Loaded once the preview serves the page as the run left it.
-    const ready = await controller.previewRouteReady(page.route, session.revision);
-    const server = controller.previewServerUrl();
-    if (!ready || !server || signal.aborted)
-      return {
-        status: 'unchecked',
-        why: signal.aborted ? 'The check was called off.' : 'The preview is not running, or has not caught up with the latest changes.'
-      };
-    return motionChecker.check(server, page.route, targets, signal);
-  },
   inspectWebsite: (url, opts) =>
     win && !win.isDestroyed()
       ? websiteInspector.inspect(url, opts)
       : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' }),
   describer: (chat) => describerDestinationNow(chat),
-  // A picture of the project the run is in, while it is still the one open (#4267): described as the editor's own
-  // requests are, and stopped with the run, AI features turning off, a key removed or the project closing.
-  describeImage: async (session, request, signal, disclosed) => {
-    const open = controller.session;
-    const opening = controller.openingKey;
-    // A project closing has no opening any more: nothing of it is described from then on.
-    if (!open || open !== session || controller.quitting || !opening)
-      return { ok: false as const, reason: 'cancelled' as const, message: 'The project was closed before the picture could be described.' };
-    const target = describeTarget(open.state, open.dir, request);
-    if (typeof target === 'string') return { ok: false as const, reason: 'image' as const, message: target };
-    // Only where the run told the model (and so the author) a picture goes: the models its chat named, never a plan
-    // from Settings as they are now.
-    const named = disclosedTries.get(disclosed);
-    if (!named) return { ok: false as const, reason: 'failed' as const, message: SETTINGS_CHANGED };
-    const described = await imageDescriber.describe(target, {
-      signal,
-      pinned: {
-        tries: named.tries,
-        // The local server as Settings name it now, with its key as it is now, read once the description is under way:
-        // a server moved since the run started gets nothing.
-        local: async () => {
-          const endpoint = await localEndpoint((await loadSettings()).settings.ai);
-          return named.server !== null && localServerKey(endpoint.baseURL) !== named.server ? null : endpoint;
-        }
-      },
-      current: () => !controller.quitting && controller.session === open && controller.openingKey === opening
-    });
-    // A picture the assistant has described is never described again automatically (#4269), even once its request is
-    // undone or rolled back.
-    if (described.ok) autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
-    return described;
-  },
-  sources: (signal, runId) => controller.agentSources(signal, runId),
-  endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
-  shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
   webPages: (signal) => createWebPageHost(signal, { parser: webPageParser }),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
@@ -1624,9 +1679,6 @@ const orchestrator = new Orchestrator({
     if (!busy) controller.aiEnded();
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
-  library: () => controller.agentLibrary(),
-  fontLibrary: () => controller.agentFontLibrary(),
-  images: () => controller.agentImages(),
   perf
 });
 // Only a request that may change the site holds it: a read-only question leaves the author editing, exporting
@@ -1639,13 +1691,13 @@ aiJournal?.onSpent(() => {
   for (const test of testAborts) test.abort();
 });
 controller.aiBusy = () => orchestrator.editing;
-controller.aiRunId = () => (orchestrator.editing ? orchestrator.runId : null);
+controller.aiRunId = () => orchestrator.editRunId;
 controller.admitSave = (runId) => orchestrator.admitSave(runId);
 controller.admitAnswerImage = (runId, questionId) => orchestrator.admitAnswerImage(runId, questionId);
 controller.onSessionOpened = async (s) => {
   orchestrator.reset();
-  // Another app took the project over: stop the assistant (the session already refuses its writes).
-  s.on('lock-lost', () => orchestrator.stop());
+  // Another app took the project over: stop the requests working on it (the session already refuses their writes).
+  s.on('lock-lost', () => orchestrator.stop(s));
 };
 /** A read-only project (newer format, or another app is editing it) refuses anything that writes to it. */
 const readOnlyReason = () => controller.session?.readOnly?.reason ?? null;

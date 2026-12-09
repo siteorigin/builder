@@ -6,7 +6,8 @@ import {
   type CompactedConversation,
   type Conversation,
   type ConversationState,
-  type ConversationSummary
+  type ConversationSummary,
+  type RunState
 } from '@shared/api';
 import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-summary';
 import { byRecentActivity, cleanTitle, CONVERSATION_ID, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -62,7 +63,12 @@ const ORGANIZATION_FILE = 'organization.json';
 const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
 
 export abstract class ConversationStore {
-  protected run: ActiveRun | null = null;
+  /**
+   * The requests going, by their IDs (#5167): each knows the opening and conversation it was admitted in (its
+   * transcript) and the conversation its events name. One that is still ending when its project closes stays here,
+   * named in no conversation, until it has ended.
+   */
+  protected runs = new Map<string, ActiveRun>();
   /** Calls removing conversations in progress (Clear history, or a delete of the open one): no request may start. */
   protected clearing = 0;
   /** Clear-history calls in progress: nothing is renamed or deleted meanwhile, or it would come back after the clear. */
@@ -137,7 +143,7 @@ export abstract class ConversationStore {
     // The request running as the list is asked for: one that ends while it is read has its save queued after the read,
     // so its thread (a new one has no file before that save) is listed as it is in memory.
     const { opening } = this;
-    const asked = this.run && this.run.transcript.opening === opening ? this.run.transcript.conv : null;
+    const asked = this.openingRuns().map((r) => r.transcript.conv);
     // Read in turn with the changes queued before it (a rename or delete already asked for is in the list), and
     // before any asked for after it.
     const { list, organization, revision } = await this.queueFileChange(async () => {
@@ -165,9 +171,9 @@ export abstract class ConversationStore {
     // listed as it is in memory.
     const open = this.conversation;
     const resident = new Map<string, Conversation>();
-    const running = this.run && this.run.transcript.opening === this.opening ? this.run.transcript.conv : null;
-    for (const c of [opening === this.opening ? asked : null, ...[...this.unsaved.values()].map((u) => u.conv), running])
-      if (c) resident.set(c.id, c);
+    const running = this.openingRuns().map((r) => r.transcript.conv);
+    for (const c of [...(opening === this.opening ? asked : []), ...[...this.unsaved.values()].map((u) => u.conv), ...running])
+      resident.set(c.id, c);
     for (const c of resident.values()) if (!kept.some((k) => k.id === c.id) && !this.gone(c.id)) kept.push(c);
     const live = (c: Conversation) => (open?.id === c.id ? open : (resident.get(c.id) ?? c));
     const summaries = kept.map((c) => summarize(live(c))).sort(byRecentActivity);
@@ -233,9 +239,14 @@ export abstract class ConversationStore {
     });
   }
 
-  /** Clear history removes every conversation, the running request's among them, which saves itself when it ends. */
+  /** Clear history removes every conversation, the running requests' among them, which save themselves when they end. */
   private notRunning(doing: string) {
-    if (this.run) throw new Error(`Wait for the AI to finish before ${doing}.`);
+    if (this.runs.size) throw new Error(`Wait for the AI to finish before ${doing}.`);
+  }
+
+  /** The requests admitted in this opening of the project, oldest first. */
+  protected openingRuns(): ActiveRun[] {
+    return [...this.runs.values()].filter((r) => r.transcript.opening === this.opening);
   }
 
   /**
@@ -244,9 +255,8 @@ export abstract class ConversationStore {
    * yet (see unsaved). Its own object, so opening it again sends the next message to the very thread the request added to.
    */
   private runThread(id: string): Conversation | null {
-    const run = this.run;
-    if (run && run.transcript.opening === this.opening && run.transcript.conv.id === id) return run.transcript.conv;
-    return this.unsaved.get(id)?.conv ?? null;
+    const run = this.openingRuns().find((r) => r.transcript.conv.id === id);
+    return run ? run.transcript.conv : (this.unsaved.get(id)?.conv ?? null);
   }
 
   /** Clear history replaces the open conversation when it is done: nothing else is opened meanwhile. */
@@ -330,7 +340,7 @@ export abstract class ConversationStore {
     if (changed()) throw new Error('The project changed while its conversation was loading.');
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     // A request may have been filed in it, or it opened, while the file was read: that copy is newer.
-    return this.liveConversation(id) ?? { conversation: c, run: this.runGoing() };
+    return this.liveConversation(id) ?? { conversation: c, runs: this.runsGoing() };
   }
 
   /**
@@ -357,22 +367,26 @@ export abstract class ConversationStore {
   /** Conversation `id` as this opening holds it in memory, copied: a request's thread, or the open one. */
   private liveConversation(id: string): ConversationState | null {
     const conv = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
-    return conv ? { conversation: structuredClone(conv), run: this.runGoing() } : null;
+    return conv ? { conversation: structuredClone(conv), runs: this.runsGoing() } : null;
   }
 
-  /** The request still going in this opening, and the conversation it was filed in, whichever is open. */
-  private runGoing(): ConversationState['run'] {
-    const run = this.run;
+  /**
+   * Every request still going, each with the conversation it was filed in, whichever is open: all there are (#5167), so
+   * the editor keeps no request this leaves out. One whose project closed while it ended is filed in none of this
+   * opening's (`conversationId` ''), and still holds the app until it ends.
+   */
+  private runsGoing(): RunState[] {
     // Ended once its turn has a result, whatever the status says until the run is let go.
-    if (!run || run.transcript.opening !== this.opening || run.message.result) return null;
-    return {
-      runId: run.id,
-      status: run.status,
-      mode: run.mode,
-      conversationId: run.transcript.conv.id,
-      ...(this.saveable(run) ? { saveable: true } : {}),
-      ...(run.capturing ? { capturing: true } : {})
-    };
+    return [...this.runs.values()]
+      .filter((run) => !run.message.result)
+      .map((run) => ({
+        runId: run.id,
+        status: run.status,
+        mode: run.mode,
+        conversationId: run.transcript.opening === this.opening ? run.transcript.conv.id : '',
+        ...(this.saveable(run) ? { saveable: true } : {}),
+        ...(run.capturing ? { capturing: true } : {})
+      }));
   }
 
   /**
@@ -399,7 +413,7 @@ export abstract class ConversationStore {
       const held = this.unsaved.get(id);
       // Never with a running request's messages (that request saves them, and the name, when it ends); a request in
       // another thread changes nothing here.
-      if (open && this.run?.transcript.conv !== open) {
+      if (open && ![...this.runs.values()].some((r) => r.transcript.conv === open)) {
         // Written from memory, whose messages are all settled. One with nothing in it yet is saved, name and all, with
         // its first message.
         const before = { title: open.title, named: open.named, name: names.get(id) };

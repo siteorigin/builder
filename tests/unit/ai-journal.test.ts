@@ -130,6 +130,29 @@ describe('the journal', () => {
     ]);
   });
 
+  it('keeps each run’s streamed text whole however two runs’ pieces interleave, and lets it go once the run ends (#5167)', () => {
+    const j = new AiJournal();
+    // Two runs in one conversation: each piece follows its own run's text alone.
+    const piece = (runId: string, t: string, at?: number) => ({
+      runId,
+      conversationId: 'c_both',
+      kind: 'text',
+      text: t,
+      ...(at === undefined ? {} : { at })
+    });
+    const texts = () => j.read(0).records.map((r) => (r.event as { text?: string }).text);
+    j.record(piece('run_a', 'Hel'));
+    j.record(piece('run_b', 'Worl'));
+    j.record(piece('run_a', 'lo', 3));
+    j.record(piece('run_b', 'd', 4));
+    expect(texts()).toEqual(['Hel', 'Worl', 'Hello', 'World']);
+    // Ended, a run's text is nothing a later piece of the same ID follows; the other run's still is.
+    j.record({ runId: 'run_a', conversationId: 'c_both', kind: 'status', status: 'completed' });
+    j.record(piece('run_a', '!', 5));
+    j.record(piece('run_b', '!', 5));
+    expect(texts().slice(-2)).toEqual(['!', 'World!']);
+  });
+
   it('never counts text a later record replaced as missed, even once the reader has fallen behind', () => {
     const j = new AiJournal({ maxRecords: 2 });
     j.record(ev('run_a', 1));

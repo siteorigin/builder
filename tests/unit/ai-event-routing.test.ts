@@ -7,7 +7,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiEvent, ChatContext, ChatMessage, ChatMode, Conversation, ConversationState, EditorOpening, RunStatus } from '@shared/api';
+import type {
+  AiEvent,
+  ChatContext,
+  ChatMessage,
+  ChatMode,
+  Conversation,
+  ConversationState,
+  EditorOpening,
+  RunState,
+  RunStatus
+} from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
@@ -25,6 +35,7 @@ interface ChatState {
   dockOpen?: boolean;
   rightTab?: string;
   conversation: Conversation | null;
+  aiRuns?: Record<string, RunState>;
   runStatus: RunStatus | null;
   activeRunId: string | null;
   runMode: ChatMode | null;
@@ -392,7 +403,7 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
     const answers: Array<(c: Conversation) => void> = [];
     const readConversation = vi.fn(
       (_id: string, _key: string) =>
-        new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, run: null })))
+        new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, runs: [] })))
     );
     const openConversation = vi.fn();
     const w = (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
@@ -681,13 +692,13 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_live', conversationId: 'c_live', kind: 'message', message: final });
     answers[0]({
       conversation: conv([user, streaming]),
-      run: { runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: null, activeRunId: null });
     // The final turn it missed is read again, as main has it now.
     await until(() => answers.length === 2, 'the read again');
-    answers[1]({ conversation: conv([user, final]), run: null });
+    answers[1]({ conversation: conv([user, final]), runs: [] });
     await until(() => store.getState().conversation?.messages.at(-1)?.text === 'Hello.', 'the final turn');
     expect(store.getState().conversation?.messages).toEqual([user, final]);
     expect(store.getState().runStatus).toBeNull();
@@ -714,7 +725,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'Hel' });
     answers[0]({
       conversation: conv([user, reply('Hel')]),
-      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: 'running', activeRunId: 'r_stream' });
@@ -723,7 +734,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'lo', at: 3 });
     answers[1]({
       conversation: conv([user, reply('Hel')]),
-      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await new Promise((r) => setTimeout(r, 10));
     expect(said(store.getState().conversation?.messages)).toEqual(['user: Hi', 'assistant: Hello']);
@@ -757,7 +768,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     w().builder.ai = {
       readConversation: async () => ({
         conversation: asking,
-        run: { runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' }
+        runs: [{ runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' }]
       })
     };
     await store.showConversation({ ...asking, messages: [] }, 'w1', () => true);
@@ -905,7 +916,7 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     expect(await store.openThread(Promise.resolve(b), 'w1')).toBe(true);
     expect(await store.openThread(Promise.resolve(final), 'w1')).toBe(true);
     // The read from before the switch answers with the turn mid-reply: it is older, and is dropped.
-    answers[0]({ conversation: a(reply('Hel lo')), run: null });
+    answers[0]({ conversation: a(reply('Hel lo')), runs: [] });
     await new Promise((r) => setTimeout(r, 10));
     expect(said(store.getState().conversation?.messages)).toEqual(['user: Hi', 'assistant: Hello.']);
   });
@@ -1091,5 +1102,178 @@ describe('an entry, a section or an editor view the author asked Chat to open (#
     expect(still()).toBe(false);
     store.setState({ runStatus: 'running' } as Partial<ChatState>);
     expect(still()).toBe(true);
+  });
+});
+
+describe('the editor tracks each request by its own ID (#5167)', () => {
+  const at = '2026-12-09T09:00:00.000Z';
+  const thread = (id: string, messages: ChatMessage[] = []): Conversation => ({ id, title: id, createdAt: at, messages });
+  const status = (runId: string, conversationId: string, s: RunStatus, mode: ChatMode = 'edit') =>
+    store.applyAiEvent({ runId, conversationId, kind: 'status', status: s, mode });
+  const outcome = () => (store.getState() as ChatState & { aiOutcome: { run: RunStatus | null; runId?: string } | null }).aiOutcome;
+  const reset = () =>
+    store.setState({
+      conversation: thread('c_here'),
+      aiRuns: {},
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      runConversationId: null,
+      aiOutcome: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
+  const w = () => (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
+  afterEach(() => {
+    delete w().builder.ai;
+  });
+
+  it('ends only the request a status names, and shows the one holding the app', () => {
+    reset();
+    // A question first, then an edit: the edit holds the app, whichever started first.
+    status('r_reg_ask', 'c_b', 'running', 'ask');
+    status('r_reg_edit', 'c_a', 'running');
+    expect(Object.keys(store.getState().aiRuns!)).toEqual(['r_reg_ask', 'r_reg_edit']);
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_edit', runMode: 'edit', runConversationId: 'c_a', runStatus: 'running' });
+    // The question's end leaves the edit as it was.
+    status('r_reg_ask', 'c_b', 'no-changes', 'ask');
+    expect(store.getState().aiRuns).toEqual({
+      r_reg_edit: { runId: 'r_reg_edit', status: 'running', mode: 'edit', conversationId: 'c_a' }
+    });
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_edit', runStatus: 'running' });
+    expect(outcome()).toBeNull();
+    // An end the window never saw start ends nothing it tracks, and is no outcome.
+    status('r_reg_unseen', 'c_a', 'failed');
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_edit', runStatus: 'running' });
+    expect(outcome()).toBeNull();
+    status('r_reg_edit', 'c_a', 'completed');
+    expect(store.getState()).toMatchObject({ aiRuns: {}, activeRunId: null, runStatus: null, runConversationId: null });
+    expect(outcome()).toEqual({ run: 'completed', runId: 'r_reg_edit' });
+
+    // With the edit ending first, the question still going is the one the app shows.
+    status('r_reg_edit2', 'c_a', 'running');
+    status('r_reg_ask2', 'c_b', 'awaiting-input', 'ask');
+    status('r_reg_edit2', 'c_a', 'cancelled');
+    expect(store.getState()).toMatchObject({
+      activeRunId: 'r_reg_ask2',
+      runMode: 'ask',
+      runStatus: 'awaiting-input',
+      runConversationId: 'c_b'
+    });
+    // A project closing files every request still going in no thread, each ending alone.
+    status('r_reg_ask3', 'c_c', 'running', 'ask');
+    store.setState(store.detachedRun());
+    expect(store.getState().aiRuns).toEqual({
+      r_reg_ask2: expect.objectContaining({ conversationId: '' }),
+      r_reg_ask3: expect.objectContaining({ conversationId: '' })
+    });
+    expect(store.getState().runConversationId).toBe('');
+    status('r_reg_ask2', '', 'cancelled', 'ask');
+    expect(store.getState().aiRuns).toEqual({ r_reg_ask3: expect.objectContaining({ conversationId: '' }) });
+    status('r_reg_ask3', '', 'cancelled', 'ask');
+    expect(store.getState().aiRuns).toEqual({});
+  });
+
+  it('lands each request’s text on its own turn, even two in one thread', () => {
+    reset();
+    const turn = (id: string, runId: string, text: string): ChatMessage => ({ id, role: 'assistant', text, time: at, runId });
+    store.setState({ conversation: thread('c_two', [turn('m_1', 'r_reg_t1', 'Hel'), turn('m_2', 'r_reg_t2', 'Wor')]) });
+    status('r_reg_t1', 'c_two', 'running', 'ask');
+    status('r_reg_t2', 'c_two', 'running', 'ask');
+    store.applyAiEvent({ runId: 'r_reg_t1', conversationId: 'c_two', kind: 'text', text: 'lo', at: 3 });
+    store.applyAiEvent({ runId: 'r_reg_t2', conversationId: 'c_two', kind: 'text', text: 'ld', at: 3 });
+    expect(said(store.getState().conversation?.messages)).toEqual(['assistant: Hello', 'assistant: World']);
+  });
+
+  it('takes from a read only the requests whose status it has not heard since, and never one that has ended', async () => {
+    reset();
+    status('r_reg_a', 'c_live', 'running');
+    status('r_reg_b', 'c_b', 'running', 'ask');
+    const answers: Array<(s: ConversationState) => void> = [];
+    w().builder.ai = { readConversation: vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve))) };
+    const showing = store.showConversation(thread('c_live'), 'w1', () => true);
+    await until(() => answers.length === 1, 'the read');
+    // While it is read, one request ends and another asks: what the read says of either is older.
+    status('r_reg_a', 'c_live', 'completed');
+    status('r_reg_b', 'c_b', 'awaiting-input', 'ask');
+    answers[0]({
+      conversation: thread('c_live'),
+      runs: [
+        { runId: 'r_reg_a', status: 'running', mode: 'edit', conversationId: 'c_live' },
+        { runId: 'r_reg_b', status: 'running', mode: 'ask', conversationId: 'c_b' },
+        { runId: 'r_reg_c', status: 'running', mode: 'ask', conversationId: 'c_c' }
+      ]
+    });
+    await showing;
+    // The one it had not heard of is tracked from the read; the others stay as their own statuses left them.
+    expect(store.getState().aiRuns).toEqual({
+      r_reg_b: { runId: 'r_reg_b', status: 'awaiting-input', mode: 'ask', conversationId: 'c_b' },
+      r_reg_c: { runId: 'r_reg_c', status: 'running', mode: 'ask', conversationId: 'c_c' }
+    });
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_b', runStatus: 'awaiting-input' });
+  });
+
+  it('lets go of a request main no longer has once a read says so, unless its status came while it was read', async () => {
+    reset();
+    // One whose project closed while it ended, its end heard by no window (one joined to another computer's session).
+    status('r_reg_lost', 'c_old', 'running');
+    store.setState(store.detachedRun());
+    // One that ended before the read: a read that still has it never brings it back.
+    status('r_reg_over', 'c_live', 'running', 'ask');
+    status('r_reg_over', 'c_live', 'no-changes', 'ask');
+    // One still ending from the project before, as main has it.
+    status('r_reg_left', '', 'stopping', 'ask');
+    const answers: Array<(s: ConversationState) => void> = [];
+    w().builder.ai = { readConversation: vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve))) };
+    const showing = store.showConversation(thread('c_live'), 'w1', () => true);
+    await until(() => answers.length === 1, 'the read');
+    // One that starts while it is read is newer than the read, which may not have it.
+    status('r_reg_new', 'c_live', 'running');
+    answers[0]({
+      conversation: thread('c_live'),
+      runs: [
+        { runId: 'r_reg_over', status: 'running', mode: 'ask', conversationId: 'c_live' },
+        { runId: 'r_reg_left', status: 'stopping', mode: 'ask', conversationId: '' }
+      ]
+    });
+    await showing;
+    expect(store.getState().aiRuns).toEqual({
+      r_reg_left: { runId: 'r_reg_left', status: 'stopping', mode: 'ask', conversationId: '' },
+      r_reg_new: { runId: 'r_reg_new', status: 'running', mode: 'edit', conversationId: 'c_live' }
+    });
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_new', runConversationId: 'c_live' });
+
+    // A read that fails says nothing of what main has: every request shown stays.
+    w().builder.ai = { readConversation: vi.fn(() => Promise.reject(new Error('gone'))) };
+    await store.showConversation(thread('c_live'), 'w1', () => true);
+    expect(Object.keys(store.getState().aiRuns!).sort()).toEqual(['r_reg_left', 'r_reg_new']);
+    // Nor does a read of another opening's, answered after the project changed.
+    w().builder.ai = { readConversation: vi.fn(() => Promise.resolve({ conversation: thread('c_live'), runs: [] })) };
+    await store.showConversation(thread('c_live'), 'w0', () => true);
+    expect(Object.keys(store.getState().aiRuns!).sort()).toEqual(['r_reg_left', 'r_reg_new']);
+    // Main having neither, the app is free again.
+    await store.showConversation(thread('c_live'), 'w1', () => true);
+    expect(store.getState()).toMatchObject({ aiRuns: {}, activeRunId: null, runStatus: null });
+  });
+
+  it('ends a request a read let go of as its own when its end arrives after the read', async () => {
+    reset();
+    status('r_reg_late', 'c_live', 'running');
+    store.setState({
+      heldEdits: [{ id: 'h_1', phase: 'waiting', text: 'x', waitsForEnd: true, note: 'Waiting.' }]
+    } as unknown as Partial<ChatState>);
+    const answers: Array<(s: ConversationState) => void> = [];
+    w().builder.ai = { readConversation: vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve))) };
+    const showing = store.showConversation(thread('c_live'), 'w1', () => true);
+    await until(() => answers.length === 1, 'the read');
+    // Main ended the edit and took a question after it; its read reaches the window before the edit's end does.
+    answers[0]({ conversation: thread('c_live'), runs: [{ runId: 'r_reg_next', status: 'running', mode: 'ask', conversationId: 'c_b' }] });
+    await showing;
+    expect(Object.keys(store.getState().aiRuns!)).toEqual(['r_reg_next']);
+    status('r_reg_late', 'c_live', 'completed');
+    // Still the edit's end: its outcome shows, and the edit held for it is free; the question goes on.
+    expect(outcome()).toEqual({ run: 'completed', runId: 'r_reg_late' });
+    expect((store.getState() as unknown as { heldEdits: Array<{ waitsForEnd?: boolean }> }).heldEdits[0].waitsForEnd).toBeUndefined();
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_next', runStatus: 'running' });
+    store.setState({ heldEdits: [] } as unknown as Partial<ChatState>);
   });
 });

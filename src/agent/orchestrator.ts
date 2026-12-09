@@ -319,6 +319,7 @@ import {
   REUSABILITY_CHECKS,
   RETRY_WAIT_CAP_MS,
   type RunDelegation,
+  type RunHost,
   type RunSession,
   type RunTranscript,
   type RunUsage,
@@ -388,6 +389,7 @@ export type {
   OrchestratorDeps,
   AgentPerf,
   RunDelegation,
+  RunHost,
   AuthorSave
 } from './orchestrator-shared';
 export {
@@ -414,34 +416,77 @@ export class Orchestrator extends ConversationStore {
   }
   /** The project is closing (see close): no request may start, or it would run on past the close unstopped. */
   private closing = false;
-  /** Settles once the current run has ended: rolled back or committed, and the app told it is idle. */
-  private runEnded: Promise<void> = Promise.resolve();
+  /** Some request is going, in this opening or still ending from the one before. */
   get busy() {
-    return !!this.run;
+    return this.runs.size > 0;
   }
 
   /** A request that may change the site is running: it holds the project, so manual edits wait. A question never does. */
   get editing() {
-    return this.run?.mode === 'edit';
+    return this.editRunId !== null;
   }
 
-  /** The request being worked on, so a caller can stop exactly that one. */
-  get runId() {
-    return this.run?.id ?? null;
+  /** The request that may change the site, holding the project: null while none is, a question never does. */
+  get editRunId(): string | null {
+    for (const r of this.runs.values()) if (r.mode === 'edit') return r.id;
+    return null;
+  }
+
+  /** The request being worked on (the one holding the project, if any), so a caller can stop exactly that one. */
+  get runId(): string | null {
+    return this.editRunId ?? this.runs.keys().next().value ?? null;
   }
 
   /**
-   * The project is closing: stop the request, then let it finish rolling back and every queued change to the stored
-   * conversations land (its turn's save among them), waiting at most `waitMs`, before forgetting this opening.
+   * Whether a request may be admitted beside those going now (#5167): one at a time, whatever its mode, as each runs on
+   * the live project. Admission policy and scheduling build on the run registry in their own changes.
+   */
+  protected admitsAnother(): boolean {
+    return this.runs.size === 0;
+  }
+
+  /**
+   * The host a request admitted in `session` works on (RunHost): the one `deps.host` binds, or `session` with the tools
+   * the deps name. Null turns the request away.
+   */
+  private hostFor(session: RunSession): RunHost | null {
+    const d = this.deps;
+    if (d.host) return d.host(session);
+    return {
+      session,
+      compileAll: d.compileAll ? () => d.compileAll!() : async () => [],
+      inspectLayout: d.inspectLayout ? (pageId, width, opts) => d.inspectLayout!(pageId, width, opts) : async () => ({ issues: [] }),
+      controlPreview: d.controlPreview,
+      fileDiagnostics: d.fileDiagnostics,
+      performance: d.performance,
+      inspectComponent: d.inspectComponent,
+      checkMotion: d.checkMotion,
+      describeImage: d.describeImage,
+      sources: d.sources,
+      endpoints: d.endpoints,
+      shopify: d.shopify,
+      library: d.library,
+      fontLibrary: d.fontLibrary,
+      images: d.images,
+      reviewEditions: d.reviewEditions,
+      captureReviewEdition: d.captureReviewEdition,
+      notes: d.notes
+    };
+  }
+
+  /**
+   * The project is closing: stop every request, then let each finish rolling back and every queued change to the stored
+   * conversations land (their turns' saves among them), waiting at most `waitMs`, before forgetting this opening.
    */
   async close(waitMs = 5000) {
     this.closing = true;
+    const going = [...this.runs.values()];
     this.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((r) => (timer = setTimeout(r, waitMs)));
     try {
       // A request that ended badly still ends: the close goes on.
-      const settled = this.runEnded.catch(() => undefined).then(() => this.saving);
+      const settled = Promise.allSettled(going.map((r) => r.ended)).then(() => this.saving);
       await Promise.race([settled, deadline]);
     } finally {
       clearTimeout(timer);
@@ -452,14 +497,16 @@ export class Orchestrator extends ConversationStore {
 
   reset() {
     this.conversation = null;
-    // A run detached from its conversation sends its text whole again.
-    this.sentText = null;
     this.deleted = new Set();
     this.removing = new Set();
     this.names = new Map();
     this.unsaved = new Map();
     this.opening = {};
-    if (this.run) this.run.conversationId = '';
+    // A request still ending is filed in no conversation of the next opening, and sends its text whole again.
+    for (const run of this.runs.values()) {
+      run.conversationId = '';
+      run.sentText = null;
+    }
     // Another project never waits on this one's transcript write.
     this.saving = Promise.resolve();
   }
@@ -468,18 +515,13 @@ export class Orchestrator extends ConversationStore {
   // Runs
   // -------------------------------------------------------------------------
 
-  /** The conversation run `runId`'s events belong to; a transcript update outside a run (`runId` '') is the open one's. */
-  private eventConversation(runId: string): string {
-    if (!runId) return this.conversation?.id ?? '';
-    return this.run?.id === runId ? this.run.conversationId : '';
-  }
-
-  private emitMessage(m: ChatMessage, runId = '', title?: string) {
+  /** A message of `run`'s, in the conversation it was filed in. */
+  private emitMessage(run: ActiveRun, m: ChatMessage, title?: string) {
     // The editor's copy of the message is this one now, its text included.
-    if (m.role === 'assistant') this.sentText = { id: m.id, text: m.text };
+    if (m.role === 'assistant') run.sentText = { id: m.id, text: m.text };
     this.deps.emit({
-      runId,
-      conversationId: this.eventConversation(runId),
+      runId: run.id,
+      conversationId: run.conversationId,
       kind: 'message',
       message: structuredClone(m),
       ...(title !== undefined ? { title } : {})
@@ -487,36 +529,34 @@ export class Orchestrator extends ConversationStore {
   }
 
   /**
-   * A turn's text as the editor was last sent it, so text that only grew is sent as the piece it gained: a reply sent
-   * whole on every token would cost the square of its length to send (#974). Any other change is sent whole.
+   * `run`'s turn's text, sent as the piece it gained when it only grew since the editor was last sent it (the run's own
+   * `sentText`): a reply sent whole on every token would cost the square of its length to send (#974). Any other change
+   * is sent whole. `added`: what the turn's text just gained, when what it had before was the text last sent (the
+   * stream knows).
    */
-  private sentText: { id: string; text: string } | null = null;
-
-  /** `added`: what the turn's text just gained, when what it had before was the text last sent (the stream knows). */
-  private emitText(m: ChatMessage, runId: string, added?: string) {
-    const was = this.sentText?.id === m.id ? this.sentText.text : '';
-    this.sentText = { id: m.id, text: m.text };
+  private emitText(run: ActiveRun, m: ChatMessage, added?: string) {
+    const was = run.sentText?.id === m.id ? run.sentText.text : '';
+    run.sentText = { id: m.id, text: m.text };
     const piece = added ?? (was.length > 0 && m.text.length > was.length && m.text.startsWith(was) ? m.text.slice(was.length) : null);
     const at = m.text.length - (piece?.length ?? 0);
     this.deps.emit({
-      runId,
-      conversationId: this.eventConversation(runId),
+      runId: run.id,
+      conversationId: run.conversationId,
       kind: 'text',
       ...(piece !== null && at > 0 ? { text: piece, at } : { text: m.text })
     });
   }
 
-  private setStatus(status: RunStatus) {
-    if (!this.run) return;
-    this.run.status = status;
+  private setStatus(run: ActiveRun, status: RunStatus) {
+    run.status = status;
     this.deps.emit({
-      runId: this.run.id,
-      conversationId: this.run.conversationId,
+      runId: run.id,
+      conversationId: run.conversationId,
       kind: 'status',
       status,
-      mode: this.run.mode,
-      ...(this.saveable(this.run) ? { saveable: true } : {}),
-      ...(this.run.capturing ? { capturing: true } : {})
+      mode: run.mode,
+      ...(this.saveable(run) ? { saveable: true } : {}),
+      ...(run.capturing ? { capturing: true } : {})
     });
   }
 
@@ -526,8 +566,8 @@ export class Orchestrator extends ConversationStore {
    * save admitted before it, so the model hears of each: `done` says what one changed, or null when nothing was saved.
    */
   admitSave(runId: string): { done: (edit: AuthorSave | null) => void } | null {
-    const run = this.run;
-    if (!run || run.id !== runId || !this.saveable(run)) return null;
+    const run = this.runs.get(runId);
+    if (!run || !this.saveable(run)) return null;
     return this.admitted(run);
   }
 
@@ -539,8 +579,8 @@ export class Orchestrator extends ConversationStore {
    * that let the project go with a History step) it is an ordinary import.
    */
   admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
-    const run = this.run;
-    const pending = run && run.id === runId ? run.pendingQuestion : null;
+    const run = this.runs.get(runId);
+    const pending = run ? run.pendingQuestion : null;
     if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted)
       return null;
     const q = run.message.questions?.find((x) => x.id === questionId);
@@ -579,7 +619,7 @@ export class Orchestrator extends ConversationStore {
     recipient?: unknown,
     delegation?: RunDelegation
   ): Promise<{ ok: boolean; runId?: string; message?: string }> {
-    if (this.run) return { ok: false, message: 'The AI is already working on a request.' };
+    if (!this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
     if (this.closing) return { ok: false, message: 'The project is closing.' };
     const clearing = { ok: false, message: 'The conversation history is being cleared. Send your message again in a moment.' };
     if (this.clearing) return clearing;
@@ -594,7 +634,7 @@ export class Orchestrator extends ConversationStore {
     if (!this.conversation) {
       await this.loadConversations();
       // Checked again: a request or a clear may have started while the list was loading.
-      if (this.run) return { ok: false, message: 'The AI is already working on a request.' };
+      if (!this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
       if (this.clearing) return clearing;
       if (this.compacting) return compacting;
     }
@@ -676,7 +716,7 @@ export class Orchestrator extends ConversationStore {
       if (code && context.mode !== 'ask' && !((await this.deps.codeEnabled?.()) ?? true))
         return { ok: false, message: codeModeOff(def!.name) };
       // Checked again, as after loading the conversations: something may have started or changed while the setting was read.
-      if (code && this.run) return { ok: false, message: 'The AI is already working on a request.' };
+      if (code && !this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
       if (code && this.clearing) return clearing;
       if (code && this.closing) return { ok: false, message: 'The project is closing.' };
       if (code && !codeDesignIn(session.state, context.component.id))
@@ -958,6 +998,9 @@ export class Orchestrator extends ConversationStore {
       };
     // Named by its first request with words in it, unless the author has named it.
     const titled = conv.named || conv.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
+    // Where its steps reach the project and its preview, bound now (#5167): never whichever project is open at a step.
+    const host = this.hostFor(session);
+    if (!host) return { ok: false, message: 'The project changed, so your message was not sent. It is still in the message box.' };
     // The last moment the request can be turned away: from here it is the collaborator's run, with nothing awaited
     // between taking it and installing it, so nothing the host decides meanwhile can slip past.
     const refusal = delegation?.accept(runId);
@@ -988,8 +1031,12 @@ export class Orchestrator extends ConversationStore {
     // composer showed, never to whatever model Settings name.
     const routed = !!intended?.routed && !delegation && !!this.deps.routes;
     const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
+    let ended!: () => void;
     const active: ActiveRun = {
       id: runId,
+      host,
+      sentText: null,
+      ended: new Promise<void>((r) => (ended = r)),
       delegation: delegation ?? null,
       mode: context?.mode === 'ask' ? 'ask' : 'edit',
       abort: new AbortController(),
@@ -1007,65 +1054,74 @@ export class Orchestrator extends ConversationStore {
       teacher: learn ? (recorder?.teacher ?? null) : null
     };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
-    this.run = active;
+    this.runs.set(runId, active);
     this.deps.onBusyChange(true);
     // The first request with words names the conversation: the editor's header shows that name at once.
-    this.emitMessage(userMsg, runId, !titled && text.trim() ? conv.title : undefined);
-    this.emitMessage(assistant, runId);
+    this.emitMessage(active, userMsg, !titled && text.trim() ? conv.title : undefined);
+    this.emitMessage(active, assistant);
     // The editor learns the request is running, and in which thread, from its status: sent at once, before the model
     // is set up (a local server can take a while), so it can be shown and stopped from the start.
-    this.setStatus('preparing');
-    this.runEnded = this.execute(runId, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask)
+    this.setStatus(active, 'preparing');
+    void this.execute(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask)
       .catch((e: Error) => console.error('AI request failed', e))
       // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
       .finally(async () => {
-        // A request that ended without a result (its rollback threw) still ends: nothing may wait on it.
-        if (!assistant.result) {
-          if (!active.reached && assistant.model) assistant.model.unanswered = true;
-          assistant.result = {
-            status: 'failed',
-            summary: 'Something went wrong while ending this request. Check the project before going on.',
-            changes: [],
-            validation: [],
-            canUndo: false
-          };
-          this.setStatus('failed');
-          this.emitMessage(assistant, runId);
+        try {
+          // A request that ended without a result (its rollback threw) still ends: nothing may wait on it.
+          if (!assistant.result) {
+            if (!active.reached && assistant.model) assistant.model.unanswered = true;
+            assistant.result = {
+              status: 'failed',
+              summary: 'Something went wrong while ending this request. Check the project before going on.',
+              changes: [],
+              validation: [],
+              canUndo: false
+            };
+            this.setStatus(active, 'failed');
+            this.emitMessage(active, assistant);
+          }
+          // The run's outcome, however it ended: the turn as it was left, with its result, changes and checks.
+          active.learn?.({ type: 'outcome', status: assistant.result.status, message: assistant });
+          // Only this run's own entry goes: the registry never loses another request's.
+          if (this.runs.get(runId) === active) this.runs.delete(runId);
+          // Queued before the app hears it is idle, so nothing it does on hearing that can land ahead of the save.
+          // The project may have closed meanwhile; a chat log that cannot be written is not worth an unhandled error.
+          const saved = this.queueSave(active.transcript);
+          this.deps.onBusyChange(this.runs.size > 0);
+          await saved;
+        } finally {
+          ended();
         }
-        // The run's outcome, however it ended: the turn as it was left, with its result, changes and checks.
-        active.learn?.({ type: 'outcome', status: assistant.result.status, message: assistant });
-        this.run = null;
-        // Queued before the app hears it is idle, so nothing it does on hearing that can land ahead of the save.
-        // The project may have closed meanwhile; a chat log that cannot be written is not worth an unhandled error.
-        const saved = this.queueSave(active.transcript);
-        this.deps.onBusyChange(false);
-        await saved;
       });
     return { ok: true, runId };
   }
 
-  stop() {
-    if (!this.run) return;
-    if (this.run.status !== 'stopping') this.run.learn?.({ type: 'stop' });
-    this.setStatus('stopping');
-    this.run.steerable = false;
-    this.run.abort.abort();
-    const pending = this.run.pendingQuestion;
-    this.run.pendingQuestion = null;
+  /** Stop every request going (the project is closing, or the app is stopping the AI), or only those working on `session`. */
+  stop(session?: RunSession) {
+    for (const run of [...this.runs.values()]) if (!session || run.host.session === session) this.halt(run);
+  }
+
+  /** Stop `run`: its question, if one waits, is answered as stopped, exactly once. */
+  private halt(run: ActiveRun) {
+    if (run.status !== 'stopping') run.learn?.({ type: 'stop' });
+    this.setStatus(run, 'stopping');
+    run.steerable = false;
+    run.abort.abort();
+    const pending = run.pendingQuestion;
+    run.pendingQuestion = null;
     pending?.resolve(STOPPED_ANSWER);
   }
 
   /**
    * Stop request `runId` and resolve once it has ended: its changes rolled back (or kept, when a file
-   * changed outside the app) and the app told the AI is idle. A request that already ended, or another
-   * one, is left alone: `stopped` is false and nothing was stopped.
+   * changed outside the app) and the app told. A request that already ended, or one unknown here, is
+   * left alone: `stopped` is false and nothing was stopped. Every other request goes on.
    */
   async stopRun(runId: string): Promise<{ stopped: boolean; status?: RunStatus }> {
-    const run = this.run;
-    if (!run || run.id !== runId) return { stopped: false };
-    const ended = this.runEnded;
-    this.stop();
-    await ended;
+    const run = this.runs.get(runId);
+    if (!run) return { stopped: false };
+    this.halt(run);
+    await run.ended;
     return { stopped: true, status: run.message.result?.status ?? 'failed' };
   }
 
@@ -1074,8 +1130,8 @@ export class Orchestrator extends ConversationStore {
    * question (a double click, a reply typed as the next question appeared) is refused rather than misfiled.
    */
   answer(runId: string, questionId: string, answer: string | { assetId: string }): boolean {
-    const run = this.run;
-    const pending = run && run.id === runId ? run.pendingQuestion : null;
+    const run = this.runs.get(runId);
+    const pending = run ? run.pendingQuestion : null;
     if (!run || !pending || pending.id !== questionId || run.abort.signal.aborted) return false;
     const q = run.message.questions?.find((x) => x.id === questionId);
     // An image answer is a library image still in the project: one the question offered, or the author's own (picked
@@ -1087,8 +1143,8 @@ export class Orchestrator extends ConversationStore {
       // A question about scope or where forms send is answered in words or by its own choices, never with a picture.
       if (q?.widen || q?.formRouting) return false;
       const id = answer && typeof answer === 'object' ? (answer as { assetId?: unknown }).assetId : undefined;
-      const session = this.deps.session();
-      const record = session ? libraryImage(session.state, id) : null;
+      // An image of the project the run works on, never another one opened meanwhile.
+      const record = libraryImage(run.host.session.state, id);
       if (!record) return false;
       chosen = q?.images?.find((i) => i.assetId === record.id);
       if (!chosen) {
@@ -1106,7 +1162,7 @@ export class Orchestrator extends ConversationStore {
     }
     // The author's answer, as it was taken: a stop while it waits for a save to land still leaves it given.
     run.learn?.({ type: 'answer', questionId, answer: text, ...(chosen ? { assetId: chosen.assetId } : {}) });
-    this.emitMessage(run.message, runId);
+    this.emitMessage(run, run.message);
     // An edit the author is saving as they answer reaches the project first, and the model hears of it with the answer.
     // Meanwhile no other save is admitted, and the editor hears so at once.
     const reply = () => {
@@ -1114,7 +1170,7 @@ export class Orchestrator extends ConversationStore {
       pending.resolve(own ? ownImageAnswer(own) : chosen ? imageAnswer(chosen) : text);
     };
     if (pending.saving.size) {
-      this.setStatus(run.status);
+      this.setStatus(run, run.status);
       // A stop meanwhile ends the request at once rather than after a slow save (an image being imported, #1968): the
       // session's own order decides whether that save lands before the rollback.
       const stopped = new Promise<void>((r) =>
@@ -1134,10 +1190,10 @@ export class Orchestrator extends ConversationStore {
    * collaborator's request, which only its collaborator directs.
    */
   steer(runId: string, text: string): SteerResult {
-    const run = this.run;
+    const run = this.runs.get(runId);
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return { ok: false, message: 'Write a message first.' };
-    if (!run || run.id !== runId || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
+    if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
@@ -1146,7 +1202,7 @@ export class Orchestrator extends ConversationStore {
     const steer: ChatSteer = { id: newId('steer'), text: said, time: new Date().toISOString() };
     (run.message.steers ??= []).push(steer);
     run.learn?.({ type: 'steer', steerId: steer.id, text: said });
-    this.emitMessage(run.message, runId);
+    this.emitMessage(run, run.message);
     return { ok: true };
   }
 
@@ -1171,7 +1227,7 @@ export class Orchestrator extends ConversationStore {
    * window; the rest are replayed in full unless the model's window needs more of them summarised.
    */
   private async execute(
-    runId: string,
+    run: ActiveRun,
     userMsg: ChatMessage,
     msg: ChatMessage,
     earlier: ChatMessage[],
@@ -1180,11 +1236,12 @@ export class Orchestrator extends ConversationStore {
     request?: string,
     requestTask?: 'component'
   ) {
-    const run = this.run!;
+    /** The project the run holds, bound when it was admitted: a handoff's checkpoint is only ever given back to it. */
+    const session = run.host.session;
     // The share of the window past which the author's request compacts its conversation first (#4543), read before the
     // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
     // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
-    run.compactAt = run.delegation || this.deps.session()?.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
+    run.compactAt = run.delegation || session.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
     // Routed (#3866): the tier that suits the request, and where a failing attempt may hand it on.
     const route = run.routed ? await this.planRoute(run, userMsg, earlier) : null;
     if (route)
@@ -1195,11 +1252,9 @@ export class Orchestrator extends ConversationStore {
         ...(route.escalate ? { escalate: route.escalate.tier } : {})
       });
     let carried: Handoff | null = null;
-    /** The project the run holds: a handoff's checkpoint is only ever given back to it. */
-    const session = this.deps.session();
     /** Give back a checkpoint a handoff took (#3866); a run that has already let go is left as it is. */
     const release = async () => {
-      if (session && run.mode !== 'ask') await session.abortRun().catch(() => undefined);
+      if (run.mode !== 'ask') await session.abortRun().catch(() => undefined);
     };
     // One turn, whatever happens: at most two attempts, the second on a stronger tier, from the project as it was.
     for (;;) {
@@ -1212,7 +1267,7 @@ export class Orchestrator extends ConversationStore {
       try {
         // A handed-off attempt hears the conversation as the first left it, compacted or not (#4543).
         const replay = run.replay ?? { summary, start };
-        await this.attempt(runId, userMsg, msg, earlier, replay.summary, replay.start, request, requestTask, ctl);
+        await this.attempt(run, userMsg, msg, earlier, replay.summary, replay.start, request, requestTask, ctl);
       } finally {
         // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
         // left held (an attempt that ended cleanly has let go already, and this does nothing).
@@ -1238,8 +1293,8 @@ export class Orchestrator extends ConversationStore {
             tool: 'route'
           }
         ];
-        this.setStatus('preparing');
-        this.emitMessage(msg, runId);
+        this.setStatus(run, 'preparing');
+        this.emitMessage(run, msg);
       } catch (e) {
         // The checkpoint the rollback took is not left held by a turn that ends here.
         await release();
@@ -1254,9 +1309,9 @@ export class Orchestrator extends ConversationStore {
    * the default model, which says what is missing.
    */
   private async planRoute(run: ActiveRun, userMsg: ChatMessage, earlier: ChatMessage[]): Promise<Route | null> {
-    const session = this.deps.session();
+    const session = run.host.session;
     const options = await this.deps.routes?.().catch(() => null);
-    if (!session || !options) return null;
+    if (!options) return null;
     const context = userMsg.context;
     // A project code component's design is changed through its source, which takes Developer mode (#1410).
     const def =
@@ -1286,7 +1341,7 @@ export class Orchestrator extends ConversationStore {
    * `ctl.handedOff`, its changes undone, and ends with no result: the next attempt gives the turn its result.
    */
   private async attempt(
-    runId: string,
+    run: ActiveRun,
     userMsg: ChatMessage,
     msg: ChatMessage,
     earlier: ChatMessage[],
@@ -1298,9 +1353,11 @@ export class Orchestrator extends ConversationStore {
   ) {
     /** The copied component the author attached to the request (#3476), if any: the only one a run ever hears of. */
     const attachedCopy = readCopiedComponent(userMsg.context?.copiedComponent) ?? null;
-    const run = this.run!;
+    const runId = run.id;
     const signal = run.abort.signal;
-    const session = this.deps.session()!;
+    /** Where the run's steps reach the project and its preview, bound when it was admitted (#5167). */
+    const runHost = run.host;
+    const session = runHost.session;
     const activities = msg.activities!;
     /** A read-only question: it never takes the project's write lock, changes nothing and leaves nothing to undo. */
     const ask = run.mode === 'ask';
@@ -1525,8 +1582,8 @@ export class Orchestrator extends ConversationStore {
       };
       for (const a of activities)
         if (a.status === 'running') a.status = status === 'completed' || status === 'partial' || status === 'no-changes' ? 'done' : 'error';
-      this.setStatus(status);
-      this.emitMessage(msg, runId);
+      this.setStatus(run, status);
+      this.emitMessage(run, msg);
     };
 
     // Routed (#3866): the tier routing chose, or the one an earlier attempt opened before handing the request to it.
@@ -1616,7 +1673,7 @@ export class Orchestrator extends ConversationStore {
      * it goes to its target, as the target's own request would. The teacher is told where its request really goes.
      */
     const fitDestination = teacher ? askDestination({ provider: teacher }, !!run.delegation) : destination;
-    this.emitMessage(msg, runId);
+    this.emitMessage(run, msg);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
@@ -1864,7 +1921,7 @@ export class Orchestrator extends ConversationStore {
           return !ask && !!session.saveVersionForRun;
         case 'review_editions':
         case 'capture_review_edition':
-          return !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition;
+          return !ask && !!runHost.reviewEditions && !!runHost.captureReviewEdition;
         case 'download':
           return !session.readOnly;
         case 'save_to_library':
@@ -1891,7 +1948,7 @@ export class Orchestrator extends ConversationStore {
         case 'api_endpoints':
           return !!endpointHost;
         case 'preview':
-          return !run.delegation && !!this.deps.controlPreview;
+          return !run.delegation && !!runHost.controlPreview;
         case 'undo_redo':
           return !run.delegation && !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText);
         case 'performance':
@@ -1959,13 +2016,13 @@ export class Orchestrator extends ConversationStore {
      * The author asks about pinned notes (#2000): only their own request reads them, never a guest's, and pins or
      * resolves them only as it asks. A request that names notes by ID resolves those alone.
      */
-    const notesWanted = !run.delegation && this.deps.notes ? notesAsked(maskMentions(userMsg.text)) : null;
+    const notesWanted = !run.delegation && runHost.notes ? notesAsked(maskMentions(userMsg.text)) : null;
     const noteStage = new NoteStage();
     // Stopped while preparing: the run is ending, not running.
-    if (!signal.aborted) this.setStatus('running');
+    if (!signal.aborted) this.setStatus(run, 'running');
     /** The build's errors as an edit starts (a question compiles nothing). */
     // Stopped meanwhile, the run ends without waiting for the build (it goes on in its workers, its result unused).
-    const startBuild: Diagnostic[] = ask ? [] : await untilStopped(this.deps.compileAll(), signal).catch(() => []);
+    const startBuild: Diagnostic[] = ask ? [] : await untilStopped(runHost.compileAll(), signal).catch(() => []);
     const baseline = new Map<string, number>();
     const countBaseline = (diags: Diagnostic[]) => {
       baseline.clear();
@@ -1997,23 +2054,23 @@ export class Orchestrator extends ConversationStore {
     // Never code for a collaborator, whatever the host's Developer mode says: code runs on the host's computer.
     const codeEnabled = delegation ? false : ((await this.deps.codeEnabled?.()) ?? true);
     /** The author's personal component library (#1970): never a guest's to read, since it is this computer's. */
-    const library = delegation ? null : (this.deps.library?.() ?? null);
+    const library = delegation ? null : (runHost.library?.() ?? null);
     // A guest's request adds no fonts: in a live session the host adds them, as the editor says (#2284).
-    const fontLibrary = delegation || ask ? null : (this.deps.fontLibrary?.() ?? null);
+    const fontLibrary = delegation || ask ? null : (runHost.fontLibrary?.() ?? null);
     // A guest's request imports no images: they come into the host's library, from the host's computer (#3272).
-    const imageLibrary = delegation || ask ? null : (this.deps.images?.() ?? null);
+    const imageLibrary = delegation || ask ? null : (runHost.images?.() ?? null);
     // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
     // cannot say), never for a collaborator, and only in the project the run started in.
     const endpointHost =
-      !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
+      !delegation && codeEnabled && this.deps.codeEnabled && runHost.endpoints ? runHost.endpoints(session, runId, signal) : null;
     // The site's Shopify store (#3222): never for a collaborator, whose request never reaches which store the site sells
     // from, and only in the project the run started in.
-    const shopifyHost = !delegation && this.deps.shopify ? this.deps.shopify(session, runId, signal) : null;
+    const shopifyHost = !delegation && runHost.shopify ? runHost.shopify(session, runId, signal) : null;
     // The image describer (#4267): where it would send a picture, read once for the run's prompts, and never a
     // collaborator's, whose request would send the host's pictures from the host's computer.
     // A teacher's (#4919) has none, as its target's chat has none: its pictures never go to another provider.
     const describer =
-      !delegation && !teacher && this.deps.describer && this.deps.describeImage
+      !delegation && !teacher && this.deps.describer && runHost.describeImage
         ? await this.deps
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
@@ -2090,7 +2147,7 @@ export class Orchestrator extends ConversationStore {
         );
       // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it: only those that still
       // change something, so Undo never reopens a note someone else resolved meanwhile.
-      const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => this.deps.notes!.list()) : [];
+      const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => runHost.notes!.list()) : [];
       // A request with a review edition to capture (#1984), or versions to save as it leaves the site (#1947), is
       // stopped, and undone, up to the moment its changes are kept. So is one that stepped History (#2012): kept after a
       // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
@@ -2178,7 +2235,7 @@ export class Orchestrator extends ConversationStore {
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
         {
-          preview: !!this.deps.controlPreview,
+          preview: !!runHost.controlPreview,
           history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText),
           asked: { preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state), history: asksForHistory(gateText) }
         };
@@ -2770,7 +2827,7 @@ export class Orchestrator extends ConversationStore {
       if (!staged.length) return;
       for (const s of staged.splice(0)) s.heard = true;
       steeredSince = true;
-      this.emitMessage(msg, runId);
+      this.emitMessage(run, msg);
     };
     /** The model has heard something the author added since its last whole reply. */
     let steeredSince = false;
@@ -2790,7 +2847,7 @@ export class Orchestrator extends ConversationStore {
     const startFromStep = async () => {
       startState = structuredClone(session.state);
       startDiagnostics = projectDiagnostics();
-      const build = await untilStopped(this.deps.compileAll(), signal).catch(() => []);
+      const build = await untilStopped(runHost.compileAll(), signal).catch(() => []);
       countBaseline([...startDiagnostics, ...build]);
       inspections = new InspectionLog();
       preview = new PreviewCheck(startState, requestText, ctx?.viewport);
@@ -2998,7 +3055,7 @@ export class Orchestrator extends ConversationStore {
       try {
         // On a site with a dark palette, the palette is always named, never left to what the canvas shows (#2001).
         return await measurePage(
-          (id, width) => Promise.race([scheme ? this.deps.inspectLayout(id, width, { scheme }) : this.deps.inspectLayout(id, width), cut]),
+          (id, width) => Promise.race([scheme ? runHost.inspectLayout(id, width, { scheme }) : runHost.inspectLayout(id, width), cut]),
           pageId,
           viewport,
           session.revision,
@@ -3120,7 +3177,7 @@ export class Orchestrator extends ConversationStore {
             lastResume = Date.now();
             // Stop settles the question too; the run is stopping, not working again.
             if (signal.aborted) return resolve(a);
-            this.setStatus(resume);
+            this.setStatus(run, resume);
             // An address the author typed as their answer is one they named; a choice offered is the model's own words.
             const typed = typedAnswer(msg.questions?.find((q) => q.id === id));
             if (typed) webPages?.name(maskMentions(withoutNoteFeedback(typed)));
@@ -3160,8 +3217,8 @@ export class Orchestrator extends ConversationStore {
           ...(!widen && own?.detail ? { detail: own.detail } : {})
         });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
-        this.setStatus('awaiting-input');
-        this.emitMessage(msg, runId);
+        this.setStatus(run, 'awaiting-input');
+        this.emitMessage(run, msg);
       });
     /**
      * A batch the session refused because it changes where a contact form sends (engine/form-routing), the site's
@@ -3501,7 +3558,7 @@ export class Orchestrator extends ConversationStore {
       revision: readRevision,
       // A question reads the problems the project had as it was asked about.
       diagnostics: () => (ask ? startDiagnostics : projectDiagnostics()),
-      ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => this.deps.controlPreview!(settings, signal) } : {}),
+      ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => runHost.controlPreview!(settings, signal) } : {}),
       // More tools, for what the author asked in whatever words and language (#2342): only groups this step offered.
       requestTools: (asked: string[]) => {
         const offered = offeredGroups(current.tools.find((t) => t.name === 'request_tools'));
@@ -3638,14 +3695,14 @@ export class Orchestrator extends ConversationStore {
         : {}),
       ...(groupPossible('review_editions')
         ? {
-            reviewEditions: () => this.deps.reviewEditions!()
+            reviewEditions: () => runHost.reviewEditions!()
           }
         : {}),
       ...(notesWanted?.list && !delegation
         ? {
             notes: noteToolHost({
-              read: () => this.deps.notes!.list(),
-              make: (draft) => this.deps.notes!.make(draft),
+              read: () => runHost.notes!.list(),
+              make: (draft) => runHost.notes!.make(draft),
               stage: noteStage,
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
@@ -3759,7 +3816,7 @@ export class Orchestrator extends ConversationStore {
           }
         : {}),
       // The author's own exports: a collaborator's request never reads them.
-      performance: () => (delegation ? null : (this.deps.performance?.() ?? null)),
+      performance: () => (delegation ? null : (runHost.performance?.() ?? null)),
       briefWrite: () => briefAllowance,
       taskWrite: () => taskAllowance,
       // The to-do list is the author's own: a collaborator's request never reads it (#1928).
@@ -4006,21 +4063,21 @@ export class Orchestrator extends ConversationStore {
         await keepDrafts(operations, res);
         return res;
       },
-      compileAll: () => this.deps.compileAll(),
+      compileAll: () => runHost.compileAll(),
       // Stop never waits for a page the preview is still measuring: its answer, when it comes, goes unused.
       inspectLayout: (pageId, width, opts) =>
-        untilStopped(opts ? this.deps.inspectLayout(pageId, width, opts) : this.deps.inspectLayout(pageId, width), signal),
+        untilStopped(opts ? runHost.inspectLayout(pageId, width, opts) : runHost.inspectLayout(pageId, width), signal),
       // The pages the preview check would measure before the run finishes: those it changed, and a few that show a shared change.
       changedPageIds: () => [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))],
-      ...(this.deps.fileDiagnostics ? { fileDiagnostics: () => this.deps.fileDiagnostics!() } : {}),
+      ...(runHost.fileDiagnostics ? { fileDiagnostics: () => runHost.fileDiagnostics!() } : {}),
       signal,
-      ...(this.deps.inspectComponent
+      ...(runHost.inspectComponent
         ? {
-            inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme)
+            inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => runHost.inspectComponent!(steps, signal, scheme)
           }
         : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
-      ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
+      ...(runHost.sources && !delegation ? { sources: runHost.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       ...(shopifyHost ? { shopify: shopifyHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
@@ -4076,7 +4133,7 @@ export class Orchestrator extends ConversationStore {
         ? {
             describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
               // Stop never waits for the describer: it is told by the signal, and sends nothing after.
-              const r = await untilStopped(this.deps.describeImage!(session, args, signal, describer), signal);
+              const r = await untilStopped(runHost.describeImage!(session, args, signal, describer), signal);
               if (r.ok) noteDescription(described, args.assetId, r.description, describedBy(r.by));
               return r;
             }
@@ -4120,7 +4177,7 @@ export class Orchestrator extends ConversationStore {
       for (const x of activities) if (x.tool === 'repair' && x.status === 'running') x.status = 'done';
       const a: ChatActivity = { id: newId('act'), label, status: 'running', tool };
       activities.push(a);
-      this.emitMessage(msg, runId);
+      this.emitMessage(run, msg);
       return a;
     };
 
@@ -4154,7 +4211,7 @@ export class Orchestrator extends ConversationStore {
     ): Promise<{ checks: ChatCheck[]; reviewEdition?: ChatReviewEdition; outcome: 'none' | 'captured' | 'stopped' | 'failed' }> => {
       const asked = reviewQueued;
       reviewQueued = null;
-      if (!asked || !this.deps.captureReviewEdition) return { checks: [], outcome: 'none' };
+      if (!asked || !runHost.captureReviewEdition) return { checks: [], outcome: 'none' };
       const not = (why: string): ChatCheck[] => [{ status: 'issue', text: `The client review edition was not captured: ${why}` }];
       if (unfinished)
         return {
@@ -4170,13 +4227,13 @@ export class Orchestrator extends ConversationStore {
       const step = addActivity('Capturing the client review edition', REVIEW_CAPTURE_STEP);
       // The editor learns its changes are kept, so Stop stops only the capture and says so (#1984).
       run.capturing = true;
-      this.setStatus(run.status === 'stopping' ? 'stopping' : 'validating');
-      const r = await this.deps
+      this.setStatus(run, run.status === 'stopping' ? 'stopping' : 'validating');
+      const r = await runHost
         .captureReviewEdition(runId, { routes: asked.pages.map((p) => p.route), widths: asked.widths }, signal)
         .catch((e: unknown): ReviewEditionResult => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
       run.capturing = false;
       step.status = r.ok ? 'done' : 'error';
-      this.emitMessage(msg, runId);
+      this.emitMessage(run, msg);
       if (!r.ok)
         return r.stopped
           ? { checks: [{ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' }], outcome: 'stopped' }
@@ -4483,7 +4540,7 @@ export class Orchestrator extends ConversationStore {
      * preview when no page does. `rows` go on the card; `problems` are the content it leaves hidden, for the model to fix.
      */
     const motionCheck = async (deadline?: number): Promise<{ rows: ChatCheck[]; problems: string[] }> => {
-      const check = this.deps.checkMotion;
+      const check = runHost.checkMotion;
       const ids = check ? changedMotionCode(executedOps, opResults, session.state) : [];
       if (!check || !ids.length) return { rows: [], problems: [] };
       const prefer = [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))];
@@ -4548,7 +4605,7 @@ export class Orchestrator extends ConversationStore {
       const key = `${id}\n${session.revision}`;
       const known = rebuildChecked.get(key);
       if (known) return known;
-      const check = this.deps.inspectComponent;
+      const check = runHost.inspectComponent;
       const cannot = (why: string) => ({
         problems: [why],
         row: { status: 'issue' as const, text: `“${def.name}” could not be shown on its own at phone and desktop widths: ${why}` },
@@ -4612,11 +4669,11 @@ export class Orchestrator extends ConversationStore {
         );
         return;
       }
-      this.setStatus('validating');
+      this.setStatus(run, 'validating');
       const v = addActivity('Checking the changes so far', 'validate');
       const links = await connectLinks();
       if (signal.aborted) throw new Error('Canceled');
-      const diags = [...projectDiagnostics(), ...(await untilStopped(this.deps.compileAll(), signal))];
+      const diags = [...projectDiagnostics(), ...(await untilStopped(runHost.compileAll(), signal))];
       if (signal.aborted) throw new Error('Canceled');
       const { fresh } = sortErrors(diags);
       if (fresh.length) {
@@ -5156,10 +5213,10 @@ export class Orchestrator extends ConversationStore {
               if (ev.type === 'text') {
                 // Within an attempt, the text before this piece is the one last sent (the same string), so the piece
                 // goes as it is; the attempt's first piece is checked against what was sent.
-                const follows = turnText !== '' && this.sentText?.id === msg.id && this.sentText.text === msg.text;
+                const follows = turnText !== '' && run.sentText?.id === msg.id && run.sentText.text === msg.text;
                 turnText += ev.delta;
                 msg.text = finalText + turnText;
-                this.emitText(msg, runId, follows ? ev.delta : undefined);
+                this.emitText(run, msg, follows ? ev.delta : undefined);
               } else if (ev.type === 'done') done = ev;
               else if (ev.type === 'error') err = ev;
             }
@@ -5220,14 +5277,14 @@ export class Orchestrator extends ConversationStore {
             requestItem.text = requestMessage();
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           if (tooLong && briefShown && hasPrivateContext(readState())) {
             briefShown = false;
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           // Then a website's picture (#3273), whose result keeps the design it measured, and the same step asked again:
@@ -5235,7 +5292,7 @@ export class Orchestrator extends ConversationStore {
           if ((tooLong || pictureRefused) && dropPictures(items, pictureRefused ? PICTURE_REFUSED : undefined)) {
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           if (tooLong && session.runChanged()) {
@@ -5250,7 +5307,7 @@ export class Orchestrator extends ConversationStore {
             requestItem.text = requestMessage();
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
@@ -5258,14 +5315,14 @@ export class Orchestrator extends ConversationStore {
           if (tooLong && foldForRefusal(sentSystem, tools, failed.context)) {
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           // Then an older part of a file the user attached, one per refusal, which the model can read again (#1925).
           if (tooLong && collapseOldestAttached(items, readRevision())) {
             turns--;
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           // The first request of a run, refused by the server's own count: the small tools may still fit. The same
@@ -5278,7 +5335,7 @@ export class Orchestrator extends ConversationStore {
             current = runTools();
             requestItem.text = requestMessage();
             msg.text = finalText;
-            this.emitText(msg, runId);
+            this.emitText(run, msg);
             continue outer;
           }
           if (tooLong && failed.context) {
@@ -5402,7 +5459,7 @@ export class Orchestrator extends ConversationStore {
             nudged = true;
             finalText = '';
             msg.text = '';
-            this.setStatus('running');
+            this.setStatus(run, 'running');
             addActivity('Checking every requested page is finished', 'completeness').status = 'done';
             // The author may have dropped part of the request while it ran (#4540): that part is never brought back.
             items.push({ kind: 'user', text: turnSteers(msg).some((s) => s.heard) ? text + STEERED_NUDGE : text });
@@ -5427,12 +5484,12 @@ export class Orchestrator extends ConversationStore {
           }
           // The model says it is finished: the application decides whether it really is.
           if (session.runChanged()) {
-            this.setStatus('validating');
+            this.setStatus(run, 'validating');
             const v = addActivity('Checking the result', 'validate');
             // Before validating, so a link write is checked with everything else.
             const links = await connectLinks();
             if (signal.aborted) throw new Error('Canceled');
-            const diags = [...projectDiagnostics(), ...(await untilStopped(this.deps.compileAll(), signal))];
+            const diags = [...projectDiagnostics(), ...(await untilStopped(runHost.compileAll(), signal))];
             if (signal.aborted) throw new Error('Canceled');
             const { fresh } = sortErrors(diags);
             if (fresh.length) {
@@ -5450,7 +5507,7 @@ export class Orchestrator extends ConversationStore {
                 return;
               }
               repairs++;
-              this.setStatus('repairing');
+              this.setStatus(run, 'repairing');
               addActivity('Fixing a problem', 'repair');
               // Each is named with where it is, since an error the project already had may say the same thing.
               const where = (d: Diagnostic) =>
@@ -5518,7 +5575,7 @@ export class Orchestrator extends ConversationStore {
               shopNudged = true;
               finalText = '';
               msg.text = '';
-              this.setStatus('running');
+              this.setStatus(run, 'running');
               addActivity('Checking the shop sections show something', 'completeness').status = 'done';
               items.push({
                 kind: 'user',
@@ -5534,7 +5591,7 @@ export class Orchestrator extends ConversationStore {
               reuseNudged = true;
               finalText = '';
               msg.text = '';
-              this.setStatus('running');
+              this.setStatus(run, 'running');
               addActivity('Checking the components can be reused', 'reusability').status = 'done';
               items.push({ kind: 'user', text: reusabilityNudge(fixable, current.mode === 'definition') });
               continue outer;
@@ -5553,7 +5610,7 @@ export class Orchestrator extends ConversationStore {
               altNudged = true;
               finalText = '';
               msg.text = '';
-              this.setStatus('running');
+              this.setStatus(run, 'running');
               addActivity('Checking the pictures have alt text', 'completeness').status = 'done';
               items.push({ kind: 'user', text: missingAltNudge(blankAlt, describes ? { state: session.state } : undefined) });
               continue outer;
@@ -5578,7 +5635,7 @@ export class Orchestrator extends ConversationStore {
                 return;
               }
               repairs++;
-              this.setStatus('repairing');
+              this.setStatus(run, 'repairing');
               addActivity('Fixing a problem', 'repair');
               items.push({
                 kind: 'user',
@@ -5614,7 +5671,7 @@ export class Orchestrator extends ConversationStore {
                 return;
               }
               repairs++;
-              this.setStatus('repairing');
+              this.setStatus(run, 'repairing');
               addActivity('Fixing a problem', 'repair');
               items.push({
                 kind: 'user',
@@ -5629,7 +5686,7 @@ export class Orchestrator extends ConversationStore {
             const motion = await motionCheck();
             if (motion.problems.length && !motionNudged && roomToFix()) {
               motionNudged = true;
-              this.setStatus('repairing');
+              this.setStatus(run, 'repairing');
               addActivity('Fixing a problem', 'repair');
               items.push({
                 kind: 'user',
@@ -5767,8 +5824,8 @@ export class Orchestrator extends ConversationStore {
               rebuildNudged = true;
               finalText = '';
               msg.text = '';
-              this.emitText(msg, runId);
-              this.setStatus('running');
+              this.emitText(run, msg);
+              this.setStatus(run, 'running');
               addActivity('Checking the design was built', 'completeness').status = 'done';
               items.push({ kind: 'user', text: REBUILD_NUDGE });
               continue outer;
@@ -5779,8 +5836,8 @@ export class Orchestrator extends ConversationStore {
               claimNudged = true;
               finalText = '';
               msg.text = '';
-              this.emitText(msg, runId);
-              this.setStatus('running');
+              this.emitText(run, msg);
+              this.setStatus(run, 'running');
               addActivity('Checking the change was made', 'completeness').status = 'done';
               items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
               continue outer;
@@ -6171,11 +6228,11 @@ export class Orchestrator extends ConversationStore {
           // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
           // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
           if (outcome.ok && outcome.openPage && firstOpening({ page: outcome.openPage })) {
-            this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-page', pageId: outcome.openPage });
+            this.deps.emit({ runId, conversationId: run.conversationId, kind: 'open-page', pageId: outcome.openPage });
           }
           // So does an entry, a section or an editor view it asked to open (#1406).
           if (outcome.ok && outcome.openEditor && firstOpening({ editor: outcome.openEditor })) {
-            this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-editor', opening: outcome.openEditor });
+            this.deps.emit({ runId, conversationId: run.conversationId, kind: 'open-editor', opening: outcome.openEditor });
           }
           if (call.name === 'locate_field') lookedUp = true;
           if (outcome.ok && outcome.location) {
@@ -6278,7 +6335,7 @@ export class Orchestrator extends ConversationStore {
               checked
             );
           }
-          this.emitMessage(msg, runId);
+          this.emitMessage(run, msg);
           const item = resultItem(call, outcome);
           items.push(item);
           if (snapshot && !repeat && item.kind === 'tool_result') readsDone.set(snapshot, { item, content: item.content, turn: turns });

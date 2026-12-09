@@ -1059,9 +1059,23 @@ describe('a run saves the conversation it was sent in (#1122)', () => {
     release2 = hold(env.orch);
     const failed = Promise.reject(new Error('rollback threw'));
     failed.catch(() => undefined);
-    (env.orch as unknown as { runEnded: Promise<void> }).runEnded = failed;
+    // A request whose end rejects, as a rollback that threw would leave it (#5167: each run's end is its own).
+    const runs = (env.orch as unknown as { runs: Map<string, object> }).runs;
+    runs.set('run_badly', {
+      id: 'run_badly',
+      status: 'running',
+      mode: 'ask',
+      delegation: null,
+      learn: null,
+      steerable: false,
+      pendingQuestion: null,
+      conversationId: '',
+      abort: new AbortController(),
+      ended: failed
+    });
     await env.orch.close(20);
     expect(env.orch.conversation).toBeNull();
+    runs.delete('run_badly');
     release2();
   });
 
@@ -1118,7 +1132,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     const read = await env.orch.readConversation(id);
     expect(said(read.conversation)).toEqual(['user: Write an About page', 'assistant: Done.']);
     expect(read.conversation.title).toBe('Write an About page');
-    expect(read.run).toEqual({ runId: r.runId, status: 'running', mode: 'edit', conversationId: id });
+    expect(read.runs).toEqual([{ runId: r.runId, status: 'running', mode: 'edit', conversationId: id }]);
     // Nothing was opened, and what was read is a copy: changing it changes nothing in main.
     expect(env.orch.conversation?.id).toBe(other);
     read.conversation.messages[1].text = 'Changed';
@@ -1128,7 +1142,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     await until(() => !env.orch.busy, 'the request to finish');
     // Once it has ended, the run is gone from the read, and its turn's result is in it.
     const after = await env.orch.readConversation(id);
-    expect(after.run).toBeNull();
+    expect(after.runs).toEqual([]);
     expect(after.conversation.messages[1]).toMatchObject({ runId: r.runId, result: { status: 'no-changes' } });
   });
 
@@ -1141,7 +1155,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     expect(env.stored(first).messages).toHaveLength(2);
     const read = await env.orch.readConversation(first);
     expect(said(read.conversation)).toEqual(['user: Write an About page', 'assistant: Done.', 'user: And a footer', 'assistant: Done.']);
-    expect(read.run).toMatchObject({ runId: r.runId, mode: 'edit' });
+    expect(read.runs).toEqual([expect.objectContaining({ runId: r.runId, mode: 'edit' })]);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');
   });
@@ -1157,7 +1171,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     // A rename queued before the read is in what it reads.
     await env.orch.renameConversation(stored.id, 'Homepage brief');
     const read = await env.orch.readConversation(stored.id);
-    expect(read).toMatchObject({ conversation: { id: stored.id, title: 'Homepage brief' }, run: null });
+    expect(read).toMatchObject({ conversation: { id: stored.id, title: 'Homepage brief' }, runs: [] });
     expect(said(read.conversation)).toEqual(['user: Design a calm homepage', 'assistant: Done.']);
     expect(env.orch.conversation?.id).toBe(fresh);
     // The open conversation is read as it is in memory, though it has no file.
@@ -1191,14 +1205,16 @@ describe('reading a conversation by its ID (#1123)', () => {
     await expect(failing).rejects.toThrow('The project changed');
     writeFileSync(env.file(first), bytes);
 
-    // A request still ending from the earlier opening is not this opening's: the same thread reads as its file has it.
+    // A request still ending from the earlier opening is not this opening's: the same thread reads as its file has it,
+    // and the request as filed in none of its threads (it still holds the app until it ends, #5167).
     env.adapter.hold = true;
     await env.orch.openConversation(first);
-    expect((await env.orch.send('And a footer', env.ctx, first)).ok).toBe(true);
+    const footer = await env.orch.send('And a footer', env.ctx, first);
+    expect(footer.ok).toBe(true);
     await until(() => env.adapter.waiting, 'the request to stream');
     env.orch.reset();
     const read = await env.orch.readConversation(first);
-    expect(read.run).toBeNull();
+    expect(read.runs).toEqual([expect.objectContaining({ runId: footer.runId, conversationId: '' })]);
     expect(read.conversation.messages).toHaveLength(2);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');

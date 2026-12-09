@@ -375,9 +375,18 @@ export interface OrchestratorDeps {
    */
   autoCompact?(): Promise<number | null>;
   emit(e: AiEvent): void;
-  compileAll(): Promise<Diagnostic[]>;
-  /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
-  inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
+  /**
+   * The host a request admitted in `session` works on (RunHost, #5167), bound once as it is admitted: null turns the
+   * request away. Without it, a run's host is `session` with the tools below.
+   */
+  host?(session: RunSession): RunHost | null;
+  /** Without `host`: the run's project compiled. None: no build problems are found. */
+  compileAll?(): Promise<Diagnostic[]>;
+  /**
+   * Without `host`: a page measured. `targets`: measure only these elements of the page and what is inside them;
+   * `focus`: list only the findings on these elements (validate_project narrowed to them). None: nothing is measured.
+   */
+  inspectLayout?(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
   /** Change the editor window's preview controls (set_preview, #1405), ended with `signal`; without it the tool is not offered. */
   controlPreview?(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult>;
   /** Problems with the project's files on disk (image files missing from the project folder), looked for again, for validate_project. */
@@ -467,6 +476,35 @@ export interface OrchestratorDeps {
   };
 }
 
+/**
+ * Where a run's steps reach its project and that project's preview (#5167): the session it was admitted in, and the
+ * checks, previews and libraries that work on it. Bound once, as the run is admitted, so no step reads whichever project
+ * is open by then. The live canvas's host is the open session with the editor's own preview, as before.
+ */
+export interface RunHost extends Pick<
+  OrchestratorDeps,
+  | 'controlPreview'
+  | 'fileDiagnostics'
+  | 'performance'
+  | 'inspectComponent'
+  | 'checkMotion'
+  | 'describeImage'
+  | 'sources'
+  | 'endpoints'
+  | 'shopify'
+  | 'library'
+  | 'fontLibrary'
+  | 'images'
+  | 'reviewEditions'
+  | 'captureReviewEdition'
+  | 'notes'
+> {
+  /** The project the run works on and saves its turn beside. */
+  session: RunSession;
+  compileAll(): Promise<Diagnostic[]>;
+  inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
+}
+
 /** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
 export interface AgentPerf {
   readonly on: boolean;
@@ -505,6 +543,15 @@ export const guestRunLabel = (label: string, guestName: string) => label.replace
 
 export interface ActiveRun {
   id: string;
+  /** Where its steps reach the project and its preview (RunHost), bound when it was admitted. */
+  host: RunHost;
+  /**
+   * Its turn's text as the editor was last sent it, so text that only grew is sent as the piece it gained (#974): each
+   * run's own, so two runs' pieces never follow each other's text (#5167).
+   */
+  sentText: { id: string; text: string } | null;
+  /** Settles once the run has ended: rolled back or kept, its turn's save queued, and the app told. */
+  ended: Promise<void>;
   /**
    * Where the run left the conversation's replay once it compacted it (#4543): a later attempt (a routed handoff) starts
    * from there.

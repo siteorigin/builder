@@ -26,7 +26,7 @@ type Store = { getState: () => Record<string, any>; setState: (p: Record<string,
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
 const { applyPreviewControl, runPreviewControl } = (await load('../../src/renderer/src/lib/preview-control')) as {
-  applyPreviewControl: (req: Omit<PreviewControlRequest, 'requestId' | 'deadline'>) => PreviewControlResult;
+  applyPreviewControl: (req: Omit<PreviewControlRequest, 'requestId' | 'deadline' | 'workspaceKey'>) => PreviewControlResult;
   runPreviewControl: (req: PreviewControlRequest) => void;
 };
 
@@ -128,15 +128,29 @@ describe('applyPreviewControl', () => {
 
   it('answers with an error when no project is open, and always answers the request', () => {
     store.setState({ screen: 'welcome', snapshot: null });
-    runPreviewControl({ requestId: 'r1', viewport: 'phone', deadline: Date.now() + 10_000 });
+    runPreviewControl({ requestId: 'r1', viewport: 'phone', deadline: Date.now() + 10_000, workspaceKey: 'w1' });
     expect(sent).toEqual([['r1', { error: 'No project is open in the editor.' }]]);
   });
 
   it('applies nothing the main process stopped waiting for', () => {
     open(true);
-    runPreviewControl({ requestId: 'r2', viewport: 'phone', deadline: Date.now() - 1 });
+    runPreviewControl({ requestId: 'r2', viewport: 'phone', deadline: Date.now() - 1, workspaceKey: 'w1' });
     expect(sent).toEqual([['r2', { error: 'The editor answered too late.' }]]);
     expect(store.getState().viewport).toBe(1280);
+  });
+
+  it('changes nothing in a project opened after its run’s, while the editor loaded (#5167)', () => {
+    open(true);
+    runPreviewControl({ requestId: 'r3', viewport: 'phone', deadline: Date.now() + 10_000, workspaceKey: 'w0' });
+    expect(sent).toEqual([['r3', { error: 'Another project is open now, so the preview was not changed.' }]]);
+    expect(store.getState().viewport).toBe(1280);
+    // The run's own opening, whichever it is, is changed as asked.
+    store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: 'w2' } });
+    runPreviewControl({ requestId: 'r4', viewport: 'phone', deadline: Date.now() + 10_000, workspaceKey: 'w1' });
+    expect(sent.at(-1)).toEqual(['r4', { error: 'Another project is open now, so the preview was not changed.' }]);
+    runPreviewControl({ requestId: 'r5', viewport: 'phone', deadline: Date.now() + 10_000, workspaceKey: 'w2' });
+    expect(sent.at(-1)).toEqual(['r5', expect.objectContaining({ changed: expect.arrayContaining([expect.anything()]) })]);
+    expect(store.getState().viewport).not.toBe(1280);
   });
 });
 

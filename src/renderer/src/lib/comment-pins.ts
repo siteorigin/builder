@@ -406,6 +406,9 @@ const setRunStatus = (runId: string, status: Parameters<typeof withRunStatus>[2]
  */
 export function pinRunEvent(e: AiEvent) {
   const s = getState();
+  // A request whose project closed while it ended is filed in no conversation (#5167): nothing it says moves this
+  // opening's pins, which were read for how it was left.
+  if (!e.conversationId) return;
   if (!s.commentPins.pins.some((p) => p.sent?.runId === e.runId)) return;
   if (e.kind === 'status' || e.kind === 'message') heard.set(e.runId, (heard.get(e.runId) ?? 0) + 1);
   if (e.kind === 'status' && e.status && !['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status))
@@ -464,7 +467,9 @@ export function reconcileSentPins(conversationId?: string) {
             // A result is how the request ended, whenever it was read.
             if (turn?.result) return endedStatus(turn.result);
             if (!quiet(runId)) return null;
-            return read.run?.runId === runId ? liveStatus(read.run.status) : 'interrupted';
+            // A request whose project closed while it ended (filed in no conversation) is no pin's of this opening.
+            const going = read.runs.find((r) => r.runId === runId && r.conversationId);
+            return going ? liveStatus(going.status) : 'interrupted';
           });
         },
         (e: unknown) => {
