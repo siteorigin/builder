@@ -234,7 +234,7 @@ const offers = z
         else if (!k.pages.some((p) => p.key === c.page))
           problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
         // A cover in another style than the kit's own names one the release has; the kit's own names none.
-        const variation = 'variation' in c ? c.variation : undefined;
+        const variation = 'variation' in c ? (c.variation as string | undefined) : undefined;
         if (variation !== undefined && !variations.has(variation))
           problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
         else if (variation !== undefined && variation === k?.variation)
@@ -244,8 +244,9 @@ const offers = z
           problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
       });
+      return seen;
     };
-    pictures('covers', 'cover');
+    const covered = pictures('covers', 'cover');
     pictures('renders', 'render');
     o.renders?.forEach((r, i) => {
       const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
