@@ -290,7 +290,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const kinds = page.getByRole('group', { name: 'Kind of site' });
     await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
-    expect(await plain.getByRole('button', { name: 'Cancel installing Plain' }).count()).toBe(1);
+    // Cancel asks main to stop that install.
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).click();
+    await expect.poll(async () => (await calls('app.cancelCatalogueThemeInstall')).length).toBe(1);
+    expect((await calls('app.cancelCatalogueThemeInstall'))[0][1]).toBe((installs[0][1] as { requestId: string }).requestId);
     // Its failure stays in sight too, until it is dismissed.
     await page.evaluate(`window.__failInstall('Plain could not be installed: the download stopped.')`);
     await expect.poll(() => plain.getByRole('alert').innerText()).toBe('Plain could not be installed: the download stopped.');

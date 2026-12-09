@@ -317,8 +317,11 @@ describe('the application menu (#810)', () => {
       // Right after New Project…, which it ends in.
       const ids = file({ projectOpen: false }).map((i) => i.id);
       expect(ids.indexOf('browse-themes'), p).toBe(ids.indexOf('new-project') + 1);
-      click(find({ projectOpen: true }));
-      expect(a.command).toHaveBeenCalledWith('browse-themes');
+      for (const projectOpen of [false, true]) {
+        a.command.mockClear();
+        click(find({ projectOpen }));
+        expect(a.command, `${p} ${projectOpen}`).toHaveBeenCalledWith('browse-themes');
+      }
       // Not in another computer's live session, with its project shown or as a viewer with none.
       for (const projectOpen of [true, false])
         expect(find({ projectOpen, remoteActive: true })?.enabled, `${p} ${projectOpen}`).toBe(false);
