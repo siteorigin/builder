@@ -966,6 +966,35 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await treeDrop()).toBeNull();
     });
 
+    it('keeps the wait to open a branch the drag has entered, when the row it left lets go after (#4167)', async () => {
+      const p = await withSection();
+      await page.evaluate(`(() => {
+        const row = (id) => document.querySelector('.layers-tree [role="treeitem"][data-node="' + id + '"]');
+        const data = new DataTransfer();
+        window.fire = (type, id, other) => {
+          const r = row(id).getBoundingClientRect();
+          row(id).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, relatedTarget: other ? row(other) : null, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+        };
+      })()`);
+      const fire = (type: string, id: string, other?: string) =>
+        page.evaluate(`window.fire(${JSON.stringify(type)}, ${JSON.stringify(id)}, ${JSON.stringify(other ?? null)})`);
+      const home = p.state.pages[p.owner.id].rootIds[2];
+      await fire('dragstart', home);
+      await fire('dragover', p.next);
+      // The browser's order: the row entered hears first, then the one left. No dragover follows.
+      await page.evaluate(
+        `window.fire('dragenter', ${JSON.stringify(p.section)}, ${JSON.stringify(p.next)}); window.fire('dragleave', ${JSON.stringify(p.next)}, ${JSON.stringify(p.section)});`
+      );
+      expect(await classes(p.section)).toContain('drop-inside');
+      expect(await treeDrop()).toMatchObject({ parentId: p.section, slot: 'content', skip: [home] });
+      await expect.poll(() => row(p.section).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
+      // Gone from the row to none: what it showed goes with it.
+      await fire('dragleave', p.section);
+      await expect.poll(() => classes(p.section)).not.toMatch(/drop-/);
+      expect(await treeDrop()).toBeNull();
+      await fire('dragend', home);
+    });
+
     it('refuses a tile held over a placement that shows several slots, as the canvas does, for one of its slot rows', async () => {
       const p = await withSplit();
       const several = insertDestination(p.state, p.owner, 'element', 0, (at) => insertOps(at, { primitive: 'paragraph' }, 'element')).place(
@@ -1124,8 +1153,13 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await expect.poll(treeDrop).toEqual({ owner: p.owner, parentId: p.split, slot: 'sidebar', before: null, skip: [p.grid] });
       expect(await page.locator(slotRow('sidebar')).getAttribute('class')).not.toContain('drop-refused');
       await fire('dragleave', slotRow('sidebar'));
-      await fire('dragover', slotRow('main'));
+      // The first update over a row is its dragenter alone, all a row scrolled under the pointer may get (#4167).
+      await page.evaluate(`window.emptyLabel = document.querySelector(${JSON.stringify(`${slotRow('main')} .layer-slot-empty`)})`);
+      await fire('dragenter', slotRow('main'));
       expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, slot: 'main', before: null, skip: [p.grid] });
+      await expect.poll(() => page.locator(slotRow('main')).getAttribute('class')).toContain('drop-inside');
+      // Its Empty label is hidden but still in the row: the drag may be over it, and the release goes there.
+      expect(await page.evaluate('[window.emptyLabel.isConnected, window.emptyLabel.hidden]')).toEqual([true, true]);
       // Dropped, nothing it showed stays.
       await fire('drop', slotRow('main'));
       expect(await treeDrop()).toBeNull();
