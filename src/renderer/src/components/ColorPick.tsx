@@ -134,6 +134,7 @@ export function ColorPick({
   problemOf,
   text,
   gradients,
+  opaque,
   paint,
   onLive,
   label = 'Color',
@@ -171,6 +172,11 @@ export function ColorPick({
   text?: string;
   /** Offer a Gradient mode: linear, radial and conic gradients, built and edited visually (#4520). */
   gradients?: boolean;
+  /**
+   * A solid colour only: the picker has no opacity track or field, for a colour whose opacity is set beside the swatch
+   * by a control with its own range (the column grid's Opacity, 5 to 100%), so the two never disagree.
+   */
+  opaque?: boolean;
   /** CSS with each site colour it names written out, for painting it here (the site's variables are not defined in the editor). */
   paint?: (css: string) => string | undefined;
   /** Each step of a gradient being dragged, before anything is saved, and null when the drag is called off. */
@@ -313,6 +319,7 @@ export function ColorPick({
           // Once a colour is picked, the field shows it; until then, the value as written.
           text={draft === null ? text : undefined}
           gradients={!!gradients}
+          opaque={!!opaque}
           paint={paint}
           live={(css) => {
             setLive(css);
@@ -350,6 +357,7 @@ function ColorPopover({
   problemOf,
   text,
   gradients,
+  opaque,
   paint,
   live,
   pick,
@@ -371,6 +379,7 @@ function ColorPopover({
   problemOf?: (text: string) => { message: string } | null;
   text?: string;
   gradients: boolean;
+  opaque: boolean;
   paint?: (css: string) => string | undefined;
   live: (css: string | null) => void;
   pick: (next: Hsva | string, withAlpha?: boolean) => void;
@@ -729,36 +738,40 @@ function ColorPopover({
                 ) : (
                   <span />
                 )}
-                <Track
-                  kind="alpha"
-                  value={hsv.a * 100}
-                  max={100}
-                  label="Opacity"
-                  text={`Opacity ${pctText(hsv.a)}%`}
-                  placed={placed}
-                  style={{ '--solid': solid } as CSSProperties}
-                  onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
-                  onEnd={flush}
-                />
-                <span className="color-pop-alpha">
-                  <DraftInput
-                    className="input sm color-pop-alpha-input"
-                    value={placed ? pctText(hsv.a) : ''}
-                    ariaLabel={`${label} opacity, 0 to 100%`}
-                    aria-invalid={alphaProblem ? true : undefined}
-                    aria-describedby={alphaProblem ? alphaErrorId : undefined}
-                    check={(t) =>
-                      /^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100
-                        ? null
-                        : { message: 'Opacity is a number from 0 to 100.' }
-                    }
-                    onProblem={(p) => setAlphaProblem(p?.message ?? null)}
-                    onCommit={(t) => change({ ...now.current, a: Number(t.replace('%', '').trim()) / 100 }, 'typed')}
-                  />
-                  <span className="color-pop-unit" aria-hidden="true">
-                    %
-                  </span>
-                </span>
+                {!opaque && (
+                  <>
+                    <Track
+                      kind="alpha"
+                      value={hsv.a * 100}
+                      max={100}
+                      label="Opacity"
+                      text={`Opacity ${pctText(hsv.a)}%`}
+                      placed={placed}
+                      style={{ '--solid': solid } as CSSProperties}
+                      onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
+                      onEnd={flush}
+                    />
+                    <span className="color-pop-alpha">
+                      <DraftInput
+                        className="input sm color-pop-alpha-input"
+                        value={placed ? pctText(hsv.a) : ''}
+                        ariaLabel={`${label} opacity, 0 to 100%`}
+                        aria-invalid={alphaProblem ? true : undefined}
+                        aria-describedby={alphaProblem ? alphaErrorId : undefined}
+                        check={(t) =>
+                          /^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100
+                            ? null
+                            : { message: 'Opacity is a number from 0 to 100.' }
+                        }
+                        onProblem={(p) => setAlphaProblem(p?.message ?? null)}
+                        onCommit={(t) => change({ ...now.current, a: Number(t.replace('%', '').trim()) / 100 }, 'typed')}
+                      />
+                      <span className="color-pop-unit" aria-hidden="true">
+                        %
+                      </span>
+                    </span>
+                  </>
+                )}
               </div>
               {alphaProblem && (
                 <div className="field-error color-pop-error" id={alphaErrorId} role="alert">

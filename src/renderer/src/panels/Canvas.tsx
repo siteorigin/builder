@@ -1211,19 +1211,27 @@ export function Canvas() {
   const gridShown = useStore((s) => s.columnGridShown);
   const gridSettings = useStore((s) => s.columnGrid);
   const gridWanted = gridShown && mode === 'edit' && frameReady && !!url && !studioView;
+  // The page measures the site's sizes while the grid is drawn, and while its settings are open, so the fields that follow
+  // the site can show its values before the grid is shown.
+  const gridOpen = useStore((s) => s.columnGridOpen);
+  const gridMeasured = (gridShown || gridOpen) && mode === 'edit' && frameReady && !!url && !studioView;
   const gridWatch = useRef(0);
   const gridAsked = useRef(false);
   const [gridSizes, setGridSizes] = useState<(SiteGrid & { width: number }) | null>(null);
   useEffect(() => {
     setGridSizes(null);
-    if (!gridWanted) {
+    if (!gridMeasured) {
       if (gridAsked.current) post('columnGrid', { on: false });
       gridAsked.current = false;
       return;
     }
     gridAsked.current = true;
     post('columnGrid', { on: true, watch: ++gridWatch.current });
-  }, [gridWanted, formsView, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gridMeasured, formsView, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The site's sizes the grid follows, for its settings popover to show in the fields that follow them.
+  useEffect(() => {
+    setState({ columnGridSite: gridSizes });
+  }, [gridSizes]);
   // Said when it is turned on or off in Edit, where it shows (its key and Zoom's menu work there only).
   const gridSaid = useTransitionAnnouncement(gridShown, (_, now) =>
     getState().mode !== 'edit' ? null : now ? 'Column grid shown.' : 'Column grid hidden.'

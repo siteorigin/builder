@@ -257,7 +257,8 @@
     font-variant-numeric: tabular-nums;
     line-height: 16px;
     text-align: center;
-    color: #fff;
+    /* White, or near-black on a light grid colour where white falls under 4.5:1 (column-grid.ts gridNumberInk). */
+    color: var(--grid-num-ink, #fff);
     background: var(--grid-ink);
   }
   .ov-box {

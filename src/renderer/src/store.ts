@@ -78,7 +78,7 @@ import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { earlyPending } from './lib/early-selection';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
-import { parseColumnGridSettings, type ColumnGridSettings } from './lib/column-grid';
+import { parseColumnGridSettings, type ColumnGridSettings, type SiteGrid } from './lib/column-grid';
 import { waitingQuestion } from './lib/chatQuestions';
 import {
   attachImage,
@@ -746,6 +746,9 @@ export interface State {
   columnGridOpen: boolean;
   /** How the column grid is drawn, kept on this computer across projects (see setColumnGrid). */
   columnGrid: ColumnGridSettings;
+  /** The site's own grid sizes as the page last measured them for the column grid, at the width it was measured at;
+   *  null while the grid is hidden. Its settings popover shows them in the fields that follow the site. */
+  columnGridSite: (SiteGrid & { width: number }) | null;
   /** Whether the canvas shows the page with reduced motion, as its page last said: the Inspector's Replay is off then. */
   canvasReducedMotion: boolean;
   zoom: number | 'fit';
@@ -1274,6 +1277,7 @@ const live = create<State>((set) => ({
   previewReducedMotion: false,
   columnGridShown: false,
   columnGridOpen: false,
+  columnGridSite: null,
   columnGrid: savedColumnGrid(),
   canvasReducedMotion: false,
   zoom: 'fit',
