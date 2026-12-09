@@ -797,8 +797,12 @@ export interface BusinessFacts {
   address: string[];
 }
 
-/** A plain text's words as its link is named by them (a number as written, a stored block list flattened), or ''. */
-const linkWords = (v: unknown) => (typeof v === 'number' ? String(v) : plainText(v));
+/**
+ * A plain text's words as its link is named by them, read as the generator decides whether to link them (markup.ts
+ * linkedContent): bound words as they print, stored words as a number or a flattened block list. '' when none show.
+ */
+const linkWords = (text: unknown, v: unknown) =>
+  isBinding(text) ? String(v ?? '').trim() : typeof v === 'number' ? String(v) : plainText(v);
 
 /** Icons a contact method shows beside an address. */
 const ADDRESS_ICONS = new Set(['map-pin', 'map-pinned', 'map', 'building', 'building-2', 'house', 'store', 'navigation']);
@@ -2890,7 +2894,7 @@ export function renderedContentKnown(
         ...(fromRow(n.text, scope) ? { computed: true } : {})
       });
       // Plain words that lead somewhere as a whole (a linked heading): their destination, as a button's is.
-      if (n.rich || n.link === undefined || !linkWords(value)) return;
+      if (n.rich || n.link === undefined || !linkWords(n.text, value)) return;
       const link = evaluate(n.link, scope) as LinkValue | undefined;
       if (isLinkValue(link) && resolveLink(link, { state }))
         push({
@@ -4639,7 +4643,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         // Plain words that lead somewhere as a whole (a linked heading), named by those words. Empty words render
         // unlinked (see the generator's linkedContent), so they lead nowhere.
         const link = evaluate(n.link, scope);
-        const label = linkWords(evaluate(n.text, scope));
+        const label = linkWords(n.text, evaluate(n.text, scope));
         if (isLinkValue(link) && label) out.push({ link, label, reportId, key: at(n, scope), inText: false, ...hidden(scope) });
       }
     },
