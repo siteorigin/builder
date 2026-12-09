@@ -548,6 +548,7 @@ export const IPC = {
   'project:copyComponent': ch('project.copyComponent', str, str),
   'project:pasteComponent': ch('project.pasteComponent', str, obj, str, num, opt(obj)),
   'project:undo': ch('project.undo', opt(historyExpectation), opt(historyExpectation)),
+  'project:checkThemeSwitch': ch('project.checkThemeSwitch', str, str, num),
   'project:undoEntry': ch('project.undoEntry', str, str),
   'project:reviewAiTurn': ch('project.reviewAiTurn', str, str, opt(strings)),
   'project:aiTurnCaptures': ch('project.aiTurnCaptures', str, str),

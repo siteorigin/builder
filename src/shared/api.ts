@@ -4121,6 +4121,12 @@ export interface BuilderApi {
      * one before as `coalesceKey` does (#2222).
      */
     apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult>;
+    /**
+     * Whether the project open as `opening`, still at `revision`, would switch to installed theme `themeId` in place
+     * (#4992): checked as the switch itself would be saved, saving nothing. Refused as the switch would be (CONFLICT or
+     * VALIDATION_FAILED: the site can't move to that theme), or for the moment only (STALE_REVISION, BUSY, CANCELLED).
+     */
+    checkThemeSwitch(themeId: string, opening: string, revision: number): Promise<ApplyResult>;
     /** Wait for a generated page to be served by the current preview before opening it. Null while the preview starts. */
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
     /**

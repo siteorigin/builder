@@ -197,6 +197,46 @@ export class EditingCoordinator {
   }
 
   /**
+   * Whether the project open as `opening`, still at `revision`, would switch to theme `themeId` in place (#4992): the
+   * switch checked in its turn as the editor's own would be saved (the code check, the site's problems), without saving
+   * anything. Site styles' theme picker offers Switch theme only for a theme this answers ok for.
+   */
+  async checkThemeSwitch(themeId: unknown, opening: unknown, revision: unknown): Promise<ApplyResult> {
+    const session = this.context.session;
+    if (typeof themeId !== 'string' || typeof opening !== 'string' || typeof revision !== 'number') return badBatch(session);
+    if (!session || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
+      return {
+        ok: false,
+        revision: session?.revision ?? 0,
+        error: { code: 'CANCELLED', message: 'That project is no longer open.', recoverable: false }
+      };
+    if (this.context.aiBusy())
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'The AI is making changes. Stop it before switching themes.', recoverable: true }
+      };
+    const codeAllowed = (await loadSettings()).settings.developerMode;
+    // Asked again once the settings are read, as a switch is: the project may have closed or the AI started meanwhile.
+    if (this.context.session !== session || this.peers.lifecycle.closing)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CANCELLED', message: 'That project is no longer open.', recoverable: false }
+      };
+    if (this.context.aiBusy())
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'The AI is making changes. Stop it before switching themes.', recoverable: true }
+      };
+    return session.apply(
+      { operations: [{ type: 'theme.apply', themeId }], expectedRevision: revision },
+      { label: 'Check theme switch', source: 'user', codeAllowed, checkOnly: true }
+    );
+  }
+
+  /**
    * Save the author's held edit while AI request `runId` waits for their answer, without stopping it (#1281): see
    * ProjectSession.apply's `asking`. Admitted before anything is awaited, so an answer given after this waits for the
    * save, and the request hears what it changed with the answer; one given before it refuses the save.

@@ -134,7 +134,10 @@ assert.match(
 );
 await styles.getByRole('button', { name: 'Change theme' }).click();
 await styles.locator('[data-theme-option="atelier"]').click();
-await styles.getByRole('button', { name: 'Use Atelier' }).click();
+// A theme of the site's family is offered as Switch theme once the session has checked the switch (#4992).
+const switchTo = styles.locator('[data-theme-switch-to="atelier"]');
+await eventually(async () => assert.ok(await switchTo.isEnabled(), 'the switch is offered once it has been checked'));
+await switchTo.click();
 await eventually(async () =>
   assert.deepEqual(
     (await snapshot()).themeLock.theme,

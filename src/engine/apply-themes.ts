@@ -125,7 +125,7 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   if (!current.switchFamily || current.switchFamily !== theme.switchFamily)
     throw new EngineError(
       'CONFLICT',
-      `${theme.name} is a different design from ${current.name}, so this project cannot switch to it in place. Use Redesign with ${theme.name} to start a new project from one of its site kits, with your site details, collections and pictures carried over.`,
+      `${theme.name} is a different design from ${current.name}, so this project cannot switch to it in place. Choose ${theme.name} in Site styles › Change theme to create a redesigned copy: a new project from one of its site kits, with your site details, collections and pictures carried over.`,
       { conflicts: [`${theme.name} is not in the same theme family as ${current.name}.`] }
     );
   const conflicts: string[] = [];

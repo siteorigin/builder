@@ -141,7 +141,7 @@ import './panels/SourceDialog.css';
 import './panels/SanityDraftsDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
-import { REDESIGN_EVENT } from './lib/redesign';
+import { REDESIGN_EVENT, redesignRequestOf, type RedesignRequest } from './lib/redesign';
 import { showProjectTasks } from './lib/project-tasks';
 import {
   importIntoSite,
@@ -979,7 +979,7 @@ export function Editor() {
   // one has opened (#80).
   const [switching, setSwitching] = useState<
     | null
-    | { kind: 'new'; redesign?: boolean; wordpress?: WordPressStart; website?: WebsiteStart }
+    | { kind: 'new'; redesign?: RedesignRequest; wordpress?: WordPressStart; website?: WebsiteStart }
     | { kind: 'duplicate' }
     | ({ kind: 'trust'; replaces?: string } & TrustRequest)
     | { kind: 'sites'; sites: SiteDiscovery }
@@ -1294,8 +1294,12 @@ export function Editor() {
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
     const offClosed = api.on('project:closed', () => setSwitching(null));
-    // Site styles → Redesign: New project, carrying this project's details, collections and library over.
-    const onRedesign = () => setSwitching({ kind: 'new', redesign: true });
+    // Site styles → Change theme → Create a redesigned copy: New project on the theme chosen there, carrying this
+    // project's details, collections and library over.
+    const onRedesign = (e: Event) => {
+      const redesign = redesignRequestOf(e);
+      if (redesign) setSwitching({ kind: 'new', redesign });
+    };
     window.addEventListener(REDESIGN_EVENT, onRedesign);
     // F6 is heard first, before any control can keep it (a rename field stops its keys going further), and types
     // nothing, so it works from a field too. With the page focused, the main process's forwarded copy runs it (see App).

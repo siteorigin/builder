@@ -37,6 +37,7 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
 import { installedKitCovers } from '@catalogue/kit-covers';
 import { isImeComposing } from '../lib/ime';
+import type { RedesignRequest } from '../lib/redesign';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
@@ -1319,7 +1320,7 @@ export function NewProjectModal({
   website
 }: {
   onClose: () => void;
-  redesign?: boolean;
+  redesign?: RedesignRequest;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
 }) {
@@ -1378,15 +1379,14 @@ function NewProjectForm({
   website
 }: {
   onClose: () => void;
-  redesign?: boolean;
+  redesign?: RedesignRequest;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
 }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  // The opening a redesign is of, as it was asked for: a project switched meanwhile (a download takes a while) is not
-  // redesigned in its place.
-  const [opening] = useState(() => getState().snapshot?.workspaceKey);
+  // The opening a redesign is of is the one it was asked for (redesign.opening): a project switched meanwhile (a
+  // download takes a while) is not redesigned in its place.
   const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME));
   // What the project starts from, which is only read: the project is never made inside it.
   const source = wordpress?.path ?? website?.path;
@@ -1419,11 +1419,13 @@ function NewProjectForm({
       current = false;
     };
   }, [packs]);
-  // A redesign's point is another theme: the open site's own comes last.
-  const themes = useMemo(
-    () => (offered ? designThemes(offered.choices, { refused: refused ?? undefined, last: redesign ? openTheme : undefined }) : []),
-    [offered, refused, redesign, openTheme]
-  );
+  // A redesign's point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
+  const themes = useMemo(() => {
+    if (!offered) return [];
+    const all = designThemes(offered.choices, { refused: refused ?? undefined, last: redesign ? openTheme : undefined });
+    const chosen = redesign ? all.find((t) => t.id === redesign.themeId) : undefined;
+    return chosen ? [chosen, ...all.filter((t) => t !== chosen)] : all;
+  }, [offered, refused, redesign, openTheme]);
   const designs = useMemo(() => galleryDesigns(themes), [themes]);
   const types = useMemo(() => gallerySiteTypes(designs), [designs]);
   const [query, setQuery] = useState('');
@@ -1708,7 +1710,7 @@ function NewProjectForm({
           ...(source ? { source } : {}),
           ...(wordpress ? { wordpressStart: wordpress.path } : {})
         },
-        ...(redesign && opening ? { redesign: { opening } } : {})
+        ...(redesign ? { redesign: { opening: redesign.opening } } : {})
       },
       {
         id,

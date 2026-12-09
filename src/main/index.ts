@@ -2303,6 +2303,9 @@ function registerIpc() {
   handle('project:retrySave', (opening: unknown) => controller.retrySave(opening));
   handle('project:apply', (batch, opts) => controller.apply(batch, opts));
   handle('project:saveWhileAsking', (batch, opts) => controller.saveWhileAsking(batch, opts));
+  handle('project:checkThemeSwitch', (themeId: unknown, opening: unknown, revision: unknown) =>
+    controller.checkThemeSwitch(themeId, opening, revision)
+  );
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
   handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
   handle('project:starterPicture', (opening: unknown, frame: unknown) => controller.starterPicture(opening, frame));
