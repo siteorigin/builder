@@ -59,9 +59,13 @@ before any theme names it.
   pack ID, and each component reads the site's tokens. Components outside the site's theme keep their own updates.
 - A site switches theme in place (`theme.apply`) only between themes of one `switchFamily` (Foundation and
   foundation-alt), which implement the same component contracts.
-- Any other theme is a different design: Site styles → Redesign starts a new project from one of its site kits,
-  carrying the site's details, collections and entries, and library over (`src/engine/redesign.ts`). The old
-  project is left as it is.
+- Site styles → Change theme lists every installed theme and every one the theme catalogue offers (#4992,
+  `src/renderer/src/lib/theme-picker.ts`). `switchFamily` is only a hint there: a theme of the site's family offers
+  Switch theme once the project's session has checked the switch against the site (`project.checkThemeSwitch`, the
+  switch's own checks with nothing saved). Any other theme, or one the check refuses, is a different design: Create a
+  redesigned copy starts a new project from one of its site kits, carrying the site's details, collections and
+  entries, and library over (`src/engine/redesign.ts`), and leaves the old project as it is. A catalogue theme is
+  downloaded in the picker first (`installCatalogueChoice`), then offered as either.
 
 ## The theme contract
 

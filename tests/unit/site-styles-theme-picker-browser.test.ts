@@ -206,14 +206,12 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
 
   /** Each theme listed, with its chip. */
   const listed = () =>
-    page
-      .locator('.ss-theme-option')
-      .evaluateAll((rows) =>
-        rows.map(
-          (r) =>
-            `${r.querySelector('strong')?.textContent}${r.querySelector('.ss-theme-chip') ? `: ${r.querySelector('.ss-theme-chip')!.textContent}` : ''}`
-        )
-      );
+    page.locator('.ss-theme-option').evaluateAll((rows: Element[]) =>
+      rows.map((r) => {
+        const chip = r.querySelector('.ss-theme-chip')?.textContent;
+        return `${r.querySelector('strong')?.textContent}${chip ? `: ${chip}` : ''}`;
+      })
+    );
   const choose = (name: string) => page.locator('.ss-theme-option', { has: page.locator('strong', { hasText: name }) }).click();
   const evaluate = <T>(js: string) => page.evaluate<T>(js);
 
