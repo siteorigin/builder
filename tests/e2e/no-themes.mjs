@@ -62,11 +62,12 @@ await settings.getByRole('button', { name: 'Browse themes' }).click();
 await settings.waitFor({ state: 'detached' });
 const themesView = win.getByRole('dialog', { name: 'Themes' });
 await themesView.waitFor();
+// No theme and no catalogue: no design, so no search (galleryControls); the view starts on its gallery, which says so.
 await eventually(async () =>
   assert.equal(
-    await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
-    'Search designs',
-    'the view starts on its search'
+    await win.evaluate(() => document.activeElement?.classList.contains('np-gallery') ?? false),
+    true,
+    'the view starts on its empty gallery'
   )
 );
 await win.keyboard.press('Escape');
