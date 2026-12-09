@@ -27,10 +27,11 @@
  *   npm run build:packs                   check the committed releases (with a checkout beside this one, it says how
  *                                         to refresh instead)
  *   npm run build:packs -- --committed    never refresh: check the committed releases (dev, build, packaging)
- *   npm run build:packs -- --check-catalogue
+ *   npm run build:packs -- --check-catalogue [--catalogue-url=<url>]
  *                                         before an app release (docs/releasing.md): check the committed releases,
- *                                         then that the live catalogue offers this version of the app exactly the
- *                                         shipped ones, and that it installs them from there (packs/catalogue-check.ts)
+ *                                         then that the live catalogue (the production one unless named) offers this
+ *                                         version of the app exactly the shipped ones, and that it installs them from
+ *                                         there (packs/catalogue-check.ts)
  *   npm run build:packs -- --release-dir=<dir> --accept-static-html=foundation/hero.split
  *                                         refresh, taking that checked component's changed code as looked at again
  */
@@ -46,7 +47,7 @@ import { renderPreviews } from './packs/previews';
 import { stagePublishedRelease } from './packs/published-release';
 import { catalogueCheckProblems } from './packs/catalogue-check';
 import { safeFetch } from '../src/main/safe-fetch';
-import { themeCatalogueSource } from '../src/main/packs/theme-catalogue-source';
+import { CATALOGUE_ENV, themeCatalogueSource } from '../src/main/packs/theme-catalogue-source';
 import { packManifestProblems } from '../src/main/codecheck';
 import {
   LOCKED_RELEASES,
@@ -63,6 +64,14 @@ import {
 
 const root = process.cwd();
 const args = process.argv.slice(2);
+// Every flag takes its value after `=`: one spelled otherwise is refused, never taken for a check instead of a refresh.
+const unknown = args.filter(
+  (a) => a !== '--' && a !== '--committed' && a !== '--check-catalogue' && !/^--(release-dir|accept-static-html|catalogue-url)=/.test(a)
+);
+if (unknown.length)
+  throw new Error(
+    `build:packs does not take ${unknown.join(' ')}. It takes --committed, --release-dir=<dir>, --accept-static-html=<pack/component>, and --check-catalogue with an optional --catalogue-url=<url>.`
+  );
 const committed = args.includes('--committed');
 /** builder-themes' release build output, which a shipped theme's release is taken from (`--release-dir=<dir>`). */
 const releaseDirs = args.filter((a) => a.startsWith('--release-dir=')).map((a) => a.slice('--release-dir='.length).trim());
@@ -167,12 +176,16 @@ async function refresh(checkout: string, releases: string): Promise<void> {
   console.log(`Refreshed the committed releases and ${LOCK_FILE}: commit them together.`);
 }
 
+if (!args.includes('--check-catalogue') && args.some((a) => a.startsWith('--catalogue-url=')))
+  throw new Error('--catalogue-url names the catalogue --check-catalogue checks: give it with --check-catalogue.');
 if (args.includes('--check-catalogue')) {
   if (committed || releaseDir)
     throw new Error('--check-catalogue checks the committed releases against the live catalogue: give it alone.');
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
-  // The catalogue a packaged app a person launched reads: the production one, or the one SITEORIGIN_CATALOGUE_URL names.
-  const source = themeCatalogueSource(process.env, { packaged: true, automated: false });
+  // The production catalogue a packaged app reads, unless another is named here: never one a shell's
+  // SITEORIGIN_CATALOGUE_URL names, which a person's packaged app would not read.
+  const named = args.find((a) => a.startsWith('--catalogue-url='))?.slice('--catalogue-url='.length);
+  const source = themeCatalogueSource(named ? { [CATALOGUE_ENV.url]: named } : {}, { packaged: true, automated: false });
   console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Builder ${version}.`);
   const problems = await catalogueCheckProblems(root, {
     source,

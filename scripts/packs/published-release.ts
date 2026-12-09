@@ -39,6 +39,8 @@ export interface ReleaseRecord {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
+/** A release's version: it names the archive's file, so nothing that could name a path. */
+const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -72,7 +74,7 @@ export function readReleaseRecord(releaseDir: string, id: string, commit: string
     typeof r === 'object' &&
     typeof r.id === 'string' &&
     typeof r.version === 'string' &&
-    r.version.length > 0 &&
+    VERSION.test(r.version) &&
     typeof r.manifestDigest === 'string' &&
     SHA256.test(r.manifestDigest) &&
     typeof r.keyId === 'string' &&
@@ -124,7 +126,11 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
   // The bytes checked are the bytes unpacked: read once, checked, and unpacked from a copy no one else writes.
   const bytes = (() => {
     try {
-      return readFileSync(join(releaseDir, id, record.archive.path));
+      const file = join(releaseDir, id, record.archive.path);
+      // Its size first, so a file far larger than its record says is never read whole.
+      if (statSync(file).size !== record.archive.bytes)
+        throw new Error(`it is not the ${record.archive.bytes} bytes ${RELEASE_RECORD} records`);
+      return readFileSync(file);
     } catch (e) {
       throw new Error(`${where} could not be read: ${(e as Error).message}`);
     }
@@ -138,6 +144,10 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
     writeFileSync(file, bytes);
     const entries = await readZipEntries(file);
     if (entries.some((e) => e.special)) throw new Error(`${where} holds a link or another file that is not a plain file.`);
+    // builder-themes' archive holds files alone, none of them executable (the Builder's deterministic ZIP, zip.ts): a
+    // folder entry or an executable one is not the published archive's.
+    if (entries.some((e) => e.directory || e.executable))
+      throw new Error(`${where} holds a folder entry or an executable file, which a published release's archive never does.`);
     const archived = entries
       .filter((e) => !e.directory)
       .map((e) => e.path)

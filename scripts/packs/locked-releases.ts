@@ -14,7 +14,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   BUNDLED_PACKS,
@@ -435,6 +435,8 @@ function signatureProblems(dir: string, where: string, keyId: string): string[] 
   let manifest: Buffer;
   let sig: string;
   try {
+    // A plain file, as it was unpacked: never a link to a signature somewhere else.
+    if (!lstatSync(join(dir, PACK_SIGNATURE)).isFile()) throw new Error('not a file');
     manifest = readFileSync(join(dir, PACK_MANIFEST));
     sig = readFileSync(join(dir, PACK_SIGNATURE), 'utf8');
   } catch {
@@ -687,14 +689,17 @@ export function publishedPinsSeen(root: string): Map<string, SeenPin[]> {
   let shallow: string;
   try {
     shallow = git(['rev-parse', '--is-shallow-repository']).trim();
-  } catch {
-    return seen;
+  } catch (e) {
+    // Outside git there is no history to read; any other failure (git missing, a checkout it refuses) stops the check.
+    if (/not a git repository/i.test(String((e as { stderr?: unknown }).stderr ?? ''))) return seen;
+    throw new Error(`The versions ${LOCK_FILE} pinned before could not be read from git: ${(e as Error).message}`);
   }
   if (shallow !== 'false')
     throw new Error(
       `This checkout is a shallow clone, so the versions ${LOCK_FILE} pinned before can't all be read. Fetch its whole history (git fetch --unshallow) and refresh again.`
     );
-  const commits = git(['rev-list', '--all', '--', LOCK_FILE]).split('\n').filter(Boolean);
+  // Every commit that changed it, merged side branches included: path simplification would skip a branch's lock.
+  const commits = git(['rev-list', '--all', '--full-history', '--', LOCK_FILE]).split('\n').filter(Boolean);
   if (!commits.length) return seen;
   // Every commit's lock in one read: `<object> <type> <size>\n<content>\n`, or `<name> missing\n`.
   const out = execFileSync('git', ['cat-file', '--batch'], {
@@ -709,9 +714,10 @@ export function publishedPinsSeen(root: string): Map<string, SeenPin[]> {
     const header = out.subarray(at, eol).toString('utf8');
     at = eol + 1;
     const [, type, size] = header.split(' ');
-    if (type !== 'blob') continue;
+    // A `missing` reply is its header alone; any object found is followed by its content, which is passed over whatever it is.
+    if (type === 'missing' || size === undefined) continue;
     const length = Number(size);
-    add(out.subarray(at, at + length).toString('utf8'), `commit ${commit.slice(0, 12)}`);
+    if (type === 'blob') add(out.subarray(at, at + length).toString('utf8'), `commit ${commit.slice(0, 12)}`);
     at += length + 1;
   }
   return seen;

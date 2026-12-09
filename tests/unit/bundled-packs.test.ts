@@ -428,6 +428,37 @@ describe('the versions of a published release the lock pinned before (#5064)', (
     ).toEqual([C]);
   });
 
+  it('reads a pin a merged branch made, though the merge kept the other side’s lock and the branch is gone', () => {
+    const root = tmp();
+    mkdirSync(join(root, 'resources'));
+    git(root, 'init', '-q', '-b', 'main');
+    writeLock(root, { foundation: { ...pin(C), version: '0.9.0' } });
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'base');
+    git(root, 'checkout', '-q', '-b', 'topic');
+    writeLock(root, { foundation: pin(A) });
+    git(root, 'commit', '-qam', 'foundation 1.0.0 on a branch');
+    const topic = git(root, 'rev-parse', 'HEAD');
+    git(root, 'checkout', '-q', 'main');
+    git(root, 'merge', '-q', '-s', 'ours', '--no-edit', 'topic');
+    git(root, 'branch', '-q', '-D', 'topic');
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: B }])).toEqual([
+      `foundation 1.0.0 is already pinned to the published release with digest ${A} (commit ${topic.slice(0, 12)}); this release of it has digest ${B}.`
+    ]);
+    // A commit where the lock's path is a folder is passed over whole, and the commits after it still read.
+    rmSync(join(root, LOCK_FILE));
+    mkdirSync(join(root, LOCK_FILE));
+    writeFileSync(join(root, LOCK_FILE, 'x'), 'not a lock');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'a folder where the lock was');
+    rmSync(join(root, LOCK_FILE), { recursive: true });
+    writeLock(root, { foundation: { ...pin(C), version: '2.0.0' } });
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'foundation 2.0.0');
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: B }])).toHaveLength(1);
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '0.9.0', digest: B }])).toHaveLength(1);
+  });
+
   it('refuses a shallow clone, which lacks the history it reads', () => {
     const origin = tmp();
     mkdirSync(join(origin, 'resources'));

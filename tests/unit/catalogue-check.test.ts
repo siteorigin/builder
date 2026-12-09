@@ -157,6 +157,45 @@ describe('checking the committed releases against the live catalogue (#5064)', (
     );
   }, 60_000);
 
+  it('fails when what it installs is not the committed release, file for file', async () => {
+    // The same release and signature, its pack.sig written in other bytes: it installs, signed, but is not what is committed.
+    const foundation = join(root, 'resources', 'packs', 'foundation');
+    const signature = `${JSON.stringify(JSON.parse(readFileSync(join(foundation, PACK_SIGNATURE), 'utf8')))}\n`;
+    const manifest = readFileSync(join(foundation, PACK_MANIFEST));
+    const listed = Object.keys((JSON.parse(manifest.toString('utf8')) as { files: object }).files).sort();
+    const other = await zipEntries(
+      [PACK_MANIFEST, PACK_SIGNATURE, ...listed].map((f) => ({
+        name: `foundation/${f}`,
+        data: f === PACK_SIGNATURE ? Buffer.from(signature) : readFileSync(join(foundation, f))
+      }))
+    );
+    const copy = tmp();
+    cpSync(root, copy, { recursive: true });
+    const lock = readLock(copy);
+    const release = { ...lock.packs.foundation.release!, archiveSha256: sha256(other) };
+    writeFileSync(
+      join(copy, LOCK_FILE),
+      lockJson({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, release } } })
+    );
+    const signed = Buffer.from(
+      signCatalogueIndex(
+        index([record({ archive: { url: ARCHIVE_URL, size: other.length, sha256: sha256(other) } })]),
+        CATALOGUE_KEYS.privateKey,
+        CATALOGUE_KEY_ID
+      )
+    );
+    const problems = await catalogueCheckProblems(copy, {
+      source: { kind: 'remote', url: INDEX_URL },
+      fetch: network({ [INDEX_URL]: signed, [ARCHIVE_URL]: other }),
+      app: APP,
+      keys: () => ({ [CATALOGUE_KEY_ID]: CATALOGUE_KEYS.publicKey }),
+      now: () => NOW
+    });
+    expect(problems).toEqual([
+      `foundation ${version} as installed from the theme catalog is not the release committed in resources/packs/foundation: ${PACK_SIGNATURE} differ.`
+    ]);
+  }, 60_000);
+
   it('fails without a catalogue to check, or with committed releases that do not match their lock', async () => {
     const off = await catalogueCheckProblems(root, {
       source: { kind: 'off', reason: 'No theme catalog is published yet.' },

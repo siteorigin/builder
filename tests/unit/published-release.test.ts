@@ -118,6 +118,16 @@ describe('a published release, taken from the release build (#5064)', () => {
         /names the archive "\.\.\/studio\.sopack"/
       ],
       ['no builder commit', (r) => ({ ...r, source: { ...r.source, builder: 'develop' } }), /is not a release record/],
+      [
+        'a version that names a path',
+        (r) => ({ ...r, version: '../../escape', archive: { ...r.archive, path: 'studio-../../escape.sopack' } }),
+        /is not a release record/
+      ],
+      [
+        'another size',
+        (r) => ({ ...r, archive: { ...r.archive, bytes: r.archive.bytes + 1 } }),
+        /could not be read \(it is not the \d+ bytes release\.json records\)/
+      ],
       ['another archive', (r) => ({ ...r, archive: { ...r.archive, sha256: '0'.repeat(64) } }), /is not the archive release\.json records/],
       ['another manifest', (r) => ({ ...r, manifestDigest: '0'.repeat(64) }), /pack\.json is not the manifest release\.json records/],
       ['another key', (r) => ({ ...r, keyId: 'siteorigin-2026' }), /is signed with test-key; release\.json says siteorigin-2026/]

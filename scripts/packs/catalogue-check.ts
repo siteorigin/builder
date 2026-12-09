@@ -4,7 +4,9 @@
  * --check-catalogue` runs it. The catalogue's signed index is fetched and verified as the app verifies it
  * (theme-catalogue.ts); the newest release of each theme it offers this app must be the one the lock pins, the same
  * manifest digest and archive; and that release is downloaded and installed into an empty themes folder through the
- * app's own catalogue install (install-catalogue.ts), which must leave exactly the committed files.
+ * app's own catalogue install (install-catalogue.ts), which must leave exactly the committed files. It installs as an
+ * app with no committed copy of the theme does (#5017): an app that still ships one uses that copy instead, and never
+ * installs over it.
  */
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

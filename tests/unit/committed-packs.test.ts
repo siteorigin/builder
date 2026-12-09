@@ -55,6 +55,12 @@ let untrust = () => undefined as void;
 beforeAll(() => void (untrust = trustPackKeyForTests(RELEASE_KEY_ID, RELEASE_KEYS.publicKey)));
 afterAll(() => untrust());
 
+/** The provenance a copy keeps for a shipped release: the checkout's pin's, or stand-ins while it records none. */
+function provenanceOf(id: string): { builderCommit: string; archiveSha256: string } {
+  const pinned = (JSON.parse(readFileSync(join(ROOT, LOCK_FILE), 'utf8')) as PackLock).packs[id]?.release;
+  return { builderCommit: pinned?.builderCommit ?? 'b'.repeat(40), archiveSha256: pinned?.archiveSha256 ?? 'a'.repeat(64) };
+}
+
 /**
  * Sign a copied shipped release's pack.json as it now is with the test's release key, and pin it in the lock as a
  * published release signed so, keeping the provenance its pin records (made up while the checkout's has none).
@@ -565,12 +571,12 @@ describe('the committed theme releases', () => {
         ...other,
         packs: {
           ...other.packs,
-          foundation: { ...other.packs.foundation, release: { ...other.packs.foundation.release!, keyId: 'siteorigin-2026' } }
+          foundation: { ...other.packs.foundation, release: { ...other.packs.foundation.release!, keyId: 'siteorigin-release-2026' } }
         }
       })
     );
     expect(await committedReleaseProblems(root)).toEqual([
-      `resources/packs/foundation is signed with the key ${RELEASE_KEY_ID}; ${LOCK_FILE} names siteorigin-2026.`
+      `resources/packs/foundation is signed with the key ${RELEASE_KEY_ID}; ${LOCK_FILE} names siteorigin-release-2026.`
     ]);
     // A development fixture is never published: a signature beside it is a file its pack.json does not list.
     const fresh = committedCopy();
@@ -594,7 +600,8 @@ describe('the committed theme releases', () => {
           {
             version: lock.packs[id].version,
             digest: lock.packs[id].digest,
-            ...(devOnly ? {} : { release: { builderCommit: 'b'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'a'.repeat(64) } })
+            // The copy keeps the provenance the checkout's pin records (publish), signed with the test's key.
+            ...(devOnly ? {} : { release: { ...provenanceOf(id), keyId: RELEASE_KEY_ID } })
           }
         ])
       )
