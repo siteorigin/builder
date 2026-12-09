@@ -9,7 +9,7 @@ import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, TableVa
 import { COPY_EDITOR_CELL_SOURCE, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { TABLE_LIMITS } from '@engine/table';
 import { extractPageCopyBrief, pageBriefHolds } from '@engine/editorial-pages';
-import { newId } from '@shared/ids';
+import { newId } from '@shared/editorial/bytes';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
