@@ -346,6 +346,31 @@ describe('AI events reach only their own conversation', () => {
     expect(store.getState()).toMatchObject({ activeRunId: 'r_mine', runConversationId: 'c_shown' });
     store.setState({ runStatus: null, activeRunId: null, runConversationId: null });
   });
+
+  it('shows a request waiting its turn only in its own thread, holding nothing, and ends it quietly if cancelled (#5169)', () => {
+    const shown: Conversation = { id: 'c_shown', title: 'Shown', createdAt: '2026-11-24T00:00:00.000Z', messages: [] };
+    const state = () => store.getState() as ChatState & { aiOutcome?: unknown };
+    store.setState({ conversation: shown, aiOutcome: null, ...store.detachedRun() } as Partial<ChatState>);
+    // An edit holds the project in another thread; one sent here waits behind it.
+    store.applyAiEvent({ runId: 'r_going', conversationId: 'c_other', kind: 'status', status: 'running', mode: 'edit' });
+    store.applyAiEvent({ runId: 'r_waits', conversationId: 'c_shown', kind: 'status', status: 'queued', mode: 'edit', position: 1 });
+    // The app-wide fields still name the one going; the thread on screen shows its own, with its place in line.
+    expect(state()).toMatchObject({ runStatus: 'running', activeRunId: 'r_going', runConversationId: 'c_other' });
+    expect(store.shownRun(state())).toEqual({ runId: 'r_waits', status: 'queued', mode: 'edit', position: 1 });
+    expect(state().aiRuns?.r_waits).toMatchObject({ status: 'queued', position: 1, conversationId: 'c_shown' });
+
+    // With nothing going, one waiting is still not the app's.
+    store.applyAiEvent({ runId: 'r_going', conversationId: 'c_other', kind: 'status', status: 'completed', mode: 'edit' });
+    expect(state()).toMatchObject({ runStatus: null, activeRunId: null });
+    expect(store.shownRun(state())).toMatchObject({ runId: 'r_waits', status: 'queued' });
+    store.setState({ aiOutcome: null } as Partial<ChatState>);
+
+    // Cancelled before it started: it leaves, with no outcome to report, as it never changed anything.
+    store.applyAiEvent({ runId: 'r_waits', conversationId: 'c_shown', kind: 'status', status: 'cancelled', mode: 'edit' });
+    expect(state().aiRuns).toEqual({});
+    expect(store.shownRun(state())).toBeNull();
+    expect(state().aiOutcome).toBeNull();
+  });
 });
 
 describe('a streamed reply is sent as the pieces it gains (#974)', () => {

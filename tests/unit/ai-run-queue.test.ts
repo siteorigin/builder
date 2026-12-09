@@ -105,6 +105,8 @@ async function setup(adapters: ScriptAdapter[], deps: Partial<OrchestratorDeps> 
   const session = await ProjectSession.create(dir, createStarterState('business', 'Queue', false));
   sessions.push(session);
   const events: AiEvent[] = [];
+  /** Called with each event as it is sent, as the editor hears it. */
+  let heard: ((e: AiEvent) => void) | null = null;
   const busy: boolean[] = [];
   /** The adapters opened so far, in order. */
   const opened: ScriptAdapter[] = [];
@@ -117,7 +119,10 @@ async function setup(adapters: ScriptAdapter[], deps: Partial<OrchestratorDeps> 
         ? { adapter, model: 'fake', provider: 'local', localServer: LOCAL_SERVER }
         : { adapter, model: 'fake', provider: 'openai' };
     },
-    emit: (e) => events.push(structuredClone(e)),
+    emit: (e) => {
+      events.push(structuredClone(e));
+      heard?.(e);
+    },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => busy.push(b),
@@ -151,7 +156,8 @@ async function setup(adapters: ScriptAdapter[], deps: Partial<OrchestratorDeps> 
   const startOrder = () => [...new Set(events.filter((e) => e.kind === 'status' && e.status === 'preparing').map((e) => e.runId))];
   const stored = (id: string) =>
     JSON.parse(readFileSync(join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`), 'utf8')) as Conversation;
-  return { session, orch, events, busy, opened, ctx, start, statuses, status, position, turn, question, ended, startOrder, stored };
+  const hear = (f: (e: AiEvent) => void) => (heard = f);
+  return { session, orch, events, busy, opened, ctx, start, statuses, status, position, turn, question, ended, startOrder, stored, hear };
 }
 
 describe('hosted models (#5169)', () => {
@@ -214,6 +220,23 @@ describe('hosted models (#5169)', () => {
     expect(env.ended(a.runId)).toBe(true);
     await until(() => !env.orch.busy, 'both to end');
     expect(env.busy.at(-1)).toBe(false);
+  });
+
+  it('takes a follow-up sent the moment its thread hears the result, once that request has let go', async () => {
+    const env = await setup([says('First.'), says('Second.')]);
+    const conv = (await env.orch.newConversation()).id;
+    let followUp: ReturnType<Orchestrator['send']> | null = null;
+    // As the editor's queued follow-up does: sent as soon as the result arrives, while the request is still ending.
+    env.hear((e) => {
+      if (!followUp && e.kind === 'status' && e.status === 'no-changes' && e.conversationId === conv)
+        followUp = env.orch.send('And the footer', env.ctx(), conv, HOSTED);
+    });
+    expect(await env.orch.send('Tidy the hero', env.ctx(), conv, HOSTED)).toMatchObject({ ok: true });
+    await until(() => !!followUp, 'the first request to end');
+    const sent = await followUp!;
+    expect(sent).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the follow-up to end');
+    expect(env.turn(sent.runId!).text).toBe('Second.');
   });
 
   it('moves those waiting up as each one starts, and says where each stands', async () => {

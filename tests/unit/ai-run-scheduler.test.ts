@@ -95,7 +95,10 @@ describe('on this computer’s model', () => {
 
   it('keeps a waiting local edit’s place for the model, so a later local question does not take it first', () => {
     // The local edit waits for the project (a hosted edit holds it), and keeps this computer's model for itself.
-    const plan = planRuns([run('hosted-edit', 'edit', 'hosted', true), run('local-edit', 'edit', 'local'), run('local-ask', 'ask', 'local')], null);
+    const plan = planRuns(
+      [run('hosted-edit', 'edit', 'hosted', true), run('local-edit', 'edit', 'local'), run('local-ask', 'ask', 'local')],
+      null
+    );
     expect(plan.start).toEqual([]);
     expect(plan.waiting).toEqual([
       { id: 'local-edit', position: 1 },
@@ -120,9 +123,10 @@ describe('on this computer’s model', () => {
 
   it('weighs the waiting against the request going on the model, not the one before it', () => {
     const going = run('going', 'ask', 'local', true, ['p1', 'p2', 'p3']);
-    const plan = planRuns([going, run('other', 'ask', 'local', false, ['q1']), run('sibling', 'ask', 'local', false, ['p1', 'p2', 's'])], [
-      'q1'
-    ]);
+    const plan = planRuns(
+      [going, run('other', 'ask', 'local', false, ['q1']), run('sibling', 'ask', 'local', false, ['p1', 'p2', 's'])],
+      ['q1']
+    );
     expect(plan.waiting.map((w) => w.id)).toEqual(['sibling', 'other']);
   });
 

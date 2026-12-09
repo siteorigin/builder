@@ -158,8 +158,10 @@ export function ConversationsModal({
   const unread = useStore((s) => s.chatUnread);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
   const runStatus = useStore((s) => s.runStatus);
-  const running = !!runStatus;
-  const runThread = useStore((s) => s.runConversationId);
+  // Every request in the project, going or waiting its turn (#5169): each row shows its own thread's.
+  const runs = useStore((s) => s.aiRuns);
+  // Renaming and deleting wait for every request, one still waiting its turn too: each saves its thread when it ends.
+  const running = !!runStatus || Object.keys(runs).length > 0;
   const ai = runStatus === 'awaiting-input' ? 'the AI is waiting for your answer.' : 'the AI is working.';
   // Why an action can't be taken now, each said once above the list. Open never waits: a request goes on in its own
   // conversation while another is read (#1125). Renaming and deleting wait for the AI (a request saves its thread when
@@ -242,17 +244,23 @@ export function ConversationsModal({
     return true;
   };
 
-  // A request that ended may have added a conversation, or replies to search: the list is read again. The
-  // organization is this manager's own, so only the conversations are taken from it.
-  const wasRunning = useRef(running);
+  // A request that ended may have added a conversation, or replies to search: the list is read again, as each one ends
+  // whatever else goes on (#5169). The organization is this manager's own, so only the conversations are taken from it.
+  const runIds = Object.keys(runs).sort().join(' ');
+  const wasRunning = useRef(runIds);
+  const listRead = useRef(0);
   useEffect(() => {
-    if (wasRunning.current && !running)
+    const now = new Set(runIds ? runIds.split(' ') : []);
+    if (wasRunning.current && wasRunning.current.split(' ').some((id) => !now.has(id))) {
+      // Only the latest read is shown: an older one answering last never puts back what a newer one dropped.
+      const read = ++listRead.current;
       void api.ai.conversations().then(
-        (r) => stillOpen() && setItems(r.list),
+        (r) => stillOpen() && read === listRead.current && setItems(r.list),
         () => undefined
       );
-    wasRunning.current = running;
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+    }
+    wasRunning.current = runIds;
+  }, [runIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searching = !!query.trim();
   const filters = { query, unreadOnly, pinnedOnly, showArchived };
@@ -748,7 +756,8 @@ export function ConversationsModal({
     // The row's controls are described by what tells it apart: its request and when it was last used.
     const about = `${ids}-${index}`;
     const errorId = `${ids}-${index}-error`;
-    const run = runLabel(c.id, { status: runStatus, conversationId: runThread });
+    const thread = Object.values(runs).find((r) => r.conversationId === c.id);
+    const run = thread ? runLabel(c.id, thread) : null;
     const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
     return (
       <li
@@ -822,7 +831,10 @@ export function ConversationsModal({
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
               {run && (
-                <span className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`} data-testid="conversation-run">
+                <span
+                  className={`badge ${thread?.status === 'awaiting-input' ? 'amber' : thread?.status === 'queued' ? '' : 'accent'}`.trim()}
+                  data-testid="conversation-run"
+                >
                   {run}
                 </span>
               )}

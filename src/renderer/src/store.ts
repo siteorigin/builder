@@ -1620,19 +1620,26 @@ export interface ShownRun {
   runId: string;
   status: RunStatus;
   mode: ChatMode;
+  /** While it waits its turn (`queued`, #5169): its place in line. */
+  position?: number;
 }
 
 /**
- * The running request, while the conversation on screen is the one it was filed in; null while it runs in another
- * thread, which shows (and stops, and answers) it there. Whether a request holds the app is `runStatus`, whichever
- * thread it is in.
+ * The request filed in the conversation on screen, going or waiting its turn (#5169); null while there is none there.
+ * A request in another thread is shown (and stopped, and answered) there. Whether a request holds the app is
+ * `runStatus`, whichever thread it is in: the one shown here may be a question beside it, or one still waiting.
  */
 export const shownRun = (
-  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'>
-): ShownRun | null =>
-  s.runStatus && s.activeRunId && s.conversation && s.runConversationId === s.conversation.id
-    ? { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit' }
-    : null;
+  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'> & Partial<Pick<State, 'aiRuns'>>
+): ShownRun | null => {
+  if (!s.conversation) return null;
+  const id = s.conversation.id;
+  if (s.runStatus && s.activeRunId && s.runConversationId === id)
+    return { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit' };
+  // Each conversation takes one request at a time: the one filed here, when it is not the one holding the app.
+  const run = Object.values(s.aiRuns ?? {}).find((r) => r.conversationId === id && r.runId !== s.activeRunId);
+  return run ? { runId: run.runId, status: run.status, mode: run.mode, ...(run.position ? { position: run.position } : {}) } : null;
+};
 
 /**
  * The question the AI waits on is on screen: the dock shows the Chat tab, on the thread that asked. The canvas's notice
@@ -4598,10 +4605,11 @@ type RunFields = Pick<State, 'aiRuns' | 'runStatus' | 'activeRunId' | 'runMode' 
 
 /**
  * `runs` as the store keeps them (#5167): the registry, and the app-wide run fields showing the request that holds the
- * app, the one that may change the site, or else a question going. None going leaves them empty.
+ * app, the one that may change the site, or else a question going. None going leaves them empty: one waiting its turn
+ * (#5169) holds nothing, and is shown only in its own thread (shownRun).
  */
 export function projectRuns(runs: Record<string, RunState>): RunFields {
-  const all = Object.values(runs);
+  const all = Object.values(runs).filter((r) => r.status !== 'queued');
   const run = all.find((r) => r.mode !== 'ask') ?? all[0];
   if (!run)
     return {
@@ -4632,7 +4640,8 @@ export function projectRuns(runs: Record<string, RunState>): RunFields {
  */
 function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing'> & Partial<RunFields>): Record<string, RunState> {
   const id = s.activeRunId;
-  if (!id || !s.runStatus) return {};
+  // None holding the app: only requests waiting their turn (#5169), which the run fields never show, may be tracked.
+  if (!id || !s.runStatus) return Object.fromEntries(Object.entries(s.aiRuns ?? {}).filter(([, r]) => r.status === 'queued'));
   return {
     ...s.aiRuns,
     [id]: {
@@ -4646,8 +4655,8 @@ function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing
   };
 }
 
-/** Request `runId` as `s` tracks it, or null when it tracks none by that ID. */
-const trackedRun = (s: Parameters<typeof trackedRuns>[0], runId: string): RunState | null => {
+/** Request `runId` as `s` tracks it, going or waiting its turn (#5169), or null when it tracks none by that ID. */
+export const trackedRun = (s: Parameters<typeof trackedRuns>[0], runId: string): RunState | null => {
   const runs = trackedRuns(s);
   return Object.hasOwn(runs, runId) ? runs[runId] : null;
 };
@@ -4689,9 +4698,11 @@ export function applyAiEvent(e: AiEvent) {
       // The end of a request this window does not track ends none of those it does: each request ends only itself.
       if (!was && Object.keys(runs).length) return;
     }
-    // A question never changes the site, so edits typed while it runs are not held or checked against it.
+    // A question never changes the site, so edits typed while it runs are not held or checked against it. Nor does an
+    // edit waiting its turn (#5169), or one cancelled before it started: neither ever held the project.
     const ask = e.mode === 'ask';
-    if (!ask) aiEpoch++;
+    const neverStarted = e.status === 'queued' || (terminal && was?.status === 'queued');
+    if (!ask && !neverStarted) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || was?.conversationId === '';
     // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
@@ -4711,18 +4722,23 @@ export function applyAiEvent(e: AiEvent) {
         mode: ask ? 'ask' : 'edit',
         conversationId: detached ? '' : e.conversationId,
         ...(!ask && e.status === 'awaiting-input' && e.saveable ? { saveable: true } : {}),
-        ...(!ask && e.capturing ? { capturing: true } : {})
+        ...(!ask && e.capturing ? { capturing: true } : {}),
+        ...(e.status === 'queued' && typeof e.position === 'number' ? { position: e.position } : {})
       };
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended,
     // and no other request that may change the site is going.
     const ended =
-      terminal && !ask && !Object.values(runs).some((r) => r.mode !== 'ask') && s.heldEdits.some((h) => h.waitsForEnd)
+      terminal &&
+      !ask &&
+      !neverStarted &&
+      !Object.values(runs).some((r) => r.mode !== 'ask' && r.status !== 'queued') &&
+      s.heldEdits.some((h) => h.waitsForEnd)
         ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) }
         : {};
     setState({
       ...projectRuns(runs),
       ...(terminal
-        ? { ...ended, ...unread, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
+        ? { ...ended, ...unread, ...(ask || detached || neverStarted ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
         : stopped !== s.chatQueue
           ? { chatQueue: stopped }
           : {})
@@ -4880,6 +4896,7 @@ export async function showConversation(
 const sameRun = (a: RunState | undefined, b: RunState) =>
   !!a &&
   a.status === b.status &&
+  a.position === b.position &&
   a.mode === b.mode &&
   a.conversationId === b.conversationId &&
   !!a.saveable === !!b.saveable &&

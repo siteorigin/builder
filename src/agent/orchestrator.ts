@@ -487,9 +487,12 @@ export class Orchestrator extends ConversationStore {
     return this.editRunId ?? [...this.runs.values()].find((r) => r.dispatched)?.id ?? null;
   }
 
-  /** A request of this opening is filed in conversation `id`, waiting or going: each takes one at a time (#5169). */
-  private runIn(id: string): boolean {
-    return this.openingRuns().some((r) => r.transcript.conv.id === id);
+  /**
+   * A request of this opening is filed in conversation `id`, waiting or going: each takes one at a time (#5169).
+   * `ending`: one whose turn has its result, still letting go and saving, counts too.
+   */
+  private runIn(id: string, ending = true): boolean {
+    return this.openingRuns().some((r) => r.transcript.conv.id === id && (ending || !r.message.result));
   }
 
   /**
@@ -750,7 +753,7 @@ export class Orchestrator extends ConversationStore {
     const conv = this.conversation!;
     if (conversationId !== undefined && conv.id !== conversationId)
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
-    if (this.runIn(conv.id)) return working;
+    if (this.runIn(conv.id, false)) return working;
     // A collaborator's request is an edit of the page, the selection or the whole site it sent, or a question about the
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.
@@ -826,7 +829,7 @@ export class Orchestrator extends ConversationStore {
       if (code && context.mode !== 'ask' && !((await this.deps.codeEnabled?.()) ?? true))
         return { ok: false, message: codeModeOff(def!.name) };
       // Checked again, as after loading the conversations: something may have started or changed while the setting was read.
-      if (code && this.runIn(conv.id)) return working;
+      if (code && this.runIn(conv.id, false)) return working;
       if (code && delegation && this.runs.size) return idle;
       if (code && this.clearing) return clearing;
       if (code && this.closing) return { ok: false, message: 'The project is closing.' };
@@ -1117,6 +1120,10 @@ export class Orchestrator extends ConversationStore {
     const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
     const generation = this.generation;
     const opening = this.opening;
+    // A request whose turn here has its result is still letting go of what it held: the next one goes in once it has
+    // (a follow-up the editor sends as soon as it hears the result), so it never refuses a thread that is done.
+    const ending = this.openingRuns().find((r) => r.transcript.conv.id === conv.id);
+    if (ending) await ending.ended;
     const route = routed ? await this.planRoute(session, mode, userMsg, earlier) : null;
     const bound = named ?? (routed || !this.deps.defaultRecipient ? null : await this.deps.defaultRecipient().catch(() => null));
     // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
