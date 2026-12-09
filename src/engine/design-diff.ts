@@ -210,12 +210,17 @@ export function propText(v: unknown): string {
 /** A page's node `id`, when the page holds one there: a document damaged by hand can name anything. */
 function nodeAt(page: PageDoc, id: string): GraphNode | undefined {
   const n: unknown = Object.hasOwn(page.nodes, id) ? page.nodes[id] : undefined;
-  return record(n) && typeof n.kind === 'string' ? (n as unknown as GraphNode) : undefined;
+  return record(n) && typeof n.kind === 'string' && n.kind ? (n as unknown as GraphNode) : undefined;
 }
 
 /** A node's child lists, each a list of IDs: a list damaged by hand is none. */
 function childIds(node: GraphNode): string[][] {
   return childLists(node).flatMap((l) => (Array.isArray(l.ids) ? [l.ids.filter((c) => typeof c === 'string')] : []));
+}
+
+/** A node's children as placed: each list by the slot it fills (none for a plain list), so a move between slots shows. */
+function childShape(node: GraphNode): Array<[string, string[]]> {
+  return childLists(node).map((l) => [l.slot ?? '', Array.isArray(l.ids) ? l.ids : []]);
 }
 
 /** A node's name as the layers panel shows it: its own, else its component's, else its kind. */
@@ -344,12 +349,13 @@ function sectionInside(r: Reach, rootId: string, before: DesignSide, after: Desi
     }
     const moved = from !== rootId;
     if (na === nb && !moved) continue;
-    const regrouped = !sameValue(childIds(na), childIds(nb));
+    const regrouped = !sameValue(childShape(na), childShape(nb));
     if (na.kind === 'instance' && nb.kind === 'instance') {
       const label = nodeLabel(nb, after.components);
       const c = instanceChange(na, nb, label) ?? (moved ? { id, label, definitionId: nb.definitionId, change: 'modified' as const } : null);
       if (c) components.push(moved ? { ...c, moved: true } : c);
-      else if (regrouped) edits++;
+      // What its slots hold reordered or moved between slots is an edit of its own, whatever else changed.
+      if (regrouped) edits++;
     } else if (na.kind !== nb.kind) {
       removed(na);
       added(nb);

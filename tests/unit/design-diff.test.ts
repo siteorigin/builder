@@ -141,11 +141,11 @@ describe('structural design diffs (#5171)', () => {
     const hop = Object.fromEntries(diffDesign(sideOf(s), sideOf(linked)).tokens.typography.map((t) => [t.id, t]));
     expect(hop['text.display'].family).toEqual({ before: 'Fraunces Variable', after: 'Inter Variable' });
     // OpenType features alone are a change that shows.
-    const features = edited(s, (n) => {
-      const body = n.tokens.overrides['text.body'] ?? {};
-      n.tokens.overrides['text.body'] = { ...(body as object), features: '"tnum" 1' } as never;
-    });
-    const [tnum] = diffDesign(sideOf(s), sideOf(features)).tokens.typography;
+    const metrics = { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.625', weight: 400, tracking: '-0.011em' };
+    const plain = edited(s, (n) => (n.tokens.overrides['text.body'] = metrics));
+    const features = edited(s, (n) => (n.tokens.overrides['text.body'] = { ...metrics, features: '"tnum" 1' }));
+    expect(changeCount(diffDesign(sideOf(s), sideOf(plain)).counts)).toBe(0);
+    const [tnum] = diffDesign(sideOf(plain), sideOf(features)).tokens.typography;
     expect(tnum.id).toBe('text.body');
     expect(tnum.after).toContain('features "tnum" 1');
     expect(tnum.after).not.toBe(tnum.before);
@@ -431,6 +431,26 @@ describe('structural design diffs (#5171)', () => {
     expect(section.components).toEqual([expect.objectContaining({ id: 'n_slotted1', change: 'modified' })]);
   });
 
+  it('notes a component moved from one slot of another to the next, and slots reordered while their host changed', () => {
+    const s = edited(starter(), (n) => {
+      const p = home(n);
+      sectionAt(n, 0).slots = { primary: ['n_slotted1', 'n_slotted2'] };
+      for (const id of ['n_slotted1', 'n_slotted2']) p.nodes[id] = { ...structuredClone(p.nodes[p.rootIds[1]]), id } as InstanceNode;
+    });
+    const across = edited(s, (n) => (sectionAt(n, 0).slots = { secondary: ['n_slotted1', 'n_slotted2'] }));
+    expect(diffDesign(sideOf(s), sideOf(across)).pages[0].sections).toEqual([
+      expect.objectContaining({ id: home(s).rootIds[0], change: 'modified', components: [], edits: 1 })
+    ]);
+    const both = edited(s, (n) => {
+      const host = sectionAt(n, 0);
+      host.slots = { primary: ['n_slotted2', 'n_slotted1'] };
+      host.props.heading = 'Reworded';
+    });
+    expect(diffDesign(sideOf(s), sideOf(both)).pages[0].sections).toEqual([
+      expect.objectContaining({ edits: 1, components: [expect.objectContaining({ id: home(s).rootIds[0], change: 'modified' })] })
+    ]);
+  });
+
   it('reports the site’s own component definitions changed, and code by its source', () => {
     const s = starter();
     const id = Object.keys(s.components)[0];
@@ -481,6 +501,8 @@ describe('structural design diffs (#5171)', () => {
       p.rootIds.push('n_nothing1', 'n_bad00001');
       (p.nodes as Record<string, unknown>).n_nothing1 = null;
       (p.nodes as Record<string, unknown>).n_bad00001 = { id: 'n_bad00001', kind: 'element', tag: 'div', children: null };
+      p.rootIds.push('n_nokind01');
+      (p.nodes as Record<string, unknown>).n_nokind01 = { id: 'n_nokind01', kind: '' };
     });
     expect(diffDesign(sideOf(s), sideOf(holes)).pages[0].sections).toEqual([
       expect.objectContaining({ id: 'n_bad00001', change: 'added', components: [] })
