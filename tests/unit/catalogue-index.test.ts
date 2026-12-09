@@ -11,6 +11,7 @@ import {
   discoveryProblem,
   offeredReleases,
   packRevocation,
+  pinnedRelease,
   reviewedCode,
   runsIn,
   type AppCompatibility,
@@ -603,6 +604,75 @@ describe('what the catalogue offers', () => {
     expect(runsIn(r({ min: '1.0.0', below: '1.2.1' }), APP)).toBe(true);
     expect(runsIn(r({ min: '1.0.0' }, { format: PACK_FORMAT + 1 }), APP)).toBe(false);
     expect(runsIn(r({ min: '1.0.0' }, { schemaVersion: SCHEMA_VERSION - 1 }), APP)).toBe(false);
+  });
+});
+
+describe('the release that repairs a project whose theme is missing (#4993)', () => {
+  const pin = { theme: 'aurora', version: '1.0.0', digest: digestOf('a') };
+  const picked = (r: ReturnType<typeof pinnedRelease>) =>
+    r.ok ? { version: r.release.version, digest: r.release.digest, instead: r.instead } : { code: r.code, reason: r.reason };
+
+  it('fetches the exact release the project pins, archived or not, though a newer one is listed', () => {
+    expect(picked(pinnedRelease(index(), pin, APP, NOW))).toEqual({ version: '1.0.0', digest: digestOf('a'), instead: null });
+    const archived = index();
+    archived.themes[0].releases[0].status = 'archived';
+    expect(picked(pinnedRelease(archived, pin, APP, NOW))).toEqual({ version: '1.0.0', digest: digestOf('a'), instead: null });
+  });
+
+  it('falls back to the newest compatible release newer than the pin when the pinned one is gone, and says why', () => {
+    const i = index();
+    i.themes[0].releases.shift();
+    i.themes[0].releases.push(release('1.2.0', digestOf('c'), { status: 'archived' }));
+    i.themes[0].releases.push(
+      release('2.0.0', digestOf('d'), { compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '2.0.0' } } })
+    );
+    // 1.2.0 is archived (never offered in place of another), 2.0.0 does not run here: 1.1.0 is the newest it may take.
+    expect(picked(pinnedRelease(i, pin, APP, NOW))).toEqual({
+      version: '1.1.0',
+      digest: digestOf('b'),
+      instead: 'The theme catalogue has no release 1.0.0 of "aurora".'
+    });
+    // The catalogue's 1.0.0 being another copy is no longer the pinned release either.
+    expect(picked(pinnedRelease(index(), { ...pin, digest: digestOf('9') }, APP, NOW))).toMatchObject({
+      version: '1.1.0',
+      instead: expect.stringContaining('is not the copy this project was made with')
+    });
+    // Never an older release, nor another copy of the same version.
+    expect(picked(pinnedRelease(index(), { ...pin, version: '1.1.0', digest: digestOf('8') }, APP, NOW))).toMatchObject({
+      code: 'other-copy'
+    });
+  });
+
+  it('says why a revoked pin can’t be fetched, and takes a newer release in its place when there is one', () => {
+    const revoked = [{ ...pin, reason: 'It leaks form submissions.' }];
+    expect(picked(pinnedRelease(index({ revoked }), pin, APP, NOW))).toEqual({
+      version: '1.1.0',
+      digest: digestOf('b'),
+      instead: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
+    });
+    // Nothing newer to take: what to do instead.
+    const only = index({ revoked });
+    only.themes[0].releases.pop();
+    const r = pinnedRelease(only, pin, APP, NOW);
+    expect(r).toMatchObject({ ok: false, code: 'withdrawn' });
+    if (r.ok) return;
+    expect(r.reason).toMatch(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. It can't be downloaded/);
+    expect(r.reason).toMatch(/update SiteOrigin Builder\.$/);
+    // A newer release that is revoked too is never offered.
+    const both = index({ revoked: [...revoked, { theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'Also broken.' }] });
+    expect(pinnedRelease(both, pin, APP, NOW)).toMatchObject({ ok: false, code: 'withdrawn' });
+  });
+
+  it('offers nothing from an index that may not be used to install, and takes the newest release for a pin with no version', () => {
+    const expired = new Date('2026-12-15T00:00:00Z');
+    expect(pinnedRelease(index(), pin, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
+    expect(pinnedRelease(index(), { theme: 'aurora' }, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
+    expect(picked(pinnedRelease(index(), { theme: 'aurora' }, APP, NOW))).toEqual({ version: '1.1.0', digest: digestOf('b'), instead: null });
+    expect(pinnedRelease(index(), { theme: 'ember', version: '1.0.0' }, APP, NOW)).toMatchObject({
+      ok: false,
+      code: 'missing',
+      reason: expect.stringContaining('Install the theme from its file')
+    });
   });
 });
 
