@@ -48,6 +48,7 @@ import type {
   VersionItemTarget,
   VersionReview,
   SavedVersionPage,
+  BranchPagePreview,
   WebCopyPlan,
   WebsiteTools,
   ProjectPackages,
@@ -1157,6 +1158,14 @@ export class Controller {
 
   prepareSavedVersionPage(id: string, pageId: string | null, key: string): Promise<SavedVersionPage> {
     return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
+  }
+
+  prepareBranchPagePreview(request: unknown, key: string): Promise<BranchPagePreview> {
+    return this.lifecycle.prepareBranchPagePreview(request, key);
+  }
+
+  releaseBranchPagePreview(handle: string, key: string): Promise<void> {
+    return this.lifecycle.releaseBranchPagePreview(handle, key);
   }
 
   repairDependencies(): Promise<void> {

@@ -180,6 +180,13 @@ const editBatch = shape({
 });
 /** A live session, by the opening it was started in and its own ID (LiveRun). */
 const liveRun = shape({ workspaceKey: str, runId: str });
+
+/** A live page preview of a conversation branch's design (#5172, BranchPagePreviewRequest). */
+const branchPagePreview = shape({
+  source: either(shape({ conversationId: str, at: oneOf('head', 'base') }), shape({ stateRef: str })),
+  page: nullable(either(shape({ pageId: str }), shape({ route: str }))),
+  handle: opt(str)
+});
 /** History as the editor showed it (HistoryExpectation). */
 const historyExpectation = shape({ workspaceKey: str, revision: int, entryId: str });
 /** A note as its author wrote it (NoteDraft): checked in full against NOTE_DRAFT_SCHEMA where it lands. */
@@ -677,6 +684,8 @@ export const IPC = {
   'project:versionDiff': ch('project.versionDiff', str, str, str),
   'project:cancelVersionDiffs': ch('project.cancelVersionDiffs', str),
   'project:prepareSavedVersionPage': ch('project.prepareSavedVersionPage', str, nullable(str), str),
+  'project:prepareBranchPagePreview': ch('project.prepareBranchPagePreview', branchPagePreview, str),
+  'project:releaseBranchPagePreview': ch('project.releaseBranchPagePreview', str, str),
   'project:restoreVersion': ch('project.restoreVersion', str, num, obj, str),
   'project:restoreVersionItem': ch(
     'project.restoreVersionItem',

@@ -155,6 +155,15 @@ describe('the IPC contract', () => {
     ]);
     const headers = [['Accept', 'application/json']];
     expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
+    // A live preview of a conversation branch's design (#5172): a branch at its head or base, or a state ref, and a page
+    // by ID, by address or its Home, with the handle of one to prepare again.
+    for (const request of [
+      { source: { conversationId: 'c_a', at: 'head' }, page: null },
+      { source: { conversationId: 'c_a', at: 'base' }, page: { pageId: 'about' } },
+      { source: { stateRef: 'a'.repeat(64) }, page: { route: '/about/' }, handle: `b_${'0'.repeat(24)}` }
+    ])
+      expect(checkIpcArgs('project:prepareBranchPagePreview', [request, 'w1'])).toEqual([request, 'w1']);
+    expect(checkIpcArgs('project:releaseBranchPagePreview', [`b_${'0'.repeat(24)}`, 'w1'])).toHaveLength(2);
     // The editor's workspace state, as it saves it, with every field the editor reads back.
     const ref = { owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId: 'n1' };
     const state = {
@@ -226,6 +235,22 @@ describe('the IPC contract', () => {
     for (const batch of [null, 'x', [], { operations: 'x' }, new Date(0)])
       expect(refusal('project:apply', [batch])).toMatchObject({ channel: 'project:apply', issues: [{ index: 0 }] });
     expect(refusal('live:stop', [{ workspaceKey: 'w' }])).toMatchObject({ issues: [{ index: 0 }] });
+    // A branch preview names a branch's head or base, or a state ref, and a page or null; and the opening it was asked in.
+    for (const bad of [
+      { source: { conversationId: 'c_a', at: 'tip' }, page: null },
+      { source: { conversationId: 'c_a' }, page: null },
+      { source: 'c_a', page: null },
+      { source: { stateRef: 7 }, page: null },
+      { source: { conversationId: 'c_a', at: 'head' } },
+      { source: { conversationId: 'c_a', at: 'head' }, page: 'about' },
+      { source: { conversationId: 'c_a', at: 'head' }, page: { pageId: 7 } },
+      { source: { conversationId: 'c_a', at: 'head' }, page: null, handle: 7 }
+    ])
+      expect(refusal('project:prepareBranchPagePreview', [bad, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:prepareBranchPagePreview', [{ source: { stateRef: 'a' }, page: null }])).toMatchObject({
+      issues: [{ index: 1, got: 'left out' }]
+    });
+    expect(refusal('project:releaseBranchPagePreview', ['b_1'])).toMatchObject({ issues: [{ index: 1, got: 'left out' }] });
     // An install from the theme catalogue names its request, theme, version and digest, each as a string (#4987).
     const install = { requestId: 'r1', theme: 'studio', version: '1.0.0', digest: 'a'.repeat(64) };
     expect(checkIpcArgs('app:installCatalogueTheme', [install])).toEqual([install]);

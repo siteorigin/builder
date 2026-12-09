@@ -13,8 +13,20 @@ import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
-import type { PackageSpot, PackageUsage, SavedVersionPage, SiteDiscovery, StarterRefusal, WebsiteStart, WordPressStart } from '@shared/api';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type {
+  BranchPagePreview,
+  BranchPagePreviewRequest,
+  BranchPreviewPage,
+  PackageSpot,
+  PackageUsage,
+  SavedVersionPage,
+  SavedVersionPageInfo,
+  SiteDiscovery,
+  StarterRefusal,
+  WebsiteStart,
+  WordPressStart
+} from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -76,6 +88,7 @@ import {
   writeExportedSources
 } from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
 import {
@@ -144,6 +157,7 @@ import { toolsLocation } from '../runtime/project-tools';
 import { toolsViewCurrent } from '../runtime/tools-view';
 import { nativeStore } from '../runtime/native-store';
 import {
+  branchPreviewRequest,
   clearComponentPreviews,
   componentPreviewsLeft,
   previewSpec,
@@ -153,10 +167,11 @@ import {
 } from '../runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from '../runtime/warm-preview';
 import { inlinePackFonts } from '../runtime/ai-turn-captures';
-import { generateComponentPreview, generateSavedPagePreview } from '@generator/preview';
+import { generateComponentPreview, generatePagePreview, generateSavedPagePreview } from '@generator/preview';
 import { PREVIEW_MEDIA_DIR } from '@shared/component-preview';
 import { savedVersionFirstPage, savedVersionPages } from '@shared/version-review';
 import { canonicalDir, LOCAL_ENV, realFileInside } from '../../runtime/policy';
+import { normalizeRoute } from '@shared/routes';
 import { unservableLocation, unservableProject } from '../project-location';
 import { waitForPreviewPage } from '../../runtime/preview-ready';
 import {
@@ -937,6 +952,35 @@ export function friendlyError(msg: string): string {
 }
 
 /** The open project's lifecycle: create, open, attach and close, and the preview in between. */
+/** A live preview of a conversation branch's design (#5172), by the handle the editor holds for it. */
+interface BranchPreview {
+  handle: string;
+  /** The opening it was prepared in, and that opening's project. */
+  opening: string;
+  session: ProjectSession;
+  /** What it shows now: its files' key and address, the folder they are in, and the design state and page they show. */
+  shown: {
+    key: string;
+    path: string;
+    root: string;
+    stateRef: string;
+    pageId: string;
+    pin: DesignPin;
+  } | null;
+  /** Its preparations, each after the one before. */
+  queue: Promise<unknown>;
+  /** Let go of: a preparation still under way removes what it wrote. */
+  released: boolean;
+}
+
+/** The page of `pages` that `page` asks for (BranchPreviewPage), or null when the design has none such. */
+function branchPageOf(page: BranchPreviewPage, pages: readonly SavedVersionPageInfo[]): string | null {
+  if (page === null) return savedVersionFirstPage(pages);
+  if ('pageId' in page) return pages.some((p) => p.id === page.pageId) ? page.pageId : null;
+  const route = normalizeRoute(page.route);
+  return pages.find((p) => p.route === route)?.id ?? null;
+}
+
 export class ProjectLifecycle {
   /** What this sees of the Controller: read when needed, never a copy. */
   private readonly context: ControllerContext;
@@ -1104,6 +1148,11 @@ export class ProjectLifecycle {
 
   /** Isolated component previews prepared for the preview server running now, by key, with the folder each is in. */
   private componentPreviews = new Map<string, string>();
+
+  /** Live previews of conversation branches' designs (#5172), by handle, for the preview server running now. */
+  private branchPreviews = new Map<string, BranchPreview>();
+  /** Branch previews being prepared: stopping the preview waits for each, so none writes into a folder it removed. */
+  private branchPreparing = new Set<Promise<unknown>>();
 
   /** When the files the preview server shows last changed: the project's own, or its private copy's. */
   filesChangedAt = 0;
@@ -4344,11 +4393,34 @@ export class ProjectLifecycle {
     await Promise.all(previews.map(([key, root]) => removeComponentPreview(root, key).catch(() => undefined)));
   }
 
+  /** Let go of every branch preview (#5172): its handle is no use after, and its files and the state it pinned go. */
+  private async dropBranchPreviews() {
+    const previews = [...this.branchPreviews.values()];
+    this.branchPreviews.clear();
+    await Promise.all(previews.map((p) => this.retireBranchPreview(p)));
+  }
+
+  /** Branch preview `p` is let go of: nothing more is shown under its handle. */
+  private async retireBranchPreview(p: BranchPreview) {
+    p.released = true;
+    await this.unshowBranch(p);
+  }
+
+  /** Remove what branch preview `p` shows now, if anything: its files, and the pin on the design state they were made from. */
+  private async unshowBranch(p: BranchPreview) {
+    const shown = p.shown;
+    p.shown = null;
+    if (!shown) return;
+    p.session.unpinDesign(shown.pin);
+    await removeComponentPreview(shown.root, shown.key).catch(() => undefined);
+  }
+
   private async stopPreview() {
     const dev = this.context.dev;
     const stage = this.stage;
     // Prepared for this preview server alone: a frame showing one fails to load once the server is gone anyway.
     await this.dropComponentPreviews();
+    await this.dropBranchPreviews();
     for (const w of this.stageWatchers) w.close();
     this.stageWatchers = [];
     if (this.stageTimer) clearTimeout(this.stageTimer);
@@ -4363,6 +4435,10 @@ export class ProjectLifecycle {
     this.context.live.previewChanged();
     // One prepared while the server stopped is gone with it too.
     await this.dropComponentPreviews();
+    // A branch preview being prepared finds its handle gone and removes what it wrote: waited for, so nothing it writes
+    // lands after the project's lock goes, nor brings back a private copy removed below.
+    while (this.branchPreparing.size) await Promise.allSettled([...this.branchPreparing]);
+    await this.dropBranchPreviews();
     if (!stage) return;
     await this.stageSync;
     await removePreviewStage(stage).catch(() => undefined);
@@ -4505,6 +4581,133 @@ export class ProjectLifecycle {
     if (!root) return;
     this.componentPreviews.delete(key);
     await removeComponentPreview(root, key).catch(() => undefined);
+  }
+
+  /**
+   * A live preview of a page of a conversation branch's design (#5172), in the opening `opening`, for the preview server
+   * running now: made from the branch's design state alone (BranchPagePreviewRequest.source), as a saved version's page
+   * is (prepareSavedVersionPage), so its page, components and every stylesheet are that design's, whatever the project
+   * or any other preview holds, and nothing of the project is changed. Its files go under a key of their own, and every
+   * branch can be shown at once. Asked again with the handle the first answer gave, it is prepared anew in its place: a
+   * new key once its design state or page is another (the one before goes once the new one is written), the same key
+   * when neither is. Preparations of one handle run in the order asked, and of different handles side by side. Release it
+   * with releaseBranchPagePreview; closing the project or stopping its preview lets go of every one.
+   */
+  async prepareBranchPagePreview(request: unknown, opening: string): Promise<BranchPagePreview> {
+    const asked = branchPreviewRequest(request);
+    if (!asked) return { ok: false, message: 'That is not a branch preview request.' };
+    const session = this.openedAs(opening);
+    if (!session) return { ok: false, message: 'That project is no longer open.' };
+    let handle = asked.handle;
+    let preview: BranchPreview | undefined;
+    if (handle !== undefined) {
+      preview = this.branchPreviews.get(handle);
+      if (!preview || preview.session !== session || preview.opening !== opening)
+        return { ok: false, message: 'That preview is no longer there. Prepare it again.' };
+    } else {
+      handle = `b_${randomBytes(12).toString('hex')}`;
+      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false };
+      this.branchPreviews.set(handle, preview);
+    }
+    const p = preview;
+    const run = p.queue.then(() => this.preparedBranchPage(p, asked));
+    p.queue = run.catch(() => undefined);
+    this.branchPreparing.add(run);
+    try {
+      const made = await run;
+      // A new handle that never showed anything is not kept for a preparation that failed, unless its page was missing.
+      if (!made.ok && !made.missing && !p.shown && asked.handle === undefined) {
+        if (this.branchPreviews.get(p.handle) === p) this.branchPreviews.delete(p.handle);
+        p.released = true;
+        return { ok: false, message: made.message };
+      }
+      return made;
+    } finally {
+      this.branchPreparing.delete(run);
+    }
+  }
+
+  /** Branch preview `p` prepared as `asked` asks, in its turn (prepareBranchPagePreview). */
+  private async preparedBranchPage(p: BranchPreview, asked: BranchPagePreviewRequest): Promise<BranchPagePreview> {
+    const { session, opening, handle } = p;
+    const gone: BranchPagePreview = { ok: false, message: 'That preview is no longer there. Prepare it again.' };
+    const notRunning: BranchPagePreview = { ok: false, message: 'The preview is not running.', handle };
+    const current = () => !p.released && this.branchPreviews.get(handle) === p;
+    if (!current()) return gone;
+    if (this.openedAs(opening) !== session) return { ok: false, message: 'That project is no longer open.' };
+    const dev = this.context.dev;
+    // Not ready, or its process gone (a restart being considered): nothing is prepared for it.
+    if (!dev?.url) return notRunning;
+    // A project another app took over is previewed from a copy once its preview restarts: nothing is written into its
+    // folder meanwhile.
+    if (!this.stage && session.readOnly) return notRunning;
+    const site = await session.branchSite(asked.source);
+    if (!site.ok) return { ok: false, message: site.message, handle };
+    // Held from here until the preview showing it lets go of it: let go at once unless it is the one shown in the end.
+    let pin: typeof site.pin | null = site.pin;
+    try {
+      if (!current()) return gone;
+      const pages = savedVersionPages(site.state);
+      const pageId = branchPageOf(asked.page, pages);
+      if (!pageId) {
+        // Nothing of the design before is left on show as if it were this one.
+        await this.unshowBranch(p);
+        const message = pages.length ? 'That page isn’t in this design.' : 'That design has no pages.';
+        return { ok: false, message, handle, stateRef: site.ref, missing: true, pages };
+      }
+      const root = () => this.stage ?? session.dir;
+      // The same design state and page as it shows already, in the same folder: kept as it is, with its own pin.
+      const kept = p.shown;
+      if (kept && kept.stateRef === site.ref && kept.pageId === pageId && kept.root === root())
+        return { ok: true, handle, key: kept.key, path: kept.path, stateRef: site.ref, pageId, pages };
+      // A page that can't be shown leaves what the handle shows as it was.
+      const failed = (message: string): BranchPagePreview => ({ ok: false, message, handle });
+      const made = generatePagePreview(site.state, pageId);
+      if ('error' in made) return failed(made.error);
+      const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
+      if ('error' in inlined) return failed(inlined.error);
+      const stillShown = () =>
+        current() &&
+        this.context.session === session &&
+        this.context.dev === dev &&
+        !!dev.url &&
+        this.openedAs(opening) === session;
+      if (!stillShown()) return current() ? notRunning : gone;
+      const at = root();
+      // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
+      if (!this.stage && !(await session.stillOwner())) return notRunning;
+      let written: { key: string; path: string };
+      try {
+        written = await writeComponentPreview(at, inlined.files);
+      } catch (e) {
+        return failed(`The design could not be prepared: ${(e as Error).message}`);
+      }
+      // Released, or the preview server it was made for stopped (or started stopping), or the project closed,
+      // meanwhile: its files go with it.
+      if (!stillShown() || root() !== at) {
+        await removeComponentPreview(at, written.key).catch(() => undefined);
+        return current() ? notRunning : gone;
+      }
+      const before = p.shown;
+      p.shown = { key: written.key, path: written.path, root: at, stateRef: site.ref, pageId, pin: site.pin };
+      pin = null;
+      // The one it showed before goes once the new one is there to show.
+      if (before) {
+        session.unpinDesign(before.pin);
+        await removeComponentPreview(before.root, before.key).catch(() => undefined);
+      }
+      return { ok: true, handle, key: written.key, path: written.path, stateRef: site.ref, pageId, pages };
+    } finally {
+      if (pin) session.unpinDesign(pin);
+    }
+  }
+
+  /** Let go of branch preview `handle` (#5172), prepared in the opening `opening`: its files go, and so does a preparation under way. */
+  async releaseBranchPagePreview(handle: string, opening: string): Promise<void> {
+    const p = this.branchPreviews.get(handle);
+    if (!p || p.opening !== opening) return;
+    this.branchPreviews.delete(handle);
+    await this.retireBranchPreview(p);
   }
 
   /**

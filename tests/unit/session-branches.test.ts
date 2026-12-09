@@ -17,6 +17,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { sha } from '../../src/main/project/fsutil';
 import { manifestText, readManifest, withTheme } from '../../src/main/project/design-state';
 import { getTheme } from '@catalogue/index';
+import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE } from '../../src/main/project/session-branches';
 import { asRequest } from '../../src/main/project/asked-branch';
 import { stateToDocs } from '../../src/main/project/documents';
 
@@ -663,5 +664,101 @@ describe('structural design diffs between states (#5171)', () => {
     writeFileSync(site, text);
     const r = await s.compareDesignStates(base, head);
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('a branch’s design read as a site, for a live preview of it (#5172)', () => {
+  const name = (r: Awaited<ReturnType<ProjectSession['branchSite']>>) => (r.ok ? r.state.site.name : r.message);
+
+  it('reads a branch at its head or base, or a state ref a branch holds, as its documents have it and not as the project does', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Branch A');
+    await fork(s, 'c_a', 'c_b');
+    await s.ownBranch('c_b');
+    await rename(s, 'Branch B');
+    await s.ownBranch(null);
+    await rename(s, 'The project now');
+    const versions = s.versionsInfo().list.map((v) => v.id);
+    expect(name(await s.branchSite({ conversationId: 'c_a', at: 'head' }))).toBe('Branch A');
+    expect(name(await s.branchSite({ conversationId: 'c_b', at: 'head' }))).toBe('Branch B');
+    expect(name(await s.branchSite({ conversationId: 'c_b', at: 'base' }))).toBe('Branch A');
+    const head = history(dir).branches!.c_b.head!;
+    const read = await s.branchSite({ stateRef: head });
+    expect(read).toMatchObject({ ok: true, ref: head });
+    // Every page and component the state holds, read from it alone.
+    if (!read.ok) throw new Error(read.message);
+    expect(Object.keys(read.state.pages).sort()).toEqual(Object.keys(s.state.pages).sort());
+    expect(read.state.tokens).toEqual(s.state.tokens);
+    // The project is as it was, and no version of it was saved.
+    expect(s.state.site.name).toBe('The project now');
+    expect(s.versionsInfo().list.map((v) => v.id)).toEqual(versions);
+  });
+
+  it('reads no state that no branch holds now: never a turn’s, a fork’s being made, or any other blob', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Branch A');
+    const gone = { ok: false, message: BRANCH_STATE_GONE };
+    // A branch that was never forked has no base.
+    expect(await s.branchSite({ conversationId: 'c_a', at: 'base' })).toEqual(gone);
+    expect(await s.branchSite({ conversationId: 'c_nope', at: 'head' })).toEqual(gone);
+    const start = await s.forkStart('c_a');
+    await rename(s, 'Moved on');
+    expect(await s.branchSite({ stateRef: start.ref })).toEqual(gone);
+    await s.forkAbandon(start, 'c_a', null);
+    await s.noteTurnState('run_ask');
+    expect(await s.branchSite({ stateRef: history(dir).turnStates!.at(-1)!.ref })).toEqual(gone);
+    // A document's blob is in the store too, and is no state.
+    const doc = manifest(dir, history(dir).branches!.c_a.head!).get(SITE)!;
+    expect(await s.branchSite({ stateRef: doc })).toEqual(gone);
+    for (const stateRef of ['', 'A'.repeat(64), '../history', sha('nothing stored')]) expect(await s.branchSite({ stateRef })).toEqual(gone);
+    // Once the branch goes, so does its head.
+    const head = history(dir).branches!.c_a.head!;
+    await s.dropBranches(['c_a']);
+    expect(await s.branchSite({ stateRef: head })).toEqual(gone);
+  });
+
+  it('says a state whose stored documents are damaged or missing can’t be shown', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Only in this state');
+    const head = history(dir).branches!.c_a.head!;
+    writeFileSync(blob(dir, manifest(dir, head).get(SITE)!), '{"damaged": true}');
+    expect(await s.branchSite({ conversationId: 'c_a', at: 'head' })).toEqual({ ok: false, message: BRANCH_STATE_DAMAGED });
+    rmSync(blob(dir, manifest(dir, head).get(SITE)!));
+    expect(await s.branchSite({ conversationId: 'c_a', at: 'head' })).toEqual({ ok: false, message: BRANCH_STATE_DAMAGED });
+  });
+
+  it('holds the state it read, with the media it names, from sweeps and Free up space until the preview lets go of it', async () => {
+    const { dir, s } = await make();
+    const { asset, files } = photo(dir);
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image' }));
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Shown with the photo');
+    const read = await s.branchSite({ conversationId: 'c_a', at: 'head' });
+    if (!read.ok) throw new Error(read.message);
+    // The branch moves on without the photo, while a preview still shows the state before.
+    await ok(s.apply({ operations: [{ type: 'asset.remove', assetId: asset.id }] }, { label: 'Remove image' }));
+    expect(history(dir).branches!.c_a.head).not.toBe(read.ref);
+    await s.ownBranch(null);
+    await s.collectGarbage();
+    expect(existsSync(blob(dir, read.ref))).toBe(true);
+    for (const h of manifest(dir, read.ref).values()) expect(existsSync(blob(dir, h))).toBe(true);
+    // Nothing frees the photo the preview shows.
+    expect((await s.storageInfo()).reclaim).toBeNull();
+    for (const f of files) expect(existsSync(join(dir, 'static/assets', f))).toBe(true);
+
+    s.unpinDesign(read.pin);
+    const plan = (await s.storageInfo()).reclaim!;
+    expect(plan).not.toBeNull();
+    expect((await s.reclaimStorage(plan.key)).ok).toBe(true);
+    for (const f of files) expect(existsSync(join(dir, 'static/assets', f))).toBe(false);
+    await s.collectGarbage();
+    expect(existsSync(blob(dir, read.ref))).toBe(false);
   });
 });
