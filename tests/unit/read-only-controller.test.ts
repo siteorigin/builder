@@ -15,6 +15,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -620,6 +621,27 @@ describe('a project whose theme is missing here (#4993)', () => {
     await change;
     expect(await reopening).toMatchObject({ ok: true });
     expect(c.session?.readOnly).toBeNull();
+  });
+
+  it('never carries the trust it was opened with to a folder linked in its place or a configuration changed since', async () => {
+    for (const change of ['config', 'link'] as const) {
+      const dir = await makeProject();
+      withoutItsTheme(dir);
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      const opening = c.snapshot()!.workspaceKey;
+      await restorePacks();
+      if (change === 'config') {
+        const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...pkg, scripts: { postinstall: 'echo hi' } }));
+      } else {
+        renameSync(dir, `${dir}-moved`);
+        symlinkSync(`${dir}-moved`, dir);
+      }
+      expect(await c.reopenForTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/Open project/) });
+      expect(c.session?.readOnly?.missingTheme).toBe(true);
+      await c.close();
+    }
   });
 
   it('keeps today’s read-only opening for a theme an install would not repair', async () => {

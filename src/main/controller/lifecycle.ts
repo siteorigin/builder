@@ -462,6 +462,8 @@ interface Reopening {
 }
 /** A reopening for a theme just installed (reopenForTheme) whose opening is no longer the one open. */
 const REOPEN_OVERTAKEN = 'That project is no longer open read-only for want of its theme.';
+const REOPEN_UNTRUSTED =
+  'The project’s folder or its configuration changed since it was opened. Open it again with Open project to reopen it ready to edit.';
 
 /** A project this app cannot generate (its theme is not here) has no preview: its kind of read-only cannot be unlocked. */
 function previewUnavailable(s: ProjectSession): boolean {
@@ -2400,6 +2402,10 @@ export class ProjectLifecycle {
       return { ok: false, message: REOPEN_OVERTAKEN };
     const problem = themePinProblem(s.state);
     if (problem) return { ok: false, message: problem };
+    // Trusted when it was opened: never carried to a folder linked in its place since, or to a configuration changed
+    // since, which Open project asks about again.
+    if (canonicalDir(s.dir) !== s.dir || !(await isTrusted(s.dir, await configHash(s.dir))))
+      return { ok: false, message: REOPEN_UNTRUSTED };
     return this.openTrusted(s.dir, { reopens: { session: s, opening } });
   }
 
