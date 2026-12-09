@@ -299,7 +299,8 @@
   }
   /* A starter drawn in place of pictures stands as large as the stage fits it, in a desktop screen's proportions. */
   .np-stage > .starter-art,
-  .np-stage > .kit-cover-card {
+  .np-stage > .kit-cover-card,
+  .np-stage > .np-stage-specimen {
     box-sizing: border-box;
     inline-size: min(100cqi, 100cqb * 1.6);
     block-size: min(100cqb, 100cqi / 1.6);
@@ -358,6 +359,134 @@
   }
   .np-preview-section > h4 {
     margin: 0;
+  }
+  /* What the design says it includes, as separate facts (docs/ui-copy.md). */
+  .np-preview-facts {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  /* The theme's other starting points as small covers, as many a row as fit, under all the other details. */
+  .np-more-section {
+    grid-column: 1 / -1;
+  }
+  .np-more {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+    gap: 10px;
+  }
+  .np-more-card {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow: hidden;
+  }
+  .np-more-card:hover:not([aria-pressed='true']) {
+    border-color: var(--text-3);
+  }
+  .np-more-card[aria-pressed='true'] {
+    border-color: var(--accent, var(--text));
+    box-shadow: 0 0 0 1px var(--accent, var(--text));
+  }
+  @media (forced-colors: active) {
+    .np-more-card[aria-pressed='true'] {
+      outline: 2px solid Highlight;
+    }
+  }
+  .np-more-card > .starter-art,
+  .np-more-card > .kit-cover-card {
+    flex: none;
+    height: 62.5cqi;
+    padding: 8px 8px 0;
+    gap: 6px;
+  }
+  .np-more-card > .starter-art.cover,
+  .np-more-card > .starter-art.design-none {
+    padding: 8px 8px 0;
+  }
+  .np-more-name {
+    padding: 6px 8px 8px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+  }
+  /* A style shown by what it is made of: its colours, and its fonts named in themselves. */
+  .np-specimen {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .np-specimen-colours {
+    display: flex;
+    gap: 6px;
+  }
+  .np-specimen-colours i {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+  }
+  .np-specimen-type {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .np-specimen-font {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .np-specimen-font[data-role='display'],
+  .np-specimen-font[data-role='both'] {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  .np-specimen-label {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .np-specimen-names {
+    font-size: 14px;
+  }
+  /* On the stage, the specimen stands as large as a page would, its style's colours and type in the middle of it. */
+  .np-stage-specimen {
+    display: grid;
+    place-items: center;
+    background: var(--panel-2);
+  }
+  .np-stage-specimen > .np-specimen {
+    border: 0;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+  }
+  .np-specimen[data-large] .np-specimen-colours i {
+    width: 40px;
+    height: 40px;
+  }
+  .np-specimen[data-large] .np-specimen-font[data-role='display'],
+  .np-specimen[data-large] .np-specimen-font[data-role='both'] {
+    font-size: 28px;
+    line-height: 34px;
+  }
+  .np-specimen[data-large] .np-specimen-type {
+    align-items: center;
   }
   .np-pages {
     display: flex;

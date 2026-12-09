@@ -18,8 +18,10 @@ import type { SiteType } from '@catalogue/content';
 import { stageDeviceFor, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
-import type { Design, DesignKit, DesignTheme, GalleryControls } from '../lib/design-gallery';
+import { themeContentFacts, type Design, type DesignKit, type DesignTheme, type GalleryControls } from '../lib/design-gallery';
 import type { DesignSort } from '../lib/design-order';
+import type { StyleFont } from '../lib/site-look';
+import { formatBytes } from '../lib/storage';
 import { useI18n } from '../lib/i18n';
 import { Disclosure } from './Disclosure';
 import {
@@ -32,7 +34,7 @@ import {
   type ShownVariation
 } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
-import { Segmented, Spinner, type SegmentedOption } from './ui';
+import { Facts, Segmented, Spinner, type SegmentedOption } from './ui';
 import './DesignGallery.css';
 
 /**
@@ -525,6 +527,54 @@ export function DesignGallery({
   );
 }
 
+/** What each font of a style is set for, said in words before its name. */
+const FONT_ROLE: Record<StyleFont['role'], string> = { display: 'Headings in', body: 'Text in', both: 'Headings and text in' };
+
+/**
+ * A style that isn't pictured, shown by what it is made of (#5150): its colours, and its fonts, each named in its own
+ * stack (the editor loads no pack's font files, so a face falls back to one of its own kind). A catalogue release names
+ * its theme's fonts, not each style's, so a style the catalogue offers says those.
+ */
+function StyleSpecimen({
+  name,
+  swatches,
+  type,
+  fonts,
+  large
+}: {
+  name: string;
+  swatches: readonly string[];
+  type?: readonly StyleFont[];
+  fonts: readonly string[];
+  large?: boolean;
+}) {
+  return (
+    <div className="np-specimen" role="group" aria-label={`${name} style`} data-large={large ? '' : undefined}>
+      {swatches.length > 0 && (
+        <span className="np-specimen-colours" aria-hidden="true">
+          {swatches.map((c, i) => (
+            <i key={i} style={{ background: c }} />
+          ))}
+        </span>
+      )}
+      {type?.length ? (
+        <span className="np-specimen-type">
+          {type.map((f) => (
+            <span key={f.role} className="np-specimen-font" data-role={f.role} style={{ fontFamily: f.stack }}>
+              {FONT_ROLE[f.role]} {f.name}
+            </span>
+          ))}
+        </span>
+      ) : fonts.length > 0 ? (
+        <span className="np-specimen-type">
+          <span className="np-specimen-label">Theme fonts</span>
+          <Facts className="np-specimen-names">{fonts}</Facts>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** The devices the stage shows a page on, as its toggle offers them. */
 const DEVICES: Array<SegmentedOption<StageDevice>> = [
   { value: 'desktop', label: 'Desktop', icon: <Monitor aria-hidden="true" /> },
@@ -608,6 +658,13 @@ export function DesignPreview({
     ? []
     : [{ id: '', name: kit?.variation ? 'The kit’s own style' : `${theme.name} default`, swatches: [] as string[] }, ...theme.variations];
   const staged = kit && page ? { kit, page } : null;
+  // A design shown in a style its pictures don't come in (or with none at all) is shown by a specimen of the style.
+  const unpictured = !showcase && covers.length === 0;
+  const shownStyle = drawnIn ? theme.variations.find((v) => v.id === drawnIn) : undefined;
+  const specimen = shown && (
+    <StyleSpecimen name={shown.name} swatches={shown.swatches} type={shownStyle ? shownStyle.type : theme.type} fonts={theme.fonts} />
+  );
+  const contents = themeContentFacts(theme);
   return (
     <div className="np-preview">
       <div className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`}>
@@ -653,6 +710,11 @@ export function DesignPreview({
         {staged ? (
           // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
           <KitStage key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`} pages={covers} page={staged.page} device={shownOn} />
+        ) : theme.download && unpictured && shown ? (
+          // A catalogue design has nothing to draw before its theme is downloaded but its style.
+          <div className="np-stage-specimen">
+            <StyleSpecimen name={shown.name} swatches={shown.swatches} type={shownStyle?.type} fonts={theme.fonts} large />
+          </div>
         ) : (
           <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
         )}
@@ -670,6 +732,12 @@ export function DesignPreview({
         <div className="np-details-body">
           <div className="np-preview-head">
             <p className="np-preview-about">{about}</p>
+            {(kit || (theme.download && theme.downloadSize !== undefined)) && (
+              <Facts className="np-preview-facts">
+                {kit ? (kit.samples ? 'Sample pictures included' : 'No sample pictures') : ''}
+                {theme.download && theme.downloadSize !== undefined ? `${formatBytes(theme.downloadSize)} download` : ''}
+              </Facts>
+            )}
             {theme.download && !blocked && (
               <p className="np-preview-download">
                 {installable
@@ -690,6 +758,22 @@ export function DesignPreview({
               </ul>
             </section>
           )}
+          {contents.length > 0 && (
+            <section className="np-preview-section" aria-labelledby={`${uid}-contents`}>
+              <h4 id={`${uid}-contents`} className="field-label">
+                In the {theme.name} theme
+              </h4>
+              <Facts className="np-preview-facts">{contents}</Facts>
+            </section>
+          )}
+          {theme.fonts.length > 0 && (
+            <section className="np-preview-section" aria-labelledby={`${uid}-fonts`}>
+              <h4 id={`${uid}-fonts`} className="field-label">
+                Fonts
+              </h4>
+              <Facts className="np-preview-facts">{theme.fonts}</Facts>
+            </section>
+          )}
           {(blank || showcase) && starterThemes.length > 1 && (
             <section className="np-preview-section" aria-labelledby={`${uid}-themes`}>
               <h4 id={`${uid}-themes`} className="field-label">
@@ -705,14 +789,31 @@ export function DesignPreview({
             </section>
           )}
           {!showcase && others.length > 1 && (
-            <section className="np-preview-section" aria-labelledby={`${uid}-more`}>
+            <section className="np-preview-section np-more-section" aria-labelledby={`${uid}-more`}>
               <h4 id={`${uid}-more`} className="field-label">
                 More from {theme.name}
               </h4>
-              <div className="np-chips" role="group" aria-labelledby={`${uid}-more`}>
-                {others.map((o) => (
-                  <button key={o.id} type="button" className="np-type" aria-pressed={o.id === starter} onClick={() => onStarter(o.id)}>
-                    {o.name}
+              <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
+                {others.map((o, i) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    className="np-more-card"
+                    aria-pressed={o.id === starter}
+                    // Named by the design alone: a picture in another style names that style too.
+                    aria-labelledby={`${uid}-more-${i}`}
+                    onClick={() => onStarter(o.id)}
+                  >
+                    <DesignPicture
+                      theme={theme}
+                      starter={o.id}
+                      // In the style chosen for this design, else each in its own.
+                      variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
+                      anyStyle
+                    />
+                    <span className="np-more-name" id={`${uid}-more-${i}`}>
+                      {o.name}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -763,6 +864,7 @@ export function DesignPreview({
                   );
                 })}
               </div>
+              {unpictured && specimen}
             </section>
           )}
         </div>

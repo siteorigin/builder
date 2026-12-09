@@ -9,13 +9,13 @@
  * its own, offered apart from the gallery in development runs only.
  */
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@catalogue/kit-covers';
-import { packRevocation, type RevokedRelease } from '@catalogue/catalogue-index';
+import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
 import { searchThemeCatalogue } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from './catalogue-project';
-import { variationSwatches } from './site-look';
+import { variationFonts, variationSwatches, type StyleFont } from './site-look';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -37,11 +37,15 @@ export interface DesignKit {
   coversIn: (shown?: string) => KitCoverPage[];
 }
 
-/** A style variation a design can be made in, with the colours a picker shows for it. */
+/**
+ * A style variation a design can be made in, with the colours a picker shows for it and, for an installed theme, the
+ * fonts it sets headings and text in (none for a catalogue release, whose listing names its theme's fonts only).
+ */
 export interface DesignVariation {
   id: string;
   name: string;
   swatches: string[];
+  type?: StyleFont[];
 }
 
 /** A theme of the gallery: the choice it is made from, and its kits (its default first) and style variations. */
@@ -56,8 +60,17 @@ export interface DesignTheme {
   variations: DesignVariation[];
   /** The colours of its default style, for a variation choice's "default" entry. */
   swatches: string[];
+  /** The fonts its default style sets headings and text in: an installed theme's only. */
+  type?: StyleFont[];
   /** The names of the fonts it brings, as a person reads them: what a search for a typeface finds it by. */
   fonts: string[];
+  /**
+   * How much it brings (#5139): its components (shell parts aside), page layouts and patterns. An installed theme's
+   * counted from its release; a catalogue theme's as its index lists them, absent when the index doesn't say.
+   */
+  counts?: CatalogueCounts;
+  /** The size in bytes of what is downloaded to install it: a theme the catalogue offers only. */
+  downloadSize?: number;
   /** Whether a blank site can be made from it: an installed theme unless the engine refuses it, and every catalogue release. */
   blank: boolean;
   /** Whether the development showcase can be made from it: only an installed theme, unless the engine refuses it. */
@@ -75,6 +88,15 @@ export const designKey = (themeId: string, kitId: string) => `${themeId}\n${kitI
 
 /** The starting points that aren't kits: a kit of the same ID could only be made as them (src/catalogue/starters.ts). */
 const NOT_KITS: ReadonlySet<string> = new Set(['blank', 'showcase']);
+
+/** What an installed release brings, counted as the catalogue counts a release (#5139): its shell parts aren't components. */
+export function installedCounts(theme: Pick<ThemePack, 'components' | 'pageLayouts' | 'patterns'>): CatalogueCounts {
+  return {
+    components: theme.components.filter((c) => c.category !== 'shell').length,
+    pageLayouts: theme.pageLayouts?.length ?? 0,
+    patterns: theme.patterns?.length ?? 0
+  };
+}
 
 /** An installed theme's kits, as New project makes them (startersFor), less any `refused` (a kit the engine can't make). */
 function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refused: ReadonlySet<string>): DesignTheme {
@@ -104,9 +126,16 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     description: theme.description,
     download: false,
     kits,
-    variations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: variationSwatches(theme.tokens, v) })),
+    variations: (theme.styleVariations ?? []).map((v) => ({
+      id: v.id,
+      name: v.name,
+      swatches: variationSwatches(theme.tokens, v),
+      type: variationFonts(theme.tokens, theme.fonts ?? [], v)
+    })),
     swatches: variationSwatches(theme.tokens),
+    type: variationFonts(theme.tokens, theme.fonts ?? []),
     fonts: [...new Set((theme.fonts ?? []).map((f) => f.name))],
+    counts: installedCounts(theme),
     blank: !refused.has('blank'),
     showcase: !refused.has('showcase')
   };
@@ -139,6 +168,8 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
     swatches: [],
     fonts: [...offers.fonts],
+    ...(offers.counts ? { counts: { ...offers.counts } } : {}),
+    downloadSize: release.size,
     blank: true,
     showcase: false
   };
@@ -306,4 +337,21 @@ export function blankTheme(themes: readonly DesignTheme[], avoid?: string): Desi
   const usable = themes.filter((t) => t.blank);
   const pick = (list: readonly DesignTheme[]) => list.find((t) => !t.download) ?? list[0] ?? null;
   return pick(usable.filter((t) => t.id !== avoid)) ?? pick(usable);
+}
+
+/** A count of something a theme brings, in words: `No patterns` for a known zero. */
+const countOf = (n: number, one: string, many: string) => (n === 0 ? `No ${many}` : `${n} ${n === 1 ? one : many}`);
+
+/**
+ * What a design's theme brings, each a short phrase its preview lays out as separate facts (#5150): its components,
+ * page layouts and patterns, or nothing when the catalogue doesn't say.
+ */
+export function themeContentFacts(theme: Pick<DesignTheme, 'counts'>): string[] {
+  const { counts } = theme;
+  if (!counts) return [];
+  return [
+    countOf(counts.components, 'component', 'components'),
+    countOf(counts.pageLayouts, 'page layout', 'page layouts'),
+    countOf(counts.patterns, 'pattern', 'patterns')
+  ];
 }
