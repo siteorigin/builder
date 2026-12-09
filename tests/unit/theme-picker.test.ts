@@ -8,7 +8,7 @@ import type { ThemePack } from '@catalogue/pack';
 import type { ThemeCatalogueEntry, ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
 import { getTheme } from '@catalogue/index';
 import { switchVerdict, themePickerOptions } from '../../src/renderer/src/lib/theme-picker';
-import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
+import { projectThemeChoices, type ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
 
 const foundation = getTheme('foundation');
 const alt = getTheme('foundation-alt');
@@ -94,6 +94,30 @@ describe('themePickerOptions', () => {
     });
     expect(summary(options)).toEqual(['foundation:current', 'harbor:switch']);
     expect(options[1].choice.kind).toBe('installed');
+  });
+
+  it('lists the catalogue’s themes to download while it is checked or a saved copy, and none from an expired one (#5137)', () => {
+    const head = { sequence: 1, issuedAt: '2026-12-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z' };
+    const harbor = pack('harbor', { switchFamily: 'foundation' });
+    const base = { index: head, themes: [entry('harbor'), entry('lighthouse')], revoked: [], canCheck: true };
+    const rows = (view: Parameters<typeof projectThemeChoices>[0], checking: boolean, loaded = [foundation]) =>
+      summary(themePickerOptions({ current: foundation, installed: loaded, choices: projectThemeChoices(view, loaded, checking).choices }));
+    const fresh = { ...base, state: 'fresh', checkedAt: '2026-12-09T00:00:00Z' } as const;
+    const stale = { ...base, state: 'stale', checkedAt: '2026-12-01T00:00:00Z', reason: 'Offline.' } as const;
+    for (const [view, checking] of [
+      [fresh, false],
+      [fresh, true],
+      [stale, false],
+      [stale, true]
+    ] as const)
+      expect(rows(view, checking)).toEqual(['foundation:current', 'harbor:download', 'lighthouse:download']);
+    // Installed from a file meanwhile, a saved copy's theme is the installed one.
+    expect(rows(stale, false, [foundation, harbor])).toEqual(['foundation:current', 'harbor:switch', 'lighthouse:download']);
+    for (const view of [
+      { ...base, state: 'expired', reason: 'Expired.' },
+      { ...base, state: 'unavailable', reason: 'Offline.', index: null, themes: [] }
+    ] as const)
+      expect(rows(view, false)).toEqual(['foundation:current']);
   });
 
   it('offers a development fixture only to switch to, and only in a development build or from a development folder', () => {

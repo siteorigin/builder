@@ -10,6 +10,7 @@ import { registerPacks } from '@catalogue/index';
 import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
 import {
   createFromCatalogue,
+  downloadBlockedText,
   installCatalogueChoice,
   projectThemeChoices,
   type CatalogueProjectApi,
@@ -99,36 +100,60 @@ describe('the themes a picker offers for a new project', () => {
     expect(choices[2]).toMatchObject({ kind: 'available', release: { version: '2.0.0', digest: DIGEST } });
   });
 
-  it('offers only the installed themes while a fresh catalogue is checked again, since the connection may be gone', () => {
+  it('keeps a fresh catalogue’s themes on offer, downloadable, while it is checked again, and says nothing of the check (#5137)', () => {
     for (const installed of [[pack('meadow'), pack('lantern')], []]) {
-      const { choices, notice } = projectThemeChoices(fresh([entry('aurora')]), installed, true);
-      expect(choices.map((c) => [c.kind, c.theme.id])).toEqual(installed.map((t) => ['installed', t.id]));
-      expect(notice).toEqual({ kind: 'checking', message: 'Checking for more themes online.' });
+      const { choices, canDownload, notice } = projectThemeChoices(fresh([entry('aurora')]), installed, true);
+      expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([...installed.map((t) => ['installed', t.id]), ['available', 'aurora']]);
+      expect(canDownload).toBe(true);
+      expect(notice).toEqual({ kind: 'online' });
     }
+    expect(projectThemeChoices(fresh([entry('aurora')]), [pack('meadow')]).canDownload).toBe(true);
   });
 
-  it('offers the installed themes alone while the catalogue can’t be reached, and says more are online', () => {
-    for (const [view, checking] of [
-      [stale([entry('aurora')]), true],
-      [{ state: 'expired', reason: 'The theme catalog is out of date.', index: head, themes: [], revoked: [], canCheck: true }, false],
-      [{ state: 'unavailable', reason: OFFLINE_REASON, index: null, themes: [], revoked: [], canCheck: true }, true]
-    ] as [ThemeCatalogueView, boolean][]) {
-      const { choices, notice } = projectThemeChoices(view, [pack('meadow'), pack('lantern')], checking);
-      expect(choices.map((c) => c.theme.id)).toEqual(['meadow', 'lantern']);
+  it('offers a saved copy’s themes to look at, checked again or not, and downloads none of them until a check finds the catalogue (#5137)', () => {
+    for (const checking of [false, true]) {
+      const { choices, canDownload, notice } = projectThemeChoices(
+        stale([entry('aurora'), entry('meadow'), entry('zephyr')]),
+        [pack('meadow'), pack('lantern')],
+        checking
+      );
+      // An installed theme is still the one offered under its ID.
+      expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
+        ['installed', 'meadow'],
+        ['installed', 'lantern'],
+        ['available', 'aurora'],
+        ['available', 'zephyr']
+      ]);
+      expect(choices[2]).toMatchObject({ kind: 'available', release: { version: '2.0.0', digest: DIGEST } });
+      expect(canDownload).toBe(false);
       expect(notice).toEqual({
-        kind: 'offline',
-        message: 'More themes are available online. Connect to the internet, then try again to see them.',
-        reason: 'reason' in view ? view.reason : '',
+        kind: 'saved',
+        message:
+          'Showing the themes the theme catalog listed when it was last checked. Connect to the internet, then try again to download one.',
+        reason: OFFLINE_REASON,
         canRetry: true,
         checking
       });
     }
+    // A launch that can't check it again offers no Try again.
+    expect(projectThemeChoices(stale([entry('aurora')], false), [pack('meadow')]).notice).toEqual({
+      kind: 'saved',
+      message: 'Showing the themes the theme catalog listed when it was last checked.',
+      reason: OFFLINE_REASON,
+      canRetry: false,
+      checking: false
+    });
   });
 
-  it('says a theme has to be downloaded first when none is installed and the catalogue can’t be reached, with Try again', () => {
+  it('lists a saved copy’s themes with none installed, saying one has to be downloaded first, with Try again (#5137)', () => {
     for (const checking of [false, true]) {
-      const { choices, notice } = projectThemeChoices(stale([entry('aurora')]), [pack('fixture', { devOnly: true })], checking);
-      expect(choices).toEqual([]);
+      const { choices, canDownload, notice } = projectThemeChoices(
+        stale([entry('aurora')]),
+        [pack('fixture', { devOnly: true })],
+        checking
+      );
+      expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([['available', 'aurora']]);
+      expect(canDownload).toBe(false);
       expect(notice).toEqual({
         kind: 'no-theme',
         message:
@@ -138,6 +163,82 @@ describe('the themes a picker offers for a new project', () => {
         checking
       });
     }
+  });
+
+  it('offers nothing from an expired index, even one that lists themes, and says a current one is fetched by Try again (#5137)', () => {
+    const reason = 'The theme catalog is out of date: it expired at 2026-12-01 00:00 UTC.';
+    const expired: ThemeCatalogueView = { state: 'expired', reason, index: head, themes: [entry('aurora')], revoked: [], canCheck: true };
+    const { choices, canDownload, notice } = projectThemeChoices(expired, [pack('meadow'), pack('lantern')]);
+    expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
+      ['installed', 'meadow'],
+      ['installed', 'lantern']
+    ]);
+    expect(canDownload).toBe(false);
+    // Out of date with a connection too (its server can confirm it unchanged): nothing says to connect.
+    expect(notice).toEqual({
+      kind: 'offline',
+      message: 'The saved theme catalog has expired, so only your installed themes are shown. Try again to fetch a current one.',
+      reason,
+      canRetry: true,
+      checking: false
+    });
+    expect(projectThemeChoices(expired, [], true)).toEqual({
+      choices: [],
+      canDownload: false,
+      notice: {
+        kind: 'no-theme',
+        message:
+          'A theme has to be downloaded before you can make a site. The saved theme catalog has expired: try again to fetch a current one, or install a theme from a file.',
+        reason,
+        canRetry: true,
+        checking: true
+      }
+    });
+    expect(projectThemeChoices({ ...expired, canCheck: false }, [pack('meadow')]).notice).toMatchObject({
+      kind: 'offline',
+      message: 'The saved theme catalog has expired, so only your installed themes are shown.',
+      canRetry: false
+    });
+  });
+
+  it('offers the installed themes alone while no index can be reached, and says more are online', () => {
+    for (const checking of [false, true]) {
+      const unreachable: ThemeCatalogueView = {
+        state: 'unavailable',
+        reason: OFFLINE_REASON,
+        index: null,
+        themes: [],
+        revoked: [],
+        canCheck: true
+      };
+      const { choices, canDownload, notice } = projectThemeChoices(unreachable, [pack('meadow'), pack('lantern')], checking);
+      expect(choices.map((c) => c.theme.id)).toEqual(['meadow', 'lantern']);
+      expect(canDownload).toBe(false);
+      expect(notice).toEqual({
+        kind: 'offline',
+        message: 'More themes are available online. Connect to the internet, then try again to see them.',
+        reason: OFFLINE_REASON,
+        canRetry: true,
+        checking
+      });
+      expect(projectThemeChoices(unreachable, [], checking).notice).toEqual({
+        kind: 'no-theme',
+        message:
+          'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
+        reason: OFFLINE_REASON,
+        canRetry: true,
+        checking
+      });
+    }
+  });
+
+  it('says a download needs a connection, with Try again, or a file when this launch can’t fetch the catalogue', () => {
+    expect(downloadBlockedText('Harbor', true)).toBe(
+      'Downloading the Harbor theme needs a connection. Connect to the internet, then try again.'
+    );
+    expect(downloadBlockedText('Harbor', false)).toBe(
+      'The Harbor theme can’t be downloaded in this launch. Install it from a file to use it.'
+    );
   });
 
   it('offers no Try again in a launch that can’t fetch the catalogue, and still offers a theme file', () => {

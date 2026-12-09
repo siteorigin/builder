@@ -1,10 +1,12 @@
 /**
- * The themes a picker offers for a new project (#4991): those installed, and while the theme catalogue is fresh, those it
- * offers, with what to say when it can't be reached (projectThemeChoices, catalogue-project.ts). New project's gallery
- * (#4988) and Site styles' theme picker (#4992) show them, and make the project with createFromCatalogue.
+ * The themes a picker offers for a new project (#4991): those installed, and those of the last catalogue index the app
+ * verified, with whether one can be downloaded now and what to say when it can't (projectThemeChoices,
+ * catalogue-project.ts). New project's gallery (#4988) and Site styles' theme picker (#4992) show them, and make the
+ * project with createFromCatalogue.
  *
- * Opened, it checks the catalogue at once (useThemeCatalogue, theme-catalogue-view.ts). Until the check answers, only
- * the installed themes can be chosen. `retry` is the picker's Try again.
+ * Opened, it shows the catalogue as last verified at once, and checks it in the background (useThemeCatalogue,
+ * theme-catalogue-view.ts): an answer that finds changes updates the list in place (#5137). `retry` is the picker's
+ * Try again.
  */
 import { useMemo } from 'react';
 import { listThemes } from '@catalogue/index';
