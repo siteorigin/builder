@@ -54,7 +54,8 @@ import { ltrText, useI18n } from './lib/i18n';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
-import { useUnseenDesigns } from './lib/new-designs';
+import { useWelcomeDesigns } from './lib/new-designs';
+import { WelcomeDesigns } from './components/WelcomeDesigns';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
@@ -204,8 +205,11 @@ function FolderLine({ path, others, budget }: { path: string; others: string[]; 
 export function Welcome({ covered = false }: { covered?: boolean }) {
   const { t, rich } = useI18n('welcome');
   const said = useI18n('app').t;
-  // New designs in the theme catalogue the Themes view hasn't shown yet (#5149): its entry says so.
-  const unseenDesigns = useUnseenDesigns();
+  // The catalogue's designs, to show (#5151), and whether some New ones haven't been shown in the Themes view yet (#5149):
+  // its entry says so. Read as the projects are, never holding them up.
+  const showcase = useWelcomeDesigns();
+  const unseenDesigns = showcase.unseen;
+  const hasShowcase = showcase.designs.length > 0 || showcase.pending;
   const themesId = useId();
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
   // launch shows in the first render when it has come by then (taken once Welcome is on screen).
@@ -1070,11 +1074,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           {openingNote}
         </div>
         {recents === null || groups === null || shown === null ? null : recents.length === 0 ? (
-          <section className="empty-state welcome-hero" aria-labelledby="welcome-hero-title">
+          // First run leads with the catalogue's designs (#5151); the app's own sketch and steps only when there are none
+          // to show (offline with no saved catalogue).
+          <section className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}`} aria-labelledby="welcome-hero-title">
             <div className="hero-copy">
               <h2 id="welcome-hero-title">Make your first website</h2>
               <p className="hero-pitch">
-                Start with a ready-made site and edit it right on the page. No code needed. The site is yours&nbsp;to&nbsp;keep.
+                {hasShowcase
+                  ? 'Pick a design, then edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.'
+                  : 'Start with a ready-made site and edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.'}
               </p>
               <button
                 className="btn btn-primary btn-lg"
@@ -1090,19 +1098,33 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 <Plus /> New project
               </button>
             </div>
-            <SiteSketch />
+            {hasShowcase ? (
+              <WelcomeDesigns
+                className="hero-designs"
+                designs={showcase.designs}
+                fresh={showcase.fresh}
+                pending={showcase.pending}
+                max={6}
+                title="Start from a design"
+                disabled={!!opening}
+              />
+            ) : (
+              <SiteSketch />
+            )}
             {/* A space after each title, so a screen reader does not run the title into the words after it. */}
-            <ol className="first-steps">
-              <li>
-                <b>Pick a starter</b> Pages, sections and sample images, all in place.
-              </li>
-              <li>
-                <b>Click to edit</b> Change any text, image or color by clicking it.
-              </li>
-              <li>
-                <b>Export your site</b> A folder of files you own, ready for any web host.
-              </li>
-            </ol>
+            {!hasShowcase && (
+              <ol className="first-steps">
+                <li>
+                  <b>Pick a starter</b> Pages, sections and sample images, all in place.
+                </li>
+                <li>
+                  <b>Click to edit</b> Change any text, image or color by clicking it.
+                </li>
+                <li>
+                  <b>Export your site</b> A folder of files you own, ready for any web host.
+                </li>
+              </ol>
+            )}
           </section>
         ) : (
           <section className="recents" aria-labelledby="recents-title">
@@ -1225,6 +1247,18 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       </section>
                     )}
                   </>
+                )}
+                {/* A short list leaves room for a row of designs to explore (#5151); a long one has the rail's Themes. */}
+                {(sparse.current === 'one' || sparse.current === 'few') && !filtering && showcase.designs.length > 0 && (
+                  <WelcomeDesigns
+                    className="recent-designs"
+                    designs={showcase.designs}
+                    fresh={showcase.fresh}
+                    pending={false}
+                    max={3}
+                    title="Designs to explore"
+                    disabled={!!opening}
+                  />
                 )}
               </div>
             </div>

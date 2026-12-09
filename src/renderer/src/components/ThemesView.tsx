@@ -65,13 +65,20 @@ const oncePerPress = (e: KeyboardEvent) => {
 export function ThemesHost() {
   const open = useStore((s) => s.themesOpen);
   const opener = useStore((s) => s.themesOpener);
-  return open ? <ThemesView opener={opener} onClose={() => setState({ themesOpen: false, themesOpener: null })} /> : null;
+  const design = useStore((s) => s.themesDesign);
+  return open ? (
+    <ThemesView opener={opener} design={design} onClose={() => setState({ themesOpen: false, themesOpener: null, themesDesign: null })} />
+  ) : null;
 }
 
-function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: () => void }) {
+/**
+ * `design`: the design to open on, its preview (Welcome's showcase, #5151), as it was pictured there: the release shown
+ * is the one previewed. Back to designs goes on to the whole gallery.
+ */
+function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; design: ChosenDesign | null; onClose: () => void }) {
   const ready = useStore((s) => s.packs.ready);
   const refused = useRefusedStarters();
-  const gallery = useDesignGallery({ refused });
+  const gallery = useDesignGallery({ refused, design: design ?? undefined });
   const {
     notice,
     checking,
@@ -92,7 +99,9 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
     showcaseFrom,
     designs,
     discovery,
-    controls
+    controls,
+    unsure,
+    endArrival
   } = gallery;
   // The order the designs are in (#5149): Featured until another is chosen, once there are two designs to order; Newest
   // is offered while some design has a date. One that goes (the designs changed) is Featured again once no check is under
@@ -112,7 +121,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
   const [seenBefore] = useState(seenDesigns);
   const fresh = useMemo(() => newDesignKeys(designs, discovery, seenBefore, Date.now()), [designs, discovery, seenBefore]);
-  const [view, setView] = useState<'gallery' | 'preview'>('gallery');
+  const [view, setView] = useState<'gallery' | 'preview'>(design ? 'preview' : 'gallery');
   // The design to start with, while New project is open over the view on naming the site.
   const [starting, setStarting] = useState<ChosenDesign | null>(null);
   // Why the design being looked at went, said in the gallery it went back to.
@@ -136,6 +145,8 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
       const key = designKey(picked.themeId, picked.starter);
       if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
     }
+    // The design opened on, as pictured where it was chosen, gives way to the gallery's own.
+    endArrival();
     setView('gallery');
   };
   // Escape goes back a step: from a preview to the gallery, from the gallery out of the view.
@@ -157,14 +168,18 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
 
   // The design looked at went (its theme removed, the catalogue out of reach, or a kit its new release hasn't): back to
   // the gallery, saying so. While New project is over the view, it says so itself.
+  // One the view opened on is waited for while it can't be told yet whether it is still offered.
   useEffect(() => {
-    if (view !== 'preview' || !loaded || pickedTheme || starting) return;
+    if (view !== 'preview' || !loaded || unsure || pickedTheme || starting) return;
+    endArrival();
     setView('gallery');
     setLost(LOST_DESIGN);
-  }, [view, loaded, pickedTheme, starting]);
+  }, [view, loaded, unsure, pickedTheme, starting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A preview with its design to show: one the view opened on may still be waited for (below).
+  const staged = view === 'preview' && !!pickedTheme && !!picked;
   // Each step starts where its work is: the gallery's search (its first design when it offers none), or the design's
-  // name. Back in the gallery, the card the preview was opened from, where it was.
+  // name, once it is shown. Back in the gallery, the card the preview was opened from, where it was.
   useLayoutEffect(() => {
     if (!ready) return;
     const body = bodyRef.current;
@@ -181,7 +196,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
     }
     if (body) body.scrollTop = 0;
     headingRef.current?.focus();
-  }, [view, ready]);
+  }, [view, ready, staged]);
 
   // A theme to download that can't be now (#5137): the design stays on show and says so, with Try again.
   const downloadBlocked = !!pickedTheme?.download && !findTheme(pickedTheme.id) && !canDownload;
@@ -201,7 +216,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   // The catalogue's designs the gallery shows are seen from now on: those a search or a filter hides, or that came while
   // a preview or New project covered the gallery, are not, so Welcome goes on saying there are new ones until they are
   // shown.
-  const listing = ready && !shown && !starting ? found : null;
+  const listing = ready && view === 'gallery' && !starting ? found : null;
   useEffect(() => {
     if (listing) markDesignsSeen(listedDesignKeys(listing, discovery));
   }, [listing, discovery]);
@@ -239,8 +254,11 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
     (startRef.current && !startRef.current.disabled ? startRef.current : headingRef.current)?.focus();
   }, [view, offer?.theme.id, !!offerRun, offerRun?.canceling, !!offerFailed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The design the view opened on, until it can be told whether it is still offered (the themes not read yet, or a
+  // check under way for one the saved catalogue doesn't offer).
+  const waiting = !ready || (view === 'preview' && !shown && (!loaded || unsure));
   let body;
-  if (!ready)
+  if (waiting)
     body = (
       <p className="np-notice" role="status">
         <Spinner decorative /> Loading themes…
@@ -415,7 +433,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
         role="dialog"
         aria-modal="true"
         aria-label="Themes"
-        data-step={!ready ? 'loading' : shown ? 'preview' : 'gallery'}
+        data-step={waiting ? 'loading' : shown ? 'preview' : 'gallery'}
         aria-busy={!ready || (checking && !loaded) || undefined}
         onKeyDown={onKeyDown}
       >

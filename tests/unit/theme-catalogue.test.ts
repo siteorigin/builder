@@ -349,10 +349,16 @@ describe('checking the catalogue', () => {
     const { net, published } = await publish(index());
     published.file = signCatalogueIndex(index(), other.privateKey, 'someone-else');
     const { service, store } = catalogue({ fetch: net.fetch });
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: 'The theme catalog has not been fetched yet.' });
+    // Until the first check answers, a surface showing the designs is told one is to come (#5151).
+    expect(await service.view()).toMatchObject({
+      state: 'unavailable',
+      reason: 'The theme catalog has not been fetched yet.',
+      unanswered: true
+    });
     await service.check();
     const view = await service.view();
     expect(view).toMatchObject({ state: 'unavailable', index: null, themes: [] });
+    expect(view.unanswered).toBeUndefined();
     expect(view.state === 'unavailable' && view.reason).toMatch(/"someone-else", which this version of SiteOrigin Builder does not trust/);
     expect(store.record).toBeNull();
     published.status = 503;
