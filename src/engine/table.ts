@@ -503,7 +503,8 @@ function readStored(v: unknown, read: CellReader): unknown {
         // A group heading stays one while its column is there and its other cells are empty; otherwise its words all
         // show as an ordinary row's, never lost.
         const g = r.groupColumnId;
-        const at = (k: unknown) => (Array.isArray(cells) ? cells[kept.findIndex((c) => c.id === k)] : (cells as Record<string, unknown>)[String(k)]);
+        const at = (k: unknown) =>
+          Array.isArray(cells) ? cells[kept.findIndex((c) => c.id === k)] : (cells as Record<string, unknown>)[String(k)];
         const heading = typeof g === 'string' && ids.has(g) && !kept.some((c) => c.id !== g && hasWords(at(c.id)));
         return [{ id: r.id, cells, ...(heading ? { groupColumnId: g } : {}) }];
       })

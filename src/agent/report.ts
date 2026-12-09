@@ -877,7 +877,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             case 'setRowKind':
               if (op.value === 'heading')
                 return n === 1 ? `Made a row a group heading in the ${label}` : `Made ${n} rows group headings in the ${label}`;
-              return n === 1 ? `Made a group heading an ordinary row in the ${label}` : `Made ${n} group headings ordinary rows in the ${label}`;
+              return n === 1
+                ? `Made a group heading an ordinary row in the ${label}`
+                : `Made ${n} group headings ordinary rows in the ${label}`;
             default:
               return `Reordered the columns of the ${label}`;
           }

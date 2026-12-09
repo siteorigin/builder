@@ -710,7 +710,11 @@ describe('group headings (#5043)', () => {
   });
 
   it.each([
-    ['words in another cell', { ...REGIONS.rows[0], cells: spanned({ col_studio: 'North', col_hours: 'all day' }) }, 'Hours cell has words too'],
+    [
+      'words in another cell',
+      { ...REGIONS.rows[0], cells: spanned({ col_studio: 'North', col_hours: 'all day' }) },
+      'Hours cell has words too'
+    ],
     ['a column the table does not have', { ...REGIONS.rows[0], groupColumnId: 'col_gone' }, 'is not one of the table'],
     ['a heading beside cells', { id: 'row_n', heading: 'North', cells: [] }, 'without cells']
   ])('refuses a heading with %s', (_what, row, message) => {
@@ -742,7 +746,10 @@ describe('group headings (#5043)', () => {
 
   it('edits a heading’s words, and refuses words in its other cells', () => {
     const r = step({ action: 'setCell', rowId: 'row_n', columnId: 'col_studio', value: '**North** coast' }).value;
-    expect(r.rows[0]).toEqual({ ...REGIONS.rows[0], cells: { ...REGIONS.rows[0].cells, col_studio: [{ text: 'North', strong: true }, { text: ' coast' }] } });
+    expect(r.rows[0]).toEqual({
+      ...REGIONS.rows[0],
+      cells: { ...REGIONS.rows[0].cells, col_studio: [{ text: 'North', strong: true }, { text: ' coast' }] }
+    });
     expect(refused(() => step({ action: 'setCell', rowId: 'row_n', columnId: 'col_hours', value: 'all day' }))).toContain(
       'is a group heading'
     );
@@ -780,7 +787,13 @@ describe('group headings (#5043)', () => {
   it('refuses rows or cells lined up with the table before a row became a heading, or stopped being one', () => {
     const plain = step({ action: 'setRowKind', rowId: 'row_s', value: 'row' }).value;
     for (const mode of ['append', 'replace'] as const) expect(tableSeen(plain, mode)).not.toBe(tableSeen(REGIONS, mode));
-    const paste = { action: 'pasteCells' as const, rowId: 'row_s1', columnId: 'col_hours', rows: [['11 to 7']], seen: tableSeen(plain, 'replace') };
+    const paste = {
+      action: 'pasteCells' as const,
+      rowId: 'row_s1',
+      columnId: 'col_hours',
+      rows: [['11 to 7']],
+      seen: tableSeen(plain, 'replace')
+    };
     expect(refused(() => step(paste))).toContain('the table changed');
     const rows = [['Pier', '8 to 4']];
     expect(refused(() => step({ action: 'importRows', rows, seen: tableSeen(plain, 'append') }))).toContain('the table changed');

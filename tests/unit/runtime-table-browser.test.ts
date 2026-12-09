@@ -188,7 +188,12 @@ function tables(state: ProjectState): { hours: ResolvedTableValue; prices: Resol
 function regions(state: ProjectState): ResolvedTableValue {
   const row = (id: string, studio: string, hours: string): TableValue['rows'][number] => ({
     id,
-    cells: { col_studio: [{ text: studio }], col_hours: [{ text: hours }], col_phone: [{ text: '+961 1 555 0142' }], col_note: [{ text: 'Parking at the back' }] }
+    cells: {
+      col_studio: [{ text: studio }],
+      col_hours: [{ text: hours }],
+      col_phone: [{ text: '+961 1 555 0142' }],
+      col_note: [{ text: 'Parking at the back' }]
+    }
   });
   const heading = (id: string, words: string, column = 'col_studio'): TableValue['rows'][number] => ({
     id,
@@ -889,14 +894,25 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
           [...r.querySelectorAll('tbody')].map((b: any) => {
             const head = b.querySelector('th[scope="rowgroup"]');
             return {
-              heading: head ? [head.textContent, head.colSpan, head.parentElement === b.firstElementChild, head.className.includes('t-group')] : null,
-              rows: [...b.querySelectorAll('tr:not(.so-table__group-row)')].map((tr: any) => [tr.firstElementChild.tagName, tr.firstElementChild.textContent])
+              heading: head
+                ? [head.textContent, head.colSpan, head.parentElement === b.firstElementChild, head.className.includes('t-group')]
+                : null,
+              rows: [...b.querySelectorAll('tr:not(.so-table__group-row)')].map((tr: any) => [
+                tr.firstElementChild.tagName,
+                tr.firstElementChild.textContent
+              ])
             };
           })
         );
       const expected = (first: 'TD' | 'TH', classed: boolean) => [
         { heading: null, rows: [[first, 'Online']] },
-        { heading: ['North', 4, true, classed], rows: [[first, 'Harbour'], [first, 'Pier']] },
+        {
+          heading: ['North', 4, true, classed],
+          rows: [
+            [first, 'Harbour'],
+            [first, 'Pier']
+          ]
+        },
         { heading: ['East (opening soon)', 4, true, classed], rows: [] },
         { heading: ['South', 4, true, classed], rows: [[first, 'Old town']] }
       ];
@@ -941,7 +957,10 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({ name: 'groups' }, async (page) => {
       await page.emulateMedia({ media: 'print' });
       expect(
-        await page.locator('.grouped .so-table__group-row').first().evaluate((tr: any) => [getComputedStyle(tr).breakAfter, getComputedStyle(tr).breakInside])
+        await page
+          .locator('.grouped .so-table__group-row')
+          .first()
+          .evaluate((tr: any) => [getComputedStyle(tr).breakAfter, getComputedStyle(tr).breakInside])
       ).toEqual(['avoid', 'avoid']);
     });
   });
