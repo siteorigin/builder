@@ -66,7 +66,7 @@ const BRIDGE = `
       if (path === 'app.themeCatalogue' || path === 'app.checkThemeCatalogue') return Promise.resolve(window.catalogue);
       if (path === 'project.checkThemeSwitch') {
         window.checks.push(args);
-        return Promise.resolve(window.verdicts[args[0]] || { ok: true, revision: args[2] });
+        return window.verdicts[args[0]] === 'throw' ? Promise.reject(new Error('The check failed.')) : Promise.resolve(window.verdicts[args[0]] || { ok: true, revision: args[2] });
       }
       if (path === 'app.installCatalogueTheme')
         return new Promise((resolve) => window.installs.push({ request: args[0], resolve }));
@@ -318,6 +318,14 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect.poll(() => page.locator('[data-theme-switch-to="sister"]').isEnabled()).toBe(true);
     expect(await evaluate<unknown[]>('window.checks')).toHaveLength(2);
+  });
+
+  it('keeps Switch theme closed when the check itself fails', async () => {
+    await open([foundation, SISTER], fresh([]));
+    await page.evaluate(`window.verdicts.sister = 'throw'`);
+    await choose('Sister');
+    await expect.poll(() => page.locator('.ss-theme-chooser .ss-theme-what').textContent()).toContain('couldn’t be checked.');
+    expect(await page.locator('[data-theme-switch-to="sister"]').isDisabled()).toBe(true);
   });
 
   it('never takes a project held back from saving for a theme it can’t switch to', async () => {

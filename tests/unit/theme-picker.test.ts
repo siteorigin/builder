@@ -136,7 +136,10 @@ describe('switchVerdict', () => {
       });
     // A project held back from saving (file conflicts, an unfinished save) says nothing about the theme.
     for (const code of ['CONFLICT', 'VALIDATION_FAILED'] as const)
-      expect(switchVerdict({ ok: false, error: { code, message: 'Not now.', recoverable: false } }).state).toBe('unknown');
+      expect(switchVerdict({ ok: false, error: { code, message: 'Not now.', recoverable: false } })).toEqual({
+        state: 'unknown',
+        message: 'Not now.'
+      });
     for (const code of ['STALE_REVISION', 'BUSY', 'CANCELLED', 'SCOPE_MISMATCH'] as const)
       expect(switchVerdict({ ok: false, error: { code, message: 'Not now.' } })).toEqual({
         state: 'unknown',

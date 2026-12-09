@@ -2825,8 +2825,22 @@ export class ProjectSession extends EventEmitter {
               };
             }
           }
-          // Asked only whether it would land: it would, and nothing is saved.
-          if (opts.checkOnly) return { ok: true, revision: this.revision };
+          // Asked only whether it would land: it would, and nothing is saved, unless the Saved version a switch makes first
+          // couldn't be (below). That holds the switch back without saying anything of the theme (not recoverable).
+          if (opts.checkOnly) {
+            const blocked = next.site.themeId !== this.state.site.themeId && !opts.runId ? this.versions.problem : null;
+            return blocked
+              ? {
+                  ok: false,
+                  revision: this.revision,
+                  error: {
+                    code: 'VALIDATION_FAILED',
+                    message: `The site can’t be saved to Saved versions first, so its theme can’t be changed. ${blocked}`,
+                    recoverable: false
+                  }
+                }
+              : { ok: true, revision: this.revision };
+          }
           // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there
           // already holding exactly that stands for it. If it can't be saved, the theme stays as it is. An AI request's own
           // switch is not saved so: its documents are provisional, and stopping it, or Undo, takes the whole request back.

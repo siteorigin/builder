@@ -104,6 +104,19 @@ describe('checking a theme switch without making it (#4992)', () => {
     expect(unchanged(ps)).toEqual(before);
   });
 
+  it('holds a switch back, as not the theme’s doing, while Saved versions can’t take the site first', async () => {
+    const ps = await session(filledSplit());
+    (ps as unknown as { versions: { problem: string | null } }).versions.problem = 'Saved versions can’t be read.';
+    const r = await check(ps, 'foundation-alt');
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: false });
+    expect(r.error?.message).toMatch(/Saved versions can’t be read\.$/);
+    // The switch itself refuses the same way, so the check never promises one that can't land.
+    const made = await ps.apply({ operations: [{ type: 'theme.apply', themeId: 'foundation-alt' }] }, { label: 'Switch', source: 'user' });
+    expect(made.ok).toBe(false);
+    expect(ps.state.site.themeId).not.toBe('foundation-alt');
+  });
+
   it('refuses a theme of another design, and a check asked of a project that has moved on', async () => {
     const ps = await session(filledSplit());
     const other = await check(ps, 'no-such-theme');

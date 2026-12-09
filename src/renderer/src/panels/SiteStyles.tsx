@@ -1489,12 +1489,18 @@ function ThemeChooser({
   // What the session said of a switch to each theme of the family, for the project as it was asked about: a verdict
   // for another opening, revision or set of themes is asked again. Null while it is being asked.
   const [verdicts, setVerdicts] = useState<
-    Record<string, { opening: string; revision: number; packs: unknown; verdict: SwitchVerdict | null }>
+    Record<string, { opening: string; revision: number; packs: unknown; ask: number; verdict: SwitchVerdict | null }>
   >({});
   const [download, setDownload] = useState<ThemeDownload | null>(null);
   const [downloadProblem, setDownloadProblem] = useState<{ name: string; message: string } | null>(null);
+  // The download as its callbacks last left it, read by those that run outside a render.
   const downloading = useRef<ThemeDownload | null>(null);
-  downloading.current = download;
+  const putDownload = (d: ThemeDownload | null) => {
+    downloading.current = d;
+    setDownload(d);
+  };
+  // Each check asked, numbered: an answer fills only the record of the check that asked it.
+  const asks = useRef(0);
   const verdictOf = (id: string) => {
     const v = verdicts[id];
     return v && v.opening === opening && v.revision === revision && v.packs === packs ? v : undefined;
@@ -1532,19 +1538,13 @@ function ThemeChooser({
   useEffect(() => {
     if (!checking || !opening) return;
     const id = option.id;
-    const asked = { opening, revision, packs };
-    // Recorded as asked, which ends `checking`: the answer is kept only for the project as it was asked about.
+    const asked = { opening, revision, packs, ask: ++asks.current };
+    // Recorded as asked, which ends `checking`: the answer is kept only by the record of this check.
     setVerdicts((v) => ({ ...v, [id]: { ...asked, verdict: null } }));
     void Promise.resolve()
       .then(() => api.project.checkThemeSwitch(id, opening, revision))
       .then(switchVerdict, (e: unknown) => ({ state: 'unknown', message: e instanceof Error ? e.message : String(e) }) as const)
-      .then((verdict) =>
-        setVerdicts((v) =>
-          v[id]?.opening === asked.opening && v[id]?.revision === asked.revision && v[id]?.packs === asked.packs
-            ? { ...v, [id]: { ...asked, verdict } }
-            : v
-        )
-      );
+      .then((verdict) => setVerdicts((v) => (v[id]?.ask === asked.ask ? { ...v, [id]: { ...asked, verdict } } : v)));
   }, [checking, option.id, opening, revision, packs]);
 
   // A download still running when the picker closes, or the project it was for, is canceled. What already went in
@@ -1558,7 +1558,7 @@ function ThemeChooser({
   );
   // Installed, the theme is offered as soon as it has loaded.
   useEffect(() => {
-    if (download?.landed && options.some((o) => o.id === download.id && o.choice.kind === 'installed')) setDownload(null);
+    if (download?.landed && options.some((o) => o.id === download.id && o.choice.kind === 'installed')) putDownload(null);
   }, [download, options]);
 
   const pointer = useRef(false);
@@ -1582,8 +1582,7 @@ function ThemeChooser({
       onProgress: (progress) => setDownload((d) => (d && d.run === run ? { ...d, progress } : d))
     });
     const started: ThemeDownload = { id: choice.theme.id, name: choice.theme.name, run, progress: null, canceling: false, landed: false };
-    downloading.current = started;
-    setDownload(started);
+    putDownload(started);
     say(`Downloading ${choice.theme.name}.`);
     void run.done.then((r) => {
       if (downloading.current?.run !== run) return;
@@ -1591,12 +1590,10 @@ function ThemeChooser({
         say(`${choice.theme.name} is installed.`);
         // Already loaded (installed meanwhile, from a file say): nothing to wait for.
         const loaded = listThemes().some((t) => t.id === choice.theme.id);
-        downloading.current = loaded ? null : { ...started, landed: true };
-        setDownload(downloading.current);
+        putDownload(loaded ? null : { ...started, landed: true });
         return;
       }
-      downloading.current = null;
-      setDownload(null);
+      putDownload(null);
       if ('canceled' in r && r.canceled) return say(`The download of ${choice.theme.name} was canceled.`);
       setDownloadProblem({ name: choice.theme.name, message: r.message });
     });
@@ -1604,10 +1601,15 @@ function ThemeChooser({
   const cancelDownload = () => {
     const d = downloading.current;
     if (!d || d.landed || d.canceling) return;
-    setDownload({ ...d, canceling: true });
+    const mark = (canceling: boolean) => {
+      if (downloading.current?.run !== d.run) return;
+      downloading.current = { ...downloading.current, canceling };
+      setDownload((now) => (now?.run === d.run ? { ...now, canceling } : now));
+    };
+    mark(true);
     // The download goes on when the request to stop it fails: said so, with Cancel back to try again.
     void d.run.cancel().catch(() => {
-      setDownload((now) => (now?.run === d.run ? { ...now, canceling: false } : now));
+      mark(false);
       toast('The download could not be canceled, and is still running. Try Cancel again.', 'error');
     });
   };
@@ -1616,16 +1618,19 @@ function ThemeChooser({
     requestRedesign({ themeId: id, opening });
     onClose(false);
   };
-  /** Ask the session about a theme again: its last answer is set aside. */
-  const recheck = (id: string) =>
+  /** Ask the session about a theme again: its answer from check `ask` (the latest, by default) is set aside. */
+  const recheck = (id: string, ask?: number) =>
     setVerdicts((v) => {
+      if (!v[id] || (ask !== undefined && v[id].ask !== ask)) return v;
       const { [id]: _gone, ...rest } = v;
       return rest;
     });
   // Refused all the same (the project changed on disk, a save failed), the switch is said where it was asked for, and
-  // checked again: a site that can't move to the theme then has it offered as a redesigned copy.
+  // checked again: a site that can't move to the theme then has it offered as a redesigned copy. A check asked since
+  // the click (the project moved on meanwhile) already stands for the project as it is.
   const switchTo = async (to: ThemePack) => {
-    if (!(await onSwitch(to))) recheck(to.id);
+    const ask = verdicts[to.id]?.ask;
+    if (!(await onSwitch(to))) recheck(to.id, ask);
   };
 
   // The picked theme's pictures: the site in its colours and fonts for a switch, and its default kit's covers (#4990),
