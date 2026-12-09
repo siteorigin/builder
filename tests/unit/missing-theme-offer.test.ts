@@ -103,6 +103,7 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     failed.install.resolve({ ok: false, reason: 'download', message: 'The theme could not be downloaded.' });
     await settle();
     expect(failed.m.get()).toEqual({ phase: 'failed', message: 'The theme could not be downloaded.' });
+    expect(failed.progress.size).toBe(0);
     // Check again asks the catalogue afresh, which may offer a newer release in its place.
     failed.m.recheck();
     await settle();
@@ -176,6 +177,41 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     expect(h.m.get()).toEqual({ phase: 'checking' });
     await settle();
     expect(h.deps.offer).toHaveBeenLastCalledWith('opening-2', true);
+  });
+
+  it('shows nothing a superseded pin’s question or reopening answers', async () => {
+    const pending = deferred<MissingThemeOffer>();
+    const reopening = deferred<{ ok: boolean; message?: string }>();
+    const h = harness({ reopen: () => reopening.promise });
+    h.m.ensure('opening-1', '/a');
+    await settle();
+    h.m.download();
+    // The pin changes within the opening while A downloads, and changes back while B's question is out.
+    (h.deps.offer as ReturnType<typeof vi.fn>).mockReturnValueOnce(pending.promise);
+    h.m.ensure('opening-1', '/a-pin-b');
+    h.m.ensure('opening-1', '/a');
+    expect(h.m.get()).toMatchObject({ phase: 'downloading' });
+    h.install.resolve({ ok: false, reason: 'download', message: 'A could not be downloaded.' });
+    await settle();
+    pending.resolve({ ...offer, version: '2.0.0' });
+    await settle();
+    expect(h.m.get()).toEqual({ phase: 'failed', message: 'A could not be downloaded.' });
+
+    // A reopening for one pin that fails once another pin is shown leaves that one's offer.
+    const r = harness({ reopen: () => reopening.promise });
+    r.m.ensure('opening-1', '/a');
+    await settle();
+    r.m.download();
+    r.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });
+    await settle();
+    expect(r.m.get()).toEqual({ phase: 'reopening' });
+    r.m.ensure('opening-1', '/a-pin-b');
+    await settle();
+    const shown = r.m.get();
+    expect(shown).toEqual({ phase: 'answer', answer: offer });
+    reopening.resolve({ ok: false, message: 'The pin is still not met.' });
+    await settle();
+    expect(r.m.get()).toBe(shown);
   });
 
   it('keeps each project’s download apart, and never carries one into another pin of the same folder', async () => {

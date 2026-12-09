@@ -73,27 +73,31 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
 
   function ask(check: boolean, quiet = false) {
     const at = opening;
+    const project = folder;
     if (at === null) return;
     const mine = ++asked;
     // Refreshed quietly (the catalogue changed), what is shown stays until the answer comes.
     if (!quiet) set({ phase: 'checking' });
+    // For the opening and the project (its pin) it was asked about, and no question asked since.
+    const stale = () => at !== opening || project !== folder || mine !== asked || (view !== null && busy(view));
     void deps.offer(at, check).then(
       (answer) => {
-        if (at !== opening || mine !== asked || (view && busy(view))) return;
+        if (stale()) return;
         set({ phase: 'answer', answer });
       },
       (e: unknown) => {
-        if (at !== opening || mine !== asked || (view && busy(view))) return;
+        if (stale()) return;
         set({ phase: 'failed', message: (e as Error)?.message || String(e) });
       }
     );
   }
 
   async function reopenAt(at: string) {
+    const project = folder;
     set({ phase: 'reopening' });
     const r = await deps.reopen(at).catch((e: unknown) => ({ ok: false, message: (e as Error)?.message || String(e) }) as const);
-    // Reopened, the project is another opening: the editor shows that one.
-    if (at !== opening || r.ok) return;
+    // Reopened, the project is another opening: the editor shows that one. Nor is a reply for another pin shown.
+    if (at !== opening || project !== folder || r.ok) return;
     if ('damaged' in r && r.damaged) deps.damaged(r.damaged, at);
     set({ phase: 'failed', message: r.message || 'The project could not be reopened.' });
   }
@@ -107,7 +111,11 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
       // The same project opened again while its theme downloads: what is shown is that download (a new object, so a
       // view that was showing another opening redraws).
       const carried = downloads.get(at);
-      if (carried) return set({ ...carried.view });
+      if (carried) {
+        // A question still out for what was shown before is answered for nothing now.
+        asked++;
+        return set({ ...carried.view });
+      }
       // The catalogue checked or the themes changed: a quiet look at what it offers now, never a check of the catalogue
       // (that would answer with another change, and loop while it fails).
       listening ??= deps.onThemesChanged(() => {
