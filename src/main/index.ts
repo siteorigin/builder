@@ -263,6 +263,7 @@ import {
 } from './chat-screenshots';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
+import { forkInOpening } from './conversation-fork';
 import { atomicWrite } from './project/fsutil';
 import { latestEndpointDiagnostics, setEndpointCheckRunner } from './project/endpoint-checks';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
@@ -3475,6 +3476,15 @@ function registerIpc() {
     if (blocked) throw new Error(blocked);
     return orchestrator.compactConversation(id);
   });
+  // Forked only in the opening of the project the author asked in (#5166), and answered only while it lasts; a
+  // read-only view keeps no conversation. A fork the opening's end overtook is not put in place.
+  handle('ai:forkConversation', (id: string, key: string, options?: { throughMessageId?: string; title?: string }) =>
+    forkInOpening(key, {
+      openingKey: () => controller.openingKey,
+      readOnlyReason,
+      fork: (current) => orchestrator.forkConversation(id, options, current)
+    })
+  );
   // Chat history belongs to the app editing the project; a read-only view never clears it.
   handle('ai:clearHistory', async (key?: string) => {
     // Cleared only in the opening of the project the confirmation was given in.

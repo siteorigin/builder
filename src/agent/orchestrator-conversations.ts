@@ -1,4 +1,5 @@
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   type ChatGeneratedFile,
@@ -8,7 +9,8 @@ import {
   type ConversationSummary
 } from '@shared/api';
 import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-summary';
-import { byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
+import { byRecentActivity, cleanTitle, CONVERSATION_ID, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
+import { forkOf, forkPoint, readForkOptions } from '@shared/conversation-fork';
 import { newId } from '@shared/ids';
 import { normalizeOrganization, type ConversationOrganization } from '@shared/conversation-organization';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
@@ -29,6 +31,31 @@ export async function privateFolder(local: string, id: string, parts = ['session
   }
 }
 
+/**
+ * The stored copy of a file a turn made (#1926) when it is still a plain file of the `size` bytes its turn names, read
+ * without following a link; null otherwise. `size` is never more than a generated file can be.
+ */
+async function readGeneratedCopy(path: string, size: number): Promise<Buffer | null> {
+  let handle: FileHandle | null = null;
+  try {
+    const before = await fs.lstat(path);
+    if (!before.isFile() || before.size !== size) return null;
+    // Non-blocking, and never through a link put in its place since: what is opened is checked to be what was checked.
+    handle = await fs.open(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || stat.size !== size) return null;
+    // One byte past its size is asked for, to tell a file that grew since.
+    const buf = Buffer.alloc(size + 1);
+    let n = 0;
+    for (let r = 1; r > 0 && n < buf.length; n += r) r = (await handle.read(buf, n, buf.length - n, n)).bytesRead;
+    return n === size ? buf.subarray(0, n) : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
 /** The file beside the conversations that holds how the author organized them (#4546). */
 const ORGANIZATION_FILE = 'organization.json';
 /** Why an organization written from an older list is refused: the list is read again. */
@@ -45,8 +72,8 @@ export abstract class ConversationStore {
    * rename, a delete, a clear): each runs after the one before, so it reads and writes what those left.
    */
   protected saving: Promise<void> = Promise.resolve();
-  /** A compaction is being saved (#4543): no request starts until it is, or is put back. */
-  protected compacting = false;
+  /** The conversation a compaction is being saved in (#4543): no request starts until it is, or is put back. */
+  protected compacting: string | null = null;
   /** Conversations a delete has been asked for and not finished: nothing new may open or rename them meanwhile. */
   protected removing = new Set<string>();
   /**
@@ -144,6 +171,9 @@ export abstract class ConversationStore {
     for (const c of resident.values()) if (!kept.some((k) => k.id === c.id) && !this.gone(c.id)) kept.push(c);
     const live = (c: Conversation) => (open?.id === c.id ? open : (resident.get(c.id) ?? c));
     const summaries = kept.map((c) => summarize(live(c))).sort(byRecentActivity);
+    // A fork whose parent is no longer listed says so (#5166): it is whole without it, and keeps its family.
+    const listed = new Set(summaries.map((s) => s.id));
+    for (const s of summaries) if (s.lineage && !listed.has(s.lineage.parentId)) s.lineage.parentDeleted = true;
     // Listing never replaces the open conversation: a new one is not on disk until its first message, and one
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
@@ -441,7 +471,7 @@ export abstract class ConversationStore {
     else delete conv.earlierSummary;
     const held = this.unsaved.get(id);
     // No request starts until it is saved, or put back: one sent meanwhile would carry a compaction that may not last.
-    this.compacting = true;
+    this.compacting = id;
     try {
       // Written whole: it holds whatever a request's save left unsaved.
       const write = this.transcriptWrite({ opening: this.opening, session, dir, conv, deleted: this.deleted, names: this.names });
@@ -456,9 +486,120 @@ export abstract class ConversationStore {
       if (!before.earlierSummary) delete conv.earlierSummary;
       throw e;
     } finally {
-      this.compacting = false;
+      this.compacting = null;
     }
     return { id, compactions, ...(conv.earlierSummary ? { earlierSummary: conv.earlierSummary } : {}) };
+  }
+
+  /**
+   * Fork conversation `id` (#5166): a new conversation holding its messages up to a settled reply exactly (see
+   * shared/conversation-fork), with copies of the files those turns made, so it goes on offering them once the parent
+   * is deleted. Saved at once, in turn with every change already queued, and never opened: the open conversation and a
+   * running request, in that conversation or any other, go on as they were (a running turn stays behind). `current`
+   * says the opening of the project it was asked in is still the editor's. Refused in a project open read-only, while
+   * the history is cleared or a compaction is saved, and once the conversation is deleted. Nothing is left behind when
+   * it fails.
+   */
+  async forkConversation(id: unknown, options?: unknown, current: () => boolean = () => true): Promise<Conversation> {
+    const session = this.deps.session();
+    const dir = this.chatDir();
+    if (!session || !dir) throw new Error('No project open');
+    if (session.readOnly) throw new Error(session.readOnly.reason);
+    if (typeof id !== 'string' || !CONVERSATION_ID.test(id) || this.gone(id)) throw new Error('Unknown conversation.');
+    const { throughMessageId, title } = readForkOptions(options);
+    const { opening, deleted } = this;
+    const changed = () => this.deps.session() !== session || this.opening !== opening || !current();
+    // Why it can't go now: checked when it is asked for, when its turn comes, and before it is put in place.
+    const refusal = (): string | null =>
+      session.readOnly
+        ? session.readOnly.reason
+        : changed()
+          ? 'The project changed, so the conversation was not forked.'
+          : this.clearingAll
+            ? 'The conversation history is being cleared. Try again in a moment.'
+            : // A compaction changes the conversation before it is saved, and is put back when that fails.
+              this.compacting === id
+              ? 'The conversation is being compacted. Try again in a moment.'
+              : null;
+    const now = refusal();
+    if (now) throw new Error(now);
+    // The conversation as it stands when the fork is asked for. What main holds of it (a request's thread, newer than
+    // its file, which a new one has none of yet, or the open one) is copied now, so nothing that happens in it before
+    // the fork's turn comes goes with the fork: a turn running then stays behind however soon it ends, and a reply
+    // still running can't be named. Otherwise it is read from its file when its turn comes: the changes asked for
+    // before the fork have landed in it then, and a request can only have started in it since, its save queued behind.
+    const held = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
+    const snapshot = held ? structuredClone(held) : null;
+    if (snapshot) forkPoint(snapshot.messages, throughMessageId);
+    return this.queueFileChange(async () => {
+      const turn = refusal();
+      if (turn) throw new Error(turn);
+      // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
+      if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
+      const source =
+        snapshot ??
+        (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
+          throw e.code === 'ENOENT' ? new Error('Unknown conversation.') : e;
+        }));
+      // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
+      await fs.mkdir(dir, { recursive: true });
+      if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
+        throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
+      // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
+      source.title = this.names.get(id) ?? held?.title ?? source.title;
+      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
+      // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
+      const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
+      try {
+        await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
+      } catch (e) {
+        await files.undo();
+        throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
+      }
+      return fork;
+    });
+  }
+
+  /**
+   * Copy the files the turns of `fork` made (#1926) from conversation `from`'s folder into its own, each read only when
+   * it is still a plain file of the size its turn names, from plain folders only, and written only where nothing is.
+   * Run in the queue of file changes. A file that can't be copied fails the fork, with every copy taken back.
+   */
+  private async copyForkedFiles(
+    session: RunSession,
+    dir: string,
+    from: string,
+    fork: Conversation,
+    refusal: () => string | null
+  ): Promise<{ undo: () => Promise<void> }> {
+    const made = new Map<string, ChatGeneratedFile>();
+    for (const m of fork.messages) if (m?.role === 'assistant') for (const f of storedGeneratedFiles(m.result?.files)) made.set(f.id, f);
+    if (!made.size) return { undo: async () => undefined };
+    if (!(await privateFolder(session.local(), from)))
+      throw new Error('The files this conversation made are no longer available, so it was not forked.');
+    // Its own folder, new: one already there is not this fork's to fill, or to take back.
+    const own = join(dir, fork.id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.mkdir(own);
+    const undo = () => fs.rm(own, { recursive: true, force: true }).catch(() => undefined);
+    try {
+      const target = join(dir, ...generatedFilesDir(fork.id));
+      await fs.mkdir(target);
+      if (!(await privateFolder(session.local(), fork.id)))
+        throw new Error('Its folder in the project’s chat history is not a plain folder.');
+      for (const f of made.values()) {
+        const why = refusal();
+        if (why) throw new Error(why);
+        const name = generatedFileStoredName(f);
+        const bytes = await readGeneratedCopy(join(dir, ...generatedFilesDir(from), name), f.bytes);
+        if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so it was not forked.`);
+        await fs.writeFile(join(target, name), bytes, { flag: 'wx' });
+      }
+    } catch (e) {
+      await undo();
+      throw e;
+    }
+    return { undo };
   }
 
   /**

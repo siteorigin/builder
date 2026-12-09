@@ -2635,6 +2635,34 @@ export interface Conversation {
    * from then on, and the transcript shows a marker after the last of them.
    */
   compactions?: Compaction[];
+  /** The conversation it was forked from, and where (#5166): absent on one started on its own. */
+  lineage?: ConversationLineage;
+}
+
+/**
+ * Where a forked conversation came from (#5166), fixed when it was forked: its messages up to `throughMessageId` are
+ * its parent's, IDs and all. Never rewritten, so a parent deleted later leaves it whole; the list says so (see
+ * ConversationSummary).
+ */
+export interface ConversationLineage {
+  /** The first conversation of its family: every fork of a fork shares it, so siblings stay grouped. */
+  rootId: string;
+  /** The conversation it was forked from. */
+  parentId: string;
+  /** That conversation's title when it was forked: what it is called once it is renamed or deleted. */
+  parentTitle: string;
+  /** The last of its parent's messages it took: a settled reply. */
+  throughMessageId: string;
+  /** Which of its parent's settled replies that was, counting from 1. */
+  turnNumber: number;
+  /** Its parent's ancestors, nearest first, ending with the root: a tree finds the nearest one still there. */
+  ancestorIds: string[];
+}
+
+/** The forking a conversation can be asked for (#5166): through which settled reply (the latest without one), and a name. */
+export interface ForkConversationOptions {
+  throughMessageId?: string;
+  title?: string;
 }
 
 /** What compacting a conversation changed (#4543): its compactions and summary as they now stand. */
@@ -2669,6 +2697,11 @@ export interface ConversationSummary {
   replies: string[];
   /** The label of every change the assistant recorded in it: searched, never shown in the list. */
   changes: string[];
+  /**
+   * Where it was forked from (#5166), for tree and history views: its family is `lineage.rootId` (its own ID without
+   * one). `parentDeleted`: its parent is no longer among the conversations, so it is shown by its title snapshot.
+   */
+  lineage?: ConversationLineage & { parentDeleted?: true };
 }
 
 export interface AiEvent {
@@ -5242,6 +5275,13 @@ export interface BuilderApi {
     ): Promise<{ organization: ConversationOrganization; revision: number }>;
     /** Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one. */
     deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
+    /**
+     * Fork a conversation (#5166): a new one, saved at once, holding its messages up to a settled reply (the latest
+     * without `throughMessageId`) exactly, with their compactions, the files they made and where it came from. A
+     * request running in it, or anywhere, goes on: its turn is not taken. Nothing is opened. Only in the opening
+     * `workspaceKey`, and never in a project open read-only. Resolves with the new conversation.
+     */
+    forkConversation(id: string, workspaceKey: string, options?: ForkConversationOptions): Promise<Conversation>;
     /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */
     clearHistory(workspaceKey?: string): Promise<Conversation>;
     /**
