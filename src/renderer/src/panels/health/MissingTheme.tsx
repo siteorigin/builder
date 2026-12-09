@@ -25,10 +25,6 @@ const update = (next: Partial<Downloads>) => {
   for (const l of listeners) l();
 };
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
-api.on('packs:installProgress', (p) => {
-  const { running } = downloads;
-  if (running && p.requestId === running.requestId) update({ running: { ...running, progress: p } });
-});
 
 /** How far the download has got, in words. */
 function progressText(p: NonNullable<Downloads['running']>['progress']): string {
@@ -42,6 +38,11 @@ async function download(opening: string, version: string, digest: string, retry:
   if (downloads.running) return;
   const requestId = `missing-theme-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   update({ running: { opening, requestId, progress: null }, failed: null });
+  // Heard for as long as the download runs, whether Project health stays open or not.
+  const off = api.on('packs:installProgress', (p) => {
+    const { running } = downloads;
+    if (running && p.requestId === running.requestId) update({ running: { ...running, progress: p } });
+  });
   try {
     const r = await api.project.installMissingTheme(opening, { requestId, version, digest });
     if (r.ok || r.canceled) return;
@@ -51,6 +52,7 @@ async function download(opening: string, version: string, digest: string, retry:
   } catch (e) {
     toast(`The theme could not be downloaded: ${(e as Error).message}`, 'error');
   } finally {
+    off();
     update({ running: null });
   }
 }

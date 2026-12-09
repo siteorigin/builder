@@ -346,6 +346,6 @@ export function releaseForPin(
   );
   const what = later
     ? `No newer release of ${name} runs in this version of SiteOrigin Builder either: update SiteOrigin Builder, then download it.`
-    : `The theme catalogue has no newer release of ${name}: open the project where ${name} is installed and switch it to another theme to edit it here.`;
+    : `The theme catalog has no newer release of ${name}: open the project where ${name} is installed and switch it to another theme to edit it here.`;
   return { ok: false, code: exact.code, reason: `${exact.reason} ${what}` };
 }

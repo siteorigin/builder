@@ -581,7 +581,7 @@ describe('downloading a project’s missing theme (#4993)', () => {
     const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
     const { shown, result, reopened } = await repair(service, net);
     const reason =
-      'SiteOrigin withdrew Studio 1.0.0: It leaks form submissions. The theme catalogue has no newer release of Studio: open the project where Studio is installed and switch it to another theme to edit it here.';
+      'SiteOrigin withdrew Studio 1.0.0: It leaks form submissions. The theme catalog has no newer release of Studio: open the project where Studio is installed and switch it to another theme to edit it here.';
     expect(shown).toEqual({ state: 'unavailable', theme: 'studio', pinned: '1.0.0', reason });
     expect(result).toEqual({ ok: false, message: reason });
     expect(server.requests).toEqual([]);

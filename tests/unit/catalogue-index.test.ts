@@ -683,7 +683,7 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
       ok: false,
       code: 'withdrawn',
       reason:
-        'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions. The theme catalogue has no newer release of Aurora: open the project where Aurora is installed and switch it to another theme to edit it here.'
+        'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions. The theme catalog has no newer release of Aurora: open the project where Aurora is installed and switch it to another theme to edit it here.'
     });
     // A newer release built for another version of the app: updating may bring it in reach.
     i.themes[0].releases.push(
