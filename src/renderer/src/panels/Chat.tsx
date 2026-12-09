@@ -471,6 +471,10 @@ export function Chat() {
   const [localListing, setLocalListing] = useState<LocalListing>({ state: 'loading' });
   const listingSeq = useRef(0);
   const [announce, setAnnounce] = useState('');
+  // A question waiting in another thread (#5169), said in a live region of its own: nothing the chat says meanwhile
+  // takes its place, and it is heard wherever focus is, the chat shown or not.
+  const [elsewhereNote, setElsewhereNote] = useState('');
+  const notedElsewhere = useRef(0);
   // Every announcement is keyed by its run (and question), so each is said once and none replaces a later one.
   const announced = useRef(new Set<string>());
   const sayOnce = (key: string, text: string) => {
@@ -1067,6 +1071,13 @@ export function Chat() {
     watch.observe(ta);
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
+
+  useEffect(() => {
+    if (!asksElsewhere) return;
+    // Worded apart from the last one, so the next question in turn is heard as a new one.
+    const n = ++notedElsewhere.current;
+    setElsewhereNote(n % 2 ? 'The AI needs your answer in another conversation.' : 'Another conversation needs your answer.');
+  }, [asksElsewhere]);
 
   // One polite status message per phase change, kept outside the (sometimes hidden) dock panel so it is
   // announced wherever focus is. Streamed text is never read out piece by piece. The outcome is announced
@@ -5486,6 +5497,12 @@ export function Chat() {
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}
+        </div>,
+        document.body
+      )}
+      {createPortal(
+        <div className="sr-only" role="status" aria-live="polite" data-testid="elsewhere-question-note">
+          {elsewhereNote}
         </div>,
         document.body
       )}

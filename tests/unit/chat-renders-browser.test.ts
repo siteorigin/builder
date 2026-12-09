@@ -746,6 +746,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.appRun()')).toBe('run_edit');
     expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
     expect(await strip.innerText()).toContain('The AI needs your answer in another conversation');
+    // Said in a live region of its own, which nothing else the chat says replaces.
+    expect(await page.getByTestId('elsewhere-question-note').textContent()).toBe('The AI needs your answer in another conversation.');
     await strip.getByRole('button', { name: 'Answer' }).click();
     expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
   });
