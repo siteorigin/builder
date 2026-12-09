@@ -1156,24 +1156,18 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   const LOST = 'The design you chose is no longer available. Choose another.';
   const backed = () => page.evaluate<number>(`window.__backed || 0`);
 
-  it('opens on naming the site with an installed design chosen elsewhere, once its kit is known to be made, and goes back there (#5141)', async () => {
+  it('opens on naming the site with an installed design chosen elsewhere, at once, and goes back there (#5141)', async () => {
     const studio = foundation.siteKits!.find((k) => k.id === 'studio')!;
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
     await open({
       props: { design: { themeId: 'foundation', starter: 'studio', variation: 'night', release: foundation.version } },
       back: true
     });
-    // Until the engine has said it can make the kit, the step waits: neither the gallery nor a name to type.
-    await page.getByText(WAITING).waitFor();
+    // The engine's check of the kit is made as the project is, never while the step opens (#5142): no wait for it.
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.getByText(WAITING).count()).toBe(0);
     expect(await page.getByText('Step 2 of 2: Name your site').count()).toBe(1);
     expect(await page.locator('.design-grid').count()).toBe(0);
-    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
-    // Its Back is to where the design was chosen already, and the dialog leaves closing to it.
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    expect(await backed()).toBe(1);
-    expect(await page.evaluate(`!!window.__closed`)).toBe(false);
-    await page.evaluate(`window.__finishEditor()`);
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
     await expect.poll(() => page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
     expect(await page.locator('.np-summary-name').innerText()).toBe(studio.name);
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
@@ -1194,11 +1188,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await backed()).toBe(2);
   });
 
-  it('stops waiting on the engine when the editor’s code can’t be loaded, and names the site (#5141)', async () => {
+  it('names an installed design without waiting on the editor’s code, which may never load (#5141)', async () => {
     await open({ props: { design: { themeId: 'foundation', starter: 'studio' } }, back: true });
-    await page.getByText(WAITING).waitFor();
-    await page.evaluate(`window.__failEditor()`);
     await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.getByText(WAITING).count()).toBe(0);
     await expect.poll(() => page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
   });
 
@@ -1327,7 +1320,6 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       about: string;
       design: Record<string, unknown>;
       catalogue?: ThemeCatalogueView;
-      refuse?: string[];
       installed?: ThemePack[];
     }> = [
       { about: 'release withdrawn', design: { themeId: 'harbor', starter: 'cafe', release: '0.9.0' } },
@@ -1336,7 +1328,6 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       { about: 'theme gone', design: { themeId: 'nowhere', starter: 'site' } },
       { about: 'catalogue out of reach', design: { themeId: 'harbor', starter: 'cafe', release: '1.0.0' }, catalogue: offline },
       { about: 'another release installed', design: { themeId: 'foundation', starter: 'studio', release: '0.0.1' } },
-      { about: 'kit refused', design: { themeId: 'foundation', starter: 'studio' }, refuse: ['foundation/studio'] },
       {
         about: 'installed release revoked',
         // Without naming the release: the one installed is the one withdrawn.
@@ -1349,8 +1340,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     ];
     for (const c of cases) {
       if (context) await context.close();
-      await open({ props: { design: c.design }, back: true, catalogue: c.catalogue, refuse: c.refuse, installed: c.installed });
-      await page.evaluate(`window.__finishEditor()`);
+      await open({ props: { design: c.design }, back: true, catalogue: c.catalogue, installed: c.installed });
       // A plain notice, not an alert.
       await expect.poll(() => page.getByRole('status').filter({ hasText: LOST }).count(), { message: c.about }).toBe(1);
       expect(await page.getByText('Step 1 of 2: Choose a design').count(), c.about).toBe(1);
