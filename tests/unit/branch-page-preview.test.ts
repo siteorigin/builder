@@ -583,6 +583,26 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(existsSync(isolated(dir)) ? readdirSync(isolated(dir)) : []).toEqual([]);
   });
 
+  it('asks for a sweep as the editor lets go of a preview, and none as the project closes', async () => {
+    const { c, dir, opening, s } = await opened();
+    chat(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#a10001' }]);
+    const source = { conversationId: 'c_a', at: 'head' } as const;
+    const [one, two] = [
+      shown(await c.prepareBranchPagePreview({ source, page: null }, opening)),
+      shown(await c.prepareBranchPagePreview({ source, page: null }, opening))
+    ];
+    const unpin = vi.spyOn(s, 'unpinDesign');
+    await c.releaseBranchPagePreview(one.handle, opening);
+    expect(unpin.mock.calls.map(([, sweep]) => sweep)).toEqual([true]);
+    unpin.mockClear();
+    await c.close();
+    expect(unpin.mock.calls.map(([, sweep]) => sweep)).toEqual([false]);
+    expect(folders(dir)).toEqual([]);
+    expect(two.key).not.toBe(one.key);
+  });
+
   it('waits, as it lets go of a preview, for the files of a page it no longer has to go', async () => {
     const { c, dir, opening, s } = await opened();
     chat(dir, 'c_a');

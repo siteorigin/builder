@@ -467,8 +467,10 @@ export function branchRef(h: HistoryFile, source: BranchPreviewSource): string |
 async function branchesNow(session: BranchesHost): Promise<HistoryFile> {
   if (!session.readOnly) return session.history;
   const none = withBranches(session.history, {});
-  // Read without waiting, and only as a regular file: whatever is at the path never holds the session's queue up.
-  const read = await readFileAt(session.local('history', 'history.json'), () => undefined);
+  // Read without waiting, and only as a regular file: whatever is at the path never holds the session's queue up. Read
+  // again when the owner replaced it while it was read.
+  let read: Awaited<ReturnType<typeof readFileAt>> = 'changed';
+  for (let i = 0; i < 3 && read === 'changed'; i++) read = await readFileAt(session.local('history', 'history.json'), () => undefined);
   if (typeof read === 'string') return none;
   try {
     const file = JSON.parse(read.bytes.toString('utf8')) as HistoryFile | null;

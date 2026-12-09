@@ -853,6 +853,7 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     expect(name(await looked.branchSite({ stateRef: moved }))).toBe('Moved on by its owner');
     expect(await looked.branchSite({ stateRef: first })).toEqual({ ok: false, message: BRANCH_STATE_GONE });
     // Whatever is at History's path, it is never waited on: something other than a file there is no branches at all.
+    if (process.platform === 'win32') return;
     const file = join(dir, '.siteorigin', 'history', 'history.json');
     rmSync(file);
     execFileSync('mkfifo', [file]);

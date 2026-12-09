@@ -973,6 +973,11 @@ interface BranchPreview {
   released: boolean;
   /** Its files being written or removed now, each until done: letting go of it waits for them. */
   busy: Set<Promise<void>>;
+  /**
+   * Whether a sweep soon lets go of what only a design state it lets go of kept (unpinDesign): not once the preview
+   * stops or the project closes, when the next sweep is soon enough and a close never waits for one.
+   */
+  sweep: boolean;
 }
 
 /** Said of a handle let go of, by the editor or as the preview stopped: a new one is prepared in its place. */
@@ -4409,17 +4414,18 @@ export class ProjectLifecycle {
   private async dropBranchPreviews() {
     const previews = [...this.branchPreviews.values()];
     this.branchPreviews.clear();
-    // No sweep is asked for: the next one is soon enough, and a close never waits for one.
-    await Promise.all(previews.map((p) => this.retireBranchPreview(p, false)));
+    // No sweep is asked for, by these or by a write or removal of theirs under way.
+    for (const p of previews) p.sweep = false;
+    await Promise.all(previews.map((p) => this.retireBranchPreview(p)));
   }
 
   /**
    * Branch preview `p` is let go of: nothing more is shown under its handle, once its files being written or removed
-   * are done. `sweep`: whether a sweep soon lets go of what only its design state kept (unpinDesign).
+   * are done.
    */
-  private async retireBranchPreview(p: BranchPreview, sweep = true) {
+  private async retireBranchPreview(p: BranchPreview) {
     p.released = true;
-    await this.unshowBranch(p, sweep);
+    await this.unshowBranch(p);
     // A write under way finds the handle let go, and removes what it wrote, before this is done.
     while (p.busy.size) await Promise.allSettled([...p.busy]);
   }
@@ -4444,14 +4450,14 @@ export class ProjectLifecycle {
    * Remove what branch preview `p` shows now, if anything: its files, then the pin on the design state they were made
    * from, which keeps what they show until they are gone.
    */
-  private async unshowBranch(p: BranchPreview, sweep = true) {
+  private async unshowBranch(p: BranchPreview) {
     const shown = p.shown;
     p.shown = null;
     if (!shown) return;
     const done = this.branchBusy(p);
     try {
       await removeComponentPreview(shown.root, shown.key).catch(() => undefined);
-      p.session.unpinDesign(shown.pin, sweep);
+      p.session.unpinDesign(shown.pin, p.sweep);
     } finally {
       done();
     }
@@ -4646,7 +4652,7 @@ export class ProjectLifecycle {
       if (!preview || preview.session !== session || preview.opening !== opening) return BRANCH_PREVIEW_GONE;
     } else {
       const handle = `b_${randomBytes(12).toString('hex')}`;
-      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false, busy: new Set() };
+      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false, busy: new Set(), sweep: true };
       this.branchPreviews.set(handle, preview);
     }
     const p = preview;
@@ -4747,7 +4753,7 @@ export class ProjectLifecycle {
         // The one it showed before goes once the new one is there to show, and its design state with it.
         if (before) {
           await removeComponentPreview(before.root, before.key).catch(() => undefined);
-          session.unpinDesign(before.pin);
+          session.unpinDesign(before.pin, p.sweep);
         }
         // Let go of, or the server gone, while the one before went: what was written is no longer there to load.
         if (!stillShown()) return stopped();
@@ -4756,7 +4762,7 @@ export class ProjectLifecycle {
         done();
       }
     } finally {
-      if (pin) session.unpinDesign(pin);
+      if (pin) session.unpinDesign(pin, p.sweep);
     }
   }
 
