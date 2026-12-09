@@ -219,6 +219,9 @@ describe('the IPC contract', () => {
     expect(refusal('app:installCatalogueTheme', [{ ...install, ifMissing: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(checkIpcArgs('app:checkThemeCatalogue', [])).toEqual([]);
     expect(refusal('app:checkThemeCatalogue', ['now'])).toMatchObject({ issues: [{ index: 0, expects: 'left out' }] });
+    // Welcome on show (#5138) says only that.
+    expect(checkIpcArgs('app:welcomeShown', [])).toEqual([]);
+    expect(refusal('app:welcomeShown', [true])).toMatchObject({ issues: [{ index: 0, expects: 'left out' }] });
     expect(checkIpcArgs('projects:cancelCreate', [])).toEqual([]);
     expect(checkIpcArgs('projects:cancelCreate', ['attempt-1'])).toEqual(['attempt-1']);
     expect(refusal('projects:cancelCreate', [1])).toMatchObject({ issues: [{ index: 0 }] });

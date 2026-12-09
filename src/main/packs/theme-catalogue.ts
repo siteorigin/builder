@@ -6,7 +6,9 @@
  *
  * The index is asked for again with its ETag, so an unchanged catalogue costs a 304. The first check waits until launch
  * has settled, as app updates do (app-updates.ts), then the catalogue is checked again every few hours while the app
- * runs. Where it comes from is theme-catalogue-source.ts: an automated launch never touches the network, and reads only
+ * runs. Between those, Welcome shown and the window brought back in front ask for one whenever the last check that
+ * worked is more than a few minutes old (checkIfDue, #5138), so a theme published while the app runs reaches it the
+ * same day; failed checks hold those back for longer each time. Where it comes from is theme-catalogue-source.ts: an automated launch never touches the network, and reads only
  * a fixture its test names.
  *
  * No Electron import, so a test drives it with its own network, store, clock and timers.
@@ -39,6 +41,8 @@ import { CATALOGUE_INDEX_FILE, FIXTURE_KEY_FILE, FIXTURE_KEY_ID, type ThemeCatal
 export const CATALOGUE_FIRST_CHECK_MS = 30_000;
 /** Then the catalogue is checked again this long after each check ends, whether it worked or not. */
 export const CATALOGUE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** A check Welcome or the window's focus asks for (checkIfDue) waits until the last one that worked is this old. */
+export const CATALOGUE_STALE_MS = 10 * 60 * 1000;
 /** How long one fetch of the index may take. */
 export const CATALOGUE_FETCH_TIMEOUT_MS = 60_000;
 /** The longest a Node timer waits: a later moment is reached in steps of this. */
@@ -58,10 +62,14 @@ export interface ThemeCatalogueOptions {
   /** Read a fixture's index file and public key (readCatalogueFixture unless given). */
   readFixture?: (dir: string) => Promise<{ file: Uint8Array; key: string }>;
   now?: () => Date;
+  /** Milliseconds on a clock that never goes back (performance.now unless given), which failed checks back off on. */
+  uptime?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   firstCheckMs?: number;
   intervalMs?: number;
+  /** How old the last check that worked must be before checkIfDue checks again; CATALOGUE_STALE_MS unless given. */
+  staleMs?: number;
   /** The view changed: a check ended, the installed themes changed, or the index shown expired. */
   onChange?: (view: ThemeCatalogueView) => void;
   /** A line for the main log. */
@@ -89,6 +97,14 @@ export interface ThemeCatalogue {
   forPin(pin: { theme: string; version: string; digest?: string }): PinnedReleaseLookup;
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
+  /**
+   * Check the catalogue in the background when the last check that worked is older than `staleMs` (#5138): Welcome
+   * shown, or the app's window brought back in front. Nothing while a check is under way, before `start`, while the app
+   * quits, or sooner than failed checks allow: after each failure in a row, twice as long (from `staleMs`, at most
+   * `intervalMs`) from when it ended. A focus never brings this launch's first check forward, since a project may be
+   * opening; `early` (Welcome, where none is) makes it at once, however recently the saved copy was checked.
+   */
+  checkIfDue(options?: { early?: boolean }): Promise<void>;
   /**
    * The picture with SHA-256 `sha256` among the releases the catalogue offers now, a cover (#5062) or a full-length
    * render (#5139), as the index lists it, or null: none offered lists it, or two list it with different sizes. Never
@@ -156,10 +172,12 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const keys = options.keys ?? trustedCatalogueKeys;
   const readFixture = options.readFixture ?? readCatalogueFixture;
   const now = options.now ?? (() => new Date());
+  const uptime = options.uptime ?? (() => performance.now());
   const later = options.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cancel = options.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const firstCheckMs = options.firstCheckMs ?? CATALOGUE_FIRST_CHECK_MS;
   const intervalMs = options.intervalMs ?? CATALOGUE_CHECK_INTERVAL_MS;
+  const staleMs = options.staleMs ?? CATALOGUE_STALE_MS;
   const log = options.log ?? (() => undefined);
 
   let shown: Shown | null = null;
@@ -183,6 +201,11 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   let quiet = false;
   /** The save under way, until it ends. */
   let saving: Promise<void> | null = null;
+  /** Whether this launch has begun a check: until it has, only an `early` checkIfDue brings the first one forward. */
+  let begun = false;
+  /** The checks in a row that failed, and when the last of them ended (uptime), which checkIfDue backs off from. */
+  let failures = 0;
+  let failedAt = 0;
 
   /** Why there is no index to show, or null when there is one. */
   const missing = (): string | null =>
@@ -327,6 +350,15 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     log(reason);
   };
 
+  /** How a check ended, for checkIfDue's backoff: a failure in a row waits twice as long as the one before. */
+  const ended = (ok: boolean) => {
+    if (ok) failures = 0;
+    else {
+      failures++;
+      failedAt = uptime();
+    }
+  };
+
   /** One check: fetch the index (with the ETag of the copy shown), verify it, keep it, and say what changed. */
   async function run(url: string): Promise<void> {
     if (unsaved) await save();
@@ -401,14 +433,43 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     if (disposed) return;
     if (running) return running;
     if (quiet) return;
+    begun = true;
     const op = run(source.url)
-      .catch((e: unknown) => log(`The theme catalog check failed: ${(e as Error).message}`))
+      .then(
+        () => ended(lastCheck?.ok === true),
+        (e: unknown) => {
+          // Said as any other failed check is, so the copy shown is no longer called fresh.
+          fail(`The theme catalog check failed: ${(e as Error).message}`);
+          ended(false);
+          emit();
+        }
+      )
       .finally(() => {
         if (running === op) running = null;
         schedule(intervalMs);
       });
     running = op;
     return op;
+  }
+
+  /** Whether checkIfDue should check now: the last check that worked is old enough, and failures don't hold it back. */
+  function due(early: boolean): boolean {
+    // This launch's first check: Welcome's at once, a focus's not before launch has settled.
+    if (!begun) return early;
+    if (failures > 0 && uptime() - failedAt < Math.min(staleMs * 2 ** (failures - 1), intervalMs)) return false;
+    // When it was last checked, not whether the copy counts as fresh: a clock moved back makes it due.
+    const at = now().getTime();
+    const checked = shown ? Date.parse(shown.checkedAt) : NaN;
+    return !(Number.isFinite(checked) && at >= checked && at - checked < staleMs);
+  }
+
+  async function checkIfDue(options?: { early?: boolean }): Promise<void> {
+    if (!started || disposed || quiet || source.kind !== 'remote') return;
+    // The saved copy says when it was last checked.
+    await load();
+    if (disposed || quiet || running) return;
+    if (!due(options?.early === true)) return;
+    return check();
   }
 
   async function settled(): Promise<void> {
@@ -439,6 +500,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       return releaseForPin(shown.verified.index, pin, app, now());
     },
     check,
+    checkIfDue,
     async offeredPicture(sha256) {
       await load();
       if (unavailable || !shown) return null;
@@ -468,7 +530,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     resume() {
       if (!quiet || disposed) return;
       quiet = false;
-      if (started) schedule(intervalMs);
+      // A quit called off before this launch's first check: it is still due once launch has settled.
+      if (started) schedule(begun ? intervalMs : firstCheckMs);
     },
     dispose() {
       disposed = true;

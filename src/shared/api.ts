@@ -3846,6 +3846,12 @@ export interface BuilderApi {
      */
     checkThemeCatalogue(): Promise<ThemeCatalogueView>;
     /**
+     * Welcome is on show, uncovered (#5138): the theme catalogue is checked in the background, at once at a launch that
+     * opens on Welcome, and afterwards when its last check that worked is a few minutes old. Answers at once, never
+     * waiting for the check; `theme-catalog:changed` brings what it finds.
+     */
+    welcomeShown(): Promise<void>;
+    /**
      * One of the catalogue's pictures by its SHA-256, a cover (#5062) or a full-length render (#5139), fetched by the
      * main process and checked against the index, or kept from an earlier fetch: `ready` with its bytes, `offline` or
      * `failed` with why. Only a picture the catalogue offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts)
