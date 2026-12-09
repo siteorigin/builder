@@ -12,12 +12,15 @@ import {
   COLUMN_GRID_LIMITS,
   columnGridLayout,
   gridFill,
+  gridNumberInk,
   parseColumnGridSettings,
   onColumnNumber,
   placeColumnGridPopover,
+  readGridColor,
   readGridField,
   SITE_GRID_FALLBACK,
   siteColumns,
+  siteGridValues,
   type ColumnGridSettings,
   type SiteGrid
 } from '../../src/renderer/src/lib/column-grid';
@@ -191,6 +194,57 @@ describe('the column grid’s settings popover (#4895)', () => {
     expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, null)).toEqual({ left: 624, top: 52 });
     // Clear of the middle on its left, it keeps to its anchor too.
     expect(placeColumnGridPopover({ left: 400, right: 440, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 120, top: 52 });
+  });
+
+  it('hangs beside the page when the window has room right or left of it, so no column is covered', () => {
+    const canvas = { left: 300, right: 1300 };
+    const page = { left: 336, right: 1284 };
+    // Under a toggle over the page: right of the page, over the Inspector.
+    expect(placeColumnGridPopover({ left: 877, right: 920, bottom: 46 }, 320, 1680, canvas, page)).toEqual({ left: 1296, top: 52 });
+    // Its anchor already clear of the page: it keeps to the anchor.
+    expect(placeColumnGridPopover({ left: 1600, right: 1640, bottom: 46 }, 320, 1680, canvas, page)).toEqual({ left: 1320, top: 52 });
+    // No room right of a wide page, room left of it: left of the page.
+    expect(
+      placeColumnGridPopover({ left: 877, right: 920, bottom: 46 }, 320, 1680, { left: 300, right: 1680 }, { left: 400, right: 1600 })
+    ).toEqual({ left: 68, top: 52 });
+    // No room either side: beside the canvas's middle, as before.
+    expect(
+      placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, { left: 0, right: 1600 }, { left: 100, right: 1500 })
+    ).toEqual({
+      left: 824,
+      top: 52
+    });
+  });
+
+  it('reads a hex colour with or without its #, and refuses anything else', () => {
+    expect(readGridColor('FF4D6D')).toEqual({ value: '#ff4d6d' });
+    expect(readGridColor(' #00aaFF ')).toEqual({ value: '#00aaff' });
+    expect(readGridColor('F4D')).toHaveProperty('problem');
+    expect(readGridColor('red')).toHaveProperty('problem');
+    expect(readGridColor('')).toHaveProperty('problem');
+  });
+
+  it('gives the site’s own values at the measured width, as whole numbers, or none before the page has measured', () => {
+    expect(siteGridValues(null)).toBeNull();
+    expect(siteGridValues({ ...foundation, width: 0 })).toBeNull();
+    expect(siteGridValues({ ...foundation, width: 1280 })).toEqual({ columns: 12, maxWidth: 1200, margin: 40, gutter: 24 });
+    // A tablet width takes no more than 8 of the site's 12; a fractional size is rounded; a size the site has not set
+    // is the fallback the grid draws.
+    expect(siteGridValues({ content: null, margin: 39.6, columns: 12, gutter: null, width: 800 })).toEqual({
+      columns: 8,
+      maxWidth: SITE_GRID_FALLBACK.content,
+      margin: 40,
+      gutter: SITE_GRID_FALLBACK.gutter
+    });
+  });
+
+  it('writes the column numbers in white, or in a dark ink where white would fall under 4.5:1', () => {
+    expect(gridNumberInk('#1766c0')).toBe('#ffffff');
+    // The default pink: white is about 3.2:1, the dark ink holds 4.5:1.
+    expect(gridNumberInk(COLUMN_GRID_DEFAULTS.color)).toBe('#141b2d');
+    expect(gridNumberInk('#ffe066')).toBe('#141b2d');
+    // A mid grey where neither preferred ink reaches 4.5:1: the better of white and black.
+    expect(gridNumberInk('#777777')).toBe('#000000');
   });
 
   it('finds a right-click on a column’s number, and only there', () => {
