@@ -2886,6 +2886,17 @@ export function renderedContentKnown(
         ...(n.rich ? { rich: true, richLinks: true } : {}),
         ...(fromRow(n.text, scope) ? { computed: true } : {})
       });
+      // Plain words that lead somewhere as a whole (a linked heading): their destination, as a button's is.
+      if (n.rich || n.link === undefined) return;
+      const link = evaluate(n.link, scope) as LinkValue | undefined;
+      if (isLinkValue(link) && resolveLink(link, { state }))
+        push({
+          nodeId: reportId,
+          kind: 'link',
+          value: link,
+          ...from(n.link, 'link', scope, n.id, inDef),
+          ...(fromRow(n.link, scope) ? { computed: true } : {})
+        });
     },
     link: (n, scope, reportId, inDef, _ownId, def) => {
       const link = evaluate(n.link, scope) as LinkValue | undefined;
@@ -4621,6 +4632,19 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         richLinks(evaluate(n.text, scope)).forEach((sp, i) =>
           out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at(n, scope)}:${i}`, inText: true, ...hidden(scope) })
         );
+      else if (n.link !== undefined) {
+        // Plain words that lead somewhere as a whole (a linked heading), named by those words.
+        const link = evaluate(n.link, scope);
+        if (isLinkValue(link))
+          out.push({
+            link,
+            label: String(evaluate(n.text, scope) ?? '').trim(),
+            reportId,
+            key: at(n, scope),
+            inText: false,
+            ...hidden(scope)
+          });
+      }
     },
     // A card links the whole container. One with an action follows its destination only while that action is `link`.
     node: (n, scope, reportId) => {

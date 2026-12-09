@@ -170,8 +170,11 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
   const shown: Array<{ text: string; link: string }> = [];
   if (def.tree) {
     for (const n of Object.values(def.tree.nodes)) {
-      if (n.kind !== 'link' || !isBinding(n.label) || !isBinding(n.link) || !('$item' in n.label) || !('$item' in n.link)) continue;
-      if (enclosingRepeatProp(def, n.id) === listProp) shown.push({ text: n.label.$item, link: n.link.$item });
+      // A button's label, or a plain text's words that lead somewhere as a whole (a linked heading).
+      const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
+      const to = n.kind === 'link' || n.kind === 'text' ? n.link : undefined;
+      if (!isBinding(words) || !isBinding(to) || !('$item' in words) || !('$item' in to)) continue;
+      if (enclosingRepeatProp(def, n.id) === listProp) shown.push({ text: words.$item, link: to.$item });
     }
   } else if (def.kind === 'code') shown.push(...codeItemLinks(def.source ?? '', listProp));
   const found = new Map<string, { text: string; link: string }>();
