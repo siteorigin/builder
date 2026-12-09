@@ -223,9 +223,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   // they say, so its Cancel or its reason stays in reach.
   const installs = useSyncExternalStore(catalogueInstalls().subscribe, catalogueInstalls().get);
   const searched = new Set(searchDesignThemes(themes.filter(kitless), gallery.query));
-  const plain = themes
-    .filter(kitless)
-    .filter((t) => ownInstall(installs, t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
+  const plain = themes.filter(kitless).filter((t) => ownInstall(installs, t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
   // The theme the preview on show downloads, when the catalogue offers it: it can be installed alone (#5148), its
   // progress, Cancel and failure shown beside the actions, and a site waits to start from it until that is done.
   const offer = shown?.theme.choice.kind === 'available' ? shown.theme.choice : null;
@@ -429,7 +427,9 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
           <>
             <header className="themes-bar drag">
               <LayoutTemplate className="themes-bar-icon" aria-hidden="true" />
-              <h2 id={titleId} className="themes-title">Themes</h2>
+              <h2 id={titleId} className="themes-title">
+                Themes
+              </h2>
               <Tooltip label="Close">
                 <button type="button" className="icon-btn no-drag" aria-label="Close" onClick={onClose}>
                   <X />
