@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CircleAlert,
@@ -57,6 +57,8 @@ import {
   scrollingAncestor
 } from './DesignGallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
+import { newDesignKeys } from '../lib/design-order';
+import { useSeenDesigns } from '../lib/design-seen';
 import { addStarterRefusal, useRefusedStarters } from '../lib/starter-refusals';
 import './ProjectDialogs.css';
 
@@ -1168,6 +1170,13 @@ function NewProjectForm({
   // Kept while the window is open, and shared with the Themes view (#5145): lib/starter-refusals.ts.
   const refused = useRefusedStarters();
   const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });
+  // The designs New since the Themes view was last opened, or recently (#5149): marked here too, in the gallery's own
+  // order. Only the Themes view records them as seen.
+  const seen = useSeenDesigns();
+  const fresh = useMemo(
+    () => newDesignKeys(gallery.designs, gallery.discovery, seen, Date.now()),
+    [gallery.designs, gallery.discovery, seen]
+  );
   const {
     notice,
     checking,
@@ -1766,6 +1775,7 @@ function NewProjectForm({
             onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
             onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
             searchRef={searchRef}
+            fresh={fresh}
           />
         </div>
       </Modal>

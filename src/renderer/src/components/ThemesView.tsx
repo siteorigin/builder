@@ -15,10 +15,14 @@
  * a site, and every install under way or failed that no row in sight shows is listed above the gallery, with its
  * progress and Cancel, or why it failed (catalogue-install-runs.ts).
  *
+ * The designs are sorted Featured (the default), Newest or by Name, and those that appeared since the view was last opened,
+ * or recently, are marked New (design-order.ts, #5149). Every design of the catalogue's the gallery shows is recorded as
+ * seen (design-seen.ts), and the New marks stay as they were when the view was opened until it is opened again.
+ *
  * It is a dialog to the keyboard and to screen readers, as every full surface over the editor is (useDialogFocus):
  * what is under it is inert, Tab stays inside, and Escape goes back from a preview to the gallery, then closes it.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Download, Info, LayoutTemplate, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
@@ -29,6 +33,8 @@ import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-instal
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
 import { designKey, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
+import { DESIGN_SORTS, hasDesignDates, listedDesignKeys, newDesignKeys, sortDesigns, type DesignSort } from '../lib/design-order';
+import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
 import { installProgressText } from '../lib/settings-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
 import { formatBytes } from '../lib/storage';
@@ -83,8 +89,29 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
     chosenVariation,
     setVariation,
     blankFrom,
-    showcaseFrom
+    showcaseFrom,
+    designs,
+    discovery,
+    controls
   } = gallery;
+  // The order the designs are in (#5149): Featured until another is chosen, once there are two designs to order; Newest
+  // is offered while some design has a date. One that goes (the designs changed) is Featured again once no check is under
+  // way, so a check that brings it back finds it as it was.
+  const [chosenSort, setSort] = useState<DesignSort>('featured');
+  const sorts = useMemo<readonly DesignSort[]>(
+    () => (designs.length > 1 ? DESIGN_SORTS.filter((s) => s !== 'newest' || hasDesignDates(designs, discovery)) : ['featured']),
+    [designs, discovery]
+  );
+  const sortGone = !sorts.includes(chosenSort);
+  useEffect(() => {
+    if (!checking && sortGone) setSort('featured');
+  }, [checking, sortGone]);
+  const sort = sortGone ? 'featured' : chosenSort;
+  const ordered = useMemo(() => sortDesigns(found, sort, discovery), [found, sort, discovery]);
+  // The designs seen as the view opened: what marks a design New for as long as it is open (#5149). Whether one appeared
+  // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
+  const [seenBefore] = useState(seenDesigns);
+  const fresh = useMemo(() => newDesignKeys(designs, discovery, seenBefore, Date.now()), [designs, discovery, seenBefore]);
   const [view, setView] = useState<'gallery' | 'preview'>('gallery');
   // The design to start with, while New project is open over the view on naming the site.
   const [starting, setStarting] = useState<ChosenDesign | null>(null);
@@ -170,6 +197,14 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   }, [downloadBlocked, checking]);
   // The preview on show: the design opened, while it is still offered.
   const shown = view === 'preview' && pickedTheme && picked ? { theme: pickedTheme, picked } : null;
+
+  // The catalogue's designs the gallery shows are seen from now on: those a search or a filter hides, or that came while
+  // a preview or New project covered the gallery, are not, so Welcome goes on saying there are new ones until they are
+  // shown.
+  const listing = ready && !shown && !starting ? found : null;
+  useEffect(() => {
+    if (listing) markDesignsSeen(listedDesignKeys(listing, discovery));
+  }, [listing, discovery]);
 
   const start = () => {
     if (!picked || !pickedTheme) return;
@@ -346,15 +381,15 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
         )}
         <ThemeInstalls shown={new Set(plain.map((t) => t.id))} />
         <DesignGallery
-          designs={gallery.designs}
-          found={found}
+          designs={designs}
+          found={ordered}
           types={gallery.types}
           type={gallery.type}
           onType={gallery.setType}
           themes={gallery.filterThemes}
           theme={gallery.theme}
           onTheme={gallery.setTheme}
-          controls={gallery.controls}
+          controls={controls}
           query={gallery.query}
           onQuery={gallery.setQuery}
           notice={notice}
@@ -366,6 +401,8 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
           onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
           onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
           searchRef={searchRef}
+          sort={{ value: sort, options: sorts, onChange: setSort }}
+          fresh={fresh}
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}
       </>

@@ -6,7 +6,7 @@
  *
  * Opened, it shows the catalogue as last verified at once, and checks it in the background (useThemeCatalogue,
  * theme-catalogue-view.ts): an answer that finds changes updates the list in place (#5137). `retry` is the picker's
- * Try again.
+ * Try again. `passive` reads it without checking it (useThemeCatalogue).
  */
 import { useMemo } from 'react';
 import type { RevokedRelease } from '@catalogue/catalogue-index';
@@ -24,7 +24,7 @@ const NONE: readonly RevokedRelease[] = [];
  * the themes installed. `revoked`: the releases the catalogue has withdrawn, an installed one included (#4997), which a
  * design chosen before New project opened can't be made from (#5141).
  */
-export function useProjectThemes(): {
+export function useProjectThemes({ passive = false }: { passive?: boolean } = {}): {
   themes: ProjectThemeChoices | null;
   view: ThemeCatalogueView | null;
   checking: boolean;
@@ -33,7 +33,7 @@ export function useProjectThemes(): {
 } {
   // The installed themes change with an install or a removal: the choices are worked out again.
   const packs = useStore((s) => s.packs);
-  const { view, checking, retry } = useThemeCatalogue();
+  const { view, checking, retry } = useThemeCatalogue({ passive });
   const themes = useMemo(() => (view ? projectThemeChoices(view, listThemes(), checking) : null), [view, packs, checking]); // eslint-disable-line react-hooks/exhaustive-deps
   return { themes, view, checking, retry, revoked: view?.revoked ?? NONE };
 }

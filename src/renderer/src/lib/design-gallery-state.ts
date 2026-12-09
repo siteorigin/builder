@@ -23,6 +23,7 @@ import {
   galleryThemes,
   type DesignTheme
 } from './design-gallery';
+import { designDiscovery } from './design-order';
 import { useProjectThemes } from './project-themes';
 
 /** What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
@@ -70,7 +71,9 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
   }, []);
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
   // A check under way leaves the designs on show and updates them in place as it answers (#5137).
-  const { themes: offered, checking, retry, revoked } = useProjectThemes();
+  const { themes: offered, view, checking, retry, revoked } = useProjectThemes();
+  // What the catalogue says of its designs (#5149): its featured order, its themes' order, and when each appeared.
+  const discovery = useMemo(() => designDiscovery(view), [view]);
   const packs = useStore((s) => s.packs);
   // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
@@ -179,6 +182,8 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
     noneInstalled,
     themes,
     designs,
+    /** What the catalogue says of the designs: what they are sorted and marked New by (design-order.ts, #5149). */
+    discovery,
     types,
     /** The themes the designs come from: the theme filter's choices. */
     filterThemes,

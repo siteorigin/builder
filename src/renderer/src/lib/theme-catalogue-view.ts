@@ -10,8 +10,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { api } from '../store';
 
-/** The view (null until it has been read), whether a check is under way, and a way to check again. */
-export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking: boolean; retry: () => void } {
+/**
+ * The view (null until it has been read), whether a check is under way, and a way to check again. `passive`: only read
+ * the view and follow its changes, checking nothing on opening (a surface that only says whether there is something new,
+ * Welcome's Themes entry, #5149: the app's own checks keep the view current).
+ */
+export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {}): {
+  view: ThemeCatalogueView | null;
+  checking: boolean;
+  retry: () => void;
+} {
   const [view, setView] = useState<ThemeCatalogueView | null>(null);
   // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered. The
   // opening read counts as one until it answers, so a view the catalogue sends before then (an expiry, say) isn't taken
@@ -47,7 +55,7 @@ export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking
         (v) => {
           if (gone || !v) return;
           if (heard.current === asked) setView(v);
-          if (v.canCheck) check();
+          if (v.canCheck && !passive) check();
         },
         (e: unknown) => {
           // The installed themes are offered all the same, with Try again.
@@ -63,6 +71,6 @@ export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking
       open.current = false;
       off();
     };
-  }, [check]);
+  }, [check, passive]);
   return { view, checking: checks > 0, retry: check };
 }

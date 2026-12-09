@@ -6,6 +6,8 @@ export default {
   'actions.newProject': '新建项目…',
   'actions.newProjectHint': '从现成的网站开始',
   'actions.themes': '主题',
+  'actions.themesNew': '新',
+  'actions.themesNewHint': '有自上次查看以来的新设计',
   'actions.wordpress': '从 WordPress 网站开始…',
   'actions.wordpressHint': '将其文章和页面导入新项目',
   'actions.open': '打开项目…',

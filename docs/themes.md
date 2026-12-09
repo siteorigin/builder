@@ -457,8 +457,14 @@ optional, and an index with none of them verifies as before:
 The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
 `firstPublishedAt` and `kitDebuts`, each release's `offers` as listed, and the view's `featured`, which is empty when
 the index has none or may not be used now; it can name designs the view doesn't offer, which a picker passes over.
-Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The pickers don't show any
-of it yet: sorting, New markers, counts and full-length previews are the Themes view's (#5145 and the issues after it).
+Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The Themes view sorts by it
+(#5149, `src/renderer/src/lib/design-order.ts`): Featured (the featured designs, then the index's order, installed or
+not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last) and Name, with
+Newest offered only while some design has a date. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
+when it wasn't among the catalogue's designs the Themes view showed the last time it was open (kept on this computer,
+`design-seen.ts`); before the view has first shown any, only the recent rule applies, so a fresh install doesn't mark
+the whole catalogue New. Welcome's Themes entry says when there are New designs the view hasn't shown yet. Counts and
+full-length previews are the Themes view's later issues.
 The publisher drops a kit from `kitDebuts` and `featured` when it drops the last release in the index that offers the
 kit: `signCatalogueIndex` refuses the index until it does.
 
