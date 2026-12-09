@@ -1368,6 +1368,11 @@ export class Orchestrator extends ConversationStore {
     const activities = msg.activities!;
     /** A read-only question: it never takes the project's write lock, changes nothing and leaves nothing to undo. */
     const ask = run.mode === 'ask';
+    /**
+     * This run has changed the project: only ever an edit, which holds the session's one checkpoint. A question beside
+     * an edit (#5169) never reads that edit's changes as its own.
+     */
+    const changedHere = () => !ask && session.runChanged();
     /** Fields located for the answer, one per field, the latest finding kept. */
     const locations = new Map<string, FieldLocation>();
     /**
@@ -3798,7 +3803,7 @@ export class Orchestrator extends ConversationStore {
               // Only a step History would take is asked about (it refuses the rest below), a step with no label too. The
               // author's own words waive the question only for the one step they name: "undo my last change" is no Redo.
               const canStep =
-                !session.runChanged() && session.historyInfo().entries.filter((e) => e.applied === (direction === 'undo')).length >= count;
+                !changedHere() && session.historyInfo().entries.filter((e) => e.applied === (direction === 'undo')).length >= count;
               const named = label ? `“${label}”` : `the ${direction === 'undo' ? 'last' : 'next'} change`;
               const must =
                 requested.has('undo_redo') &&
@@ -4345,7 +4350,7 @@ export class Orchestrator extends ConversationStore {
       // the run. What the run changed after it is (#2012), back to where the step left the project.
       if (stepped) {
         const said = steppedText(stepped);
-        const after = session.runChanged() || landedAfterStep;
+        const after = changedHere() || landedAfterStep;
         let r: Awaited<ReturnType<typeof session.abortRun>>;
         if (after) drafts.reverted = true;
         try {
@@ -4667,7 +4672,7 @@ export class Orchestrator extends ConversationStore {
         await revertAndFinish('failed', `Stopped after ${what}.`, error, undefined, [], stall);
         return;
       }
-      if (!session.runChanged()) {
+      if (!changedHere()) {
         // A History step the run took is a change, which the card names (see revertAndFinish).
         await revertAndFinish(
           'failed',
@@ -5042,7 +5047,7 @@ export class Orchestrator extends ConversationStore {
         // A later step rebuilds the page's first look only while the run has changed nothing: the look the model acted on
         // names the sections as they were, and a fresh read shows them as they are. (An open layout is read afresh with
         // every request message, so shortening it changes nothing else.)
-        const lookAgain = turns === 1 || !session.runChanged();
+        const lookAgain = turns === 1 || !changedHere();
         if (budget.overflow && firstFit && caps.contextWindowKnown) {
           slotDetails = false;
           if (glance && ctx && lookAgain)
@@ -5149,7 +5154,7 @@ export class Orchestrator extends ConversationStore {
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
-          if (session.runChanged() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
+          if (changedHere() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
           else await failForContext(system, tools, 'context limit');
           return;
         }
@@ -5302,7 +5307,7 @@ export class Orchestrator extends ConversationStore {
             this.emitText(run, msg);
             continue outer;
           }
-          if (tooLong && session.runChanged()) {
+          if (tooLong && changedHere()) {
             await stopAtLimit("the model's context limit", 'context limit');
             return;
           }
@@ -5472,11 +5477,11 @@ export class Orchestrator extends ConversationStore {
             items.push({ kind: 'user', text: turnSteers(msg).some((s) => s.heard) ? text + STEERED_NUDGE : text });
           };
           // Links a "continue" brought back connect as soon as their page exists, even when nothing else changed.
-          const carried = !session.runChanged() && macros.pendingLinks.length ? await connectLinks() : null;
+          const carried = !changedHere() && macros.pendingLinks.length ? await connectLinks() : null;
           const waiting = carried?.missing ?? [];
           if (signal.aborted) throw new Error('Canceled');
           // A page that was rejected or skipped and never retried counts even if nothing else changed.
-          if (!restored && !session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
+          if (!restored && !changedHere() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
             resumeForNudge(
               completenessNudge(
                 [],
@@ -5490,7 +5495,7 @@ export class Orchestrator extends ConversationStore {
             continue outer;
           }
           // The model says it is finished: the application decides whether it really is.
-          if (session.runChanged()) {
+          if (changedHere()) {
             this.setStatus(run, 'validating');
             const v = addActivity('Checking the result', 'validate');
             // Before validating, so a link write is checked with everything else.

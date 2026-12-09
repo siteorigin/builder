@@ -4,7 +4,7 @@
  * requests for this computer's model go in the order that keeps the most of its cache.
  */
 import { describe, expect, it } from 'vitest';
-import { localOrder, planRuns, resourcesOf, sharedPrefix, type SchedulerRun } from '@agent/run-scheduler';
+import { laneOf, localOrder, planRuns, resourcesOf, sharedPrefix, type SchedulerRun } from '@agent/run-scheduler';
 
 let seq = 0;
 const run = (id: string, mode: 'edit' | 'ask', lane: 'local' | 'hosted', started = false, prefix: string[] = []): SchedulerRun => ({
@@ -24,6 +24,18 @@ describe('what a request holds', () => {
     expect(resourcesOf({ mode: 'edit', lane: 'local' })).toEqual(['canvas', 'local']);
   });
 
+  it('runs a request on this computer’s model for a local server on this computer, or one whose address can’t be read', () => {
+    expect(laneOf({ provider: 'local', localServer: 'http://127.0.0.1:8080/v1' })).toBe('local');
+    expect(laneOf({ provider: 'local', localServer: 'http://localhost:11434/v1' })).toBe('local');
+    expect(laneOf({ provider: 'local', localServer: null })).toBe('local');
+    expect(laneOf({ provider: 'local', localServer: 'not a url' })).toBe('local');
+    // A server the author allowed on another machine is off this computer, as hosted providers are.
+    expect(laneOf({ provider: 'local', localServer: 'http://192.168.1.20:8080/v1' })).toBe('hosted');
+    expect(laneOf({ provider: 'openai' })).toBe('hosted');
+    expect(laneOf({ provider: 'siteorigin' })).toBe('hosted');
+    expect(laneOf(null)).toBe('hosted');
+  });
+
   it('counts the messages two conversations share from their start', () => {
     expect(sharedPrefix(['a', 'b', 'c'], ['a', 'b', 'x'])).toBe(2);
     expect(sharedPrefix(['a'], ['a', 'b'])).toBe(1);
@@ -35,7 +47,7 @@ describe('what a request holds', () => {
 describe('on hosted models', () => {
   it('starts a question at once beside an edit going', () => {
     const plan = planRuns([run('edit', 'edit', 'hosted', true), run('ask', 'ask', 'hosted')], null);
-    expect(plan).toEqual({ start: ['ask'], waiting: [] });
+    expect(plan).toEqual({ start: ['ask'], waiting: [], batch: [] });
   });
 
   it('starts several questions at once, and never holds one behind an edit waiting', () => {
@@ -157,5 +169,39 @@ describe('on this computer’s model', () => {
       { id: 'hosted-edit', position: 1 },
       { id: 'local-unrelated', position: 1 }
     ]);
+  });
+
+  it('runs the forks of the conversation going before others, and makes later arrivals wait for that batch', () => {
+    // While A runs, B1, A1, B2 and A2 are sent, in that order.
+    const a = ['a1', 'a2'];
+    const b = ['b1', 'b2'];
+    const going = run('A', 'ask', 'local', true, [...a, 'A']);
+    const b1 = run('B1', 'ask', 'local', false, [...b, 'B1']);
+    const a1 = run('A1', 'ask', 'local', false, [...a, 'A1']);
+    const b2 = run('B2', 'ask', 'local', false, [...b, 'B2']);
+    const a2 = run('A2', 'ask', 'local', false, [...a, 'A2']);
+    const waitingNow = planRuns([going, b1, a1, b2, a2], null);
+    expect(waitingNow.waiting.map((w) => w.id)).toEqual(['A1', 'A2', 'B1', 'B2']);
+    expect(waitingNow.batch).toEqual([]);
+    // A ends: A1 starts, and the rest are fixed as the batch.
+    const next = planRuns([b1, a1, b2, a2], going.prefix, waitingNow.batch);
+    expect(next.start).toEqual(['A1']);
+    expect(next.batch).toEqual(['A2', 'B1', 'B2']);
+    // A3 arrives while A1 runs: it shares the most with A1, but waits behind the batch.
+    const a3 = run('A3', 'ask', 'local', false, [...a, 'A3']);
+    const later = planRuns([{ ...a1, started: true }, b1, b2, a2, a3], null, next.batch);
+    expect(later.waiting.map((w) => w.id)).toEqual(['A2', 'B1', 'B2', 'A3']);
+    expect(later.waiting.map((w) => w.position)).toEqual([1, 2, 3, 4]);
+    // Once the batch is done, the next one forms from those waiting then.
+    const last = planRuns([a3], b2.prefix, []);
+    expect(last).toEqual({ start: ['A3'], waiting: [], batch: [] });
+  });
+
+  it('drops a cancelled request from the batch, and keeps the rest in its order', () => {
+    const x = run('X', 'ask', 'local', false, ['x']);
+    const y = run('Y', 'ask', 'local', false, ['y']);
+    const plan = planRuns([{ ...x }, y, run('going', 'ask', 'local', true, ['g'])], null, ['gone', 'Y', 'X']);
+    expect(plan.waiting.map((w) => w.id)).toEqual(['Y', 'X']);
+    expect(plan.batch).toEqual(['Y', 'X']);
   });
 });

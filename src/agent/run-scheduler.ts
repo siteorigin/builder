@@ -19,8 +19,23 @@
  * unrelated threads. Ties keep the order they were sent in.
  */
 
+import { checkLocalBaseURL } from '@shared/local';
+import type { Recipient } from '@shared/turn-model';
+
 /** Where a request's model runs: on this computer, or a hosted provider's servers. */
 export type RunLane = 'local' | 'hosted';
+
+/**
+ * Where a request sent to `recipient` runs: a `local` server on this computer is `local`, and so is one whose address
+ * can't be read (it may well be). A `local` server the author allowed on another machine is off this computer, as every
+ * hosted provider is. The model bundled with the app is this computer's too, whenever a request is sent to it.
+ */
+export function laneOf(recipient: Pick<Recipient, 'provider' | 'localServer'> | null | undefined): RunLane {
+  if (recipient?.provider !== 'local') return 'hosted';
+  if (!recipient.localServer) return 'local';
+  const check = checkLocalBaseURL(recipient.localServer, true);
+  return check.ok && check.remote ? 'hosted' : 'local';
+}
 
 /** What a request holds while it runs: the live project, or this computer's model. */
 export type RunResource = 'canvas' | 'local';
@@ -51,6 +66,8 @@ export interface SchedulerPlan {
    * nothing still waiting goes before it in any line it waits in.
    */
   waiting: Array<{ id: string; position: number }>;
+  /** The local requests whose order is fixed (see localOrder): pass it to the next plan. */
+  batch: string[];
 }
 
 /** What request `run` holds while it runs. */
@@ -70,13 +87,20 @@ export function sharedPrefix(a: readonly string[], b: readonly string[]): number
 }
 
 /**
- * The requests waiting for this computer's model, in the order they take it: each next one the one sharing the most
- * messages with the conversation before it (the server's last, `anchor`, for the first), ties in the order sent.
+ * The requests waiting for this computer's model, in the order they take it. Those in `batch` (the ones already
+ * waiting when the model last went to a new request, in the order they were given then) go first, as they were
+ * ordered, so a stream of newer forks of one conversation never holds an older thread back for long. The rest follow,
+ * each next one the one sharing the most messages with the conversation before it (the last of the batch, else the
+ * server's last, `anchor`), ties in the order sent.
  */
-export function localOrder<T extends Pick<SchedulerRun, 'seq' | 'prefix'>>(waiting: readonly T[], anchor: readonly string[] | null): T[] {
-  const left = [...waiting].sort((a, b) => a.seq - b.seq);
-  const order: T[] = [];
-  let last = anchor ?? [];
+export function localOrder<T extends Pick<SchedulerRun, 'id' | 'seq' | 'prefix'>>(
+  waiting: readonly T[],
+  anchor: readonly string[] | null,
+  batch: readonly string[] = []
+): T[] {
+  const order = batch.flatMap((id) => waiting.filter((r) => r.id === id));
+  const left = waiting.filter((r) => !order.includes(r)).sort((a, b) => a.seq - b.seq);
+  let last = order.at(-1)?.prefix ?? anchor ?? [];
   while (left.length) {
     let best = 0;
     let most = -1;
@@ -98,11 +122,12 @@ export function localOrder<T extends Pick<SchedulerRun, 'seq' | 'prefix'>>(waiti
  * The order waiting requests are weighed in: the order they were sent, except that those for this computer's model
  * take the places those requests had among the rest in the order localOrder gives them.
  */
-export function waitingOrder<T extends SchedulerRun>(waiting: readonly T[], anchor: readonly string[] | null): T[] {
+export function waitingOrder<T extends SchedulerRun>(waiting: readonly T[], anchor: readonly string[] | null, batch: readonly string[] = []): T[] {
   const sent = [...waiting].sort((a, b) => a.seq - b.seq);
   const local = localOrder(
     sent.filter((r) => r.lane === 'local'),
-    anchor
+    anchor,
+    batch
   );
   let next = 0;
   return sent.map((r) => (r.lane === 'local' ? local[next++] : r));
@@ -110,26 +135,31 @@ export function waitingOrder<T extends SchedulerRun>(waiting: readonly T[], anch
 
 /**
  * Plan which of `runs`' waiting requests start now. `anchor`: the messages of the conversation this computer's model
- * is working on, or worked on last (null when none), whose cache the next local request may keep.
+ * is working on, or worked on last (null when none), whose cache the next local request may keep. `batch`: the local
+ * requests whose order was fixed when the model last went to a new request (see localOrder), which the plan gives back
+ * as it now stands.
  */
-export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[] | null): SchedulerPlan {
+export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[] | null, batch: readonly string[] = []): SchedulerPlan {
   const held = new Set<RunResource>();
   for (const run of runs) if (run.started) for (const r of resourcesOf(run)) held.add(r);
   // One going on this computer is what its server holds now: the next one is weighed against it.
   const going = runs.find((r) => r.started && r.lane === 'local');
   const order = waitingOrder(
     runs.filter((r) => !r.started),
-    going ? going.prefix : anchor
+    going ? going.prefix : anchor,
+    batch
   );
   // What a request still waiting has kept its place for: nothing after it in that line goes first.
   const kept = new Set<RunResource>();
   const start: string[] = [];
   const still: SchedulerRun[] = [];
+  let localStarted = false;
   for (const run of order) {
     const needs = resourcesOf(run);
     if (needs.every((r) => !held.has(r) && !kept.has(r))) {
       for (const r of needs) held.add(r);
       start.push(run.id);
+      if (run.lane === 'local') localStarted = true;
     } else {
       for (const r of needs) kept.add(r);
       still.push(run);
@@ -140,5 +170,8 @@ export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[
     const ahead = still.slice(0, i).filter((o) => resourcesOf(o).some((r) => needs.includes(r))).length;
     return { id: run.id, position: ahead + 1 };
   });
-  return { start, waiting };
+  const localStill = still.filter((r) => r.lane === 'local').map((r) => r.id);
+  const left = batch.filter((id) => localStill.includes(id));
+  // The model went to a request with no batch left to finish: those waiting now are the next batch, in this order.
+  return { start, waiting, batch: localStarted && !left.length ? localStill : left };
 }
