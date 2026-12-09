@@ -124,6 +124,13 @@ describe('the way a language is written', () => {
   });
 });
 
+/** Words of the pieces added in #5044 that really are the same in a language and in English (French "Date"), and no others. */
+const NEW_COGNATES: Record<string, string[]> = {
+  fr: ['formQuestion', 'formTypeDate', 'shopCollection'],
+  it: ['formTypeEmail', 'formTypeFile'],
+  nl: ['shopProduct']
+};
+
 describe('visitor text', () => {
   it('has every piece in every built-in language, with the same names to fill', () => {
     const fields = VISITOR_TEXT_GROUPS.flatMap((g) => g.fields);
@@ -150,11 +157,11 @@ describe('visitor text', () => {
     expect([...VISITOR_TEXT_LANGUAGES]).toEqual(['en', 'ar', 'he', 'es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko']);
     const english = builtInVisitorText('en');
     // Words that read the same in a language and in English ("Menu", "Tag", "Home").
-    const same = (code: string) => VISITOR_TEXT_KEYS.filter((k) => builtInVisitorText(code)[k] === english[k]);
+    const same = (code: string) =>
+      VISITOR_TEXT_KEYS.filter((k) => builtInVisitorText(code)[k] === english[k] && !(NEW_COGNATES[code] ?? []).includes(k));
     for (const code of ['es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko']) {
       expect(builtInVisitorText(code)).not.toBe(english);
-      // Real cognates (French "Date", "Question", "Collection") are a handful; a copied English table would match hundreds.
-      expect(same(code).length, `${code} says ${same(code).join(', ')} as English does`).toBeLessThan(15);
+      expect(same(code).length, `${code} says ${same(code).join(', ')} as English does`).toBeLessThan(10);
     }
     expect(builtInVisitorText('es').skipLink).toBe('Saltar al contenido');
     expect(builtInVisitorText('fr-CA').skipLink).toBe('Aller au contenu');
@@ -207,6 +214,12 @@ describe('visitor text', () => {
     for (const key of keys) expect(VISITOR_TEXT_KEYS, key).toContain(key);
     expect(fields.filter((f) => f.fills?.includes('number')).map((f) => f.key)).toEqual(['formField', 'formQuestion']);
     const en = builtInVisitorText('en');
+    // Each is translated in every language but the cognates above, so a copy of the English cannot slip through.
+    for (const code of ['ar', 'he', 'es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko'])
+      expect(
+        keys.filter((k) => builtInVisitorText(code)[k] === en[k]),
+        code
+      ).toEqual(NEW_COGNATES[code] ?? []);
     expect(en).toMatchObject({ shopProduct: 'Product', shopCollection: 'Collection', tableScroll: 'Scroll for more columns' });
     expect(en.formField.replace('{number}', '3')).toBe('Field 3');
     expect(builtInVisitorText('de')).toMatchObject({ audioLabel: 'Audioaufnahme', shopPrice: 'Preis', formTypePhone: 'Telefon' });
