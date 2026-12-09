@@ -578,20 +578,31 @@ describe('the saved copy', () => {
     const staging = 'https://staging.example.com/catalogue/index.json';
     expect(catalogueCacheFile(staging)).not.toBe(catalogueCacheFile(URL_));
     expect(catalogueCacheFile(URL_)).toBe(catalogueCacheFile(URL_));
-    const ahead = await publish(index({ sequence: 9 }));
-    const pointed = catalogue({
-      fetch: ahead.net.fetch,
-      source: { kind: 'remote', url: staging },
-      store: fileCatalogueStore(join(dir, catalogueCacheFile(staging)))
-    });
+    const launch = (url: string, fetch: ThemeCatalogueOptions['fetch']) =>
+      catalogue({ fetch, source: { kind: 'remote', url }, store: fileCatalogueStore(join(dir, catalogueCacheFile(url))) });
+    const production = await publish(index({ sequence: 5 }), '"p5"');
+    const first = launch(URL_, production.net.fetch);
+    await first.service.check();
+    expect(await first.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 5 } });
+    first.service.dispose();
+    // A launch pointed at another catalogue whose index has a higher number than production's.
+    const ahead = await publish(index({ sequence: 9 }), '"s9"');
+    const pointed = launch(staging, ahead.net.fetch);
     await pointed.service.check();
     expect(await pointed.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 9 } });
     pointed.service.dispose();
-    // The next launch reads production again, whose newest index is an older number than the one it was pointed at.
-    const production = await publish(index({ sequence: 5 }));
-    const back = catalogue({ fetch: production.net.fetch, store: fileCatalogueStore(join(dir, catalogueCacheFile(URL_))) });
+    // The next launch reads production again: its own copy and ETag, and its next index, an older number than 9.
+    Object.assign(production.published, { file: signed(index({ sequence: 6 })), etag: '"p6"' });
+    const back = launch(URL_, production.net.fetch);
     await back.service.check();
-    expect(await back.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 5 } });
+    expect(production.server.requests.at(-1)!.headers['if-none-match']).toBe('"p5"');
+    expect(await back.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    // And production's own history still refuses a rollback.
+    Object.assign(production.published, { file: signed(index({ sequence: 5 })), etag: '"p5b"' });
+    back.clock.now = new Date(NOW.getTime() + CATALOGUE_CHECK_INTERVAL_MS);
+    await back.service.check();
+    expect(await back.service.view()).toMatchObject({ reason: expect.stringMatching(/older than number 6/) });
+    back.service.dispose();
   });
 
   it('round-trips through the file in userData and is checked again before it is shown', async () => {
@@ -882,7 +893,7 @@ describe('where a launch reads the catalogue', () => {
       kind: 'remote',
       url: 'https://themes.example.com/catalogue/index.json'
     });
-    for (const off of ['off', ' off ']) {
+    for (const off of ['off', ' off ', 'OFF']) {
       expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: off }, person)).toEqual({
         kind: 'off',
         reason: 'The theme catalog is turned off: SITEORIGIN_CATALOGUE_URL is "off".'
