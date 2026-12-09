@@ -477,7 +477,7 @@ export function ConversationsModal({
     if (yes !== true || !stillOpen()) return;
     // A hold that came while the question was open stops it here: the manager's note, back in view, says why.
     const held = getState();
-    if (held.snapshot?.readOnly || held.runStatus) return;
+    if (held.snapshot?.readOnly || held.runStatus || Object.keys(held.aiRuns).length) return;
     setBusy({ id: c.id, what: 'delete' });
     setError(null);
     const r = await api.ai.deleteConversation(c.id, opening).then(
