@@ -577,7 +577,8 @@ export abstract class ConversationStore {
     try {
       const target = join(dir, ...generatedFilesDir(fork.id));
       await fs.mkdir(target);
-      if (!(await privateFolder(session.local(), fork.id))) throw new Error('Its folder in the project’s chat history is not a plain folder.');
+      if (!(await privateFolder(session.local(), fork.id)))
+        throw new Error('Its folder in the project’s chat history is not a plain folder.');
       for (const f of made.values()) {
         if (!still()) throw new Error('The project changed, so the conversation was not forked.');
         const name = generatedFileStoredName(f);

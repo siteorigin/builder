@@ -1374,7 +1374,8 @@ describe('forking a conversation (#5166)', () => {
     env.write(c);
     mkdirSync(join(env.chatDir, c.id, 'files'), { recursive: true });
     for (const f of files)
-      if (!missing.includes(f.id)) writeFileSync(join(env.chatDir, c.id, 'files', `${f.id}.${f.format}`), f.id === FILE.id ? CHECKLIST : 'x'.repeat(f.bytes));
+      if (!missing.includes(f.id))
+        writeFileSync(join(env.chatDir, c.id, 'files', `${f.id}.${f.format}`), f.id === FILE.id ? CHECKLIST : 'x'.repeat(f.bytes));
     return c;
   };
 
@@ -1609,7 +1610,12 @@ describe('forking a conversation (#5166)', () => {
     await env.orch.openConversation(b.id);
     await env.ask('Cooler');
     const before = (r: CanonicalModelRequest, text: string) =>
-      JSON.stringify(r.items.slice(0, r.items.findIndex((i) => i.kind === 'user' && i.text.includes(text))));
+      JSON.stringify(
+        r.items.slice(
+          0,
+          r.items.findIndex((i) => i.kind === 'user' && i.text.includes(text))
+        )
+      );
     expect(before(env.adapter.seen[0], 'Warmer').length).toBeGreaterThan(100);
     expect(before(env.adapter.seen[1], 'Cooler')).toBe(before(env.adapter.seen[0], 'Warmer'));
     const first = said(env.adapter.seen[0]);

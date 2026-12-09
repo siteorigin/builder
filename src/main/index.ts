@@ -3482,9 +3482,11 @@ function registerIpc() {
     if (key !== controller.openingKey) throw new Error(changed);
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    const forked = await orchestrator.forkConversation(id, options, () => key === controller.openingKey).catch((e: unknown) => {
-      throw key === controller.openingKey ? e : new Error(changed);
-    });
+    const forked = await orchestrator
+      .forkConversation(id, options, () => key === controller.openingKey)
+      .catch((e: unknown) => {
+        throw key === controller.openingKey ? e : new Error(changed);
+      });
     if (key !== controller.openingKey) throw new Error(changed);
     return forked;
   });

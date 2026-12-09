@@ -2,11 +2,13 @@
  * Forking a conversation, worked out from its transcript alone (#5166): which messages the fork takes, where it came
  * from, its title, and the compactions and summary it keeps, so forks from one reply replay the same conversation.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, Conversation } from '@shared/api';
 import { forkOf, forkTitle, readForkOptions } from '@shared/conversation-fork';
 import { readLineage, summarize, TITLE_MAX } from '@shared/conversations';
 import { planReplay } from '@shared/earlier-summary';
+import { IPC } from '@shared/ipc-contract';
 import { REPLAYED_MESSAGES } from '@shared/turn-model';
 
 const T = '2026-12-01T09:00:00.000Z';
@@ -30,7 +32,10 @@ function long(n: number, extra: Partial<Conversation> = {}): Conversation {
     id: 'c_parent',
     title: 'Homepage ideas',
     createdAt: T,
-    messages: Array.from({ length: n }, (_, i) => [ask(`m_u${i}`, `Request ${i}: ${'words '.repeat(30)}`), reply(`m_a${i}`, `Reply ${i}`)]).flat(),
+    messages: Array.from({ length: n }, (_, i) => [
+      ask(`m_u${i}`, `Request ${i}: ${'words '.repeat(30)}`),
+      reply(`m_a${i}`, `Reply ${i}`)
+    ]).flat(),
     ...extra
   };
 }
@@ -41,7 +46,14 @@ describe('the messages a fork takes', () => {
       id: 'c_parent',
       title: 'Homepage ideas',
       createdAt: T,
-      messages: [ask('m_1', 'Warm hero'), reply('m_2'), ask('m_3', 'Now the footer'), reply('m_4'), ask('m_5', 'And the menu'), running('m_6')]
+      messages: [
+        ask('m_1', 'Warm hero'),
+        reply('m_2'),
+        ask('m_3', 'Now the footer'),
+        reply('m_4'),
+        ask('m_5', 'And the menu'),
+        running('m_6')
+      ]
     };
     const fork = forkOf(parent, at);
     expect(fork.messages).toEqual(parent.messages.slice(0, 4));
@@ -110,7 +122,9 @@ describe('the messages a fork takes', () => {
       createdAt: T,
       messages: [ask('m_1', 'Warm hero'), reply('m_2'), ask('m_3', 'More'), running('m_4')]
     };
-    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow(/forked from one of the assistant’s replies, not from a request/);
+    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow(
+      /forked from one of the assistant’s replies, not from a request/
+    );
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_4' })).toThrow(/hasn’t finished yet/);
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_gone' })).toThrow(/no longer in the conversation/);
     const first: Conversation = { ...parent, messages: [ask('m_1', 'Warm hero'), running('m_2')] };
@@ -210,5 +224,21 @@ describe('where a fork came from', () => {
     expect(() => readForkOptions({ throughMessageId: '' })).toThrow(/could not be read/);
     expect(() => readForkOptions({ title: 7 })).toThrow(/could not be read/);
     expect(() => readForkOptions(['m_1'])).toThrow(/could not be read/);
+  });
+});
+
+describe('the fork’s IPC', () => {
+  it('ai.forkConversation is answered by main only in the opening it was asked in, never in a read-only view', () => {
+    expect(IPC['ai:forkConversation'].api).toBe('ai.forkConversation');
+    const main = readFileSync('src/main/index.ts', 'utf8');
+    const at = main.indexOf(`handle('ai:forkConversation'`);
+    expect(at).toBeGreaterThan(-1);
+    const body = main.slice(at, main.indexOf('handle(', at + 1));
+    // Refused before it starts in another opening or a read-only view, the store told when the opening ends, and the
+    // answer withheld once it has.
+    expect(body.indexOf('if (key !== controller.openingKey) throw')).toBeGreaterThan(-1);
+    expect(body).toContain('readOnlyReason()');
+    expect(body).toMatch(/\.forkConversation\(id, options, \(\) => key === controller\.openingKey\)/);
+    expect(body.lastIndexOf('if (key !== controller.openingKey) throw')).toBeGreaterThan(body.indexOf('.forkConversation('));
   });
 });

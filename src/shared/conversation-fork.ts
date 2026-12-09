@@ -13,7 +13,7 @@ import { planReplay, readCompactions } from './earlier-summary';
 const FORK_PREFIX = 'Fork of ';
 
 /** A reply whose turn has ended, however it ended: only these can be forked from. One still running has no result. */
-export function settledReply(m: unknown): m is ChatMessage {
+function settledReply(m: unknown): m is ChatMessage {
   if (!m || typeof m !== 'object') return false;
   const { role, result } = m as Partial<ChatMessage>;
   return role === 'assistant' && !!result && typeof result === 'object' && typeof result.status === 'string';
@@ -64,7 +64,8 @@ export function forkOf(
   }
   if (at < 0) {
     if (throughMessageId === undefined) throw new Error('There’s no finished reply in this conversation to fork from yet.');
-    const named = messages.find((m) => !!m && typeof m === 'object' && (m as ChatMessage).id === throughMessageId) as ChatMessage | undefined;
+    const named = messages.find((m) => !!m && typeof m === 'object' && (m as ChatMessage).id === throughMessageId) as
+      ChatMessage | undefined;
     if (!named) throw new Error('That message is no longer in the conversation, so it was not forked.');
     throw new Error(
       named.role === 'assistant'
