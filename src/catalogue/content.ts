@@ -22,6 +22,7 @@
 import type { CollectionKind, GraphNode, InstanceNode, NodeTree, SiteMotion, TokenDef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { sha256Hex } from '@shared/sha256';
+import type { ShopSamples } from '@shared/shop-samples';
 
 /** A placement in theme content: a component of the theme, by its ID there, with only the values the content sets. */
 export type PackInstanceNode = Omit<InstanceNode, 'definitionId'> & { componentId: string };
@@ -198,6 +199,11 @@ export interface SiteKit extends ContentCard {
    * COVER_VIEWPORTS, in the kit's page order. Absent when the build drew none.
    */
   covers?: KitCover[];
+  /**
+   * The collections and products the shop components show while the new site has no store (#5045), its pictures the
+   * theme's (`@media:<id>`): the site's `shopSamples`.
+   */
+  shopSamples?: ShopSamples;
 }
 
 /**

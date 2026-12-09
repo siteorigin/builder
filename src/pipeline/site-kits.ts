@@ -28,6 +28,7 @@ import { normalizeProp } from '@engine/values';
 import { fail } from '@engine/tree';
 import { danglingAuthorReferences, danglingAuthorsMessage } from '@shared/authors';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
+import type { ShopSampleImage, ShopSamples } from '@shared/shop-samples';
 
 /** A kit's collection or entry as the operation that makes it, read through that operation's schema. */
 function kitOp<T extends 'collection.create' | 'entry.create'>(type: T, value: Record<string, unknown>, where: string): EditOperation {
@@ -109,6 +110,20 @@ function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'h
     }));
   }
   return withStartTree(tree);
+}
+
+/**
+ * A kit's sample shop (#5045) once its pictures are the project's: a picture the new site has none of (sample pictures
+ * turned off) is left out, so its products and collections show without one.
+ */
+function kitShopSamples(samples: ShopSamples): ShopSamples {
+  const shown = (img: ShopSampleImage) => !('assetId' in img) || (typeof img.assetId === 'string' && !!img.assetId);
+  return {
+    ...(samples.collections && {
+      collections: samples.collections.map(({ image, ...c }) => (image && shown(image) ? { ...c, image } : c))
+    }),
+    ...(samples.products && { products: samples.products.map((p) => (p.images ? { ...p, images: p.images.filter(shown) } : p)) })
+  };
 }
 
 /**
@@ -196,6 +211,7 @@ export function buildKit(
   }
   s.site.shell.header = placeShell(s, pack, kit, 'header', base);
   s.site.shell.footer = placeShell(s, pack, kit, 'footer', base);
+  if (kit.shopSamples) s.site.shopSamples = kitShopSamples(resolveRefs(s, pack, kit.shopSamples, base) as ShopSamples);
   // Its posts and collections credit only authors the new site has (#4327), which a kit's operations, applied one at a
   // time, never check as a batch does.
   const unnamed = danglingAuthorReferences(s);

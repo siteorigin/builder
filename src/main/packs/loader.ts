@@ -57,6 +57,7 @@ import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
 import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
+import { shopSampleImages } from '@shared/shop-samples';
 
 /**
  * Whether a component property starts a token on the site's column count: its own default as a token property, or, at
@@ -740,6 +741,13 @@ function checkContent(m: PackManifest, firstParty: boolean) {
       if (p.tree) tree(`${where}: the page "${p.key}"`, p.tree, keys, collections);
     }
     if (kit.covers) checkCovers(kit, where);
+    // Its sample shop's pictures are the theme's own (#5045).
+    if (kit.shopSamples) {
+      for (const img of shopSampleImages(kit.shopSamples))
+        if (CONTENT_REF_RE.exec(img.assetId)?.[1] !== 'media')
+          refuse(`${where}: its sample shop shows "${img.assetId}", which is not one of the pack's pictures (@media:<id>).`);
+      refs(`${where}: its sample shop`, kit.shopSamples);
+    }
   }
   for (const d of [
     m.defaults?.siteKit && !(m.siteKits ?? []).some((k) => k.id === m.defaults!.siteKit) ? `site kit "${m.defaults.siteKit}"` : '',
