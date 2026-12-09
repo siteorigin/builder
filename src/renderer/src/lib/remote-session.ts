@@ -320,6 +320,8 @@ export const guestInsertsOn = (owner: { kind: string } | null): boolean => owner
 /** The File menu's commands that open or act on a project of this computer's: a guest leaves the session first. */
 export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set([
   'new-project',
+  // The Themes view starts a project of this computer's (#5145).
+  'browse-themes',
   'open-project',
   'open-project-folder',
   'open-recent',

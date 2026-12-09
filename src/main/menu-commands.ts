@@ -16,9 +16,10 @@
 /** `open-project-folder` is Windows and Linux only, whose pickers take files or folders but not both. `join-live` asks
  *  for an invite link to join another computer's live session as a remote shell (#766). `settings` opens the Settings
  *  dialog over Welcome or the editor, and `keyboard-shortcuts` opens it at the
- *  keyboard shortcuts reference (#4154). */
+ *  keyboard shortcuts reference (#4154). `browse-themes` opens the Themes view over Welcome or the editor (#5145). */
 export type MenuCommand =
   | 'new-project'
+  | 'browse-themes'
   | 'start-from-wordpress'
   | 'start-from-website-folder'
   | 'open-project'

@@ -40,6 +40,7 @@ import { readPersonalizeRecord } from '@shared/personalize';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
 import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
 import { Welcome } from './Welcome';
+import { ThemesHost } from './components/ThemesView';
 import { handOffPath } from './lib/folder-handoff';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
@@ -497,6 +498,9 @@ export function App() {
         {openingSaid}
       </p>
       {booted && <JoinLiveDialog />}
+      {/* The Themes view (#5145), outside the screens: a project made from it, or a switch under it, leaves it standing until
+          it closes itself. */}
+      {booted && <ThemesHost />}
       {booted && <DeepLinkDialog />}
       <UnpackingModal />
       <DownloadingModal />

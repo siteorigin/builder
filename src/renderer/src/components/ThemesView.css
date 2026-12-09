@@ -1,0 +1,135 @@
+@layer components {
+  /* ---------- The Themes view (#5145): the design gallery filling the window, over Welcome or the editor ---------- */
+  /* It covers what is under it outright, with no scrim and no inset: a view of its own, not a dialog over work. It
+     stops short of the notices' band (--toast-band), so no notice covers its actions. */
+  .overlay-backdrop.themes-backdrop {
+    display: block;
+    padding: 0;
+    background: var(--bg);
+  }
+  .themes-view {
+    position: absolute;
+    inset: 0 0 var(--toast-band, 0px);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    outline: none;
+    animation: fade-in 140ms;
+  }
+  /* The view's bar is the window's drag strip, and clears the window's own controls (the traffic lights on macOS, the
+     menu and caption buttons elsewhere) as the editor's toolbar does. */
+  .themes-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
+    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(16px + var(--chrome-start, 0px));
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .themes-bar-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-2);
+  }
+  .themes-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .themes-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 24px clamp(16px, 4vw, 48px) 32px;
+  }
+  /* The gallery's cards grow with the room, a little wider than New project's dialog gives them. */
+  .themes-content {
+    --design-card-min: 240px;
+    max-width: 1440px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .themes-lead {
+    margin: 0;
+    color: var(--text-2);
+    max-width: 70ch;
+  }
+  .themes-foot {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: none;
+    padding: 12px clamp(16px, 4vw, 48px);
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+
+  /* ---------- Themes with no site kit, under the gallery ---------- */
+  .themes-kitless {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .themes-section-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .themes-section-note {
+    margin: 0;
+    color: var(--text-2);
+    max-width: 70ch;
+  }
+  .themes-kitless-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+  }
+  .themes-kitless-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+  }
+  .themes-kitless-row + .themes-kitless-row {
+    border-top: 1px solid var(--border);
+  }
+  .themes-kitless-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  .themes-kitless-about {
+    color: var(--text-2);
+  }
+  .themes-kitless-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+  }
+  .themes-kitless-row > .btn,
+  .themes-kitless-row > .badge {
+    flex: none;
+  }
+}

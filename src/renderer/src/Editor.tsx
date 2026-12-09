@@ -1251,6 +1251,7 @@ export function Editor() {
           cmd === 'open-recent' ||
           cmd === 'open-project-folder' ||
           cmd === 'new-project' ||
+          cmd === 'browse-themes' ||
           cmd === 'duplicate-project' ||
           cmd === 'version-history' ||
           cmd === 'save-version' ||
@@ -1288,6 +1289,8 @@ export function Editor() {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });
       }
+      // The Themes view (#5145), over this project: a project started from it switches to the new one.
+      if (cmd === 'browse-themes') setState({ themesOpen: true });
       if (cmd === 'import') void importIntoSite();
       if (cmd === 'duplicate-project') setSwitching({ kind: 'duplicate' });
       if (cmd === 'version-history' || cmd === 'save-version') setState({ modal: { kind: 'history', tab: 'versions' } });

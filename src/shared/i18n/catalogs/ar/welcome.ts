@@ -5,6 +5,7 @@ import type { Translation } from '../../types';
 export default {
   'actions.newProject': 'مشروع جديد…',
   'actions.newProjectHint': 'ابدأ بموقع جاهز',
+  'actions.themes': 'القوالب',
   'actions.wordpress': 'البدء من موقع WordPress…',
   'actions.wordpressHint': 'انقل مقالاته وصفحاته إلى مشروع جديد',
   'actions.open': 'فتح مشروع…',

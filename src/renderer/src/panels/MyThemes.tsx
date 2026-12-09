@@ -27,7 +27,7 @@ import { Tooltip } from '../components/Tooltip';
 import { Facts, Spinner } from '../components/ui';
 import { formatBytes } from '../lib/storage';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
-import { createCatalogueInstalls, type CatalogueInstalls } from '../lib/catalogue-installs';
+import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import {
   availableThemes,
   catalogueNotice,
@@ -282,22 +282,6 @@ function DevThemes({ dirs }: { dirs: string[] }) {
       </button>
     </section>
   );
-}
-
-/** The installs from the catalogue asked for here, kept while Settings is closed (catalogue-installs.ts). */
-let installs: CatalogueInstalls | null = null;
-const catalogueInstalls = () => (installs ??= createCatalogueInstalls(api));
-
-/** Install `theme`'s newest release from the catalogue, saying what came of it once it is in place. */
-async function installFromCatalogue({ entry, release }: AvailableTheme) {
-  const r = await catalogueInstalls().install({ theme: entry.id, name: entry.name, version: release.version, digest: release.digest });
-  if (r?.ok)
-    toast(
-      r.already
-        ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.`
-        : `${r.name} ${r.version} is installed. Start a project with it from New project, or use its patterns and layouts in this one.`,
-      'info'
-    );
 }
 
 /**

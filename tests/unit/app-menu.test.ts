@@ -306,6 +306,23 @@ describe('the application menu (#810)', () => {
       }
   });
 
+  it('offers File → Browse Themes… on Welcome and over a project, not in another computer’s live session (#5145)', () => {
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const file = (state: { projectOpen: boolean; remoteActive?: boolean; dialogOpen?: boolean }) =>
+        appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[];
+      const find = (state: Parameters<typeof file>[0]) => file(state).find((i) => i.id === 'browse-themes');
+      for (const projectOpen of [false, true]) expect(find({ projectOpen }), `${p} ${projectOpen}`).toMatchObject({ label: 'Browse Themes…', enabled: true });
+      // Right after New Project…, which it ends in.
+      const ids = file({ projectOpen: false }).map((i) => i.id);
+      expect(ids.indexOf('browse-themes'), p).toBe(ids.indexOf('new-project') + 1);
+      click(find({ projectOpen: true }));
+      expect(a.command).toHaveBeenCalledWith('browse-themes');
+      expect(find({ projectOpen: true, remoteActive: true })?.enabled, p).toBe(false);
+      expect(find({ projectOpen: false, dialogOpen: true })?.enabled, p).toBe(false);
+    }
+  });
+
   it('lists Welcome’s projects in File → Open Recent, in its order, each opening its own folder (#4146)', () => {
     // Welcome's order: the newest alone, then the pinned, then the rest; two projects named alike say where each is.
     const recents = recentMenuEntries([
@@ -686,6 +703,7 @@ describe('the menu while a dialog is open (#4119)', () => {
   const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id);
   const COMMANDS = [
     'new-project',
+    'browse-themes',
     'start-from-wordpress',
     'start-from-website-folder',
     'open-project',
@@ -735,7 +753,7 @@ describe('the menu while a dialog is open (#4119)', () => {
           expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
         }
         // With no dialog, as before: starting or choosing a project, joining and Settings always; the rest with a project.
-        for (const id of ['new-project', 'open-project', 'join-live', 'settings', 'keyboard-shortcuts'])
+        for (const id of ['new-project', 'browse-themes', 'open-project', 'join-live', 'settings', 'keyboard-shortcuts'])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
         for (const id of [
           'publish',
