@@ -1028,13 +1028,38 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.evaluate(`window.__finishCheck()`);
     await page.getByRole('textbox', { name: 'Project name' }).waitFor();
     expect(await page.locator('.np-summary-name').innerText()).toBe('Café');
+    // The theme is in the copy saved, but the kit only in the release the check finds: it waits for that too.
+    await context.close();
+    const withoutGallery = {
+      ...HARBOR,
+      releases: [
+        {
+          ...HARBOR.releases[0],
+          offers: { ...HARBOR.releases[0].offers, siteKits: HARBOR.releases[0].offers.siteKits.filter((k) => k.id === 'cafe') }
+        }
+      ]
+    };
+    await open({
+      catalogue: saved([withoutGallery]),
+      check: view([HARBOR]),
+      holdCheck: true,
+      props: { design: { themeId: 'harbor', starter: 'gallery' } },
+      back: true
+    });
+    await page.getByText(WAITING).waitFor();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
+    expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
+    await page.evaluate(`window.__finishCheck()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
     // In the copy saved: named at once, its download held until the check finds the catalogue (#5137), and gone, saying
     // so, when the check finds it withdrawn.
     await context.close();
     await open({ catalogue: saved([HARBOR]), check: view([MORE[0]]), holdCheck: true, props: { design }, back: true });
     await page.getByRole('textbox', { name: 'Project name' }).waitFor();
     expect(await page.getByText(WAITING).count()).toBe(0);
-    expect(await page.getByText('Downloading the Harbor theme needs a connection.', { exact: false }).first().isVisible()).toBe(true);
+    expect(await page.locator('.np-download-blocked').innerText()).toContain('Downloading the Harbor theme needs a connection.');
+    await page.locator('#new-project-name').fill('Harbour Rooms');
     expect(await page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(true);
     await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
     await page.evaluate(`window.__finishCheck()`);

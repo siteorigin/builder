@@ -1467,24 +1467,25 @@ function NewProjectForm({
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown,
   // and its Back leaves the dialog for where it was chosen.
   const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
+  const starterOk = (t: DesignTheme | null, starter: StarterId) =>
+    !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
   const shownDesign = useMemo(
     () => (arrival && offered ? chosenDesignTheme(offered.choices, arrival, refused ?? undefined, revoked) : null),
     [arrival, offered, refused, revoked]
   );
   // Whether it can't be told yet if that design is still offered: until the themes are read; for an installed theme,
   // until the kits the engine refuses of it are known (for the themes installed now, which may be newer than the
-  // answer on hand); for one to download that the catalogue as last verified doesn't offer, until its check answers.
+  // answer on hand); for one to download that the catalogue as last verified doesn't offer, kit and all, until its check
+  // answers.
   // One a saved copy offers is shown at once, its download held until a check finds the catalogue (#5137).
   const unsure =
     !!arrival &&
     (!offered ||
       (offered.choices.some((c) => c.kind === 'installed' && c.theme.id === arrival.themeId)
         ? !refused?.has(arrival.themeId)
-        : !shownDesign && catalogueChecking));
+        : !starterOk(shownDesign, arrival.starter) && catalogueChecking));
   const arrived = unsure ? null : shownDesign;
   const pickedNow = arrival ? arrived : picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
-  const starterOk = (t: DesignTheme | null, starter: StarterId) =>
-    !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
   // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
   // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
