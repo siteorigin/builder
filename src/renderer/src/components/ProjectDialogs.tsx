@@ -1898,6 +1898,7 @@ function NewProjectForm({
               starter={starter}
               variation={chosenVariation || pickedKit?.variation || undefined}
               draw={(themeId, s, v) => <StarterPicture starter={s} siteName={name} themeId={themeId} variation={v} />}
+              open
             />
           ) : null}
           <div className="setup-main">

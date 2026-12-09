@@ -414,7 +414,7 @@ export const IPC = {
   'app:themeCatalogue': ch('app.themeCatalogue'),
   'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:welcomeShown': ch('app.welcomeShown'),
-  'app:catalogueImage': ch('app.catalogueImage', str),
+  'app:catalogueImage': ch('app.catalogueImage', str, opt(oneOf('open', 'gallery'))),
   'packs:preview': ch('app.packPreview', str, str, opt(str)),
   'packs:installFile': ch('app.installTheme'),
   'app:catalogueThemeRelease': ch('app.catalogueThemeRelease', shape({ theme: str, version: str, digest: str })),

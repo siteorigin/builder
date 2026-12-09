@@ -43,13 +43,19 @@ const ENTRY = [
   '  window.__style = (s) => flushSync(() => setStyle(s));',
   "  return h(KitCoverInspector, { label: 'Styled', pages: catalogueKitCovers(window.__offers, 'styled', style), variation: catalogueVariation('Harbor', window.__offers, style) });",
   '}',
+  "const products = catalogueKitCovers(window.__offers, 'shop').filter((p) => p.key === 'products');",
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
+  // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
+  // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
+  "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
+  "  window.__cards === 'chosen' && h('div', { id: 'chosen-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback, open: true })),",
   "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, night, 'night'), variation: installedVariation(theme, 'night'), fallback })),",
   "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, unreadable), fallback })),",
   "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, broken), fallback })),",
   "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, { ...kit, covers: undefined }), fallback })),",
   "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, undefined) })),",
-  "  h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
+  // Left out when a card is asked for: its open asks would fill the cache's slots before the gallery card's.
+  "  !window.__cards && h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
   ')));'
 ].join('\n');
 
@@ -74,6 +80,7 @@ const BRIDGE = `
     if (waiting) waiting(answered(sha, answer));
     return !!waiting;
   };
+  window.__catalogueAsked = [];
   const picture = (text) => '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + text + '</desc><rect width="1280" height="800" fill="#dddddd"/></svg>';
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
@@ -87,6 +94,7 @@ const BRIDGE = `
       }
       if (path === 'app.catalogueImage') {
         window.__catalogueAsks.push(args[0]);
+        window.__catalogueAsked.push(args);
         const next = (window.__answers[args[0]] ?? []).shift();
         if (!next) return new Promise((resolve) => (window.__held[args[0]] ??= []).push(resolve));
         return Promise.resolve(answered(args[0], next));
@@ -231,7 +239,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   });
 
   /** Opens the page, with each catalogue picture answered in turn by `answers` (none: it never answers). */
-  async function open(answers: Record<string, unknown[]>) {
+  async function open(answers: Record<string, unknown[]>, { cards }: { cards?: 'gallery' | 'chosen' } = {}) {
     // Tall enough to show every preview at once: the editor's styles let no page scroll.
     context = await browser.newContext({ viewport: { width: 1200, height: 2000 } });
     context.setDefaultTimeout(5_000);
@@ -243,7 +251,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(offers)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(offers)};window.__cards = ${data(cards ?? null)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -295,6 +303,28 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await page.locator('#broken .kit-cover-card').count()).toBe(0);
     expect(await page.locator('#none .drawn').count()).toBe(1);
     expect(await page.locator('#none .kit-cover').count()).toBe(0);
+  });
+
+  it('asks for the inspected kit’s and the chosen design’s pictures ahead of a gallery card’s (#5144)', async () => {
+    // The Shop kit's asks only: the styled kit's inspector, also on the page, asks for its own.
+    const shop = [sha('home-desktop'), sha('home-phone'), sha('products-desktop')];
+    const priorities = async () => {
+      const shopAsked = async () =>
+        (await page.evaluate<[string, string][]>('window.__catalogueAsked')).filter(([digest]) => shop.includes(digest));
+      await expect.poll(async () => (await shopAsked()).length).toBe(3);
+      return Object.fromEntries(await shopAsked());
+    };
+    // The inspector's Home covers go ahead; a gallery card's Products cover waits behind them.
+    await open({}, { cards: 'gallery' });
+    expect(await priorities()).toEqual({
+      [sha('home-desktop')]: 'open',
+      [sha('home-phone')]: 'open',
+      [sha('products-desktop')]: 'gallery'
+    });
+    await context.close();
+    // The same card as the design chosen goes ahead too.
+    await open({}, { cards: 'chosen' });
+    expect(await priorities()).toEqual({ [sha('home-desktop')]: 'open', [sha('home-phone')]: 'open', [sha('products-desktop')]: 'open' });
   });
 
   it('shows a catalogue kit’s pages loading, offline, failed and drawn, each asked again with Try again', async () => {

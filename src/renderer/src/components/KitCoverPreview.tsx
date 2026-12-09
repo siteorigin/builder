@@ -72,6 +72,8 @@ interface CoverProps {
    * frame with this class and the variation beside it.
    */
   card?: { className?: string; variation?: ShownVariation };
+  /** The design a person has open or chose, not one card among many: its picture is fetched ahead of the gallery's. */
+  open?: boolean;
   /** What stands in the card's place when the release has no picture to give. */
   fallback?: ReactNode;
 }
@@ -90,7 +92,8 @@ function CatalogueCover(props: CoverProps) {
   const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
   const frame = useRef<HTMLSpanElement>(null);
   const near = useNearView(frame, !!props.card);
-  const { retry, ...cover } = useCatalogueImage(source.sha256, props.card ? near : true);
+  // A gallery card's picture waits behind the open design's (#5144).
+  const { retry, ...cover } = useCatalogueImage(source.sha256, props.card ? near : true, props.card && !props.open ? 'gallery' : 'open');
   return <CoverFrame {...props} cover={cover} retry={retry} frameRef={frame} />;
 }
 
@@ -203,23 +206,28 @@ export function defaultKitCovers(theme: Pick<ThemePack, 'id' | 'siteKits' | 'def
 
 /**
  * The kit at a glance: its Home page's desktop cover, the variation's name and swatches beside it. Decorative, for a
- * card that names the kit itself; `fallback` when the kit has no desktop cover or its picture can't be read.
+ * card that names the kit itself; `fallback` when the kit has no desktop cover or its picture can't be read. `open`
+ * for the design a person chose, rather than one card of a gallery, so its picture goes ahead of the gallery's.
  */
 export function KitCoverCard({
   pages,
   variation,
   fallback,
-  className
+  className,
+  open
 }: {
   pages: readonly KitCoverPage[];
   variation?: ShownVariation;
   fallback: ReactNode;
   className?: string;
+  open?: boolean;
 }) {
   const lead = leadCover(pages);
   if (!lead) return <>{fallback}</>;
   // Keyed by the picture, so one that couldn't be drawn is never held against the next kit's.
-  return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} fallback={fallback} />;
+  return (
+    <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} open={open} fallback={fallback} />
+  );
 }
 
 /**

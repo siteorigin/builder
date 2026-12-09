@@ -26,6 +26,7 @@ import {
   CATALOGUE_FIRST_CHECK_MS,
   CATALOGUE_STALE_MS,
   createThemeCatalogue,
+  offeredPictures,
   type ThemeCatalogueOptions
 } from '../../src/main/packs/theme-catalogue';
 import {
@@ -519,6 +520,58 @@ describe('checking the catalogue', () => {
     expect(await fresh.service.offeredPicture(digestOf('f'))).toEqual(cover);
     fresh.clock.now = new Date('2026-12-16T00:00:00Z');
     expect(await fresh.service.offeredPicture(digestOf('f'))).toBeNull();
+  });
+
+  it('looks a cover up in the index’s own map, made once per index, not by walking the catalogue each time (#5144)', async () => {
+    const { net, published } = await publish(index());
+    const { service } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const first = await service.offeredPicture(digestOf('f'));
+    expect(first).toEqual({ url: 'https://themes.example.com/aurora/1.1.0/home.webp', size: 40960, sha256: digestOf('f') });
+    // The same answer, not one made again, also once a check finds the index unchanged (a 304).
+    expect(await service.offeredPicture(digestOf('f'))).toBe(first);
+    await service.check();
+    expect(await service.offeredPicture(digestOf('f'))).toBe(first);
+    expect(await service.offeredPicture(digestOf('c'))).toBeNull();
+
+    // A newer index is looked up in its own map.
+    const moved = release('1.1.0', digestOf('b'));
+    moved.offers = { ...moved.offers, covers: [{ ...moved.offers.covers[0], url: 'https://themes.example.com/moved/home.webp' }] };
+    published.file = signed(index({ sequence: 6, themes: [{ ...index().themes[0], releases: [release('1.0.0', digestOf('a')), moved] }] }));
+    published.etag = '"v2"';
+    await service.check();
+    expect(await service.offeredPicture(digestOf('f'))).toMatchObject({ url: 'https://themes.example.com/moved/home.webp' });
+  });
+
+  it('maps the covers of the releases an index lists for this app by digest, the newest release’s first (#5144)', () => {
+    const older = release('1.0.0', digestOf('a'));
+    older.offers = { ...older.offers, covers: [{ ...older.offers.covers[0], url: 'https://themes.example.com/old.webp' }] };
+    const clash = release('1.2.0', digestOf('c'));
+    clash.offers = {
+      ...clash.offers,
+      covers: [{ ...clash.offers.covers[0], sha256: digestOf('9'), size: 1 }]
+    };
+    const clashOlder = release('0.9.0', digestOf('d'));
+    clashOlder.offers = { ...clashOlder.offers, covers: [{ ...clashOlder.offers.covers[0], sha256: digestOf('9'), size: 2 }] };
+    // A third listing that agrees with one of the two sizes settles nothing.
+    const clashAgain = release('0.9.5', digestOf('6'));
+    clashAgain.offers = { ...clashAgain.offers, covers: [{ ...clashAgain.offers.covers[0], sha256: digestOf('9'), size: 1 }] };
+    const archived = release('0.8.0', digestOf('8'), { status: 'archived' });
+    archived.offers = { ...archived.offers, covers: [{ ...archived.offers.covers[0], sha256: digestOf('7') }] };
+    const covers = offeredPictures(
+      index({
+        themes: [{ ...index().themes[0], releases: [older, release('1.1.0', digestOf('b')), clash, clashOlder, clashAgain, archived] }]
+      }),
+      APP
+    );
+    expect(covers.get(digestOf('f'))).toEqual({
+      url: 'https://themes.example.com/aurora/1.1.0/home.webp',
+      size: 40960,
+      sha256: digestOf('f')
+    });
+    // Listed with two sizes: none to check against. Archived: not offered.
+    expect(covers.get(digestOf('9'))).toBeNull();
+    expect(covers.has(digestOf('7'))).toBe(false);
   });
 
   it('finds no cover two offered releases list at one address with different sizes (#5062)', async () => {

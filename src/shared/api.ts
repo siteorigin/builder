@@ -141,6 +141,7 @@ import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
 import type {
   CatalogueImage,
+  CatalogueImagePriority,
   MissingThemeInstallResult,
   MissingThemeOffer,
   ThemeCatalogueView,
@@ -3855,9 +3856,10 @@ export interface BuilderApi {
      * One of the catalogue's pictures by its SHA-256, a cover (#5062) or a full-length render (#5139), fetched by the
      * main process and checked against the index, or kept from an earlier fetch: `ready` with its bytes, `offline` or
      * `failed` with why. Only a picture the catalogue offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts)
-     * shows one.
+     * shows one. The open design's pictures (`open`) are fetched ahead of the gallery's cards (`gallery`, the default)
+     * still waiting for a turn (#5144).
      */
-    catalogueImage(sha256: string): Promise<CatalogueImage>;
+    catalogueImage(sha256: string, priority?: CatalogueImagePriority): Promise<CatalogueImage>;
     /**
      * A pack's preview image as a data URL, or null when it has none. `release` is the digest of the release the asker
      * has loaded: another one loaded since answers null.

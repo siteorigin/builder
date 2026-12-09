@@ -9,8 +9,11 @@
  * large gallery loads as it is scrolled: `true` draws the picture and asks for it if it isn't kept, `false` draws
  * nothing and asks for nothing (a card scrolled away drops its ask, and lets go of its URL, so only the cards near the
  * screen hold one), and `null`, before the card has been placed, draws a kept picture without asking for one.
+ *
+ * The open design's covers are asked for as `open`, so they are fetched ahead of the gallery cards' (#5144).
  */
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { CatalogueImagePriority } from '@catalogue/theme-catalogue';
 import { api } from '../store';
 import { createCatalogueImageCache, type CachedCatalogueImage } from './catalogue-image-cache';
 import { catalogueImageShown, type CatalogueImageState, type HeldCatalogueImage } from './catalogue-image-shown';
@@ -18,13 +21,17 @@ import { catalogueImageShown, type CatalogueImageState, type HeldCatalogueImage 
 export type { CatalogueImageState } from './catalogue-image-shown';
 
 /** The editor's one cache of covers, for as long as it runs. */
-const covers = createCatalogueImageCache({ load: (sha256) => api.app.catalogueImage(sha256) });
+const covers = createCatalogueImageCache({ load: (sha256, priority) => api.app.catalogueImage(sha256, priority) });
 
 /**
- * The cover with SHA-256 `sha256` (null for none), drawn and asked for as `active` says (true when not given), and a
- * way to ask for it again.
+ * The cover with SHA-256 `sha256` (null for none), drawn and asked for as `active` says (true when not given), at
+ * `priority` (a gallery card's unless said), and a way to ask for it again.
  */
-export function useCatalogueImage(sha256: string | null, active: boolean | null = true): CatalogueImageState & { retry: () => void } {
+export function useCatalogueImage(
+  sha256: string | null,
+  active: boolean | null = true,
+  priority: CatalogueImagePriority = 'gallery'
+): CatalogueImageState & { retry: () => void } {
   const [held, setHeld] = useState<HeldCatalogueImage | null>(null);
   const [attempt, setAttempt] = useState(0);
   const url = useRef<string | null>(null);
@@ -68,8 +75,8 @@ export function useCatalogueImage(sha256: string | null, active: boolean | null 
   useLayoutEffect(() => {
     const now = run.current;
     if (!sha256 || active !== true || !now || now.shown || now.cancel) return;
-    now.cancel = covers.ask(sha256, now.show);
-  }, [sha256, attempt, drawn, active]);
+    now.cancel = covers.ask(sha256, now.show, priority);
+  }, [sha256, attempt, drawn, active, priority]);
 
   const retry = useCallback(() => {
     // Asked again because it couldn't be drawn, or wasn't given: the next answer is read afresh.

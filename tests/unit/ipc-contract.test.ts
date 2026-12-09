@@ -133,6 +133,10 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('project:reviewPackageChange', [{ remove: 'marked', add: undefined }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:reviewPackageChange', [{ update: ['zod@4.2.0', 'marked@16.0.0'] }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:setPackageAdvisoryConsent', ['w1', true])).toEqual(['w1', true]);
+    // A catalogue picture's priority (#5144): left out, or the open design's or a gallery card's.
+    expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64)])).toEqual(['a'.repeat(64)]);
+    expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'open'])).toEqual(['a'.repeat(64), 'open']);
+    expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'gallery'])).toEqual(['a'.repeat(64), 'gallery']);
     expect(checkIpcArgs('project:cancelPackageChange', ['w1'])).toEqual(['w1']);
     const headers = [['Accept', 'application/json']];
     expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
@@ -193,6 +197,7 @@ describe('the IPC contract', () => {
     expect(`${leaked.message} ${JSON.stringify(leaked.issues)}`).not.toContain('sk-live-secret');
     expect(String(refusal('ai:connect', ['openai', { key: 'sk-live-secret' }]))).not.toContain('sk-live-secret');
     expect(refusal('projects:removeRecent', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    expect(refusal('app:catalogueImage', ['a'.repeat(64), 'first'])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('projects:removeRecent', ['/a', '/b'])).toMatchObject({ issues: [{ index: 1, expects: 'left out', got: 'a string' }] });
     expect(refusal('app:info', [{}])).toMatchObject({ issues: [{ index: 0, expects: 'left out', got: 'an object' }] });
     for (const batch of [null, 'x', [], { operations: 'x' }, new Date(0)])

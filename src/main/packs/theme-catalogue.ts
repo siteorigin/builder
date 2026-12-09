@@ -18,10 +18,11 @@ import { join } from 'node:path';
 import {
   catalogueRelease,
   discoveryProblem,
-  offeredReleases,
+  listedReleases,
   releaseForPin,
   type AppCompatibility,
   type CatalogueFile,
+  type CatalogueIndex,
   type CatalogueRelease,
   type CatalogueReleaseProblem
 } from '@catalogue/catalogue-index';
@@ -155,6 +156,23 @@ const sameTag = (a: string, b: string) => a.replace(/^W\//, '') === b.replace(/^
 const iso = (at: Date) => (Number.isFinite(at.getTime()) ? at.toISOString() : new Date(0).toISOString());
 const minute = (stamp: string) => `${stamp.slice(0, 16).replace('T', ' ')} UTC`;
 
+/**
+ * The pictures (covers #5062 and full-length renders #5139) of the releases `index` offers an app like `app`, by digest, as the index lists them: the newest release's
+ * address for one listed more than once, and null for one listed with two sizes. Made once per index, so asking for a
+ * picture never walks the catalogue. Whether the index may be used at all is the caller's (discoveryProblem).
+ */
+export function offeredPictures(index: CatalogueIndex, app: AppCompatibility): ReadonlyMap<string, CatalogueFile | null> {
+  const found = new Map<string, CatalogueFile | null>();
+  for (const { releases } of listedReleases(index, app))
+    for (const release of releases)
+      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])]) {
+        if (!found.has(picture.sha256)) found.set(picture.sha256, { url: picture.url, size: picture.size, sha256: picture.sha256 });
+        // One picture is one size: an index that says otherwise says nothing it can be checked against.
+        else if (found.get(picture.sha256)?.size !== picture.size) found.set(picture.sha256, null);
+      }
+  return found;
+}
+
 /** A test's fixture: the signed index and the public key beside it, each read only within its limit. */
 export async function readCatalogueFixture(dir: string): Promise<{ file: Uint8Array; key: string }> {
   const read = async (name: string, max: number) => {
@@ -206,6 +224,9 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   /** The checks in a row that failed, and when the last of them ended (uptime), which checkIfDue backs off from. */
   let failures = 0;
   let failedAt = 0;
+
+  /** Each index's offered pictures by digest, made once the first picture of it is asked for (offeredPictures). */
+  const covers = new WeakMap<CatalogueIndex, ReadonlyMap<string, CatalogueFile | null>>();
 
   /** Why there is no index to show, or null when there is one. */
   const missing = (): string | null =>
@@ -504,19 +525,12 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     async offeredPicture(sha256) {
       await load();
       if (unavailable || !shown) return null;
-      const offered = offeredReleases(shown.verified.index, app, now());
-      if (!offered.ok) return null;
-      let found: CatalogueFile | null = null;
-      for (const { releases } of offered.themes)
-        for (const release of releases)
-          for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])]) {
-            if (picture.sha256 !== sha256) continue;
-            // One picture is one size: an index that says otherwise, as a cover or a render, says nothing it can be
-            // checked against.
-            if (found && found.size !== picture.size) return null;
-            found ??= { url: picture.url, size: picture.size, sha256: picture.sha256 };
-          }
-      return found;
+      const { index } = shown.verified;
+      // Whether the index may be used now is the only part that moves with the clock; the covers it offers are not.
+      if (discoveryProblem(index, now())) return null;
+      let found = covers.get(index);
+      if (!found) covers.set(index, (found = offeredPictures(index, app)));
+      return found.get(sha256) ?? null;
     },
     installedChanged: () => emit(),
     busy: () => running !== null || saving !== null,
