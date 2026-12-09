@@ -961,6 +961,18 @@ export class Controller {
     return this.lifecycle.unlock();
   }
 
+  /** The project open now, as far as its missing theme goes (#4993, packs/missing-theme.ts), or null. */
+  missingThemeProject(): { opening: string; state: ProjectSession['state']; readOnly: ProjectSession['readOnly'] } | null {
+    const s = this.session;
+    const opening = this.lifecycle.workspaceKey;
+    return s && opening && !this.lifecycle.closing ? { opening, state: s.state, readOnly: s.readOnly } : null;
+  }
+
+  /** Reopen the project open read-only for want of its theme, now that it is installed (#4993). */
+  reopenWithTheme(opening: string): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    return this.lifecycle.reopenWithTheme(opening);
+  }
+
   setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
     return this.lifecycle.setEditingMode(opening, mode);
   }

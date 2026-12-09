@@ -204,6 +204,14 @@ describe('the IPC contract', () => {
     for (const bad of [{ ...install, digest: undefined }, { ...install, version: 1 }, 'studio', null])
       expect(refusal('app:installCatalogueTheme', [bad])).toMatchObject({ channel: 'app:installCatalogueTheme', issues: [{ index: 0 }] });
     expect(refusal('app:cancelCatalogueThemeInstall', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    // Downloading a project's missing theme names the opening, then the request and the release it was offered (#4993).
+    const missing = { requestId: 'r1', version: '1.0.0', digest: 'a'.repeat(64) };
+    expect(checkIpcArgs('project:installMissingTheme', ['w1', missing])).toEqual(['w1', missing]);
+    expect(refusal('project:installMissingTheme', [missing])).toMatchObject({ issues: [{ index: 0 }, { index: 1, got: 'left out' }] });
+    expect(refusal('project:installMissingTheme', ['w1', { ...missing, digest: 1 }])).toMatchObject({ issues: [{ index: 1 }] });
+    expect(refusal('project:missingTheme', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    expect(checkIpcArgs('project:missingTheme', ['w1', true])).toEqual(['w1', true]);
+    expect(refusal('project:missingTheme', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({

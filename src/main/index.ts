@@ -73,6 +73,7 @@ import {
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
 import { installCatalogueRelease } from './packs/install-catalogue';
+import { installMissingTheme, missingThemeOffer } from './packs/missing-theme';
 import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
@@ -302,7 +303,7 @@ import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
-import type { ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import type { MissingThemeOffer, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import { AppClipboard } from './app-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
@@ -589,6 +590,15 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
     catalogueInstalls.delete(requestId);
     settle();
   }
+}
+
+/** The openings whose missing theme asked for a check of the catalogue: one each, so an offline one asks no more. */
+const checkedForOpening = new Set<string>();
+
+/** What the project open now can do about its missing theme (#4993), from the catalogue as this launch has it. */
+function currentMissingThemeOffer(): MissingThemeOffer | null {
+  const project = controller.missingThemeProject();
+  return project ? missingThemeOffer(project, themeCatalogueService(), committedPackIds()) : null;
 }
 
 /**
@@ -1876,6 +1886,40 @@ function registerIpc() {
   });
   handle('app:cancelCatalogueThemeInstall', (requestId: string) => {
     catalogueInstalls.get(requestId)?.abort.abort();
+  });
+  // A project open read-only for want of its theme (#4993): what the catalogue offers for it, and downloading that and
+  // reopening the project to edit it. Cancel is app:cancelCatalogueThemeInstall with the same request.
+  handle('project:missingTheme', async (opening: string, check?: boolean) => {
+    if (controller.missingThemeProject()?.opening !== opening) return null;
+    const catalogue = themeCatalogueService();
+    await catalogue.ready();
+    // Check again, asked for by the person once they are back online: the check under way, or a new one.
+    if (check) await catalogue.check();
+    // Another project opened while the saved catalogue was read: this request was for the one before.
+    if (controller.missingThemeProject()?.opening !== opening) return null;
+    const offer = currentMissingThemeOffer();
+    // No catalogue yet (its first check waits until launch has settled): checked now, once for each opening, and
+    // `theme-catalog:changed` brings the answer.
+    if (offer?.state === 'offline' && !checkedForOpening.has(opening)) {
+      checkedForOpening.add(opening);
+      void catalogue.check();
+    }
+    return offer;
+  });
+  handle('project:installMissingTheme', (opening: string, request: { requestId: string; version: string; digest: string }) => {
+    const { requestId, version, digest } = request;
+    if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
+    if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
+    return installMissingTheme(
+      { opening, requestId, version, digest },
+      {
+        current: () => controller.missingThemeProject(),
+        offer: currentMissingThemeOffer,
+        install: installFromCatalogue,
+        reopen: (key) => controller.reopenWithTheme(key)
+      }
+    );
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };

@@ -440,6 +440,26 @@
     flex: none;
     align-self: center;
   }
+  /* A missing theme's download (#4993), under the read-only reason it repairs. */
+  .missing-theme {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .missing-theme p {
+    margin: 0;
+  }
+  .missing-theme .missing-theme-status:not(:empty) {
+    margin-top: 4px;
+    color: var(--text-2);
+  }
+  .missing-theme .missing-theme-status.failed {
+    color: var(--red);
+  }
+  .missing-theme .missing-theme-note {
+    color: var(--text-2);
+  }
   .health-group h3 {
     display: flex;
     width: fit-content;

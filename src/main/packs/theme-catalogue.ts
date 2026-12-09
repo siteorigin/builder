@@ -17,6 +17,7 @@ import {
   catalogueRelease,
   discoveryProblem,
   offeredReleases,
+  releaseForPin,
   type AppCompatibility,
   type CatalogueFile,
   type CatalogueRelease,
@@ -80,6 +81,12 @@ export interface ThemeCatalogue {
    * an index accepted while it downloaded may have withdrawn it, or the one it had may have expired.
    */
   release(want: { theme: string; version: string; digest?: string }): CatalogueReleaseLookup;
+  /**
+   * The release that repairs a project whose theme is not installed (releaseForPin: the exact one it pins first, else a
+   * newer one), with the theme's name, from the newest index this launch verified; or why none, `no-catalog` when there
+   * is no index. Answered at once, never waiting for the network.
+   */
+  forPin(pin: { theme: string; version: string; digest?: string }): PinnedReleaseLookup;
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
   /**
@@ -107,6 +114,10 @@ export interface ThemeCatalogue {
 /** The release the catalogue may install, or why not: catalogueRelease's answer, or `no-catalog` when there is no index. */
 export type CatalogueReleaseLookup =
   { ok: true; release: CatalogueRelease } | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
+
+/** The release that repairs a project's missing theme, or why none: releaseForPin's answer, or `no-catalog`. */
+export type PinnedReleaseLookup =
+  Exclude<ReturnType<typeof releaseForPin>, { ok: false }> | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
 
 /** The index shown: the last one accepted, with where and when it was fetched. */
 interface Shown {
@@ -408,6 +419,11 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       if (none || !shown || !ready) return { ok: false, code: 'no-catalog', reason: none ?? 'The theme catalog has not been read yet.' };
       const found = catalogueRelease(shown.verified.index, want, app, now());
       return found.ok ? { ok: true, release: found.release } : found;
+    },
+    forPin(pin) {
+      const none = missing();
+      if (none || !shown || !ready) return { ok: false, code: 'no-catalog', reason: none ?? 'The theme catalog has not been read yet.' };
+      return releaseForPin(shown.verified.index, pin, app, now());
     },
     check,
     async offeredCover(sha256) {

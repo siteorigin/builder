@@ -201,3 +201,43 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
  */
 export type CatalogueImage =
   { state: 'ready'; type: string; bytes: Uint8Array } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
+
+/**
+ * What a project open read-only for want of its theme (#4993) can do about it, as Project health offers it:
+ * - `download`: the release that repairs it, `exact` when it is the very release the project pins, else the newest one
+ *   the pin accepts (`instead` says why not the exact one), with the archive's size;
+ * - `installed`: the release it needs is installed now, so reopening it edits it;
+ * - `offline`: there is no theme catalog to download it from now (`reason`), so it can be downloaded once online;
+ * - `unavailable`: the catalog has no release that repairs it, and why, with what to do instead.
+ */
+export type MissingThemeOffer =
+  | {
+      state: 'download';
+      theme: string;
+      name: string;
+      /** The release the project pins. */
+      pinned: string;
+      version: string;
+      digest: string;
+      /** The archive's size in bytes. */
+      size: number;
+      exact: boolean;
+      instead?: string;
+    }
+  /** `pinned` and `digest` are the lock's, which a reopening names. */
+  | { state: 'installed'; theme: string; pinned: string; digest: string }
+  | { state: 'offline'; theme: string; pinned: string; reason: string }
+  | { state: 'unavailable'; theme: string; pinned: string; reason: string };
+
+/** What came of downloading a project's missing theme and reopening it to edit (#4993). */
+export type MissingThemeInstallResult =
+  | { ok: true }
+  | {
+      ok: false;
+      message: string;
+      canceled?: true;
+      /** The theme was installed, but the project was not reopened (`message` says why). */
+      installed?: true;
+      /** What the catalogue offers changed since the offer shown: ask again before downloading. */
+      changed?: true;
+    };

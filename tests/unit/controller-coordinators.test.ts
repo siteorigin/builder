@@ -116,6 +116,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'repairDamaged',
       'trustAndOpen',
       'unlock',
+      'reopenWithTheme',
       'setEditingMode',
       'setPublishPostsLive',
       'setProjectName',

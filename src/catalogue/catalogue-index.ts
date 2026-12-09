@@ -300,3 +300,52 @@ export function catalogueRelease(
     return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };
 }
+
+/**
+ * The release that repairs a project whose theme is not installed here (#4993), from what its pin names (a theme and
+ * version, and the digest when the lock records one):
+ * - the exact release first, listed or archived (catalogueRelease);
+ * - only when that one is withdrawn, or the catalogue no longer has it for this app (none, another copy, or one that
+ *   does not run here), the newest listed release that runs here, no revocation names, and is newer than the pin, which
+ *   accepts a newer release (themePinProblem). `instead` says why the exact release is not the one;
+ * - otherwise why none can be fetched, and what to do instead, in words a person reads. An index that may not be used
+ *   now (`not-current`) offers nothing in its place.
+ */
+export function releaseForPin(
+  index: CatalogueIndex,
+  pin: { theme: string; version: string; digest?: string },
+  app: AppCompatibility,
+  now: Date
+):
+  | { ok: true; theme: CatalogueTheme; release: CatalogueRelease; exact: true }
+  | { ok: true; theme: CatalogueTheme; release: CatalogueRelease; exact: false; instead: string }
+  | { ok: false; code: CatalogueReleaseProblem; reason: string } {
+  const exact = catalogueRelease(index, pin, app, now);
+  if (exact.ok) return { ...exact, exact: true };
+  if (exact.code === 'not-current') {
+    // Revocations never lapse: a withdrawn pin says so whether or not the index may be used now.
+    const own = pin.digest === undefined ? null : revocationOf(index.revoked, pin);
+    const name = index.themes.find((x) => x.id === pin.theme)?.name ?? `"${pin.theme}"`;
+    return own ? { ...exact, reason: `SiteOrigin withdrew ${name} ${pin.version}: ${own.reason} ${exact.reason}` } : exact;
+  }
+  const t = index.themes.find((x) => x.id === pin.theme);
+  const newer = t?.releases
+    .filter(
+      (r) => r.status === 'listed' && runsIn(r, app) && !revocationOf(index.revoked, r) && comparePackVersions(r.version, pin.version) > 0
+    )
+    .sort((a, b) => comparePackVersions(b.version, a.version))[0];
+  if (t && newer) return { ok: true, theme: t, release: newer, exact: false, instead: exact.reason };
+  const name = t?.name ?? `"${pin.theme}"`;
+  // A newer release built for another version of the app: updating SiteOrigin Builder may bring one in reach.
+  const later = t?.releases.some(
+    (r) =>
+      r.status === 'listed' &&
+      !revocationOf(index.revoked, r) &&
+      comparePackVersions(r.version, pin.version) > 0 &&
+      (r.compatibility.app.below === undefined || comparePackVersions(app.version, r.compatibility.app.below) < 0)
+  );
+  const what = later
+    ? `No newer release of ${name} runs in this version of SiteOrigin Builder either: update SiteOrigin Builder, then download it.`
+    : `The theme catalog has no newer release of ${name}: open the project where ${name} is installed and switch it to another theme to edit it here.`;
+  return { ok: false, code: exact.code, reason: `${exact.reason} ${what}` };
+}
