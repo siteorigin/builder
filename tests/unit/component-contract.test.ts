@@ -100,7 +100,10 @@ describe('making a field of the design one each placement fills in', () => {
     const before = generateProject(h.s).get('src/routes/+page.svelte')!;
     expect(before.split('Summer hours').length - 1).toBe(0); // the design's text lives in the component file
     const heading = h.node(h.s, 'n_head01');
-    expect(designContent(h.def(h.s), heading)).toMatchObject([{ field: 'text', source: 'design', value: 'Summer hours' }]);
+    expect(designContent(h.def(h.s), heading)).toMatchObject([
+      { field: 'text', source: 'design', value: 'Summer hours' },
+      { field: 'link', source: 'design', value: { type: 'none', target: '' } }
+    ]);
 
     const plan = bindNewProperty(h.s, h.def(h.s), heading, 'text', 'Opening hours')!;
     expect(plan.prop).toBe('openingHours');
@@ -123,7 +126,8 @@ describe('making a field of the design one each placement fills in', () => {
     expect(errors(s)).toEqual([]);
     expect((h.node(s, 'n_head01') as TextNode).text).toEqual({ $prop: 'openingHours' });
     expect(designContent(h.def(s), h.node(s, 'n_head01'))).toMatchObject([
-      { field: 'text', source: 'default', prop: 'openingHours', value: 'Summer hours' }
+      { field: 'text', source: 'default', prop: 'openingHours', value: 'Summer hours' },
+      { field: 'link', source: 'design', value: { type: 'none', target: '' } }
     ]);
     // Every placement shows it through the default: none was given a value, and each placement's Content lists it.
     for (const p of placed(s, h.defId)) expect(Object.hasOwn(p.props, 'openingHours')).toBe(false);
@@ -321,7 +325,10 @@ describe('showing an existing property, and making a field the same everywhere a
     expect((hero.def(s).tree!.nodes.heading as TextNode).text).toBe(def.properties.heading.default);
     expect(hero.def(s).properties.heading).toBeTruthy();
     expect((home(s).nodes[first.id] as InstanceNode).props.heading).toEqual(own);
-    expect(designContent(hero.def(s), hero.def(s).tree!.nodes.heading)).toMatchObject([{ field: 'text', source: 'design' }]);
+    expect(designContent(hero.def(s), hero.def(s).tree!.nodes.heading)).toMatchObject([
+      { field: 'text', source: 'design' },
+      { field: 'link', source: 'design', value: { type: 'none', target: '' } }
+    ]);
     // Binding it again shows each placement's own value once more.
     s = apply(s, [bindExistingOp(hero.def(s), 'heading', 'text', { $prop: 'heading' })]);
     expect((hero.def(s).tree!.nodes.heading as TextNode).text).toEqual({ $prop: 'heading' });

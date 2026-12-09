@@ -52,8 +52,10 @@ describe('Edit everywhere offers the content a design owns', () => {
     const hero = forked('hero.split');
     const def = hero.def(hero.s);
     const node = (id: string) => def.tree!.nodes[id];
+    // Plain words can lead somewhere as a whole (#5040): a heading offers a destination, none until one is chosen.
     expect(designContent(def, node('heading'))).toMatchObject([
-      { field: 'text', source: 'default', prop: 'heading', value: def.properties.heading.default }
+      { field: 'text', source: 'default', prop: 'heading', value: def.properties.heading.default },
+      { field: 'link', source: 'design', value: { type: 'none', target: '' } }
     ]);
     expect(designContent(def, node('primary'))).toMatchObject([
       { field: 'label', source: 'default', prop: 'primaryLabel' },

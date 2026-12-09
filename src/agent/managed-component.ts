@@ -259,9 +259,8 @@ const DESIGN_NODES = [
       datetime: bindable(z.string())
         .optional()
         .describe('A YYYY-MM-DD date (or YYYY-MM-DDTHH:MM date and time) the text states, rendered as a <time>.'),
-      link: bindable(LINK)
-        .optional()
-        .describe('Plain text only: makes its words one link inside its own tag, so a heading stays a heading (<h2><a>…</a></h2>).'),
+      // Plain text only: its words as one link inside its tag (a linked heading).
+      link: bindable(LINK).optional(),
       appear: TEXT_APPEAR,
       appearDelay: APPEAR_DELAY,
       styles: STYLES,

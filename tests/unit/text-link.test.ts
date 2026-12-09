@@ -209,6 +209,8 @@ describe('a page’s linked heading', () => {
     expect(node(empty).link).toEqual({ type: 'url', target: 'https://example.com/work' });
     const html = await (await renderSite(empty))('src/routes/+page.svelte');
     expect(html).not.toContain('https://example.com/work');
+    // Nor is it among the site's links, which a link to a draft would hold up an export for.
+    expect(siteLinks(publishedState(empty)).some((l) => l.nodeId === 'n_title')).toBe(false);
   });
 
   it('can be retargeted in content mode, never given or relieved of its link', () => {

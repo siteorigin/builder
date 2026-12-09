@@ -265,7 +265,7 @@ describe('choosing the definition tools', () => {
     // A selected node that is already a part offers its content but nothing to expose (its level is a property's,
     // so not its tag), and cannot remove the root.
     const leaf = definitionTools(state, { definitionId: id, nodeId: 'heading' })!;
-    expect(Object.keys(prop(tool(leaf, 'edit_definition_node'), 'content').properties!)).toEqual(['text', 'appear', 'appearDelay']);
+    expect(Object.keys(prop(tool(leaf, 'edit_definition_node'), 'content').properties!)).toEqual(['text', 'link', 'appear', 'appearDelay']);
     expect(tool(leaf, 'edit_definition_node').parameters).not.toHaveProperty('properties.exposeAsPart');
     expect(names(leaf)).not.toContain('insert_definition_node');
     expect(prop(tool(whole, 'remove_definition_node'), 'nodeId').enum).not.toContain(def.tree!.rootIds[0]);

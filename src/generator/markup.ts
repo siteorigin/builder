@@ -2646,7 +2646,7 @@ function linkedContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: st
   useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);
   const link = isBinding(l) ? bindExpr(ctx, l) : js(resolveLink(l as LinkValue, ctx.rctx));
   const linked = `<SoLink link={${link}} inline>${content}</SoLink>`;
-  return isBinding(node.text) ? `{#if String(${val} ?? '').trim()}${linked}{:else}${content}{/if}` : linked;
+  return isBinding(node.text) ? `{#if (${val} ?? '').toString().trim()}${linked}{:else}${content}{/if}` : linked;
 }
 
 /**

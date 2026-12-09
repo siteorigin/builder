@@ -342,12 +342,6 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
         ? { type: 'richtext', label: titleCase(name), default: clone(n.text as RichText) }
         : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading };
       n.text = { $prop: name };
-      // Where linked words lead is each placement's too, as a button's destination is.
-      if (!n.rich && n.link !== undefined && n.link !== null && !isBinding(n.link)) {
-        const key = propName(`${name}Link`);
-        properties[key] = { type: 'link', label: `${titleCase(name)} link`, default: clone(n.link) };
-        n.link = { $prop: key };
-      }
       part(name);
     } else if (n.kind === 'image' && !isBinding(n.image)) {
       const name = propName('image');
@@ -373,6 +367,15 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       n.icon = { $prop: name };
       part(name);
     }
+  }
+  // Where linked words lead is each placement's too, as a button's destination is, whatever the words read.
+  for (const n of Object.values(defTree.nodes)) {
+    if (n.kind !== 'text' || n.rich || n.link === undefined || n.link === null || isBinding(n.link)) continue;
+    const words =
+      isBinding(n.text) && '$prop' in n.text ? n.text.$prop : typeof n.tag === 'string' && /^h\d$/.test(n.tag) ? 'heading' : 'text';
+    const key = propName(`${words}Link`);
+    properties[key] = { type: 'link', label: `${titleCase(words)} link`, default: clone(n.link) };
+    n.link = { $prop: key };
   }
   const def: ComponentDefinition = {
     schemaVersion: SCHEMA_VERSION,
