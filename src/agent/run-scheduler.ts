@@ -1,0 +1,144 @@
+/**
+ * Which of the AI requests waiting may start now (#5169), decided from what each one needs, never from timing.
+ *
+ * A request holds what it needs from when it starts until it has ended, every model call and tool round of its turn
+ * included:
+ * - `canvas`: a request that may change the site (an edit) holds the live project, so another edit waits for it. A
+ *   question changes nothing and needs no canvas.
+ * - `local`: a request whose model runs on a server on this computer (a loopback `local` server, or the model bundled
+ *   with the app) holds that server's one working slot, so another one for this computer waits for it whatever it is.
+ *   Two threads taking turns on one consumer GPU would push each other's prompt out of its cache at every step.
+ *
+ * A question to a hosted model needs neither, and starts at once beside anything going. A waiting request keeps its
+ * place: one that waits for something holds it for itself too, so nothing admitted after it goes ahead in that line,
+ * and nothing waits forever behind newer requests.
+ *
+ * Requests waiting for this computer's model take turns in the order that keeps the most of the server's cache: the
+ * one whose conversation shares the longest run of messages with the conversation the server worked on last goes
+ * first, so forks of one conversation (#5166), which keep their parent's messages by ID, go one after another before
+ * unrelated threads. Ties keep the order they were sent in.
+ */
+
+/** Where a request's model runs: on this computer, or a hosted provider's servers. */
+export type RunLane = 'local' | 'hosted';
+
+/** What a request holds while it runs: the live project, or this computer's model. */
+export type RunResource = 'canvas' | 'local';
+
+/** A request as the scheduler weighs it. */
+export interface SchedulerRun {
+  id: string;
+  /** ask: a read-only question; edit: a request that may change the site. */
+  mode: 'edit' | 'ask';
+  lane: RunLane;
+  /** Started (holding what it needs) or still waiting. */
+  started: boolean;
+  /** When it was admitted, as a count: the lower one was sent first. */
+  seq: number;
+  /**
+   * The IDs of the messages its model is sent before its own request, oldest first: what a local server's cache can
+   * keep from one request to the next. Only read for requests on this computer.
+   */
+  prefix: readonly string[];
+}
+
+/** What the scheduler decided: the requests to start now, and where each one still waiting stands. */
+export interface SchedulerPlan {
+  /** The waiting requests to start now, in the order to start them. */
+  start: string[];
+  /**
+   * Each request still waiting after those start, in the order they will be weighed, with its place in line: 1 when
+   * nothing still waiting goes before it in any line it waits in.
+   */
+  waiting: Array<{ id: string; position: number }>;
+}
+
+/** What request `run` holds while it runs. */
+export function resourcesOf(run: Pick<SchedulerRun, 'mode' | 'lane'>): RunResource[] {
+  const held: RunResource[] = [];
+  if (run.mode === 'edit') held.push('canvas');
+  if (run.lane === 'local') held.push('local');
+  return held;
+}
+
+/** How many messages `a` and `b` share from their start. */
+export function sharedPrefix(a: readonly string[], b: readonly string[]): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+
+/**
+ * The requests waiting for this computer's model, in the order they take it: each next one the one sharing the most
+ * messages with the conversation before it (the server's last, `anchor`, for the first), ties in the order sent.
+ */
+export function localOrder<T extends Pick<SchedulerRun, 'seq' | 'prefix'>>(waiting: readonly T[], anchor: readonly string[] | null): T[] {
+  const left = [...waiting].sort((a, b) => a.seq - b.seq);
+  const order: T[] = [];
+  let last = anchor ?? [];
+  while (left.length) {
+    let best = 0;
+    let most = -1;
+    for (let i = 0; i < left.length; i++) {
+      const shared = sharedPrefix(last, left[i].prefix);
+      if (shared > most) {
+        most = shared;
+        best = i;
+      }
+    }
+    const [next] = left.splice(best, 1);
+    order.push(next);
+    last = next.prefix;
+  }
+  return order;
+}
+
+/**
+ * The order waiting requests are weighed in: the order they were sent, except that those for this computer's model
+ * take the places those requests had among the rest in the order localOrder gives them.
+ */
+export function waitingOrder<T extends SchedulerRun>(waiting: readonly T[], anchor: readonly string[] | null): T[] {
+  const sent = [...waiting].sort((a, b) => a.seq - b.seq);
+  const local = localOrder(
+    sent.filter((r) => r.lane === 'local'),
+    anchor
+  );
+  let next = 0;
+  return sent.map((r) => (r.lane === 'local' ? local[next++] : r));
+}
+
+/**
+ * Plan which of `runs`' waiting requests start now. `anchor`: the messages of the conversation this computer's model
+ * is working on, or worked on last (null when none), whose cache the next local request may keep.
+ */
+export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[] | null): SchedulerPlan {
+  const held = new Set<RunResource>();
+  for (const run of runs) if (run.started) for (const r of resourcesOf(run)) held.add(r);
+  // One going on this computer is what its server holds now: the next one is weighed against it.
+  const going = runs.find((r) => r.started && r.lane === 'local');
+  const order = waitingOrder(
+    runs.filter((r) => !r.started),
+    going ? going.prefix : anchor
+  );
+  // What a request still waiting has kept its place for: nothing after it in that line goes first.
+  const kept = new Set<RunResource>();
+  const start: string[] = [];
+  const still: SchedulerRun[] = [];
+  for (const run of order) {
+    const needs = resourcesOf(run);
+    if (needs.every((r) => !held.has(r) && !kept.has(r))) {
+      for (const r of needs) held.add(r);
+      start.push(run.id);
+    } else {
+      for (const r of needs) kept.add(r);
+      still.push(run);
+    }
+  }
+  const waiting = still.map((run, i) => {
+    const needs = resourcesOf(run);
+    const ahead = still.slice(0, i).filter((o) => resourcesOf(o).some((r) => needs.includes(r))).length;
+    return { id: run.id, position: ahead + 1 };
+  });
+  return { start, waiting };
+}
