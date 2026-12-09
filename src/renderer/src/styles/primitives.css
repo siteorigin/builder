@@ -2660,7 +2660,7 @@
   }
   /* A status notice above a decision takes the decisions' column, so icons and edges line up down the stack; alone it
      keeps to its words. */
-  .toasts:has(.toast:is(.held, .rename-offer, .live-request)) .toast {
+  .toasts:has(.toast:is(.held, .rename-offer, .live-request, .host-theme)) .toast {
     width: var(--notice-width);
   }
   .toasts .toast-group {
@@ -2796,24 +2796,24 @@
   }
   /* A decision (an edit kept while the AI works, an offer after a rename, a join request) stays until it is answered:
      a card in the one column width, its title first, then why it waits, then its answers lined up with the text. */
-  .toast:is(.held, .rename-offer, .live-request) {
+  .toast:is(.held, .rename-offer, .live-request, .host-theme) {
     width: var(--notice-width);
     padding: 12px 14px;
   }
-  .toast:is(.held, .rename-offer, .live-request) > svg {
+  .toast:is(.held, .rename-offer, .live-request, .host-theme) > svg {
     margin-top: 2px;
   }
-  .toast:is(.held, .rename-offer) :is(.held-body, .rename-offer-body) {
+  .toast:is(.held, .rename-offer, .host-theme) :is(.held-body, .rename-offer-body, .host-theme-body) {
     display: flex;
     flex-direction: column;
     gap: 4px;
     min-width: 0;
   }
-  .toast:is(.held, .rename-offer) :is(.held-where, .rename-offer-title) {
+  .toast:is(.held, .rename-offer, .host-theme) :is(.held-where, .rename-offer-title, .host-theme-title) {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .toast:is(.held, .rename-offer) :is(.held-actions, .rename-offer-actions) {
+  .toast:is(.held, .rename-offer, .host-theme) :is(.held-actions, .rename-offer-actions, .host-theme-actions) {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -2839,7 +2839,7 @@
   /* A short window keeps the canvas: decision cards sit closer, and a quote shows two lines before it scrolls; one,
      once the stack is crowded. */
   @media (max-height: 780px) {
-    .toast:is(.held, .rename-offer, .live-request) {
+    .toast:is(.held, .rename-offer, .live-request, .host-theme) {
       padding-block: 9px;
     }
     .toast.held .held-text {
@@ -2860,7 +2860,7 @@
   body.dialog-open .toast .notice-later {
     display: block;
   }
-  body.dialog-open .toast :is(.btn, .held-actions, .rename-offer-actions) {
+  body.dialog-open .toast :is(.btn, .held-actions, .rename-offer-actions, .host-theme-actions) {
     display: none;
   }
   body.dialog-open .toast {

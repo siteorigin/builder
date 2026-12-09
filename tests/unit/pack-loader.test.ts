@@ -2511,6 +2511,18 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
       ok: false,
       message: expect.stringMatching(/newer/)
     });
+    // Asked to keep what did not load (a live session's guest, #4995): the release loaded from its folder is replaced,
+    // and anything else in its place is left as it is.
+    const before = readFileSync(join(themes, 'studio', 'pack.json'), 'utf8');
+    writeFileSync(join(themes, 'studio', 'pack.json'), '{ "id": "studio", ');
+    expect(await installPackFile(file, themes, new Set(), { keepUnloaded: true })).toMatchObject({ ok: false, reason: 'clash' });
+    expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe('{ "id": "studio", ');
+    writeFileSync(join(themes, 'studio', 'pack.json'), before);
+    const version = (JSON.parse(before) as { version: string }).version;
+    expect(await installPackFile(file, themes, new Set(), { keepUnloaded: true, installedVersion: () => version })).toMatchObject({
+      ok: true,
+      replaced: version
+    });
     // A damaged release leaves the installed one as it was.
     edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
     const bad = join(src, 'bad.sopack');

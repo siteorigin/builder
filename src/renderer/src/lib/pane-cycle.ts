@@ -13,11 +13,11 @@ export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai
 const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], [contenteditable="true"]';
 
 /**
- * The notices that wait for an answer (a page rename's label offer, a live session's join request, an edit held back),
- * drawn with the notifications outside the editor (components/ui.tsx, Toasts). Status notices are not among them: they
- * go by themselves, and Tab still reaches them.
+ * The notices that wait for an answer (a page rename's label offer, a live session's join request or the host's theme
+ * offered to a guest, an edit held back), drawn with the notifications outside the editor (components/ui.tsx, Toasts).
+ * Status notices are not among them: they go by themselves, and Tab still reaches them.
  */
-const DECISIONS = '.toasts .toast:is(.held, .rename-offer, .live-request)';
+const DECISIONS = '.toasts .toast:is(.held, .rename-offer, .live-request, .host-theme)';
 
 /** Whether focus can rest on this control and be come back to: Tab reaches it now. */
 const tabStop = (el: Element | null | undefined): el is HTMLElement => canFocus(el) && el.matches(FOCUSABLE) && el.tabIndex >= 0;

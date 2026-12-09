@@ -95,7 +95,21 @@ export interface ThemeInstallRequest {
    * then is the one used, so nothing is downloaded and none is replaced: the answer is `ok` with `already`.
    */
   ifMissing?: boolean;
+  /**
+   * For a live session's guest, the release its host names (#4995, catalogue/host-themes.ts): installed only while no
+   * release of the theme is loaded, or an older first-party one that it updates; done already when that very release is
+   * loaded; refused (`clash`) when another release is loaded that it must not replace.
+   */
+  guest?: boolean;
 }
+
+/**
+ * Whether the catalogue can install a release now (#4995): the size of its download and the theme's name as the index
+ * lists it, or why not (catalogueRelease's problems, or `no-catalog` when there is no index to look in), in words a
+ * person reads. Found listed or archived.
+ */
+export type CatalogueReleaseInfo =
+  { ok: true; size: number; name?: string } | { ok: false; reason: CatalogueReleaseProblem | 'no-catalog'; message: string };
 
 /**
  * Where an install from the catalogue has got to: waiting for the theme changes queued before it, downloading
@@ -117,8 +131,9 @@ export interface ThemeInstallProgress {
  *   bytes than it names (`size`, `hash`);
  * - the archive is not a release SiteOrigin signed (`unsigned`, `signature`), or not the one the catalogue names
  *   (`mismatch`), or does not load (`refused`);
- * - a project, an AI run or its checkpoint uses the theme (`in-use`), a newer release is installed (`downgrade`), the
- *   same request is already under way (`busy`), or the disk failed (`failed`).
+ * - a project, an AI run or its checkpoint uses the theme (`in-use`), a newer release is installed (`downgrade`),
+ *   another release a live session's guest must not replace is loaded (`clash`), the same request is already under way
+ *   (`busy`), or the disk failed (`failed`).
  */
 export type ThemeInstallFailure =
   | CatalogueReleaseProblem
@@ -133,6 +148,7 @@ export type ThemeInstallFailure =
   | 'refused'
   | 'in-use'
   | 'downgrade'
+  | 'clash'
   | 'busy'
   | 'failed';
 

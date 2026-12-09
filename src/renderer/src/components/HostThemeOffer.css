@@ -1,0 +1,53 @@
+@layer components {
+  /* The card, its title and its answers are the notices' decision card (primitives.css). A long theme name wraps. */
+  .toast.host-theme .host-theme-body {
+    overflow-wrap: anywhere;
+  }
+  .toast.host-theme .host-theme-status {
+    color: var(--notice-ink-2);
+    font-size: 12px;
+  }
+  /* Why the last install did not go in: in the card's own ink, so it reads before the quieter size line it replaces. */
+  .toast.host-theme .host-theme-status.problem {
+    color: inherit;
+  }
+  /* The download's progress, in the notice's own ink: a bar of its own, or a sweep while its size is not known yet. */
+  .toast.host-theme .host-theme-bar {
+    position: relative;
+    height: 4px;
+    margin-top: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--notice-ink) 18%, transparent);
+    overflow: hidden;
+  }
+  .toast.host-theme .host-theme-bar > span {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    background: var(--notice-ink);
+    border-radius: inherit;
+  }
+  .toast.host-theme .host-theme-bar > span.busy {
+    width: 30%;
+    animation: host-theme-sweep 1.2s ease-in-out infinite;
+  }
+  @keyframes host-theme-sweep {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast.host-theme .host-theme-bar > span.busy {
+      animation: none;
+      width: 100%;
+      opacity: 0.5;
+    }
+  }
+  /* A dialog makes the editor inert: the offer keeps its title and says when it can be answered. */
+  body.dialog-open .toast.host-theme :is(.host-theme-why, .host-theme-status, .host-theme-bar) {
+    display: none;
+  }
+}

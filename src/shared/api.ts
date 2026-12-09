@@ -145,6 +145,7 @@ import type {
   MissingThemeOffer,
   ThemeCatalogueView,
   ThemeInstallFailure,
+  CatalogueReleaseInfo,
   ThemeInstallProgress,
   ThemeInstallRequest,
   ThemeInstallResult
@@ -3870,6 +3871,12 @@ export interface BuilderApi {
      * has got, and `packs:changed` brings the new catalogue once it is. Refused, nothing changes, and `reason` says why.
      */
     installCatalogueTheme(request: ThemeInstallRequest): Promise<ThemeInstallResult>;
+    /**
+     * Whether the theme catalogue can install the release named by its theme, version and manifest digest (#4995), listed
+     * or archived, and the size of its download: what a live session's guest is offered of the host's theme. Waits only
+     * for the saved catalogue to be read, never for the network.
+     */
+    catalogueThemeRelease(want: { theme: string; version: string; digest: string }): Promise<CatalogueReleaseInfo>;
     /** Cancel the install `requestId` names, until its release goes in place: it then answers `canceled`. */
     cancelCatalogueThemeInstall(requestId: string): Promise<void>;
     /** Remove an installed theme (never one that ships with the app, nor the open project's). */

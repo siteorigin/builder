@@ -49,6 +49,12 @@ export interface InstallOptions {
    */
   recheck?: (pack: ThemePack) => { reason: ThemeInstallFailure; message: string } | null;
   /**
+   * Never put the release in place of something in its folder that is not the installed release (`installedVersion`
+   * names none): a copy that did not load, or whatever else is there, asked as the release goes in place. A live
+   * session's guest installs so (#4995): what it is given never replaces what the person has.
+   */
+  keepUnloaded?: boolean;
+  /**
    * Runs the last checks and the swap (and whatever the caller adds after it), for the caller to hold off edits of the
    * open project meanwhile, so a change to the themes it uses lands before the guard looks or after the swap.
    */
@@ -114,7 +120,7 @@ export async function installPackFile(
   opts: InstallOptions = {}
 ): Promise<InstallResult> {
   const { committed, reviewedWithout, installedVersion, allowDowngrade = false, inUse, expected, requireSigned = false, signal } = opts;
-  const { recheck, whileQuiet = (swap) => swap() } = opts;
+  const { recheck, keepUnloaded = false, whileQuiet = (swap) => swap() } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -213,6 +219,11 @@ export async function installPackFile(
         .lstat(dest)
         .then(() => true)
         .catch(() => false);
+      if (had && keepUnloaded && !installedVersion?.(pack.id))
+        return refuse(
+          'clash',
+          `The theme was not installed: a copy of ${pack.name} that didn’t load is in its place. It was left as it is.`
+        );
       // The installed release is moved aside first, so nothing is awaited between the last checks and the rename that
       // puts this one in place; refused there, it is put back.
       swapping = true;

@@ -108,19 +108,42 @@ const hashOfBundled = (shipped: ComponentDefinition): string => {
   return hash;
 };
 
+/** A first-party release as a live session's host names it to its guests (shared/live/snapshot.ts LiveThemeRelease). */
+export interface ShippedRelease {
+  version: string;
+  digest: string;
+  name: string;
+}
+
 /**
- * By ID, the hash of each of the project's definitions that is exactly one a first-party theme ships (bundledAsIs),
- * for a live session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section
- * from one the host changed. The hash is of the whole definition, code and all, as its release ships it.
+ * What a live session's guests are told of the project's first-party definitions (#2184, #4995). `hashes`: by ID, the
+ * hash of each definition that is exactly one a first-party theme ships (bundledAsIs), since guests are sent
+ * definitions without their code, so cannot tell a shipped Section from one the host changed; the hash is of the whole
+ * definition, code and all, as its release ships it. `releases`: by theme ID, the exact release (version and manifest
+ * digest) each of those comes from, the project's own theme and any theme whose sections it mixes in, so a guest's app
+ * without that release can be offered it. A release loaded without a digest (a test's pack made in memory) vouches for
+ * its definitions all the same, but is named by nothing a catalogue could find.
  */
-export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<string, string> {
-  const out: Record<string, string> = {};
+export function shippedForGuests(state: Pick<ProjectState, 'components'>): {
+  hashes: Record<string, string>;
+  releases: Record<string, ShippedRelease>;
+} {
+  const hashes: Record<string, string> = {};
+  const releases: Record<string, ShippedRelease> = {};
   for (const [id, def] of Object.entries(state.components)) {
     const shipped = bundledAsIs(def);
-    if (shipped) out[id] = hashOfBundled(shipped);
+    if (!shipped) continue;
+    hashes[id] = hashOfBundled(shipped);
+    // bundledAsIs found it in the loaded release its provenance names, and only there.
+    const theme = findTheme(def.provenance!.pack!);
+    if (theme?.digest && !Object.hasOwn(releases, theme.id))
+      releases[theme.id] = { version: theme.version, digest: theme.digest, name: theme.name.replace(/\s+/g, ' ').trim() };
   }
-  return out;
+  return { hashes, releases };
 }
+
+/** By ID, the hash of each of the project's definitions that is exactly one a first-party theme ships (shippedForGuests). */
+export const shippedHashes = (state: Pick<ProjectState, 'components'>): Record<string, string> => shippedForGuests(state).hashes;
 
 /**
  * The definitions a guest was sent without their code (shared/live/snapshot.ts), with this app's own first-party

@@ -225,6 +225,14 @@ describe('the IPC contract', () => {
     const redesign = { name: 'Copy', parentDir: '/p', starter: 'blank', sampleImages: false, redesign: true, redesignOpening: 'w1' };
     expect(checkIpcArgs('projects:create', [redesign])).toEqual([redesign]);
     expect(refusal('projects:create', [{ ...redesign, redesignOpening: 7 }])).toMatchObject({ issues: [{ index: 0 }] });
+    // A live session's guest's install says so, as true or false, or leaves it out (#4995).
+    expect(checkIpcArgs('app:installCatalogueTheme', [{ ...install, guest: true }])).toEqual([{ ...install, guest: true }]);
+    expect(refusal('app:installCatalogueTheme', [{ ...install, guest: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });
+    // Whether the catalogue can install a release the host names: its theme, version and digest, each a string.
+    const { requestId: _id, ...release } = install;
+    expect(checkIpcArgs('app:catalogueThemeRelease', [release])).toEqual([release]);
+    for (const bad of [{ ...release, digest: undefined }, { ...release, theme: 7 }, { ...release, version: 1 }, 'studio', null, undefined])
+      expect(refusal('app:catalogueThemeRelease', [bad])).toMatchObject({ channel: 'app:catalogueThemeRelease', issues: [{ index: 0 }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({
