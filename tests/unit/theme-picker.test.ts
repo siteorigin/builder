@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ThemePack } from '@catalogue/pack';
-import type { ThemeCatalogueEntry, ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
+import type { ThemeCatalogueEntry, ThemeCatalogueRelease, ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { getTheme } from '@catalogue/index';
 import { switchVerdict, themePickerOptions } from '../../src/renderer/src/lib/theme-picker';
 import { projectThemeChoices, type ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
@@ -113,11 +113,11 @@ describe('themePickerOptions', () => {
       expect(rows(view, checking)).toEqual(['foundation:current', 'harbor:download', 'lighthouse:download']);
     // Installed from a file meanwhile, a saved copy's theme is the installed one.
     expect(rows(stale, false, [foundation, harbor])).toEqual(['foundation:current', 'harbor:switch', 'lighthouse:download']);
-    for (const view of [
+    const gone: ThemeCatalogueView[] = [
       { ...base, state: 'expired', reason: 'Expired.' },
       { ...base, state: 'unavailable', reason: 'Offline.', index: null, themes: [] }
-    ] as const)
-      expect(rows(view, false)).toEqual(['foundation:current']);
+    ];
+    for (const view of gone) expect(rows(view, false)).toEqual(['foundation:current']);
   });
 
   it('offers a development fixture only to switch to, and only in a development build or from a development folder', () => {

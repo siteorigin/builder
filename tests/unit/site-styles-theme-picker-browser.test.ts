@@ -63,6 +63,11 @@ const BRIDGE = `
       }
       if (path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
+      if (path === 'app.checkThemeCatalogue') {
+        window.catalogueChecks = (window.catalogueChecks || 0) + 1;
+        // Held until the test answers it, as a check that is still reaching the network.
+        if (window.holdCheck) return new Promise((resolve) => (window.answerCheck = resolve));
+      }
       if (path === 'app.themeCatalogue' || path === 'app.checkThemeCatalogue') return Promise.resolve(window.catalogue);
       if (path === 'project.checkThemeSwitch') {
         window.checks.push(args);
@@ -307,6 +312,67 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await expect.poll(() => page.locator('.ss-theme-more').textContent()).toContain('More themes are available online.');
     expect(await page.getByRole('button', { name: 'Try again' }).isVisible()).toBe(true);
   });
+  // The catalogue's themes stay listed while it is checked or out of reach (#5137).
+  const harborRow = () => page.locator('.ss-theme-option', { has: page.locator('strong', { hasText: 'Harbor' }) }).locator('input');
+
+  it('lists the catalogue’s themes at once while it is checked, to download, and a check that finds more lists them in place (#5137)', async () => {
+    await load([foundation], fresh([entry('harbor', 'Harbor')]));
+    await page.evaluate('window.holdCheck = true');
+    await page.getByRole('button', { name: 'Change theme' }).click();
+    await expect.poll(listed).toEqual(['Foundation: Current', 'Harbor: Download']);
+    await expect.poll(() => evaluate('window.catalogueChecks')).toBe(1);
+    // The check under way says nothing.
+    expect(await page.locator('.ss-theme-more').count()).toBe(0);
+    await choose('Harbor');
+    expect(await page.getByRole('button', { name: 'Download Harbor' }).isEnabled()).toBe(true);
+    await page.evaluate(`window.answerCheck(${json(fresh([entry('harbor', 'Harbor'), entry('lighthouse', 'Lighthouse')]))})`);
+    await expect.poll(listed).toEqual(['Foundation: Current', 'Harbor: Download', 'Lighthouse: Download']);
+    expect(await harborRow().isChecked()).toBe(true);
+  });
+
+  it('lists a saved copy’s themes, and says downloading one needs a connection, with Try again (#5137)', async () => {
+    const reason = 'The theme catalog could not be checked. The server could not be reached.';
+    const saved = { ...fresh([entry('harbor', 'Harbor')]), state: 'stale', reason } as ThemeCatalogueView;
+    await open([foundation], saved);
+    await expect.poll(listed).toEqual(['Foundation: Current', 'Harbor: Download']);
+    await expect
+      .poll(() => page.locator('.ss-theme-more[data-notice="saved"]').textContent())
+      .toContain('Showing the themes the theme catalog listed when it was last checked.');
+    await choose('Harbor');
+    const what = page.locator('.ss-theme-what');
+    expect(await what.textContent()).toContain('Downloading the Harbor theme needs a connection. Connect to the internet, then try again.');
+    expect(await page.getByRole('button', { name: 'Download Harbor' }).isDisabled()).toBe(true);
+    // The list's notice gives way to the picked theme's: one Try again.
+    expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(1);
+    // Online again: Try again finds the catalogue, and Harbor can be downloaded.
+    await page.evaluate(`window.catalogue = ${json(fresh([entry('harbor', 'Harbor')]))}`);
+    await what.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Download Harbor' }).isEnabled()).toBe(true);
+    expect(await what.textContent()).toContain('Download it, then switch to it if this site can');
+    expect(await evaluate('window.installs.length')).toBe(0);
+  });
+
+  it('offers nothing from an index that expires while one of its themes is picked, and a late check changes nothing (#5137)', async () => {
+    await load([foundation], fresh([entry('harbor', 'Harbor')]));
+    await page.evaluate('window.holdCheck = true');
+    await page.getByRole('button', { name: 'Change theme' }).click();
+    await choose('Harbor');
+    const expired = {
+      ...fresh([entry('harbor', 'Harbor')]),
+      state: 'expired',
+      reason: 'The theme catalog is out of date.'
+    } as ThemeCatalogueView;
+    await page.evaluate(`window.emit('theme-catalog:changed', ${json(expired)})`);
+    await expect.poll(listed).toEqual(['Foundation: Current']);
+    await page.evaluate(`window.answerCheck(${json(fresh([entry('harbor', 'Harbor')]))})`);
+    await page.waitForTimeout(50);
+    expect(await listed()).toEqual(['Foundation: Current']);
+    expect(await page.locator('.ss-theme-more').textContent()).toContain(
+      'The saved theme catalog has expired, so only your installed themes are shown.'
+    );
+    expect(await page.locator('[data-theme-download]').count()).toBe(0);
+  });
+
   it('keeps Switch theme closed when the check can’t be answered now, and asks again on Check again', async () => {
     await open([foundation, SISTER], fresh([]));
     await page.evaluate(
