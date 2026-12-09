@@ -411,6 +411,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     page.evaluate<string | null>(
       `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
     );
+  const focusedDesign = () => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`);
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
   /** What the naming step's picture shows: the file or digest its picture names, from the release or the catalogue. */
   const summaryShot = () =>
@@ -422,15 +423,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     })()`);
   const kitNames = foundation.siteKits!.map((k) => k.name);
 
-  it('lists every kit of the installed themes and the catalogue’s, opens on the search, and never offers the showcase', async () => {
+  it('lists every kit of the installed themes and the catalogue’s, opens on the first, and never offers the showcase', async () => {
     await open();
-    const first = (foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0]).name;
+    const first = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
     // The installed theme's kits, its default first, then the catalogue's, its default first.
-    await expect.poll(cards).toEqual([first, ...kitNames.filter((n) => n !== first), 'Café', 'Gallery']);
-    await expect.poll(focused).toBe('Search designs');
-    // A design the catalogue offers says it is downloaded first.
+    await expect.poll(cards).toEqual([first.name, ...kitNames.filter((n) => n !== first.name), 'Café', 'Gallery']);
+    // Too few designs to search (#5146): focus starts on the first.
+    await expect.poll(focusedDesign).toBe(`foundation\n${first.id}`);
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    // A design the catalogue offers says it is downloaded first, and an installed theme's says it is installed.
     expect(await card('Café').locator('.badge').innerText()).toBe('Download');
-    expect(await card(kitNames[0]).locator('.badge').count()).toBe(0);
+    expect(await card(kitNames[0]).locator('.badge').innerText()).toBe('Installed');
     // The blank site is an action of its own beside the search; the showcase is not offered outside development.
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
@@ -438,7 +441,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   });
 
   it('filters by kind of site and searches names, tags and themes, and offers the way back when nothing matches', async () => {
-    await open();
+    // Enough designs to search (#5146).
+    await open({ catalogue: view([HARBOR, ...MORE]) });
+    await expect.poll(focused).toBe('Search designs');
     const kinds = page.getByRole('group', { name: 'Kind of site' });
     await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
     await expect.poll(cards).toEqual(['Café']);
@@ -453,7 +458,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual([]);
     expect(await page.getByText('No designs match “no such design”.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all designs' }).click();
-    await expect.poll(cards).toHaveLength(kitNames.length + 2);
+    await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
+    // A theme narrows them to its own, and All themes shows them all again.
+    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
+    await themeFilter.selectOption({ label: 'Theme 3' });
+    await expect.poll(cards).toEqual(['Site 3']);
+    await themeFilter.selectOption({ label: 'All themes' });
+    await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
     // Escape in a search with words empties it, and leaves the dialog open.
     await search.fill('cafe');
     await search.press('Escape');
@@ -839,7 +850,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   };
 
   it('shows the catalogue’s designs at once while it is checked, and updates them in place, keeping the search and kind of site (#5137)', async () => {
-    await open({ catalogue: view([HARBOR], { canCheck: true }), holdCheck: true });
+    await open({ catalogue: view([HARBOR, ...MORE], { canCheck: true }), holdCheck: true });
     await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
     await expect.poll(cards).toEqual(expect.arrayContaining(['Café', 'Gallery']));
     // The check under way says nothing over the designs.
@@ -861,7 +872,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       ],
       30
     );
-    await answerCheck(view([HARBOR, nova], { canCheck: true }));
+    await answerCheck(view([HARBOR, ...MORE, nova], { canCheck: true }));
     await expect.poll(cards).toEqual(['Café', 'Bistro']);
     expect(await search.inputValue()).toBe('bakery');
     expect(await hospitality.getAttribute('aria-pressed')).toBe('true');

@@ -56,6 +56,8 @@ export interface DesignTheme {
   variations: DesignVariation[];
   /** The colours of its default style, for a variation choice's "default" entry. */
   swatches: string[];
+  /** The names of the fonts it brings, as a person reads them: what a search for a typeface finds it by. */
+  fonts: string[];
   /** Whether a blank site can be made from it: an installed theme unless the engine refuses it, and every catalogue release. */
   blank: boolean;
   /** Whether the development showcase can be made from it: only an installed theme, unless the engine refuses it. */
@@ -104,6 +106,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     kits,
     variations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: variationSwatches(theme.tokens, v) })),
     swatches: variationSwatches(theme.tokens),
+    fonts: [...new Set((theme.fonts ?? []).map((f) => f.name))],
     blank: !refused.has('blank'),
     showcase: !refused.has('showcase')
   };
@@ -135,6 +138,7 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     })),
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
     swatches: [],
+    fonts: [...offers.fonts],
     blank: true,
     showcase: false
   };
@@ -193,26 +197,100 @@ export function galleryDesigns(themes: readonly DesignTheme[]): Design[] {
   return themes.flatMap((theme) => theme.kits.map((kit) => ({ key: designKey(theme.id, kit.id), theme, kit })));
 }
 
-/** The kinds of site the designs are for, in the shared list's order: the gallery's filters. */
+/** The kinds of site the designs are for, in the shared list's order. */
 export function gallerySiteTypes(designs: readonly Design[]): SiteType[] {
   const present = new Set(designs.flatMap((d) => d.kit.siteTypes));
   return SITE_TYPES.filter((t) => present.has(t));
 }
 
 /**
- * The designs a filter and a search find, in the gallery's order: those for the kind of site `type` (all without
- * one), whose kit's name, tags or description, or whose theme's name or description, hold every word of `query`,
- * ignoring case and accents.
+ * The kinds of site the gallery filters by: those some designs are for and others aren't, in the shared list's order.
+ * One every design is for would narrow nothing.
  */
-export function filterGallery(designs: readonly Design[], filter: { type?: SiteType | null; query?: string }): Design[] {
-  const typed = filter.type ? designs.filter((d) => d.kit.siteTypes.includes(filter.type!)) : [...designs];
+export function galleryFilterTypes(designs: readonly Design[]): SiteType[] {
+  return gallerySiteTypes(designs).filter((t) => designs.some((d) => !d.kit.siteTypes.includes(t)));
+}
+
+/** The themes the designs come from, in the gallery's order, each once: the gallery's theme filter. */
+export function galleryThemes(designs: readonly Design[]): DesignTheme[] {
+  return [...new Map(designs.map((d) => [d.theme.id, d.theme])).values()];
+}
+
+/** What a gallery narrows by: a kind of site, a theme, and words to search for. */
+export interface GalleryFilter {
+  type?: SiteType | null;
+  theme?: string | null;
+  query?: string;
+}
+
+/**
+ * The designs a filter and a search find, in the gallery's order: those for the kind of site `type` and of the theme
+ * `theme` (all without either), whose kit's name, tags or description, whose theme's name or description, or the
+ * names of its theme's fonts and style variations, hold every word of `query`, ignoring case and accents.
+ */
+export function filterGallery(designs: readonly Design[], filter: GalleryFilter): Design[] {
+  const typed = designs.filter(
+    (d) => (!filter.type || d.kit.siteTypes.includes(filter.type)) && (!filter.theme || d.theme.id === filter.theme)
+  );
   const fields = typed.map((design) => ({
     design,
     name: design.kit.name,
-    tags: [...design.kit.tags, design.theme.name],
+    tags: [...design.kit.tags, design.theme.name, ...design.theme.fonts, ...design.theme.variations.map((v) => v.name)],
     description: `${design.kit.description} ${design.theme.description}`
   }));
   return searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
+}
+
+/**
+ * The themes whose name or description, or the names of whose fonts and style variations, hold every word of `query`,
+ * ignoring case and accents: the themes without a site kit, searched as the designs are.
+ */
+export function searchDesignThemes(themes: readonly DesignTheme[], query: string): DesignTheme[] {
+  const fields = themes.map((theme) => ({
+    theme,
+    name: theme.name,
+    tags: [...theme.fonts, ...theme.variations.map((v) => v.name)],
+    description: theme.description
+  }));
+  return searchThemeCatalogue(fields, query).map((f) => f.theme);
+}
+
+/**
+ * How many designs the gallery shows as a showcase, large, each with its description and styles, before it lays them
+ * out as a grid of cards: a handful reads as a choice of a few, where a grid of a few small cards reads as an empty
+ * store.
+ */
+export const GALLERY_SHOWCASE_MAX = 4;
+/** How many designs there are before a search is offered: fewer are read faster than a search is typed. */
+export const GALLERY_SEARCH_MIN = 9;
+/** How many themes the designs come from before they can be narrowed to one. */
+export const GALLERY_THEME_FILTER_MIN = 2;
+
+/**
+ * How the gallery lays its designs out, and which of its controls have something to narrow (#5146), from the designs
+ * alone, so a catalogue that grows needs no change per theme:
+ * - `layout`: a `showcase` of a few large designs, up to GALLERY_SHOWCASE_MAX, else a `grid` of cards;
+ * - `types`: the kinds of site to filter by, once there is a grid and some kind is for some designs and not others
+ *   (galleryFilterTypes);
+ * - `search`: once there are GALLERY_SEARCH_MIN designs;
+ * - `themes`: the theme to narrow to, once there is a grid of designs from GALLERY_THEME_FILTER_MIN themes or more.
+ * A showcase has no control at all: it has nothing to narrow.
+ */
+export interface GalleryControls {
+  layout: 'showcase' | 'grid';
+  types: boolean;
+  search: boolean;
+  themes: boolean;
+}
+
+export function galleryControls(designs: readonly Design[]): GalleryControls {
+  if (designs.length <= GALLERY_SHOWCASE_MAX) return { layout: 'showcase', types: false, search: false, themes: false };
+  return {
+    layout: 'grid',
+    types: galleryFilterTypes(designs).length > 0,
+    search: designs.length >= GALLERY_SEARCH_MIN,
+    themes: galleryThemes(designs).length >= GALLERY_THEME_FILTER_MIN
+  };
 }
 
 /**

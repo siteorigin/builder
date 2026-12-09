@@ -47,7 +47,15 @@ import { importOnceOpen } from '../lib/wordpress-start-pending';
 import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { formatBytes } from '../lib/storage';
 import { designKey, type Design, type DesignTheme } from '../lib/design-gallery';
-import { DesignGallery, DesignPicture, DesignPreview, DesignSummary, DownloadBlocked, scrollingAncestor } from './DesignGallery';
+import {
+  DesignGallery,
+  DesignPicture,
+  DesignPreview,
+  DesignSummary,
+  DownloadBlocked,
+  galleryStart,
+  scrollingAncestor
+} from './DesignGallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { addStarterRefusal, useRefusedStarters } from '../lib/starter-refusals';
 import './ProjectDialogs.css';
@@ -1281,8 +1289,8 @@ function NewProjectForm({
   useEffect(() => {
     if (lastStep) keepFocusInDialog(cancelRef.current);
   }, [lastStep]);
-  // Each step starts where its work is: the search, the design's name, the project's name. Back in the gallery, the
-  // card the preview was opened from, where it was.
+  // Each step starts where its work is: the gallery's search (its first design when it offers none), the design's
+  // name, the project's name. Back in the gallery, the card the preview was opened from, where it was.
   useLayoutEffect(() => {
     if (stage) return;
     const body = scrollingAncestor(formRef.current);
@@ -1291,9 +1299,10 @@ function NewProjectForm({
       returnTo.current = null;
       if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
       const card = back ? formRef.current?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
-      (card ?? searchRef.current)?.focus({ preventScroll: !!card && back?.scroll !== null });
-      // A design picked another way had no place in the gallery to go back to: its card is brought into view instead.
-      if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
+      (card ?? galleryStart(formRef.current))?.focus({ preventScroll: !!card && back?.scroll !== null });
+      // A design picked another way had no place in the gallery to go back to, and designs that came or went while its
+      // preview was open moved it: its card is brought into view. One still in sight doesn't move.
+      card?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (body) body.scrollTop = 0;
@@ -1742,6 +1751,10 @@ function NewProjectForm({
             types={gallery.types}
             type={gallery.type}
             onType={gallery.setType}
+            themes={gallery.filterThemes}
+            theme={gallery.theme}
+            onTheme={gallery.setTheme}
+            controls={gallery.controls}
             query={gallery.query}
             onQuery={gallery.setQuery}
             notice={notice}

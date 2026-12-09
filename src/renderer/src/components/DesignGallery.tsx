@@ -11,12 +11,12 @@
  * An installed kit is pictured as New project always drew it (StarterPicture); a kit the catalogue offers by its
  * covers, before its theme is downloaded.
  */
-import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { Check, CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
 import type { StarterId } from '@catalogue/starter-options';
 import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
-import type { Design, DesignKit, DesignTheme } from '../lib/design-gallery';
+import type { Design, DesignKit, DesignTheme, GalleryControls } from '../lib/design-gallery';
 import { useI18n } from '../lib/i18n';
 import { catalogueVariation, hasCovers, installedVariation, KitCoverCard, KitCoverInspector, type ShownVariation } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
@@ -63,13 +63,19 @@ export function DesignPicture({
   starter,
   variation,
   siteName = '',
-  open
+  open,
+  anyStyle
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation?: string;
   siteName?: string;
   open?: boolean;
+  /**
+   * A gallery card's picture (#5146): a catalogue kit with no cover in style `variation` is pictured by its covers in
+   * another of its theme's styles, named on the picture, rather than by no picture at all.
+   */
+  anyStyle?: boolean;
 }) {
   if (!theme.download) return <StarterPicture starter={starter} siteName={siteName} themeId={theme.id} variation={variation} />;
   const kit = theme.kits.find((k) => k.id === starter);
@@ -78,22 +84,83 @@ export function DesignPicture({
       <LayoutTemplate />
     </span>
   );
-  const covers = kit?.coversIn(variation) ?? [];
+  let covers = kit?.coversIn(variation) ?? [];
+  let named: ShownVariation | undefined;
+  if (!hasCovers(covers) && anyStyle && kit) {
+    const other = theme.variations.find((v) => v.id !== (variation ?? kit.variation) && hasCovers(kit.coversIn(v.id)));
+    if (other) {
+      covers = kit.coversIn(other.id);
+      named = shownVariation(theme, kit, other.id);
+    }
+  }
   if (!hasCovers(covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={covers} fallback={none} open={open} />;
+  return <KitCoverCard className="starter-art cover" pages={covers} variation={named} fallback={none} open={open} />;
 }
 
-/** The theme a design comes from, said under its name, with a badge when it is downloaded first. */
-function ThemeLine({ theme, id }: { theme: DesignTheme; id?: string }) {
+/**
+ * The theme a design comes from, said under its name, with a badge when it is downloaded first; on a gallery's card
+ * (`installed`), one when it is installed already, so which designs are on this computer is plain at a glance (#5146).
+ */
+function ThemeLine({ theme, id, installed }: { theme: DesignTheme; id?: string; installed?: boolean }) {
   return (
     <span className="design-theme" id={id}>
       <span>{theme.name} theme</span>
-      {theme.download && (
+      {theme.download ? (
         <span className="badge">
           <CloudDownload aria-hidden="true" />
           Download
         </span>
+      ) : (
+        installed && (
+          <span className="badge green design-installed">
+            <Check aria-hidden="true" />
+            Installed
+          </span>
+        )
       )}
+    </span>
+  );
+}
+
+/**
+ * Where keyboard focus starts in a gallery inside `within`: its search when it offers one, else its first design, else
+ * (its designs still loading, or none) the gallery itself, which hands focus on as soon as it has somewhere to start.
+ */
+export function galleryStart(within: ParentNode | null | undefined): HTMLElement | null {
+  return (
+    within?.querySelector<HTMLElement>('.np-gallery .np-search input') ??
+    within?.querySelector<HTMLElement>('.np-gallery .design-card') ??
+    within?.querySelector<HTMLElement>('.np-gallery') ??
+    null
+  );
+}
+
+/**
+ * A design's styles on a showcase card: the kit's own first, then its theme's other style variations, each by its
+ * colours, named for a screen reader.
+ */
+function DesignStyles({ design, id }: { design: Design; id: string }) {
+  const { theme, kit } = design;
+  const own = shownVariation(theme, kit, '');
+  const styles = [
+    ...(own && own.swatches.length ? [{ key: '', name: own.name, swatches: own.swatches }] : []),
+    ...theme.variations
+      .filter((v) => v.id !== kit.variation && v.swatches.length)
+      .map((v) => ({ key: v.id, name: v.name, swatches: v.swatches }))
+  ];
+  if (!styles.length) return null;
+  return (
+    <span className="design-styles" id={id}>
+      <span className="sr-only">
+        {styles.length === 1 ? `Style: ${styles[0].name}.` : `${styles.length} styles: ${styles.map((v) => v.name).join(', ')}.`}
+      </span>
+      {styles.map((v) => (
+        <span key={v.key} className="kit-swatches" aria-hidden="true">
+          {v.swatches.map((c, i) => (
+            <i key={i} style={{ background: c }} />
+          ))}
+        </span>
+      ))}
     </span>
   );
 }
@@ -201,6 +268,10 @@ export function DesignGallery({
   types,
   type,
   onType,
+  themes,
+  theme,
+  onTheme,
+  controls,
   query,
   onQuery,
   notice,
@@ -215,9 +286,16 @@ export function DesignGallery({
 }: {
   designs: readonly Design[];
   found: readonly Design[];
+  /** The kinds of site that narrow the designs. */
   types: readonly SiteType[];
   type: SiteType | null;
   onType: (type: SiteType | null) => void;
+  /** The themes the designs come from, and the one they are narrowed to. */
+  themes: readonly DesignTheme[];
+  theme: string | null;
+  onTheme: (theme: string | null) => void;
+  /** How the designs are laid out, and which controls have something to narrow (galleryControls). */
+  controls: GalleryControls;
   query: string;
   onQuery: (query: string) => void;
   notice: ProjectThemeNotice | null;
@@ -235,60 +313,100 @@ export function DesignGallery({
 }) {
   const { t } = useI18n('welcome');
   const uid = useId();
-  const filtered = !!type || !!query.trim();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const filtered = !!type || !!theme || !!query.trim();
+  const showcase = controls.layout === 'showcase';
+  const others = !!onBlank || !!onShowcase;
+  const clear = () => {
+    onQuery('');
+    onType(null);
+    onTheme(null);
+  };
+  // Focus left with what held it (a search or a card taken away as the designs changed), or held by the gallery itself
+  // while it had nothing to start on: it goes where the gallery starts. Focus anywhere else stays put, the dialog
+  // around the gallery included (a click on its other content).
+  const empty = found.length === 0 && !controls.search;
+  useEffect(() => {
+    const root = rootRef.current;
+    const active = root?.ownerDocument.activeElement;
+    if (!root || (active && active !== root.ownerDocument.body && active !== root)) return;
+    galleryStart(root.parentElement)?.focus({ preventScroll: true });
+  }, [controls.search, found]);
   return (
-    <div className="np-gallery">
-      <div className="np-gallery-head">
-        <div className="search np-search">
-          <Search aria-hidden="true" />
-          <input
-            ref={searchRef}
-            type="search"
-            className="input"
-            placeholder="Search designs"
-            aria-label="Search designs"
-            aria-controls={`${uid}-designs`}
-            value={query}
-            spellCheck={false}
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // Escape empties the search before it closes the dialog.
-              if (e.key === 'Escape' && query) {
-                e.preventDefault();
-                e.stopPropagation();
-                onQuery('');
-              }
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="icon-btn sm search-clear"
-              aria-label="Clear search"
-              onClick={() => {
-                // The button goes with the words: focus stays in the search, to type again.
-                onQuery('');
-                searchRef.current?.focus();
-              }}
+    <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={empty ? -1 : undefined}>
+      {(controls.search || controls.themes || others) && (
+        <div className="np-gallery-head">
+          {controls.search && (
+            <div className="search np-search">
+              <Search aria-hidden="true" />
+              <input
+                ref={searchRef}
+                type="search"
+                className="input"
+                placeholder="Search designs"
+                aria-label="Search designs"
+                aria-controls={`${uid}-designs`}
+                value={query}
+                spellCheck={false}
+                onChange={(e) => onQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  // Escape empties the search before it closes the dialog.
+                  if (e.key === 'Escape' && query) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onQuery('');
+                  }
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="icon-btn sm search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    // The button goes with the words: focus stays in the search, to type again.
+                    onQuery('');
+                    searchRef.current?.focus();
+                  }}
+                >
+                  <X />
+                </button>
+              )}
+            </div>
+          )}
+          {controls.themes && (
+            <select
+              className="select sm np-theme-filter"
+              aria-label="Theme"
+              aria-controls={`${uid}-designs`}
+              value={theme ?? ''}
+              onChange={(e) => onTheme(e.target.value || null)}
             >
-              <X />
-            </button>
+              <option value="">All themes</option>
+              {themes.map((th) => (
+                <option key={th.id} value={th.id}>
+                  {th.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {others && (
+            <div className="np-other-starts">
+              {onBlank && (
+                <button type="button" className="btn" onClick={onBlank}>
+                  Start from a blank site
+                </button>
+              )}
+              {onShowcase && (
+                <button type="button" className="btn" onClick={onShowcase}>
+                  Component showcase
+                </button>
+              )}
+            </div>
           )}
         </div>
-        <div className="np-other-starts">
-          {onBlank && (
-            <button type="button" className="btn" onClick={onBlank}>
-              Start from a blank site
-            </button>
-          )}
-          {onShowcase && (
-            <button type="button" className="btn" onClick={onShowcase}>
-              Component showcase
-            </button>
-          )}
-        </div>
-      </div>
-      {types.length > 1 && (
+      )}
+      {controls.types && types.length > 0 && (
         <div className="np-types" role="group" aria-label="Kind of site">
           <button type="button" className="np-type" aria-pressed={type === null} onClick={() => onType(null)}>
             All designs
@@ -311,7 +429,13 @@ export function DesignGallery({
         {notice && filtered ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
       </div>
       {found.length > 0 ? (
-        <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs">
+        <ul
+          className="design-grid"
+          id={`${uid}-designs`}
+          aria-label="Designs"
+          data-layout={controls.layout}
+          style={showcase ? ({ '--designs': found.length } as CSSProperties) : undefined}
+        >
           {found.map((d, i) => (
             <li key={d.key}>
               <button
@@ -319,13 +443,23 @@ export function DesignGallery({
                 className="design-card"
                 data-design={d.key}
                 aria-labelledby={`${uid}-${i}-name`}
-                aria-describedby={`${uid}-${i}-theme`}
+                aria-describedby={showcase ? `${uid}-${i}-theme ${uid}-${i}-about ${uid}-${i}-styles` : `${uid}-${i}-theme`}
                 onClick={() => onOpen(d)}
+                // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === 'Enter') e.preventDefault();
+                }}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} />
+                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 <span className="design-copy">
                   <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
-                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
+                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} installed />
+                  {showcase && d.kit.description && (
+                    <span className="design-about" id={`${uid}-${i}-about`}>
+                      {d.kit.description}
+                    </span>
+                  )}
+                  {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
                 </span>
               </button>
             </li>
@@ -337,11 +471,8 @@ export function DesignGallery({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => {
-              onQuery('');
-              onType(null);
-              searchRef.current?.focus();
-            }}
+            // The button goes as every design comes back, and focus with it to where the gallery starts (above).
+            onClick={clear}
           >
             Show all designs
           </button>

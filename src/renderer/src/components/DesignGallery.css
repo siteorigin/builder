@@ -8,6 +8,10 @@
     flex-direction: column;
     gap: 12px;
   }
+  /* It holds focus only while it has nothing to start on yet (galleryStart), and draws no ring for that. */
+  .np-gallery:focus {
+    outline: none;
+  }
   /* The search, and beside it the starting points that are no design. */
   .np-gallery-head {
     display: flex;
@@ -172,6 +176,38 @@
   .design-theme > .badge svg {
     width: 12px;
     height: 12px;
+  }
+  /* A handful of designs (#5146, galleryControls) as a showcase: larger cards, as many a row as fit at a wider minimum
+     (a host may set --design-showcase-min), each no wider than --design-showcase-max, so one or two designs don't
+     stretch across the whole room; centred, with what each is and the styles it comes in under its picture. */
+  .design-grid[data-layout='showcase'] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--design-showcase-min, 240px)), 1fr));
+    gap: 16px;
+    width: 100%;
+    max-width: calc(var(--designs, 1) * var(--design-showcase-max, 560px) + (var(--designs, 1) - 1) * 16px);
+    margin-inline: auto;
+  }
+  .design-grid[data-layout='showcase'] .design-copy {
+    gap: 6px;
+    padding: 12px 14px 14px;
+  }
+  .design-grid[data-layout='showcase'] .design-copy strong {
+    font-size: 15px;
+  }
+  .design-about {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+  }
+  .design-styles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 2px;
   }
   /* A catalogue kit with no picture to show: the same desk, with a quiet mark of a page. */
   .starter-art.design-none {

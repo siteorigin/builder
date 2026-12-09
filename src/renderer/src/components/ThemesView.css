@@ -51,6 +51,8 @@
   /* The gallery's cards grow with the room, a little wider than New project's dialog gives them. */
   .themes-content {
     --design-card-min: 240px;
+    --design-showcase-min: 320px;
+    --design-showcase-max: 600px;
     max-width: 1440px;
     margin: 0 auto;
     display: flex;
