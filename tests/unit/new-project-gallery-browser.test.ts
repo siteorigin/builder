@@ -682,6 +682,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       const search = page.getByRole('searchbox', { name: 'Search designs' });
       await search.fill('Kit 149');
       await expect.poll(cards).toEqual(['Kit 149']);
+      await expect.poll(drawn).toEqual(['Kit 149']);
       await search.fill('');
       await expect.poll(async () => (await cards()).length).toBe(150);
       await expect.poll(drawn).toEqual(expect.arrayContaining(on));
