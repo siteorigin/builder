@@ -1,4 +1,5 @@
-// The Themes view (#5145) in the built app: Welcome's side rail opens it over the whole window with every design, the
+// The Themes view (#5145) in the built app: Welcome's first run leads with the catalogue's designs, one opening its
+// preview in the view (#5151); Welcome's side rail opens it over the whole window with every design, the
 // installed theme's and the large signed catalogue's (tests/e2e/fixtures/gallery-catalogue.ts); a design opens its
 // preview and Back returns to its card; a design whose pages the catalogue renders whole is shown on a stage that fills
 // the window, the page scrolled top to bottom under a bar that stays, its pages and devices chosen by keyboard (#5147),
@@ -26,6 +27,30 @@ const { app, win, errors } = await launch(WORK, { SITEORIGIN_CATALOGUE_FIXTURE: 
 const themes = win.getByRole('dialog', { name: 'Themes' });
 const cards = themes.locator('.design-grid .design-card');
 const focusedDesign = () => win.evaluate(() => document.activeElement?.getAttribute('data-design') ?? null);
+
+step('Welcome leads with the catalogue’s designs, and one opens its preview in the Themes view (#5151)');
+const showcase = win.locator('.welcome-hero .welcome-design');
+await eventually(async () => assert.equal(await showcase.count(), 6, 'six designs lead the first run'), 30000);
+// In the catalogue's Featured order.
+assert.equal(await showcase.first().getAttribute('data-design'), 'atlas\nconference', 'its first featured design leads');
+await win.screenshot({ path: join(SHOTS, 'welcome-showcase.png') });
+const welcomeKey = await showcase.nth(1).getAttribute('data-design');
+const welcomeName = await showcase.nth(1).locator('strong').innerText();
+await showcase.nth(1).click();
+await themes.getByRole('heading', { name: welcomeName, level: 3 }).waitFor();
+assert.equal(await win.locator('.themes-view').getAttribute('data-step'), 'preview', 'it opens on the design’s preview');
+// Escape goes back to the whole gallery, on the design's card, then to the design on Welcome.
+await win.keyboard.press('Escape');
+await eventually(async () => assert.equal(await focusedDesign(), welcomeKey, 'the gallery has it in focus'));
+await win.keyboard.press('Escape');
+await themes.waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.closest('.welcome-design')?.getAttribute('data-design') ?? null),
+    welcomeKey,
+    'focus is back on the design on Welcome'
+  )
+);
 
 step('Welcome’s side rail opens the Themes view over the whole window');
 await win.locator('.welcome-side').getByRole('button', { name: 'Themes', exact: true }).click();

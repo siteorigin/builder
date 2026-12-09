@@ -1,6 +1,7 @@
-// Running with no theme installed (#5060): a fresh install has none. The app starts on Welcome with its own first-run
-// picture and nothing reported as damage, App settings opens on every tab, its Themes tab sends a person to the Themes
-// view for the theme catalog's themes (#5148), and New project says a theme is needed and
+// Running with no theme installed (#5060): a fresh install has none. With no theme catalogue either, there are no designs
+// to lead Welcome with (#5151), so the app starts on Welcome with its own first-run picture and nothing reported as
+// damage, App settings opens on every tab, its Themes tab sends a person to the Themes view for the theme catalog's
+// themes (#5148), and New project says a theme is needed and
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
@@ -29,7 +30,10 @@ assert.deepEqual(await win.evaluate(async () => (await window.builder.app.catalo
 const hero = win.locator('.welcome-hero');
 await hero.waitFor();
 assert.equal(await win.locator('.welcome-packs').count(), 0, 'Welcome lists no theme that could not be loaded');
-assert.equal(await hero.locator('.hero-art svg.sketch-pic').count(), 1, 'the first-run picture is the app’s own drawing');
+// No theme and no catalogue: no design to show (#5151), so the first run's picture is the app's own drawing, once the
+// catalogue has been read and found to have none.
+await hero.locator('.hero-art svg.sketch-pic').waitFor();
+assert.equal(await hero.locator('.welcome-design, .welcome-design-place').count(), 0, 'no design is shown, or waited for');
 assert.equal(await hero.locator('.hero-art img').count(), 0, 'and borrows no theme’s picture');
 await win.screenshot({ path: join(SHOTS, 'no-themes-welcome.png') });
 
