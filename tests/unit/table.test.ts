@@ -722,8 +722,8 @@ describe('group headings (#5043)', () => {
   });
 
   it('marks a row with words in one cell as a heading, keeping them, and makes it an ordinary row again', () => {
-    const r = step({ action: 'setRowKind', rowId: 'row_n1', value: 'row' }, { ...REGIONS, rows: [REGIONS.rows[0]] });
-    expect(r.value.rows[0]).toEqual(REGIONS.rows[0]);
+    // An ordinary row made one again is as it was.
+    expect(step({ action: 'setRowKind', rowId: 'row_n1', value: 'row' }).value).toEqual(REGIONS);
     const plain = step({ action: 'setRowKind', rowId: 'row_n', value: 'row' }).value;
     expect(plain.rows[0]).toEqual({ id: 'row_n', cells: REGIONS.rows[0].cells });
     // Back again: the one filled cell is the heading, whichever column it is in.
@@ -1094,6 +1094,22 @@ describe('typed table edits held while the AI works', () => {
     };
     const after = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: replaced }]).state;
     expect(checkHeld(after, [cell], base).kind).toBe('changed');
+  });
+
+  it('notices a row made a group heading while a cell of it was being typed (#5043)', () => {
+    const { s, owner, nodeId } = withTable();
+    const t = tableOf(s, owner, nodeId);
+    const rowId = t.rows[0].id;
+    const first = t.columns[0].id;
+    const blank = applyOperations(
+      s,
+      t.columns.slice(1).map((c) => edit(nodeId, owner, { action: 'setCell', rowId, columnId: c.id, value: '' }))
+    ).state;
+    const typed = edit(nodeId, owner, { action: 'setCell', rowId, columnId: first, value: 'North' });
+    const base = [(readField(blank, typed) as { value: unknown }).value];
+    const headed = applyOperations(blank, [edit(nodeId, owner, { action: 'setRowKind', rowId, value: 'heading' })]).state;
+    expect(checkHeld(headed, [typed], base).kind).toBe('changed');
+    expect(checkHeld(blank, [typed], base).kind).toBe('apply');
   });
 
   it('identifies a row-name edit separately from changes to the cell being typed', () => {

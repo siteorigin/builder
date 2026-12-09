@@ -3,7 +3,7 @@
 import type { TableAlign, TableColumn, TableRow, TableValue } from '@shared/types';
 import { TABLE_LIMITS, cellText, columnTitle, readTable, rowTitle } from '@engine/table';
 import { spansToText, type RichPages } from '@shared/richtext';
-import { cellSpans, columnAlign } from '@shared/table-cells';
+import { cellSpans, columnAlign, groupColumnOf } from '@shared/table-cells';
 
 export { cellText, columnTitle, readTable, rowTitle };
 
@@ -30,6 +30,21 @@ export const ALIGN_OPTIONS: ReadonlyArray<{ value: 'start' | TableAlign; label: 
 
 /** Where a column's values sit, as its menu shows it. */
 export const columnAlignment = (column: TableColumn): 'start' | TableAlign => columnAlign(column);
+
+/** The column whose cell holds a group heading's words, or null for an ordinary row (TableRow.groupColumnId). */
+export const groupColumn = (t: TableValue, row: TableRow): string | null => groupColumnOf(row, t.columns) ?? null;
+
+/**
+ * Why a row can't be made a group heading, or null when it can (or already is one): a heading is one line across the
+ * table, so its words are in one cell.
+ */
+export function groupRowNote(t: TableValue, row: TableRow): string | null {
+  if (groupColumn(t, row)) return null;
+  const filled = t.columns.filter((c) => cellText(row, c.id).trim()).length;
+  return filled > 1
+    ? `To make this row a group heading, clear all but one of its ${filled} filled cells: a heading is one line across the table.`
+    : null;
+}
 
 /** Why Add row does nothing, or null while there is room. */
 export function addRowNote(rows: number): string | null {
