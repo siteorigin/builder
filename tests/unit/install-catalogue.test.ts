@@ -395,6 +395,9 @@ describe('installing a release from the catalogue', () => {
       refuse: 'The theme was not updated: the release installed isn’t SiteOrigin’s, so the theme catalog’s release doesn’t replace it.'
     });
     expect(updateTurn([studio('1.0.0', 'user', false)], asked)).toEqual({ keep: studio('1.0.0', 'user', false) });
+    // As the loader leaves an unsigned release: no `firstParty` at all.
+    const { firstParty: _, ...unsigned } = studio('0.9.0');
+    expect(updateTurn([unsigned], asked)).toMatchObject({ refuse: expect.stringContaining('isn’t SiteOrigin’s') });
     // The person's release is the one read, whatever else is loaded beside it.
     expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }, studio('2.0.0', 'dev'), studio('0.9.0')], asked)).toBeNull();
     // The version asked for or a newer one, installed from a file meanwhile: kept, the same version under another digest

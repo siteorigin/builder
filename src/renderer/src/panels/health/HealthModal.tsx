@@ -319,9 +319,11 @@ export function HealthModal() {
   // or outlines: those the theme update brings onto it, and those it can't. Read again whenever the themes are loaded.
   const packs = useStore((s) => s.packs);
   const themeUpdates = snap?.themeUpdates;
+  const components = projectState?.components;
+  const themeLock = projectState?.themeLock;
   const otherRelease = useMemo(
-    () => (projectState && themeUpdates ? otherReleaseSections(projectState, themeUpdates) : null),
-    [projectState, themeUpdates, packs] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (components && themeLock && themeUpdates ? otherReleaseSections({ components, themeLock }, themeUpdates) : null),
+    [components, themeLock, themeUpdates, packs] // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Once for each state and day (an index listing entries by date lists others on another, #4227), worked out in the
   // project worker and shared with every other surface that reads it (#4300): none until it is ready.

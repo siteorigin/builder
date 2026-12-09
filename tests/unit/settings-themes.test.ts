@@ -230,6 +230,9 @@ describe('what the catalogue says of an installed theme (#4997)', () => {
     expect(installedThemeNews(aurora('1.0.0', { source: 'bundled' }), view({ state: 'fresh' }))).toBeNull();
     // Nor for someone's own theme under the ID, unsigned: the catalog's release is SiteOrigin's, never a newer one of it.
     expect(installedThemeNews(aurora('1.0.0', { firstParty: false }), view({ state: 'fresh' }))).toBeNull();
+    // As the loader leaves an unsigned release: no `firstParty` at all.
+    const { firstParty: _, ...unsigned } = aurora('1.0.0');
+    expect(installedThemeNews(unsigned, view({ state: 'fresh' }))).toBeNull();
   });
 
   it('flags a withdrawn release by its digest, even from an expired catalog, with the newer release that replaces it', () => {

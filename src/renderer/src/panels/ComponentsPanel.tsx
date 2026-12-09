@@ -336,7 +336,14 @@ export function ComponentsPanel() {
   const library = useMemo(() => (st ? componentLibrary(st, { saved, updates }) : []), [st, saved, updates, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Its sections from another release of their theme that the theme update can't bring onto the one installed (#4997):
   // without copy editing or outlines, which Project health's Updates says, so the way there stays with no update due.
-  const strandedCount = useMemo(() => (st && updates ? otherReleaseSections(st, updates).held.length : 0), [st, updates, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Read from the components and theme lock alone, which an edit of a page leaves as they were (as the feed does the
+  // updates while they read the same), so typing on a page works none of it out again.
+  const components = st?.components;
+  const themeLock = st?.themeLock;
+  const strandedCount = useMemo(
+    () => (components && themeLock && updates ? otherReleaseSections({ components, themeLock }, updates).held.length : 0),
+    [components, themeLock, updates, loadedPacks] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const filters = componentsFilters(dev);
   const kinds = useMemo(() => componentsKinds(library), [library]);
   // Code leaves the filters with Developer mode, and a kind with its last component: its filter then narrows nothing,
