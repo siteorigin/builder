@@ -86,6 +86,7 @@ async function bundle(state: ProjectState, instrument: boolean, alone = false): 
 	import Filters from ${JSON.stringify('../../../' + of('shop.collection-filters'))};
 	import Search from ${JSON.stringify('../../../' + of('shop.search'))};
 	import Price from ${JSON.stringify('../../../' + of('shop.price'))};
+	import Card from ${JSON.stringify(posix.relative('src/lib/harness', `${RUNTIME_DIR}/ShopCard.svelte`))};
 	let { kind, props: first } = $props();
 	let props = $state.raw(first);
 	window.change = (next) => (props = next);
@@ -93,6 +94,7 @@ async function bundle(state: ProjectState, instrument: boolean, alone = false): 
 {#if kind === 'details'}<Details {...props} />
 {:else if kind === 'grid'}<Grid {...props}>{#snippet slot_filters()}<Filters />{/snippet}</Grid>
 {:else if kind === 'search'}<Search {...props} />
+{:else if kind === 'card'}<Card {...props} />
 {:else}<Price />{/if}`;
   expect(ids.every((id) => files.has(of(id)))).toBe(true);
   files.set('src/lib/harness/Harness.svelte', harness);
@@ -598,6 +600,41 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     } finally {
       await page.close();
     }
+  });
+
+  it('sets a card’s title in the theme’s card title, and a featured card’s in its second heading, at every width (#5042)', async () => {
+    // A theme's text styles, as its tokens write them on the root.
+    const THEME = `:root {
+	--so-text-card-title-family: serif; --so-text-card-title-size: 21px; --so-text-card-title-line-height: 1.5;
+	--so-text-card-title-weight: 300; --so-text-card-title-tracking: 2px; --so-text-card-title-transform: uppercase;
+	--so-text-h2-family: monospace; --so-text-h2-size: 37px; --so-text-h2-line-height: 1.25; --so-text-h2-weight: 500;
+	--so-text-h2-tracking: 1px; --so-text-h2-transform: none;
+}`;
+    const title = (page: Page) =>
+      page.locator('.shop-card__title').evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.textTransform].join(' ');
+      });
+    const look = async (featured: boolean, width: number, theme: boolean) => {
+      const { page, errors } = await open('card', { product: NAMES[0], featured }, () => null, {
+        prepare: theme ? `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${THEME}</style>`)})` : undefined
+      });
+      try {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(() => page.locator('.shop-card__title').count()).toBe(1);
+        expect(errors).toEqual([]);
+        return await title(page);
+      } finally {
+        await page.close();
+      }
+    };
+    for (const width of [375, 1024]) {
+      expect(await look(false, width, true), `card at ${width}px`).toBe('serif 21px 31.5px 300 2px uppercase');
+      expect(await look(true, width, true), `featured at ${width}px`).toBe('monospace 37px 46.25px 500 1px none');
+    }
+    // Without a theme's styles the card keeps its own look.
+    expect(await look(false, 375, false)).toMatch(/ 17px 22\.95px 600 normal none$/);
+    expect(await look(true, 375, false)).toMatch(/ 32px 38\.4px 600 normal none$/);
   });
 
   it('quick adds a product of one variant, and opens one with a choice to make', async () => {
