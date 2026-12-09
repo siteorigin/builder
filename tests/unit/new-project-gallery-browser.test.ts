@@ -618,10 +618,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await details();
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
     // What comes with it, as separate facts (#5150): its sample pictures and the size of its theme's download.
-    expect(await page.locator('.np-details .np-preview-head .fact').allInnerTexts()).toEqual([
-      'Sample pictures included',
-      '1 byte download'
-    ]);
+    expect(
+      await page.locator('.np-details .np-preview-head .fact').evaluateAll((facts) => facts.map((f) => f.firstChild?.textContent))
+    ).toEqual(['Sample pictures included', '1 byte download']);
     // The theme's other starting points as small covers, each named by its design alone, the one shown pressed.
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
     expect(await more.evaluateAll((cards) => cards.map((c) => c.querySelector('.np-more-name')?.textContent))).toEqual([
