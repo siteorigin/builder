@@ -1,5 +1,8 @@
 import type { MoneyV2 } from '@shared/shopify/money';
 import type { Collection, CollectionSummary, Product, ProductSummary, ProductVariant, ShopifyImage } from '@shared/shopify/operations';
+import type { ProjectState } from '@shared/types';
+import { isPictureAsset } from '@shared/background-image';
+import { readShopSamples, type ShopSampleImage, type ShopSampleProduct } from '@shared/shop-samples';
 
 /**
  * What the shop components show in the editor before a product or collection is chosen, or when the store cannot be
@@ -110,3 +113,104 @@ export const SHOP_SAMPLES = {
   collections: COLLECTIONS,
   suggestions: { products: PRODUCTS.slice(0, 3), collections: COLLECTIONS.slice(0, 1), queries: [] }
 };
+
+// ---------------------------------------------------------------------------
+// The site's own samples (#5045)
+// ---------------------------------------------------------------------------
+
+/** A collection of the site's samples, with its products' IDs in order. */
+export type SiteSampleCollection = CollectionSummary & { products: string[] };
+
+/** The site's samples as the shop runtime reads them: null for a kind the site supplies none of. */
+export interface SiteSampleShop {
+  collections: SiteSampleCollection[] | null;
+  products: Product[] | null;
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** A picture of the catalogue as Shopify gives one: a project image at its address in the site, or null when it has none. */
+function sampleImage(state: ProjectState, img: ShopSampleImage | undefined, fallbackAlt: string): ShopifyImage | null {
+  if (!img) return null;
+  const alt = img.alt ?? fallbackAlt;
+  if ('url' in img) return { id: null, url: img.url, altText: alt, width: img.width ?? null, height: img.height ?? null };
+  const asset = Object.hasOwn(state.assets.assets, img.assetId) ? state.assets.assets[img.assetId] : undefined;
+  if (!asset || !isPictureAsset(asset) || typeof asset.file !== 'string' || !asset.file) return null;
+  return { id: null, url: '/' + asset.file.replace(/^static\//, ''), altText: alt, width: asset.width ?? null, height: asset.height ?? null };
+}
+
+/** Every combination of the options' values, in order: one empty combination for a product with none. */
+const combinations = (options: ReadonlyArray<{ name: string; values: string[] }>): Array<Array<{ name: string; value: string }>> =>
+  options.reduce<Array<Array<{ name: string; value: string }>>>(
+    (all, o) => all.flatMap((c) => o.values.map((value) => [...c, { name: o.name, value }])),
+    [[]]
+  );
+
+function sampleProduct(state: ProjectState, p: ShopSampleProduct): Product {
+  const id = p.id ?? `gid://shopify/Product/site-${p.handle}`;
+  const currencyCode = p.currencyCode ?? 'USD';
+  const money = (amount: string): MoneyV2 => ({ amount, currencyCode });
+  const available = p.available ?? true;
+  const images = (p.images ?? []).map((img) => sampleImage(state, img, p.title)).filter((img): img is ShopifyImage => !!img);
+  const featuredImage = images[0] ?? null;
+  const options = p.options ?? [];
+  const variants: ProductVariant[] = combinations(options).map((selectedOptions, n) => ({
+    id: `gid://shopify/ProductVariant/site-${p.handle}-${n + 1}`,
+    title: selectedOptions.length ? selectedOptions.map((s) => s.value).join(' / ') : 'Default Title',
+    availableForSale: available,
+    selectedOptions,
+    price: money(p.price),
+    compareAtPrice: p.compareAtPrice ? money(p.compareAtPrice) : null,
+    image: featuredImage
+  }));
+  const description = p.description ?? '';
+  return {
+    id,
+    handle: p.handle,
+    title: p.title,
+    vendor: p.vendor ?? '',
+    productType: '',
+    availableForSale: available,
+    featuredImage,
+    priceRange: { minVariantPrice: money(p.price), maxVariantPrice: money(p.price) },
+    compareAtPriceRange: { minVariantPrice: money(p.compareAtPrice ?? '0.0'), maxVariantPrice: money(p.compareAtPrice ?? '0.0') },
+    description,
+    descriptionHtml: description
+      .split(/\n\s*\n/)
+      .map((para) => para.trim())
+      .filter(Boolean)
+      .map((para) => `<p>${escapeHtml(para)}</p>`)
+      .join(''),
+    seo: { title: null, description: null },
+    images: { pageInfo: page, nodes: images },
+    options: options.map((o) => option(o.name, o.values)),
+    encodedVariantExistence: null,
+    encodedVariantAvailability: null,
+    requiresSellingPlan: false,
+    selectedOrFirstAvailableVariant: variants.find((v) => v.availableForSale) ?? variants[0],
+    variants: { pageInfo: page, nodes: variants }
+  };
+}
+
+/**
+ * The collections and products the site supplies for the editor's shop components (SiteSettings.shopSamples), as the
+ * Storefront API gives them, or null when it supplies none or its catalogue cannot be read (validation says why).
+ */
+export function siteShopSamples(state: ProjectState): SiteSampleShop | null {
+  const read = state.site.shopSamples === undefined ? null : readShopSamples(state.site.shopSamples);
+  if (!read?.ok) return null;
+  const products = (read.samples.products ?? []).map((p) => sampleProduct(state, p));
+  const byHandle = new Map(products.map((p) => [p.handle, p.id]));
+  const collections = (read.samples.collections ?? []).map(
+    (c): SiteSampleCollection => ({
+      id: c.id ?? `gid://shopify/Collection/site-${c.handle}`,
+      handle: c.handle,
+      title: c.title,
+      description: c.description ?? '',
+      image: sampleImage(state, c.image, c.title),
+      products: (c.products ?? []).flatMap((h) => (byHandle.has(h) ? [byHandle.get(h)!] : []))
+    })
+  );
+  if (!products.length && !collections.length) return null;
+  return { collections: collections.length ? collections : null, products: products.length ? products : null };
+}

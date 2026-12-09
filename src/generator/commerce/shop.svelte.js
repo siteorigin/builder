@@ -7,7 +7,7 @@
  * the same, except on a storefront product's page, where Product details starts with the product its route read.
  */
 import { getContext, onDestroy, setContext, untrack } from 'svelte';
-import { resolve } from '$app/paths';
+import { asset, resolve } from '$app/paths';
 import {
   COLLECTION_SORTS,
   MAX_FILTERS,
@@ -62,6 +62,49 @@ function clientIn(market) {
 /** Whether the shop components show anything: a store is connected, or the editor has samples to show in its place. */
 export const shopOn = !!client || !!samples;
 
+/**
+ * The site's own sample shop (#5045), on a site with no store to read that supplies one: its collections and products,
+ * each null when it supplies none, so that kind shows the built-in samples. A binding, or the page's address, names one
+ * of them by ID, then handle; one it does not have shows nothing, never a built-in sample in its place.
+ */
+const ownProducts = samples?.site?.products ?? null;
+const ownCollections = samples?.site?.collections ?? null;
+
+/** The sample in `list` that a binding of `kind` names, or the page's address does: undefined when neither names one, null when `list` has no such one. */
+function sampleNamed(list, binding, kind) {
+  let id;
+  let handle;
+  if (binding && typeof binding === 'object' && binding.kind === kind) ({ id, handle } = binding);
+  else handle = routeHandle(kind === 'product' ? 'products' : 'collections');
+  if (id === undefined && handle === undefined) return undefined;
+  return list.find((x) => x.id === id) ?? list.find((x) => x.handle === handle) ?? null;
+}
+
+/** The samples the bindings name, in their order, each once; those the site's samples do not have are left out. */
+function samplesNamed(list, bindings, kind) {
+  const found = bindings.map((b) => sampleNamed(list, b, kind)).filter(Boolean);
+  return found.filter((x, i) => found.indexOf(x) === i);
+}
+
+const productsOf = (ids) => ids.map((id) => ownProducts.find((p) => p.id === id)).filter(Boolean);
+
+/** The Availability filter of a list of sample products, with its counts. */
+const availabilityOf = (nodes) => {
+  const sells = nodes.filter((p) => p.availableForSale).length;
+  return [
+    {
+      id: 'filter.v.availability',
+      label: 'Availability',
+      type: 'LIST',
+      values: [
+        { id: 'in', label: 'In stock', count: sells, input: '{"available":true}' },
+        { id: 'out', label: 'Out of stock', count: nodes.length - sells, input: '{"available":false}' }
+      ]
+    }
+  ];
+};
+const NO_MORE = { hasNextPage: false, endCursor: null };
+
 // ---------------------------------------------------------------------------
 // Reading the store
 // ---------------------------------------------------------------------------
@@ -106,9 +149,10 @@ export function storeRead(ask, { hold = false } = {}) {
   const key = $derived(keyFor(ask()));
   const marketOf = () => JSON.stringify(market?.active ?? null);
   const asksStore = (q) => !!client && !q.sampled;
+  // A sample of nothing is the site's samples not having what was asked for.
   const sampleFor = (q) => ({
-    status: samples ? 'ready' : 'idle',
-    value: samples ? q.sample : undefined,
+    status: samples ? (q.sample == null ? 'none' : 'ready') : 'idle',
+    value: samples ? (q.sample ?? undefined) : undefined,
     sampled: !!samples,
     unreached: false
   });
@@ -242,8 +286,10 @@ const WIDTHS = [240, 480, 720, 960, 1280, 1600];
 /** What an <img> needs of a Shopify picture: nothing for one whose address is not a web or sample image. */
 export function picture(image, sizes) {
   const url = typeof image?.url === 'string' ? image.url : '';
-  // The editor's own samples are drawn pictures, not addresses.
+  // The editor's own samples are drawn pictures, not addresses; the site's are its own images, at their place in it.
   if (samples && url.startsWith('data:image/svg+xml')) return { src: url, sizes };
+  if (samples && url.startsWith('/') && !url.startsWith('//'))
+    return { src: asset(url.slice(1)), sizes, width: image.width || undefined, height: image.height || undefined };
   if (!/^https:\/\//i.test(url)) return null;
   const set = WIDTHS.filter((w) => !image.width || w <= image.width);
   const shopify = imageAt(url, 720) !== url;
@@ -328,8 +374,36 @@ export function productGrid(props) {
     return list;
   }
 
+  /** The site's own samples this grid shows: the products chosen, or its collection's; null for a collection they do not have. */
+  function siteGrid() {
+    let nodes = ownProducts;
+    let title = '';
+    if (isManual) {
+      const rows = (Array.isArray(props().products) ? props().products : []).map((p) => p?.product).filter((b) => b?.kind === 'product');
+      if (rows.length) nodes = samplesNamed(ownProducts, rows, 'product');
+    } else if (ownCollections) {
+      const named = sampleNamed(ownCollections, props().collection, 'collection');
+      if (named === null) return null;
+      const shown = named ?? ownCollections[0];
+      title = shown.title;
+      nodes = productsOf(shown.products);
+    }
+    const wanted = filtersOf(view).flatMap((f) => (typeof f.available === 'boolean' ? [f.available] : []));
+    const matching = wanted.length ? nodes.filter((p) => wanted.includes(p.availableForSale)) : nodes;
+    return {
+      title,
+      filters: isManual ? [] : availabilityOf(nodes),
+      pageInfo: NO_MORE,
+      nodes: matching.slice(0, size())
+    };
+  }
+
   const list = storeRead(
     () => {
+      if (ownProducts) {
+        const sample = siteGrid();
+        return { key: keyOf('site grid', sample && [sample.title, sample.nodes.map((p) => p.id), sample.filters]), sampled: true, sample };
+      }
       if (isManual) {
         if (!chosen.length) return samples ? { key: keyOf('sample grid'), sampled: true, sample: samples.grid } : null;
         return {
@@ -479,6 +553,11 @@ export const gridAround = () => getContext(GRID) ?? (samples?.alone ? productGri
 
 /** What a single product's section reads: the one chosen, or the one the page's address names; in the editor, else the sample. */
 function productAsked(props) {
+  if (ownProducts) {
+    const named = sampleNamed(ownProducts, props().product, 'product');
+    const sample = named === undefined ? ownProducts[0] : named;
+    return { key: keyOf('site product', sample?.id ?? null), sampled: true, sample };
+  }
   const where = lookup(props().product, 'product');
   if (!where) return samples ? { key: keyOf('sample product'), sampled: true, sample: samples.product } : null;
   return {
@@ -495,6 +574,12 @@ export const productCard = (props) => storeRead(() => productAsked(props));
 /** The collections chosen, or the store's own list while none is. */
 export function collectionList(props) {
   return storeRead(() => {
+    const first = Math.min(48, Math.max(1, Math.round(Number(props().count)) || 6));
+    if (ownCollections) {
+      const rows = (Array.isArray(props().collections) ? props().collections : []).map((c) => c?.collection).filter((b) => b?.kind === 'collection');
+      const sample = rows.length ? samplesNamed(ownCollections, rows, 'collection') : ownCollections.slice(0, first);
+      return { key: keyOf('site collections', sample.map((c) => c.id)), sampled: true, sample };
+    }
     const ids = [
       ...new Set(
         (Array.isArray(props().collections) ? props().collections : [])
@@ -503,7 +588,6 @@ export function collectionList(props) {
           .map((b) => b.id)
       )
     ];
-    const first = Math.min(48, Math.max(1, Math.round(Number(props().count)) || 6));
     return {
       key: keyOf('collections', ids, first),
       read: async (signal, client) =>
@@ -531,12 +615,16 @@ export function productSearch(props) {
   onDestroy(() => clearTimeout(timer));
 
   const enough = $derived(query.length >= 2);
+  /** The site's own sample products and collections whose titles have the words in them. */
+  const found = (list) => list.filter((x) => x.title.toLowerCase().includes(query.toLowerCase()));
   const suggestions = storeRead(() =>
     enough && props().suggest
       ? {
           key: keyOf('suggest', query),
           read: (signal, client) => client.predictiveSearch({ query, limit: 6, signal }),
-          sample: samples?.suggestions
+          sample: ownProducts
+            ? { products: found(ownProducts).slice(0, 6), collections: found(ownCollections ?? []).slice(0, 6), queries: [] }
+            : samples?.suggestions
         }
       : null
   );
@@ -546,7 +634,16 @@ export function productSearch(props) {
           key: keyOf('search', query, props().count),
           read: (signal, client) =>
             client.search({ query, first: Math.min(48, Math.max(1, Math.round(Number(props().count)) || 12)), signal }),
-          sample: samples && { ...samples.grid, totalCount: samples.grid.nodes.length }
+          sample: ownProducts
+            ? {
+                title: '',
+                filters: [],
+                productFilters: [],
+                pageInfo: NO_MORE,
+                nodes: found(ownProducts).slice(0, Math.min(48, Math.max(1, Math.round(Number(props().count)) || 12))),
+                totalCount: found(ownProducts).length
+              }
+            : samples && { ...samples.grid, totalCount: samples.grid.nodes.length }
         }
       : null
   );

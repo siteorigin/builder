@@ -40,6 +40,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   SHOPIFY_UNCONNECTED: 'Shopify sections with no store connected',
   SHOPIFY_BINDING_INVALID: 'Shopify products that can’t be shown',
   SHOPIFY_BINDING_UNRESOLVED: 'Shopify products the store doesn’t have',
+  SHOP_SAMPLES_INVALID: 'Sample shops that can’t be shown',
   // Content, forms and the library.
   PART_LIST: 'Lists with items in the wrong shape',
   FILTER_INVALID: 'Filters that can’t be used',

@@ -4,6 +4,7 @@ import { projectAuthors } from '@shared/authors';
 import { collectionAssetValues, isDocumentLink } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
 import { allTrees, displayName } from './tree';
+import { shopSampleAssetIds } from '@shared/shop-samples';
 
 /** One place a library file is used, in words an author recognises: where it is, and what there holds it. */
 export interface AssetPlace {
@@ -85,6 +86,7 @@ export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] 
   add('favicon', 'the site', 'its browser tab icon', state.site.favicon === assetId ? 1 : 0);
   add('social', 'the site', 'its sharing image', state.site.socialImage === assetId ? 1 : 0);
   add('logo', 'the site', 'its publisher logo', state.site.identity?.logo === assetId ? 1 : 0);
+  add('shop-samples', 'the site', 'its sample shop', shopSampleAssetIds(state.site.shopSamples).filter((id) => id === assetId).length);
   // Each author's portrait (#4325), retired authors' too.
   for (const a of Object.values(projectAuthors(state)))
     add(`author/${a.id}`, `the author "${a.name || a.id}"`, 'their portrait', a.avatar === assetId ? 1 : 0);

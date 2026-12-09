@@ -168,6 +168,7 @@ import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } 
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
+import { readShopSamples, shopSampleAssetIds } from '@shared/shop-samples';
 import {
   definitionShopifyBindings,
   placeKey,
@@ -646,6 +647,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   }
   out.push(...siteCodeDiagnostics(state.site));
   out.push(...storefrontDiagnostics(state));
+  out.push(...shopSamplesDiagnostics(state));
   return out;
 }
 
@@ -750,6 +752,36 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
       });
   }
   return out;
+}
+
+/**
+ * The site's own sample shop (#5045), which the editor shows in the shop components while the site has no store: one a
+ * hand edit broke is not shown at all, and a picture of it the project does not have is left out.
+ */
+function shopSamplesDiagnostics(state: ProjectState): Diagnostic[] {
+  if (state.site.shopSamples === undefined) return [];
+  const read = readShopSamples(state.site.shopSamples);
+  if (!read.ok)
+    return [
+      {
+        severity: 'warning',
+        code: 'SHOP_SAMPLES_INVALID',
+        message: `The site’s sample shop cannot be read: ${read.problem}. The editor shows its built-in sample products until it is corrected.`,
+        site: 'shopSamples'
+      }
+    ];
+  const missing = [...new Set(shopSampleAssetIds(read.samples))].filter((id) => {
+    const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+    return !asset || !isPictureAsset(asset);
+  });
+  return missing.map(
+    (id): Diagnostic => ({
+    severity: 'warning',
+    code: 'SHOP_SAMPLES_INVALID',
+    message: `The site’s sample shop shows the image “${id}”, which is not an image in the project, so the editor shows it with no picture.`,
+    site: `shopSamples:${id}`
+  })
+  );
 }
 
 /** Component definitions (computed lists, UI state, designs and their bindings) and the links their defaults hold. */

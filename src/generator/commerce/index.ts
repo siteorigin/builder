@@ -1,7 +1,7 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { SHOP_FILES } from '../commerce-files.generated';
-import { SHOP_SAMPLES } from './samples';
+import { SHOP_SAMPLES, siteShopSamples } from './samples';
 
 /**
  * The runtime of the native Shopify components (#3220): the Svelte files beside this one, written into a site that has
@@ -27,15 +27,18 @@ export function shopRuntime(instrument = false): Array<[name: string, source: st
 
 /**
  * The store the site is connected to, public values only, and the samples where they are wanted: `alone` where a block
- * may be drawn outside the section it belongs in, which then shows them too.
+ * may be drawn outside the section it belongs in, which then shows them too. With no store to read, the samples carry
+ * the site's own collections and products (`site`, #5045), which the components show in place of the built-in ones.
  */
 export function shopConnectionJs(state: ProjectState, samples: false | 'page' | 'alone' = false): string {
   const c = state.site.shopify;
+  const connected = isShopifyConnection(c);
+  const site = samples && !connected ? siteShopSamples(state) : null;
   return [
     `// ${NOTE}`,
     '// The Shopify store the shop components read. Its token is the public Storefront one, made to be seen by visitors.',
-    `export const connection = ${isShopifyConnection(c) ? JSON.stringify(c, null, '\t') : 'null'};`,
-    `export const samples = ${samples ? JSON.stringify({ ...SHOP_SAMPLES, alone: samples === 'alone' }) : 'null'};`,
+    `export const connection = ${connected ? JSON.stringify(c, null, '\t') : 'null'};`,
+    `export const samples = ${samples ? JSON.stringify({ ...SHOP_SAMPLES, alone: samples === 'alone', ...(site ? { site } : {}) }) : 'null'};`,
     ''
   ].join('\n');
 }

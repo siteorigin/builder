@@ -2019,6 +2019,12 @@ export interface SiteDoc {
    * the pages of the products and collections it finds (absent: it does).
    */
   storefront?: { productTemplate?: string; collectionTemplate?: string; cacheSeconds?: number; prerender?: false };
+  /**
+   * The collections and products the editor's shop components show while the site has no store to read (#5045), in
+   * place of the built-in samples: its own titles, pictures, prices and options (src/shared/shop-samples.ts). A site kit
+   * or a fixture supplies it. Never written into the website.
+   */
+  shopSamples?: import('./shop-samples').ShopSamples;
 }
 
 /** The site's name and default search description in one of its other languages; a piece left out is the site's own. */

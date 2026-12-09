@@ -21,6 +21,7 @@ import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
 import { editProblem, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
 import { copyMime, isCopyMime } from '@shared/picture-formats';
 import type { ApplyContext, OpResult } from './apply-types';
+import { shopSampleImages } from '@shared/shop-samples';
 import {
   batchAssetUsages,
   collectionEntries,
@@ -284,6 +285,8 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
         if (!now) altReview.push({ ...place, reason: 'missing', alt: left });
       } else if (alt !== was && alt !== now) altReview.push({ ...place, reason: 'custom', alt: left });
     }
+    // The site's sample shop (#5045) shows the new picture wherever it showed the old one.
+    for (const img of shopSampleImages(state.site.shopSamples)) if (img.assetId === op.assetId) img.assetId = op.withAssetId;
     // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
     const line = oneLine;
     for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
