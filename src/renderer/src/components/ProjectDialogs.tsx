@@ -56,6 +56,7 @@ import { useProjectThemes } from '../lib/project-themes';
 import { formatBytes } from '../lib/storage';
 import {
   blankTheme,
+  chosenDesignTheme,
   designKey,
   designThemes,
   filterGallery,
@@ -70,6 +71,7 @@ import {
   DesignPreview,
   DesignSummary,
   DownloadBlocked,
+  type ChosenDesign,
   type DesignPick,
   type DrawStarter
 } from './NewProjectGallery';
@@ -1320,22 +1322,29 @@ function problemOf(message: string): Problem {
 /**
  * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
  * on; its site's name is suggested for the project. `website`: from a plain website's folder (#4562), the same way.
+ * `design`: a design chosen elsewhere (#5141), which opens on naming the site; its Back is `onBack`, back to where the
+ * design was chosen, and closes the dialog without one.
  */
 export function NewProjectModal({
   onClose,
+  onBack,
   redesign,
   wordpress,
-  website
+  website,
+  design
 }: {
   onClose: () => void;
+  onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
+  design?: ChosenDesign;
 }) {
   const ready = useStore((s) => s.packs.ready);
   // The editor's code loads while the form is filled in, so the new project shows as soon as it is made.
   useEffect(() => void loadEditor().catch(() => undefined), []);
-  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} wordpress={wordpress} website={website} />;
+  if (ready)
+    return <NewProjectForm onClose={onClose} onBack={onBack} redesign={redesign} wordpress={wordpress} website={website} design={design} />;
   return (
     <Modal title={wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project'} icon={<LayoutTemplate />} onClose={onClose}>
       <p className="muted" role="status">
@@ -1382,14 +1391,18 @@ let refusedStarters: { packs: unknown; map: Map<string, Set<StarterId>> } | null
  */
 function NewProjectForm({
   onClose,
+  onBack,
   redesign,
   wordpress,
-  website
+  website,
+  design
 }: {
   onClose: () => void;
+  onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
+  design?: ChosenDesign;
 }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
@@ -1403,7 +1416,7 @@ function NewProjectForm({
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
-  const { themes: offered, checking: catalogueChecking, retry } = useProjectThemes();
+  const { themes: offered, checking: catalogueChecking, retry, revoked } = useProjectThemes();
   const packs = useStore((s) => s.packs);
   // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
@@ -1425,7 +1438,9 @@ function NewProjectForm({
         refusedStarters = { packs, map };
         if (current) setRefused(map);
       })
-      .catch(() => undefined);
+      // Without the editor's code nothing is known to be refused, of any installed theme: a design chosen before the
+      // dialog opened stops waiting.
+      .catch(() => current && setRefused(new Map(listThemes().flatMap((t) => (t.devOnly ? [] : [[t.id, new Set<StarterId>()] as const])))));
     return () => {
       current = false;
     };
@@ -1447,9 +1462,27 @@ function NewProjectForm({
 
   // The step on show, and the starting point opened or chosen: kept by its theme and ID, so it follows the theme as the
   // themes are loaded again (one the catalogue offered, installed meanwhile, is the same design).
-  const [view, setView] = useState<'gallery' | 'preview' | 'name'>('gallery');
-  const [picked, setPicked] = useState<DesignPick | null>(null);
-  const pickedNow = picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
+  const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
+  const [picked, setPicked] = useState<DesignPick | null>(design ? { themeId: design.themeId, starter: design.starter } : null);
+  // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown,
+  // and its Back leaves the dialog for where it was chosen.
+  const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
+  const shownDesign = useMemo(
+    () => (arrival && offered ? chosenDesignTheme(offered.choices, arrival, refused ?? undefined, revoked) : null),
+    [arrival, offered, refused, revoked]
+  );
+  // Whether it can't be told yet if that design is still offered: until the themes are read; for an installed theme,
+  // until the kits the engine refuses of it are known (for the themes installed now, which may be newer than the
+  // answer on hand); for one to download that the catalogue as last verified doesn't offer, until its check answers.
+  // One a saved copy offers is shown at once, its download held until a check finds the catalogue (#5137).
+  const unsure =
+    !!arrival &&
+    (!offered ||
+      (offered.choices.some((c) => c.kind === 'installed' && c.theme.id === arrival.themeId)
+        ? !refused?.has(arrival.themeId)
+        : !shownDesign && catalogueChecking));
+  const arrived = unsure ? null : shownDesign;
+  const pickedNow = arrival ? arrived : picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
   const starterOk = (t: DesignTheme | null, starter: StarterId) =>
     !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
@@ -1459,7 +1492,7 @@ function NewProjectForm({
   const downloadBlocked = download && !offered?.canDownload;
   const [lost, setLost] = useState(false);
   // The design's style variation; the kit's own until one is chosen.
-  const [variation, setVariation] = useState('');
+  const [variation, setVariation] = useState(design?.variation ?? '');
   const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
   const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
   const starter: StarterId = picked?.starter ?? 'blank';
@@ -1523,11 +1556,12 @@ function NewProjectForm({
   // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
   // saying so, with the name and folder kept.
   useEffect(() => {
-    if (!picked || view === 'gallery' || stage || !offered) return;
+    if (!picked || view === 'gallery' || stage || !offered || unsure) return;
     if (pickedTheme) return;
+    setArrival(null);
     setView('gallery');
     setLost(true);
-  }, [picked, pickedTheme, view, stage, offered]);
+  }, [picked, pickedTheme, view, stage, offered, unsure]);
   // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
   // nowhere, goes to where the step starts, never to an action a held key would press.
   useEffect(() => {
@@ -1537,6 +1571,9 @@ function NewProjectForm({
     if (downloadBlocked || (at && at !== document.body)) return;
     (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
   }, [downloadBlocked, catalogueChecking, view]);
+  // A design chosen before the dialog opened waits, on its own step, for the themes to say whether it is still offered.
+  const waiting = !!arrival && !pickedTheme;
+  const shownStep = waiting ? 'waiting' : view;
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
   const lastStep = stage?.step === 'project' && (stage.progress.step === 'preview' || stage.progress.step === 'done');
@@ -1567,7 +1604,7 @@ function NewProjectForm({
     }
     if (body) body.scrollTop = 0;
     (view === 'preview' ? headingRef : nameRef).current?.focus();
-  }, [view, stage]);
+  }, [shownStep, stage]); // eslint-disable-line react-hooks/exhaustive-deps -- shownStep follows view
   // Back on the form with a problem: the fields it talks about are in view, and focus is on what fixes it: Choose…
   // when only another folder answers it (as Duplicate project does), the name otherwise.
   useEffect(() => {
@@ -1678,8 +1715,12 @@ function NewProjectForm({
       const key = designKey(picked.themeId, picked.starter);
       if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
     }
+    // From here the design is one picked in the gallery, of the release it offers.
+    setArrival(null);
     setView('gallery');
   };
+  // Back from naming the site: to where a design chosen before the dialog opened was chosen, else to the gallery.
+  const back = arrival ? (onBack ?? onClose) : backToGallery;
   const installFromFile = async () => {
     setInstalling(true);
     try {
@@ -1948,6 +1989,29 @@ function NewProjectForm({
     </>
   );
 
+  if (waiting)
+    return (
+      <Modal
+        title={title}
+        subtitle="Step 2 of 2: Name your site"
+        icon={<LayoutTemplate />}
+        onClose={onClose}
+        footer={
+          <button className="btn" onClick={back}>
+            Back
+          </button>
+        }
+      >
+        {status}
+        {startsFrom}
+        <div className="new-project-form" data-step="waiting" ref={formRef}>
+          <p className="muted" role="status">
+            <Spinner decorative /> Checking that this design is still available…
+          </p>
+        </div>
+      </Modal>
+    );
+
   if (view === 'gallery' || !pickedTheme || !picked) {
     const blankFrom = blankTheme(themes, redesign ? openTheme : undefined);
     const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
@@ -2095,7 +2159,7 @@ function NewProjectForm({
               )}
             </span>
           </span>
-          <button className="btn" onClick={() => setView('preview')}>
+          <button className="btn" onClick={back}>
             Back
           </button>
           <button className="btn btn-primary" disabled={!canCreate} aria-describedby="new-project-tools" onClick={() => void create()}>

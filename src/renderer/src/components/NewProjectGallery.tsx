@@ -24,6 +24,16 @@ export interface DesignPick {
   starter: StarterId;
 }
 
+/**
+ * A design chosen before New project opened (#5141), in a Themes view or Welcome's showcase: the dialog opens on its
+ * name step. `variation` is the style chosen, the kit's own when left out; `release`, for a theme the catalogue offers,
+ * the version whose pages were shown, which is the one downloaded.
+ */
+export interface ChosenDesign extends DesignPick {
+  variation?: string;
+  release?: string;
+}
+
 /** An installed theme's starting point as New project draws it (StarterPicture): passed in by the dialog. */
 export type DrawStarter = (themeId: string, starter: StarterId, variation?: string) => ReactNode;
 

@@ -9,6 +9,7 @@
  * its own, offered apart from the gallery in development runs only.
  */
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@catalogue/kit-covers';
+import { packRevocation, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
@@ -150,6 +151,37 @@ export function designThemes(
   );
   const { last } = options;
   return last === undefined ? themes : [...themes.filter((t) => t.id !== last), ...themes.filter((t) => t.id === last)];
+}
+
+/**
+ * The theme of a design chosen before New project opened (#5141), as the choices offer it now, or null when it is no
+ * longer offered: its theme gone (removed, or the catalogue out of reach or no longer listing it), the `release` that
+ * was shown neither installed nor offered any more (withdrawn, or another release installed meanwhile), or its style
+ * `variation` gone. An installed release the catalogue has withdrawn (`revoked`, matched by its digest as the app
+ * matches every loaded release, packRevocation) is gone too, whether or not the design names it. A theme the catalogue offers is made from the release that was shown, not its newest. Whether the theme still
+ * has the kit is the dialog's check, as for any design picked in it.
+ */
+export function chosenDesignTheme(
+  choices: readonly ProjectThemeChoice[],
+  design: { themeId: string; release?: string; variation?: string },
+  refused?: ReadonlyMap<string, ReadonlySet<string>>,
+  revoked: readonly RevokedRelease[] = []
+): DesignTheme | null {
+  const choice = choices.find((c) => c.theme.id === design.themeId);
+  if (!choice) return null;
+  let shown: ProjectThemeChoice = choice;
+  if (choice.kind === 'installed' && packRevocation(revoked, choice.theme)) return null;
+  if (design.release !== undefined) {
+    if (choice.kind === 'installed') {
+      if (choice.theme.version !== design.release) return null;
+    } else {
+      const release = choice.theme.releases.find((r) => r.version === design.release);
+      if (!release) return null;
+      shown = { ...choice, release };
+    }
+  }
+  const [theme] = designThemes([shown], { refused });
+  return design.variation && !theme.variations.some((v) => v.id === design.variation) ? null : theme;
 }
 
 /** Every design of the gallery: each theme's kits, in the themes' order. */

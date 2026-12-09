@@ -8,7 +8,14 @@ import { getTheme } from '@catalogue/index';
 import { startersFor } from '@catalogue/starter-options';
 import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
-import { blankTheme, designThemes, filterGallery, galleryDesigns, gallerySiteTypes } from '../../src/renderer/src/lib/design-gallery';
+import {
+  blankTheme,
+  chosenDesignTheme,
+  designThemes,
+  filterGallery,
+  galleryDesigns,
+  gallerySiteTypes
+} from '../../src/renderer/src/lib/design-gallery';
 
 const foundation = getTheme('foundation');
 const installed: ProjectThemeChoice = { kind: 'installed', theme: foundation };
@@ -164,5 +171,34 @@ describe('New project gallery', () => {
     expect(blankTheme(designThemes([available]))?.id).toBe('harbor');
     expect(blankTheme(designThemes([installed]), 'foundation')?.id).toBe('foundation');
     expect(blankTheme([])).toBeNull();
+  });
+
+  it('finds a design chosen before New project opened in the release that was shown, or says it is gone (#5141)', () => {
+    const shown = harbor.releases[0];
+    const newer = { ...shown, version: '2.0.0', digest: 'e'.repeat(64), offers: { ...shown.offers, styleVariations: [] } };
+    const listed: ProjectThemeChoice = { kind: 'available', theme: { ...harbor, releases: [newer, shown] }, release: newer };
+    // The release shown, not the newest, is the one made from and downloaded.
+    const made = chosenDesignTheme([installed, listed], { themeId: 'harbor', release: '1.0.0', variation: 'night' });
+    expect(made?.choice).toMatchObject({ kind: 'available', release: { version: '1.0.0', digest: 'd'.repeat(64) } });
+    expect(made?.variations.map((v) => v.id)).toEqual(['night']);
+    // Without a release named, the one the catalogue offers.
+    expect(chosenDesignTheme([listed], { themeId: 'harbor' })?.choice).toMatchObject({ release: { version: '2.0.0' } });
+    // Gone: a release no longer offered, a style the release hasn't, a theme no longer there.
+    expect(chosenDesignTheme([listed], { themeId: 'harbor', release: '0.9.0' })).toBeNull();
+    expect(chosenDesignTheme([available], { themeId: 'harbor', variation: 'dusk' })).toBeNull();
+    expect(chosenDesignTheme([installed], { themeId: 'harbor' })).toBeNull();
+    // An installed theme is the design only in the release that was shown, and with its refused kits left out.
+    expect(chosenDesignTheme([installed], { themeId: 'foundation', release: foundation.version })?.id).toBe('foundation');
+    expect(chosenDesignTheme([installed], { themeId: 'foundation', release: '0.0.1' })).toBeNull();
+    // A release the catalogue withdrew, matched by its digest, whether or not the design names it.
+    const signed: ProjectThemeChoice = { kind: 'installed', theme: { ...foundation, digest: 'f'.repeat(64) } };
+    const withdrawn = [{ theme: 'foundation', version: foundation.version, digest: 'f'.repeat(64), reason: 'Withdrawn.' }];
+    expect(chosenDesignTheme([signed], { themeId: 'foundation', release: foundation.version }, undefined, withdrawn)).toBeNull();
+    expect(chosenDesignTheme([signed], { themeId: 'foundation' }, undefined, withdrawn)).toBeNull();
+    // Another pack of the same theme and version, from a file, is not the release withdrawn.
+    const other = [{ ...withdrawn[0], digest: 'c'.repeat(64) }];
+    expect(chosenDesignTheme([signed], { themeId: 'foundation' }, undefined, other)?.id).toBe('foundation');
+    const refused = new Map([['foundation', new Set(['studio'])]]);
+    expect(chosenDesignTheme([installed], { themeId: 'foundation' }, refused)?.kits.map((k) => k.id)).not.toContain('studio');
   });
 });

@@ -13,8 +13,10 @@ import { api } from '../store';
 /** The view (null until it has been read), whether a check is under way, and a way to check again. */
 export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking: boolean; retry: () => void } {
   const [view, setView] = useState<ThemeCatalogueView | null>(null);
-  // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered.
-  const [checks, setChecks] = useState(0);
+  // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered. The
+  // opening read counts as one until it answers, so a view the catalogue sends before then (an expiry, say) isn't taken
+  // for the answer while the opening check is still to come (#5141).
+  const [checks, setChecks] = useState(1);
   // Counts the views the catalogue has sent: an answer to a read or a check asked for before the latest is older than it.
   const heard = useRef(0);
   // Whether the surface is still open: an answer that arrives once it has closed changes nothing.
@@ -53,7 +55,9 @@ export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking
           const reason = `The theme catalog could not be read: ${e instanceof Error ? e.message : String(e)}`;
           setView({ state: 'unavailable', reason, index: null, themes: [], revoked: [], featured: [], canCheck: true });
         }
-      );
+      )
+      // After the opening check has started (it counts itself), and only once: React's development replay reads once.
+      .finally(() => !gone && setChecks((n) => n - 1));
     return () => {
       gone = true;
       open.current = false;
