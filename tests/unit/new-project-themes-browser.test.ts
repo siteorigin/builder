@@ -64,7 +64,8 @@ const BRIDGE = `
 
 const css = [
   ...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`),
-  'src/renderer/src/components/ProjectDialogs.css'
+  'src/renderer/src/components/ProjectDialogs.css',
+  'src/renderer/src/components/KitCoverPreview.css'
 ]
   .map((p) => readFileSync(resolve(p), 'utf8'))
   .join('\n');
@@ -385,8 +386,14 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect((await measure()).art).toBe(300);
   });
 
+  /** Foundation as a release built without covers: its kits are drawn from their sections (StarterArt). */
+  const uncovered = (): ThemePack => {
+    const foundation = getTheme('foundation');
+    return { ...foundation, siteKits: foundation.siteKits!.map((k) => ({ ...k, covers: undefined })) };
+  };
+
   it('draws a kit’s sections in the style chosen, not only the page around them (#4053)', async () => {
-    await open(700, one, 'reduce', true);
+    await open(700, json([uncovered()]), 'reduce', true);
     const foundation = getTheme('foundation');
     const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
     // The thumbnails the kit's sheets show in `variation`, as the pack drew them, in the order they are drawn.
@@ -420,7 +427,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
   });
 
   it('stops waiting on a theme’s thumbnails once another theme takes its place (#4053)', async () => {
-    const foundation = getTheme('foundation');
+    const foundation = uncovered();
     const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
     // The same kit with Home alone: the side sheets Foundation was still drawing go, and nothing stands in for them.
     const short = {
@@ -443,5 +450,56 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await expect.poll(() => art.getAttribute('data-theme')).toBe('short');
     await expect.poll(() => art.locator('.sheet.side').count()).toBe(0);
     await expect.poll(() => art.getAttribute('data-loading')).toBeNull();
+  });
+  /** The file each picture in a starter's card was answered for. */
+  const pictured = (id: string) =>
+    page.evaluate<string[]>(`[...document.querySelectorAll('.starter-card[aria-labelledby="starter-${id}-name"] img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`);
+
+  it('pictures each kit by its release’s cover of Home, kept as another style is chosen and named beside it (#4990)', async () => {
+    await open(700, one, 'reduce', true);
+    const foundation = getTheme('foundation');
+    for (const kit of foundation.siteKits!) {
+      const home = kit.covers!.find((c) => c.page === kit.pages.find((p) => p.route === '/')!.key && c.viewport === 'desktop')!;
+      await expect.poll(() => pictured(kit.id)).toEqual([home.file]);
+    }
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit)!;
+    const card = page.locator(`.starter-card[aria-labelledby="starter-${kit.id}-name"]`);
+    // In the frame the drawn starters have, so the dialog measures it as it measures them.
+    expect(await card.locator('.starter-art.cover .kit-cover').count()).toBe(1);
+    expect(await card.locator('.kit-variation-name').innerText()).toBe('Foundation default');
+    // The blank site has no covers: it is drawn as before.
+    expect(await page.locator('.starter-card[aria-labelledby="starter-blank-name"] .starter-art.blank').count()).toBe(1);
+    const night = foundation.styleVariations![0];
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: night.name, exact: true }).click();
+    await expect.poll(() => card.locator('.kit-variation-name').innerText()).toBe(night.name);
+    expect(await card.locator('.kit-swatches i').count()).toBe(3);
+    // The cover is the kit's own: a style chosen changes its name and swatches beside it, not the picture.
+    expect(await pictured(kit.id)).toEqual([kit.covers!.find((c) => c.page === 'home' && c.viewport === 'desktop')!.file]);
+  });
+
+  it('previews the chosen kit’s pages on a desktop and a phone, and goes back to the button on Escape (#4990)', async () => {
+    await open(700, one, 'reduce', true);
+    const foundation = getTheme('foundation');
+    const studio = foundation.siteKits!.find((k) => k.id === 'studio')!;
+    await page.getByRole('radio', { name: studio.name, exact: true }).click();
+    const button = page.getByRole('button', { name: `Preview ${studio.name} pages` });
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: studio.name });
+    await dialog.waitFor();
+    const pages = dialog.getByRole('group', { name: `${studio.name} pages` }).getByRole('button');
+    expect(await pages.allInnerTexts()).toEqual(studio.pages.map((p) => p.title));
+    const shown = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('[role="dialog"] .kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`);
+    const file = (key: string, viewport: string) => studio.covers!.find((c) => c.page === key && c.viewport === viewport)!.file;
+    await expect.poll(shown).toEqual([file('home', 'desktop'), file('home', 'phone')]);
+    expect(await dialog.getByRole('img').first().getAttribute('alt')).toBe(studio.covers!.find((c) => c.page === 'home')!.alt);
+    const last = studio.pages[studio.pages.length - 1];
+    await pages.last().click();
+    await expect.poll(shown).toEqual([file(last.key, 'desktop'), file(last.key, 'phone')]);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog.count()).toBe(0);
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement && document.activeElement.textContent')).toBe(
+      `Preview ${studio.name} pages`
+    );
   });
 });
