@@ -188,11 +188,12 @@ describe('the themes App settings offers from the catalogue', () => {
 
 describe('what the catalogue says of an installed theme (#4997)', () => {
   /** Aurora as the editor loaded it: installed in the person's themes folder at `version`. */
-  const aurora = (version: string, over: Partial<{ source: 'user' | 'bundled' | 'dev'; digest: string }> = {}) => ({
+  const aurora = (version: string, over: Partial<{ source: 'user' | 'bundled' | 'dev'; digest: string; firstParty: boolean }> = {}) => ({
     id: 'aurora',
     version,
     source: 'user' as const,
     digest: `aurora-${version}`.padEnd(64, '0'),
+    firstParty: true,
     ...over
   });
   const revoked = (version: string, reason = 'It sends visitors’ addresses to a third party.'): RevokedRelease => ({
@@ -227,6 +228,8 @@ describe('what the catalogue says of an installed theme (#4997)', () => {
   it('offers no update for a release the installer doesn’t replace: a development folder’s or the repository’s', () => {
     expect(installedThemeNews(aurora('1.0.0', { source: 'dev' }), view({ state: 'fresh' }))).toBeNull();
     expect(installedThemeNews(aurora('1.0.0', { source: 'bundled' }), view({ state: 'fresh' }))).toBeNull();
+    // Nor for someone's own theme under the ID, unsigned: the catalog's release is SiteOrigin's, never a newer one of it.
+    expect(installedThemeNews(aurora('1.0.0', { firstParty: false }), view({ state: 'fresh' }))).toBeNull();
   });
 
   it('flags a withdrawn release by its digest, even from an expired catalog, with the newer release that replaces it', () => {

@@ -44,9 +44,10 @@ export function availableThemes(view: ThemeCatalogueView | null, installed: Read
  * - `revoked`: SiteOrigin withdrew the release installed, and why (from the newest index verified, expired or not, since
  *   revocations never lapse); a development release is never revoked;
  * - `update`: the release Update installs, the newest one a fresh catalogue or a saved copy offers, only when it is newer
- *   than the one installed, and only for a theme installed in the person's themes folder (`user`), which is all the
- *   installer replaces. An older or equal release would be a downgrade the installer refuses, and one a project made
- *   with the installed release doesn't accept.
+ *   than the one installed, and only for SiteOrigin's own release (`firstParty`) installed in the person's themes folder
+ *   (`user`), which is all the installer replaces. An older or equal release would be a downgrade the installer refuses,
+ *   and one a project made with the installed release doesn't accept. An unsigned release under the theme's ID is
+ *   someone's own theme, never one the catalogue's release replaces.
  * - `checked`: whether the catalogue's releases were read at all (fresh, or a saved copy): an expired or unreachable one
  *   says nothing of a release to replace a withdrawn one.
  * Null when it says neither. Worked out from the editor's loaded themes, which `packs:changed` replaces the moment an
@@ -59,7 +60,7 @@ export interface InstalledThemeNews {
 }
 
 export function installedThemeNews(
-  theme: Pick<ThemePack, 'id' | 'version' | 'source' | 'digest'>,
+  theme: Pick<ThemePack, 'id' | 'version' | 'source' | 'digest' | 'firstParty'>,
   view: ThemeCatalogueView | null
 ): InstalledThemeNews | null {
   if (!view) return null;
@@ -68,7 +69,9 @@ export function installedThemeNews(
   const entry = checked ? view.themes.find((e) => e.id === theme.id) : undefined;
   const release = entry?.releases[0];
   const update =
-    theme.source === 'user' && entry && release && comparePackVersions(release.version, theme.version) > 0 ? { entry, release } : null;
+    theme.source === 'user' && theme.firstParty === true && entry && release && comparePackVersions(release.version, theme.version) > 0
+      ? { entry, release }
+      : null;
   return revoked || update ? { revoked, update, checked } : null;
 }
 

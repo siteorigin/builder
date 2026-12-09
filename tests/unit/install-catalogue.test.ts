@@ -374,15 +374,27 @@ describe('installing a release from the catalogue', () => {
   });
 
   it('updates an installed theme only while an older release of it is installed, keeping one as new installed meanwhile (#4997)', async () => {
-    const studio = (version: string, source: 'user' | 'bundled' | 'dev' = 'user') => ({ id: 'studio', name: 'Studio', version, source });
+    const studio = (version: string, source: 'user' | 'bundled' | 'dev' = 'user', firstParty = true) => ({
+      id: 'studio',
+      name: 'Studio',
+      version,
+      source,
+      firstParty
+    });
+    const gone = { refuse: 'The theme was not updated: it is no longer installed.' };
     const asked = { theme: 'studio', version: '1.0.0' };
     // Older: the update goes on. Removed while it waited: there is nothing to update, so none is installed in its place.
     expect(updateTurn([studio('0.9.0')], asked)).toBeNull();
-    expect(updateTurn([], asked)).toEqual({ gone: true });
+    expect(updateTurn([], asked)).toEqual(gone);
     // A development or the repository's release under the ID is none the installer replaces, nor is another theme's.
-    expect(updateTurn([studio('0.9.0', 'dev')], asked)).toEqual({ gone: true });
-    expect(updateTurn([studio('2.0.0', 'bundled')], asked)).toEqual({ gone: true });
-    expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }], asked)).toEqual({ gone: true });
+    expect(updateTurn([studio('0.9.0', 'dev')], asked)).toEqual(gone);
+    expect(updateTurn([studio('2.0.0', 'bundled')], asked)).toEqual(gone);
+    expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }], asked)).toEqual(gone);
+    // Someone's own release under the ID, unsigned, is never replaced by the catalog's; one as new or newer is kept.
+    expect(updateTurn([studio('0.9.0', 'user', false)], asked)).toEqual({
+      refuse: 'The theme was not updated: the release installed isn’t SiteOrigin’s, so the theme catalog’s release doesn’t replace it.'
+    });
+    expect(updateTurn([studio('1.0.0', 'user', false)], asked)).toEqual({ keep: studio('1.0.0', 'user', false) });
     // The person's release is the one read, whatever else is loaded beside it.
     expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }, studio('2.0.0', 'dev'), studio('0.9.0')], asked)).toBeNull();
     // The version asked for or a newer one, installed from a file meanwhile: kept, the same version under another digest

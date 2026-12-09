@@ -95,6 +95,7 @@ function bundledAsIs(def: ComponentDefinition): ComponentDefinition | undefined 
   return shipped && sameAs(def, shipped) ? shipped : undefined;
 }
 
+const lockHashes = new WeakMap<ComponentDefinition, string>();
 /**
  * The project's theme definitions that a first-party theme loaded now shipped in another of its releases (#4997): each
  * exactly as that release shipped it (the hash its theme lock recorded when it was installed), from a first-party theme
@@ -112,7 +113,8 @@ export function otherReleaseDefinitions(state: Pick<ProjectState, 'components' |
     const theme = findTheme(pack);
     if (theme?.firstParty !== true || def.provenance?.packVersion === theme.version) return false;
     const lock = Object.hasOwn(state.themeLock.components, def.id) ? state.themeLock.components[def.id] : undefined;
-    return lock?.hash === definitionHash(def) && !bundledAsIs(def);
+    // Hashed once for each definition a session holds (frozen through): Components asks again after every edit.
+    return !!lock && lock.hash === ofFrozen(lockHashes, def, definitionHash) && !bundledAsIs(def);
   });
 }
 

@@ -594,10 +594,10 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
       if (abort.signal.aborted) return canceled;
       const cat = installedCatalogue();
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
-      // An update replaces a release installed in the person's themes folder (#4997): one removed while it waited its
-      // turn is not installed again.
+      // An update replaces SiteOrigin's release installed in the person's themes folder (#4997): one removed while it
+      // waited its turn is not installed again, and someone's own release under the theme's ID is never replaced.
       const turn = request.update ? updateTurn(cat.packs, request) : null;
-      if (turn && 'gone' in turn) return { ok: false, reason: 'refused', message: 'The theme was not updated: it is no longer installed.' };
+      if (turn && 'refuse' in turn) return { ok: false, reason: 'refused', message: turn.refuse };
       // A live session's guest is given the very release its host names (#4995), never in place of another it has: asked
       // here, against the themes as the changes queued before it left them.
       if (request.guest) {

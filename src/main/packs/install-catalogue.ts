@@ -50,18 +50,25 @@ export interface CatalogueInstallOptions {
 
 /**
  * What an update a person asked for (ThemeInstallRequest.update, #4997) finds when its turn comes, from the themes
- * loaded then: `gone` when no release of the theme is installed in the person's themes folder any longer (removed while
- * it waited), so none is installed in its place; `keep` when the one installed is at the version asked for or a newer
+ * loaded then: `keep` when the release installed in the person's themes folder is at the version asked for or a newer
  * one (installed from a file meanwhile), so nothing is downloaded and none replaced: the same version under another
- * digest is another release, which a project may pin. Null to go on with the update.
+ * digest is another release, which a project may pin. `refuse`, with why, when none is installed there any longer
+ * (removed while it waited), so none is installed in its place, or when the one there is not SiteOrigin's own
+ * (`firstParty`): an unsigned release under the theme's ID is someone's own theme, which the catalogue's never replaces.
+ * Null to go on with the update.
  */
-export function updateTurn<P extends Pick<ThemePack, 'id' | 'version' | 'source'>>(
+export function updateTurn<P extends Pick<ThemePack, 'id' | 'version' | 'source' | 'firstParty'>>(
   packs: readonly P[],
   want: Pick<ThemeInstallRequest, 'theme' | 'version'>
-): { gone: true } | { keep: P } | null {
+): { refuse: string } | { keep: P } | null {
   const installed = packs.find((p) => p.id === want.theme && p.source === 'user');
-  if (!installed) return { gone: true };
-  return comparePackVersions(installed.version, want.version) >= 0 ? { keep: installed } : null;
+  if (!installed) return { refuse: 'The theme was not updated: it is no longer installed.' };
+  if (comparePackVersions(installed.version, want.version) >= 0) return { keep: installed };
+  if (installed.firstParty !== true)
+    return {
+      refuse: 'The theme was not updated: the release installed isn’t SiteOrigin’s, so the theme catalog’s release doesn’t replace it.'
+    };
+  return null;
 }
 
 const CANCELED = { ok: false as const, canceled: true as const, message: 'Canceled.' };

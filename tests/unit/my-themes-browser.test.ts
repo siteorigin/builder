@@ -479,7 +479,8 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       digest,
       source: 'user',
       installOrigin: 'catalog',
-      signed: true
+      signed: true,
+      firstParty: true
     });
     const updateButton = () => installedRow('Aurora').getByRole('button', { name: /^(Update|Try again to update) Aurora/ });
     const asked = () => page.evaluate<Record<string, unknown>[]>('window.__installs');

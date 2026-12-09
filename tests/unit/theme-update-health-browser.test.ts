@@ -185,7 +185,7 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
       `${gone.name} comes from another release of its theme than the one installed, and can’t be updated.`
     );
     // Opened at the Updates group (the Components tab's link), though it lists no update.
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-group="updates"]'))).toBe(true);
+    await expect.poll(() => page.evaluate('!!document.activeElement?.closest(\'[data-group="updates"]\')')).toBe(true);
   });
 
   it('says nothing of it for a project whose sections match the release installed', async () => {
