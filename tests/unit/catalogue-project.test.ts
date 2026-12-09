@@ -221,13 +221,17 @@ describe('the themes a picker offers for a new project', () => {
         canRetry: true,
         checking
       });
-      expect(projectThemeChoices(unreachable, [], checking).notice).toEqual({
-        kind: 'no-theme',
-        message:
-          'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
-        reason: OFFLINE_REASON,
-        canRetry: true,
-        checking
+      expect(projectThemeChoices(unreachable, [], checking)).toEqual({
+        choices: [],
+        canDownload: false,
+        notice: {
+          kind: 'no-theme',
+          message:
+            'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
+          reason: OFFLINE_REASON,
+          canRetry: true,
+          checking
+        }
       });
     }
   });

@@ -1531,6 +1531,9 @@ function ThemeChooser({
   const [downloadProblem, setDownloadProblem] = useState<{ name: string; message: string } | null>(null);
   // The download as its callbacks last left it, read by those that run outside a render.
   const downloading = useRef<ThemeDownload | null>(null);
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  // Try again pressed on a theme that couldn't be downloaded.
+  const retried = useRef(false);
   const putDownload = (d: ThemeDownload | null) => {
     downloading.current = d;
     setDownload(d);
@@ -1683,10 +1686,17 @@ function ThemeChooser({
   const verdict = checked?.verdict ?? null;
   const notice = catalogue?.notice;
   // A theme to download from a saved copy of the catalogue (#5137): it can be looked at, and says a download needs a
-  // connection, with Try again, in place of the list's own notice.
-  const downloadBlocked = option.action === 'download' && !catalogue?.canDownload;
+  // connection, with Try again, in place of the list's own notice. One already downloading goes on as it was.
+  const downloadBlocked = option.action === 'download' && !catalogue?.canDownload && !thisDownload;
   const canRetry = !!notice && notice.kind !== 'online' && notice.canRetry;
   const catalogueChecking = !!notice && notice.kind !== 'online' && notice.checking;
+  // Try again found the catalogue: its button went, and focus, left nowhere, goes to Download.
+  useEffect(() => {
+    if (downloadBlocked || !retried.current) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body) downloadRef.current?.focus();
+  }, [downloadBlocked]);
   const chip = (o: ThemePickerOption) =>
     o.action === 'current'
       ? 'Current'
@@ -1834,7 +1844,18 @@ function ThemeChooser({
         {downloadBlocked && canRetry && (
           <>
             {' '}
-            <button type="button" className="link-btn" data-theme-retry="" disabled={catalogueChecking} onClick={retry}>
+            {/* Still focusable while it checks, so the key pressed on it keeps its place while the answer comes. */}
+            <button
+              type="button"
+              className="link-btn"
+              data-theme-retry=""
+              aria-disabled={catalogueChecking || undefined}
+              onClick={() => {
+                if (catalogueChecking) return;
+                retried.current = true;
+                retry();
+              }}
+            >
               {catalogueChecking ? 'Checking…' : 'Try again'}
             </button>
           </>
@@ -1887,6 +1908,7 @@ function ThemeChooser({
           <button
             type="button"
             className="btn btn-sm btn-primary"
+            ref={downloadRef}
             data-theme-download={option.id}
             aria-describedby={`${uid}-what`}
             disabled={!!download || !catalogue?.canDownload}

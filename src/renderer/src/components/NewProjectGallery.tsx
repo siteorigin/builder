@@ -132,11 +132,15 @@ function GalleryNotice({
   );
 }
 
-/** Try again, while the catalogue can be checked: Checking… while a check is under way. */
+/**
+ * Try again, while the catalogue can be checked: Checking… while a check is under way, still focusable then, so the key
+ * pressed on it keeps its place while the answer comes.
+ */
 function RetryButton({ notice, onRetry }: { notice: ProjectThemeNotice; onRetry: () => void }) {
   if (notice.kind === 'online' || !notice.canRetry) return null;
+  const checking = notice.checking;
   return (
-    <button type="button" className="btn btn-sm" disabled={notice.checking} onClick={onRetry}>
+    <button type="button" className="btn btn-sm" aria-disabled={checking || undefined} onClick={() => !checking && onRetry()}>
       {notice.checking ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
       {notice.checking ? 'Checking…' : 'Try again'}
     </button>
@@ -145,13 +149,14 @@ function RetryButton({ notice, onRetry }: { notice: ProjectThemeNotice; onRetry:
 
 /**
  * A design whose theme has to be downloaded, and can't be now (#5137): a saved copy of the catalogue, or one found out
- * of reach since the design was chosen. The design stays on show; this says it needs a connection, with Try again.
+ * of reach since the design was chosen. The design stays on show; this says it needs a connection, with Try again. The
+ * dialog's own status line reads it out as it appears (it may appear under the cursor, as a check answers).
  */
 export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; notice: ProjectThemeNotice; onRetry: () => void }) {
   const canRetry = notice.kind !== 'online' && notice.canRetry;
   return (
     <div className="scope-note info np-offline np-download-blocked" data-blocked="">
-      <span className="np-offline-text" role="status">
+      <span className="np-offline-text">
         <span>{downloadBlockedText(theme, canRetry)}</span>
         {notice.kind !== 'online' && notice.reason && <span className="np-offline-reason">{notice.reason}</span>}
       </span>

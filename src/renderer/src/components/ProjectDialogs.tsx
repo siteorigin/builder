@@ -51,7 +51,7 @@ import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { DisclosureMark } from './Disclosure';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { importOnceOpen } from '../lib/wordpress-start-pending';
-import { createFromCatalogue, type CatalogueProjectRun } from '../lib/catalogue-project';
+import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { useProjectThemes } from '../lib/project-themes';
 import { formatBytes } from '../lib/storage';
 import {
@@ -1480,6 +1480,10 @@ function NewProjectForm({
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  const useDesignRef = useRef<HTMLButtonElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
+  // Try again pressed on a design that couldn't be downloaded: once it can, focus goes to what it was holding back.
+  const retried = useRef(false);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
   const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
   // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
@@ -1526,6 +1530,15 @@ function NewProjectForm({
     setView('gallery');
     setLost(true);
   }, [picked, pickedTheme, view, stage, offered]);
+  // Try again found the catalogue: the note and its button went, and focus, left nowhere, goes to the step's action.
+  useEffect(() => {
+    if (downloadBlocked || !retried.current) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    if (view === 'preview') useDesignRef.current?.focus();
+    else if (view === 'name') (createRef.current?.disabled ? nameRef.current : createRef.current)?.focus();
+  }, [downloadBlocked, view]);
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
   const lastStep = stage?.step === 'project' && (stage.progress.step === 'preview' || stage.progress.step === 'done');
@@ -1624,11 +1637,16 @@ function NewProjectForm({
   const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
   const detail = stage?.step === 'theme' ? installDetail(stage.install) : stage?.progress.detail;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
+  // A design that can't be downloaded now is said as it comes, on the step it came on.
+  const blockedSaid =
+    downloadBlocked && pickedTheme && offered && view !== 'gallery'
+      ? downloadBlockedText(pickedTheme.name, offered.notice.kind !== 'online' && offered.notice.canRetry)
+      : '';
   const announce =
     !stage || !inProgress
       ? problem?.about === 'canceled'
         ? problem.text
-        : ''
+        : blockedSaid
       : cancelling && !lastStep
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
@@ -1901,7 +1919,14 @@ function NewProjectForm({
 
   const blockedNote =
     downloadBlocked && pickedTheme && offered ? (
-      <DownloadBlocked theme={pickedTheme.name} notice={offered.notice} onRetry={retry} />
+      <DownloadBlocked
+        theme={pickedTheme.name}
+        notice={offered.notice}
+        onRetry={() => {
+          retried.current = true;
+          retry();
+        }}
+      />
     ) : undefined;
   const title = redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project';
   const startsFrom = (
@@ -1992,6 +2017,7 @@ function NewProjectForm({
               Back to designs
             </button>
             <button
+              ref={useDesignRef}
               className="btn btn-primary"
               disabled={!starterOk(pickedNow, picked.starter) || downloadBlocked}
               onClick={() => setView('name')}
@@ -2077,7 +2103,13 @@ function NewProjectForm({
           <button className="btn" onClick={() => setView('preview')}>
             Back
           </button>
-          <button className="btn btn-primary" disabled={!canCreate} aria-describedby="new-project-tools" onClick={() => void create()}>
+          <button
+            ref={createRef}
+            className="btn btn-primary"
+            disabled={!canCreate}
+            aria-describedby="new-project-tools"
+            onClick={() => void create()}
+          >
             Create project
           </button>
         </>

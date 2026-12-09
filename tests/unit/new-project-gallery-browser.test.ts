@@ -621,6 +621,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   // Catalogue designs stay on show while the catalogue is checked or out of reach (#5137).
   const OFFLINE = 'The theme catalog could not be checked. The server could not be reached.';
   const answerCheck = (v: ThemeCatalogueView) => page.evaluate(`window.__answerCheck(${json(v)})`);
+  /** The installed theme's designs as the gallery lists them, its default first. */
+  const installedCards = () => {
+    const first = (foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0]).name;
+    return [first, ...kitNames.filter((n) => n !== first)];
+  };
 
   it('shows the catalogue’s designs at once while it is checked, and updates them in place, keeping the search and kind of site (#5137)', async () => {
     await open({ catalogue: view([HARBOR], { canCheck: true }), holdCheck: true });
@@ -632,13 +637,22 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const hospitality = kinds.getByRole('button', { name: 'Restaurants, cafés and venues' });
     await hospitality.click();
     const search = page.getByRole('searchbox', { name: 'Search designs' });
-    await search.fill('harbor');
+    await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
-    // It finds a new theme: listed in place, the search and the kind of site as they were.
-    const nova = entry('harbor-nova', 'Harbor Nova', [{ id: 'bistro', name: 'Bistro', types: ['hospitality'] }], 30);
+    // It finds a new theme: listed in place, the search and the kind of site as they were, so its kit the search
+    // doesn't find stays out.
+    const nova = entry(
+      'harbor-nova',
+      'Harbor Nova',
+      [
+        { id: 'bistro', name: 'Bistro', types: ['hospitality'], tags: ['bakery'] },
+        { id: 'bar', name: 'Bar', types: ['hospitality'] }
+      ],
+      30
+    );
     await answerCheck(view([HARBOR, nova], { canCheck: true }));
     await expect.poll(cards).toEqual(['Café', 'Bistro']);
-    expect(await search.inputValue()).toBe('harbor');
+    expect(await search.inputValue()).toBe('bakery');
     expect(await hospitality.getAttribute('aria-pressed')).toBe('true');
     expect(await page.locator('[data-notice]').count()).toBe(0);
   });
@@ -654,7 +668,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => card('Café').locator('.kit-cover img').count()).toBe(1);
     await expect.poll(() => card('Site 1').locator('.kit-cover').getAttribute('data-state')).toBe('offline');
     expect(await card('Site 1').locator('img').count()).toBe(0);
-    // Its design opens, and can't be used until its theme can be downloaded.
+    // An installed theme's design is used as ever.
+    await card(kitNames[0]).click();
+    await page.getByRole('heading', { name: kitNames[0] }).waitFor();
+    expect(await page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(false);
+    expect(await page.locator('.np-download-blocked').count()).toBe(0);
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    // A catalogue design opens, and can't be used until its theme can be downloaded.
     await card('Café').click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     const blocked = page.locator('.np-download-blocked');
@@ -662,13 +682,22 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       'Downloading the Harbor theme needs a connection. Connect to the internet, then try again.'
     );
     expect(await page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(true);
-    // Online again, Try again finds the catalogue, and the design can be used.
-    await page.evaluate(`window.__checkView = ${json(view([HARBOR, MORE[0]], { canCheck: true }))}`);
+    // Online again, Try again finds the catalogue, and the design can be used. While it checks, it says so, keeps its
+    // place, and asks nothing more.
+    await page.evaluate(`window.__holdCheck = true`);
     const asked = (await calls('app.checkThemeCatalogue')).length;
     await blocked.getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(asked + 1);
+    const checking = blocked.getByRole('button', { name: 'Checking…' });
+    await expect.poll(() => checking.getAttribute('aria-disabled')).toBe('true');
+    // Pressed again while it checks: nothing more is asked.
+    await checking.dispatchEvent('click');
+    expect(await calls('app.checkThemeCatalogue')).toHaveLength(asked + 1);
+    expect(await page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(true);
+    await answerCheck(view([HARBOR, MORE[0]], { canCheck: true }));
     await expect.poll(() => page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(false);
     expect(await blocked.count()).toBe(0);
+    // Its button gone, focus is on what it held back.
+    await expect.poll(focused).toBe('Use this design');
     expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
     expect(await calls('app.installCatalogueTheme')).toEqual([]);
   });
@@ -679,6 +708,18 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
     await expect.poll(() => page.locator('.np-offline').getAttribute('data-notice')).toBe('no-theme');
     expect(await page.getByRole('button', { name: 'Install theme from file…' }).count()).toBe(1);
+  });
+
+  it('offers no Try again for a saved copy this launch can’t check again, and says to install from a file (#5137)', async () => {
+    await open({ catalogue: view([HARBOR], { state: 'stale', reason: OFFLINE, canCheck: false } as Partial<ThemeCatalogueView>) });
+    await card('Café').click();
+    const blocked = page.locator('.np-download-blocked');
+    await expect
+      .poll(() => blocked.innerText())
+      .toContain('The Harbor theme can’t be downloaded in this launch. Install it from a file to use it.');
+    expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(true);
+    expect(await calls('app.checkThemeCatalogue')).toEqual([]);
   });
 
   it('holds Create for a design whose theme can’t be downloaded once a check finds the catalogue out of reach, with Try again (#5137)', async () => {
@@ -692,17 +733,19 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const blocked = page.locator('.np-download-blocked');
     await expect.poll(() => blocked.count()).toBe(1);
     expect(await blocked.innerText()).toContain('Downloading the Harbor theme needs a connection.');
+    // Said as it comes, with focus still in the name.
+    expect(await page.getByRole('status').filter({ hasText: 'Downloading the Harbor theme needs a connection.' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(true);
     // The form stays as it was, and Enter makes nothing.
     expect(await page.locator('#new-project-name').inputValue()).toBe('Harbour Rooms');
     await page.locator('#new-project-name').press('Enter');
-    await page.waitForTimeout(50);
     expect(await calls('app.installCatalogueTheme')).toEqual([]);
     expect(await calls('projects.create')).toEqual([]);
     // Try again finds the catalogue: Create goes on.
     await page.evaluate(`window.__holdCheck = false; window.__checkView = ${json(view([HARBOR], { canCheck: true }))}`);
     await blocked.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(false);
+    await expect.poll(focused).toBe('Create project');
     expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
   });
 
@@ -716,12 +759,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       `window.__emit('theme-catalog:changed', ${json(view([HARBOR], { state: 'expired', reason, canCheck: true } as Partial<ThemeCatalogueView>))})`
     );
     await page.getByText('The design you chose is no longer available. Choose another.').waitFor();
-    // The check asked before it expired, answered after, is older than what was heard since.
-    await answerCheck(view([HARBOR], { canCheck: true }));
-    await page.waitForTimeout(50);
-    expect(await cards()).toEqual(expect.not.arrayContaining(['Café', 'Gallery']));
-    expect(await cards()).toHaveLength(kitNames.length);
+    // The check asked before it expired, answered after, is older than what was heard since: once it has ended (Try
+    // again is offered again), only the installed designs are listed.
     const notice = page.locator('.np-offline[data-notice="offline"]');
+    await notice.getByRole('button', { name: 'Checking…' }).waitFor();
+    await answerCheck(view([HARBOR], { canCheck: true }));
+    await notice.getByRole('button', { name: 'Try again' }).waitFor();
+    expect(await cards()).toEqual(installedCards());
     expect(await notice.innerText()).toContain('The saved theme catalog has expired, so only your installed themes are shown.');
     expect(await notice.innerText()).toContain(reason);
   });

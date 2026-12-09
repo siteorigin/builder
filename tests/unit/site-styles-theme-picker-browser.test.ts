@@ -344,11 +344,21 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     expect(await page.getByRole('button', { name: 'Download Harbor' }).isDisabled()).toBe(true);
     // The list's notice gives way to the picked theme's: one Try again.
     expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(1);
-    // Online again: Try again finds the catalogue, and Harbor can be downloaded.
-    await page.evaluate(`window.catalogue = ${json(fresh([entry('harbor', 'Harbor')]))}`);
+    // Online again: Try again finds the catalogue, and Harbor can be downloaded. While it checks, it says so and keeps
+    // its place, asking nothing more.
+    await page.evaluate(`window.holdCheck = true`);
+    const asked = await evaluate<number>('window.catalogueChecks');
     await what.getByRole('button', { name: 'Try again' }).click();
+    const checking = what.getByRole('button', { name: 'Checking…' });
+    await expect.poll(() => checking.getAttribute('aria-disabled')).toBe('true');
+    await checking.dispatchEvent('click');
+    expect(await evaluate('window.catalogueChecks')).toBe(asked + 1);
+    expect(await page.getByRole('button', { name: 'Download Harbor' }).isDisabled()).toBe(true);
+    await page.evaluate(`window.answerCheck(${json(fresh([entry('harbor', 'Harbor')]))})`);
     await expect.poll(() => page.getByRole('button', { name: 'Download Harbor' }).isEnabled()).toBe(true);
     expect(await what.textContent()).toContain('Download it, then switch to it if this site can');
+    // Its button gone, focus is on Download.
+    await expect.poll(() => evaluate('document.activeElement && document.activeElement.textContent')).toBe('Download Harbor');
     expect(await evaluate('window.installs.length')).toBe(0);
   });
 
@@ -364,8 +374,12 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     } as ThemeCatalogueView;
     await page.evaluate(`window.emit('theme-catalog:changed', ${json(expired)})`);
     await expect.poll(listed).toEqual(['Foundation: Current']);
+    // The check asked before it expired, answered after, is older than what was heard since: once it has ended (Try
+    // again is offered again), the list is as the expiry left it.
+    const more = page.locator('.ss-theme-more');
+    await more.getByRole('button', { name: 'Checking…' }).waitFor();
     await page.evaluate(`window.answerCheck(${json(fresh([entry('harbor', 'Harbor')]))})`);
-    await page.waitForTimeout(50);
+    await more.getByRole('button', { name: 'Try again' }).waitFor();
     expect(await listed()).toEqual(['Foundation: Current']);
     expect(await page.locator('.ss-theme-more').textContent()).toContain(
       'The saved theme catalog has expired, so only your installed themes are shown.'
