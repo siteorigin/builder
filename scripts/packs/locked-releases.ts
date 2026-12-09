@@ -1,15 +1,20 @@
 /**
- * The theme releases built from siteorigin/builder-themes (private) and committed here, so this public repository
- * builds, tests and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in
- * `resources/packs/<id>/` for a shipped theme and `resources/packs-dev/<id>/` for a development fixture.
+ * The theme releases from siteorigin/builder-themes (private) committed here, so this public repository builds, tests
+ * and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in `resources/packs/<id>/`
+ * for a shipped theme and `resources/packs-dev/<id>/` for a development fixture. A shipped theme's release is the one
+ * builder-themes published, signed (scripts/packs/published-release.ts): its archive's files exactly, `pack.sig`
+ * included, so the tests run against the bytes people download. A development fixture is built from the same
+ * builder-themes commit against this checkout's code, and never published.
+ *
  * `resources/packs.lock.json` pins each release by version and digest (the SHA-256 of its `pack.json`, which lists the
  * hash of every other file in it and records its components checked to render the same without JavaScript) and names
- * the builder-themes commit they were built from. `npm run build:packs` refreshes them from a builder-themes checkout,
- * or checks them against the lock when there is none.
+ * the builder-themes commit they come from; a published release's pin also names the Builder commit it was built
+ * against, the key that signed it and its archive's SHA-256. `npm run build:packs` refreshes them from a builder-themes
+ * checkout and the release build's output, or checks them against the lock.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   BUNDLED_PACKS,
@@ -26,6 +31,7 @@ import { kitSheetCases, own } from '@catalogue/kit-sheets';
 import { COVER_VIEWPORTS, type CoverViewport } from '@catalogue/content';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
+import { PACK_SIGNATURE, checkPackSignature } from '../../src/main/packs/signing';
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
 import { packTokenProblems } from '../../src/main/packs/build';
 
@@ -98,7 +104,8 @@ export const STATIC_HTML_CHECKS: Readonly<Record<string, Readonly<Record<string,
 
 /**
  * A committed release: its pack ID, whether it is a development fixture, the folder it is committed in, and its
- * components checked to render the same without JavaScript (by component ID; its `pack.json` records their code).
+ * components checked to render the same without JavaScript (by component ID; its `pack.json` records their code). A
+ * shipped theme's release is the one builder-themes published, signed; a development fixture's is built here.
  */
 export interface LockedRelease {
   id: string;
@@ -130,10 +137,21 @@ export const LOCK_FILE = 'resources/packs.lock.json';
 /** The environment variable naming a builder-themes checkout to build the locked releases from. */
 export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_THEMES';
 
+/** Where a published release came from: what its pin records beside its version and digest. */
+export interface PublishedPin {
+  /** The Builder commit builder-themes built it against (its pinned `builder/` submodule). */
+  builderCommit: string;
+  /** The ID of the trusted key that signed it (TRUSTED_PACK_KEYS). */
+  keyId: string;
+  /** The SHA-256 of its `.sopack`, as published. */
+  archiveSha256: string;
+}
+
 export interface PackLock {
-  /** The builder-themes commit the releases were built from. */
+  /** The builder-themes commit the releases come from. */
   builderThemesCommit: string;
-  packs: Record<string, { version: string; digest: string }>;
+  /** Each release by pack ID; a shipped theme's, which builder-themes published, with where it came from. */
+  packs: Record<string, { version: string; digest: string; release?: PublishedPin }>;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -154,8 +172,29 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
     const p = lock.packs[id];
     if (typeof p?.version !== 'string' || !p.version || typeof p.digest !== 'string' || !SHA256.test(p.digest))
       throw new Error(`${LOCK_FILE}: ${id} needs a version and a SHA-256 digest.`);
+    const devOnly = releases.find((r) => r.id === id)!.devOnly;
+    if (devOnly && p.release !== undefined)
+      throw new Error(`${LOCK_FILE}: ${id} is a development fixture, built here and never published, so it names no published release.`);
+    if (!devOnly && !isPublishedPin(p.release))
+      throw new Error(
+        `${LOCK_FILE}: ${id} must name the published release it is (the Builder commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
+      );
   }
   return lock;
+}
+
+/** Whether a value is a published release's pin as the lock records it. */
+export function isPublishedPin(value: unknown): value is PublishedPin {
+  const { builderCommit, keyId, archiveSha256 } = (value && typeof value === 'object' ? value : {}) as Partial<PublishedPin>;
+  return (
+    typeof builderCommit === 'string' &&
+    COMMIT.test(builderCommit) &&
+    typeof keyId === 'string' &&
+    keyId.length > 0 &&
+    keyId.length <= 200 &&
+    typeof archiveSha256 === 'string' &&
+    SHA256.test(archiveSha256)
+  );
 }
 
 /** Whether a value is a plain-HTML record as a release's `pack.json` holds it: rows of a check and two SHA-256 digests. */
@@ -177,8 +216,17 @@ function isStaticHtmlRecord(rows: unknown): rows is Record<string, StaticHtmlRow
 export function lockJson(lock: PackLock, releases: readonly LockedRelease[] = LOCKED_RELEASES): string {
   const packs = Object.fromEntries(
     releases.map(({ id }) => {
-      const { version, digest } = lock.packs[id];
-      return [id, { version, digest }];
+      const { version, digest, release } = lock.packs[id];
+      return [
+        id,
+        release
+          ? {
+              version,
+              digest,
+              release: { builderCommit: release.builderCommit, keyId: release.keyId, archiveSha256: release.archiveSha256 }
+            }
+          : { version, digest }
+      ];
     })
   );
   return JSON.stringify({ builderThemesCommit: lock.builderThemesCommit, packs }, null, '\t') + '\n';
@@ -330,7 +378,8 @@ export function missingPreviews(pack: ThemePack): string[] {
 /**
  * What is wrong with the committed releases under `root`: each must load as the app loads it, be the release the
  * lock pins (its ID, version and digest), sit where the app looks for it, carry every thumbnail, hold nothing its
- * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder), record in its
+ * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder) but, for a
+ * published release, the `pack.sig` a key this app trusts made over it under the key ID its pin names, record in its
  * pack.json exactly the plain-HTML checks STATIC_HTML_CHECKS declares, of the code it ships, and have code that takes
  * exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader
  * holds a bundled pack to that only when it is built).
@@ -352,13 +401,14 @@ export async function committedReleaseProblems(root: string, releases: readonly 
       continue;
     }
     const { pack, files } = loaded;
+    const want = lock.packs[r.id];
     const extra = readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((e) => !e.isDirectory())
       .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'))
-      .filter((rel) => rel !== PACK_MANIFEST && !files.has(rel))
+      .filter((rel) => rel !== PACK_MANIFEST && !files.has(rel) && !(want.release && rel === PACK_SIGNATURE))
       .sort();
     if (extra.length) problems.push(`${where} holds ${extra.join(', ')}, which its ${PACK_MANIFEST} does not list.`);
-    const want = lock.packs[r.id];
+    if (want.release) problems.push(...signatureProblems(dir, where, want.release.keyId));
     if (pack.version !== want.version) problems.push(`${where} is version ${pack.version}; ${LOCK_FILE} pins ${want.version}.`);
     if (pack.digest !== want.digest) problems.push(`${where} has digest ${pack.digest}; ${LOCK_FILE} pins ${want.digest}.`);
     if (Boolean(pack.devOnly) !== r.devOnly) problems.push(`${where} ${r.devOnly ? 'must' : 'must not'} be a development fixture.`);
@@ -377,23 +427,51 @@ export async function committedReleaseProblems(root: string, releases: readonly 
   return problems;
 }
 
+/**
+ * Why the release in `dir` is not signed, over its `pack.json`'s exact bytes, by a key this app trusts under `keyId`:
+ * the bundled loader reads no signature, so a published release committed here is checked for one by this.
+ */
+function signatureProblems(dir: string, where: string, keyId: string): string[] {
+  let manifest: Buffer;
+  let sig: string;
+  try {
+    // A plain file, as it was unpacked: never a link to a signature somewhere else.
+    if (!lstatSync(join(dir, PACK_SIGNATURE)).isFile()) throw new Error('not a file');
+    manifest = readFileSync(join(dir, PACK_MANIFEST));
+    sig = readFileSync(join(dir, PACK_SIGNATURE), 'utf8');
+  } catch {
+    return [`${where} has no ${PACK_SIGNATURE}: a published release is committed as it was signed.`];
+  }
+  const checked = checkPackSignature(manifest, sig);
+  if (!checked.ok) return [`${where}: ${checked.reason}`];
+  if (checked.keyId !== keyId) return [`${where} is signed with the key ${checked.keyId}; ${LOCK_FILE} names ${keyId}.`];
+  return [];
+}
+
 /** This run's staging folder in each releases folder: the app skips folders named with a dot, and other runs leave it be. */
 export const STAGING = `.staging-${process.pid}`;
 
-/** A release built and staged in `<dir>/STAGING/<id>`, loaded back as the app will load it. */
+/** A release built or unpacked and staged in `<dir>/STAGING/<id>`, loaded back as the app will load it. */
 export interface StagedRelease {
   pack: ThemePack;
   digest: string;
+  /** A published release's provenance, which its pin records: every shipped theme has one, no development fixture does. */
+  release?: PublishedPin;
   /** What the build made, for the log. */
   line: string;
 }
 
 /**
- * Build every locked release from builder-themes' bundled themes, then replace the committed releases and the lock.
+ * Stage every locked release from builder-themes' bundled themes, then replace the committed releases and the lock.
  * `themes` must be exactly the packs BUNDLED_PACKS declares, each a development fixture or not as declared. `stage`
- * builds one into `<dir>/STAGING/<id>`, where `dir` is the absolute folder it goes in, recording in its `pack.json` the
- * plain-HTML checks it is given (staticHtmlRecord). Nothing is replaced until every release has built and loaded with
- * all its thumbnails and exactly its declared checks, and the lock is written last, whole or not at all.
+ * puts one in `<dir>/STAGING/<id>`, where `dir` is the absolute folder it goes in: a shipped theme's published release,
+ * unpacked as it was signed and with its provenance (published-release.ts), or a development fixture built from the
+ * checkout, recording in its `pack.json` the plain-HTML checks it is given (staticHtmlRecord). Nothing is replaced
+ * until every release has staged and loaded with all its thumbnails and exactly its declared checks, and the lock is
+ * written last, whole or not at all.
+ *
+ * A published release whose theme and version the lock already pinned to another published release's digest, in the
+ * working tree or in any commit git has (publishedPinConflicts), is refused: one version of a theme is one release.
  *
  * A refresh that changes the code or check of a component the committed release records as checked
  * (changedStaticHtml) stops before replacing anything, unless each is named in `acceptedStaticHtml` as
@@ -438,6 +516,10 @@ export async function refreshReleases(
       const s = await stage(authored, dir, r.staticHtml);
       staged.push({ ...s, dir });
       if (s.pack.id !== r.id) throw new Error(`builder-themes' ${r.id} built a release of ${s.pack.id}.`);
+      if (r.devOnly && s.release)
+        throw new Error(`${r.id} is a development fixture: it is built here, never taken from a published release.`);
+      if (!r.devOnly && !isPublishedPin(s.release))
+        throw new Error(`${r.id} ships, so its committed release must be the one builder-themes published, signed.`);
       const missing = missingPreviews(s.pack);
       if (missing.length) throw new Error(`The ${r.id} release has no thumbnail for ${missing.join(', ')}.`);
       // The release records exactly the checks declared for it, of the code it ships.
@@ -457,6 +539,12 @@ export async function refreshReleases(
     const loadedIds = together.packs.map((p) => p.pack.id);
     if (loadedIds.join() !== expected.join())
       throw new Error(`The bundled releases load together as ${loadedIds.join(', ') || 'nothing'}, not as ${expected.join(', ')}.`);
+    // One version of a published theme is one release: never a second digest under a version already pinned.
+    const reused = publishedPinConflicts(
+      root,
+      staged.filter((s) => s.release).map((s) => ({ id: s.pack.id, version: s.pack.version, digest: s.digest }))
+    );
+    if (reused.length) throw new Error(`${reused.join(' ')} Publish it under a new version. Nothing was replaced.`);
     // Checked code that changed is looked at again before it counts: each changed component must be accepted by name.
     changed = changedStaticHtml(previous, Object.fromEntries(staged.map((s) => [s.pack.id, s.pack.staticHtml ?? {}])));
     const unaccepted = changed.filter((id) => !acceptedStaticHtml.has(id));
@@ -479,7 +567,9 @@ export async function refreshReleases(
   for (const folder of RELEASE_FOLDERS) rmSync(join(root, folder, STAGING), { recursive: true, force: true });
   const lock: PackLock = {
     builderThemesCommit: commit,
-    packs: Object.fromEntries(staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest }]))
+    packs: Object.fromEntries(
+      staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest, ...(s.release ? { release: s.release } : {}) }])
+    )
   };
   const lockFile = join(root, LOCK_FILE);
   writeFileSync(`${lockFile}.${process.pid}.tmp`, lockJson(lock, releases));
@@ -557,6 +647,99 @@ export function committedStaticHtml(
 }
 
 const sha256Bytes = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+/** A published release's pin seen before, and where: the working tree's lock, or a commit's. */
+interface SeenPin {
+  digest: string;
+  where: string;
+}
+
+/**
+ * Every published release's pin the lock has held, by `id@version`: in the working tree, then in every commit git has
+ * of LOCK_FILE (every branch and tag, each commit's lock read whole). A pin without a published release's provenance
+ * (a release built here before Foundation came from its published release) proves nothing published, and is left out.
+ * A shallow clone lacks the history the check needs, and is refused; a folder outside git has only its working tree.
+ */
+export function publishedPinsSeen(root: string): Map<string, SeenPin[]> {
+  const seen = new Map<string, SeenPin[]>();
+  const add = (text: string, where: string) => {
+    let packs: unknown;
+    try {
+      packs = (JSON.parse(text) as { packs?: unknown })?.packs;
+    } catch {
+      return;
+    }
+    if (!packs || typeof packs !== 'object' || Array.isArray(packs)) return;
+    for (const [id, pin] of Object.entries(packs as Record<string, unknown>)) {
+      const { version, digest, release } = (pin && typeof pin === 'object' ? pin : {}) as Partial<PackLock['packs'][string]>;
+      if (typeof version !== 'string' || typeof digest !== 'string' || !SHA256.test(digest) || !isPublishedPin(release)) continue;
+      const key = `${id}@${version}`;
+      const list = seen.get(key) ?? [];
+      if (!list.some((p) => p.digest === digest)) list.push({ digest, where });
+      seen.set(key, list);
+    }
+  };
+  try {
+    add(readFileSync(join(root, LOCK_FILE), 'utf8'), `the working tree's ${LOCK_FILE}`);
+  } catch {
+    // No lock in the working tree yet.
+  }
+  const git = (args: string[], input?: string) =>
+    execFileSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+  let shallow: string;
+  try {
+    shallow = git(['rev-parse', '--is-shallow-repository']).trim();
+  } catch (e) {
+    // Outside git there is no history to read; any other failure (git missing, a checkout it refuses) stops the check.
+    if (/not a git repository/i.test(String((e as { stderr?: unknown }).stderr ?? ''))) return seen;
+    throw new Error(`The versions ${LOCK_FILE} pinned before could not be read from git: ${(e as Error).message}`);
+  }
+  if (shallow !== 'false')
+    throw new Error(
+      `This checkout is a shallow clone, so the versions ${LOCK_FILE} pinned before can't all be read. Fetch its whole history (git fetch --unshallow) and refresh again.`
+    );
+  // Every commit that changed it, merged side branches included: path simplification would skip a branch's lock.
+  const commits = git(['rev-list', '--all', '--full-history', '--', LOCK_FILE]).split('\n').filter(Boolean);
+  if (!commits.length) return seen;
+  // Every commit's lock in one read: `<object> <type> <size>\n<content>\n`, or `<name> missing\n`.
+  const out = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: root,
+    input: commits.map((c) => `${c}:${LOCK_FILE}`).join('\n') + '\n',
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  let at = 0;
+  for (const commit of commits) {
+    const eol = out.indexOf(0x0a, at);
+    const header = out.subarray(at, eol).toString('utf8');
+    at = eol + 1;
+    const [, type, size] = header.split(' ');
+    // A `missing` reply is its header alone; any object found is followed by its content, which is passed over whatever it is.
+    if (type === 'missing' || size === undefined) continue;
+    const length = Number(size);
+    if (type === 'blob') add(out.subarray(at, at + length).toString('utf8'), `commit ${commit.slice(0, 12)}`);
+    at += length + 1;
+  }
+  return seen;
+}
+
+/**
+ * Why each published release (its ID, version and digest) is one the lock already pinned under another digest at the
+ * same version (publishedPinsSeen). The same release again is no conflict.
+ */
+export function publishedPinConflicts(root: string, releases: readonly { id: string; version: string; digest: string }[]): string[] {
+  if (!releases.length) return [];
+  const seen = publishedPinsSeen(root);
+  const out: string[] = [];
+  for (const { id, version, digest } of releases) {
+    const other = (seen.get(`${id}@${version}`) ?? []).find((p) => p.digest !== digest);
+    if (other)
+      out.push(
+        `${id} ${version} is already pinned to the published release with digest ${other.digest} (${other.where}); this release of it has digest ${digest}.`
+      );
+  }
+  return out;
+}
 
 /**
  * Take out of both release folders every pack the app no longer ships (a removed theme): both are packaged whole, and

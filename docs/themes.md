@@ -3,8 +3,8 @@
 A theme is a coherent set of starting points: its components, and the content built from them. Themes are authored
 in the private [`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository; the free ones
 (those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares: Foundation, and its development fixture `foundation-alt`)
-are built into `resources/` by `npm run build:packs` (CONTRIBUTING.md, "Theme releases"), and any other is installed
-from a `.sopack` file.
+are committed in `resources/` by `npm run build:packs`, Foundation as the release builder-themes published, signed
+(CONTRIBUTING.md, "Theme releases"), and any other is installed from a `.sopack` file.
 
 ## What a theme ships
 

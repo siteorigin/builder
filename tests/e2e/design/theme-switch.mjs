@@ -33,6 +33,8 @@ if (!existsSync(join(built, 'pack.json'))) throw new Error('build the app first 
 const packs = join(WORK, 'userdata', 'packs');
 const atelier = join(packs, 'atelier');
 cpSync(built, atelier, { recursive: true });
+// An unsigned theme of its own: Foundation's signature (#5064) covers Foundation's manifest, not the one rewritten here.
+rmSync(join(atelier, 'pack.sig'), { force: true });
 const m = JSON.parse(readFileSync(join(atelier, 'pack.json'), 'utf8'));
 Object.assign(m, {
   id: 'atelier',
