@@ -452,7 +452,7 @@ export const BRANCH_STATE_DAMAGED = 'Part of that design is missing or damaged, 
  * some branch's head or base is that state. Null when none does: never a state only a turn, a fork under way or a
  * preview holds, so nothing else of History's blob store can be read through it.
  */
-export function branchRef(h: HistoryFile, source: BranchPreviewSource): string | null {
+function branchRef(h: HistoryFile, source: BranchPreviewSource): string | null {
   if ('conversationId' in source) return branchOf(h, source.conversationId)?.[source.at] ?? null;
   if (!STATE_REF.test(source.stateRef)) return null;
   const held = Object.values(h.branches ?? {}).some((b) => b.head === source.stateRef || b.base === source.stateRef);

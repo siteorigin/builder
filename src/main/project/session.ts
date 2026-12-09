@@ -3253,7 +3253,7 @@ export class ProjectSession extends EventEmitter {
   }
   /** A preview no longer shows the design state `pin` holds (branchSite). */
   unpinDesign(pin: DesignPin, sweep = true): void {
-    conversationBranches.unpinDesign(this.host, pin, sweep);
+    return conversationBranches.unpinDesign(this.host, pin, sweep);
   }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);
