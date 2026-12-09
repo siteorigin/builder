@@ -552,7 +552,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await style.getByRole('radio', { name: night.name }).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
     const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;
-    await expect.poll(async () => (await calls('app.packPreview')).map((c) => c[2]).at(-1)).toBe(home.file);
+    await expect
+      .poll(() =>
+        page.evaluate<string | null>(
+          `(() => { const i = document.querySelector('.np-summary img'); return i && decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0]; })()`
+        )
+      )
+      .toBe(home.file);
     expect(await page.locator('.np-summary .kit-variation-name').innerText()).toBe(night.name);
   });
 
