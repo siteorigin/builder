@@ -2979,7 +2979,9 @@ function registerIpc() {
       : { ok: false, message: 'That saved version is no longer there.' }
   );
   handle('project:prepareBranchPagePreview', (request: unknown, key: unknown) =>
-    typeof key === 'string' ? controller.prepareBranchPagePreview(request, key) : { ok: false, message: 'That project is no longer open.' }
+    typeof key === 'string'
+      ? controller.prepareBranchPagePreview(request, key)
+      : { ok: false, reason: 'project-closed', message: 'That project is no longer open.' }
   );
   handle('project:releaseBranchPagePreview', (handle: unknown, key: unknown) =>
     typeof handle === 'string' && typeof key === 'string' ? controller.releaseBranchPagePreview(handle, key) : undefined

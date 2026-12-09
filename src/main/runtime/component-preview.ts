@@ -80,14 +80,15 @@ export function branchPreviewRequest(v: unknown): BranchPagePreviewRequest | nul
   let from: BranchPreviewSource;
   if (s.stateRef === undefined && text(s.conversationId, 200) && (s.at === 'head' || s.at === 'base'))
     from = { conversationId: s.conversationId, at: s.at };
-  else if (s.conversationId === undefined && text(s.stateRef, 64)) from = { stateRef: s.stateRef };
+  else if (s.conversationId === undefined && s.at === undefined && text(s.stateRef, 64)) from = { stateRef: s.stateRef };
   else return null;
   let shown: BranchPreviewPage;
   if (page === null) shown = null;
   else if (!page || typeof page !== 'object' || Array.isArray(page)) return null;
   else {
     const p = page as Record<string, unknown>;
-    if (p.route === undefined && text(p.pageId, 200)) shown = { pageId: p.pageId };
+    // A page's ID has no length of its own; this only keeps a request small.
+    if (p.route === undefined && text(p.pageId, 1000)) shown = { pageId: p.pageId };
     else if (p.pageId === undefined && text(p.route, 2000)) shown = { route: p.route };
     else return null;
   }

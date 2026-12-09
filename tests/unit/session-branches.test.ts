@@ -9,7 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HISTORY_LIMIT } from '@shared/api';
 import { changeCount } from '@shared/design-diff';
-import type { AssetRecord } from '@shared/types';
+import { BRIEF_FILE } from '@shared/brief';
+import { PUBLISHED_FILE } from '@shared/published';
+import { SCHEMA_VERSION, type AssetRecord } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
 import { readFields } from '@shared/held';
@@ -678,8 +680,10 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     await fork(s, 'c_a', 'c_b');
     await s.ownBranch('c_b');
     await rename(s, 'Branch B');
+    await ok(s.apply({ operations: [{ type: 'token.set', tokenId: 'color.background', value: '#b20002' }] }, { label: 'B palette' }));
     await s.ownBranch(null);
     await rename(s, 'The project now');
+    await ok(s.apply({ operations: [{ type: 'token.set', tokenId: 'color.background', value: '#000003' }] }, { label: 'Palette' }));
     const versions = s.versionsInfo().list.map((v) => v.id);
     expect(name(await s.branchSite({ conversationId: 'c_a', at: 'head' }))).toBe('Branch A');
     expect(name(await s.branchSite({ conversationId: 'c_b', at: 'head' }))).toBe('Branch B');
@@ -690,10 +694,19 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     // Every page and component the state holds, read from it alone.
     if (!read.ok) throw new Error(read.message);
     expect(Object.keys(read.state.pages).sort()).toEqual(Object.keys(s.state.pages).sort());
-    expect(read.state.tokens).toEqual(s.state.tokens);
+    expect(read.state.site.name).toBe('Branch B');
+    expect(JSON.stringify(read.state.tokens)).toContain('#b20002');
+    expect(JSON.stringify(read.state.tokens)).not.toContain('#000003');
     // The project is as it was, and no version of it was saved.
     expect(s.state.site.name).toBe('The project now');
+    expect(JSON.stringify(s.state.tokens)).toContain('#000003');
     expect(s.versionsInfo().list.map((v) => v.id)).toEqual(versions);
+    // A branch's base is read by its ref while that branch starts there, after every head has moved on from it.
+    const base = history(dir).branches!.c_b.base!;
+    await s.ownBranch('c_a');
+    await rename(s, 'Branch A later');
+    expect(Object.values(history(dir).branches!).some((b) => b.head === base)).toBe(false);
+    expect(name(await s.branchSite({ stateRef: base }))).toBe('Branch A');
   });
 
   it('reads no state that no branch holds now: never a turn’s, a fork’s being made, or any other blob', async () => {
@@ -764,5 +777,99 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     for (const f of files) expect(existsSync(join(dir, 'static/assets', f))).toBe(false);
     await s.collectGarbage();
     expect(existsSync(blob(dir, read.ref))).toBe(false);
+  });
+
+  /** Branch `id` made to end at a state holding `docs` (each a text, or the hash of a blob), as no save would leave it. */
+  async function crafted(dir: string, s: ProjectSession, id: string, docs: Map<string, string | { hash: string }>) {
+    const m = new Map<string, string>();
+    for (const [path, v] of docs)
+      if (typeof v === 'string') {
+        writeFileSync(blob(dir, sha(v)), v);
+        m.set(path, sha(v));
+      } else m.set(path, v.hash);
+    const text = manifestText(m);
+    const ref = sha(text);
+    writeFileSync(blob(dir, ref), text);
+    await s.close();
+    open.splice(open.indexOf(s), 1);
+    const file = join(dir, '.siteorigin', 'history', 'history.json');
+    const h = JSON.parse(readFileSync(file, 'utf8')) as { branches: Record<string, { base: string | null; head: string | null }> };
+    h.branches[id] = { base: null, head: ref };
+    writeFileSync(file, JSON.stringify(h));
+    return { ref, s: await reopen(dir) };
+  }
+  /** Every document of state `ref` as its text. */
+  const texts = (dir: string, ref: string) =>
+    new Map<string, string | { hash: string }>([...manifest(dir, ref).keys()].map((p) => [p, docIn(dir, ref, p)]));
+
+  it('reads past a brief or a record of what was exported that is gone, which no page shows', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Without its notes');
+    const docs = texts(dir, history(dir).branches!.c_a.head!);
+    const lost = { hash: sha('a document no longer stored') };
+    docs.set(BRIEF_FILE, lost);
+    docs.set(PUBLISHED_FILE, lost);
+    const { ref, s: again } = await crafted(dir, s, 'c_a', docs);
+    expect(await again.branchSite({ conversationId: 'c_a', at: 'head' })).toMatchObject({ ok: true, ref });
+  });
+
+  it('says a stored document that reads but holds what no check expects, or a fatal defect, can’t be shown', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Damaged in a way no hash shows');
+    const docs = texts(dir, history(dir).branches!.c_a.head!);
+    const assets = [...docs.keys()].find((p) => p.endsWith('assets.json'))!;
+    const odd = await crafted(dir, s, 'c_a', new Map([...docs, [assets, JSON.stringify({ schemaVersion: SCHEMA_VERSION })]]));
+    expect(await odd.s.branchSite({ conversationId: 'c_a', at: 'head' })).toEqual({ ok: false, message: BRANCH_STATE_DAMAGED });
+
+    // A page whose address is not one.
+    const page = [...docs.keys()].find((p) => p.startsWith('siteorigin/pages/'))!;
+    const doc = JSON.parse(docs.get(page) as string) as { route: string };
+    const bad = await crafted(dir, odd.s, 'c_a', new Map([...docs, [page, JSON.stringify({ ...doc, route: 'no address at all' })]]));
+    const r = await bad.s.branchSite({ conversationId: 'c_a', at: 'head' });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.message).toMatch(/^That design can’t be shown: /);
+  });
+
+  it('follows the owner’s branches in a project only looked at here', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Seen as it opened');
+    const first = history(dir).branches!.c_a.head!;
+    const looked = await ProjectSession.openReadOnly(dir, { reason: 'Looked at', canUnlock: false });
+    open.push(looked);
+    expect(name(await looked.branchSite({ conversationId: 'c_a', at: 'head' }))).toBe('Seen as it opened');
+    // The owner moves the head on: the head read here is the one it moved to, and the one before is no branch's.
+    await rename(s, 'Moved on by its owner');
+    const moved = history(dir).branches!.c_a.head!;
+    expect(await looked.branchSite({ conversationId: 'c_a', at: 'head' })).toMatchObject({ ok: true, ref: moved });
+    expect(name(await looked.branchSite({ stateRef: moved }))).toBe('Moved on by its owner');
+    expect(await looked.branchSite({ stateRef: first })).toEqual({ ok: false, message: BRANCH_STATE_GONE });
+  });
+
+  it('sweeps soon once nothing holds a state a preview let go of', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await rename(s, 'Shown');
+    const one = await s.branchSite({ conversationId: 'c_a', at: 'head' });
+    const two = await s.branchSite({ conversationId: 'c_a', at: 'head' });
+    if (!one.ok || !two.ok) throw new Error('expected the head');
+    const sweep = vi.spyOn(s as unknown as { sweepSoon: () => void }, 'sweepSoon');
+    // The branch still starts or ends there, or another preview still shows it: nothing to sweep.
+    s.unpinDesign(one.pin);
+    expect(sweep).not.toHaveBeenCalled();
+    await rename(s, 'Moved on');
+    sweep.mockClear();
+    s.unpinDesign(two.pin);
+    expect(sweep).toHaveBeenCalledTimes(1);
+    // Let go of twice, nothing more happens.
+    s.unpinDesign(two.pin);
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 });

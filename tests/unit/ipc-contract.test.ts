@@ -244,9 +244,18 @@ describe('the IPC contract', () => {
       { source: { conversationId: 'c_a', at: 'head' } },
       { source: { conversationId: 'c_a', at: 'head' }, page: 'about' },
       { source: { conversationId: 'c_a', at: 'head' }, page: { pageId: 7 } },
-      { source: { conversationId: 'c_a', at: 'head' }, page: null, handle: 7 }
+      { source: { conversationId: 'c_a', at: 'head' }, page: null, handle: 7 },
+      { source: { conversationId: 'c_a', at: 'head' }, page: { route: 7 } },
+      // Never both ways of naming a design, or a page.
+      { source: { conversationId: 'c_a', at: 'head', stateRef: 'a' }, page: null },
+      { source: { stateRef: 'a', at: 'head' }, page: null },
+      { source: { stateRef: 'a' }, page: { pageId: 'about', route: '/' } }
     ])
       expect(refusal('project:prepareBranchPagePreview', [bad, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:prepareBranchPagePreview', [{ source: { stateRef: 'a' }, page: null }, 7])).toMatchObject({
+      issues: [{ index: 1 }]
+    });
+    expect(refusal('project:releaseBranchPagePreview', [7, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:prepareBranchPagePreview', [{ source: { stateRef: 'a' }, page: null }])).toMatchObject({
       issues: [{ index: 1, got: 'left out' }]
     });

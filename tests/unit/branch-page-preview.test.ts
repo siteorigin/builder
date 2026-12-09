@@ -33,6 +33,41 @@ class FakeWorker extends EventEmitter {
 }
 
 const env = vi.hoisted(() => ({ userData: '' }));
+
+/** Every preview written, counted, and the next one held just after its files are in place, when asked. */
+const writes = vi.hoisted(() => {
+  let gate: { entered: () => void; wait: Promise<void> } | null = null;
+  return {
+    count: 0,
+    /** Hold the next write once its files are in place: `entered` once it is, until `go`. */
+    hold() {
+      let entered!: () => void;
+      let go!: () => void;
+      const at = new Promise<void>((r) => (entered = r));
+      gate = { entered, wait: new Promise<void>((r) => (go = r)) };
+      return { entered: at, go };
+    },
+    async written() {
+      this.count++;
+      const g = gate;
+      if (!g) return;
+      gate = null;
+      g.entered();
+      await g.wait;
+    }
+  };
+});
+vi.mock('../../src/main/runtime/component-preview', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/runtime/component-preview')>();
+  return {
+    ...real,
+    writeComponentPreview: async (...args: Parameters<typeof real.writeComponentPreview>) => {
+      const r = await real.writeComponentPreview(...args);
+      await writes.written();
+      return r;
+    }
+  };
+});
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -143,6 +178,16 @@ async function design(s: Session, tag: string, color: string) {
     `${tag} badge color`
   );
   await edit(s, [{ type: 'site.update', globalCss: `.${tag}-only { outline: 3px solid ${color}; }` }], `${tag} custom CSS`);
+  // Its words, and its component placed, on the home page.
+  const home = { kind: 'page' as const, id: s.state.site.homePageId };
+  await edit(
+    s,
+    [
+      { type: 'node.insert', owner: home, primitive: 'heading', text: `${tag} words` },
+      { type: 'node.insert', owner: home, definitionId: def.id }
+    ],
+    `${tag} home`
+  );
 }
 
 /** Two branches forked from the same design, each with a design of its own, and the project back where both started. */
@@ -159,12 +204,25 @@ async function twoBranches(dir: string, s: Session) {
     await design(s, tag, color);
     // Back to where both started, saving into no branch.
     await s.ownBranch(null);
-    for (let i = 0; i < 4; i++) expect((await s.undo()).ok).toBe(true);
+    for (let i = 0; i < 5; i++) expect((await s.undo()).ok).toBe(true);
   }
 }
 
 const isolated = (dir: string) => join(dir, '.siteorigin', 'cache', 'dev', ISOLATED_DIR);
 const folders = (dir: string) => (existsSync(isolated(dir)) ? readdirSync(isolated(dir)).filter((n) => !n.startsWith('.')) : []);
+/** Everything a preview's key holds but its stylesheets: its page, the components and library it imports. */
+function modules(dir: string, key: string): string {
+  const out: string[] = [];
+  const walk = (at: string) => {
+    for (const name of readdirSync(at)) {
+      const abs = join(at, name);
+      if (statSync(abs).isDirectory()) walk(abs);
+      else if (!name.endsWith('.css')) out.push(readFileSync(abs, 'utf8'));
+    }
+  };
+  walk(join(isolated(dir), key));
+  return out.join('\n');
+}
 const styles = (dir: string, key: string) =>
   Object.fromEntries(SAVED_PAGE_STYLES.map((p) => [p.split('/').pop()!, readFileSync(join(isolated(dir), key, p), 'utf8')]));
 
@@ -222,6 +280,12 @@ describe('live previews of branches’ designs (#5172)', () => {
     for (const css of Object.values(sa)) expect(css).not.toMatch(/#b20002|bravo/);
     for (const css of Object.values(sb)) expect(css).not.toMatch(/#a10001|alpha/);
     for (const css of Object.values(s0)) expect(css).not.toMatch(/#a10001|#b20002|alpha|bravo/);
+    // So is the page each shows, with the components it holds.
+    expect(modules(dir, a.key)).toContain('alpha words');
+    expect(modules(dir, b.key)).toContain('bravo words');
+    expect(modules(dir, a.key)).not.toMatch(/bravo/);
+    expect(modules(dir, b.key)).not.toMatch(/alpha/);
+    expect(modules(dir, base.key)).not.toMatch(/alpha|bravo/);
     // The page each shows loads those five from its own folder, never the project's (which the canvas loads).
     for (const r of [a, b, base]) {
       const folder = join(isolated(dir), r.key);
@@ -255,8 +319,13 @@ describe('live previews of branches’ designs (#5172)', () => {
     const [inA, inB] = await Promise.all([ask('c_a', { route: 'Pricing' }), ask('c_b', { route: '/pricing/' })]);
     expect(shown(inA)).toMatchObject({ pageId: pricing });
     expect(shown(inA).pages.map((p) => p.route)).toContain('/pricing/');
-    expect(inB).toMatchObject({ ok: false, missing: true, message: 'That page isn’t in this design.', stateRef: headOf(s, 'c_b') });
-    if (inB.ok || !inB.missing) throw new Error('expected a missing page');
+    expect(inB).toMatchObject({
+      ok: false,
+      reason: 'page-missing',
+      message: 'That page isn’t in this design.',
+      stateRef: headOf(s, 'c_b')
+    });
+    if (inB.ok || inB.reason !== 'page-missing') throw new Error('expected a missing page');
     expect(inB.pages.map((p) => p.route)).toEqual(['/', '/about/', '/contact/']);
     // Nothing was written for it, and its handle shows another page when asked.
     expect(folders(dir)).toEqual([shown(inA).key]);
@@ -273,7 +342,7 @@ describe('live previews of branches’ designs (#5172)', () => {
       pageId: about
     });
     // By ID too.
-    expect(await ask('c_b', { pageId: pricing })).toMatchObject({ ok: false, missing: true });
+    expect(await ask('c_b', { pageId: pricing })).toMatchObject({ ok: false, reason: 'page-missing' });
     expect(shown(await ask('c_a', { pageId: pricing })).pageId).toBe(pricing);
   });
 
@@ -283,11 +352,16 @@ describe('live previews of branches’ designs (#5172)', () => {
     await s.ownBranch('c_a');
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#a10001' }]);
     const source = { conversationId: 'c_a', at: 'head' } as const;
+    const pins = () => (s as unknown as { designPins: Set<unknown> }).designPins.size;
     const first = shown(await c.prepareBranchPagePreview({ source, page: null }, opening));
-    // Asked again with nothing moved: the same files, written once.
+    expect(pins()).toBe(1);
+    // Asked again with nothing moved: the same files, written once, and the same design held once.
+    const wrote = writes.count;
     const same = shown(await c.prepareBranchPagePreview({ source, page: null, handle: first.handle }, opening));
     expect(same).toEqual(first);
+    expect(writes.count).toBe(wrote);
     expect(folders(dir)).toEqual([first.key]);
+    expect(pins()).toBe(1);
 
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#c30003' }]);
     const moved = shown(await c.prepareBranchPagePreview({ source, page: null, handle: first.handle }, opening));
@@ -300,15 +374,24 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(folders(dir)).toEqual([moved.key]);
     expect(styles(dir, moved.key)['tokens.css']).toContain('#c30003');
     expect(styles(dir, moved.key)['tokens.css']).not.toContain('#a10001');
+    expect(pins()).toBe(1);
 
-    // Asked in turn, one after another: the last asked is what the handle shows.
+    // Asked in turn, one after another: the second waits for the first, and the last asked is what the handle shows.
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#d40004' }]);
-    const [, last] = await Promise.all([
-      c.prepareBranchPagePreview({ source, page: { route: '/about/' }, handle: first.handle }, opening),
-      c.prepareBranchPagePreview({ source, page: null, handle: first.handle }, opening)
-    ]);
+    const read = vi.spyOn(s, 'branchSite');
+    const held = writes.hold();
+    const one = c.prepareBranchPagePreview({ source, page: { route: '/about/' }, handle: first.handle }, opening);
+    await held.entered;
+    const two = c.prepareBranchPagePreview({ source, page: null, handle: first.handle }, opening);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(read).toHaveBeenCalledTimes(1);
+    held.go();
+    const [about, last] = await Promise.all([one, two]);
+    read.mockRestore();
+    expect(shown(about).pageId).toBe(Object.values(s.state.pages).find((p) => p.route === '/about/')!.id);
     expect(shown(last).pageId).toBe(s.state.site.homePageId);
     expect(folders(dir)).toEqual([shown(last).key]);
+    expect(pins()).toBe(1);
 
     // A page the head no longer has leaves nothing of the design before on show.
     await edit(s, [{ type: 'page.create', title: 'Team', route: '/team/' }]);
@@ -317,10 +400,11 @@ describe('live previews of branches’ designs (#5172)', () => {
     await edit(s, [{ type: 'page.remove', pageId: team }]);
     expect(await c.prepareBranchPagePreview({ source, page: { pageId: team }, handle: first.handle }, opening)).toMatchObject({
       ok: false,
-      missing: true,
+      reason: 'page-missing',
       handle: first.handle
     });
     expect(folders(dir)).toEqual([]);
+    expect(pins()).toBe(0);
   });
 
   it('answers only in the opening it was asked in, and only for a design a branch holds now', async () => {
@@ -329,7 +413,7 @@ describe('live previews of branches’ designs (#5172)', () => {
     await s.ownBranch('c_a');
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#a10001' }]);
     const source = { conversationId: 'c_a', at: 'head' } as const;
-    const closed = { ok: false, message: 'That project is no longer open.' };
+    const closed = { ok: false, reason: 'project-closed', message: 'That project is no longer open.' };
     expect(await c.prepareBranchPagePreview({ source, page: null }, 'another opening')).toEqual(closed);
     const made = shown(await c.prepareBranchPagePreview({ source, page: null }, opening));
     expect(await c.prepareBranchPagePreview({ source, page: null, handle: made.handle }, 'another opening')).toEqual(closed);
@@ -338,30 +422,42 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(folders(dir)).toEqual([made.key]);
 
     // A state ref while a branch holds it, and never one it no longer holds, or a malformed request.
-    expect(shown(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).stateRef).toBe(
-      made.stateRef
-    );
+    const byRef = shown(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening));
+    expect(byRef.stateRef).toBe(made.stateRef);
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#c30003' }]);
-    expect(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).toEqual({
-      ok: false,
-      message: BRANCH_STATE_GONE
+    const gone = { ok: false, reason: 'state-unavailable', message: BRANCH_STATE_GONE };
+    expect(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).toEqual(gone);
+    expect(await c.prepareBranchPagePreview({ source: { conversationId: 'c_none', at: 'head' }, page: null }, opening)).toEqual(gone);
+    // A handle that showed something keeps it when its design can't be read, and says so under its handle.
+    expect(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null, handle: made.handle }, opening)).toEqual({
+      ...gone,
+      handle: made.handle
     });
-    expect(await c.prepareBranchPagePreview({ source: { conversationId: 'c_none', at: 'head' }, page: null }, opening)).toEqual({
-      ok: false,
-      message: BRANCH_STATE_GONE
-    });
+    expect(folders(dir).sort()).toEqual([made.key, byRef.key].sort());
     for (const bad of [null, { source: { conversationId: 'c_a', at: 'tip' }, page: null }, { source: { stateRef: 'x' }, page: 'home' }])
-      expect(await c.prepareBranchPagePreview(bad, opening)).toEqual({ ok: false, message: 'That is not a branch preview request.' });
+      expect(await c.prepareBranchPagePreview(bad, opening)).toEqual({
+        ok: false,
+        reason: 'invalid-request',
+        message: 'That is not a branch preview request.'
+      });
     expect(await c.prepareBranchPagePreview({ source, page: null, handle: `b_${'0'.repeat(24)}` }, opening)).toEqual({
       ok: false,
+      reason: 'preview-gone',
       message: 'That preview is no longer there. Prepare it again.'
     });
 
-    // Nothing is prepared while the preview isn't running.
+    // Nothing is prepared while the preview isn't running, and no handle is kept for it.
     (c as unknown as { dev: unknown }).dev = null;
     expect(await c.prepareBranchPagePreview({ source, page: null }, opening)).toEqual({
       ok: false,
+      reason: 'not-running',
       message: 'The preview is not running.'
+    });
+    expect(await c.prepareBranchPagePreview({ source, page: null, handle: made.handle }, opening)).toEqual({
+      ok: false,
+      reason: 'not-running',
+      message: 'The preview is not running.',
+      handle: made.handle
     });
   });
 
@@ -379,7 +475,7 @@ describe('live previews of branches’ designs (#5172)', () => {
       await c.prepareBranchPagePreview({ source: { conversationId: 'c_a', at: 'head' }, page: null, handle: a.handle }, opening)
     ).toMatchObject({
       ok: false,
-      message: 'That preview is no longer there. Prepare it again.'
+      reason: 'preview-gone'
     });
     // Released twice, nothing more happens.
     await c.releaseBranchPagePreview(a.handle, opening);
@@ -400,7 +496,7 @@ describe('live previews of branches’ designs (#5172)', () => {
     await vi.waitFor(() => expect(held).toHaveBeenCalled());
     await c.releaseBranchPagePreview(b.handle, opening);
     go();
-    expect(await again).toMatchObject({ ok: false, message: 'That preview is no longer there. Prepare it again.' });
+    expect(await again).toMatchObject({ ok: false, reason: 'preview-gone' });
     expect(folders(dir)).toEqual([]);
     expect(pins()).toBe(0);
     held.mockRestore();
@@ -425,6 +521,53 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(settled).toBe(true);
     expect(existsSync(isolated(dir)) ? readdirSync(isolated(dir)) : []).toEqual([]);
   });
+
+  it('waits, as it lets go of a preview, for a write under way for it, and leaves nothing that write made', async () => {
+    const { c, dir, opening, s } = await opened();
+    chat(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#a10001' }]);
+    const source = { conversationId: 'c_a', at: 'head' } as const;
+    const pins = () => (s as unknown as { designPins: Set<unknown> }).designPins.size;
+    const settled = (p: Promise<unknown>) => {
+      const at = { done: false };
+      void p.then(() => (at.done = true));
+      return at;
+    };
+    const first = shown(await c.prepareBranchPagePreview({ source, page: null }, opening));
+    await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#c30003' }]);
+
+    // Released while its new files are being put in place: done only once they are gone too.
+    let held = writes.hold();
+    const refresh = c.prepareBranchPagePreview({ source, page: null, handle: first.handle }, opening);
+    await held.entered;
+    expect(folders(dir)).toHaveLength(2);
+    const releasing = c.releaseBranchPagePreview(first.handle, opening);
+    const released = settled(releasing);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(released.done).toBe(false);
+    held.go();
+    await releasing;
+    expect(folders(dir)).toEqual([]);
+    expect(pins()).toBe(0);
+    expect(await refresh).toMatchObject({ ok: false, reason: 'preview-gone' });
+
+    // Released, and the project closed, while it writes: the close waits for that write as well.
+    const next = shown(await c.prepareBranchPagePreview({ source, page: null }, opening));
+    await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#d40004' }]);
+    held = writes.hold();
+    const late = c.prepareBranchPagePreview({ source, page: null, handle: next.handle }, opening);
+    await held.entered;
+    const letGo = c.releaseBranchPagePreview(next.handle, opening);
+    const closing = c.close();
+    const closed = settled(closing);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(closed.done).toBe(false);
+    held.go();
+    await Promise.all([letGo, closing]);
+    expect(await late).toMatchObject({ ok: false, reason: 'preview-gone' });
+    expect(existsSync(isolated(dir)) ? readdirSync(isolated(dir)) : []).toEqual([]);
+  });
 });
 
 describe('a branch preview request as the editor sends it (#5172)', () => {
@@ -433,7 +576,10 @@ describe('a branch preview request as the editor sends it (#5172)', () => {
     for (const ok of [
       { source: { conversationId: 'c_a', at: 'head' }, page: null },
       { source: { conversationId: 'c_a', at: 'base' }, page: { pageId: 'pg_x' }, handle },
-      { source: { stateRef: 'a'.repeat(64) }, page: { route: '/about/' } }
+      { source: { stateRef: 'a'.repeat(64) }, page: { route: '/about/' } },
+      // A page's ID has no length of its own.
+      { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 'p'.repeat(1000) } },
+      { source: { stateRef: 'a'.repeat(64) }, page: { route: `/${'r'.repeat(1999)}` } }
     ])
       expect(branchPreviewRequest({ ...ok, extra: 1 })).toEqual(ok);
     for (const bad of [
@@ -446,6 +592,10 @@ describe('a branch preview request as the editor sends it (#5172)', () => {
       { source: { stateRef: 'a'.repeat(64) } },
       { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 'pg_x', route: '/' } },
       { source: { stateRef: 'a'.repeat(64) }, page: { route: '' } },
+      { source: { stateRef: 'a'.repeat(64), at: 'head' }, page: null },
+      { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 'p'.repeat(1001) } },
+      { source: { stateRef: 'a'.repeat(64) }, page: { route: `/${'r'.repeat(2000)}` } },
+      { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 7 } },
       { source: { stateRef: 'a'.repeat(64) }, page: null, handle: 'a'.repeat(24) },
       { source: { stateRef: 'a'.repeat(64) }, page: null, handle: `b_${'A'.repeat(24)}` }
     ])

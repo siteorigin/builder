@@ -902,6 +902,16 @@ export interface BranchPagePreviewRequest {
 }
 
 /**
+ * Why a branch preview was not prepared (#5172), for the editor to act on: `page-missing`, the design has no such page
+ * (choose another of its pages); `not-running`, the preview server isn't running now (ask again once it is);
+ * `state-unavailable`, no branch holds that design now, or what it stored can't be read; `preview-gone`, the handle was
+ * released, or let go as the preview stopped (prepare a new one); `project-closed`, the opening is no longer the open
+ * project; `invalid-request`, the request is not one; `prepare-failed`, the page couldn't be made or written.
+ */
+export type BranchPreviewRefusal =
+  'page-missing' | 'not-running' | 'state-unavailable' | 'preview-gone' | 'project-closed' | 'invalid-request' | 'prepare-failed';
+
+/**
  * A branch preview prepared (#5172): the address the preview server shows it at and the key of its files, the design
  * state and page it shows, and every page that design has. Prepared again under the same handle, it gets a new key and
  * address, and the one before goes. Released with `releaseBranchPagePreview(handle)`.
@@ -909,12 +919,12 @@ export interface BranchPagePreviewRequest {
 export type BranchPagePreview =
   | { ok: true; handle: string; key: string; path: string; stateRef: string; pageId: string; pages: SavedVersionPageInfo[] }
   /**
-   * The design has no such page (`missing`): its pages are given to choose from, and the handle shows nothing until it
-   * is prepared again.
+   * The design has no such page: its pages are given to choose from, and the handle shows nothing until it is prepared
+   * again.
    */
-  | { ok: false; message: string; handle: string; stateRef: string; missing: true; pages: SavedVersionPageInfo[] }
-  /** Anything else: the handle, when there is one, keeps what it showed. */
-  | { ok: false; message: string; handle?: string; missing?: undefined };
+  | { ok: false; reason: 'page-missing'; message: string; handle: string; stateRef: string; pages: SavedVersionPageInfo[] }
+  /** Anything else: the handle, when one is given back, keeps what it showed; none given back is no use any more. */
+  | { ok: false; reason: Exclude<BranchPreviewRefusal, 'page-missing'>; message: string; handle?: string };
 
 export interface RestoreVersionResult {
   ok: boolean;

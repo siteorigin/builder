@@ -183,8 +183,11 @@ const liveRun = shape({ workspaceKey: str, runId: str });
 
 /** A live page preview of a conversation branch's design (#5172, BranchPagePreviewRequest). */
 const branchPagePreview = shape({
-  source: either(shape({ conversationId: str, at: oneOf('head', 'base') }), shape({ stateRef: str })),
-  page: nullable(either(shape({ pageId: str }), shape({ route: str }))),
+  source: either(
+    shape({ conversationId: str, at: oneOf('head', 'base'), stateRef: absent }),
+    shape({ stateRef: str, conversationId: absent, at: absent })
+  ),
+  page: nullable(either(shape({ pageId: str, route: absent }), shape({ route: str, pageId: absent }))),
   handle: opt(str)
 });
 /** History as the editor showed it (HistoryExpectation). */

@@ -971,7 +971,16 @@ interface BranchPreview {
   queue: Promise<unknown>;
   /** Let go of: a preparation still under way removes what it wrote. */
   released: boolean;
+  /** Its write under way, until its files are in place or gone again. */
+  writing: Promise<void> | null;
 }
+
+/** Said of a handle let go of, by the editor or as the preview stopped: a new one is prepared in its place. */
+const BRANCH_PREVIEW_GONE: BranchPagePreview = {
+  ok: false,
+  reason: 'preview-gone',
+  message: 'That preview is no longer there. Prepare it again.'
+};
 
 /** The page of `pages` that `page` asks for (BranchPreviewPage), or null when the design has none such. */
 function branchPageOf(page: BranchPreviewPage, pages: readonly SavedVersionPageInfo[]): string | null {
@@ -1151,8 +1160,11 @@ export class ProjectLifecycle {
 
   /** Live previews of conversation branches' designs (#5172), by handle, for the preview server running now. */
   private branchPreviews = new Map<string, BranchPreview>();
-  /** Branch previews being prepared: stopping the preview waits for each, so none writes into a folder it removed. */
-  private branchPreparing = new Set<Promise<unknown>>();
+  /**
+   * Branch previews' writes under way, each until its files are in place or gone again: stopping the preview waits for
+   * them, so none writes into a folder it removed. A preparation not writing yet writes nothing once let go of.
+   */
+  private branchWrites = new Set<Promise<void>>();
 
   /** When the files the preview server shows last changed: the project's own, or its private copy's. */
   filesChangedAt = 0;
@@ -4400,19 +4412,24 @@ export class ProjectLifecycle {
     await Promise.all(previews.map((p) => this.retireBranchPreview(p)));
   }
 
-  /** Branch preview `p` is let go of: nothing more is shown under its handle. */
+  /** Branch preview `p` is let go of: nothing more is shown under its handle, once a write under way for it is done. */
   private async retireBranchPreview(p: BranchPreview) {
     p.released = true;
     await this.unshowBranch(p);
+    // A write under way finds the handle let go, and removes what it wrote, before this is done.
+    await p.writing;
   }
 
-  /** Remove what branch preview `p` shows now, if anything: its files, and the pin on the design state they were made from. */
+  /**
+   * Remove what branch preview `p` shows now, if anything: its files, then the pin on the design state they were made
+   * from, which keeps what they show until they are gone.
+   */
   private async unshowBranch(p: BranchPreview) {
     const shown = p.shown;
     p.shown = null;
     if (!shown) return;
-    p.session.unpinDesign(shown.pin);
     await removeComponentPreview(shown.root, shown.key).catch(() => undefined);
+    p.session.unpinDesign(shown.pin);
   }
 
   private async stopPreview() {
@@ -4435,10 +4452,10 @@ export class ProjectLifecycle {
     this.context.live.previewChanged();
     // One prepared while the server stopped is gone with it too.
     await this.dropComponentPreviews();
-    // A branch preview being prepared finds its handle gone and removes what it wrote: waited for, so nothing it writes
-    // lands after the project's lock goes, nor brings back a private copy removed below.
-    while (this.branchPreparing.size) await Promise.allSettled([...this.branchPreparing]);
+    // So is one prepared meanwhile. A branch preview's write under way finds its handle gone and removes what it wrote:
+    // waited for, so nothing it writes lands after the project's lock goes, nor brings back a private copy removed below.
     await this.dropBranchPreviews();
+    while (this.branchWrites.size) await Promise.allSettled([...this.branchWrites]);
     if (!stage) return;
     await this.stageSync;
     await removePreviewStage(stage).catch(() => undefined);
@@ -4595,46 +4612,53 @@ export class ProjectLifecycle {
    */
   async prepareBranchPagePreview(request: unknown, opening: string): Promise<BranchPagePreview> {
     const asked = branchPreviewRequest(request);
-    if (!asked) return { ok: false, message: 'That is not a branch preview request.' };
+    if (!asked) return { ok: false, reason: 'invalid-request', message: 'That is not a branch preview request.' };
     const session = this.openedAs(opening);
-    if (!session) return { ok: false, message: 'That project is no longer open.' };
-    let handle = asked.handle;
+    if (!session) return { ok: false, reason: 'project-closed', message: 'That project is no longer open.' };
     let preview: BranchPreview | undefined;
-    if (handle !== undefined) {
-      preview = this.branchPreviews.get(handle);
-      if (!preview || preview.session !== session || preview.opening !== opening)
-        return { ok: false, message: 'That preview is no longer there. Prepare it again.' };
+    if (asked.handle !== undefined) {
+      preview = this.branchPreviews.get(asked.handle);
+      if (!preview || preview.session !== session || preview.opening !== opening) return BRANCH_PREVIEW_GONE;
     } else {
-      handle = `b_${randomBytes(12).toString('hex')}`;
-      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false };
+      const handle = `b_${randomBytes(12).toString('hex')}`;
+      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false, writing: null };
       this.branchPreviews.set(handle, preview);
     }
     const p = preview;
-    const run = p.queue.then(() => this.preparedBranchPage(p, asked));
-    p.queue = run.catch(() => undefined);
-    this.branchPreparing.add(run);
-    try {
-      const made = await run;
-      // A new handle that never showed anything is not kept for a preparation that failed, unless its page was missing.
-      if (!made.ok && !made.missing && !p.shown && asked.handle === undefined) {
-        if (this.branchPreviews.get(p.handle) === p) this.branchPreviews.delete(p.handle);
-        p.released = true;
-        return { ok: false, message: made.message };
-      }
-      return made;
-    } finally {
-      this.branchPreparing.delete(run);
+    // A preparation that throws is a failure like any other, and never stops the next one asked of the handle.
+    const run = p.queue
+      .then(() => this.preparedBranchPage(p, asked))
+      .catch((e): BranchPagePreview => ({
+        ok: false,
+        reason: 'prepare-failed',
+        message: `The design could not be prepared: ${(e as Error).message}`,
+        handle: p.handle
+      }));
+    p.queue = run;
+    const made = await run;
+    // Let go of meanwhile: nothing is shown under its handle any more, whatever the preparation came to.
+    if (!this.branchCurrent(p)) return BRANCH_PREVIEW_GONE;
+    // A new handle that never showed anything is not kept for a preparation that failed, unless its page was missing.
+    if (!made.ok && made.reason !== 'page-missing' && !p.shown && asked.handle === undefined) {
+      this.branchPreviews.delete(p.handle);
+      p.released = true;
+      return { ok: false, reason: made.reason, message: made.message };
     }
+    return made;
+  }
+
+  /** Whether branch preview `p` is still the one its handle names, and not let go of. */
+  private branchCurrent(p: BranchPreview): boolean {
+    return !p.released && this.branchPreviews.get(p.handle) === p;
   }
 
   /** Branch preview `p` prepared as `asked` asks, in its turn (prepareBranchPagePreview). */
   private async preparedBranchPage(p: BranchPreview, asked: BranchPagePreviewRequest): Promise<BranchPagePreview> {
     const { session, opening, handle } = p;
-    const gone: BranchPagePreview = { ok: false, message: 'That preview is no longer there. Prepare it again.' };
-    const notRunning: BranchPagePreview = { ok: false, message: 'The preview is not running.', handle };
-    const current = () => !p.released && this.branchPreviews.get(handle) === p;
-    if (!current()) return gone;
-    if (this.openedAs(opening) !== session) return { ok: false, message: 'That project is no longer open.' };
+    const notRunning: BranchPagePreview = { ok: false, reason: 'not-running', message: 'The preview is not running.', handle };
+    const current = () => this.branchCurrent(p);
+    if (!current()) return BRANCH_PREVIEW_GONE;
+    if (this.openedAs(opening) !== session) return { ok: false, reason: 'project-closed', message: 'That project is no longer open.' };
     const dev = this.context.dev;
     // Not ready, or its process gone (a restart being considered): nothing is prepared for it.
     if (!dev?.url) return notRunning;
@@ -4642,63 +4666,84 @@ export class ProjectLifecycle {
     // folder meanwhile.
     if (!this.stage && session.readOnly) return notRunning;
     const site = await session.branchSite(asked.source);
-    if (!site.ok) return { ok: false, message: site.message, handle };
+    if (!site.ok) return { ok: false, reason: 'state-unavailable', message: site.message, handle };
     // Held from here until the preview showing it lets go of it: let go at once unless it is the one shown in the end.
     let pin: typeof site.pin | null = site.pin;
     try {
-      if (!current()) return gone;
+      if (!current()) return BRANCH_PREVIEW_GONE;
       const pages = savedVersionPages(site.state);
       const pageId = branchPageOf(asked.page, pages);
       if (!pageId) {
         // Nothing of the design before is left on show as if it were this one.
         await this.unshowBranch(p);
         const message = pages.length ? 'That page isn’t in this design.' : 'That design has no pages.';
-        return { ok: false, message, handle, stateRef: site.ref, missing: true, pages };
+        return { ok: false, reason: 'page-missing', message, handle, stateRef: site.ref, pages };
       }
       const root = () => this.stage ?? session.dir;
+      const stillShown = () =>
+        current() && this.context.session === session && this.context.dev === dev && !!dev.url && this.openedAs(opening) === session;
+      const stopped = () => (current() ? notRunning : BRANCH_PREVIEW_GONE);
       // The same design state and page as it shows already, in the same folder: kept as it is, with its own pin.
       const kept = p.shown;
-      if (kept && kept.stateRef === site.ref && kept.pageId === pageId && kept.root === root())
+      if (kept && kept.stateRef === site.ref && kept.pageId === pageId && kept.root === root()) {
+        if (!stillShown()) return stopped();
         return { ok: true, handle, key: kept.key, path: kept.path, stateRef: site.ref, pageId, pages };
+      }
       // A page that can't be shown leaves what the handle shows as it was.
-      const failed = (message: string): BranchPagePreview => ({ ok: false, message, handle });
+      const failed = (message: string): BranchPagePreview => ({ ok: false, reason: 'prepare-failed', message, handle });
       const made = generatePagePreview(site.state, pageId);
       if ('error' in made) return failed(made.error);
       const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
       if ('error' in inlined) return failed(inlined.error);
-      const stillShown = () =>
-        current() && this.context.session === session && this.context.dev === dev && !!dev.url && this.openedAs(opening) === session;
-      if (!stillShown()) return current() ? notRunning : gone;
+      if (!stillShown()) return stopped();
       const at = root();
       // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
       if (!this.stage && !(await session.stillOwner())) return notRunning;
-      let written: { key: string; path: string };
+      // Looked at again with nothing awaited before the write starts: from here, letting go of the handle (or stopping
+      // the preview) waits for the write, and for its files to go again if it is no longer wanted.
+      if (!stillShown() || root() !== at) return stopped();
+      let wrote!: () => void;
+      const writing = new Promise<void>((r) => (wrote = r));
+      p.writing = writing;
+      this.branchWrites.add(writing);
       try {
-        written = await writeComponentPreview(at, inlined.files);
-      } catch (e) {
-        return failed(`The design could not be prepared: ${(e as Error).message}`);
+        let written: { key: string; path: string };
+        try {
+          written = await writeComponentPreview(at, inlined.files);
+        } catch (e) {
+          return failed(`The design could not be prepared: ${(e as Error).message}`);
+        }
+        // Released, or the preview server it was made for stopped (or started stopping), or the project closed,
+        // meanwhile: its files go with it.
+        if (!stillShown() || root() !== at) {
+          await removeComponentPreview(at, written.key).catch(() => undefined);
+          return stopped();
+        }
+        const before = p.shown;
+        p.shown = { key: written.key, path: written.path, root: at, stateRef: site.ref, pageId, pin: site.pin };
+        pin = null;
+        // The one it showed before goes once the new one is there to show, and its design state with it.
+        if (before) {
+          await removeComponentPreview(before.root, before.key).catch(() => undefined);
+          session.unpinDesign(before.pin);
+        }
+        // Let go of, or the server gone, while the one before went: what was written is no longer there to load.
+        if (!stillShown()) return stopped();
+        return { ok: true, handle, key: written.key, path: written.path, stateRef: site.ref, pageId, pages };
+      } finally {
+        this.branchWrites.delete(writing);
+        if (p.writing === writing) p.writing = null;
+        wrote();
       }
-      // Released, or the preview server it was made for stopped (or started stopping), or the project closed,
-      // meanwhile: its files go with it.
-      if (!stillShown() || root() !== at) {
-        await removeComponentPreview(at, written.key).catch(() => undefined);
-        return current() ? notRunning : gone;
-      }
-      const before = p.shown;
-      p.shown = { key: written.key, path: written.path, root: at, stateRef: site.ref, pageId, pin: site.pin };
-      pin = null;
-      // The one it showed before goes once the new one is there to show.
-      if (before) {
-        session.unpinDesign(before.pin);
-        await removeComponentPreview(before.root, before.key).catch(() => undefined);
-      }
-      return { ok: true, handle, key: written.key, path: written.path, stateRef: site.ref, pageId, pages };
     } finally {
       if (pin) session.unpinDesign(pin);
     }
   }
 
-  /** Let go of branch preview `handle` (#5172), prepared in the opening `opening`: its files go, and so does a preparation under way. */
+  /**
+   * Let go of branch preview `handle` (#5172), prepared in the opening `opening`: done once its files are gone, a write
+   * under way for it included. A preparation still reading its design shows nothing once it has read it.
+   */
   async releaseBranchPagePreview(handle: string, opening: string): Promise<void> {
     const p = this.branchPreviews.get(handle);
     if (!p || p.opening !== opening) return;

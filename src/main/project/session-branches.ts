@@ -7,7 +7,9 @@
  */
 import { promises as fs } from 'node:fs';
 import type { BranchPreviewSource, ConversationDesignState } from '@shared/api';
-import type { ProjectState } from '@shared/types';
+import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
+import { BRIEF_FILE } from '@shared/brief';
+import { PUBLISHED_FILE } from '@shared/published';
 import { validateState } from '@pipeline/validate';
 import {
   branchOf,
@@ -18,13 +20,14 @@ import {
   manifestText,
   readManifest,
   STATE_REF,
+  usableDesignStates,
   withBranches,
   withTheme,
   withTurnState
 } from './design-state';
 import { getTheme } from '@catalogue/index';
 import { readProject } from './documents';
-import { sha } from './fsutil';
+import { readIfExists, sha } from './fsutil';
 import type { ActiveRunInfo, BranchState, HistoryFile, ReadOnlyInfo } from './session-types';
 import { FATAL_CODES, LOCK_UNCHECKED, UNSETTLED } from './session-shared';
 
@@ -454,22 +457,42 @@ export function branchRef(h: HistoryFile, source: BranchPreviewSource): string |
 }
 
 /**
+ * The branches as the project's History has them now: this session's own, or, in a project only looked at here (whose
+ * History the session read as it opened, while its owner's saves have moved the heads on since), its owner's on disk.
+ * None when that can't be read.
+ */
+async function branchesNow(session: BranchesHost): Promise<HistoryFile> {
+  if (!session.readOnly) return session.history;
+  const none = withBranches(session.history, {});
+  try {
+    const text = await readIfExists(session.local('history', 'history.json'));
+    const file = text ? (JSON.parse(text) as HistoryFile) : null;
+    return file && file.schemaVersion === SCHEMA_VERSION ? usableDesignStates(file) : none;
+  } catch {
+    return none;
+  }
+}
+
+/** Documents a state holds that no page shows (the brief, the record of what was exported): never read for a preview. */
+const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE]);
+
+/**
  * The site a conversation branch's design state holds (#5172), for a live preview of it: every document of the state
- * read from History's blob store, in turn with the saves and sweeps queued before it, and read as the project reads its
- * folder with nothing taken from the folder or the open site, so it is the branch's design and nothing else. The state
- * is pinned as it is read (DesignPin), so a branch whose head moves on, or is deleted, while the preview still shows it
- * keeps the media it names until the preview lets go of it. Never writes, so a project open read-only, or one the AI is
- * at work on, can be looked at.
+ * that the site shows, read from History's blob store, in turn with the saves and sweeps queued before it, and read as
+ * the project reads its folder with nothing taken from the folder or the open site, so it is the branch's design and
+ * nothing else. The state is pinned as it is read (DesignPin), so a branch whose head moves on, or is deleted, while the
+ * preview still shows it keeps the media it names until the preview lets go of it. Never writes, so a project open
+ * read-only, or one the AI is at work on, can be looked at.
  */
 export function branchSite(session: BranchesHost, source: BranchPreviewSource): Promise<BranchSite> {
   return session.serialize(async (): Promise<BranchSite> => {
-    const ref = branchRef(session.history, source);
+    const ref = branchRef(await branchesNow(session), source);
     if (!ref) return { ok: false, message: BRANCH_STATE_GONE };
     const stored = new Map<string, string>();
     try {
       const manifest = await session.designManifest(ref);
       if (!manifest) return { ok: false, message: BRANCH_STATE_DAMAGED };
-      for (const [path, hash] of manifest) stored.set(path, await session.getBlob(hash));
+      for (const [path, hash] of manifest) if (!UNSHOWN.has(path)) stored.set(path, await session.getBlob(hash));
     } catch {
       return { ok: false, message: BRANCH_STATE_DAMAGED };
     }
@@ -482,7 +505,13 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
     // Reading fills a component's missing code with nothing: a state without it is damaged, not empty.
     for (const def of Object.values(state.components))
       if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
-    const fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+    let fatal: { message: string } | undefined;
+    try {
+      fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+    } catch {
+      // A document that reads but holds what no check expects.
+      return { ok: false, message: BRANCH_STATE_DAMAGED };
+    }
     if (fatal) return { ok: false, message: `That design can’t be shown: ${fatal.message}` };
     const pin: DesignPin = { ref };
     session.designPins.add(pin);
@@ -490,7 +519,14 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
   }, false);
 }
 
-/** A preview no longer shows the state `pin` holds (branchSite): the next sweep may let go of what only it kept. */
+/**
+ * A preview no longer shows the state `pin` holds (branchSite). Once nothing holds that state, a sweep soon lets go of
+ * what only it kept.
+ */
 export function unpinDesign(session: BranchesHost, pin: DesignPin): void {
-  session.designPins.delete(pin);
+  if (!session.designPins.delete(pin)) return;
+  const held = (ref: string) =>
+    [...session.designPins].some((p) => p.ref === ref) ||
+    Object.values(session.history.branches ?? {}).some((b) => b.head === ref || b.base === ref);
+  if (!held(pin.ref) && !session.readOnly) session.sweepSoon();
 }
