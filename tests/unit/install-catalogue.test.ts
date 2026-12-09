@@ -410,6 +410,38 @@ describe('installing a release from the catalogue', () => {
   });
 });
 
+describe('downloading the release a project whose theme is missing pins (#4993)', () => {
+  let newer: Archive;
+  beforeAll(async () => {
+    newer = await archiveOf(writeSignedRelease(tmp(), 'studio', '1.1.0').dir);
+  }, 120_000);
+  const pin = () => ({ id: 'studio', version: '1.0.0', digest: signed.digest, installed: null });
+  const fetched = async (catalogue: ThemeCatalogue) => {
+    const offer = await catalogue.pinned(pin(), { check: true });
+    if (offer.state !== 'offer') throw new Error(`No offer: ${JSON.stringify(offer)}`);
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes, '/studio/1.1.0.sopack': newer.bytes });
+    const { result } = await install(catalogue, net, { theme: offer.theme, version: offer.version, digest: offer.digest });
+    return { offer, result, urls: server.requests.map((r) => r.url) };
+  };
+
+  it('fetches the exact release it pins, archived, though a newer one is listed', async () => {
+    const { service } = await catalogueOf(index([record(signed, '1.0.0', { status: 'archived' }), record(newer, '1.1.0')]));
+    const { offer, result, urls } = await fetched(service);
+    expect(offer).toMatchObject({ version: '1.0.0', size: signed.bytes.length, instead: null });
+    expect(urls).toEqual(['/studio/1.0.0.sopack']);
+    expect(result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '1.0.0', replaced: null });
+  });
+
+  it('fetches only the newer release in place of a revoked pin', async () => {
+    const revoked = [{ theme: 'studio', version: '1.0.0', digest: signed.digest, reason: 'It breaks forms.' }];
+    const { service } = await catalogueOf(index([record(signed), record(newer, '1.1.0')], { revoked }));
+    const { offer, result, urls } = await fetched(service);
+    expect(offer).toMatchObject({ version: '1.1.0', instead: 'SiteOrigin withdrew Studio 1.0.0: It breaks forms.' });
+    expect(urls).toEqual(['/studio/1.1.0.sopack']);
+    expect(result).toMatchObject({ ok: true, version: '1.1.0' });
+  });
+});
+
 describe('keeping project openings and theme changes apart', () => {
   it('holds a change until the openings under way end, and an opening until the change under way ends', async () => {
     const holds = createThemeHolds();
