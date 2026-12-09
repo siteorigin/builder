@@ -145,7 +145,7 @@ describe('the editor’s catalogue covers', () => {
     expect(got.got).toHaveLength(1);
   });
 
-  it('sends the open design’s ask at once, at its priority, though the gallery’s fill every turn (#5144)', async () => {
+  it('gives the open design’s ask the next turn, ahead of the gallery’s still waiting, at its priority (#5144)', async () => {
     const l = loader();
     const cache = createCatalogueImageCache({ load: l.load, asks: 2 });
     const got = collect();
@@ -153,17 +153,20 @@ describe('the editor’s catalogue covers', () => {
     await flush();
     expect(l.asked).toEqual([sha('a'), sha('b')]);
     cache.ask(sha('o'), got.done, 'open');
+    cache.ask(sha('p'), got.done, 'open');
     await flush();
-    expect(l.asked).toEqual([sha('a'), sha('b'), sha('o')]);
-    expect(l.priorities).toEqual(['gallery', 'gallery', 'open']);
-    // It took none of the gallery's turns: C goes when A is answered, not before.
-    await l.answer(sha('o'), picture(5));
-    expect(l.asked).toHaveLength(3);
+    // No more out at once than before: it waits for a turn, then goes ahead of C.
+    expect(l.asked).toEqual([sha('a'), sha('b')]);
     await l.answer(sha('a'), picture(5));
-    expect(l.asked).toEqual([sha('a'), sha('b'), sha('o'), sha('c')]);
+    expect(l.asked).toEqual([sha('a'), sha('b'), sha('o')]);
+    await l.answer(sha('b'), picture(5));
+    expect(l.asked).toEqual([sha('a'), sha('b'), sha('o'), sha('p')]);
+    expect(l.priorities).toEqual(['gallery', 'gallery', 'open', 'open']);
+    await l.answer(sha('o'), picture(5));
+    expect(l.asked.at(-1)).toBe(sha('c'));
   });
 
-  it('sends a gallery card’s ask still waiting for a turn at once when the open design asks for it too (#5144)', async () => {
+  it('moves a gallery card’s ask still waiting for a turn ahead when the open design asks for it too (#5144)', async () => {
     const l = loader();
     const cache = createCatalogueImageCache({ load: l.load, asks: 2 });
     const card = collect();
@@ -171,18 +174,33 @@ describe('the editor’s catalogue covers', () => {
     for (const c of ['a', 'b', 'c', 'd']) cache.ask(sha(c), card.done);
     await flush();
     cache.ask(sha('d'), opened.done, 'open');
-    await flush();
+    await l.answer(sha('a'), picture(5));
     expect(l.asked).toEqual([sha('a'), sha('b'), sha('d')]);
     expect(l.priorities).toEqual(['gallery', 'gallery', 'open']);
     // One answer for both, and D never goes again.
     await l.answer(sha('d'), picture(5));
-    expect(card.got).toHaveLength(1);
+    expect(card.got).toHaveLength(2);
     expect(opened.got).toHaveLength(1);
-    await l.answer(sha('a'), picture(5));
     expect(l.asked).toEqual([sha('a'), sha('b'), sha('d'), sha('c')]);
+    await l.answer(sha('b'), picture(5));
+    await l.answer(sha('c'), picture(5));
+    expect(l.asked).toHaveLength(4);
   });
 
-  it('asks main again as open for a gallery card’s ask already sent, so main moves it up (#5144)', async () => {
+  it('never sends the open design’s ask for a page left before its turn (#5144)', async () => {
+    const l = loader();
+    const cache = createCatalogueImageCache({ load: l.load, asks: 1 });
+    const got = collect();
+    cache.ask(sha('a'), got.done);
+    await flush();
+    // Pages flicked through: each left before its turn, only the last still wanted.
+    for (const c of ['p', 'q', 'r']) cache.ask(sha(c), got.done, 'open')();
+    cache.ask(sha('s'), got.done, 'open');
+    await l.answer(sha('a'), picture(5));
+    expect(l.asked).toEqual([sha('a'), sha('s')]);
+  });
+
+  it('asks main once for an ask already sent that the open design asks for too (#5144)', async () => {
     const l = loader();
     const cache = createCatalogueImageCache({ load: l.load, asks: 2 });
     const card = collect();
@@ -190,15 +208,11 @@ describe('the editor’s catalogue covers', () => {
     cache.ask(sha('a'), card.done);
     await flush();
     cache.ask(sha('a'), opened.done, 'open');
-    // Asked once more is once only.
-    cache.ask(sha('a'), opened.done, 'open');
     await flush();
-    expect(l.asked).toEqual([sha('a'), sha('a')]);
-    expect(l.priorities).toEqual(['gallery', 'open']);
-    // The first answer tells both pickers.
+    expect(l.asked).toEqual([sha('a')]);
     await l.answer(sha('a'), picture(5));
     expect(card.got).toHaveLength(1);
-    expect(opened.got).toHaveLength(2);
+    expect(opened.got).toHaveLength(1);
   });
 
   it('keeps an ask another picker still wants when one of them lets go', async () => {

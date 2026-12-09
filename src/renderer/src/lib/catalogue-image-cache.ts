@@ -6,8 +6,9 @@
  *
  * Asks go to main a few at a time, in the order made, and one no picker wants any more (its card scrolled away) is
  * dropped before it is sent, so cards scrolled past quickly never queue ahead of the ones a person stopped at. The open
- * design's asks (`open`, #5144) go at once, outside that pace, where main fetches them ahead of the gallery's; one a
- * gallery card already sent is asked for again as `open`, which main joins to the first and moves up.
+ * design's asks (`open`, #5144) take the next turn ahead of every gallery card's still waiting, and go to main as the
+ * open design's; like a card's, one whose page was left before its turn is never sent. No more asks are out at once
+ * than main fetches at once, so one sent is fetched as soon as a fetch ends.
  *
  * Imports nothing of the editor's store, so a test drives it with its own loader.
  */
@@ -44,7 +45,7 @@ export interface CatalogueImageCacheOptions {
 interface Pending {
   waiting: Set<(answer: CachedCatalogueImage) => void>;
   sent: boolean;
-  /** Asked for by the open design: sent at once, outside the pace, and at its priority. */
+  /** Asked for by the open design: it takes the next turn ahead of the gallery's, and goes to main as the open design's. */
   open: boolean;
 }
 
@@ -57,8 +58,14 @@ export function createCatalogueImageCache({
   const kept = new Map<string, Blob>();
   let bytes = 0;
   const pending = new Map<string, Pending>();
-  /** Digests waiting for a turn, in the order asked. */
-  const queue: string[] = [];
+  /** Digests waiting for a turn, the open design's ahead of the gallery's, each in the order asked. */
+  const queue = { open: [] as string[], gallery: [] as string[] };
+  const unqueue = (sha256: string) => {
+    for (const list of [queue.open, queue.gallery]) {
+      const at = list.indexOf(sha256);
+      if (at >= 0) list.splice(at, 1);
+    }
+  };
   let active = 0;
 
   function keep(sha256: string, blob: Blob) {
@@ -91,8 +98,7 @@ export function createCatalogueImageCache({
     }
   }
 
-  /** Send `p`'s ask; `paced` when it took one of the turns, given back once it is answered. */
-  async function send(sha256: string, p: Pending, paced: boolean) {
+  async function send(sha256: string, p: Pending) {
     let answer: CachedCatalogueImage | null = null;
     try {
       await Promise.resolve();
@@ -107,7 +113,7 @@ export function createCatalogueImageCache({
     } catch (e) {
       answer = { state: 'failed', reason: (e as Error)?.message || 'The picture could not be read.' };
     } finally {
-      if (paced) active--;
+      active--;
     }
     if (answer) settle(sha256, p, answer);
     else if (pending.get(sha256) === p) pending.delete(sha256);
@@ -115,13 +121,13 @@ export function createCatalogueImageCache({
   }
 
   function pump() {
-    while (active < asks && queue.length) {
-      const sha256 = queue.shift() as string;
+    while (active < asks && (queue.open.length || queue.gallery.length)) {
+      const sha256 = (queue.open.shift() ?? queue.gallery.shift()) as string;
       const p = pending.get(sha256);
       if (!p || p.sent) continue;
       p.sent = true;
       active++;
-      void send(sha256, p, true);
+      void send(sha256, p);
     }
   }
 
@@ -144,21 +150,15 @@ export function createCatalogueImageCache({
       // A callback of its own, so the same picker asking twice is two asks, each cancelled on its own.
       const waiter = (answer: CachedCatalogueImage) => done(answer);
       p.waiting.add(waiter);
-      if (priority === 'open' && !p.open) {
-        p.open = true;
-        if (!p.sent) {
-          // Out of the queue, and sent now.
-          const at = queue.indexOf(sha256);
-          if (at >= 0) queue.splice(at, 1);
-          p.sent = true;
-          void send(sha256, p, false);
-        } else {
-          // Already sent as a gallery card's: main joins this ask to that one, and moves it up.
-          void load(sha256, 'open').catch(() => undefined);
+      if (!p.sent) {
+        // The open design's ask moves one a gallery card made up, ahead of every card's still waiting.
+        const open = p.open || priority === 'open';
+        if (open !== p.open || !queue[open ? 'open' : 'gallery'].includes(sha256)) {
+          unqueue(sha256);
+          p.open = open;
+          queue[open ? 'open' : 'gallery'].push(sha256);
+          pump();
         }
-      } else if (!p.sent && !queue.includes(sha256)) {
-        queue.push(sha256);
-        pump();
       }
       const entry = p;
       return () => {
@@ -166,8 +166,7 @@ export function createCatalogueImageCache({
         // Nobody wants it before it was sent: it never is. One already sent is let finish, and kept.
         if (!entry.waiting.size && !entry.sent && pending.get(sha256) === entry) {
           pending.delete(sha256);
-          const at = queue.indexOf(sha256);
-          if (at >= 0) queue.splice(at, 1);
+          unqueue(sha256);
         }
       };
     },
