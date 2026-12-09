@@ -59,7 +59,7 @@ describe('site style variables in CSS text', () => {
 });
 
 describe('lengths that take site styles (#4530)', () => {
-  it.each(['minWidth', 'height', 'minHeight', 'maxHeight', 'inset', 'translateX', 'translateY'])('%s takes a spacing size', (p) => {
+  it.each(['minWidth', 'height', 'minHeight', 'maxHeight', 'top', 'right', 'bottom', 'left', 'translateX', 'translateY'])('%s takes a spacing size', (p) => {
     expect(STYLE_PROP_MAP[p].tokenGroup).toBe('space');
     expect(validateStyleValue(p, { token: 'space.md' })).toBeNull();
     expect(validateStyleValue(p, { token: 'color.brand' })).toMatch(/needs a space token/);
@@ -99,9 +99,9 @@ describe('lengths that take site styles (#4530)', () => {
     expect(metricRefError('minHeight', 'var(--so-text-missing-size)', tokens)).toBeNull();
   });
 
-  it('takes a reference as one of an offset’s values', () => {
-    expect(validateStyleValue('inset', 'var(--so-space-md) auto auto 0')).toBeNull();
-    expect(validateStyleValue('inset', 'calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto')).toBeNull();
+  it('takes a reference as an offset’s value', () => {
+    expect(validateStyleValue('top', 'var(--so-space-md)')).toBeNull();
+    expect(validateStyleValue('top', 'calc(var(--so-header-offset, 4.5rem) + 1.5rem)')).toBeNull();
   });
 
   it('lets a shift follow only a spacing size within its limits, and never a component property', () => {
@@ -113,7 +113,7 @@ describe('lengths that take site styles (#4530)', () => {
     expect(stylePropBindingError('translateX', 'gap', { type: 'token', tokenGroup: 'space' })).toMatch(
       /cannot follow a component property/
     );
-    expect(stylePropBindingError('inset', 'gap', { type: 'token', tokenGroup: 'space' })).toMatch(/cannot follow a component property/);
+    expect(stylePropBindingError('top', 'gap', { type: 'token', tokenGroup: 'space' })).toMatch(/cannot follow a component property/);
     expect(stylePropBindingError('minHeight', 'gap', { type: 'token', tokenGroup: 'space' })).toBeNull();
   });
 

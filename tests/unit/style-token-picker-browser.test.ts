@@ -98,7 +98,8 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
   const catalogue = findTheme(state.site.themeId)!;
   const theme = JSON.stringify(catalogue).replace(/</g, '\\u003c');
-  const spacing = catalogue.tokens.filter((t) => t.group === 'space');
+  // The picker never offers a theme's secondary button edge width as a spacing size (menuTokens).
+  const spacing = catalogue.tokens.filter((t) => t.group === 'space' && t.id !== 'space.button-secondary-edge');
   const texts = catalogue.tokens.filter((t) => t.group === 'text');
   const colors = catalogue.tokens.filter((t) => t.group === 'color');
   const varOf = (id: string) => `--so-${id.replace(/[^a-zA-Z0-9]+/g, '-')}`;
