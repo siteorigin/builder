@@ -1,0 +1,468 @@
+/**
+ * New project's first step, Choose a design (#4988): a gallery of every site kit a project can be made from, the
+ * installed themes' and those the theme catalogue offers, filtered by the kind of site and searched by name and tags;
+ * and the preview a card opens, with the kit's pages on a desktop and a phone (#4990), the other starting points of its
+ * theme and its style variations. What the gallery lists is worked out in lib/design-gallery.ts; the dialog that holds
+ * both steps, and makes the project, is NewProjectForm (ProjectDialogs.tsx).
+ *
+ * An installed kit is pictured as New project always drew it (StarterPicture, passed in as `draw`, so this file needs
+ * nothing of ProjectDialogs); a kit the catalogue offers by its covers, before its theme is downloaded.
+ */
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
+import { CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
+import type { SiteType } from '@catalogue/content';
+import type { StarterId } from '@catalogue/starter-options';
+import type { ProjectThemeNotice } from '../lib/catalogue-project';
+import type { Design, DesignKit, DesignTheme } from '../lib/design-gallery';
+import { useI18n } from '../lib/i18n';
+import { catalogueVariation, hasCovers, installedVariation, KitCoverCard, KitCoverInspector, type ShownVariation } from './KitCoverPreview';
+import { Spinner } from './ui';
+
+/** What the dialog has chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
+export interface DesignPick {
+  themeId: string;
+  starter: StarterId;
+}
+
+/** An installed theme's starting point as New project draws it (StarterPicture): passed in by the dialog. */
+export type DrawStarter = (themeId: string, starter: StarterId, variation?: string) => ReactNode;
+
+/** The variation a kit's preview names: the one chosen, else the kit's own, in the theme's own words and colours. */
+export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen: string): ShownVariation | undefined {
+  const shown = chosen || kit?.variation;
+  const choice = theme.choice;
+  return choice.kind === 'installed'
+    ? installedVariation(choice.theme, shown, kit?.variation)
+    : catalogueVariation(theme.name, choice.release.offers, shown, kit?.variation);
+}
+
+/** A starting point's picture: an installed theme's drawn by `draw`, a catalogue kit's by its covers. */
+export function DesignPicture({
+  theme,
+  starter,
+  variation,
+  draw
+}: {
+  theme: DesignTheme;
+  starter: StarterId;
+  variation?: string;
+  draw: DrawStarter;
+}) {
+  if (!theme.download) return <>{draw(theme.id, starter, variation)}</>;
+  const kit = theme.kits.find((k) => k.id === starter);
+  const none = (
+    <span className="starter-art design-none" aria-hidden="true">
+      <LayoutTemplate />
+    </span>
+  );
+  if (!kit || !hasCovers(kit.covers)) return none;
+  return <KitCoverCard className="starter-art cover" pages={kit.covers} fallback={none} />;
+}
+
+/** The theme a design comes from, said under its name, with a badge when it is downloaded first. */
+function ThemeLine({ theme, id }: { theme: DesignTheme; id?: string }) {
+  return (
+    <span className="design-theme" id={id}>
+      <span>{theme.name} theme</span>
+      {theme.download && (
+        <span className="badge">
+          <CloudDownload aria-hidden="true" />
+          Download
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** What the gallery says about the themes it offers: the catalogue being checked, out of reach, or no theme at all. */
+function GalleryNotice({
+  notice,
+  onRetry,
+  onInstallFile,
+  installing
+}: {
+  notice: ProjectThemeNotice | null;
+  onRetry: () => void;
+  onInstallFile: () => void;
+  installing: boolean;
+}) {
+  if (!notice)
+    return (
+      <p className="np-notice" role="status">
+        <Spinner decorative /> Loading designs…
+      </p>
+    );
+  if (notice.kind === 'online') return null;
+  if (notice.kind === 'checking')
+    return (
+      <p className="np-notice" role="status">
+        <Spinner decorative /> {notice.message}
+      </p>
+    );
+  return (
+    <div className="scope-note info np-offline" role="status" data-notice={notice.kind}>
+      <span className="np-offline-text">
+        <span>{notice.message}</span>
+        <span className="np-offline-reason">{notice.reason}</span>
+      </span>
+      <span className="np-offline-actions">
+        {notice.canRetry && (
+          <button type="button" className="btn btn-sm" disabled={notice.checking} onClick={onRetry}>
+            {notice.checking ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
+            {notice.checking ? 'Checking…' : 'Try again'}
+          </button>
+        )}
+        {notice.kind === 'no-theme' && (
+          <button type="button" className="btn btn-sm" disabled={installing} onClick={onInstallFile}>
+            <FileArchive aria-hidden="true" />
+            Install theme from file…
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The gallery: a search, the kinds of site to filter by, the designs found as cards, and the starting points that are
+ * no design, a blank site and, in development, the showcase. A card opens its design's preview.
+ */
+export function DesignGallery({
+  designs,
+  found,
+  types,
+  type,
+  onType,
+  query,
+  onQuery,
+  notice,
+  onRetry,
+  onInstallFile,
+  installing,
+  onOpen,
+  onBlank,
+  onShowcase,
+  draw,
+  searchRef
+}: {
+  designs: readonly Design[];
+  found: readonly Design[];
+  types: readonly SiteType[];
+  type: SiteType | null;
+  onType: (type: SiteType | null) => void;
+  query: string;
+  onQuery: (query: string) => void;
+  notice: ProjectThemeNotice | null;
+  onRetry: () => void;
+  onInstallFile: () => void;
+  installing: boolean;
+  onOpen: (design: Design) => void;
+  /** Start from a blank site; absent when no theme can make one. */
+  onBlank?: () => void;
+  /** The development showcase; only in development runs, with an installed theme. */
+  onShowcase?: () => void;
+  draw: DrawStarter;
+  searchRef: RefObject<HTMLInputElement | null>;
+}) {
+  const { t } = useI18n('welcome');
+  const uid = useId();
+  const filtered = !!type || !!query.trim();
+  return (
+    <div className="np-gallery">
+      <div className="np-gallery-head">
+        <div className="search np-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={searchRef}
+            type="search"
+            className="input"
+            placeholder="Search designs"
+            aria-label="Search designs"
+            aria-controls={`${uid}-designs`}
+            value={query}
+            spellCheck={false}
+            onChange={(e) => onQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Escape empties the search before it closes the dialog.
+              if (e.key === 'Escape' && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                onQuery('');
+              }
+            }}
+          />
+          {query && (
+            <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" onClick={() => onQuery('')}>
+              <X />
+            </button>
+          )}
+        </div>
+        <div className="np-other-starts">
+          {onBlank && (
+            <button type="button" className="btn" onClick={onBlank}>
+              Start from a blank site
+            </button>
+          )}
+          {onShowcase && (
+            <button type="button" className="btn" onClick={onShowcase}>
+              Component showcase
+            </button>
+          )}
+        </div>
+      </div>
+      {types.length > 1 && (
+        <div className="np-types" role="group" aria-label="Kind of site">
+          <button type="button" className="np-type" aria-pressed={type === null} onClick={() => onType(null)}>
+            All designs
+          </button>
+          {types.map((id) => (
+            <button key={id} type="button" className="np-type" aria-pressed={type === id} onClick={() => onType(type === id ? null : id)}>
+              {t(`siteType.${id}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      <GalleryNotice notice={notice} onRetry={onRetry} onInstallFile={onInstallFile} installing={installing} />
+      <div className="sr-only" role="status">
+        {notice && filtered ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
+      </div>
+      {found.length > 0 ? (
+        <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs">
+          {found.map((d, i) => (
+            <li key={d.key}>
+              <button
+                type="button"
+                className="design-card"
+                data-design={d.key}
+                aria-labelledby={`${uid}-${i}-name`}
+                aria-describedby={`${uid}-${i}-theme`}
+                onClick={() => onOpen(d)}
+              >
+                <DesignPicture theme={d.theme} starter={d.kit.id} draw={draw} />
+                <span className="design-copy">
+                  <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
+                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : designs.length > 0 ? (
+        <div className="np-empty">
+          <p>No designs match{query.trim() ? <> “{query.trim()}”</> : null}.</p>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              onQuery('');
+              onType(null);
+            }}
+          >
+            Show all designs
+          </button>
+        </div>
+      ) : notice && notice.kind !== 'checking' && notice.kind !== 'no-theme' ? (
+        <p className="np-empty">No site kits are available yet. Start from a blank site instead.</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A design opened from the gallery: its pages on a desktop and a phone, what it includes, the other starting points of
+ * its theme, and its theme's style variations. A blank site is opened the same way, with the themes that can make one
+ * to choose from.
+ */
+export function DesignPreview({
+  theme,
+  starter,
+  variation,
+  onVariation,
+  onStarter,
+  blankThemes,
+  onTheme,
+  draw,
+  headingRef
+}: {
+  theme: DesignTheme;
+  starter: StarterId;
+  /** The style chosen: '' for the kit's own (or the theme's default). */
+  variation: string;
+  onVariation: (id: string) => void;
+  onStarter: (starter: StarterId) => void;
+  /** For a blank site: the themes it can be made from. */
+  blankThemes: readonly DesignTheme[];
+  onTheme: (themeId: string) => void;
+  draw: DrawStarter;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const kit = theme.kits.find((k) => k.id === starter) ?? null;
+  const blank = starter === 'blank';
+  const showcase = starter === 'showcase';
+  const name = kit?.name ?? (blank ? 'Blank site' : 'Component showcase');
+  const about = kit?.description ?? (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
+  const shown = showcase ? undefined : shownVariation(theme, kit, variation);
+  const drawnIn = variation || kit?.variation || undefined;
+  const styleGroup = useRef<HTMLDivElement>(null);
+  const others: Array<{ id: StarterId; name: string }> = [
+    ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
+    ...(theme.blank ? [{ id: 'blank', name: 'Blank site' }] : [])
+  ];
+  const styles = showcase ? [] : [{ id: '', name: kit?.variation ? 'The kit’s own style' : `${theme.name} default`, swatches: [] as string[] }, ...theme.variations];
+  return (
+    <div className="np-preview">
+      <div className="np-preview-head">
+        <h3 ref={headingRef} tabIndex={-1} className="np-preview-title">
+          {name}
+        </h3>
+        <ThemeLine theme={theme} />
+        <p className="np-preview-about">{about}</p>
+        {theme.download && (
+          <p className="np-preview-download">
+            The {theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.
+          </p>
+        )}
+      </div>
+      <div className="np-preview-body">
+        <div className="np-preview-shots">
+          {kit && hasCovers(kit.covers) ? (
+            <KitCoverInspector pages={kit.covers} variation={shown} label={kit.name} />
+          ) : (
+            <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} />
+          )}
+        </div>
+        <div className="np-preview-side">
+          {kit && kit.pages.length > 0 && (
+            <section className="np-preview-section" aria-labelledby="np-preview-pages">
+              <h4 id="np-preview-pages" className="field-label">
+                {kit.pages.length === 1 ? 'Includes 1 page' : `Includes ${kit.pages.length} pages`}
+              </h4>
+              <ul className="np-pages">
+                {kit.pages.map((p, i) => (
+                  <li key={`${i}:${p}`}>{p}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {blank && blankThemes.length > 1 && (
+            <section className="np-preview-section" aria-labelledby="np-preview-themes">
+              <h4 id="np-preview-themes" className="field-label">
+                Theme
+              </h4>
+              <div className="np-chips" role="group" aria-labelledby="np-preview-themes">
+                {blankThemes.map((t) => (
+                  <button key={t.id} type="button" className="np-type" aria-pressed={t.id === theme.id} onClick={() => onTheme(t.id)}>
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {!showcase && others.length > 1 && (
+            <section className="np-preview-section" aria-labelledby="np-preview-more">
+              <h4 id="np-preview-more" className="field-label">
+                More from {theme.name}
+              </h4>
+              <div className="np-chips" role="group" aria-labelledby="np-preview-more">
+                {others.map((o) => (
+                  <button key={o.id} type="button" className="np-type" aria-pressed={o.id === starter} onClick={() => onStarter(o.id)}>
+                    {o.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {styles.length > 1 && (
+            <section className="np-preview-section" aria-labelledby="np-preview-style">
+              <h4 id="np-preview-style" className="field-label">
+                Style
+              </h4>
+              <div
+                ref={styleGroup}
+                className="np-variation"
+                role="radiogroup"
+                aria-labelledby="np-preview-style"
+                onKeyDown={(e) => {
+                  const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+                  if (!step) return;
+                  e.preventDefault();
+                  const ids = styles.map((s) => s.id);
+                  const at = Math.max(0, ids.indexOf(variation));
+                  const next = ids[(at + step + ids.length) % ids.length];
+                  onVariation(next);
+                  styleGroup.current?.querySelectorAll<HTMLElement>('[role="radio"]')[ids.indexOf(next)]?.focus();
+                }}
+              >
+                {styles.map((v) => {
+                  const on = v.id === variation;
+                  const swatches = v.id ? v.swatches : (shownVariation(theme, kit, '')?.swatches ?? theme.swatches);
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      tabIndex={on ? 0 : -1}
+                      className="np-style"
+                      data-on={on ? '' : undefined}
+                      onClick={() => onVariation(v.id)}
+                    >
+                      <span className="np-swatches" aria-hidden="true">
+                        {swatches.map((c, k) => (
+                          <i key={k} style={{ background: c }} />
+                        ))}
+                      </span>
+                      {v.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The design chosen, carried to the second step: its picture and names, and the way back to change it. */
+export function DesignSummary({
+  theme,
+  starter,
+  variation,
+  draw,
+  onChange
+}: {
+  theme: DesignTheme;
+  starter: StarterId;
+  variation: string;
+  draw: DrawStarter;
+  onChange: () => void;
+}) {
+  const kit = theme.kits.find((k) => k.id === starter) ?? null;
+  const name = kit?.name ?? (starter === 'blank' ? 'Blank site' : 'Component showcase');
+  const style = starter === 'showcase' ? undefined : shownVariation(theme, kit, variation);
+  return (
+    <div className="np-summary">
+      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} draw={draw} />
+      <div className="np-summary-copy">
+        <span className="field-label">Design</span>
+        <strong className="np-summary-name">{name}</strong>
+        <ThemeLine theme={theme} />
+        {style && (
+          <span className="kit-variation">
+            <span className="kit-swatches" aria-hidden="true">
+              {style.swatches.map((c, i) => (
+                <i key={i} style={{ background: c }} />
+              ))}
+            </span>
+            <span className="kit-variation-name">{style.name}</span>
+          </span>
+        )}
+        <button type="button" className="link-btn np-change" onClick={onChange}>
+          Change design
+        </button>
+      </div>
+    </div>
+  );
+}

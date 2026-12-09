@@ -115,6 +115,14 @@ describe('New project gallery', () => {
     expect(designThemes([installed, available], { last: 'foundation' }).map((t) => t.id)).toEqual(['harbor', 'foundation']);
   });
 
+  it('makes a blank site and the showcase only where the engine can, and the showcase never from a theme to download', () => {
+    const [own, offered] = designThemes([installed, available], { refused: new Map([['foundation', new Set(['blank'])]]) });
+    expect([own.blank, own.showcase]).toEqual([false, true]);
+    expect([offered.blank, offered.showcase]).toEqual([true, false]);
+    expect(blankTheme([own, offered])?.id).toBe('harbor');
+    expect(designThemes([installed], { refused: new Map([['foundation', new Set(['showcase'])]]) })[0].showcase).toBe(false);
+  });
+
   it('filters by the kinds of site kits are for, in the shared list’s order, and searches names, tags and themes', () => {
     const designs = galleryDesigns(designThemes([installed, available]));
     const types = gallerySiteTypes(designs);

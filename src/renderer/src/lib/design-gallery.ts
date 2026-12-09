@@ -51,8 +51,10 @@ export interface DesignTheme {
   variations: DesignVariation[];
   /** The colours of its default style, for a variation choice's "default" entry. */
   swatches: string[];
-  /** Whether a blank site can be made from it: always for an installed theme, and for every catalogue release. */
+  /** Whether a blank site can be made from it: an installed theme unless the engine refuses it, and every catalogue release. */
   blank: boolean;
+  /** Whether the development showcase can be made from it: only an installed theme, unless the engine refuses it. */
+  showcase: boolean;
 }
 
 /** One card of the gallery: a kit of a theme. `key` tells it from every other card. */
@@ -94,7 +96,8 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     kits,
     variations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: variationSwatches(theme.tokens, v) })),
     swatches: variationSwatches(theme.tokens),
-    blank: true
+    blank: !refused.has('blank'),
+    showcase: !refused.has('showcase')
   };
 }
 
@@ -122,7 +125,8 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     })),
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
     swatches: [],
-    blank: true
+    blank: true,
+    showcase: false
   };
 }
 
