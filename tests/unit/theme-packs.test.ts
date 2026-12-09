@@ -12,6 +12,7 @@ import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import {
   defaultTheme,
+  NO_THEME,
   findTheme,
   getTheme,
   installedThemeRequirement,
@@ -269,8 +270,18 @@ describe('the pack registry', () => {
     expect(getTheme('nope').id).toBe('foundation');
     registerPacks([findTheme('foundation-alt')!, findTheme('foundation')!]);
     expect(defaultTheme().id).toBe('foundation');
+    // A fresh install has no theme (#5060): a project is never made with none, and one open read-only for want of its
+    // theme is read with the empty stand-in, which no lookup by ID or listing ever offers.
+    const state = createStarterState('blank', 'Studio', false, 'foundation');
     registerPacks([]);
-    expect(() => getTheme('foundation')).toThrow(/No theme packs are loaded/);
+    expect(() => defaultTheme()).toThrow(/No theme packs are loaded/);
+    expect(getTheme('foundation')).toBe(NO_THEME);
+    expect(NO_THEME).toMatchObject({ id: '', tokens: [], components: [] });
+    expect(findTheme('')).toBeUndefined();
+    expect(listThemes()).toEqual([]);
+    // Nothing is made or generated from it: a site would lose every style, or record an empty theme in its lock.
+    expect(() => createStarterState('blank', 'Studio', false, 'foundation')).toThrow(/No theme is installed/);
+    expect(() => generateProject(state)).toThrow(/The theme "foundation" is not installed/);
   });
 });
 
@@ -376,7 +387,7 @@ describe('pinning an installed pack', () => {
       expect(
         themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest: 'd1' } } }),
         version
-      ).toMatch(/built-in theme with that ID, which is a different design/);
+      ).toMatch(/its own release with that ID, which is a different design/);
     expect(
       themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version: '0.1.0' } } })
     ).toBeNull();

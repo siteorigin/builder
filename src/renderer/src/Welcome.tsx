@@ -56,8 +56,6 @@ import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
 import { useRecentPicture } from './lib/recent-picture';
-// A crop of Foundation's own hero sample picture (its media/hero.webp), for the first-run sketch.
-import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
@@ -985,7 +983,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </Tooltip>
           </section>
           {devThemeDirs.length > 0 && (
-            // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
+            // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the installed themes.
             <button
               type="button"
               className="welcome-dev-themes no-drag"
@@ -994,8 +992,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             >
               <Wrench className="welcome-packs-icon" aria-hidden="true" />
               <span>
-                <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme
-                that comes with SiteOrigin Builder under its ID.
+                <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the app’s
+                own release with its ID, never of a theme installed in Settings.
               </span>
             </button>
           )}
@@ -1234,8 +1232,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
 }
 
 /**
- * The site a first project starts as, in a window: the Business starter's home page on Foundation, with its own
- * heading, picture and colours, and that heading selected and being typed in the way the canvas shows it, with the
+ * The site a first project starts as, in a window: a small business's home page, with its own heading, picture and
+ * colours, and that heading selected and being typed in the way the canvas shows it, with the
  * pointer that clicked it. The page is the user's website, so it keeps its own colours in both appearances; only the
  * window around it follows the app. Decorative; the copy beside it says the same in words.
  */
@@ -1271,11 +1269,51 @@ function SiteSketch() {
               </div>
               <span className="sketch-p">Homes and small workplaces that feel good to live and work in.</span>
             </div>
-            <img className="sketch-pic" src={starterRoom} alt="" decoding="async" />
+            <RoomPicture />
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The sketch's picture: a calm room drawn by the app itself, so the first run needs no theme installed and borrows no
+ * theme's sample picture (#5060). It fills its box the way a cropped photo would.
+ */
+function RoomPicture() {
+  return (
+    <svg className="sketch-pic" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+      <rect width="400" height="300" fill="#e9dfd2" />
+      <rect y="222" width="400" height="78" fill="#cdb79c" />
+      <rect y="218" width="400" height="6" fill="#d9c7b0" />
+      <rect x="230" y="40" width="130" height="150" rx="3" fill="#f6efe4" />
+      <rect x="238" y="48" width="114" height="134" fill="#cfe0e4" />
+      <path d="M238 182l40-46 26 26 20-18 28 38z" fill="#b9d0c6" />
+      <rect x="293" y="48" width="4" height="134" fill="#f6efe4" />
+      <rect x="238" y="113" width="114" height="4" fill="#f6efe4" />
+      <path d="M352 48l-60 134h60z" fill="#fff" opacity="0.25" />
+      <ellipse cx="150" cy="292" rx="150" ry="14" fill="#b9a183" opacity="0.6" />
+      <rect x="52" y="168" width="196" height="56" rx="14" fill="#8a9a83" />
+      <rect x="62" y="142" width="176" height="44" rx="14" fill="#9aab92" />
+      <rect x="40" y="176" width="30" height="56" rx="12" fill="#7d8e76" />
+      <rect x="230" y="176" width="30" height="56" rx="12" fill="#7d8e76" />
+      <rect x="84" y="156" width="46" height="30" rx="9" fill="#e8c9a0" />
+      <rect x="170" y="156" width="46" height="30" rx="9" fill="#d7a98a" />
+      <rect x="60" y="232" width="6" height="14" fill="#5b4a3a" />
+      <rect x="234" y="232" width="6" height="14" fill="#5b4a3a" />
+      <rect x="296" y="236" width="34" height="38" rx="4" fill="#c0835f" />
+      <path d="M313 238c-20-18-26-44-12-62 6 18 10 34 12 62z" fill="#6f8f62" />
+      <path d="M313 238c18-16 28-40 16-60-8 16-14 32-16 60z" fill="#5f7f55" />
+      <path d="M313 238c-4-26 0-52 10-70 4 22 0 46-10 70z" fill="#7fa071" />
+      <rect x="20" y="60" width="2" height="60" fill="#5b4a3a" />
+      <path d="M6 60h30l-8-22H14z" fill="#f2d9a6" />
+      <circle cx="21" cy="64" r="22" fill="#fff4d6" opacity="0.35" />
+      <rect x="110" y="70" width="70" height="52" rx="2" fill="#f6efe4" />
+      <rect x="116" y="76" width="58" height="40" fill="#d8b48e" />
+      <circle cx="160" cy="90" r="8" fill="#f2d9a6" />
+      <path d="M116 116l20-20 14 12 10-8 14 16z" fill="#a8876a" />
+    </svg>
   );
 }
 

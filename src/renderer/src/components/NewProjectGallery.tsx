@@ -79,18 +79,43 @@ function GalleryNotice({
   notice,
   onRetry,
   onInstallFile,
-  installing
+  installing,
+  noneInstalled
 }: {
   notice: ProjectThemeNotice | null;
   onRetry: () => void;
   onInstallFile: () => void;
   installing: boolean;
+  noneInstalled: boolean;
 }) {
   if (!notice)
     return (
       <p className="np-notice" role="status">
         <Spinner decorative /> Loading designs…
       </p>
+    );
+  // No theme installed yet (#5060), with the catalogue online or being checked: a design's theme downloads when the
+  // site is made, and a theme file is a click away too.
+  if (noneInstalled && (notice.kind === 'online' || notice.kind === 'checking'))
+    return (
+      <div className="scope-note info np-offline" role="status" data-notice="none-installed">
+        <span className="np-offline-text">
+          <span>
+            No theme is installed yet. Choose a design to download its theme as your site is made, or install a theme from a file.
+          </span>
+          {notice.kind === 'checking' && (
+            <span className="np-offline-reason">
+              <Spinner decorative /> {notice.message}
+            </span>
+          )}
+        </span>
+        <span className="np-offline-actions">
+          <button type="button" className="btn btn-sm" disabled={installing} onClick={onInstallFile}>
+            <FileArchive aria-hidden="true" />
+            Install theme from file…
+          </button>
+        </span>
+      </div>
     );
   if (notice.kind === 'online') return null;
   if (notice.kind === 'checking')
@@ -139,6 +164,7 @@ export function DesignGallery({
   onRetry,
   onInstallFile,
   installing,
+  noneInstalled = false,
   onOpen,
   onBlank,
   onShowcase,
@@ -156,6 +182,8 @@ export function DesignGallery({
   onRetry: () => void;
   onInstallFile: () => void;
   installing: boolean;
+  /** No theme is installed yet: a theme file is offered whatever the catalogue says. */
+  noneInstalled?: boolean;
   onOpen: (design: Design) => void;
   /** Start from a blank site; absent when no theme can make one. */
   onBlank?: () => void;
@@ -231,7 +259,13 @@ export function DesignGallery({
           ))}
         </div>
       )}
-      <GalleryNotice notice={notice} onRetry={onRetry} onInstallFile={onInstallFile} installing={installing} />
+      <GalleryNotice
+        notice={notice}
+        onRetry={onRetry}
+        onInstallFile={onInstallFile}
+        installing={installing}
+        noneInstalled={noneInstalled}
+      />
       <div className="sr-only" role="status">
         {notice && filtered ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
       </div>

@@ -44,6 +44,12 @@ describe('the e2e harness launch environment', () => {
     );
   });
 
+  it('starts with the committed themes unless a script asks for an empty theme registry (#5060)', () => {
+    const shell = { SITEORIGIN_SKIP_BUNDLED_PACKS: '1', PATH: '/bin' };
+    expect(launchEnv('/s', {}, shell)).not.toHaveProperty('SITEORIGIN_SKIP_BUNDLED_PACKS');
+    expect(launchEnv('/s', { SITEORIGIN_SKIP_BUNDLED_PACKS: '1' }, shell).SITEORIGIN_SKIP_BUNDLED_PACKS).toBe('1');
+  });
+
   it('launch() hands the app that environment', async () => {
     let seen: Record<string, string> | undefined;
     await launch('/scratch/run', {}, {}, async (o: { env: Record<string, string> }) => ((seen = o.env), { app: {}, win: {}, errors: [] }));

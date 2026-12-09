@@ -351,6 +351,52 @@ describe('a project that cannot be generated or read', () => {
     }
   });
 
+  it('opens read-only with no theme installed at all, and to edit once its theme is (#5060)', async () => {
+    const dir = await makeProject();
+    const theme = makeThemeMissing(dir);
+    const id = JSON.parse(readFileSync(join(dir, 'siteorigin/theme-lock.json'), 'utf8')).theme.id as string;
+    // A problem of its own, which has nothing to do with its theme: a heading marked locked with "yes".
+    const pages = join(dir, 'siteorigin/pages');
+    const pageFile = readdirSync(pages).find((f) => readFileSync(join(pages, f), 'utf8').includes('Read Only Site'))!;
+    const page = JSON.parse(readFileSync(join(pages, pageFile), 'utf8'));
+    const heading = Object.values(page.nodes as Record<string, { kind: string; locked?: unknown }>).find((n) => n.kind === 'text')!;
+    heading.locked = 'yes';
+    writeFileSync(join(pages, pageFile), JSON.stringify(page, null, 2));
+    // A fresh install: no theme registered, so nothing can stand in for the project's own.
+    registerPacks([]);
+    try {
+      const { c } = controller();
+      const r = await c.trustAndOpen(dir);
+      expect(r.ok).toBe(true);
+      expect(c.session?.readOnly?.reason).toMatch(/is not installed/);
+      expect(c.session?.readOnly?.themeMissing).toBe(true);
+      expect(c.snapshot()?.state.site.themeId).toBe(id);
+      // It is never checked against no theme, where every site style it uses would read as missing: its checks wait,
+      // and say so, for Project health and the assistant alike, rather than passing it as sound.
+      const waiting = [
+        {
+          severity: 'error',
+          code: 'THEME_UNAVAILABLE',
+          message: expect.stringMatching(/is not installed.*checked once its theme is installed/)
+        }
+      ];
+      expect(c.snapshot()?.diagnostics).toEqual(waiting);
+      expect(c.session?.diagnosticsWith([[], []])).toEqual(waiting);
+      const opening = c.missingThemeProject()!.opening;
+      // Its theme is the first one installed: only it is registered, as a download from the catalogue leaves it.
+      theme.install();
+      registerPacks(listThemes().filter((p) => p.id === id));
+      expect(await c.reopenWithTheme(opening)).toEqual({ ok: true });
+      expect(c.session?.readOnly).toBeNull();
+      // Checked once its theme is there: its own problem is reported, and its styles are found.
+      const codes = c.snapshot()?.diagnostics.map((d) => d.code);
+      expect(codes).toContain('NODE_LOCK_INVALID');
+      expect(codes).not.toContain('TOKEN_MISSING');
+    } finally {
+      theme.restore();
+    }
+  });
+
   it('keeps the read-only copy, and says why, when the reopening would be read-only again (#4993)', async () => {
     const dir = await makeProject();
     const theme = makeThemeMissing(dir);

@@ -1650,8 +1650,8 @@ function leaveInspectorField(p: Partial<State>) {
 export const getState = () => useStore.getState();
 
 /**
- * Once the theme catalogue has arrived and is registered: what opening a project, or showing one, needs. Never, when it
- * failed or held no theme: the page shows why instead (main.tsx), and nothing is opened.
+ * Once the theme catalogue has arrived and is registered, an empty one too (#5060): what opening a project, or showing
+ * one, needs. Never, when it failed: the page shows why instead (main.tsx), and nothing is opened.
  */
 export function whenThemesReady(): Promise<void> {
   if (getState().packs.ready) return Promise.resolve();

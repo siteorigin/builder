@@ -175,24 +175,6 @@ const LONG = [
   '    at performSyncWorkOnRoot (react-dom.development.js:26135:20)',
   '    at flushSyncCallbacks (react-dom.development.js:12042:22)'
 ].join('\n');
-const USER_DIR = '/Users/marama/Library/Application Support/SiteOrigin Builder/packs';
-const REFUSED = [
-  {
-    dir: '/Applications/SiteOrigin Builder.app/Contents/Resources/resources/packs',
-    reason: 'Missing from this installation of SiteOrigin Builder.'
-  },
-  {
-    dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/harbour-editorial',
-    packId: 'harbour-editorial',
-    reason: 'pack.json is not valid JSON: Unexpected token } in JSON at position 412.'
-  },
-  {
-    dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/kowhai-studio-landscaping-co-operative-2024',
-    packId: 'kowhai-studio',
-    reason: 'It needs SiteOrigin Builder 0.3 or later; this is 0.1.0.'
-  }
-];
-
 const failScreen = { fn: ([m, c]) => window.failScreen(new Error(m), c) };
 await shot('editor-failed', '.failure h1', BOTH, { ...failScreen, arg: [TYPICAL, true] });
 await shot('editor-failed-no-project', '.failure h1', ['light'], { ...failScreen, arg: [TYPICAL, false] });
@@ -206,22 +188,6 @@ await shot('editor-failed-long-error', '.failure-detail >> text=flushSyncCallbac
   },
   arg: [LONG]
 });
-await shot('startup-no-themes', '.failure-themes', BOTH, {
-  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
-  arg: [REFUSED, USER_DIR]
-});
-// Only the built-in theme missing (no theme of the person's own): Quit is the one way on, so it is the filled button.
-await shot('startup-no-themes-builtin-only', '.failure-themes', ['light'], {
-  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
-  arg: [REFUSED.slice(0, 1), USER_DIR]
-});
-// The tallest screen in a short window: it scrolls inside the window, and the way back stays reachable.
-await page.setViewportSize({ width: 1024, height: 600 });
-await shot('startup-no-themes-short-window', '.failure-themes', ['light'], {
-  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
-  arg: [REFUSED, USER_DIR]
-});
-await page.setViewportSize({ width: 1280, height: 800 });
 await shot('startup-catalogue-failed', '.failure h1', BOTH, {
   fn: (m) => window.renderNode(window.h(window.__mods.startup.CatalogueFailed, { message: m })),
   arg: "Error invoking remote method 'app:catalogue': Error: No handler registered for 'app:catalogue'"
