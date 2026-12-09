@@ -1403,7 +1403,7 @@ function NewProjectForm({
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
-  const { themes: offered, retry } = useProjectThemes();
+  const { themes: offered, checking: catalogueChecking, retry } = useProjectThemes();
   const packs = useStore((s) => s.packs);
   // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
@@ -1480,8 +1480,6 @@ function NewProjectForm({
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
-  const useDesignRef = useRef<HTMLButtonElement>(null);
-  const createRef = useRef<HTMLButtonElement>(null);
   // Try again pressed on a design that couldn't be downloaded: once it can, focus goes to what it was holding back.
   const retried = useRef(false);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
@@ -1530,15 +1528,15 @@ function NewProjectForm({
     setView('gallery');
     setLost(true);
   }, [picked, pickedTheme, view, stage, offered]);
-  // Try again found the catalogue: the note and its button went, and focus, left nowhere, goes to the step's action.
+  // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
+  // nowhere, goes to where the step starts, never to an action a held key would press.
   useEffect(() => {
-    if (downloadBlocked || !retried.current) return;
+    if (!retried.current || catalogueChecking) return;
     retried.current = false;
     const at = document.activeElement;
-    if (at && at !== document.body) return;
-    if (view === 'preview') useDesignRef.current?.focus();
-    else if (view === 'name') (createRef.current?.disabled ? nameRef.current : createRef.current)?.focus();
-  }, [downloadBlocked, view]);
+    if (downloadBlocked || (at && at !== document.body)) return;
+    (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
+  }, [downloadBlocked, catalogueChecking, view]);
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
   const lastStep = stage?.step === 'project' && (stage.progress.step === 'preview' || stage.progress.step === 'done');
@@ -1644,9 +1642,7 @@ function NewProjectForm({
       : '';
   const announce =
     !stage || !inProgress
-      ? problem?.about === 'canceled'
-        ? problem.text
-        : blockedSaid
+      ? blockedSaid || (problem?.about === 'canceled' ? problem.text : '')
       : cancelling && !lastStep
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
@@ -2017,7 +2013,6 @@ function NewProjectForm({
               Back to designs
             </button>
             <button
-              ref={useDesignRef}
               className="btn btn-primary"
               disabled={!starterOk(pickedNow, picked.starter) || downloadBlocked}
               onClick={() => setView('name')}
@@ -2103,13 +2098,7 @@ function NewProjectForm({
           <button className="btn" onClick={() => setView('preview')}>
             Back
           </button>
-          <button
-            ref={createRef}
-            className="btn btn-primary"
-            disabled={!canCreate}
-            aria-describedby="new-project-tools"
-            onClick={() => void create()}
-          >
+          <button className="btn btn-primary" disabled={!canCreate} aria-describedby="new-project-tools" onClick={() => void create()}>
             Create project
           </button>
         </>

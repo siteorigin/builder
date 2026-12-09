@@ -1518,7 +1518,7 @@ function ThemeChooser({
   const packs = useStore((s) => s.packs);
   const opening = snap?.workspaceKey ?? '';
   const revision = snap?.revision ?? 0;
-  const { themes: catalogue, retry } = useProjectThemes();
+  const { themes: catalogue, checking: catalogueChecking, retry } = useProjectThemes();
   const [picked, setPicked] = useState(theme.id);
   // Its default kit's pages, previewed in a dialog of their own (#4990).
   const [inspecting, setInspecting] = useState(false);
@@ -1531,7 +1531,6 @@ function ThemeChooser({
   const [downloadProblem, setDownloadProblem] = useState<{ name: string; message: string } | null>(null);
   // The download as its callbacks last left it, read by those that run outside a render.
   const downloading = useRef<ThemeDownload | null>(null);
-  const downloadRef = useRef<HTMLButtonElement>(null);
   // Try again pressed on a theme that couldn't be downloaded.
   const retried = useRef(false);
   const putDownload = (d: ThemeDownload | null) => {
@@ -1689,14 +1688,15 @@ function ThemeChooser({
   // connection, with Try again, in place of the list's own notice. One already downloading goes on as it was.
   const downloadBlocked = option.action === 'download' && !catalogue?.canDownload && !thisDownload;
   const canRetry = !!notice && notice.kind !== 'online' && notice.canRetry;
-  const catalogueChecking = !!notice && notice.kind !== 'online' && notice.checking;
-  // Try again found the catalogue: its button went, and focus, left nowhere, goes to Download.
+  // The check Try again asked for has ended. When it found the catalogue, its button went: focus, left nowhere, goes to
+  // the theme picked, never to Download, which a held key would press.
   useEffect(() => {
-    if (downloadBlocked || !retried.current) return;
+    if (!retried.current || catalogueChecking) return;
     retried.current = false;
     const at = document.activeElement;
-    if (!at || at === document.body) downloadRef.current?.focus();
-  }, [downloadBlocked]);
+    if (downloadBlocked || (at && at !== document.body)) return;
+    document.querySelector<HTMLInputElement>(`input[name="${CSS.escape(`${uid}-theme`)}"]:checked`)?.focus();
+  }, [downloadBlocked, catalogueChecking, uid]);
   const chip = (o: ThemePickerOption) =>
     o.action === 'current'
       ? 'Current'
@@ -1908,7 +1908,6 @@ function ThemeChooser({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            ref={downloadRef}
             data-theme-download={option.id}
             aria-describedby={`${uid}-what`}
             disabled={!!download || !catalogue?.canDownload}

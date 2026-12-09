@@ -696,8 +696,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await answerCheck(view([HARBOR, MORE[0]], { canCheck: true }));
     await expect.poll(() => page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(false);
     expect(await blocked.count()).toBe(0);
-    // Its button gone, focus is on what it held back.
-    await expect.poll(focused).toBe('Use this design');
+    // Its button gone, focus is where the step starts, not on an action a held key would press.
+    await expect.poll(focused).toBe('Café');
     expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
     expect(await calls('app.installCatalogueTheme')).toEqual([]);
   });
@@ -708,6 +708,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
     await expect.poll(() => page.locator('.np-offline').getAttribute('data-notice')).toBe('no-theme');
     expect(await page.getByRole('button', { name: 'Install theme from file…' }).count()).toBe(1);
+  });
+
+  it('moves focus for no Try again that found nothing, when the catalogue comes back on its own later (#5137)', async () => {
+    const saved = view([HARBOR], { state: 'stale', reason: OFFLINE, canCheck: true } as Partial<ThemeCatalogueView>);
+    await open({ catalogue: saved, check: saved });
+    await card('Café').click();
+    const blocked = page.locator('.np-download-blocked');
+    await blocked.getByRole('button', { name: 'Try again' }).click();
+    // Still out of reach: the check ends, and the design is still held back.
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(2);
+    await blocked.getByRole('button', { name: 'Try again' }).waitFor();
+    await page.evaluate('document.activeElement && document.activeElement.blur()');
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view([HARBOR], { canCheck: true }))})`);
+    await expect.poll(() => page.getByRole('button', { name: 'Use this design' }).isDisabled()).toBe(false);
+    expect(await page.evaluate('document.activeElement === document.body')).toBe(true);
   });
 
   it('offers no Try again for a saved copy this launch can’t check again, and says to install from a file (#5137)', async () => {
@@ -745,7 +760,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.evaluate(`window.__holdCheck = false; window.__checkView = ${json(view([HARBOR], { canCheck: true }))}`);
     await blocked.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(false);
-    await expect.poll(focused).toBe('Create project');
+    await expect.poll(() => page.evaluate('document.activeElement && document.activeElement.id')).toBe('new-project-name');
     expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
   });
 

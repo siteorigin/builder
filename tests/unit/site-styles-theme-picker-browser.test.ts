@@ -357,8 +357,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await page.evaluate(`window.answerCheck(${json(fresh([entry('harbor', 'Harbor')]))})`);
     await expect.poll(() => page.getByRole('button', { name: 'Download Harbor' }).isEnabled()).toBe(true);
     expect(await what.textContent()).toContain('Download it, then switch to it if this site can');
-    // Its button gone, focus is on Download.
-    await expect.poll(() => evaluate('document.activeElement && document.activeElement.textContent')).toBe('Download Harbor');
+    // Its button gone, focus is on the theme picked, not on Download, which a held key would press.
+    await expect.poll(() => evaluate('document.activeElement && document.activeElement.value')).toBe('harbor');
     expect(await evaluate('window.installs.length')).toBe(0);
   });
 
