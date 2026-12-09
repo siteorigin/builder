@@ -422,8 +422,8 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
   });
 
   it('follows the writer’s bar down as a resize from the seam wraps it under an open tooltip (#4950)', async () => {
-    // Wide enough for one row as it opens; the right panel at its widest leaves the writer too narrow for one.
-    await open(1280);
+    // One row as it opens (the writer is 760px wide); the right panel at its widest leaves the writer under 620px, where the bar wraps.
+    await open(1400);
     await set({ aiOpen: false, dockOpen: true });
     const bar = page!.locator('.post-writer-holder .post-bar');
     const oneRow = (await bar.boundingBox())!.height;
