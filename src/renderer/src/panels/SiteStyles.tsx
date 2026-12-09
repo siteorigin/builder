@@ -1452,15 +1452,18 @@ function downloadWords(d: ThemeDownload): string {
   return p.total > 0 ? `Downloading ${d.name}, ${Math.min(100, Math.round((p.received / p.total) * 100))}%` : `Downloading ${d.name}…`;
 }
 
-/** A theme the catalogue offers, pictured as its default kit's Home page (#4990), drawn by its release before download. */
-function CatalogueCover({ choice }: { choice: Extract<ProjectThemeChoice, { kind: 'available' }> }) {
+/**
+ * A theme the catalogue offers, pictured as its default kit's Home page (#4990), drawn by its release before download;
+ * `open` for the theme chosen rather than one in the list, so its picture goes ahead of the list's (#5144).
+ */
+function CatalogueCover({ choice, open }: { choice: Extract<ProjectThemeChoice, { kind: 'available' }>; open?: boolean }) {
   const covers = catalogueCovers(choice);
   const fallback = (
     <span className="ss-theme-shot ss-theme-sketch" aria-hidden="true">
       <span>Aa</span>
     </span>
   );
-  return covers ? <KitCoverCard className="ss-theme-shot ss-theme-cover" pages={covers.pages} fallback={fallback} /> : fallback;
+  return covers ? <KitCoverCard className="ss-theme-shot ss-theme-cover" pages={covers.pages} fallback={fallback} open={open} /> : fallback;
 }
 
 /** The kit a catalogue theme is pictured by (the one New project selects first, else its first), with its covers. */
@@ -1794,7 +1797,7 @@ function ThemeChooser({
           {/* Its default kit as the release drew it, with each of its pages a click away. */}
           {(nextCovers || offeredCovers) && (
             <figure>
-              {next ? <ThemeCover theme={next} /> : offered && <CatalogueCover choice={offered} />}
+              {next ? <ThemeCover theme={next} /> : offered && <CatalogueCover choice={offered} open />}
               <figcaption>
                 {(nextCovers ?? offeredCovers)!.kit.name} site kit{' '}
                 <button type="button" className="link-btn" aria-haspopup="dialog" onClick={() => setInspecting(true)}>

@@ -272,6 +272,12 @@ export type CatalogueImage =
   { state: 'ready'; type: string; bytes: Uint8Array } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
 
 /**
+ * Whose turn a picture waits for when it has to be fetched (#5144): `open` for the design a person has open, whose
+ * pictures go ahead of every `gallery` card's still waiting; within each, in the order they came to wait.
+ */
+export type CatalogueImagePriority = 'open' | 'gallery';
+
+/**
  * What a project open read-only for want of its theme (#4993) can do about it, as Project health offers it:
  * - `download`: the release that repairs it, `exact` when it is the very release the project pins, else the newest one
  *   the pin accepts (`instead` says why not the exact one), with the archive's size;

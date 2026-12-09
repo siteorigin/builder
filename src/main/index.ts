@@ -304,6 +304,7 @@ import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motio
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
 import type {
+  CatalogueImagePriority,
   CatalogueReleaseInfo,
   MissingThemeOffer,
   ThemeInstallProgress,
@@ -1925,7 +1926,7 @@ function registerIpc() {
     { anytime: true }
   );
   // A cover or full-length render the catalogue offers, by its digest (#5062, #5139): the editor never fetches one itself.
-  handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
+  handle('app:catalogueImage', (sha256: string, priority?: CatalogueImagePriority) => catalogueImagesService().get(sha256, priority));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
   handle('app:showThemesFolder', async () => {

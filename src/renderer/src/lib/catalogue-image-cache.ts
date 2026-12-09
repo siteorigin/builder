@@ -5,13 +5,15 @@
  * ones used longest ago are let go of. A cover drawn from one let go of stays drawn: each picker owns its own blob URL.
  *
  * Asks go to main a few at a time, in the order made, and one no picker wants any more (its card scrolled away) is
- * dropped before it is sent, so cards scrolled past quickly never queue ahead of the ones a person stopped at.
+ * dropped before it is sent, so cards scrolled past quickly never queue ahead of the ones a person stopped at. The open
+ * design's asks (`open`, #5144) go at once, outside that pace, where main fetches them ahead of the gallery's; one a
+ * gallery card already sent is asked for again as `open`, which main joins to the first and moves up.
  *
  * Imports nothing of the editor's store, so a test drives it with its own loader.
  */
-import type { CatalogueImage } from '@catalogue/theme-catalogue';
+import type { CatalogueImage, CatalogueImagePriority } from '@catalogue/theme-catalogue';
 
-/** What the editor's kept covers may add up to, as their blobs count it: as much as main keeps on disk. */
+/** What the editor's kept covers may add up to, as their blobs count it: in memory, so far less than main keeps on disk. */
 export const CATALOGUE_COVERS_MAX_BYTES = 64 * 1024 * 1024;
 /** Covers asked of main at once; the rest wait here, where they can still be dropped. */
 export const CATALOGUE_COVER_ASKS = 4;
@@ -24,14 +26,17 @@ export interface CatalogueImageCache {
   take(sha256: string): Blob | undefined;
   /** Whether a picture with this digest is kept, without marking it used. */
   has(sha256: string): boolean;
-  /** Ask for the picture: `done` is called once with its answer, unless `cancel` (the returned function) is called first. */
-  ask(sha256: string, done: (answer: CachedCatalogueImage) => void): () => void;
+  /**
+   * Ask for the picture, at `priority` (a gallery card's unless said): `done` is called once with its answer, unless
+   * `cancel` (the returned function) is called first.
+   */
+  ask(sha256: string, done: (answer: CachedCatalogueImage) => void, priority?: CatalogueImagePriority): () => void;
   /** Let go of the kept picture with this digest, so the next ask reads it again (it couldn't be drawn). */
   forget(sha256: string): void;
 }
 
 export interface CatalogueImageCacheOptions {
-  load: (sha256: string) => Promise<CatalogueImage>;
+  load: (sha256: string, priority: CatalogueImagePriority) => Promise<CatalogueImage>;
   maxBytes?: number;
   asks?: number;
 }
@@ -39,6 +44,8 @@ export interface CatalogueImageCacheOptions {
 interface Pending {
   waiting: Set<(answer: CachedCatalogueImage) => void>;
   sent: boolean;
+  /** Asked for by the open design: sent at once, outside the pace, and at its priority. */
+  open: boolean;
 }
 
 export function createCatalogueImageCache({
@@ -84,13 +91,14 @@ export function createCatalogueImageCache({
     }
   }
 
-  async function send(sha256: string, p: Pending) {
+  /** Send `p`'s ask; `paced` when it took one of the turns, given back once it is answered. */
+  async function send(sha256: string, p: Pending, paced: boolean) {
     let answer: CachedCatalogueImage | null = null;
     try {
       await Promise.resolve();
       // Every picker let go of it before it went out (its card scrolled away at once): it never goes.
       if (p.waiting.size) {
-        const image = await load(sha256);
+        const image = await load(sha256, p.open ? 'open' : 'gallery');
         answer =
           image.state === 'ready'
             ? { state: 'ready', blob: new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.type }) }
@@ -99,7 +107,7 @@ export function createCatalogueImageCache({
     } catch (e) {
       answer = { state: 'failed', reason: (e as Error)?.message || 'The picture could not be read.' };
     } finally {
-      active--;
+      if (paced) active--;
     }
     if (answer) settle(sha256, p, answer);
     else if (pending.get(sha256) === p) pending.delete(sha256);
@@ -113,7 +121,7 @@ export function createCatalogueImageCache({
       if (!p || p.sent) continue;
       p.sent = true;
       active++;
-      void send(sha256, p);
+      void send(sha256, p, true);
     }
   }
 
@@ -127,16 +135,28 @@ export function createCatalogueImageCache({
       return blob;
     },
     has: (sha256) => kept.has(sha256),
-    ask(sha256, done) {
+    ask(sha256, done, priority = 'gallery') {
       let p = pending.get(sha256);
       if (!p) {
-        p = { waiting: new Set(), sent: false };
+        p = { waiting: new Set(), sent: false, open: false };
         pending.set(sha256, p);
       }
       // A callback of its own, so the same picker asking twice is two asks, each cancelled on its own.
       const waiter = (answer: CachedCatalogueImage) => done(answer);
       p.waiting.add(waiter);
-      if (!p.sent && !queue.includes(sha256)) {
+      if (priority === 'open' && !p.open) {
+        p.open = true;
+        if (!p.sent) {
+          // Out of the queue, and sent now.
+          const at = queue.indexOf(sha256);
+          if (at >= 0) queue.splice(at, 1);
+          p.sent = true;
+          void send(sha256, p, false);
+        } else {
+          // Already sent as a gallery card's: main joins this ask to that one, and moves it up.
+          void load(sha256, 'open').catch(() => undefined);
+        }
+      } else if (!p.sent && !queue.includes(sha256)) {
         queue.push(sha256);
         pump();
       }

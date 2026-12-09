@@ -48,18 +48,21 @@ export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen
 
 /**
  * A starting point's picture in style `variation` (none: the kit's own): an installed theme's drawn by `draw`, a
- * catalogue kit's by its covers in that style.
+ * catalogue kit's by its covers in that style, fetched ahead of the gallery's when it is the design chosen (`open`)
+ * rather than one card of the gallery.
  */
 export function DesignPicture({
   theme,
   starter,
   variation,
-  draw
+  draw,
+  open
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation?: string;
   draw: DrawStarter;
+  open?: boolean;
 }) {
   if (!theme.download) return <>{draw(theme.id, starter, variation)}</>;
   const kit = theme.kits.find((k) => k.id === starter);
@@ -70,7 +73,7 @@ export function DesignPicture({
   );
   const covers = kit?.coversIn(variation) ?? [];
   if (!hasCovers(covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={covers} fallback={none} />;
+  return <KitCoverCard className="starter-art cover" pages={covers} fallback={none} open={open} />;
 }
 
 /** The theme a design comes from, said under its name, with a badge when it is downloaded first. */
@@ -421,7 +424,7 @@ export function DesignPreview({
           {kit && hasCovers(covers) ? (
             <KitCoverInspector pages={covers} variation={shown} label={kit.name} chosen={coverPage} onChoose={setCoverPage} />
           ) : (
-            <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} />
+            <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} open />
           )}
         </div>
         <div className="np-preview-side">
@@ -537,7 +540,7 @@ export function DesignSummary({
   const style = starter === 'showcase' ? undefined : shownVariation(theme, kit, variation);
   return (
     <div className="np-summary">
-      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} draw={draw} />
+      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} draw={draw} open />
       <div className="np-summary-copy">
         <span className="field-label">Design</span>
         <strong className="np-summary-name">{name}</strong>

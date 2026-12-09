@@ -315,13 +315,21 @@ export function offeredReleases(
 ): { ok: true; themes: { theme: CatalogueTheme; releases: CatalogueRelease[] }[] } | { ok: false; reason: string } {
   const problem = discoveryProblem(index, now);
   if (problem) return { ok: false, reason: problem };
-  const themes = index.themes.flatMap((theme) => {
+  return { ok: true, themes: listedReleases(index, app) };
+}
+
+/**
+ * The releases `index` lists for an app like `app`, newest first, by theme: offeredReleases without asking whether the
+ * index may be used now, which is all of it that moves with the clock. A caller that keeps what it makes of them asks
+ * discoveryProblem each time it uses them.
+ */
+export function listedReleases(index: CatalogueIndex, app: AppCompatibility): { theme: CatalogueTheme; releases: CatalogueRelease[] }[] {
+  return index.themes.flatMap((theme) => {
     const releases = theme.releases
       .filter((r) => r.status === 'listed' && runsIn(r, app) && !revocationOf(index.revoked, r))
       .sort((a, b) => comparePackVersions(b.version, a.version));
     return releases.length ? [{ theme, releases }] : [];
   });
-  return { ok: true, themes };
 }
 
 /**

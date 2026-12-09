@@ -2,19 +2,77 @@
  * The theme catalogue's covers in the main process (#5062): fetched through the app's own fetch from a server of the
  * test's on loopback (safe-fetch-harness.ts), checked against the size and SHA-256 the index lists, and kept by digest
  * in a folder of the test's. A miss, a hit, a file that is not the index's, an offline launch with and without a kept
- * copy, eviction of the picture used longest ago, and a launch that may fetch nothing.
+ * copy, eviction of the picture used longest ago, and a launch that may fetch nothing. The open design's pictures are
+ * fetched ahead of the gallery's, a kept copy is read without waiting on a save, and the folder is listed once (#5144).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { CATALOGUE_PICTURE_LIMITS, type CatalogueFile } from '@catalogue/catalogue-index';
-import { createCatalogueImages, type CatalogueImagesOptions } from '../../src/main/packs/catalogue-images';
+import type { CatalogueImage, CatalogueImagePriority } from '@catalogue/theme-catalogue';
+import {
+  CATALOGUE_IMAGES_MAX_BYTES,
+  CATALOGUE_IMAGES_SIZED_FOR,
+  createCatalogueImages,
+  type CatalogueImagesOptions
+} from '../../src/main/packs/catalogue-images';
 import { FIXTURE_IMAGES_DIR } from '../../src/main/packs/theme-catalogue-source';
 import type { SafeFetch } from '../../src/main/safe-fetch';
 import { serve, testNetwork, type TestServer } from './safe-fetch-harness';
+
+/** What a test does before a folder listing, a lookup or a timestamp write goes ahead: the listing's names, or a wait. */
+const fsHooks = vi.hoisted(
+  () =>
+    ({}) as {
+      readdir?: (path: string) => string[] | undefined;
+      stat?: (path: string) => unknown;
+      utimes?: (path: string) => unknown;
+    }
+);
+/** The folder listings, lookups and timestamp writes the pictures make: the real ones, unless a test holds one. */
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  const spied = {
+    readdir: vi.fn(async (path: string) => fsHooks.readdir?.(path) ?? fs.readdir(path)),
+    stat: vi.fn(async (path: string) => {
+      await fsHooks.stat?.(path);
+      return fs.stat(path);
+    }),
+    utimes: vi.fn(async (path: string, atime: Date, mtime: Date) => {
+      await fsHooks.utimes?.(path);
+      return fs.utimes(path, atime, mtime);
+    })
+  };
+  return { ...fs, ...spied, default: { ...fs, ...spied } };
+});
+const fsSpy = (name: 'readdir' | 'stat' | 'utimes') => fsp[name] as unknown as Mock<(...args: unknown[]) => Promise<unknown>>;
+afterEach(() => {
+  delete fsHooks.readdir;
+  delete fsHooks.stat;
+  delete fsHooks.utimes;
+  fsSpy('readdir').mockClear();
+  fsSpy('stat').mockClear();
+  fsSpy('utimes').mockClear();
+});
+
+/**
+ * A lookup of a kept copy that isn't there fails at once, without the disk, so what an ask does after it (queue for a
+ * turn) is done before the next timer: `waitQueued` can then say an ask is queued without racing the disk.
+ */
+function missingAtOnce() {
+  fsHooks.stat = (path) => {
+    if (!existsSync(path)) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+  };
+}
+/** The ask for `file`, kept in `dir`, looked for a kept copy and is now fetching or waiting for its turn (missingAtOnce). */
+async function waitQueued(dir: string, file: CatalogueFile) {
+  await vi.waitFor(() => expect(fsSpy('stat').mock.calls.some(([path]) => path === join(dir, file.sha256))).toBe(true));
+  await new Promise((r) => setTimeout(r, 0));
+}
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** A picture of `size` bytes that reads as a PNG by its first bytes, different each time. */
@@ -143,6 +201,389 @@ describe('catalogue covers', () => {
     got.forEach((image, i) => expect(Buffer.from((image as { bytes: Uint8Array }).bytes).equals(pictures[i])).toBe(true));
   });
 
+  /**
+   * Images whose fetches each hold until the test lets them go, and a way to ask for pictures one after another, each
+   * once it is fetching or waiting for its turn, so the order they reach the queue is the order they were asked in.
+   */
+  async function queue(count: number) {
+    const pictures = Array.from({ length: count }, () => picture());
+    const files = pictures.map((b) => listed(b));
+    const { publish, asked, net } = await publisher();
+    files.forEach((f, i) => publish(f, pictures[i]));
+    const order: number[] = [];
+    const gate: Array<() => void> = [];
+    const dir = tempDir();
+    const { service } = images(
+      {
+        dir,
+        fetch: async (url, opts) => {
+          order.push(files.findIndex((f) => f.url === url));
+          await new Promise<void>((go) => gate.push(go));
+          return net.fetch(url, opts);
+        }
+      },
+      files
+    );
+    missingAtOnce();
+    const answers: Promise<CatalogueImage>[] = [];
+    /** Picture `i` is fetching or waiting for its turn. */
+    const queued = (i: number) => waitQueued(dir, files[i]);
+    /** Ask for each of `which` in turn, each queued before the next is asked. */
+    const ask = async (which: number[], priority?: CatalogueImagePriority) => {
+      for (const i of which) {
+        answers.push(service.get(files[i].sha256, priority));
+        await queued(i);
+      }
+    };
+    /** Let the fetches go as they start, until every answer has come (or the test's time is up). */
+    const drain = async () => {
+      let done = false;
+      const all = Promise.all(answers).finally(() => (done = true));
+      for (let n = 0; !done && n < 5000; n++) {
+        gate.shift()?.();
+        await new Promise((r) => setTimeout(r, 1));
+      }
+      return all;
+    };
+    return { files, service, order, gate, asked, answers, queued, ask, drain };
+  }
+
+  it('fetches the open design’s pictures ahead of the gallery cards waiting for a turn, each in the order it came to wait (#5144)', async () => {
+    const { order, gate, ask, drain } = await queue(9);
+    // Seven gallery cards: four take the turns, three wait.
+    await ask([0, 1, 2, 3, 4, 5, 6]);
+    expect(gate).toHaveLength(4);
+    // Then a design is opened: its two pictures go ahead of the three cards still waiting.
+    await ask([7, 8], 'open');
+    expect(order).toEqual([0, 1, 2, 3]);
+    expect((await drain()).map((i) => i.state)).toEqual(Array(9).fill('ready'));
+    expect(order).toEqual([0, 1, 2, 3, 7, 8, 4, 5, 6]);
+  });
+
+  it('moves a gallery card’s picture still waiting for a turn ahead when the open design asks for it too (#5144)', async () => {
+    const { service, files, order, asked, ask, drain } = await queue(7);
+    await ask([0, 1, 2, 3, 4, 5, 6]);
+    // The last card waiting is the design opened: one fetch serves both asks.
+    const opened = service.get(files[6].sha256, 'open');
+    const answers = await drain();
+    expect(answers.every((a) => a.state === 'ready')).toBe(true);
+    expect((await opened).state).toBe('ready');
+    expect(order).toEqual([0, 1, 2, 3, 6, 4, 5]);
+    expect(asked).toHaveLength(7);
+  });
+
+  it('moves a picture up when the open design asks for it while it is still looking for a kept copy (#5144)', async () => {
+    const { service, files, order, queued, ask, drain } = await queue(7);
+    await ask([0, 1, 2, 3, 4, 5]);
+    // Asked by a card, then by the open design before it has queued.
+    const card = service.get(files[6].sha256);
+    const opened = service.get(files[6].sha256, 'open');
+    await queued(6);
+    expect((await drain()).every((a) => a.state === 'ready')).toBe(true);
+    expect((await card).state).toBe('ready');
+    expect((await opened).state).toBe('ready');
+    expect(order).toEqual([0, 1, 2, 3, 6, 4, 5]);
+  });
+
+  it('wakes every fetch waiting for a turn when disposed, starting none of them (#5144)', async () => {
+    const { service, order, gate, answers, ask } = await queue(7);
+    await ask([0, 1, 2, 3, 4]);
+    await ask([5, 6], 'open');
+    service.dispose();
+    expect(await Promise.all(answers.slice(4))).toEqual(Array(3).fill({ state: 'failed', reason: 'Canceled.' }));
+    for (const go of gate.splice(0)) go();
+    expect((await Promise.all(answers.slice(0, 4))).map((a) => a.state)).toEqual(Array(4).fill('failed'));
+    expect(order).toEqual([0, 1, 2, 3]);
+  });
+
+  it('serves a kept copy while another picture is being saved, without waiting for it (#5144)', async () => {
+    const [a, b] = [picture(), picture()];
+    const files = [a, b].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b][i]));
+    const dir = tempDir();
+    const { service } = images({ fetch: net.fetch, dir }, files);
+    expect((await service.get(files[0].sha256)).state).toBe('ready');
+
+    // B's save holds once it has written its file, as a slow disk would.
+    let release!: () => void;
+    const held = new Promise<void>((go) => (release = go));
+    let saving = false;
+    fsHooks.utimes = (path) => {
+      if (path !== join(dir, files[1].sha256) || saving) return;
+      saving = true;
+      return held;
+    };
+    const second = service.get(files[1].sha256);
+    await vi.waitFor(() => expect(saving).toBe(true));
+
+    const kept = await service.get(files[0].sha256);
+    expect(kept).toMatchObject({ state: 'ready', type: 'image/png' });
+    expect(Buffer.from((kept as { bytes: Uint8Array }).bytes).equals(a)).toBe(true);
+    release();
+    expect((await second).state).toBe('ready');
+  });
+
+  it('serves a kept copy while another kept copy is still being read, without waiting for it (#5144)', async () => {
+    const [a, b] = [picture(), picture()];
+    const files = [a, b].map((bytes) => listed(bytes));
+    const { publish, asked, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b][i]));
+    const dir = tempDir();
+    const { service } = images({ fetch: net.fetch, dir }, files);
+    for (const f of files) await service.get(f.sha256);
+
+    // A's read holds, as a slow disk would; B's goes ahead of it.
+    let release!: () => void;
+    const held = new Promise<void>((go) => (release = go));
+    let reading = false;
+    fsHooks.stat = (path) => {
+      if (path !== join(dir, files[0].sha256) || reading) return;
+      reading = true;
+      return held;
+    };
+    const first = service.get(files[0].sha256);
+    await vi.waitFor(() => expect(reading).toBe(true));
+    expect((await service.get(files[1].sha256)).state).toBe('ready');
+    release();
+    expect((await first).state).toBe('ready');
+    expect(asked).toHaveLength(2);
+  });
+
+  it('lists the folder of kept pictures once, when the first is kept, and not for each one after (#5144)', async () => {
+    const pictures = Array.from({ length: 5 }, () => picture());
+    const files = pictures.map((b) => listed(b));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, pictures[i]));
+    const dir = tempDir();
+    // Room for three, so the later saves let go of pictures too.
+    const { service, tick } = images({ fetch: net.fetch, dir, maxBytes: 3 * pictures[0].length }, files);
+    for (const f of files) {
+      tick();
+      expect((await service.get(f.sha256)).state).toBe('ready');
+    }
+    expect(fsSpy('readdir').mock.calls.filter(([path]) => path === dir)).toHaveLength(1);
+    expect(readdirSync(dir).sort()).toEqual(
+      files
+        .slice(2)
+        .map((f) => f.sha256)
+        .sort()
+    );
+  });
+
+  it('counts the pictures an earlier launch kept, letting go of the one it used longest ago first (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    // Kept before this launch: B last used before A, though the folder lists A first.
+    fsHooks.readdir = (path) => (path === dir ? [files[0].sha256, files[1].sha256, files[2].sha256] : undefined);
+    writeFileSync(join(dir, files[0].sha256), a);
+    utimesSync(join(dir, files[0].sha256), new Date('2026-12-01T00:00:00Z'), new Date('2026-12-01T00:00:00Z'));
+    writeFileSync(join(dir, files[1].sha256), b);
+    utimesSync(join(dir, files[1].sha256), new Date('2026-11-01T00:00:00Z'), new Date('2026-11-01T00:00:00Z'));
+    const { service } = images({ fetch: net.fetch, dir, maxBytes: 2 * a.length }, files);
+
+    expect((await service.get(files[2].sha256)).state).toBe('ready');
+    expect(readdirSync(dir).sort()).toEqual([files[0], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('counts a picture read while the folder is first listed as just used, not as the listing saw it (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, asked, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    // Kept before this launch: A used longest ago, then B.
+    writeFileSync(join(dir, files[0].sha256), a);
+    utimesSync(join(dir, files[0].sha256), new Date('2026-11-01T00:00:00Z'), new Date('2026-11-01T00:00:00Z'));
+    writeFileSync(join(dir, files[1].sha256), b);
+    utimesSync(join(dir, files[1].sha256), new Date('2026-12-01T00:00:00Z'), new Date('2026-12-01T00:00:00Z'));
+    const { service } = images({ fetch: net.fetch, dir, maxBytes: 2 * a.length }, files);
+
+    // Saving C lists the folder, A first; it has looked A up and is held looking up B. Reads of B go ahead.
+    const names = [files[0].sha256, files[1].sha256, files[2].sha256];
+    let release!: () => void;
+    const held = new Promise<void>((go) => (release = go));
+    let holding = false;
+    let listing = false;
+    fsHooks.readdir = (path) => {
+      if (path !== dir) return undefined;
+      listing = true;
+      return names;
+    };
+    fsHooks.stat = (path) => {
+      if (!listing || path !== join(dir, files[1].sha256) || holding) return;
+      holding = true;
+      return held;
+    };
+    const saving = service.get(files[2].sha256);
+    await vi.waitFor(() => expect(holding).toBe(true));
+    // A, B and A again are read meanwhile, so A is the one used last, and B is let go of in its place.
+    expect((await service.get(files[0].sha256)).state).toBe('ready');
+    expect((await service.get(files[1].sha256)).state).toBe('ready');
+    expect((await service.get(files[0].sha256)).state).toBe('ready');
+    release();
+    expect((await saving).state).toBe('ready');
+    expect(readdirSync(dir).sort()).toEqual([files[0], files[2]].map((f) => f.sha256).sort());
+    expect(asked).toHaveLength(1);
+  });
+
+  it('counts a kept copy let go of for not matching its digest only once (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    const { service, tick } = images({ fetch: net.fetch, dir, maxBytes: 2 * a.length }, files);
+    tick();
+    await service.get(files[0].sha256);
+    tick();
+    await service.get(files[1].sha256);
+    // A changes on disk: the read lets go of it and fetches it again, so it is counted once, as the one used last.
+    writeFileSync(join(dir, files[0].sha256), picture(a.length));
+    tick();
+    expect((await service.get(files[0].sha256)).state).toBe('ready');
+    expect(readdirSync(dir).sort()).toEqual([files[0], files[1]].map((f) => f.sha256).sort());
+    // C makes three: B, used longest ago, goes.
+    tick();
+    await service.get(files[2].sha256);
+    expect(readdirSync(dir).sort()).toEqual([files[0], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('lets go of a picture removed while the folder was first listed, even when it is not fetched again (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    // Kept before this launch: B, then A used last; A has since changed on disk.
+    writeFileSync(join(dir, files[1].sha256), b);
+    utimesSync(join(dir, files[1].sha256), new Date('2026-11-01T00:00:00Z'), new Date('2026-11-01T00:00:00Z'));
+    writeFileSync(join(dir, files[0].sha256), picture(a.length));
+    utimesSync(join(dir, files[0].sha256), new Date('2026-12-01T00:00:00Z'), new Date('2026-12-01T00:00:00Z'));
+    let online = true;
+    const { service } = images(
+      {
+        fetch: (url, opts) => (online ? net.fetch(url, opts) : testNetwork({ resolve: {} }).fetch(url, opts)),
+        dir,
+        maxBytes: 2 * a.length
+      },
+      files
+    );
+    // Saving C lists the folder, A first, and is held looking up B; meanwhile A is read, removed and can't be fetched.
+    fsHooks.readdir = (path) => (path === dir ? [files[0].sha256, files[1].sha256, files[2].sha256] : undefined);
+    let release!: () => void;
+    const held = new Promise<void>((go) => (release = go));
+    let holding = false;
+    fsHooks.stat = (path) => {
+      if (path !== join(dir, files[1].sha256) || holding) return;
+      holding = true;
+      return held;
+    };
+    const saving = service.get(files[2].sha256);
+    await vi.waitFor(() => expect(holding).toBe(true));
+    online = false;
+    expect((await service.get(files[0].sha256)).state).toBe('offline');
+    release();
+    expect((await saving).state).toBe('ready');
+    // B and C fit: B stays.
+    expect(readdirSync(dir).sort()).toEqual([files[1], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('stops counting a kept copy removed for not matching when it can’t be fetched again (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    let online = true;
+    const { service, tick } = images(
+      {
+        fetch: (url, opts) => (online ? net.fetch(url, opts) : testNetwork({ resolve: {} }).fetch(url, opts)),
+        dir,
+        maxBytes: 2 * a.length
+      },
+      files
+    );
+    tick();
+    await service.get(files[1].sha256);
+    tick();
+    await service.get(files[0].sha256);
+    // A, used last, changes on disk and can't be fetched again: it is no longer kept, nor counted.
+    writeFileSync(join(dir, files[0].sha256), picture(a.length));
+    online = false;
+    tick();
+    expect((await service.get(files[0].sha256)).state).toBe('offline');
+    online = true;
+    tick();
+    await service.get(files[2].sha256);
+    // B and C fit: B stays.
+    expect(readdirSync(dir).sort()).toEqual([files[1], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('counts a picture kept while the folder could not be listed once a later save lists it (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    // A kept copy of A that has changed on disk: the read removes it, and it is fetched and kept again.
+    writeFileSync(join(dir, files[0].sha256), picture(a.length));
+    const { service, tick, logs } = images({ fetch: net.fetch, dir, maxBytes: 2 * a.length }, files);
+    // The first listing fails: A is shown, and kept, but not yet counted.
+    let failed = false;
+    fsHooks.readdir = (path) => {
+      if (path !== dir || failed) return undefined;
+      failed = true;
+      throw new Error('EIO: the folder could not be listed');
+    };
+    tick();
+    expect((await service.get(files[0].sha256)).state).toBe('ready');
+    expect(logs.join('\n')).toContain('could not be kept');
+    tick();
+    await service.get(files[1].sha256);
+    tick();
+    await service.get(files[2].sha256);
+    // A counts as kept: with C, A (used longest ago) goes, and B and C fit the cap.
+    expect(readdirSync(dir).sort()).toEqual([files[1], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('stops counting a kept copy removed by hand when it is next asked for (#5144)', async () => {
+    const [a, b, c] = [picture(), picture(), picture()];
+    const files = [a, b, c].map((bytes) => listed(bytes));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [a, b, c][i]));
+    const dir = tempDir();
+    let online = true;
+    const { service, tick } = images(
+      {
+        fetch: (url, opts) => (online ? net.fetch(url, opts) : testNetwork({ resolve: {} }).fetch(url, opts)),
+        dir,
+        maxBytes: 2 * a.length
+      },
+      files
+    );
+    tick();
+    await service.get(files[1].sha256);
+    tick();
+    await service.get(files[0].sha256);
+    rmSync(join(dir, files[0].sha256));
+    online = false;
+    tick();
+    expect((await service.get(files[0].sha256)).state).toBe('offline');
+    online = true;
+    tick();
+    await service.get(files[2].sha256);
+    expect(readdirSync(dir).sort()).toEqual([files[1], files[2]].map((f) => f.sha256).sort());
+  });
+
+  it('sizes the cap for 150 site kits of nine pages, every cover at the most the pack build lets one weigh (#5144)', () => {
+    expect(CATALOGUE_IMAGES_SIZED_FOR).toBe(150 * 9 * (256 + 128) * 1024);
+    expect(CATALOGUE_IMAGES_MAX_BYTES).toBeGreaterThanOrEqual(CATALOGUE_IMAGES_SIZED_FOR);
+  });
+
   it('fetches a queued picture from where the index lists it when its turn comes, and none withdrawn meanwhile', async () => {
     const pictures = Array.from({ length: 6 }, () => picture());
     const files = pictures.map((b) => listed(b));
@@ -153,15 +594,23 @@ describe('catalogue covers', () => {
     publish(moved, pictures[4]);
     const offers: (CatalogueFile | null)[] = [...files];
     const gate: Array<() => void> = [];
+    const dir = tempDir();
+    missingAtOnce();
     const { service } = images({
+      dir,
       fetch: async (url, opts) => {
         await new Promise<void>((go) => gate.push(go));
         return net.fetch(url, opts);
       },
       offered: async (digest) => offers.find((f) => f?.sha256 === digest) ?? null
     });
-    const answers = Promise.all(files.map((f) => service.get(f.sha256)));
+    // Four take the turns; the other two, asked after, wait (reads go at once, so they are asked once the four fetch).
+    const first = files.slice(0, 4).map((f) => service.get(f.sha256));
     await vi.waitFor(() => expect(gate).toHaveLength(4));
+    const answers = Promise.all([...first, ...files.slice(4).map((f) => service.get(f.sha256))]);
+    // Both looked themselves up in the index as it was, and wait for a turn, before it changes.
+    await waitQueued(dir, files[4]);
+    await waitQueued(dir, files[5]);
     offers[4] = moved;
     offers[5] = null;
     for (let i = 0; i < 5; i++) {

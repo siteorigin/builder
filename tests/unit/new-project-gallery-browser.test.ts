@@ -486,6 +486,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect
       .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
       .toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
+    // The open design's pictures go ahead of the gallery cards' (#5144).
+    const asks = await calls('app.catalogueImage');
+    expect(asks.filter((c) => c[2] === 'open').map((c) => c[1])).toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
+    expect(asks.some((c) => c[2] === 'gallery')).toBe(true);
     const pages = page.getByRole('group', { name: 'Café pages' }).getByRole('button');
     expect(await pages.allInnerTexts()).toEqual(['Home', 'Menu']);
     // What it includes, the theme's other starting points, and its styles.
