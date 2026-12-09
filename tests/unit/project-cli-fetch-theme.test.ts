@@ -83,7 +83,7 @@ afterAll(() => {
 
 const servers: TestServer[] = [];
 afterEach(async () => {
-  restorePacks();
+  await restorePacks();
   await Promise.all(servers.splice(0).map((s) => s.close()));
 });
 
@@ -244,7 +244,13 @@ describe('siteorigin theme fetch (#5063)', () => {
     const index_ = await cli(['theme', 'fetch', '--project', project], userData, offline);
     expect(index_).toMatchObject({
       code: EXIT.OFFLINE,
-      env: { ok: false, error: { code: 'OFFLINE', message: expect.stringMatching(/^The theme catalog could not be reached: this computer may be offline\./) } }
+      env: {
+        ok: false,
+        error: {
+          code: 'OFFLINE',
+          message: expect.stringMatching(/^The theme catalog could not be reached: this computer may be offline\./)
+        }
+      }
     });
     // The index is reached, the archive's server is not.
     const { fetch } = await catalogue(index([record(v100, '1.0.0')]));
@@ -252,7 +258,12 @@ describe('siteorigin theme fetch (#5063)', () => {
     const download = await cli(['theme', 'fetch', '--project', project], userData, archiveOffline);
     expect(download).toMatchObject({
       code: EXIT.OFFLINE,
-      env: { error: { code: 'OFFLINE', message: expect.stringMatching(/^The theme’s download could not be reached: this computer may be offline\./) } }
+      env: {
+        error: {
+          code: 'OFFLINE',
+          message: expect.stringMatching(/^The theme’s download could not be reached: this computer may be offline\./)
+        }
+      }
     });
     expect(readdirSync(join(userData, 'packs'))).toEqual([]);
     expect((await cli(['doctor', '--project', project], userData, fetch)).code).toBe(EXIT.INVALID_PROJECT);
@@ -281,7 +292,10 @@ describe('siteorigin theme fetch (#5063)', () => {
     const named = tmp('so-fetch-themes-');
     cpSync(v090Dir, join(named, 'studio'), { recursive: true });
     const fetched = await cli(['theme', 'fetch', '--project', project, '--themes-dir', named], userData, fetch);
-    expect(fetched).toMatchObject({ code: EXIT.OK, env: { result: { status: 'fetched', version: '1.0.0', folder: join(named, 'studio') } } });
+    expect(fetched).toMatchObject({
+      code: EXIT.OK,
+      env: { result: { status: 'fetched', version: '1.0.0', folder: join(named, 'studio') } }
+    });
     expect(readdirSync(named)).toEqual(['studio']);
     expect((await cli(['doctor', '--project', project, '--themes-dir', named], userData, fetch)).code).toBe(EXIT.OK);
   });
@@ -308,7 +322,13 @@ describe('siteorigin theme fetch (#5063)', () => {
     const unpinned = await cli(['theme', 'fetch', '--project', project], userData, offline);
     expect(unpinned).toMatchObject({
       code: EXIT.INVALID_PROJECT,
-      env: { error: { code: 'THEME_UNAVAILABLE', message: expect.stringContaining('does not pin a release of the theme "studio"'), paths: ['siteorigin/theme-lock.json'] } }
+      env: {
+        error: {
+          code: 'THEME_UNAVAILABLE',
+          message: expect.stringContaining('does not pin a release of the theme "studio"'),
+          paths: ['siteorigin/theme-lock.json']
+        }
+      }
     });
     const other = machine();
     const none = await cli(['theme', 'fetch', '--project', other.project], other.userData, offline, { source: cliCatalogueSource({}) });

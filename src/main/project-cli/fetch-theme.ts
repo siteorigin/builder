@@ -124,7 +124,10 @@ function noting(fetch: SafeFetch): { fetch: SafeFetch; last: () => { code: SafeF
 }
 
 const offline = (what: string, message: string) =>
-  new CliError('OFFLINE', `${what} could not be reached: this computer may be offline. ${message} Connect to the internet and run the command again.`);
+  new CliError(
+    'OFFLINE',
+    `${what} could not be reached: this computer may be offline. ${message} Connect to the internet and run the command again.`
+  );
 
 /** Fetch the theme release the project in `args.project` pins (the module's comment). */
 export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDeps): Promise<Envelope> {
@@ -197,8 +200,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
           'THEME_UNAVAILABLE',
           `The theme catalog offers no release of "${id}" that this project can use: it needs ${pin.version} or newer, built for this version of the siteorigin CLI.`
         );
-      if (already && already.version === newest.version && already.digest === newest.digest)
-        return okEnvelope(FETCH_COMMAND, already);
+      if (already && already.version === newest.version && already.digest === newest.digest) return okEnvelope(FETCH_COMMAND, already);
       want = { theme: id, version: newest.version, digest: newest.digest };
     }
 
