@@ -586,8 +586,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const recent = ['Bakery', 'Studio', 'Journal', 'Garden club', 'Wedding', 'Yoga', 'Florist', 'Conference', 'Workshop'];
     await expect.poll(async () => (await fresh()).sort()).toEqual([...recent].sort());
     const wedding = page.locator('.design-grid').getByRole('button', { name: 'Wedding', exact: true });
-    const described = (await wedding.getAttribute('aria-describedby'))!;
-    expect(await page.evaluate<string>(`document.getElementById(${JSON.stringify(described)}).textContent`)).toMatch(/^New/);
+    const described = (await wedding.getAttribute('aria-describedby'))!.split(' ');
+    expect(
+      await page.evaluate<string>(`${JSON.stringify(described)}.map((id) => document.getElementById(id).textContent).join(' ')`)
+    ).toMatch(/^New /);
     // Every design of the catalogue's it showed is seen; the installed theme's own are not the catalogue's.
     const seen = () => page.evaluate<string[]>(`JSON.parse(localStorage.getItem('siteorigin.designsSeen') || 'null')`);
     await expect.poll(async () => (await seen())?.length).toBe(current.reduce((n, t) => n + t.releases[0].offers.siteKits.length, 0));

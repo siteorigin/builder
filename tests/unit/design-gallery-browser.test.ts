@@ -306,11 +306,11 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(Math.abs(l.grid - l.pane)).toBeLessThanOrEqual(1);
     expect(l.columns).toBeGreaterThanOrEqual(5);
     expect(Math.abs(l.rowEnd)).toBeLessThanOrEqual(1);
-    // Wider than New project's cards, so taller pictures, in the cards' proportion.
+    // Wider than New project's cards (219.5px inside the border), so taller pictures, in a desktop screen's 16:10.
     for (const c of l.cards) {
       expect(c.inner).toBeGreaterThan(220);
-      expect(c.art).toBeGreaterThan(150);
-      expect(Math.abs(c.art - c.inner * 0.683)).toBeLessThanOrEqual(1);
+      expect(c.art).toBeGreaterThan((219.5 * 10) / 16);
+      expect(Math.abs(c.art - (c.inner * 10) / 16)).toBeLessThanOrEqual(1);
     }
     // What scrolls the gallery is the pane it sits in, found without a dialog.
     expect(l.scroller).toBe(true);
@@ -346,7 +346,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(l.sideways).toBe(false);
     expect(l.columns).toBe(1);
     expect(Math.abs(l.grid - l.pane)).toBeLessThanOrEqual(1);
-    for (const c of l.cards) expect(Math.abs(c.art - Math.max(150, c.inner * 0.683))).toBeLessThanOrEqual(1);
+    for (const c of l.cards) expect(Math.abs(c.art - (c.inner * 10) / 16)).toBeLessThanOrEqual(1);
     // A pane narrower than a card's least width: the card narrows with it rather than running past it.
     await page.evaluate(`document.querySelector('.host').style.width = '200px'`);
     const tight = await layout();
@@ -435,9 +435,10 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await expect
       .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
       .toBe('Search designs');
-    // Installed and downloaded designs are told apart on their cards.
+    // Installed and downloaded designs are told apart on their cards: the installed say so, the rest carry no badge.
     expect(await page.locator('.design-card').filter({ hasText: 'Installed' }).count()).toBe(kitNames.length);
-    expect(await page.locator('.design-card').filter({ hasText: 'Download' }).count()).toBe(MANY_KITS);
+    expect(await page.locator('.design-card').filter({ hasNotText: 'Installed' }).count()).toBe(MANY_KITS);
+    expect(await page.locator('.design-card').filter({ hasNotText: 'Installed' }).locator('.badge').count()).toBe(0);
   });
 
   it('previews a design on a stage with its details folded under it, at any width', async () => {

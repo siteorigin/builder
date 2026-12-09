@@ -169,7 +169,15 @@ describe('the themes a picker offers for a new project', () => {
 
   it('offers nothing from an expired index, even one that lists themes, and says a current one is fetched by Try again (#5137)', () => {
     const reason = 'The theme catalog is out of date: it expired at 2026-12-01 00:00 UTC.';
-    const expired: ThemeCatalogueView = { state: 'expired', reason, index: head, themes: [entry('aurora')], revoked: [], featured: [], canCheck: true };
+    const expired: ThemeCatalogueView = {
+      state: 'expired',
+      reason,
+      index: head,
+      themes: [entry('aurora')],
+      revoked: [],
+      featured: [],
+      canCheck: true
+    };
     const { choices, canDownload, notice } = projectThemeChoices(expired, [pack('meadow'), pack('lantern')]);
     expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
       ['installed', 'meadow'],
@@ -203,7 +211,7 @@ describe('the themes a picker offers for a new project', () => {
     });
   });
 
-  it('offers the installed themes alone while no index can be reached, and says more are online', () => {
+  it('offers the installed themes alone while no index can be reached, leading with them, and says more are online', () => {
     for (const checking of [false, true]) {
       const unreachable: ThemeCatalogueView = {
         state: 'unavailable',
@@ -219,7 +227,7 @@ describe('the themes a picker offers for a new project', () => {
       expect(canDownload).toBe(false);
       expect(notice).toEqual({
         kind: 'offline',
-        message: 'More themes are available online. Connect to the internet, then try again to see them.',
+        message: 'Your installed themes are ready to use. Connect to the internet, then try again to see more from the theme catalog.',
         reason: OFFLINE_REASON,
         canRetry: true,
         checking
@@ -269,7 +277,7 @@ describe('the themes a picker offers for a new project', () => {
     expect(offline.choices.map((c) => [c.kind, c.theme.id])).toEqual([['installed', 'meadow']]);
     expect(offline.notice).toEqual({
       kind: 'offline',
-      message: 'More themes are available online.',
+      message: 'Your installed themes are ready to use. More are available from the theme catalog online.',
       reason: 'None here.',
       canRetry: false,
       checking: false
