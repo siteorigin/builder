@@ -728,7 +728,10 @@ describe('a project whose theme is missing here (#4993)', () => {
     const { net } = await publish(only);
     const online = catalogue({ fetch: net.fetch });
     const refused = await online.service.pinned(pin, { check: true });
-    expect(refused).toMatchObject({ state: 'refused', reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. It can't be downloaded/) });
+    expect(refused).toMatchObject({
+      state: 'refused',
+      reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. It can't be downloaded/)
+    });
     // The copy saved while online still says so offline: no network could change that.
     const saved = online.store.record;
     const offline = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(saved) });
@@ -770,7 +773,10 @@ describe('a project whose theme is missing here (#4993)', () => {
     // An expired catalogue installs nothing, not even a newer release.
     const { net: stale } = await publish(index({ issuedAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-15T00:00:00Z' }));
     const expired = catalogue({ fetch: stale.fetch });
-    expect(await expired.service.pinned(pin, { check: true })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/out of date/) });
+    expect(await expired.service.pinned(pin, { check: true })).toMatchObject({
+      state: 'refused',
+      reason: expect.stringMatching(/out of date/)
+    });
   });
 });
 

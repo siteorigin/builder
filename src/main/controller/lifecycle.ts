@@ -2367,9 +2367,12 @@ export class ProjectLifecycle {
    * offer a download for: `installed` once the release it needs is here (another install got it), `none` for any other
    * opening.
    */
-  missingThemePin(opening: unknown): { state: 'none' | 'installed' } | { state: 'pin'; pin: NonNullable<ReturnType<typeof themeRepairPin>> } {
+  missingThemePin(
+    opening: unknown
+  ): { state: 'none' | 'installed' } | { state: 'pin'; pin: NonNullable<ReturnType<typeof themeRepairPin>> } {
     const s = this.context.session;
-    if (!s?.readOnly?.missingTheme || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing) return { state: 'none' };
+    if (!s?.readOnly?.missingTheme || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing)
+      return { state: 'none' };
     const pin = themeRepairPin(s.state);
     if (pin) return { state: 'pin', pin };
     return themePinProblem(s.state) ? { state: 'none' } : { state: 'installed' };

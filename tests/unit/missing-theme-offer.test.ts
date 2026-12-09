@@ -46,7 +46,8 @@ function harness(over: Partial<MissingThemeDeps> = {}) {
   };
   const m = createMissingTheme(deps);
   const tell = (p: Partial<ThemeInstallProgress>) => {
-    for (const cb of progress) cb({ requestId: 'req-1', theme: 'aurora', version: '1.0.0', phase: 'downloading', received: 0, total: 2048, ...p });
+    for (const cb of progress)
+      cb({ requestId: 'req-1', theme: 'aurora', version: '1.0.0', phase: 'downloading', received: 0, total: 2048, ...p });
   };
   return { m, deps, installs, install, reopened, tell, progress, changed };
 }

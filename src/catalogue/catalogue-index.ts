@@ -314,18 +314,19 @@ export function pinnedRelease(
 ):
   | { ok: true; theme: CatalogueTheme; release: CatalogueRelease; instead: string | null }
   | { ok: false; code: CatalogueReleaseProblem; reason: string } {
-  const exact = catalogueRelease(index, { theme: pin.theme, version: pin.version, ...(pin.digest ? { digest: pin.digest } : {}) }, app, now);
+  const exact = catalogueRelease(
+    index,
+    { theme: pin.theme, version: pin.version, ...(pin.digest ? { digest: pin.digest } : {}) },
+    app,
+    now
+  );
   if (exact.ok) return { ok: true, theme: exact.theme, release: exact.release, instead: null };
   if (exact.code === 'not-current') return exact;
   const problem = { code: exact.code, reason: exact.reason };
   const t = index.themes.find((x) => x.id === pin.theme);
   const newer = (t?.releases ?? [])
     .filter(
-      (r) =>
-        r.status === 'listed' &&
-        runsIn(r, app) &&
-        !revocationOf(index.revoked, r) &&
-        comparePackVersions(r.version, pin.version) > 0
+      (r) => r.status === 'listed' && runsIn(r, app) && !revocationOf(index.revoked, r) && comparePackVersions(r.version, pin.version) > 0
     )
     .sort((a, b) => comparePackVersions(b.version, a.version))[0];
   if (t && newer) return { ok: true, theme: t, release: newer, instead: problem.reason };
