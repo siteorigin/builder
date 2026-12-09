@@ -350,7 +350,14 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
   it('says what a design’s theme brings: its counts, download size and the fonts of each style (#5150)', () => {
     // An installed theme is counted from its release, its shell parts aside; it downloads nothing.
     const [own, offered] = designThemes([installed, available]);
-    expect(own.counts).toEqual(installedCounts(foundation));
+    expect(own.counts).toEqual({
+      components: foundation.components.filter((c) => c.category !== 'shell').length,
+      pageLayouts: foundation.pageLayouts!.length,
+      patterns: foundation.patterns!.length
+    });
+    expect(own.counts!.patterns).toBeGreaterThan(0);
+    expect(own.counts!.pageLayouts).toBeGreaterThan(0);
+    expect(installedCounts(foundation)).toEqual(own.counts);
     expect(own.counts!.components).toBe(foundation.components.filter((c) => c.category !== 'shell').length);
     expect(own.counts!.components).toBeLessThan(foundation.components.length);
     expect(own.downloadSize).toBeUndefined();

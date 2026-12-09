@@ -1,4 +1,5 @@
 import type { StyleVariation } from '@catalogue/content';
+import { familyKey, fontFamilies } from '@catalogue/fonts';
 import type { PackFont } from '@catalogue/pack';
 
 type Tokens = readonly { id: string; value: unknown }[];
@@ -47,16 +48,10 @@ export interface StyleFont {
   stack: string;
 }
 
-/** The first family a CSS font stack names, unquoted. */
-const leadingFamily = (stack: string) =>
-  stack
-    .split(',')[0]
-    .trim()
-    .replace(/^(['"])(.*)\1$/, '$2');
-
 /**
  * The fonts a style sets headings (`display`) and text (`body`) in: the theme's tokens with the variation's laid over
- * them, each named as the theme's fonts name it, else by the first family of its stack. One font for both is one entry,
+ * them, each named as the theme's fonts name it (matched by its stack, else its first family, case ignored), else by
+ * that family. One font for both is one entry,
  * `both`.
  */
 export function variationFonts(
@@ -67,8 +62,10 @@ export function variationFonts(
   const read = (role: 'display' | 'body'): StyleFont | null => {
     const stack = resolve(tokens, variation, `font.${role}`);
     if (!stack?.trim()) return null;
-    const first = leadingFamily(stack);
-    const font = fonts.find((f) => f.stack === stack) ?? fonts.find((f) => f.family === first || f.name === first);
+    const first = fontFamilies(stack)[0];
+    if (!first) return null;
+    const key = familyKey(first);
+    const font = fonts.find((f) => f.stack === stack) ?? fonts.find((f) => familyKey(f.family) === key || familyKey(f.name) === key);
     return { role, name: font?.name ?? first, stack };
   };
   const display = read('display');

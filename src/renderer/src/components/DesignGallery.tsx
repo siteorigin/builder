@@ -101,10 +101,18 @@ export function DesignPicture({
   let covers = kit?.coversIn(variation) ?? [];
   let named: ShownVariation | undefined;
   if (!hasCovers(covers) && anyStyle && kit) {
-    const other = theme.variations.find((v) => v.id !== (variation ?? kit.variation) && hasCovers(kit.coversIn(v.id)));
-    if (other) {
-      covers = kit.coversIn(other.id);
-      named = shownVariation(theme, kit, other.id);
+    // The kit's own style first, when another was asked for (a theme's other designs in the style chosen for one),
+    // then each of its theme's other styles.
+    const own = variation !== undefined && variation !== kit.variation ? kit.coversIn(undefined) : [];
+    if (hasCovers(own)) {
+      covers = own;
+      named = shownVariation(theme, kit, '');
+    } else {
+      const other = theme.variations.find((v) => v.id !== (variation ?? kit.variation) && hasCovers(kit.coversIn(v.id)));
+      if (other) {
+        covers = kit.coversIn(other.id);
+        named = shownVariation(theme, kit, other.id);
+      }
     }
   }
   if (!hasCovers(covers)) return none;
@@ -530,6 +538,10 @@ export function DesignGallery({
 /** What each font of a style is set for, said in words before its name. */
 const FONT_ROLE: Record<StyleFont['role'], string> = { display: 'Headings in', body: 'Text in', both: 'Headings and text in' };
 
+/** Whether a style has anything to show in a specimen: colours, or fonts it names. */
+const hasSpecimen = (swatches: readonly string[], type: readonly StyleFont[] | undefined, fonts: readonly string[]) =>
+  swatches.length > 0 || !!type?.length || fonts.length > 0;
+
 /**
  * A style that isn't pictured, shown by what it is made of (#5150): its colours, and its fonts, each named in its own
  * stack (the editor loads no pack's font files, so a face falls back to one of its own kind). A catalogue release names
@@ -661,8 +673,11 @@ export function DesignPreview({
   // A design shown in a style its pictures don't come in (or with none at all) is shown by a specimen of the style.
   const unpictured = !showcase && covers.length === 0;
   const shownStyle = drawnIn ? theme.variations.find((v) => v.id === drawnIn) : undefined;
-  const specimen = shown && (
-    <StyleSpecimen name={shown.name} swatches={shown.swatches} type={shownStyle ? shownStyle.type : theme.type} fonts={theme.fonts} />
+  const specimenType = shownStyle ? shownStyle.type : theme.type;
+  // Nothing to show (a catalogue default with no colours listed and no fonts) leaves the picture that was there.
+  const specimenShown = !!shown && unpictured && hasSpecimen(shown.swatches, specimenType, theme.fonts);
+  const specimen = shown && specimenShown && (
+    <StyleSpecimen name={shown.name} swatches={shown.swatches} type={specimenType} fonts={theme.fonts} />
   );
   const contents = themeContentFacts(theme);
   return (
@@ -710,10 +725,10 @@ export function DesignPreview({
         {staged ? (
           // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
           <KitStage key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`} pages={covers} page={staged.page} device={shownOn} />
-        ) : theme.download && unpictured && shown ? (
+        ) : theme.download && specimenShown && shown ? (
           // A catalogue design has nothing to draw before its theme is downloaded but its style.
           <div className="np-stage-specimen">
-            <StyleSpecimen name={shown.name} swatches={shown.swatches} type={shownStyle?.type} fonts={theme.fonts} large />
+            <StyleSpecimen name={shown.name} swatches={shown.swatches} type={specimenType} fonts={theme.fonts} large />
           </div>
         ) : (
           <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
@@ -833,7 +848,7 @@ export function DesignPreview({
                   );
                 })}
               </div>
-              {unpictured && specimen}
+              {specimen}
             </section>
           )}
           {!showcase && others.length > 1 && (

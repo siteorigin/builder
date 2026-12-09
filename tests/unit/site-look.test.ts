@@ -51,6 +51,10 @@ describe('New Project style look', () => {
       name: 'Space Mono',
       stack: '"Space Mono", monospace'
     });
+    // A stack the theme writes otherwise still finds its font by its first family, case ignored; a quoted family
+    // holding a comma is one family.
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': '"lora variable", serif' } })[0].name).toBe('Lora');
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': '"Display, Condensed", serif' } })[0].name).toBe('Display, Condensed');
     // One font for both is said once; none at all, nothing.
     expect(variationFonts(typed, fonts, { tokens: { 'font.display': { token: 'font.base' } } })).toEqual([
       { role: 'both', name: 'Inter', stack: "'Inter Variable', 'Inter', sans-serif" }

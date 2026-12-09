@@ -20,6 +20,7 @@ import { PACK_FORMAT } from '@catalogue/pack';
 import { SCHEMA_VERSION } from '@shared/types';
 import { signCatalogueIndex, verifyCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { newPackKeyPair } from '../../src/main/packs/signing';
+import { variationFonts } from '../../src/renderer/src/lib/site-look';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-gallery.test';
@@ -619,20 +620,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
     // What comes with it, as separate facts (#5150): its sample pictures and the size of its theme's download.
     expect(
-      await page.locator('.np-details .np-preview-head .fact').evaluateAll((facts) => facts.map((f) => f.firstChild?.textContent))
+      await page.evaluate<string[]>(
+        `[...document.querySelectorAll('.np-details .np-preview-head .fact')].map((f) => f.firstChild.textContent)`
+      )
     ).toEqual(['Sample pictures included', '1 byte download']);
     // The theme's other starting points as small covers, each named by its design alone, the one shown pressed.
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
-    expect(await more.evaluateAll((cards) => cards.map((c) => c.querySelector('.np-more-name')?.textContent))).toEqual([
-      'Café',
-      'Gallery',
-      'Blank site'
-    ]);
-    expect(await more.evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-pressed')))).toEqual(['true', 'false', 'false']);
+    const cardsOf = <T>(read: string) => page.evaluate<T[]>(`[...document.querySelectorAll('.np-more-card')].map((c) => ${read})`);
+    expect(await cardsOf<string>(`c.querySelector('.np-more-name').textContent`)).toEqual(['Café', 'Gallery', 'Blank site']);
+    expect(await cardsOf<string>(`c.getAttribute('aria-pressed')`)).toEqual(['true', 'false', 'false']);
+    expect(await more.count()).toBe(3);
     expect(await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(
       1
     );
-    expect(await page.locator('.np-more-card .kit-cover-card, .np-more-card .starter-art').count()).toBe(3);
+    // Café by its cover; Gallery, which its release drew none of, and a blank site by the mark of a page.
+    expect(await cardsOf<boolean>(`!!c.querySelector('.kit-cover-card')`)).toEqual([true, false, false]);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
     const alts = () =>
@@ -669,20 +671,20 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.locator('.design-grid').waitFor();
     await expect.poll(focused).toBe('CaféHarbor themeDownload');
     // A design its release pictured in no style is shown on the stage by a specimen of its style's colours (#5150),
-    // and Café's cover card opens Café's own preview.
+    // and Café's cover card opens Café's own preview. Harbor's default lists no colours and Harbor no fonts: nothing to
+    // show but the mark of a page.
     await card('Gallery').click();
     await page.getByRole('heading', { name: 'Gallery' }).waitFor();
-    const specimen = page.locator('.np-stage').getByRole('group', { name: 'Harbor default style' });
-    await specimen.waitFor();
+    expect(await page.locator('.np-stage > .design-none').count()).toBe(1);
+    expect(await page.locator('.np-specimen').count()).toBe(0);
     await details();
     const night = page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' });
     await night.click();
     const nightly = page.locator('.np-stage').getByRole('group', { name: 'Night style' });
     await nightly.waitFor();
-    expect(await nightly.locator('.np-specimen-colours i').evaluateAll((i) => i.map((s) => (s as HTMLElement).style.background))).toEqual([
-      'rgb(16, 16, 16)',
-      'rgb(250, 250, 250)'
-    ]);
+    expect(
+      await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colours i')].map((i) => i.style.background)`)
+    ).toEqual(['rgb(16, 16, 16)', 'rgb(250, 250, 250)']);
     // The same specimen in the details, under the styles.
     expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
     await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true }).click();
@@ -745,6 +747,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await style.getByRole('radio', { name: other.name }).click();
     await expect.poll(() => page.locator('.kit-stage').count()).toBe(0);
     expect(await page.locator('.np-stage .starter-art').count()).toBe(1);
+    // And its colours and fonts in the details, the fonts it sets headings and text in named in themselves (#5150).
+    const specimen = page.locator('.np-details').getByRole('group', { name: `${other.name} style` });
+    const typed = variationFonts(styled.tokens, styled.fonts, other);
+    expect(typed.length).toBeGreaterThan(0);
+    expect(await specimen.locator('.np-specimen-font').allInnerTexts()).toEqual(
+      typed.map((f) => `${{ display: 'Headings in', body: 'Text in', both: 'Headings and text in' }[f.role]} ${f.name}`)
+    );
     // Night again: the page looked at before is still the one shown, not Home.
     await style.getByRole('radio', { name: night.name }).click();
     expect(await pages.inputValue()).toBe(second.key);
