@@ -130,7 +130,16 @@ async function design(s: Session, tag: string, color: string) {
   const def = Object.values(s.state.components).find((d) => d.name === `${tag} badge`)!;
   await edit(
     s,
-    [{ type: 'node.setStyle', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], property: 'color', value: color }],
+    [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: def.id },
+        nodeId: def.tree!.rootIds[0],
+        scope: 'base',
+        property: 'color',
+        value: color
+      }
+    ],
     `${tag} badge color`
   );
   await edit(s, [{ type: 'site.update', globalCss: `.${tag}-only { outline: 3px solid ${color}; }` }], `${tag} custom CSS`);
