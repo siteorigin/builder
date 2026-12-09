@@ -29,7 +29,7 @@ export const CATALOGUE_IMAGES_DIR = 'catalog-images';
 export const CATALOGUE_IMAGES_MAX_BYTES = 64 * 1024 * 1024;
 /**
  * The largest picture fetched, a cover or a render: one larger is refused before any of it is fetched. The index's own
- * limit (CATALOGUE_PICTURE_LIMITS), so a render the index accepts is always one this fetches.
+ * limit (CATALOGUE_PICTURE_LIMITS), so a render the index accepts is never too heavy for this to fetch.
  */
 export const CATALOGUE_IMAGE_MAX_BYTES = CATALOGUE_PICTURE_LIMITS.bytes;
 /** How long one picture's fetch may take, once it has its turn. */

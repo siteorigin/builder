@@ -1,9 +1,9 @@
 /**
  * A large signed theme catalogue (#5139) for the gallery's unit and end-to-end tests, so the gallery can be built and
- * checked without waiting on published themes: eight themes and 37 site kits, half of them with the index's discovery
- * details (when each theme and kit first appeared, content counts, full-length page renders) and half without, a
- * featured order that names some of each, an archived release, a withdrawn one, and a picture for every cover and
- * render it lists.
+ * checked without waiting on published themes: eight themes and 37 site kits on offer, some with each of the index's
+ * discovery details (when each theme and kit first appeared, content counts, full-length page renders) and some
+ * without, a featured order that names some of each and a kit no release on offer has, an archived release offering
+ * a kit the newest dropped, a withdrawn release, and a picture for every cover and render it lists.
  *
  * Its dates are set from `now`, so a fixture written for a run is current for it and never expires under it, and some
  * of its designs are new at `now` and some are not. It is signed with a key made for it, under the key ID a fixture
@@ -54,6 +54,8 @@ interface KitSpec {
   debut?: number;
   /** Whether its pages have full-length renders. */
   renders?: boolean;
+  /** Offered only by its theme's older release: the newest dropped it. */
+  retired?: boolean;
 }
 
 interface ThemeSpec {
@@ -98,7 +100,8 @@ const THEMES: ThemeSpec[] = [
       { id: 'clinic', name: 'Clinic', siteTypes: ['business'], pages: ['Home', 'Services', 'Team', 'Contact'], debut: 210, renders: true },
       { id: 'consultancy', name: 'Consultancy', siteTypes: ['business'], pages: ['Home', 'Work', 'Contact'], debut: 400, renders: true },
       { id: 'studio', name: 'Studio', siteTypes: ['portfolio', 'business'], pages: ['Home', 'Projects', 'About'], debut: 1, renders: true },
-      { id: 'hotel', name: 'Hotel', siteTypes: ['hospitality'], pages: ['Home', 'Rooms', 'Dining', 'Book'], debut: 90, renders: true }
+      { id: 'hotel', name: 'Hotel', siteTypes: ['hospitality'], pages: ['Home', 'Rooms', 'Dining', 'Book'], debut: 90, renders: true },
+      { id: 'gallery', name: 'Gallery', siteTypes: ['portfolio'], pages: ['Home', 'Work'], debut: 380, retired: true }
     ]
   },
   {
@@ -233,10 +236,14 @@ const THEMES: ThemeSpec[] = [
   }
 ];
 
-/** The featured order: some designs with discovery details and some without. */
+/**
+ * The featured order: some designs with discovery details and some without, and Harbor's retired Gallery, which no
+ * release on offer has, so a picker passes over it.
+ */
 const FEATURED: CatalogueFeatured[] = [
   { theme: 'atlas', kit: 'conference' },
   { theme: 'harbor', kit: 'restaurant' },
+  { theme: 'harbor', kit: 'gallery' },
   { theme: 'quill', kit: 'magazine' },
   { theme: 'meadow', kit: 'wedding' },
   { theme: 'cinder', kit: 'photographer' },
@@ -334,13 +341,13 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
       { id: 'day', name: 'Day', swatches: [`hsl(${t.hue} 60% 50%)`, '#ffffff', '#1b1b1b'] },
       { id: 'night', name: 'Night', swatches: [`hsl(${t.hue} 50% 30%)`, '#101418', '#f4f4f4'] }
     ];
-    // The newest release offers every kit, with the theme's counts and renders; an older one, published `daysAgo`,
-    // offers only the kits that had appeared by then, without either.
+    // The newest release offers every kit but a retired one, with the theme's counts and renders; an older one,
+    // published `daysAgo`, offers only the kits that had appeared by then, without either.
     const offers = (newest: boolean, daysAgo: number): CatalogueRelease['offers'] => {
       const covers: CatalogueCover[] = [];
       const renders: CatalogueRender[] = [];
       const kits = t.kits.flatMap((k, kitIndex): CatalogueKit[] => {
-        if (!newest && k.debut !== undefined && k.debut < daysAgo) return [];
+        if (newest ? k.retired : k.debut !== undefined && k.debut < daysAgo) return [];
         const pages = k.pages.map((title) => ({ key: slug(title), title }));
         for (const [pageIndex, page] of pages.entries())
           for (const viewport of ['desktop', 'phone'] as const) {
@@ -444,7 +451,7 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
 }
 
 /** The number of site kits the catalogue's newest releases offer. */
-export const GALLERY_CATALOGUE_KITS = THEMES.reduce((sum, t) => sum + t.kits.length, 0);
+export const GALLERY_CATALOGUE_KITS = THEMES.reduce((sum, t) => sum + t.kits.filter((k) => !k.retired).length, 0);
 
 export interface WrittenGalleryCatalogue extends GalleryCatalogue {
   /** The folder a fixture launch reads (SITEORIGIN_CATALOGUE_FIXTURE). */

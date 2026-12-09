@@ -17,6 +17,7 @@ import {
   runsIn,
   type AppCompatibility,
   type CatalogueIndex,
+  type CatalogueCounts,
   type CatalogueRelease,
   type CatalogueRender
 } from '@catalogue/catalogue-index';
@@ -488,7 +489,26 @@ describe('discovery details (#5139)', () => {
         /second phone render of that page/
       ],
       [edit((i) => (newest(i).renders![1].url = 'http://themes.example.com/r.webp')), `${at}.renders.1.url`, /not an https URL/],
-      [edit((i) => ((newest(i).renders![1] as unknown as Record<string, string>).file = 'r.webp')), `${at}.renders.1`, /Unrecognized key/]
+      [edit((i) => ((newest(i).renders![1] as unknown as Record<string, string>).file = 'r.webp')), `${at}.renders.1`, /Unrecognized key/],
+      [edit((i) => (newest(i).renders![0].width = 1279)), `${at}.renders.0.width`, /1279 pixels wide; a desktop render is 1280/],
+      [edit((i) => (newest(i).counts!.components = 401)), `${at}.counts.components`, /<=400/],
+      [edit((i) => (newest(i).counts!.pageLayouts = 401)), `${at}.counts.pageLayouts`, /<=400/],
+      [edit((i) => (newest(i).counts!.pageLayouts = -1)), `${at}.counts.pageLayouts`, />=0/],
+      [edit((i) => (newest(i).counts!.patterns = -1)), `${at}.counts.patterns`, />=0/],
+      [edit((i) => delete (newest(i).counts as Partial<CatalogueCounts>).patterns), `${at}.counts.patterns`, /expected number/],
+      [edit((i) => (newest(i).renders = Array.from({ length: 2001 }, () => render()))), `${at}.renders`, /<=2000/],
+      [edit((i) => (i.featured = Array.from({ length: 1001 }, () => ({ theme: 'aurora', kit: 'business' })))), 'featured', /<=1000/],
+      [
+        edit((i) => (i.themes[0].kitDebuts = Array.from({ length: 1001 }, () => i.themes[0].kitDebuts![0]))),
+        'themes.0.kitDebuts',
+        /<=1000/
+      ],
+      [edit((i) => ((i.featured![0] as unknown as Record<string, number>).rank = 1)), 'featured.0', /Unrecognized key/],
+      [
+        edit((i) => ((i.themes[0].kitDebuts![0] as unknown as Record<string, string>).page = 'home')),
+        'themes.0.kitDebuts.0',
+        /Unrecognized key/
+      ]
     ];
     for (const [i, path, why] of cases) {
       const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
@@ -513,9 +533,13 @@ describe('discovery details (#5139)', () => {
     older.compatibility.app = { min: '9.0.0' };
     older.offers.siteKits.push({ ...older.offers.siteKits[0], id: 'studio', name: 'Studio' });
     i.themes[0].kitDebuts!.push({ kit: 'studio', firstPublishedAt: '2026-04-01T00:00:00Z' });
+    // Another theme with a kit of the same name: a design is the pair, so both may be featured.
+    const { firstPublishedAt: _f, kitDebuts: _k, ...plain } = i.themes[0];
+    i.themes.push({ ...plain, id: 'borealis', name: 'Borealis', releases: [release('2.0.0', digestOf('c'))] });
     i.featured = [
       { theme: 'aurora', kit: 'studio' },
-      { theme: 'aurora', kit: 'business' }
+      { theme: 'aurora', kit: 'business' },
+      { theme: 'borealis', kit: 'business' }
     ];
     const seen = seenAfter(i);
     const offered = offeredReleases(i, APP, NOW);
@@ -524,6 +548,7 @@ describe('discovery details (#5139)', () => {
     const reordered = { ...i, sequence: 6, featured: [...i.featured].reverse() };
     const v = verify(signed(reordered), seen);
     expect(v.ok && v.index.featured).toEqual([
+      { theme: 'borealis', kit: 'business' },
       { theme: 'aurora', kit: 'business' },
       { theme: 'aurora', kit: 'studio' }
     ]);

@@ -92,7 +92,7 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
   /**
    * The designs a gallery leads with, in SiteOrigin's order (#5139), while themes are offered from the index shown:
    * each a theme's site kit, which a picker matches against the designs it shows (one it doesn't show is passed over).
-   * Empty when the index has none, or offers nothing now.
+   * Empty when the index has none, or may not be used now (it has expired, or the clock reads before it was issued).
    */
   featured: CatalogueFeatured[];
   /**

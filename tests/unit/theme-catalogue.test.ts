@@ -538,12 +538,23 @@ describe('checking the catalogue', () => {
     expect(await elsewhere.service.offeredPicture(digestOf('f'))).toBeNull();
   });
 
-  it('tells the editor the discovery details of the index shown, and offers none of them once it expires (#5139)', async () => {
-    const detailed = index({ featured: [{ theme: 'aurora', kit: 'business' }] });
+  it('tells the editor the discovery details of the index shown, fresh or saved, and none once it may not be used (#5139)', async () => {
+    const detailed = index({
+      // SiteOrigin's order, not the alphabet's.
+      featured: [
+        { theme: 'aurora', kit: 'studio' },
+        { theme: 'aurora', kit: 'business' }
+      ]
+    });
     const theme = detailed.themes[0];
+    // Each kit its own date, neither the theme's.
     theme.firstPublishedAt = '2026-03-01T00:00:00Z';
-    theme.kitDebuts = [{ kit: 'business', firstPublishedAt: '2026-03-01T00:00:00Z' }];
+    theme.kitDebuts = [
+      { kit: 'business', firstPublishedAt: '2026-05-01T00:00:00Z' },
+      { kit: 'studio', firstPublishedAt: '2026-11-30T00:00:00Z' }
+    ];
     const newest = theme.releases[1].offers;
+    newest.siteKits.push({ ...newest.siteKits[0], id: 'studio', name: 'Studio' });
     newest.counts = { components: 48, pageLayouts: 22, patterns: 0 };
     newest.renders = [
       {
@@ -554,23 +565,43 @@ describe('checking the catalogue', () => {
         height: 6400
       }
     ];
+    const told = (view: ThemeCatalogueView) => ({
+      featured: view.featured,
+      dates: view.themes.map((t) => [t.firstPublishedAt, t.kitDebuts]),
+      releases: view.themes.flatMap((t) => t.releases.map((r) => [r.version, r.offers.counts, r.offers.renders]))
+    });
+    const all = {
+      featured: detailed.featured,
+      dates: [[theme.firstPublishedAt, theme.kitDebuts]],
+      // Each release with its own: the older one has neither.
+      releases: [
+        ['1.1.0', newest.counts, newest.renders],
+        ['1.0.0', undefined, undefined]
+      ]
+    };
     const { net } = await publish(detailed);
     const { service, clock } = catalogue({ fetch: net.fetch });
     await service.check();
-    const view = await service.view();
-    expect(view.featured).toEqual([{ theme: 'aurora', kit: 'business' }]);
-    expect(view.themes[0]).toMatchObject({ firstPublishedAt: '2026-03-01T00:00:00Z', kitDebuts: theme.kitDebuts });
-    // Each release with its own: the older one has neither.
-    expect(view.themes[0].releases.map((r) => [r.version, r.offers.counts, r.offers.renders])).toEqual([
-      ['1.1.0', newest.counts, newest.renders],
-      ['1.0.0', undefined, undefined]
-    ]);
-    // An index without them says nothing of them.
-    const plain = catalogueEntries(index(), APP, NOW, NOTHING_LOADED)[0];
-    expect(plain).not.toHaveProperty('firstPublishedAt');
-    expect(plain).not.toHaveProperty('kitDebuts');
+    expect(told(await service.view())).toEqual(all);
 
-    // Nothing is offered from an expired index, its featured designs included.
+    // A copy saved earlier says the same, whether shown as fresh before a check or as stale after one fails.
+    const saved = await savedAfter(detailed, '"v1"', new Date(NOW.getTime() - 60_000).toISOString());
+    const later = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(saved) });
+    expect(await later.service.view()).toMatchObject({ state: 'fresh' });
+    expect(told(await later.service.view())).toEqual(all);
+    await later.service.check();
+    expect(await later.service.view()).toMatchObject({ state: 'stale' });
+    expect(told(await later.service.view())).toEqual(all);
+
+    // An index without them says nothing of them.
+    const plain = catalogue({ fetch: (await publish(index())).net.fetch });
+    await plain.service.check();
+    expect(told(await plain.service.view())).toEqual({ featured: [], dates: [[undefined, undefined]], releases: expect.any(Array) });
+    expect((await plain.service.view()).themes[0]).not.toHaveProperty('kitDebuts');
+
+    // Nothing is offered while the clock reads before the index was issued, or once it has expired: no design featured.
+    clock.now = new Date('2026-11-30T00:00:00Z');
+    expect(await service.view()).toMatchObject({ state: 'unavailable', themes: [], featured: [] });
     clock.now = new Date('2026-12-16T00:00:00Z');
     expect(await service.view()).toMatchObject({ state: 'expired', themes: [], featured: [] });
   });

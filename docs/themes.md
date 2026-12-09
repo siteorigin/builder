@@ -443,17 +443,20 @@ optional, and an index with none of them verifies as before:
   components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
   the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
 - **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
-  URL, size, SHA-256, width, height and alt text), at most one of each page on each viewport, each of a kit and page
-  the release has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
+  URL, size, SHA-256, width, height and alt text), at most 2,000 of them, at most one of each page on each viewport,
+  each of a kit and page the release has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
   (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's cover (`COVER_VIEWPORTS`, 1280
   pixels on a desktop and 390 on a phone), at most 16,383 pixels tall (the most a WebP picture can be, so a page
-  taller than that is cut there), and at most 4 MB, the most the picture fetcher reads (below). Covers keep their own
+  taller than that is cut there), and at most 4 MB, the most the picture fetcher reads (below). Like a cover, it is
+  served only as one of the picture types the fetcher takes (AVIF, WebP, PNG or JPEG). Covers keep their own
   rules: a cover heavier than 4 MB still verifies, so an index that lists one still brings its revocations, and the
   fetcher refuses it when it is asked for.
 
 The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
-`firstPublishedAt` and `kitDebuts`, each release's `offers` as listed, and the view's `featured`, which is empty
-whenever nothing is offered. Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read.
+`firstPublishedAt` and `kitDebuts`, each release's `offers` as listed, and the view's `featured`, which is empty when
+the index has none or may not be used now; it can name designs the view doesn't offer, which a picker passes over.
+Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The pickers don't show any
+of it yet: sorting, New markers, counts and full-length previews are the Themes view's (#5145 and the issues after it).
 The publisher drops a kit from `kitDebuts` and `featured` when it drops the last release in the index that offers the
 kit: `signCatalogueIndex` refuses the index until it does.
 
@@ -520,8 +523,9 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
   developer's shell.
 
 The gallery's tests share one large fixture (#5139), `tests/unit/fixtures/gallery-catalogue.ts`: eight themes and 37
-site kits, some with each discovery detail and some without, featured designs of both kinds, an archived and a
-withdrawn release, and a real PNG for every cover and render it lists. Its dates are set from the time it is written,
+site kits on offer, some with each discovery detail and some without, featured designs of both kinds and one no
+release on offer has, an archived release offering a kit the newest dropped, a withdrawn release, and a real PNG for
+every cover and render it lists. Its dates are set from the time it is written,
 so it is always current and some of its designs are always new, and it is signed with a key made for it. A unit test
 writes it with `writeGalleryCatalogue(dir, now)`; an end-to-end script writes it with
 `tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/gallery-catalogue.ts <dir>` and launches with
@@ -530,8 +534,9 @@ nowhere, so installing one of its themes fails to download.
 
 ### Covers and renders
 
-The pickers show a release's covers (`offers.covers`), and its full-length renders (`offers.renders`) when it has
-them, before it is installed, and the editor gets them only from the main process (#5062,
+The pickers show a release's covers (`offers.covers`) before it is installed, and its full-length renders
+(`offers.renders`) are served the same way for a detail view to show; the editor gets either only from the main
+process (#5062,
 `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
 address, and only a cover or render a release the catalogue offers now lists is served
 (`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as

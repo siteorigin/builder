@@ -16,8 +16,8 @@ export const CATALOGUE_INDEX_FORMAT = 1;
 /**
  * The most the pictures an index lists may be (#5139), which the picture fetcher (main/packs/catalogue-images.ts) reads
  * no more than:
- * - `bytes`: any picture, a cover or a render. The fetcher refuses a larger cover when it is asked for; the index
- *   refuses a larger render, so builder-themes can never publish a render the app won't fetch;
+ * - `bytes`: any picture, a cover or a render. The fetcher refuses a heavier cover when it is asked for; the index
+ *   refuses a heavier render, so builder-themes can never publish one too heavy for the app to fetch;
  * - a render is a whole page at its viewport's cover width (`renderWidth`, COVER_VIEWPORTS) and at most
  *   `renderHeight` pixels tall, the most a WebP picture can be: a page taller than that is cut there.
  */

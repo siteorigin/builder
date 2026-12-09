@@ -15,9 +15,9 @@ const fixture = join(WORK, 'catalogue');
 const made = spawnSync(
   process.execPath,
   [join('node_modules', 'tsx', 'dist', 'cli.mjs'), '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/gallery-catalogue.ts', fixture],
-  { encoding: 'utf8' }
+  { encoding: 'utf8', timeout: 120000 }
 );
-assert.equal(made.status, 0, `the catalogue is written: ${made.stderr}`);
+assert.equal(made.status, 0, `the catalogue is written: ${made.error?.message ?? made.stderr}`);
 const written = JSON.parse(made.stdout.trim().split('\n').pop());
 assert.ok(written.kits >= 30, `it lists 30 site kits or more: ${made.stdout}`);
 
@@ -28,12 +28,14 @@ assert.equal(view.state, 'fresh', `the fixture is read and verified: ${view.reas
 assert.equal(view.themes.length, written.themes, 'every theme is offered');
 const kits = view.themes.flatMap((t) => t.releases[0].offers.siteKits.map((k) => ({ theme: t, release: t.releases[0], kit: k })));
 assert.equal(kits.length, written.kits, 'every site kit is offered');
-assert.ok(view.featured.length > 0, 'the featured designs are told');
-for (const f of view.featured)
-  assert.ok(
-    kits.some((k) => k.theme.id === f.theme && k.kit.id === f.kit),
-    `the featured ${f.theme} ${f.kit} is a design on offer`
-  );
+// In the index's order, the designs on offer among them and one no release on offer has, for a picker to pass over.
+const onOffer = (f) => kits.some((k) => k.theme.id === f.theme && k.kit.id === f.kit);
+assert.ok(view.featured.filter(onOffer).length >= 5, 'the featured designs are told');
+assert.deepEqual(
+  view.featured.filter((f) => !onOffer(f)),
+  [{ theme: 'harbor', kit: 'gallery' }],
+  'and the retired one with them'
+);
 assert.ok(view.themes.some((t) => t.firstPublishedAt) && view.themes.some((t) => !t.firstPublishedAt), 'some themes are dated, some not');
 assert.ok(
   view.themes.some((t) => t.kitDebuts?.length),
