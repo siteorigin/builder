@@ -153,7 +153,8 @@ describe('visitor text', () => {
     const same = (code: string) => VISITOR_TEXT_KEYS.filter((k) => builtInVisitorText(code)[k] === english[k]);
     for (const code of ['es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko']) {
       expect(builtInVisitorText(code)).not.toBe(english);
-      expect(same(code).length, `${code} says ${same(code).join(', ')} as English does`).toBeLessThan(10);
+      // Real cognates (French "Date", "Question", "Collection") are a handful; a copied English table would match hundreds.
+      expect(same(code).length, `${code} says ${same(code).join(', ')} as English does`).toBeLessThan(15);
     }
     expect(builtInVisitorText('es').skipLink).toBe('Saltar al contenido');
     expect(builtInVisitorText('fr-CA').skipLink).toBe('Aller au contenu');
@@ -178,6 +179,43 @@ describe('visitor text', () => {
     expect(builtInVisitorText('zh-TW').skipLink).toBe('跳至內容');
     expect(builtInVisitorText('zh-CN').skipLink).toBe('跳到内容');
     for (const code of ['sv', 'ur', 'pl', 'xx', 'zhx']) expect(builtInLanguage(code), code).toBeNull();
+  });
+
+  it('says the words themes used to write in English (#5044) in each built-in language, with the author’s wording over them', () => {
+    const keys = [
+      'audioLabel',
+      'audioKicker',
+      'formField',
+      'formQuestion',
+      'formTypeEmail',
+      'formTypePhone',
+      'formTypeUrl',
+      'formTypeNumber',
+      'formTypeDate',
+      'formTypeTime',
+      'formTypeFile',
+      'formConsentUnstated',
+      'formNeedsScript',
+      'searchShort',
+      'tableScroll',
+      'shopPrice',
+      'shopProduct',
+      'shopCollection',
+      'shopPriceInvalid'
+    ] as const;
+    const fields = VISITOR_TEXT_GROUPS.flatMap((g) => g.fields);
+    for (const key of keys) expect(VISITOR_TEXT_KEYS, key).toContain(key);
+    expect(fields.filter((f) => f.fills?.includes('number')).map((f) => f.key)).toEqual(['formField', 'formQuestion']);
+    const en = builtInVisitorText('en');
+    expect(en).toMatchObject({ shopProduct: 'Product', shopCollection: 'Collection', tableScroll: 'Scroll for more columns' });
+    expect(en.formField.replace('{number}', '3')).toBe('Field 3');
+    expect(builtInVisitorText('de')).toMatchObject({ audioLabel: 'Audioaufnahme', shopPrice: 'Preis', formTypePhone: 'Telefon' });
+    expect(builtInVisitorText('fr').formQuestion).toBe('Question {number}');
+    expect(builtInVisitorText('ar').shopProduct).toBe('المنتج');
+    // An author's own wording for one of them wins over the built-in, in its language only.
+    const site = { visitorText: { de: { shopProduct: 'Artikel' } } };
+    expect(resolveVisitorText(site, 'de').words.shopProduct).toBe('Artikel');
+    expect(resolveVisitorText(site, 'fr').words.shopProduct).toBe('Produit');
   });
 
   it('marks nothing as English on a page in a language with built-in wording, and uses the author’s override over it', () => {
