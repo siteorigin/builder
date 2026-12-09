@@ -9,7 +9,9 @@ import { promises as fs } from 'node:fs';
 import type { BranchPreviewSource, ConversationDesignState } from '@shared/api';
 import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
 import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { PUBLISHED_FILE } from '@shared/published';
+import { TASKS_FILE } from '@shared/tasks';
 import { validateState } from '@pipeline/validate';
 import {
   branchOf,
@@ -27,7 +29,8 @@ import {
 } from './design-state';
 import { getTheme } from '@catalogue/index';
 import { readProject } from './documents';
-import { readIfExists, sha } from './fsutil';
+import { sha } from './fsutil';
+import { readFileAt } from './stable-read';
 import type { ActiveRunInfo, BranchState, HistoryFile, ReadOnlyInfo } from './session-types';
 import { FATAL_CODES, LOCK_UNCHECKED, UNSETTLED } from './session-shared';
 
@@ -464,17 +467,22 @@ export function branchRef(h: HistoryFile, source: BranchPreviewSource): string |
 async function branchesNow(session: BranchesHost): Promise<HistoryFile> {
   if (!session.readOnly) return session.history;
   const none = withBranches(session.history, {});
+  // Read without waiting, and only as a regular file: whatever is at the path never holds the session's queue up.
+  const read = await readFileAt(session.local('history', 'history.json'), () => undefined);
+  if (typeof read === 'string') return none;
   try {
-    const text = await readIfExists(session.local('history', 'history.json'));
-    const file = text ? (JSON.parse(text) as HistoryFile) : null;
+    const file = JSON.parse(read.bytes.toString('utf8')) as HistoryFile | null;
     return file && file.schemaVersion === SCHEMA_VERSION ? usableDesignStates(file) : none;
   } catch {
     return none;
   }
 }
 
-/** Documents a state holds that no page shows (the brief, the record of what was exported): never read for a preview. */
-const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE]);
+/**
+ * Documents a state holds that no page shows (the brief, the record of what was exported, the to-do list and the
+ * handover note): never read for a preview, so one lost from the store never keeps a design from being shown.
+ */
+const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE, TASKS_FILE, HANDOVER_FILE]);
 
 /**
  * The site a conversation branch's design state holds (#5172), for a live preview of it: every document of the state
@@ -521,10 +529,11 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
 
 /**
  * A preview no longer shows the state `pin` holds (branchSite). Once nothing holds that state, a sweep soon lets go of
- * what only it kept.
+ * what only it kept, unless `sweep` is false (every preview let go of as the preview stops or the project closes: the
+ * next sweep is soon enough, and a close never waits for one).
  */
-export function unpinDesign(session: BranchesHost, pin: DesignPin): void {
-  if (!session.designPins.delete(pin)) return;
+export function unpinDesign(session: BranchesHost, pin: DesignPin, sweep = true): void {
+  if (!session.designPins.delete(pin) || !sweep) return;
   const held = (ref: string) =>
     [...session.designPins].some((p) => p.ref === ref) ||
     Object.values(session.history.branches ?? {}).some((b) => b.head === ref || b.base === ref);

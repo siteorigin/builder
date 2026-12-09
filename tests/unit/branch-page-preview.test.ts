@@ -34,27 +34,34 @@ class FakeWorker extends EventEmitter {
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
-/** Every preview written, counted, and the next one held just after its files are in place, when asked. */
+/**
+ * Every preview written, counted, and the next write (once its files are in place) or removal (before its files go)
+ * held when asked.
+ */
 const writes = vi.hoisted(() => {
-  let gate: { entered: () => void; wait: Promise<void> } | null = null;
+  const gates: Record<'write' | 'remove', { entered: () => void; wait: Promise<void> } | null> = { write: null, remove: null };
+  const pass = async (at: 'write' | 'remove') => {
+    const g = gates[at];
+    if (!g) return;
+    gates[at] = null;
+    g.entered();
+    await g.wait;
+  };
   return {
     count: 0,
-    /** Hold the next write once its files are in place: `entered` once it is, until `go`. */
-    hold() {
+    /** Hold the next write or removal: `entered` once it is held there, until `go`. */
+    hold(at: 'write' | 'remove' = 'write') {
       let entered!: () => void;
       let go!: () => void;
-      const at = new Promise<void>((r) => (entered = r));
-      gate = { entered, wait: new Promise<void>((r) => (go = r)) };
-      return { entered: at, go };
+      const reached = new Promise<void>((r) => (entered = r));
+      gates[at] = { entered, wait: new Promise<void>((r) => (go = r)) };
+      return { entered: reached, go };
     },
     async written() {
       this.count++;
-      const g = gate;
-      if (!g) return;
-      gate = null;
-      g.entered();
-      await g.wait;
-    }
+      await pass('write');
+    },
+    removing: () => pass('remove')
   };
 });
 vi.mock('../../src/main/runtime/component-preview', async (importOriginal) => {
@@ -65,6 +72,10 @@ vi.mock('../../src/main/runtime/component-preview', async (importOriginal) => {
       const r = await real.writeComponentPreview(...args);
       await writes.written();
       return r;
+    },
+    removeComponentPreview: async (...args: Parameters<typeof real.removeComponentPreview>) => {
+      await writes.removing();
+      return real.removeComponentPreview(...args);
     }
   };
 });
@@ -447,12 +458,15 @@ describe('live previews of branches’ designs (#5172)', () => {
     });
 
     // Nothing is prepared while the preview isn't running, and no handle is kept for it.
+    const handles = () => (partOf(c, 'lifecycle') as unknown as { branchPreviews: Map<string, unknown> }).branchPreviews.size;
+    const before = handles();
     (c as unknown as { dev: unknown }).dev = null;
     expect(await c.prepareBranchPagePreview({ source, page: null }, opening)).toEqual({
       ok: false,
       reason: 'not-running',
       message: 'The preview is not running.'
     });
+    expect(handles()).toBe(before);
     expect(await c.prepareBranchPagePreview({ source, page: null, handle: made.handle }, opening)).toEqual({
       ok: false,
       reason: 'not-running',
@@ -568,6 +582,32 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(await late).toMatchObject({ ok: false, reason: 'preview-gone' });
     expect(existsSync(isolated(dir)) ? readdirSync(isolated(dir)) : []).toEqual([]);
   });
+
+  it('waits, as it lets go of a preview, for the files of a page it no longer has to go', async () => {
+    const { c, dir, opening, s } = await opened();
+    chat(dir, 'c_a');
+    await s.ownBranch('c_a');
+    await edit(s, [{ type: 'page.create', title: 'Team', route: '/team/' }]);
+    const team = Object.values(s.state.pages).find((p) => p.route === '/team/')!.id;
+    const source = { conversationId: 'c_a', at: 'head' } as const;
+    const pins = () => (s as unknown as { designPins: Set<unknown> }).designPins.size;
+    const made = shown(await c.prepareBranchPagePreview({ source, page: { pageId: team } }, opening));
+    await edit(s, [{ type: 'page.remove', pageId: team }]);
+    // The page went from the branch: what the handle showed is being removed when the handle is let go of.
+    const held = writes.hold('remove');
+    const missing = c.prepareBranchPagePreview({ source, page: { pageId: team }, handle: made.handle }, opening);
+    await held.entered;
+    let released = false;
+    const releasing = c.releaseBranchPagePreview(made.handle, opening).then(() => (released = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(released).toBe(false);
+    expect(folders(dir)).toEqual([made.key]);
+    held.go();
+    await releasing;
+    expect(folders(dir)).toEqual([]);
+    expect(pins()).toBe(0);
+    expect(await missing).toMatchObject({ ok: false, reason: 'preview-gone' });
+  });
 });
 
 describe('a branch preview request as the editor sends it (#5172)', () => {
@@ -593,6 +633,7 @@ describe('a branch preview request as the editor sends it (#5172)', () => {
       { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 'pg_x', route: '/' } },
       { source: { stateRef: 'a'.repeat(64) }, page: { route: '' } },
       { source: { stateRef: 'a'.repeat(64), at: 'head' }, page: null },
+      { source: { stateRef: 'a'.repeat(64), conversationId: 'c_a' }, page: null },
       { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 'p'.repeat(1001) } },
       { source: { stateRef: 'a'.repeat(64) }, page: { route: `/${'r'.repeat(2000)}` } },
       { source: { stateRef: 'a'.repeat(64) }, page: { pageId: 7 } },

@@ -971,8 +971,8 @@ interface BranchPreview {
   queue: Promise<unknown>;
   /** Let go of: a preparation still under way removes what it wrote. */
   released: boolean;
-  /** Its write under way, until its files are in place or gone again. */
-  writing: Promise<void> | null;
+  /** Its files being written or removed now, each until done: letting go of it waits for them. */
+  busy: Set<Promise<void>>;
 }
 
 /** Said of a handle let go of, by the editor or as the preview stopped: a new one is prepared in its place. */
@@ -1161,8 +1161,8 @@ export class ProjectLifecycle {
   /** Live previews of conversation branches' designs (#5172), by handle, for the preview server running now. */
   private branchPreviews = new Map<string, BranchPreview>();
   /**
-   * Branch previews' writes under way, each until its files are in place or gone again: stopping the preview waits for
-   * them, so none writes into a folder it removed. A preparation not writing yet writes nothing once let go of.
+   * Branch previews' files being written or removed now, each until done: stopping the preview waits for them, so none
+   * writes into a folder it removed, nor is left behind. A preparation not writing yet writes nothing once let go of.
    */
   private branchWrites = new Set<Promise<void>>();
 
@@ -4409,27 +4409,52 @@ export class ProjectLifecycle {
   private async dropBranchPreviews() {
     const previews = [...this.branchPreviews.values()];
     this.branchPreviews.clear();
-    await Promise.all(previews.map((p) => this.retireBranchPreview(p)));
+    // No sweep is asked for: the next one is soon enough, and a close never waits for one.
+    await Promise.all(previews.map((p) => this.retireBranchPreview(p, false)));
   }
 
-  /** Branch preview `p` is let go of: nothing more is shown under its handle, once a write under way for it is done. */
-  private async retireBranchPreview(p: BranchPreview) {
+  /**
+   * Branch preview `p` is let go of: nothing more is shown under its handle, once its files being written or removed
+   * are done. `sweep`: whether a sweep soon lets go of what only its design state kept (unpinDesign).
+   */
+  private async retireBranchPreview(p: BranchPreview, sweep = true) {
     p.released = true;
-    await this.unshowBranch(p);
+    await this.unshowBranch(p, sweep);
     // A write under way finds the handle let go, and removes what it wrote, before this is done.
-    await p.writing;
+    while (p.busy.size) await Promise.allSettled([...p.busy]);
+  }
+
+  /**
+   * Mark branch preview `p`'s files as being written or removed until the function returned is called: letting go of
+   * `p`, and stopping the preview, wait for it.
+   */
+  private branchBusy(p: BranchPreview): () => void {
+    let done!: () => void;
+    const busy = new Promise<void>((r) => (done = r));
+    p.busy.add(busy);
+    this.branchWrites.add(busy);
+    return () => {
+      p.busy.delete(busy);
+      this.branchWrites.delete(busy);
+      done();
+    };
   }
 
   /**
    * Remove what branch preview `p` shows now, if anything: its files, then the pin on the design state they were made
    * from, which keeps what they show until they are gone.
    */
-  private async unshowBranch(p: BranchPreview) {
+  private async unshowBranch(p: BranchPreview, sweep = true) {
     const shown = p.shown;
     p.shown = null;
     if (!shown) return;
-    await removeComponentPreview(shown.root, shown.key).catch(() => undefined);
-    p.session.unpinDesign(shown.pin);
+    const done = this.branchBusy(p);
+    try {
+      await removeComponentPreview(shown.root, shown.key).catch(() => undefined);
+      p.session.unpinDesign(shown.pin, sweep);
+    } finally {
+      done();
+    }
   }
 
   private async stopPreview() {
@@ -4621,7 +4646,7 @@ export class ProjectLifecycle {
       if (!preview || preview.session !== session || preview.opening !== opening) return BRANCH_PREVIEW_GONE;
     } else {
       const handle = `b_${randomBytes(12).toString('hex')}`;
-      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false, writing: null };
+      preview = { handle, opening, session, shown: null, queue: Promise.resolve(), released: false, busy: new Set() };
       this.branchPreviews.set(handle, preview);
     }
     const p = preview;
@@ -4631,7 +4656,7 @@ export class ProjectLifecycle {
       .catch((e): BranchPagePreview => ({
         ok: false,
         reason: 'prepare-failed',
-        message: `The design could not be prepared: ${(e as Error).message}`,
+        message: `The design could not be prepared: ${e instanceof Error ? e.message : String(e)}`,
         handle: p.handle
       }));
     p.queue = run;
@@ -4702,10 +4727,7 @@ export class ProjectLifecycle {
       // Looked at again with nothing awaited before the write starts: from here, letting go of the handle (or stopping
       // the preview) waits for the write, and for its files to go again if it is no longer wanted.
       if (!stillShown() || root() !== at) return stopped();
-      let wrote!: () => void;
-      const writing = new Promise<void>((r) => (wrote = r));
-      p.writing = writing;
-      this.branchWrites.add(writing);
+      const done = this.branchBusy(p);
       try {
         let written: { key: string; path: string };
         try {
@@ -4731,9 +4753,7 @@ export class ProjectLifecycle {
         if (!stillShown()) return stopped();
         return { ok: true, handle, key: written.key, path: written.path, stateRef: site.ref, pageId, pages };
       } finally {
-        this.branchWrites.delete(writing);
-        if (p.writing === writing) p.writing = null;
-        wrote();
+        done();
       }
     } finally {
       if (pin) session.unpinDesign(pin);

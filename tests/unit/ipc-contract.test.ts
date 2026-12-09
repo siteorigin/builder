@@ -249,6 +249,7 @@ describe('the IPC contract', () => {
       // Never both ways of naming a design, or a page.
       { source: { conversationId: 'c_a', at: 'head', stateRef: 'a' }, page: null },
       { source: { stateRef: 'a', at: 'head' }, page: null },
+      { source: { stateRef: 'a', conversationId: 'c_a' }, page: null },
       { source: { stateRef: 'a' }, page: { pageId: 'about', route: '/' } }
     ])
       expect(refusal('project:prepareBranchPagePreview', [bad, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });

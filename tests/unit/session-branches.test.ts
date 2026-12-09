@@ -5,12 +5,15 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HISTORY_LIMIT } from '@shared/api';
 import { changeCount } from '@shared/design-diff';
 import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { PUBLISHED_FILE } from '@shared/published';
+import { TASKS_FILE } from '@shared/tasks';
 import { SCHEMA_VERSION, type AssetRecord } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
@@ -802,15 +805,14 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
   const texts = (dir: string, ref: string) =>
     new Map<string, string | { hash: string }>([...manifest(dir, ref).keys()].map((p) => [p, docIn(dir, ref, p)]));
 
-  it('reads past a brief or a record of what was exported that is gone, which no page shows', async () => {
+  it('reads past a brief, a record of what was exported, a to-do list or a handover note that is gone, which no page shows', async () => {
     const { dir, s } = await make();
     chatFile(dir, 'c_a');
     await s.ownBranch('c_a');
     await rename(s, 'Without its notes');
     const docs = texts(dir, history(dir).branches!.c_a.head!);
     const lost = { hash: sha('a document no longer stored') };
-    docs.set(BRIEF_FILE, lost);
-    docs.set(PUBLISHED_FILE, lost);
+    for (const note of [BRIEF_FILE, PUBLISHED_FILE, TASKS_FILE, HANDOVER_FILE]) docs.set(note, lost);
     const { ref, s: again } = await crafted(dir, s, 'c_a', docs);
     expect(await again.branchSite({ conversationId: 'c_a', at: 'head' })).toMatchObject({ ok: true, ref });
   });
@@ -850,6 +852,12 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     expect(await looked.branchSite({ conversationId: 'c_a', at: 'head' })).toMatchObject({ ok: true, ref: moved });
     expect(name(await looked.branchSite({ stateRef: moved }))).toBe('Moved on by its owner');
     expect(await looked.branchSite({ stateRef: first })).toEqual({ ok: false, message: BRANCH_STATE_GONE });
+    // Whatever is at History's path, it is never waited on: something other than a file there is no branches at all.
+    const file = join(dir, '.siteorigin', 'history', 'history.json');
+    rmSync(file);
+    execFileSync('mkfifo', [file]);
+    expect(await looked.branchSite({ conversationId: 'c_a', at: 'head' })).toEqual({ ok: false, message: BRANCH_STATE_GONE });
+    rmSync(file);
   });
 
   it('sweeps soon once nothing holds a state a preview let go of', async () => {
@@ -857,19 +865,32 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     chatFile(dir, 'c_a');
     await s.ownBranch('c_a');
     await rename(s, 'Shown');
-    const one = await s.branchSite({ conversationId: 'c_a', at: 'head' });
-    const two = await s.branchSite({ conversationId: 'c_a', at: 'head' });
-    if (!one.ok || !two.ok) throw new Error('expected the head');
+    const read = async () => {
+      const r = await s.branchSite({ conversationId: 'c_a', at: 'head' });
+      if (!r.ok) throw new Error(r.message);
+      return r;
+    };
+    const [one, two, three] = [await read(), await read(), await read()];
     const sweep = vi.spyOn(s as unknown as { sweepSoon: () => void }, 'sweepSoon');
-    // The branch still starts or ends there, or another preview still shows it: nothing to sweep.
+    // The branch still ends there: nothing to sweep.
     s.unpinDesign(one.pin);
     expect(sweep).not.toHaveBeenCalled();
     await rename(s, 'Moved on');
     sweep.mockClear();
+    // Another preview still shows it: nothing to sweep.
     s.unpinDesign(two.pin);
+    expect(sweep).not.toHaveBeenCalled();
+    // Let go of as every preview is (the preview stopping): the next sweep is soon enough.
+    s.unpinDesign(three.pin, false);
+    expect(sweep).not.toHaveBeenCalled();
+    const four = await s.branchSite({ stateRef: history(dir).branches!.c_a.head! });
+    if (!four.ok) throw new Error(four.message);
+    await rename(s, 'Moved on again');
+    sweep.mockClear();
+    s.unpinDesign(four.pin);
     expect(sweep).toHaveBeenCalledTimes(1);
     // Let go of twice, nothing more happens.
-    s.unpinDesign(two.pin);
+    s.unpinDesign(four.pin);
     expect(sweep).toHaveBeenCalledTimes(1);
   });
 });
