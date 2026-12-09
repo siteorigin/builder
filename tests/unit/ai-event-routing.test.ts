@@ -1254,4 +1254,26 @@ describe('the editor tracks each request by its own ID (#5167)', () => {
     await store.showConversation(thread('c_live'), 'w1', () => true);
     expect(store.getState()).toMatchObject({ aiRuns: {}, activeRunId: null, runStatus: null });
   });
+
+  it('ends a request a read let go of as its own when its end arrives after the read', async () => {
+    reset();
+    status('r_reg_late', 'c_live', 'running');
+    store.setState({
+      heldEdits: [{ id: 'h_1', phase: 'waiting', text: 'x', waitsForEnd: true, note: 'Waiting.' }]
+    } as unknown as Partial<ChatState>);
+    const answers: Array<(s: ConversationState) => void> = [];
+    w().builder.ai = { readConversation: vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve))) };
+    const showing = store.showConversation(thread('c_live'), 'w1', () => true);
+    await until(() => answers.length === 1, 'the read');
+    // Main ended the edit and took a question after it; its read reaches the window before the edit's end does.
+    answers[0]({ conversation: thread('c_live'), runs: [{ runId: 'r_reg_next', status: 'running', mode: 'ask', conversationId: 'c_b' }] });
+    await showing;
+    expect(Object.keys(store.getState().aiRuns!)).toEqual(['r_reg_next']);
+    status('r_reg_late', 'c_live', 'completed');
+    // Still the edit's end: its outcome shows, and the edit held for it is free; the question goes on.
+    expect(outcome()).toEqual({ run: 'completed', runId: 'r_reg_late' });
+    expect((store.getState() as unknown as { heldEdits: Array<{ waitsForEnd?: boolean }> }).heldEdits[0].waitsForEnd).toBeUndefined();
+    expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_next', runStatus: 'running' });
+    store.setState({ heldEdits: [] } as unknown as Partial<ChatState>);
+  });
 });

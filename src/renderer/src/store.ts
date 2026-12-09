@@ -4658,6 +4658,12 @@ export const detachedRun = (): Partial<State> => {
 /** Requests that have ended, newest last: nothing they send after their end (their final message aside) runs them again. */
 const endedRuns: string[] = [];
 const ENDED_KEPT = 20;
+/**
+ * Requests a read let go of as main no longer had them (showConversation), newest last, as they were tracked: main's
+ * read can reach this window before a status main sent earlier, so a request's end may arrive after the read that
+ * left it out, and is still that request's end (its outcome, the edits held for it).
+ */
+const droppedRuns = new Map<string, RunState>();
 
 /**
  * Status is each run's own (#5167): it says which request runs, and in which conversation, whichever one is on screen
@@ -4671,7 +4677,8 @@ export function applyAiEvent(e: AiEvent) {
     if (endedRuns.includes(e.runId)) return;
     const terminal = ['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status!);
     const runs = { ...trackedRuns(s) };
-    const was = Object.hasOwn(runs, e.runId) ? runs[e.runId] : null;
+    const was = Object.hasOwn(runs, e.runId) ? runs[e.runId] : (droppedRuns.get(e.runId) ?? null);
+    droppedRuns.delete(e.runId);
     if (terminal) {
       endedRuns.push(e.runId);
       if (endedRuns.length > ENDED_KEPT) endedRuns.shift();
@@ -4852,6 +4859,11 @@ export async function showConversation(
       if (fresh.some((r) => r.mode !== 'ask')) aiEpoch++;
       const same = Object.keys(next).length === Object.keys(runs).length && fresh.every((r) => sameRun(runs[r.runId], r));
       if (!same) status = projectRuns(next);
+      for (const runId of Object.keys(runs)) {
+        if (Object.hasOwn(next, runId)) continue;
+        droppedRuns.set(runId, runs[runId]);
+        if (droppedRuns.size > ENDED_KEPT) droppedRuns.delete(droppedRuns.keys().next().value!);
+      }
     }
     setState({ conversation: answered ? answered.conversation : fallback, ...extra(), ...status });
     if (mine.missed) catchUpConversation(id, opening);

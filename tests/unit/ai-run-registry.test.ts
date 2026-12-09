@@ -286,12 +286,12 @@ describe('the run registry (#5167)', () => {
   it('reads a request still ending after its project closed as filed in no conversation, until it ends', async () => {
     const streaming = new Gate();
     const env = await setup([new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]])]);
-    const a = await env.start('What is on this page?', 'ask');
+    const a = await env.start('Tidy the hero');
     await until(() => streaming.reached, 'the request to stream');
     // The close gave up waiting for it: the next opening reads it as holding the app, in none of its threads.
     env.orch.reset();
     const next = (await env.orch.newConversation()).id;
-    expect((await env.orch.readConversation(next)).runs).toEqual([{ runId: a.runId, status: 'running', mode: 'ask', conversationId: '' }]);
+    expect((await env.orch.readConversation(next)).runs).toEqual([{ runId: a.runId, status: 'running', mode: 'edit', conversationId: '' }]);
     expect(env.orch.busy).toBe(true);
     streaming.release();
     await until(() => !env.orch.busy, 'the request to end');

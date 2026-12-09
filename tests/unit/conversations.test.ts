@@ -1205,14 +1205,16 @@ describe('reading a conversation by its ID (#1123)', () => {
     await expect(failing).rejects.toThrow('The project changed');
     writeFileSync(env.file(first), bytes);
 
-    // A request still ending from the earlier opening is not this opening's: the same thread reads as its file has it.
+    // A request still ending from the earlier opening is not this opening's: the same thread reads as its file has it,
+    // and the request as filed in none of its threads (it still holds the app until it ends, #5167).
     env.adapter.hold = true;
     await env.orch.openConversation(first);
-    expect((await env.orch.send('And a footer', env.ctx, first)).ok).toBe(true);
+    const footer = await env.orch.send('And a footer', env.ctx, first);
+    expect(footer.ok).toBe(true);
     await until(() => env.adapter.waiting, 'the request to stream');
     env.orch.reset();
     const read = await env.orch.readConversation(first);
-    expect(read.runs).toEqual([]);
+    expect(read.runs).toEqual([expect.objectContaining({ runId: footer.runId, conversationId: '' })]);
     expect(read.conversation.messages).toHaveLength(2);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');
