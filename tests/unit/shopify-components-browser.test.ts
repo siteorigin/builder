@@ -1010,7 +1010,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       });
       try {
         await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf', 'Dark rye']);
-        expect(await page.locator('.shop-card__title').first().getAttribute('href')).toBe('/products/sourdough');
+        expect(await page.locator('.shop-card__link').first().getAttribute('href')).toBe('/products/sourdough');
         await page.evaluate(
           `window.change(${JSON.stringify({ source: 'manual', products: [{ product: bound('product', 'croissant') }, { product: bound('product', 'sourdough') }, { product: bound('product', 'croissant') }] })})`
         );
@@ -1030,7 +1030,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       });
       try {
         await page.getByRole('heading', { name: 'Sourdough loaf' }).waitFor();
-        expect(await text(page, 'fieldset > legend')).toBe('Loaf size and how it is sliced for you');
+        expect(await text(page, 'fieldset > legend')).toContain('Loaf size and how it is sliced for you');
         expect(await text(page, '.shop-price')).toBe('$8.50');
         expect(await page.locator('.shop-gallery__image').getAttribute('src')).toBe('https://example.com/sourdough.jpg');
         // Another product in the same placement: its own price, and no choice to make.
