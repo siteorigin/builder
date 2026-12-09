@@ -1173,7 +1173,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
     // Back is to where the design was chosen, once, and the dialog leaves that to it.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    expect(await backed()).toBe(2);
+    expect(await backed()).toBe(1);
     expect(await page.evaluate(`!!window.__closed`)).toBe(false);
     // Change design goes to the gallery; from there a design is one picked in it, and Back goes to the gallery.
     await page.locator('#new-project-name').fill('Studio Nine');
@@ -1185,7 +1185,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.locator('.design-grid').waitFor();
     expect(await page.getByRole('button', { name: 'Back to designs' }).count()).toBe(0);
-    expect(await backed()).toBe(2);
+    expect(await backed()).toBe(1);
   });
 
   it('names an installed design without waiting on the editor’s code, which may never load (#5141)', async () => {
