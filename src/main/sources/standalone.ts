@@ -42,6 +42,7 @@ import { runSync } from './run';
 import { ADAPTERS } from './adapters';
 import { safeFetch } from '../safe-fetch';
 import { checkHost, fetchSyncImage } from './fetch-image';
+import { withoutShopSamples } from '@shared/shop-samples';
 
 /** The flag the script starts its own child with, to read one source. */
 export const WORKER_FLAG = '--sync-worker';
@@ -737,7 +738,8 @@ async function heldLibraryFiles(dir: string, state: ProjectState, writes: readon
   const shown = writes.flatMap((w) => (typeof w.data === 'string' ? [w.data] : [])).join('\n');
   // Only a library item the published site's documents name by its ID: words that merely spell out its address never
   // bring a draft's picture into the website.
-  const { assets: _assets, ...documents } = publishedState(state);
+  // Never the sample shop (#5045), which only the editor shows.
+  const { assets: _assets, ...documents } = withoutShopSamples(publishedState(state));
   void _assets;
   const named = JSON.stringify(documents);
   const out: PlannedWrite[] = [];

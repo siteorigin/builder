@@ -119,8 +119,10 @@ export function websitePrint(state: ProjectState): WebsitePrint {
   // The old addresses as the site keeps them, which the website's redirects and archive pages are worked out from:
   // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
   // change how the same ones read.
-  const { shell, redirects: _redirects, ...site } = live.site;
+  // Nor the sample shop (#5045), which only the editor shows: changing it changes nothing of the website's.
+  const { shell, redirects: _redirects, shopSamples: _samples, ...site } = live.site;
   void _redirects;
+  void _samples;
   print.header = { h: digest(shell.header) };
   print.footer = { h: digest(shell.footer) };
   print.site = { h: digest(JSON.stringify({ ...site, redirects: state.site.redirects ?? [] })) };

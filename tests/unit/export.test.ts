@@ -770,6 +770,12 @@ describe('website export assets', () => {
     // only it places, whose file the website never reaches. The component's picture is in its definition, which the
     // published site keeps, so only its file says the draft alone shows it.
     expect(await draftOnlyAssetFiles(dir, state, new Map())).toEqual(held);
+    // The site's sample shop (#5045) showing the draft's picture too is the editor's, never the website's: it stays held.
+    const shop = {
+      ...state,
+      site: { ...state.site, shopSamples: { collections: [{ handle: 'all', title: 'All', image: { assetId: 'sketch' } }] } }
+    };
+    expect(await draftOnlyAssetFiles(dir, shop, new Map())).toEqual(held);
     // A file the drafts' text names, and no draft uses by its ID, is held too, with the rest of its record; the search
     // index's words are no use, and a file no record lists is never held, since an opening would never put it back.
     write(dir, 'static/assets/stray-eeeeeeee.svg', 'x');

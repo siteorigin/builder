@@ -320,10 +320,11 @@ function replaceProblem(
   if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
   // The site's sample shop (#5045) is a site setting: a replacement in the places chosen leaves it as it is, and one
   // everywhere would change it.
-  // An image put back in its own place (a saved version's file restored) changes no setting.
+  // A saved version putting a picture's own file back changes a page's picture when a page shows it, and only the site's
+  // settings when no page does.
   const all = imageUses(state, op.assetId);
   const uses = all.filter((u) => !u.shop);
-  if (!op.uses && op.withAssetId !== op.assetId && uses.length < all.length)
+  if (!op.uses && (op.withAssetId !== op.assetId || !uses.length) && uses.length < all.length)
     return uses.length
       ? 'This picture is also in the site’s sample shop: choose the places to replace it in instead.'
       : 'This picture is shown only in the site’s sample shop, one of the site’s settings.';

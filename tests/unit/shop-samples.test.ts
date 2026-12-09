@@ -16,6 +16,7 @@ import { contentModeRefusal } from '@pipeline/content-mode';
 import { assetPlaces } from '@engine/asset-places';
 import { imageUses } from '@engine/image-uses';
 import { publishedState } from '@engine/published-state';
+import { websitePrint } from '../../src/main/later-edits';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { publicationState } from '../../src/main/publication';
 import { shopConnectionJs } from '@generator/commerce';
@@ -307,6 +308,10 @@ describe('the sample shop in the project', () => {
     );
     // Its own file put back (a saved version restored) changes nothing.
     expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-bread' }])).toBeNull();
+    // Nor its own file put back when only the sample shop shows it, a setting of the site's.
+    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-loaf', withAssetId: 'img-loaf' }])?.message).toContain(
+      'shown only in the site’s sample shop'
+    );
     // A picture only the sample shop shows.
     expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-loaf', withAssetId: 'img-other' }])?.message).toContain(
       'shown only in the site’s sample shop'
@@ -321,6 +326,13 @@ describe('the sample shop in the project', () => {
     const draft = Object.values(s.pages).find((p) => p.id !== s.site.homePageId)!;
     draft.draft = true;
     expect(publishedState(s).site.shopSamples).toEqual(s.site.shopSamples);
+    // Nor does a change to it change anything of the website's to publish.
+    const renamed = structuredClone(s);
+    renamed.site.shopSamples!.products![0].title = 'Seeded loaf';
+    expect(websitePrint(renamed)).toEqual(websitePrint(s));
+    const retitled = structuredClone(s);
+    retitled.site.siteName = 'Another bakery';
+    expect(websitePrint(retitled)).not.toEqual(websitePrint(s));
   });
 
   it('counts only images: an ID naming a document is no use of it', () => {
