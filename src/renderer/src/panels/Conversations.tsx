@@ -43,7 +43,7 @@ import {
   UNSECTIONED
 } from '@shared/conversation-organization';
 import { newId } from '@shared/ids';
-import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
+import { api, confirmDialog, errorText, getState, noteUnread, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import {
@@ -255,7 +255,12 @@ export function ConversationsModal({
       // Only the latest read is shown: an older one answering last never puts back what a newer one dropped.
       const read = ++listRead.current;
       void api.ai.conversations().then(
-        (r) => stillOpen() && read === listRead.current && setItems(r.list),
+        (r) => {
+          if (!stillOpen() || read !== listRead.current) return;
+          setItems(r.list);
+          // What main says has something new to read, a request whose end this window never heard included.
+          noteUnread(r.list);
+        },
         () => undefined
       );
     }

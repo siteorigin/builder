@@ -380,6 +380,45 @@ describe('cancelling and closing (#5169)', () => {
     expect(env.busy.at(-1)).toBe(false);
   });
 
+  it('cancels every request waiting as the project resets, none started by what a cancelled one let go', async () => {
+    const asking = new Gate();
+    const env = await setup([held(asking, 'Answer.'), says('Never.'), says('Never.')]);
+    // A local question holds this computer's model; a local edit waits for it, and holds the project's place for itself,
+    // so a hosted edit sent next waits behind it.
+    const ask = await env.start('What is on this page?', { mode: 'ask', to: LOCAL });
+    await until(() => asking.reached, 'the question');
+    const local = await env.start('Tidy the hero', { to: LOCAL });
+    const hosted = await env.start('Make the footer darker');
+    expect([env.status(local.runId), env.status(hosted.runId)]).toEqual(['queued', 'queued']);
+
+    // Cancelling the local edit frees the project's place: the hosted edit must not start in the opening going away.
+    env.orch.reset();
+    for (const r of [local, hosted]) {
+      expect(env.statuses(r.runId)).not.toContain('preparing');
+      expect(env.turn(r.runId).result?.status).toBe('cancelled');
+    }
+    expect(env.opened).toHaveLength(1);
+    expect(env.orch.editRunId).toBeNull();
+    asking.release();
+    await until(() => env.ended(ask.runId), 'the question to end');
+    expect(env.opened).toHaveLength(1);
+  });
+
+  it('holds this computer’s model for a request whose model Settings could not name', async () => {
+    const asking = new Gate();
+    const env = await setup([held(asking, 'Answer.'), says('Then this.')], { defaultRecipient: async () => null });
+    const ask = await env.start('What is on this page?', { mode: 'ask', to: LOCAL });
+    await until(() => asking.reached, 'the question');
+    // Named no model, and Settings name none either: it may yet go to the local server, so it waits for it.
+    const conv = (await env.orch.newConversation()).id;
+    const unnamed = await env.orch.send('And the footer?', env.ctx('ask'), conv);
+    expect(unnamed).toMatchObject({ ok: true });
+    expect(env.status(unnamed.runId!)).toBe('queued');
+    asking.release();
+    await until(() => env.ended(unnamed.runId!), 'the unnamed question to end');
+    expect(env.startOrder()).toEqual([ask.runId, unnamed.runId]);
+  });
+
   it('marks a thread unread when its request ends while another is open, until it is opened', async () => {
     const asking = new Gate();
     const env = await setup([held(asking, 'Answer.')]);

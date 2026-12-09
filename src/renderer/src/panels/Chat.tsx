@@ -310,10 +310,25 @@ export function Chat() {
   const busy = useStore((s) => !!s.runStatus);
   // The request as it runs, whichever thread it is in: one in another thread is shown, stopped and answered from
   // here too, each of which goes back to that thread (#1125).
-  const anyRunId = useStore((s) => s.activeRunId);
-  const anyRunStatus = useStore((s) => s.runStatus);
-  const anyRunMode = useStore((s) => s.runMode);
-  const runThreadId = useStore((s) => s.runConversationId);
+  const appRunId = useStore((s) => s.activeRunId);
+  const appRunStatus = useStore((s) => s.runStatus);
+  // A request in another thread waiting for the author's answer (#5169): a question beside the edit holding the app may
+  // be one. The strip for another thread's request shows it first, so no question waits unseen.
+  const asksElsewhere = useStore(
+    (s) =>
+      Object.values(s.aiRuns).find((r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id)
+        ?.runId ?? null
+  );
+  const asksRun = useStore((s) => (asksElsewhere ? s.aiRuns[asksElsewhere] : undefined));
+  const anyRunStatus = asksRun?.status ?? appRunStatus;
+  // Capturing a client review edition, as the request that strip stops is.
+  const appCapturing = useStore((s) => s.runCapturing);
+  const elsewhereCapturing = asksRun ? !!asksRun.capturing : appCapturing;
+  const appRunMode = useStore((s) => s.runMode);
+  const anyRunMode = asksRun?.mode ?? appRunMode;
+  const appRunThread = useStore((s) => s.runConversationId);
+  const runThreadId = asksRun?.conversationId ?? appRunThread;
+  const anyRunId = asksRun?.runId ?? appRunId;
   // Each conversation keeps its own unsent message.
   const draft = useStore(selectChatDraft);
   // ...and the library images attached to it, by asset ID.
@@ -1035,6 +1050,12 @@ export function Chat() {
     watch.observe(ta);
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
+
+  // A question waiting in another thread (#5169) is said once as it comes, wherever focus is: the strip shows it too.
+  useEffect(() => {
+    if (asksElsewhere) sayOnce(`${asksElsewhere}:asked-elsewhere`, 'The AI needs your answer in another conversation.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asksElsewhere]);
 
   // One polite status message per phase change, kept outside the (sometimes hidden) dock panel so it is
   // announced wherever focus is. Streamed text is never read out piece by piece. The outcome is announced
@@ -4379,7 +4400,7 @@ export function Chat() {
           </div>
         )}
       </div>
-      {busy && !runHere && (
+      {(busy || !!asksRun) && !runHere && (
         // Another thread's request goes on in the background: its question is answered there, so Answer goes back to
         // it, and Stop stops that request by its ID and goes back to it too, where its outcome shows (#1125). It is laid
         // out as this thread's strip is: what it is doing on the first row, its actions under it at the row's end.
@@ -4396,7 +4417,7 @@ export function Chat() {
           </span>
           <span className="run-phase" role="status">
             {anyRunStatus === 'awaiting-input'
-              ? reviewing
+              ? reviewing && !asksRun
                 ? 'The AI is waiting on the review that is open'
                 : 'The AI needs your answer in another conversation'
               : anyRunStatus === 'stopping'
@@ -4405,7 +4426,7 @@ export function Chat() {
           </span>
           <span className="run-actions">
             {/* Not while the form-routing review is open over the chat: that question is answered there (#1322). */}
-            {runThreadId && !(anyRunStatus === 'awaiting-input' && reviewing) && (
+            {runThreadId && !(anyRunStatus === 'awaiting-input' && reviewing && !asksRun) && (
               // The one filled action is the answer it waits for; going there otherwise is quiet, like Stop.
               <button
                 className={`btn btn-sm ${anyRunStatus === 'awaiting-input' ? 'btn-primary' : 'btn-ghost'}`}
@@ -4419,7 +4440,7 @@ export function Chat() {
                 state={
                   anyRunMode === 'ask'
                     ? 'Stops that question'
-                    : capturing
+                    : elsewhereCapturing
                       ? 'Stops capturing the client review edition; the changes are kept'
                       : 'Stops that request and undoes its changes'
                 }
@@ -4434,7 +4455,7 @@ export function Chat() {
                   }}
                 >
                   <Square fill="currentColor" aria-hidden="true" />{' '}
-                  {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                  {anyRunMode === 'ask' ? 'Stop' : elsewhereCapturing ? 'Stop capture' : 'Stop and undo'}
                 </button>
               </Tooltip>
             )}

@@ -1670,7 +1670,8 @@ const orchestrator = new Orchestrator({
   defaultRecipient: async (): Promise<Recipient | null> => {
     const s = (await loadSettings()).settings.ai;
     if (!aiFeaturesOn || !s.enabled || !s.provider) return null;
-    if (s.provider !== 'local') return { provider: s.provider, model: null };
+    // The model Settings name for it now, so a change in Settings meanwhile never redirects a request still waiting.
+    if (s.provider !== 'local') return { provider: s.provider, model: s.models[s.provider] || null };
     const endpoint = await localEndpoint(s);
     return {
       provider: 'local',

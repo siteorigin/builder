@@ -62,6 +62,13 @@ const ENTRY = [
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
   "  stream: (text, at) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'text', text, ...(at === undefined ? {} : { at }) })),",
   "  done: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' })),",
+  // Another thread on screen, while an edit in a third holds the app and the question here waits for its answer
+  // beside it (#5169).
+  '  besideEdit: () => flushSync(() => {',
+  "    useStore.setState({ conversation: { id: 'c_other', title: 'Other', createdAt: time, messages: [] } });",
+  "    applyAiEvent({ runId: 'run_edit', conversationId: 'c_third', kind: 'status', status: 'running', mode: 'edit' });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
+  '  }),',
   // The request here waits its turn behind others (#5169), `position` in line.
   "  waitsTurn: (position) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'queued', mode: 'ask', position })),",
   // The run asks the author a question and waits for the answer.
@@ -188,6 +195,8 @@ const ENTRY = [
   '  confirms: () => pendingConfirms().length,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  shown: () => useStore.getState().conversation?.id,',
+  // The request holding the app, as the run fields name it.
+  '  appRun: () => useStore.getState().activeRunId,',
   // A request started from elsewhere (a live session guest) while the chat is idle.
   "  busy: () => flushSync(() => useStore.setState({ runStatus: 'running', activeRunId: 'run_guest', runConversationId: 'c_r' })),",
   '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),',
@@ -698,6 +707,17 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live'], ['run_live']]);
     expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r'], ['c_r']]);
     await page.locator('.run-strip[data-run-id="run_live"]').waitFor();
+  });
+
+  it('shows a question waiting in another thread before the edit holding the app, and answers it there (#5169)', async () => {
+    await page.evaluate('so.besideEdit()');
+    const strip = page.locator('.run-strip.elsewhere');
+    // The edit holds the app, but the question waits on the author: that is what the strip says and goes back to.
+    expect(await page.evaluate('so.appRun()')).toBe('run_edit');
+    expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
+    expect(await strip.innerText()).toContain('The AI needs your answer in another conversation');
+    await strip.getByRole('button', { name: 'Answer' }).click();
+    expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
   });
 
   it('shows a request waiting its turn here with its place in line, cancelled before it starts and never steered (#5169)', async () => {

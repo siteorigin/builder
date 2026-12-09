@@ -6,6 +6,7 @@ import {
   detachedRun,
   getState,
   memoryRelease,
+  noteUnread,
   persistChatState,
   persistPlaces,
   projectHistory,
@@ -749,9 +750,7 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     if (!current()) return;
     // Threads whose request ended while they were not on screen, kept by main across a reload of this window (#5169):
     // the one shown next is read as it shows.
-    const unread = list.filter((c) => c.unread).map((c) => c.id);
-    if (unread.length)
-      setState({ chatUnread: { ...getState().chatUnread, ...Object.fromEntries(unread.map((id) => [id, true as const])) } });
+    noteUnread(list);
     const saved = list.map((c) => c.id);
     const plan = restorePlan(
       remembered,

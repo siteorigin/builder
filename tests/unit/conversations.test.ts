@@ -1235,6 +1235,10 @@ describe('runLabel', () => {
     expect(runLabel('a', { status: 'queued', conversationId: 'a', position: 11 })).toBe('Queued, 11th in line');
     expect(runLabel('a', { status: 'queued', conversationId: 'a', position: 22 })).toBe('Queued, 22nd in line');
     expect(runLabel('a', { status: 'queued', conversationId: 'a' })).toBe('Queued');
+    expect(runLabel('b', { status: 'queued', conversationId: 'a', position: 1 })).toBeNull();
+    expect(
+      ['12', '13', '21', '101', '111'].map((n) => runLabel('a', { status: 'queued', conversationId: 'a', position: Number(n) }))
+    ).toEqual(['Queued, 12th in line', 'Queued, 13th in line', 'Queued, 21st in line', 'Queued, 101st in line', 'Queued, 111th in line']);
   });
 });
 

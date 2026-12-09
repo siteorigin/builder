@@ -120,7 +120,9 @@ export function localOrder<T extends Pick<SchedulerRun, 'id' | 'seq' | 'prefix'>
 
 /**
  * The order waiting requests are weighed in: the order they were sent, except that those for this computer's model
- * take the places those requests had among the rest in the order localOrder gives them.
+ * take the places those requests had among the rest in the order localOrder gives them. An edit never takes a place
+ * ahead of an edit for a hosted model sent before it: edits change the project in the order they were sent, whichever
+ * model each goes to. The earliest sent of those left can always take the place, so each is filled.
  */
 export function waitingOrder<T extends SchedulerRun>(
   waiting: readonly T[],
@@ -128,13 +130,18 @@ export function waitingOrder<T extends SchedulerRun>(
   batch: readonly string[] = []
 ): T[] {
   const sent = [...waiting].sort((a, b) => a.seq - b.seq);
-  const local = localOrder(
+  const preferred = localOrder(
     sent.filter((r) => r.lane === 'local'),
     anchor,
     batch
   );
-  let next = 0;
-  return sent.map((r) => (r.lane === 'local' ? local[next++] : r));
+  return sent.map((r, i) => {
+    if (r.lane !== 'local') return r;
+    // The hosted edits still to come after this place: a local edit sent after any of them may not take it.
+    const later = sent.slice(i + 1).filter((o) => o.lane !== 'local' && resourcesOf(o).includes('canvas'));
+    const at = preferred.findIndex((c) => !resourcesOf(c).includes('canvas') || !later.some((o) => o.seq < c.seq));
+    return preferred.splice(at, 1)[0];
+  });
 }
 
 /**
@@ -169,9 +176,16 @@ export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[
       still.push(run);
     }
   }
+  // Its place: one after every request ahead that it waits for, itself or through another it waits for.
   const waiting = still.map((run, i) => {
-    const needs = resourcesOf(run);
-    const ahead = still.slice(0, i).filter((o) => resourcesOf(o).some((r) => needs.includes(r))).length;
+    const waitsOn = new Set<RunResource>(resourcesOf(run));
+    let ahead = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const needs = resourcesOf(still[j]);
+      if (!needs.some((r) => waitsOn.has(r))) continue;
+      ahead++;
+      for (const r of needs) waitsOn.add(r);
+    }
     return { id: run.id, position: ahead + 1 };
   });
   const localStill = still.filter((r) => r.lane === 'local').map((r) => r.id);

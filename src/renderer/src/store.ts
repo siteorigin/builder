@@ -4604,6 +4604,16 @@ export function refreshProviders(): Promise<void> {
 type RunFields = Pick<State, 'aiRuns' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'runSaveable' | 'runCapturing'>;
 
 /**
+ * Mark the threads main says have something new to read (#5169), as a list of conversations reads them: kept across a
+ * reload of this window, and for a request whose end it never heard. The thread on screen is being read.
+ */
+export function noteUnread(list: readonly { id: string; unread?: true }[]) {
+  const s = getState();
+  const add = list.filter((c) => c.unread && c.id !== s.conversation?.id && !s.chatUnread[c.id]).map((c) => c.id);
+  if (add.length) setState({ chatUnread: { ...s.chatUnread, ...Object.fromEntries(add.map((id) => [id, true as const])) } });
+}
+
+/**
  * `runs` as the store keeps them (#5167): the registry, and the app-wide run fields showing the request that holds the
  * app, the one that may change the site, or else a question going. None going leaves them empty: one waiting its turn
  * (#5169) holds nothing, and is shown only in its own thread (shownRun).
@@ -4695,8 +4705,13 @@ export function applyAiEvent(e: AiEvent) {
     if (terminal) {
       endedRuns.push(e.runId);
       if (endedRuns.length > ENDED_KEPT) endedRuns.shift();
-      // The end of a request this window does not track ends none of those it does: each request ends only itself.
-      if (!was && Object.keys(runs).length) return;
+      // The end of a request this window does not track ends none of those it does: each request ends only itself. Its
+      // thread still has something new to read (one that ended before a reloaded window heard of it, #5169).
+      if (!was && Object.keys(runs).length) {
+        if (e.status !== 'cancelled' && e.conversationId && e.conversationId !== s.conversation?.id)
+          setState({ chatUnread: { ...s.chatUnread, [e.conversationId]: true } });
+        return;
+      }
     }
     // A question never changes the site, so edits typed while it runs are not held or checked against it. Nor does an
     // edit waiting its turn (#5169), or one cancelled before it started: neither ever held the project.
@@ -4876,7 +4891,8 @@ export async function showConversation(
         ...Object.entries(runs).filter(([runId]) => touched.has(runId)),
         ...fresh.map((r) => [r.runId, r] as const)
       ]);
-      if (fresh.some((r) => r.mode !== 'ask')) aiEpoch++;
+      // An edit still waiting its turn (#5169) has not touched the project: no edit typed meanwhile is checked against it.
+      if (fresh.some((r) => r.mode !== 'ask' && r.status !== 'queued')) aiEpoch++;
       const same = Object.keys(next).length === Object.keys(runs).length && fresh.every((r) => sameRun(runs[r.runId], r));
       if (!same) status = projectRuns(next);
       for (const runId of Object.keys(runs)) {

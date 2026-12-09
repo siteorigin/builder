@@ -201,6 +201,44 @@ describe('on this computer’s model', () => {
     expect(last).toEqual({ start: ['A3'], waiting: [], batch: [] });
   });
 
+  it('never lets a local edit take a place ahead of a hosted edit sent before it, though it shares the most', () => {
+    // X, a local edit, goes. A question about another thread, a hosted edit and a fork of X's thread wait, in that order.
+    const x = run('X', 'edit', 'local', true, ['x1', 'X']);
+    const q = run('Q', 'ask', 'local', false, ['q1', 'Q']);
+    const h = run('H', 'edit', 'hosted', false, ['h1', 'H']);
+    const f = run('F', 'edit', 'local', false, ['x1', 'X', 'F']);
+    const now = planRuns([x, q, h, f], null);
+    // The fork would keep the most of the cache, but going in the question's place it would change the site before H.
+    expect(now.waiting).toEqual([
+      { id: 'Q', position: 1 },
+      { id: 'H', position: 1 },
+      { id: 'F', position: 3 }
+    ]);
+    // X ends: the question and the hosted edit start, the fork waits for the edit.
+    const next = planRuns([q, h, f], x.prefix, now.batch);
+    expect(next.start).toEqual(['Q', 'H']);
+    expect(next.waiting).toEqual([{ id: 'F', position: 1 }]);
+  });
+
+  it('counts every request a waiting one waits for, through those it waits behind', () => {
+    // A hosted edit goes; a hosted edit, a local edit and a local question wait. The question waits for the local edit,
+    // which waits for the hosted one.
+    const plan = planRuns(
+      [
+        run('E', 'edit', 'hosted', true, ['e']),
+        run('H', 'edit', 'hosted', false, ['h']),
+        run('L', 'edit', 'local', false, ['l']),
+        run('Q', 'ask', 'local', false, ['q'])
+      ],
+      null
+    );
+    expect(plan.waiting).toEqual([
+      { id: 'H', position: 1 },
+      { id: 'L', position: 2 },
+      { id: 'Q', position: 3 }
+    ]);
+  });
+
   it('drops a cancelled request from the batch, and keeps the rest in its order', () => {
     const x = run('X', 'ask', 'local', false, ['x']);
     const y = run('Y', 'ask', 'local', false, ['y']);

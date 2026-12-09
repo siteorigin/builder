@@ -256,6 +256,7 @@ import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal } from './
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
+import { refExists } from '@shared/model';
 import { selectionTarget } from './selection';
 import { definitionTarget } from './definition';
 import {
@@ -414,6 +415,10 @@ export {
  */
 function waitedTargetGone(state: ProjectState, ctx: ChatContext | undefined, selected: { part: boolean } | undefined): string | null {
   if (!ctx) return null;
+  // An archive of the SEO view (#1962) the website no longer publishes.
+  const seo = ctx.seo;
+  if (seo?.view === 'archive' && !seoArchive(state, seo.collectionId, seo.term as ArchiveTerm | undefined))
+    return `${seo.title || 'That archive'} is no longer on the site.`;
   if (ctx.component) {
     const def = Object.hasOwn(state.components, ctx.component.id) ? state.components[ctx.component.id] : undefined;
     if (def?.owner !== 'project' || !(def.kind === 'code' || (def.kind === 'managed' && def.tree)))
@@ -422,13 +427,13 @@ function waitedTargetGone(state: ProjectState, ctx: ChatContext | undefined, sel
   const sel = ctx.selection;
   if (!selected || !sel) return null;
   const gone = `${ctx.selectionLabel || 'The selected element'} is no longer where it was.`;
-  let nodes: Record<string, unknown>;
+  let exists: boolean;
   try {
-    nodes = getTree(state, sel.owner).nodes;
+    exists = refExists(state, sel);
   } catch {
-    return gone;
+    exists = false;
   }
-  if (!Object.hasOwn(nodes, sel.instancePath[0] ?? sel.nodeId)) return gone;
+  if (!exists) return gone;
   const now = requestAuthority(ctx, state);
   return now.kind === 'selection' && !!now.part === selected.part ? null : gone;
 }
@@ -547,10 +552,16 @@ export class Orchestrator extends ConversationStore {
   }
 
   reset() {
-    // A request still waiting from the opening before never starts in this one: it is cancelled, saving into none.
+    // A request still waiting from the opening before never starts in this one: it is cancelled, saving into none. None
+    // starts as each is cancelled, whatever that frees: every one waiting goes.
     this.generation++;
-    for (const run of [...this.runs.values()])
-      if (!run.dispatched) this.cancelWaiting(run, 'The project was closed before this request started.');
+    this.holding++;
+    try {
+      for (const run of [...this.runs.values()])
+        if (!run.dispatched) this.cancelWaiting(run, 'The project was closed before this request started.');
+    } finally {
+      this.holding--;
+    }
     this.localAnchor = null;
     this.localBatch = [];
     this.conversation = null;
@@ -634,9 +645,20 @@ export class Orchestrator extends ConversationStore {
     );
     this.localBatch = plan.batch;
     for (const id of plan.start) {
+      const run = this.runs.get(id);
+      // Admitted in an opening that has closed since: it never starts in this one.
+      if (run && run.transcript.opening !== this.opening) {
+        this.cancelWaiting(run, 'The project was closed before this request started.', true);
+        continue;
+      }
       const launch = this.launches.get(id);
       this.launches.delete(id);
-      launch?.();
+      try {
+        launch?.();
+      } catch (e) {
+        // One that could not start never keeps the others from starting.
+        console.error('AI request could not start', e);
+      }
     }
     for (const { id, position } of plan.waiting) {
       const run = this.runs.get(id);
@@ -655,17 +677,21 @@ export class Orchestrator extends ConversationStore {
     if (run.dispatched || !this.launches.delete(run.id)) return;
     const status: RunStatus = failed ? 'failed' : 'cancelled';
     run.steerable = false;
-    run.learn?.({ type: 'stop' });
     run.message.result = { status, summary, changes: [], validation: [], canUndo: false };
     if (run.message.model) run.message.model.unanswered = true;
-    this.setStatus(run, status);
-    this.emitMessage(run, run.message);
-    run.learn?.({ type: 'outcome', status, message: run.message });
+    // Ended before anything is told of it, so a listener that throws never leaves it in the registry, or its end unsettled.
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
     const saved = this.queueSave(run.transcript);
-    this.deps.onBusyChange(this.runs.size > 0);
     void saved.finally(() => run.finish?.());
-    this.pump();
+    try {
+      run.learn?.({ type: 'stop' });
+      this.setStatus(run, status);
+      this.emitMessage(run, run.message);
+      run.learn?.({ type: 'outcome', status, message: run.message });
+    } finally {
+      this.deps.onBusyChange(this.runs.size > 0);
+      this.pump();
+    }
   }
 
   /**
@@ -727,6 +753,9 @@ export class Orchestrator extends ConversationStore {
     recipient?: unknown,
     delegation?: RunDelegation
   ): Promise<{ ok: boolean; runId?: string; message?: string }> {
+    // What a stop or a close turns away: a request still being admitted when either comes is never admitted after it.
+    const generation = this.generation;
+    const opening = this.opening;
     // A collaborator's request goes now or not at all (#5169): their session follows one request of theirs at a time.
     const idle = { ok: false, message: 'The AI is already working on a request.' };
     if (delegation && this.runs.size) return idle;
@@ -1061,6 +1090,8 @@ export class Orchestrator extends ConversationStore {
     // A compaction started while this request was being checked is saved, or put back, before any request goes (#4543).
     if (this.compacting) return compacting;
     const earlier = delegation ? conv.messages.filter((m) => m.guest?.id === delegation.grantId) : conv.messages.filter((m) => !m.guest);
+    // The turns this request is sent after: another admitted in this conversation meanwhile would be missing from it.
+    const turns = conv.messages.length;
     // The author's compactions (#4543) start the replayed window later; a collaborator's requests have none of their own.
     const replay = delegation ? { summary: null, start: replayStart(earlier) } : planReplay(earlier, conv.earlierSummary, conv.compactions);
     if (!delegation) {
@@ -1118,8 +1149,6 @@ export class Orchestrator extends ConversationStore {
     const mode: ChatMode = context.mode === 'ask' ? 'ask' : 'edit';
     const routed = !!intended?.routed && !delegation && !!this.deps.routes;
     const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
-    const generation = this.generation;
-    const opening = this.opening;
     // A request whose turn here has its result is still letting go of what it held: the next one goes in once it has
     // (a follow-up the editor sends as soon as it hears the result), so it never refuses a thread that is done.
     const ending = this.openingRuns().find((r) => r.transcript.conv.id === conv.id);
@@ -1135,14 +1164,17 @@ export class Orchestrator extends ConversationStore {
       return { ok: false, message: 'The AI was stopped, so your message was not sent. It is still in the message box.' };
     if (this.deps.session() !== session || this.opening !== opening || this.conversation !== conv)
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
-    if (this.runIn(conv.id)) return working;
+    if (this.runIn(conv.id) || conv.messages.length !== turns) return working;
     if (delegation && this.runs.size) return idle;
     // A routed request holds this computer's model if any tier it may go to runs there.
     const lane: RunLane = route
       ? [route.start, route.escalate].some((t) => !!t && laneOf(t.recipient) === 'local')
         ? 'local'
         : 'hosted'
-      : laneOf(bound);
+      : // A request Settings could not name a model for may go anywhere once it starts, this computer's model too.
+        !bound && !named && !routed && this.deps.defaultRecipient
+        ? 'local'
+        : laneOf(bound);
     // Named by its first request with words in it, unless the author has named it.
     const titled = conv.named || conv.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
     // Where its steps reach the project and its preview, bound now (#5167): never whichever project is open at a step.
@@ -1208,8 +1240,12 @@ export class Orchestrator extends ConversationStore {
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.runs.set(runId, active);
     this.launches.set(runId, () => {
-      this.dispatch(active);
-      this.carryOut(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask);
+      try {
+        this.dispatch(active);
+      } finally {
+        // Its end is installed whatever telling the editor it started does: it always ends, and lets go.
+        this.carryOut(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask);
+      }
     });
     this.deps.onBusyChange(true);
     // The first request with words names the conversation: the editor's header shows that name at once.
@@ -1944,7 +1980,14 @@ export class Orchestrator extends ConversationStore {
       }
     }
     // So does one that waited its turn (#5169) for an element or a component design that has gone meanwhile.
-    const waitedGone = !ask && run.waited ? waitedTargetGone(session.state, sent, run.selected) : null;
+    let waitedGone = !ask && run.waited ? waitedTargetGone(session.state, sent, run.selected) : null;
+    // A code component's source changes only with Developer mode, which may have been turned off meanwhile.
+    const waitedCode =
+      !ask && run.waited && sent?.component && Object.hasOwn(session.state.components, sent.component.id)
+        ? session.state.components[sent.component.id]
+        : undefined;
+    if (!waitedGone && waitedCode?.kind === 'code' && !((await this.deps.codeEnabled?.()) ?? true))
+      waitedGone = codeModeOff(waitedCode.name);
     if (
       !ask &&
       ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) ||

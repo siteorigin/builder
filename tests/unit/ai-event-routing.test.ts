@@ -365,6 +365,13 @@ describe('AI events reach only their own conversation', () => {
     expect(store.shownRun(state())).toMatchObject({ runId: 'r_waits', status: 'queued' });
     store.setState({ aiOutcome: null } as Partial<ChatState>);
 
+    // A request this window never heard of ends in another thread while this one is tracked (a reloaded window): it
+    // ends none tracked here, but its thread has something new to read.
+    store.setState({ chatUnread: {} } as Partial<ChatState>);
+    store.applyAiEvent({ runId: 'r_unheard', conversationId: 'c_third', kind: 'status', status: 'completed', mode: 'edit' });
+    expect((state() as unknown as { chatUnread: Record<string, true> }).chatUnread).toEqual({ c_third: true });
+    expect(state().aiRuns?.r_waits).toMatchObject({ status: 'queued' });
+
     // Cancelled before it started: it leaves, with no outcome to report, as it never changed anything.
     store.applyAiEvent({ runId: 'r_waits', conversationId: 'c_shown', kind: 'status', status: 'cancelled', mode: 'edit' });
     expect(state().aiRuns).toEqual({});
