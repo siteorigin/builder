@@ -1021,6 +1021,8 @@ describe('a catalogue release chosen to start a project (#4991)', () => {
     const r = release('1.1.0', digestOf('b'));
     expect(catalogueChoiceProblem(r, 'shop', null, 'Aurora')).toBe('The Aurora theme has no starting point "shop". Choose another.');
     expect(catalogueChoiceProblem(r, 'business', 'night', 'Aurora')).toBe('The Aurora theme has no style "night". Choose another.');
+    // The development showcase takes no style, so none is refused for it.
+    expect(catalogueChoiceProblem(r, 'showcase', 'night', 'Aurora')).toBeNull();
     expect(catalogueChoiceProblem({ ...r, status: 'archived' }, 'business', null, 'Aurora')).toBe(
       'This release of Aurora is no longer offered. Choose the theme again.'
     );

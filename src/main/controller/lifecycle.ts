@@ -1391,6 +1391,9 @@ export class ProjectLifecycle {
     if (!(await this.mayLeave())) return { ok: false };
     // Cancelled before anything happened: the open project stays open.
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
+    // A switch under way when Create was pressed may have closed the project to redesign by now.
+    if (redesigning && this.context.session !== redesigning)
+      return { ok: false, message: 'The project to redesign was closed, so nothing was made.' };
     // The project to redesign as it is now, with what was being typed saved (mayLeave): the copy is made from this.
     const redesignAt = redesigning?.state ?? null;
     const redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;

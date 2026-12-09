@@ -366,6 +366,27 @@ describe('a redesigned copy from a catalogue theme (#4991)', () => {
     expect(existsSync(join(parent, 'meadow-studio', 'siteorigin.project.json'))).toBe(true);
   });
 
+  it('copies what was saved as Create was pressed for an installed theme too, and nothing once the project was switched away', async () => {
+    const { c, parent, opts } = setup();
+    expect(await c.create(opts({ name: 'Meadow Studio', themeId: 'foundation', install: undefined }))).toMatchObject({ ok: true });
+    const from = c.session!;
+    c.beforeLeave = async () => {
+      from.state = { ...from.state, site: { ...from.state.site, description: 'Saved as Create was pressed.' } };
+      return true;
+    };
+    const redesign = (name: string) => c.create(opts({ name, redesign: true, themeId: 'foundation', install: undefined }));
+    expect(await redesign('Meadow Redesign')).toMatchObject({ ok: true });
+    expect(site(join(parent, 'meadow-redesign')).description).toBe('Saved as Create was pressed.');
+    // A switch under way as Create is pressed closes the project to redesign before it is read.
+    c.beforeLeave = async () => {
+      c.beforeLeave = null;
+      await c.close();
+      return true;
+    };
+    expect(await redesign('Third Redesign')).toEqual({ ok: false, message: 'The project to redesign was closed, so nothing was made.' });
+    expect(existsSync(join(parent, 'third-redesign'))).toBe(false);
+  });
+
   it('makes nothing when the project to redesign changed while its theme downloaded, and makes it at once when asked again', async () => {
     const { c, parent, asked, hooks, opts } = setup();
     expect(await c.create(opts({ name: 'Meadow Studio', themeId: 'foundation', install: undefined }))).toMatchObject({ ok: true });

@@ -293,7 +293,7 @@ export function catalogueChoiceProblem(
   if (release.status !== 'listed') return `This release of ${themeName} is no longer offered. Choose the theme again.`;
   if (starter !== 'blank' && starter !== 'showcase' && !release.offers.siteKits.some((k) => k.id === starter))
     return `The ${themeName} theme has no starting point "${starter}". Choose another.`;
-  if (variation && !release.offers.styleVariations.some((v) => v.id === variation))
+  if (variation && starter !== 'showcase' && !release.offers.styleVariations.some((v) => v.id === variation))
     return `The ${themeName} theme has no style "${variation}". Choose another.`;
   return null;
 }
