@@ -13,9 +13,9 @@ type Resources = Array<{ from: string; to: string }>;
 const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
   files: string[];
   extraResources: Resources;
-  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources };
-  linux: { category: string; target: string[]; extraResources?: Array<{ from: string; to: string }> };
-  win: { target: string[]; extraResources?: Array<{ from: string; to: string }> };
+  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources; files?: string[] };
+  linux: { category: string; target: string[]; extraResources?: Resources; files?: string[] };
+  win: { target: string[]; extraResources?: Resources; files?: string[] };
   artifactName: string;
   publish: { provider: string; url: string };
   protocols?: Array<{ name: string; schemes: string[] }>;
@@ -73,7 +73,9 @@ describe('the theme packs the installers carry', () => {
     expect(copied.length).toBeGreaterThan(0);
     // Neither folder of committed releases nor one that holds them.
     for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs|packs-dev|\*)(\/|$))/);
-    for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
+    // Nor do the archive's files, for any platform.
+    const files = [config, config.mac, config.win, config.linux].flatMap((c) => c.files ?? []);
+    for (const pattern of files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(\.\/)?(resources|\*)/);
   });
 });
 

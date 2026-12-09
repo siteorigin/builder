@@ -314,13 +314,18 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   // Foundation's published release (#5064), as a theme file, installed through the app's own installer: staged, its
   // signature checked against the keys this executable trusts (the production ones alone), then put in place.
   const sopack = join(WORK, 'foundation.sopack');
+  // tsx's CLI run by this Node with no shell, so a WORK path with spaces reaches it whole on every platform.
   const made = spawnSync(
-    'npx',
-    ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/published-theme.ts', sopack, 'foundation'],
-    {
-      encoding: 'utf8',
-      shell: process.platform === 'win32'
-    }
+    process.execPath,
+    [
+      join('node_modules', 'tsx', 'dist', 'cli.mjs'),
+      '--tsconfig',
+      'tsconfig.node.json',
+      'tests/e2e/fixtures/published-theme.ts',
+      sopack,
+      'foundation'
+    ],
+    { encoding: 'utf8' }
   );
   assert.equal(made.status, 0, `Foundation's published release is written as a theme file: ${made.stderr}`);
   const published = JSON.parse(made.stdout.trim().split('\n').pop());

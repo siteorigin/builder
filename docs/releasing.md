@@ -24,7 +24,7 @@ The skill proves the release pipeline; these need a person:
 
 And after it:
 
-- [ ] Download each installer from `https://downloads.siteorigin.com/releases/` on a clean machine, install it, create a project with networking off on a fresh profile (its website tools come from the toolchain the app ships, #3828, and its live preview shows), then with networking back on export it and build the export. On a second Mac, `scripts/release/verify-macos.sh D9674SJ8J4 <dmg>` checks a downloaded DMG the way the workflow did.
+- [ ] Download each installer from `https://downloads.siteorigin.com/releases/` on a clean machine, install it, and on a fresh profile install Foundation from the theme catalogue (no theme comes with the app, #5017); then create a project with networking off (its website tools come from the toolchain the app ships, #3828, and its live preview shows), then with networking back on export it and build the export. On a second Mac, `scripts/release/verify-macos.sh D9674SJ8J4 <dmg>` checks a downloaded DMG the way the workflow did.
 
 ## The release workflows
 
