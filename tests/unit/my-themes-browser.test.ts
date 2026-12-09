@@ -294,6 +294,8 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await search.fill('harb');
     expect(await row('aurora').isVisible()).toBe(true);
     expect(await row('aurora').getByRole('button', { name: 'Cancel installing Aurora' }).isVisible()).toBe(true);
+    // And is counted as shown.
+    expect(await said.textContent()).toBe('2 themes shown.');
     // Not one more request for all that typing and choosing.
     expect(await asks()).toEqual({ themeCatalogue: 1, checkThemeCatalogue: 1, catalogueImage: 2 });
   });

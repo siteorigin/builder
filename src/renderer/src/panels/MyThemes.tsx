@@ -380,6 +380,9 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
       return next;
     });
   const filtering = query.trim() !== '' || active.size > 0;
+  // A row with an install under way, or one that failed, stays in sight whatever the search.
+  const kept = (id: string) => shown.has(id) || installing.running.has(id) || installing.failed.has(id);
+  const inSight = themes.filter((t) => kept(t.entry.id)).length;
   // A theme installed since its install failed (from a file, say) has nothing left to say about that failure.
   useEffect(() => {
     for (const id of installing.failed.keys()) if (installed.has(id)) store.dismiss(id);
@@ -467,11 +470,7 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
             {themes.map((t) => (
               // A row with an install under way, or one that failed, stays in sight whatever the search, so Cancel and
               // the reason stay in reach.
-              <AvailableRow
-                key={t.entry.id}
-                theme={t}
-                hidden={!shown.has(t.entry.id) && !installing.running.has(t.entry.id) && !installing.failed.has(t.entry.id)}
-              />
+              <AvailableRow key={t.entry.id} theme={t} hidden={!kept(t.entry.id)} />
             ))}
           </ul>
           {themes.length > 0 && shown.size === 0 && (
@@ -497,7 +496,7 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
       {!notice && themes.length === 0 && orphans.length === 0 && <p className="note">Every theme the theme catalog offers is installed.</p>}
       {/* Always there, and changed only when the count does, so a screen reader hears each new count once, not each key. */}
       <p className="sr-only" role="status">
-        {filtering ? `${count(shown.size, 'theme') ?? 'No themes'} shown.` : ''}
+        {filtering ? `${count(inSight, 'theme') ?? 'No themes'} shown.` : ''}
       </p>
     </section>
   );
