@@ -4,7 +4,9 @@
  * server with Svelte as an exported site prerenders it, and photographed in a headless browser with the pack's
  * own fonts and styles. And the covers of its site kits (#5058): every page of each kit, made as New project makes it,
  * rendered whole inside the site's layout and photographed as a visitor first sees it, at desktop width and on a
- * phone. A thumbnail or a cover is only drawn again when the HTML, fonts and pictures it is drawn from change.
+ * phone. When asked, each of those pages is also captured whole, from top to bottom (#5140), for the catalogue to show
+ * beside the release. A thumbnail, a cover or a capture is only drawn again when the HTML, fonts and pictures it is
+ * drawn from change.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +26,17 @@ import { kitSheetCases, type SheetSection } from '@catalogue/kit-sheets';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
 import { applyVariation, sampleAssetId } from '@engine/theme-content';
-import { COVER_VIEWPORTS, coverFile, type CoverViewport, type KitCover, type KitPage, type SiteKit } from '@catalogue/content';
+import {
+  CAPTURE_VIEWPORTS,
+  COVER_VIEWPORTS,
+  captureFile,
+  coverFile,
+  type CoverViewport,
+  type KitCapture,
+  type KitCover,
+  type KitPage,
+  type SiteKit
+} from '@catalogue/content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { STYLES_DIR, generateProject, pageFile, routeId } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
@@ -445,7 +457,8 @@ export async function renderSitePages(generated: Map<string, string>, state: Pro
       try {
         const { body, head } = module.render(module.pages[i], { props: {} });
         // Drawn without motion, as the first screen settles (see previewHtml).
-        const still = '<style>html{scroll-behavior:auto}*{animation:none!important;transition:none!important}</style>';
+        // Their ::before and ::after too, so no part of a page moves between its being measured and photographed.
+        const still = '<style>html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}</style>';
         // In one pass over app.html, so a placeholder's words in the page's own text are left as they are.
         const fill: Record<string, string> = { head: `<style>${css}</style>${head}${still}`, body, assets: '' };
         return app.replace(/%sveltekit\.(head|body|assets)%/g, (_, k: string) => fill[k]);
@@ -493,18 +506,20 @@ export function coverAlt(
   return `${pack.name}: the ${page.title} page of its ${kit.name} site kit, ${viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`;
 }
 
-/** A cover to draw, or found already drawn: one kit page on one screen. */
-interface CoverDoc {
+/** A kit page on one screen, and the pictures of it to draw or found already drawn: its cover, its capture, or both. */
+interface KitPageDoc {
   kit: SiteKit;
   page: KitPage;
   viewport: CoverViewport;
-  file: string;
   html: string;
-  cached: string;
+  /** Its cover: its release file and where it is cached. */
+  cover?: { file: string; cached: string };
+  /** Its full-length capture: its file, and where it is cached with what was measured of it (captureCacheFile). */
+  capture?: { file: string; cached: string };
 }
 
-/** `name` for a cover in messages: its kit, page and screen. */
-const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) =>
+/** `name` for a kit page's picture in messages: its kit, page and screen. */
+const coverName = (d: Pick<KitPageDoc, 'kit' | 'page' | 'viewport'>) =>
   `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
 
 /** The kinds of request whose answer shows on a page's first screen (Playwright's resource types). */
@@ -526,14 +541,134 @@ function writeWhole(file: string, bytes: Buffer): void {
   }
 }
 
+/** What was measured of a capture: how tall it is, and how tall the page it shows is. */
+interface CaptureMeasure {
+  height: number;
+  pageHeight: number;
+}
+
+const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
 /**
- * Photograph `docs` in `browser`: each page's first screen, at its screen's size (a phone's as a phone shows it), with
- * the pack's fonts and sample pictures served from memory and nothing else loaded. Returns why each cover that could
- * not be drawn whole was not, by its file; the rest are written to their cache files.
+ * A capture as it is kept in the cache: one file, what was measured of it and its WebP's SHA-256 on its first line and
+ * the WebP after it, written whole (writeWhole), so a capture is never found with a measure that is not its own.
  */
-async function drawCovers(
+function captureCacheFile(webp: Buffer, measure: CaptureMeasure): Buffer {
+  const line = JSON.stringify({ height: measure.height, pageHeight: measure.pageHeight, sha256: sha256Of(webp) });
+  return Buffer.concat([Buffer.from(`${line}\n`), webp]);
+}
+
+/**
+ * A capture found in the cache (captureCacheFile), or null when there is none, or what is there is not one whole, or
+ * is not one `screen` may have (drawn under other limits): it is drawn again.
+ */
+function cachedCapture(file: string, screen: { maxHeight: number; maxBytes: number }): { webp: Buffer; measured: CaptureMeasure } | null {
+  try {
+    const bytes = readFileSync(file);
+    const line = bytes.indexOf(10);
+    if (line <= 0) return null;
+    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure & { sha256?: unknown };
+    const webp = bytes.subarray(line + 1);
+    const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
+    const ok =
+      whole(measured.height) &&
+      whole(measured.pageHeight) &&
+      measured.height <= measured.pageHeight &&
+      measured.height <= screen.maxHeight &&
+      webp.length <= screen.maxBytes &&
+      measured.sha256 === sha256Of(webp);
+    return ok ? { webp, measured: { height: measured.height, pageHeight: measured.pageHeight } } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Part of every capture's cache key, so a change to how captures are drawn draws them all again. */
+const CAPTURE_RENDERER = 'capture-v1';
+/** The WebP qualities a capture is encoded at, in turn, until one is within its screen's weight. */
+const CAPTURE_QUALITIES = [80, 72, 64, 56] as const;
+/**
+ * How tall the page shown is, and where its sections end, in page pixels from its top: the end of the header (the top
+ * of `main#main`), the end of each section in it (each of its children in the page's flow, as the site's layout places
+ * a page's sections), and the end of `main`. A capture is cut at one of them when it can be.
+ */
+const MEASURE_PAGE = `(() => {
+  const main = document.getElementById('main');
+  const ends = [];
+  const at = (r) => Math.round(r + scrollY);
+  if (main) {
+    const box = main.getBoundingClientRect();
+    ends.push(at(box.top));
+    for (const el of main.children) {
+      const style = getComputedStyle(el);
+      if (style.position === 'absolute' || style.position === 'fixed' || style.display === 'none') continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) ends.push(at(r.bottom));
+    }
+    ends.push(at(box.bottom));
+  }
+  const height = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, innerHeight));
+  return { height, ends };
+})()`;
+
+/**
+ * Where to cut a page `height` pixels tall whose sections end at `ends` so it is at most `max` tall: not at all when it
+ * fits, else at the last end of a section in the final quarter above `max`, so the capture stops between sections,
+ * and at `max` itself when no section ends there (one section taller than that).
+ */
+export function cutAt(height: number, ends: readonly number[], max: number): number {
+  if (height <= max) return height;
+  const fits = ends.filter((e) => e <= max && e >= max * 0.75);
+  return fits.length ? Math.max(...fits) : max;
+}
+
+/** A capture of a page: its WebP, how tall it is, and how tall the page it shows is. */
+export interface PageCapture {
+  webp: Buffer;
+  height: number;
+  pageHeight: number;
+}
+
+/**
+ * Capture the page shown in `page` from top to bottom at `screen`'s width, laid out on that screen (a section as tall
+ * as the screen stays that tall), cut (cutAt) to at most `screen.maxHeight` and to `screen.maxBytes` of WebP: each
+ * height is encoded at every one of CAPTURE_QUALITIES before a shorter one is tried, a quarter shorter each time, down
+ * to the first screen. A page whose first screen is heavier still is refused.
+ */
+export async function capturePage(
+  page: Page,
+  screen: { width: number; height: number; maxHeight: number; maxBytes: number }
+): Promise<PageCapture> {
+  await page.evaluate('window.scrollTo(0, 0)');
+  const { height: pageHeight, ends } = (await page.evaluate(MEASURE_PAGE)) as { height: number; ends: number[] };
+  let height = cutAt(pageHeight, ends, screen.maxHeight);
+  const shot = height;
+  const png = await page.screenshot({ type: 'png', fullPage: true, clip: { x: 0, y: 0, width: screen.width, height }, scale: 'css' });
+  // Playwright trims a clip to the page as it is when photographed: a page that grew shorter after it was measured
+  // would be captured shorter than measured, differently from one build to the next.
+  const taken = (await sharp(png).metadata()).height;
+  if (taken !== height) throw new Error(`the page changed height while it was captured (${height} pixels measured, ${taken} drawn).`);
+  for (;;) {
+    for (const quality of CAPTURE_QUALITIES) {
+      const cropped = height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, width: screen.width, height });
+      const webp = await cropped.webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
+      if (webp.length <= screen.maxBytes) return { webp, height, pageHeight };
+    }
+    if (height <= screen.height)
+      throw new Error(`its first screen weighs more than the ${Math.floor(screen.maxBytes / 1024)} KB a capture may, at every quality.`);
+    height = Math.max(screen.height, cutAt(height, ends, Math.floor(height * 0.75)));
+  }
+}
+
+/**
+ * Photograph `docs` in `browser`, each page loaded once for every picture of it: its cover, the first screen at its
+ * screen's size (a phone's as a phone shows it), and its capture, the whole page at that screen's width (capturePage).
+ * The pack's fonts and sample pictures are served from memory, and nothing else is loaded. Returns why each picture
+ * that could not be drawn whole was not, by its file; the rest are written to their cache files.
+ */
+async function drawKitPages(
   browser: Browser,
-  docs: CoverDoc[],
+  docs: KitPageDoc[],
   fonts: ReadonlyMap<string, Buffer>,
   pictures: ReadonlyMap<string, Buffer>
 ): Promise<Map<string, string>> {
@@ -555,7 +690,10 @@ async function drawCovers(
     });
     try {
       for (const d of own) {
-        // A page of its own for each cover, so one that crashes or never finishes loading leaves the next as it was.
+        const fail = (reason: string) => {
+          for (const shot of [d.cover, d.capture]) if (shot) failed.set(shot.file, reason);
+        };
+        // A page of its own for each kit page, so one that crashes or never finishes loading leaves the next as it was.
         let page: Page | undefined;
         const unserved = new Set<string>();
         try {
@@ -566,8 +704,8 @@ async function drawCovers(
           await page.route('**/*', async (route) => {
             const url = new URL(route.request().url());
             if (url.origin !== ORIGIN) {
-              // A picture, video, font or frame from the web never shows in a cover drawn offline: the page needs one
-              // the release has. A script or beacon draws nothing of the first screen.
+              // A picture, video, font or frame from the web never shows in a picture drawn offline: the page needs one
+              // the release has. A script or beacon draws nothing.
               if (DRAWN.has(route.request().resourceType())) unserved.add(url.href);
               return route.abort();
             }
@@ -596,15 +734,30 @@ async function drawCovers(
           ];
           // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
           if (problems.length) {
-            failed.set(d.file, `${coverName(d)}: ${problems.join('; ')}.`);
+            fail(`${coverName(d)}: ${problems.join('; ')}.`);
             continue;
           }
-          await page.evaluate('window.scrollTo(0, 0)');
-          const png = await page.screenshot({ type: 'png' });
-          writeWhole(d.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+          // Each picture fails on its own: a cover that cannot be drawn leaves its page's capture to be drawn, and the reverse.
+          if (d.cover) {
+            try {
+              await page.evaluate('window.scrollTo(0, 0)');
+              const png = await page.screenshot({ type: 'png' });
+              writeWhole(d.cover.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+            } catch (error) {
+              failed.set(d.cover.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          if (d.capture) {
+            try {
+              const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
+              writeWhole(d.capture.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
+            } catch (error) {
+              failed.set(d.capture.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
         } catch (error) {
-          // A page that cannot be drawn fails its own cover.
-          failed.set(d.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+          // A page that cannot be drawn fails its own pictures.
+          fail(`${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
           await page?.close().catch(() => undefined);
         }
@@ -665,46 +818,108 @@ export interface RenderedCovers {
   drawn: number;
 }
 
+/**
+ * The full-length captures of a pack's site kits' pages, which travel beside its release rather than in it
+ * (CAPTURE_VIEWPORTS): what each shows, in kit, page and screen order, and their files by name (captureFile).
+ */
+export interface RenderedCaptures {
+  list: KitCapture[];
+  bytes: Map<string, Buffer>;
+  /** How many captures there are, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
+  count: number;
+  weight: number;
+  drawn: number;
+}
+
 /** A kit as a release lists it when its covers were not drawn: covers it had before are not this build's. */
 function withoutCovers({ covers: _covers, ...kit }: SiteKit): SiteKit {
   return kit;
 }
 
+/** What a capture says it shows, for a reader who cannot see it. */
+export function captureAlt(
+  pack: Pick<ThemePack, 'name'>,
+  kit: Pick<SiteKit, 'name'>,
+  page: Pick<KitPage, 'title'>,
+  viewport: CoverViewport,
+  cut: boolean
+): string {
+  const screen = viewport === 'phone' ? 'on a phone' : 'at desktop width';
+  return cut
+    ? `${pack.name}: the top part of the ${page.title} page of its ${kit.name} site kit, ${screen}.`
+    : `${pack.name}: the whole ${page.title} page of its ${kit.name} site kit, ${screen}.`;
+}
+
 /**
- * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawCovers), each
- * cover found in `cacheDir` when the same page was drawn with the same fonts and pictures before. `files` and
- * `opts.media` are as renderPreviews takes them. A kit gets all its covers or none: with `opts.require`, a cover that
- * cannot be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without.
+ * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
+ * page loaded once for its pictures: with `opts.covers`, its cover, and with `opts.captures`, its full-length capture.
+ * Each picture is found in `cacheDir` when the same page was drawn with the same fonts and pictures before. `files` and
+ * `opts.media` are as renderPreviews takes them. A kit gets all its covers or none, and all its captures or none: with
+ * `opts.require`, a picture that cannot be drawn whole, or one heavier than its screen allows, fails the build; without
+ * it, its kit goes without that kind of picture.
  */
-export async function renderCovers(
+export async function renderKitPictures(
   pack: ThemePack,
   files: Map<string, string>,
   cacheDir: string,
-  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer> } = {}
-): Promise<RenderedCovers> {
+  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer>; covers?: boolean; captures?: boolean } = {}
+): Promise<{ covers: RenderedCovers | null; captures: RenderedCaptures | null }> {
   registerPacks([pack]);
   const { fontBytes, key: filesKey } = drawnWith(files, opts.media);
   // What a cover looks like depends on its screen's size, not the weight it is allowed.
   const screens = Object.entries(COVER_VIEWPORTS).map(([viewport, { width, height }]) => [viewport, width, height]);
-  const settings = createHash('sha256')
+  const coverSettings = createHash('sha256')
     .update(JSON.stringify([COVER_RENDERER, screens, COVER_WEBP]))
     .digest('hex');
-  const docs: CoverDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
+  // A capture's height and quality depend on what it may weigh and how tall it may be, and where it is cut on how
+  // the page is measured: each screen's own limits, so a change to one screen's draws only its captures again.
+  const captureSettings = (viewport: CoverViewport) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify([CAPTURE_RENDERER, CAPTURE_VIEWPORTS[viewport], CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
+      )
+      .digest('hex');
+  const docs: KitPageDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
-      const key = createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
-      return { kit, page, viewport, file: coverFile(kit.id, page.key, viewport), html, cached: join(cacheDir, `${key}.cover.webp`) };
+      const key = (settings: string) => createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
+      const capture = key(captureSettings(viewport));
+      return {
+        kit,
+        page,
+        viewport,
+        html,
+        ...(opts.covers !== false
+          ? { cover: { file: coverFile(kit.id, page.key, viewport), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) } }
+          : {}),
+        ...(opts.captures
+          ? {
+              capture: {
+                file: captureFile(kit.id, page.key, viewport),
+                cached: join(cacheDir, `${capture}.capture`)
+              }
+            }
+          : {})
+      };
     })
   );
-  // Every cover has a file of its own: two that would share one are refused rather than one drawn over the other.
-  const named = new Map<string, CoverDoc>();
-  for (const d of docs) {
-    const other = named.get(d.file);
-    if (other) throw new Error(`${pack.id}: ${coverName(other)} and ${coverName(d)} would both be drawn to ${d.file}.`);
-    named.set(d.file, d);
-  }
+  // Every picture has a file of its own: two that would share one are refused rather than one drawn over the other.
+  const named = new Map<string, KitPageDoc>();
+  for (const d of docs)
+    for (const shot of [d.cover, d.capture]) {
+      if (!shot) continue;
+      const other = named.get(shot.file);
+      if (other) throw new Error(`${pack.id}: ${coverName(other)} and ${coverName(d)} would both be drawn to ${shot.file}.`);
+      named.set(shot.file, d);
+    }
   mkdirSync(cacheDir, { recursive: true });
-  const missing = docs.filter((d) => !existsSync(d.cached));
-  const browser = await launchFor(pack, missing.length, ['site kit cover', 'site kit covers'], opts.require);
+  // Only the pictures not found in the cache are drawn.
+  const missing = docs.flatMap((d) => {
+    const cover = d.cover && !existsSync(d.cover.cached) ? d.cover : undefined;
+    const capture = d.capture && !cachedCapture(d.capture.cached, CAPTURE_VIEWPORTS[d.viewport]) ? d.capture : undefined;
+    return cover || capture ? [{ ...d, cover, capture }] : [];
+  });
+  const what: [string, string] = opts.captures ? ['site kit picture', 'site kit pictures'] : ['site kit cover', 'site kit covers'];
+  const browser = await launchFor(pack, missing.length, what, opts.require);
   let failed = new Map<string, string>();
   if (browser) {
     try {
@@ -715,50 +930,147 @@ export async function renderCovers(
           return picture ? [[`${sampleAssetId(pack.id, m.id)}.webp`, picture] as const] : [];
         })
       );
-      failed = await drawCovers(browser, missing, fontBytes, pictures);
+      failed = await drawKitPages(browser, missing, fontBytes, pictures);
     } finally {
       await browser.close();
     }
   }
+  const drawnOf = (kind: 'cover' | 'capture') =>
+    browser ? missing.filter((d) => d[kind] && existsSync(d[kind].cached) && !failed.has(d[kind].file)).length : 0;
+  /** A kit's pictures of one kind, or, with what keeps them from being drawn whole, none: required, that fails the build. */
+  const kitProblems = (kit: SiteKit, problems: string[], kind: string): boolean => {
+    if (!problems.length) return false;
+    const message = `${pack.id}: ${problems.join(' ')}`;
+    if (opts.require) throw new Error(message);
+    // Without a browser, the build has already said why it draws nothing.
+    if (browser) console.warn(`${message} Building the ${kit.name} site kit without ${kind}.`);
+    return true;
+  };
 
-  const bytes = new Map<string, Buffer>();
-  let weight = 0;
-  let count = 0;
-  const siteKits = pack.siteKits?.map((kit) => {
-    const problems: string[] = [];
-    const covers: KitCover[] = [];
-    const made = new Map<string, Buffer>();
-    for (const d of docs.filter((x) => x.kit === kit)) {
-      if (!existsSync(d.cached)) {
-        problems.push(failed.get(d.file) ?? `${coverName(d)} was not drawn.`);
-        continue;
+  let covers: RenderedCovers | null = null;
+  if (opts.covers !== false) {
+    const bytes = new Map<string, Buffer>();
+    let weight = 0;
+    let count = 0;
+    const siteKits = pack.siteKits?.map((kit) => {
+      const problems: string[] = [];
+      const made: KitCover[] = [];
+      const own = new Map<string, Buffer>();
+      for (const d of docs.filter((x) => x.kit === kit)) {
+        const shot = d.cover!;
+        if (!existsSync(shot.cached)) {
+          problems.push(failed.get(shot.file) ?? `${coverName(d)} was not drawn.`);
+          continue;
+        }
+        const webp = readFileSync(shot.cached);
+        const { width, height, maxBytes } = COVER_VIEWPORTS[d.viewport];
+        if (webp.length > maxBytes) {
+          problems.push(
+            `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`
+          );
+          continue;
+        }
+        made.push({ page: d.page.key, viewport: d.viewport, file: shot.file, width, height, alt: coverAlt(pack, kit, d.page, d.viewport) });
+        own.set(shot.file, webp);
       }
-      const webp = readFileSync(d.cached);
-      const { width, height, maxBytes } = COVER_VIEWPORTS[d.viewport];
-      if (webp.length > maxBytes) {
-        problems.push(
-          `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`
-        );
-        continue;
+      if (kitProblems(kit, problems, 'covers')) return withoutCovers(kit);
+      for (const [file, webp] of own) {
+        bytes.set(file, webp);
+        weight += webp.length;
       }
-      covers.push({ page: d.page.key, viewport: d.viewport, file: d.file, width, height, alt: coverAlt(pack, kit, d.page, d.viewport) });
-      made.set(d.file, webp);
+      count += made.length;
+      return { ...kit, covers: made };
+    });
+    covers = { siteKits, bytes, count, weight, drawn: drawnOf('cover') };
+  }
+
+  let captures: RenderedCaptures | null = null;
+  if (opts.captures) {
+    const list: KitCapture[] = [];
+    const bytes = new Map<string, Buffer>();
+    let weight = 0;
+    for (const kit of pack.siteKits ?? []) {
+      const problems: string[] = [];
+      const made: KitCapture[] = [];
+      const own = new Map<string, Buffer>();
+      for (const d of docs.filter((x) => x.kit === kit)) {
+        const shot = d.capture!;
+        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached, CAPTURE_VIEWPORTS[d.viewport]);
+        if (!found) {
+          problems.push(failed.get(shot.file) ?? `${coverName(d)} was not captured.`);
+          continue;
+        }
+        const { webp, measured } = found;
+        const { width, maxHeight, maxBytes } = CAPTURE_VIEWPORTS[d.viewport];
+        if (webp.length > maxBytes || measured.height > maxHeight) {
+          problems.push(
+            `${coverName(d)} is captured ${measured.height} pixels tall, weighing ${Math.ceil(webp.length / 1024)} KB: more than the ${maxHeight} pixels and ${maxBytes / 1024} KB a ${d.viewport} capture may.`
+          );
+          continue;
+        }
+        const cut = measured.height < measured.pageHeight;
+        made.push({
+          kit: kit.id,
+          page: d.page.key,
+          viewport: d.viewport,
+          file: shot.file,
+          width,
+          height: measured.height,
+          cut,
+          alt: captureAlt(pack, kit, d.page, d.viewport, cut)
+        });
+        own.set(shot.file, webp);
+      }
+      if (kitProblems(kit, problems, 'captures')) continue;
+      list.push(...made);
+      for (const [file, webp] of own) {
+        bytes.set(file, webp);
+        weight += webp.length;
+      }
     }
-    if (problems.length) {
-      const message = `${pack.id}: ${problems.join(' ')}`;
-      if (opts.require) throw new Error(message);
-      // Without a browser, the build has already said why it draws nothing.
-      if (browser) console.warn(`${message} Building the ${kit.name} site kit without covers.`);
-      return withoutCovers(kit);
-    }
-    for (const [file, webp] of made) {
-      bytes.set(file, webp);
-      weight += webp.length;
-    }
-    count += covers.length;
-    return { ...kit, covers };
+    captures = { list, bytes, count: list.length, weight, drawn: drawnOf('capture') };
+  }
+  return { covers, captures };
+}
+
+/**
+ * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS as a visitor first sees it
+ * (renderKitPictures), each cover found in `cacheDir` when the same page was drawn with the same fonts and pictures
+ * before. A kit gets all its covers or none: with `opts.require`, a cover that cannot be drawn whole, or one heavier
+ * than its screen allows, fails the build; without it, its kit goes without.
+ */
+export async function renderCovers(
+  pack: ThemePack,
+  files: Map<string, string>,
+  cacheDir: string,
+  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer> } = {}
+): Promise<RenderedCovers> {
+  return (await renderKitPictures(pack, files, cacheDir, { ...opts, covers: true, captures: false })).covers!;
+}
+
+/** The file beside a theme's captures that lists them (writeCaptures). */
+export const CAPTURES_INDEX = 'captures.json';
+
+/**
+ * Write a release's full-length captures into `dir`, a folder of the theme's build output outside the release itself:
+ * each capture at its file (`captures/…`, replacing whatever an earlier build left there), and CAPTURES_INDEX, which
+ * names the release they show (its theme, version and manifest digest, so a catalogue never pairs them with another)
+ * and lists every capture, in kit, page and screen order, with its size and SHA-256. The same captures make the same
+ * files.
+ */
+export function writeCaptures(dir: string, captures: RenderedCaptures, release: { id: string; version: string; digest: string }): void {
+  // The list goes first and comes back last, so a write that fails never leaves one naming pictures that are not there.
+  rmSync(join(dir, CAPTURES_INDEX), { force: true });
+  rmSync(join(dir, 'captures'), { recursive: true, force: true });
+  mkdirSync(join(dir, 'captures'), { recursive: true });
+  const listed = captures.list.map((c) => {
+    const bytes = captures.bytes.get(c.file);
+    if (!bytes) throw new Error(`${release.id}: the capture ${c.file} has no picture to write.`);
+    writeWhole(join(dir, c.file), bytes);
+    return { ...c, size: bytes.length, sha256: sha256Of(bytes) };
   });
-  return { siteKits, bytes, count, weight, drawn: browser ? missing.length - failed.size : 0 };
+  const index = { theme: release.id, version: release.version, digest: release.digest, captures: listed };
+  writeWhole(join(dir, CAPTURES_INDEX), Buffer.from(`${JSON.stringify(index, null, 2)}\n`));
 }
 
 /** What a pack build draws: the manifest's thumbnails and its site kits with their covers, and the files they name. */
@@ -772,11 +1084,17 @@ export interface RenderedPreviews {
   drawn: number;
   /** The covers: how many, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
   covers: { count: number; bytes: number; drawn: number };
+  /**
+   * With `opts.captures`, the full-length captures of the site kits' pages, which go beside the release rather than in
+   * it (writeCaptures): they are not in `bytes` and the manifest does not list them. Null when they were not asked for.
+   */
+  captures: RenderedCaptures | null;
 }
 
 /**
  * Draw the thumbnails of every component and variant option of a pack, and the covers of every page of its site kits
- * (renderCovers; none with `opts.covers` false). `files` maps each pack file (its fonts) to its source on disk, and
+ * (renderCovers; none with `opts.covers` false), and with `opts.captures` their full-length captures too, drawn in the
+ * same pass (renderKitPictures). `files` maps each pack file (its fonts) to its source on disk, and
  * `opts.media` holds its sample pictures by release path (`media/<id>.webp`), as the build makes them. Returns the
  * previews map and the site kits for the manifest, and the image bytes by release path. With `opts.require`, anything
  * that cannot be drawn fails the build; without it, the build goes on without it.
@@ -785,7 +1103,7 @@ export async function renderPreviews(
   pack: ThemePack,
   files: Map<string, string>,
   cacheDir: string,
-  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer>; covers?: boolean } = {}
+  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer>; covers?: boolean; captures?: boolean } = {}
 ): Promise<RenderedPreviews> {
   registerPacks([pack]);
   // The theme's own look of everything, then the looks its kits show in New project once per style variation.
@@ -901,12 +1219,22 @@ export async function renderPreviews(
   // A variant's thumbnail, or a variation's, is only listed beside its section's own.
   for (const [id, p] of Object.entries(previews)) if (!p.default) delete previews[id];
   const listed = new Set(Object.values(previews).flatMap(previewFiles));
-  const covers = opts.covers === false ? null : await renderCovers(pack, files, cacheDir, opts);
+  const kits =
+    opts.covers === false && !opts.captures
+      ? { covers: null, captures: null }
+      : await renderKitPictures(pack, files, cacheDir, {
+          require: opts.require,
+          media: opts.media,
+          covers: opts.covers,
+          captures: opts.captures
+        });
+  const { covers, captures } = kits;
   return {
     previews,
     siteKits: covers ? covers.siteKits : pack.siteKits?.map(withoutCovers),
     bytes: new Map([...[...bytes].filter(([f]) => listed.has(f)), ...(covers?.bytes ?? [])]),
     drawn: browser ? missing.length : 0,
-    covers: { count: covers?.count ?? 0, bytes: covers?.weight ?? 0, drawn: covers?.drawn ?? 0 }
+    covers: { count: covers?.count ?? 0, bytes: covers?.weight ?? 0, drawn: covers?.drawn ?? 0 },
+    captures
   };
 }
