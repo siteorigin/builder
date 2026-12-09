@@ -717,7 +717,8 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     // A document's blob is in the store too, and is no state.
     const doc = manifest(dir, history(dir).branches!.c_a.head!).get(SITE)!;
     expect(await s.branchSite({ stateRef: doc })).toEqual(gone);
-    for (const stateRef of ['', 'A'.repeat(64), '../history', sha('nothing stored')]) expect(await s.branchSite({ stateRef })).toEqual(gone);
+    for (const stateRef of ['', 'A'.repeat(64), '../history', sha('nothing stored')])
+      expect(await s.branchSite({ stateRef })).toEqual(gone);
     // Once the branch goes, so does its head.
     const head = history(dir).branches!.c_a.head!;
     await s.dropBranches(['c_a']);

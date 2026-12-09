@@ -72,7 +72,17 @@ afterEach(async () => {
 
 const URL = 'http://127.0.0.1:5173';
 /** A preview server that is running and ready, as the lifecycle sees one. */
-const readyServer = () => ({ url: URL, status: { state: 'ready', url: URL }, stop: async () => undefined, exited: Promise.resolve() });
+const readyServer = () => ({
+  url: URL,
+  status: { state: 'ready', url: URL },
+  stop: async () => undefined,
+  exited: Promise.resolve(),
+  logs: [],
+  hold: async () => () => undefined,
+  notifyRevision: () => undefined,
+  warmRoute: () => undefined,
+  onGone: () => () => undefined
+});
 
 /** A project opened in a controller whose preview server is running, as the editor has it. */
 async function opened() {
@@ -104,8 +114,11 @@ async function fork(s: Session, parent: string, child: string) {
   return s.forkRecord(start, parent, child, null, null);
 }
 const headOf = (s: Session, id: string) =>
-  (JSON.parse(readFileSync(join(s.dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as { branches: Record<string, { head: string }> })
-    .branches[id].head;
+  (
+    JSON.parse(readFileSync(join(s.dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+      branches: Record<string, { head: string }>;
+    }
+  ).branches[id].head;
 
 /**
  * A design of its own in the open conversation: its brand color, a component of its own with that color as its
@@ -239,7 +252,14 @@ describe('live previews of branches’ designs (#5172)', () => {
     // Nothing was written for it, and its handle shows another page when asked.
     expect(folders(dir)).toEqual([shown(inA).key]);
     const about = inB.pages[1].id;
-    expect(shown(await c.prepareBranchPagePreview({ source: { conversationId: 'c_b', at: 'head' }, page: { pageId: about }, handle: inB.handle }, opening))).toMatchObject({
+    expect(
+      shown(
+        await c.prepareBranchPagePreview(
+          { source: { conversationId: 'c_b', at: 'head' }, page: { pageId: about }, handle: inB.handle },
+          opening
+        )
+      )
+    ).toMatchObject({
       handle: inB.handle,
       pageId: about
     });
@@ -309,7 +329,9 @@ describe('live previews of branches’ designs (#5172)', () => {
     expect(folders(dir)).toEqual([made.key]);
 
     // A state ref while a branch holds it, and never one it no longer holds, or a malformed request.
-    expect(shown(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).stateRef).toBe(made.stateRef);
+    expect(shown(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).stateRef).toBe(
+      made.stateRef
+    );
     await edit(s, [{ type: 'token.set', tokenId: 'color.background', value: '#c30003' }]);
     expect(await c.prepareBranchPagePreview({ source: { stateRef: made.stateRef }, page: null }, opening)).toEqual({
       ok: false,
@@ -328,7 +350,10 @@ describe('live previews of branches’ designs (#5172)', () => {
 
     // Nothing is prepared while the preview isn't running.
     (c as unknown as { dev: unknown }).dev = null;
-    expect(await c.prepareBranchPagePreview({ source, page: null }, opening)).toEqual({ ok: false, message: 'The preview is not running.' });
+    expect(await c.prepareBranchPagePreview({ source, page: null }, opening)).toEqual({
+      ok: false,
+      message: 'The preview is not running.'
+    });
   });
 
   it('lets go of a preview by handle, of every one as the preview stops or the project closes, and of one being prepared meanwhile', async () => {
@@ -341,7 +366,9 @@ describe('live previews of branches’ designs (#5172)', () => {
     await c.releaseBranchPagePreview(a.handle, opening);
     expect(folders(dir)).toEqual([b.key]);
     expect(pins()).toBe(1);
-    expect(await c.prepareBranchPagePreview({ source: { conversationId: 'c_a', at: 'head' }, page: null, handle: a.handle }, opening)).toMatchObject({
+    expect(
+      await c.prepareBranchPagePreview({ source: { conversationId: 'c_a', at: 'head' }, page: null, handle: a.handle }, opening)
+    ).toMatchObject({
       ok: false,
       message: 'That preview is no longer there. Prepare it again.'
     });

@@ -480,7 +480,8 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
       return { ok: false, message: `That design can’t be shown: ${(e as Error).message}` };
     }
     // Reading fills a component's missing code with nothing: a state without it is damaged, not empty.
-    for (const def of Object.values(state.components)) if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
+    for (const def of Object.values(state.components))
+      if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
     const fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
     if (fatal) return { ok: false, message: `That design can’t be shown: ${fatal.message}` };
     const pin: DesignPin = { ref };
