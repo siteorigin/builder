@@ -274,6 +274,38 @@ describe('loading a theme pack release', () => {
     }
   });
 
+  it('loads a kit’s sample shop, its pictures the pack’s own, and refuses one that is not (#5045)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const dir = join(root, 'foundation');
+    const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
+    let media = '';
+    const shop = (image: unknown, handle = 'bread') => ({ collections: [{ handle, title: 'Bread', image }] });
+    edit(dir, (m) => {
+      media = m.media![0].id;
+      m.siteKits![0].shopSamples = shop({ assetId: `@media:${media}` }) as never;
+    });
+    expect((await load()).pack.siteKits![0].shopSamples).toEqual(shop({ assetId: `@media:${media}` }));
+    for (const [bad, reason] of [
+      [shop({ assetId: 'a_pic' }), /its sample shop shows "a_pic", which is not one of the pack's pictures/],
+      // An address outside the pack: never drawn into its covers, nor left out with its pictures.
+      [
+        shop({ url: 'https://example.com/bread.jpg' }),
+        /its sample shop shows "https:\/\/example\.com\/bread\.jpg", which is not one of the pack's pictures/
+      ],
+      // One in a product too.
+      [
+        { products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ url: 'https://example.com/loaf.jpg' }] }] },
+        /its sample shop shows "https:\/\/example\.com\/loaf\.jpg", which is not one of the pack's pictures/
+      ],
+      [shop({ assetId: '@media:nope' }), /its sample shop shows the sample picture "nope", which the pack does not have/],
+      [shop({ assetId: `@media:${media}` }, 'Bread Loaves'), /malformed at siteKits\.0\.shopSamples\.collections\.0\.handle/]
+    ] as const) {
+      edit(dir, (m) => (m.siteKits![0].shopSamples = bad as never));
+      await expect(load(), JSON.stringify(bad)).rejects.toThrow(reason);
+    }
+  });
+
   it('loads sample-content marks exactly as the author wrote them (issue #1639)', async () => {
     const root = tmp();
     const dir = await release(root, sampled());

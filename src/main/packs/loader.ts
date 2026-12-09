@@ -740,6 +740,20 @@ function checkContent(m: PackManifest, firstParty: boolean) {
       if (p.tree) tree(`${where}: the page "${p.key}"`, p.tree, keys, collections);
     }
     if (kit.covers) checkCovers(kit, where);
+    // Its sample shop's pictures are the theme's own (#5045): drawn offline into its covers, and left out with the
+    // theme's other pictures when a site is made without them.
+    if (kit.shopSamples) {
+      const images = [
+        ...(kit.shopSamples.collections ?? []).flatMap((c) => (c.image ? [c.image] : [])),
+        ...(kit.shopSamples.products ?? []).flatMap((p) => p.images ?? [])
+      ];
+      for (const img of images) {
+        const named = 'assetId' in img ? img.assetId : img.url;
+        if (!('assetId' in img) || CONTENT_REF_RE.exec(img.assetId)?.[1] !== 'media')
+          refuse(`${where}: its sample shop shows "${named}", which is not one of the pack's pictures (@media:<id>).`);
+      }
+      refs(`${where}: its sample shop`, kit.shopSamples);
+    }
   }
   for (const d of [
     m.defaults?.siteKit && !(m.siteKits ?? []).some((k) => k.id === m.defaults!.siteKit) ? `site kit "${m.defaults.siteKit}"` : '',

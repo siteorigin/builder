@@ -858,6 +858,44 @@ describe('a variant’s thumbnail (#3464)', () => {
     expect(keyContent(state, card, { style: 'default' })).toBe(keyContent(state, card));
   });
 
+  it('of a shop component is drawn again when the site’s sample shop or a picture of it changes (#5045)', () => {
+    const state = createStarterState('showcase', 'Bakery', false, 'foundation');
+    const grid = Object.values(state.components).find((d) => d.componentId === 'shop.collection-grid')!.id;
+    const hero = Object.values(state.components).find((d) => d.componentId === 'hero.split')!.id;
+    state.assets.assets.cover = {
+      id: 'cover',
+      name: 'c.webp',
+      file: 'static/images/c.webp',
+      mime: 'image/webp',
+      kind: 'image',
+      bytes: 1,
+      hash: 'one'
+    } as never;
+    const before = keyContent(state, grid);
+    const heroBefore = keyContent(state, hero);
+    state.site.shopSamples = { collections: [{ handle: 'bread', title: 'Bread', image: { assetId: 'cover' } }] };
+    const withShop = keyContent(state, grid);
+    expect(withShop).not.toBe(before);
+    // Another file under the same picture.
+    state.assets.assets.cover = { ...state.assets.assets.cover, hash: 'two' };
+    const rehashed = keyContent(state, grid);
+    expect(rehashed).not.toBe(withShop);
+    // The same file at another place.
+    state.assets.assets.cover = { ...state.assets.assets.cover, file: 'static/images/c2.webp' };
+    expect(keyContent(state, grid)).not.toBe(rehashed);
+    // A component that is not a shop's shows none of it.
+    expect(keyContent(state, hero)).toBe(heroBefore);
+    // A site with a store reads that instead.
+    const connected = {
+      ...state,
+      site: {
+        ...state.site,
+        shopify: { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' }
+      }
+    } as ProjectState;
+    expect(keyContent(connected, grid)).toBe(keyContent({ ...connected, site: { ...connected.site, shopSamples: undefined } }, grid));
+  });
+
   it('is drawn again when the option’s own style or the site’s brand changes, and its key falls back once the option is gone', () => {
     const { state, card, root } = withDark();
     const dark = variantKey(state, card, { style: 'dark' });

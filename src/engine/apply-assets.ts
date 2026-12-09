@@ -21,6 +21,7 @@ import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
 import { editProblem, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
 import { copyMime, isCopyMime } from '@shared/picture-formats';
 import type { ApplyContext, OpResult } from './apply-types';
+import { MAX_SAMPLE_ALT, shopSampleImages } from '@shared/shop-samples';
 import {
   batchAssetUsages,
   collectionEntries,
@@ -283,6 +284,17 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
       if (!left.trim()) {
         if (!now) altReview.push({ ...place, reason: 'missing', alt: left });
       } else if (alt !== was && alt !== now) altReview.push({ ...place, reason: 'custom', alt: left });
+    }
+    // The site's sample shop (#5045) shows the new picture wherever it showed the old one.
+    // Its description follows the new image's suggestion where it was the old one's, as a page's does.
+    for (const img of shopSampleImages(state.site.shopSamples) as Array<{ assetId: string; alt?: string }>) {
+      if (img.assetId !== op.assetId) continue;
+      img.assetId = op.withAssetId;
+      if (!op.keepAlt && typeof img.alt === 'string' && img.alt.trim() === was) {
+        // One too long for the catalogue to keep leaves the picture to take its product's or collection's name.
+        if (now && now.length <= MAX_SAMPLE_ALT) img.alt = now;
+        else delete img.alt;
+      }
     }
     // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
     const line = oneLine;

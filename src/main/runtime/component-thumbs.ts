@@ -21,6 +21,9 @@ import { getTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
 import { axesOf } from '@shared/variants';
 import { generateTokensCss, globalCssFile } from '@generator/index';
+import { showsShop } from '@generator/commerce';
+import { isShopifyConnection } from '@shared/shopify/connection';
+import { shopSampleAssetIds } from '@shared/shop-samples';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { tokenVar } from '@shared/styles';
 import { siteGlobalCss } from '@shared/site-code';
@@ -226,6 +229,18 @@ export function keyContent(state: ProjectState, definitionId: string, variants?:
           })
         ])
     : null;
+  // A shop component on a site with no store shows the site's own sample shop (#5045), with its pictures' files.
+  const samples = state.site.shopSamples;
+  const shop =
+    samples !== undefined && !isShopifyConnection(state.site.shopify) && defs.some(showsShop)
+      ? [
+          samples,
+          shopSampleAssetIds(samples).map((id) => {
+            const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : null;
+            return [id, a?.file ?? null, a?.hash ?? null];
+          })
+        ]
+      : null;
   // The default look's key leaves the selection out, so it is the one the component always had.
   return JSON.stringify([
     RECIPE,
@@ -235,7 +250,8 @@ export function keyContent(state: ProjectState, definitionId: string, variants?:
     siteDirection(state.site),
     json,
     assets,
-    ...(posts ? [posts] : [])
+    ...(posts ? [posts] : []),
+    ...(shop ? [{ shop }] : [])
   ]);
 }
 

@@ -255,6 +255,8 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
           };
         }
         if (!u.place) {
+          // The site's sample shop (#5045), which shows in the editor's shop components only.
+          if (u.shop) return { key, target: null, icon: 'site', where: 'Site', what: 'Sample shop' };
           if (t?.kind === 'pageSharing')
             return {
               key,

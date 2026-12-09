@@ -85,7 +85,11 @@ const CONTENT: ThemeContent = {
             entries: [{ title: 'First post', featuredImage: '@media:room' }],
             inMenu: true
           }
-        ]
+        ],
+        shopSamples: {
+          collections: [{ handle: 'bread', title: 'Bread by {siteName}', image: { assetId: '@media:room' }, products: ['loaf'] }],
+          products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId: '@media:room', alt: 'A loaf' }] }]
+        }
       },
       { header: (b) => [b.place('shell.header')], footer: (b) => [b.place('shell.footer', { tagline: 'Made by {siteName}' })] }
     )
@@ -257,11 +261,24 @@ describe('site kits', () => {
     const footer = Object.values(s.site.shell.footer.nodes)[0] as InstanceNode;
     expect(footer.props.tagline).toBe('Made by Kowhai Studio');
     expect(s.manifest.starterKit).toEqual({ theme: 'foundation', kit: 'mini' });
+    // Its sample shop (#5045), its pictures the theme's, as the site's own.
+    expect(s.site.shopSamples).toEqual({
+      collections: [
+        { handle: 'bread', title: 'Bread by Kowhai Studio', image: { assetId, alt: 'A bright room with a long table' }, products: ['loaf'] }
+      ],
+      products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId, alt: 'A loaf' }] }]
+    });
+    expect(validateState(s).filter((d) => d.code === 'SHOP_SAMPLES_INVALID')).toEqual([]);
   });
 
   it('without sample pictures make no library records and leave pictures empty', () => {
     const s = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
     expect(Object.keys(s.assets.assets)).toEqual([]);
+    // The sample shop shows its products and collections with none.
+    expect(s.site.shopSamples).toEqual({
+      collections: [{ handle: 'bread', title: 'Bread by Kowhai Studio', products: ['loaf'] }],
+      products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [] }]
+    });
     const home = Object.values(s.pages).find((p) => p.route === '/')!;
     expect((instances(s, home.id)[0].props.image as ImageValue).assetId).toBeNull();
   });
@@ -269,6 +286,28 @@ describe('site kits', () => {
   it('name the sample pictures they show', () => {
     const pack = getTheme('foundation');
     expect(kitMedia(pack, pack.siteKits![0])).toEqual(['room']);
+    // Its sample shop's alone (#5045).
+    const empty = { rootIds: [], nodes: {} };
+    expect(kitMedia(pack, { ...pack.siteKits![0], header: empty, footer: empty, pages: [], collections: [] })).toEqual(['room']);
+  });
+
+  it('keep their sample shop’s own words where the site’s name would make two options alike (#5045)', () => {
+    const pack = getTheme('foundation');
+    const kit = pack.siteKits![0];
+    const loaf = { handle: 'loaf', title: 'Loaf by {siteName}', price: '5', options: [{ name: 'Size', values: ['{siteName}', 'Large'] }] };
+    registerPacks(listThemes().map((p) => (p.id === pack.id ? { ...p, siteKits: [{ ...kit, shopSamples: { products: [loaf] } }] } : p)));
+    try {
+      expect(createStarterState('mini', 'Large', false, 'foundation').site.shopSamples!.products![0]).toMatchObject({
+        title: 'Loaf by {siteName}',
+        options: [{ name: 'Size', values: ['{siteName}', 'Large'] }]
+      });
+      expect(createStarterState('mini', 'Small', false, 'foundation').site.shopSamples!.products![0]).toMatchObject({
+        title: 'Loaf by Small',
+        options: [{ name: 'Size', values: ['Small', 'Large'] }]
+      });
+    } finally {
+      registerPacks(listThemes().map((p) => (p.id === pack.id ? pack : p)));
+    }
   });
 
   it('a chosen variation replaces the kit’s own, and null means none', () => {

@@ -40,6 +40,7 @@ import { dropOwnMenuLinks, followsPageOrder, dropHeaderLinks } from './header-or
 import { EngineError, getTree, fail, getNode, allTrees, findParent, subtreeIds } from './tree';
 import { clone } from './install';
 import type { ApplyContext } from './apply-types';
+import { shopSampleImageUses } from '@shared/shop-samples';
 
 /** Own-property lookup: externally supplied keys must never resolve to inherited prototype members. */
 export function own<T>(rec: Record<string, T>, key: string): T | undefined {
@@ -233,6 +234,8 @@ function pictureUses(state: ProjectState): Map<string, number> {
   // A retired author's portrait too: the posts that credit the author still show it (#4325).
   for (const id of authorAvatarIds(state)) count(id);
   for (const p of Object.values(state.pages)) if (p.seo.socialImage) count(p.seo.socialImage);
+  // The site's sample shop (#5045): its collections' covers and its products' pictures.
+  for (const id of shopSampleImageUses(state)) count(id);
   for (const e of collectionEntries(state)) {
     if (typeof e.featuredImage === 'string' && e.featuredImage) count(e.featuredImage);
     const sharing = entrySharingImage(e);

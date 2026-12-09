@@ -90,6 +90,7 @@ import {
   withheldRoutes,
   withheldStaticFiles
 } from './export';
+import { withoutShopSamples } from '@shared/shop-samples';
 
 /**
  * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
@@ -241,7 +242,8 @@ export function publicationState(state: ProjectState): ProjectState {
   // the publication's redirects, since it carries no record; which ones the author dropped is the project's.
   // Nor the password's hash (#2618), kept for the next time the site is protected: a public repository would let anyone
   // guess at it.
-  const { droppedAddresses: _dropped, password: _password, ...shownSite } = live.site;
+  // Nor its sample shop (#5045), which only the editor shows.
+  const { droppedAddresses: _dropped, password: _password, ...shownSite } = withoutShopSamples(live).site;
   void _dropped;
   void _password;
   const redirects = [

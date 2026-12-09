@@ -400,7 +400,7 @@ export function kitMedia(pack: ThemePack, kit: SiteKit): string[] {
   const collectionLayouts = (kit.collections ?? []).flatMap((c) =>
     [c.entryLayout, c.archiveLayout].map((id) => pack.collectionLayouts?.find((l) => l.id === id))
   );
-  return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts]);
+  return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts, kit.shopSamples]);
 }
 
 /**

@@ -16,6 +16,7 @@ import { galleryRows } from '@shared/gallery-field';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
 import { projectAuthors } from '@shared/authors';
 import { backgroundAssetIds, isBackgroundImageValue } from '@shared/background-image';
+import { shopSampleImageUses } from '@shared/shop-samples';
 
 /**
  * A use in a collection entry: its featured image, the image it is shared with, the `n`th picture in its text
@@ -47,6 +48,8 @@ export interface EntryImagePlace {
  */
 export type ImageUse = {
   target: ImageUseTarget | null;
+  /** A picture of the site's sample shop (#5045): changed only with every other use. */
+  shop?: true;
   entry?: EntryImagePlace;
   /** A style rule's background image, and the rule that holds it, where a replacement writes its new value. */
   background?: true;
@@ -371,6 +374,7 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   for (const a of Object.values(projectAuthors(state)))
     if (a.avatar === assetId) out.push({ target: { kind: 'authorAvatar', authorId: a.id } });
   out.push(...entryImageUses(state, assetId));
+  for (const id of shopSampleImageUses(state)) if (id === assetId) out.push({ target: null, shop: true });
   return out;
 }
 

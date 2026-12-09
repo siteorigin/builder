@@ -8,6 +8,7 @@ import { APPEAR_PRESETS, COMPONENT_CATEGORIES, MOTION_SPEEDS, SLOT_PRIMITIVES } 
 import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE, STATIC_HTML_CHECK_KINDS } from '@catalogue/pack';
 import { COVER_VIEWPORTS, PAGE_LAYOUT_CATEGORIES, SITE_TYPES, type CoverViewport } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
+import { SHOP_SAMPLES_SCHEMA } from '@shared/shop-samples';
 
 const ID = z
   .string()
@@ -234,7 +235,8 @@ const siteKit = z.strictObject({
   covers: z
     .array(kitCover)
     .max(60 * Object.keys(COVER_VIEWPORTS).length)
-    .optional()
+    .optional(),
+  shopSamples: SHOP_SAMPLES_SCHEMA.optional()
 });
 
 export const manifestSchema = z.strictObject({

@@ -13,7 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { defFile } from '@shared/component-paths';
 import { createStarterState } from '@catalogue/starters';
-import type { ProjectState } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { ShopSamples } from '@shared/shop-samples';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import multiVariant from './fixtures/shopify/product.multi-variant.json';
 import cartCreated from './fixtures/shopify/cart.create.json';
@@ -65,7 +66,7 @@ function site(shopify?: ShopifyConnection): ProjectState {
 async function bundle(state: ProjectState, instrument: boolean, alone = false): Promise<string> {
   const files = generateProject(state, { instrument, ...(alone ? { shopSamples: true } : {}) });
   const of = (id: string) => defFile(Object.values(state.components).find((c) => c.componentId === id)!);
-  const ids = ['shop.product-details', 'shop.product-grid', 'shop.collection-filters', 'shop.search', 'shop.price'];
+  const ids = ['shop.product-details', 'shop.product-grid', 'shop.collection-filters', 'shop.search', 'shop.price', 'shop.collection-grid'];
   // The site's real shared cart around the components, as its layout makes it, when the site has one and the page asks.
   const cart = files.has(CART_FILE)
     ? `import { provideShopifyCart } from ${JSON.stringify(posix.relative('src/lib/harness', CART_FILE))};
@@ -87,6 +88,7 @@ async function bundle(state: ProjectState, instrument: boolean, alone = false): 
 	import Search from ${JSON.stringify('../../../' + of('shop.search'))};
 	import Price from ${JSON.stringify('../../../' + of('shop.price'))};
 	import Card from ${JSON.stringify(posix.relative('src/lib/harness', `${RUNTIME_DIR}/ShopCard.svelte`))};
+	import Collections from ${JSON.stringify('../../../' + of('shop.collection-grid'))};
 	let { kind, props: first } = $props();
 	let props = $state.raw(first);
 	window.change = (next) => (props = next);
@@ -95,6 +97,7 @@ async function bundle(state: ProjectState, instrument: boolean, alone = false): 
 {:else if kind === 'grid'}<Grid {...props}>{#snippet slot_filters()}<Filters />{/snippet}</Grid>
 {:else if kind === 'search'}<Search {...props} />
 {:else if kind === 'card'}<Card {...props} />
+{:else if kind === 'collections'}<Collections {...props} />
 {:else}<Price />{/if}`;
   expect(ids.every((id) => files.has(of(id)))).toBe(true);
   files.set('src/lib/harness/Harness.svelte', harness);
@@ -214,18 +217,73 @@ const collectionStore: Store = (op, v) => {
 };
 const COLLECTION_BINDING = { kind: 'collection', connectionId: 'demo', id: COLLECTION.id, handle: 'candles' };
 
+/** A bakery's own sample shop (#5045): its collections, a cover from the project's images, and products with and without options. */
+const BAKERY: ShopSamples = {
+  collections: [
+    { id: 'gid://shopify/Collection/1', handle: 'bread', title: 'Bread', image: { assetId: 'img-bread' }, products: ['sourdough', 'rye'] },
+    { handle: 'pastries', title: 'Pastries', products: ['croissant'] },
+    { handle: 'cakes', title: 'Cakes' }
+  ],
+  products: [
+    {
+      handle: 'sourdough',
+      title: 'Sourdough loaf',
+      price: '8.5',
+      images: [{ url: 'https://example.com/sourdough.jpg', alt: 'A loaf' }],
+      options: [{ name: 'Loaf size and how it is sliced for you', values: ['Small, sliced', 'Large, whole'] }]
+    },
+    { handle: 'rye', title: 'Dark rye', price: '9', available: false },
+    { handle: 'croissant', title: 'Butter croissant', price: '3.2' }
+  ]
+};
+/** The bakery, with no store, its cover one of the project's own pictures. */
+function bakery(): ProjectState {
+  const s = site();
+  s.assets.assets['img-bread'] = {
+    id: 'img-bread',
+    name: 'bread.webp',
+    file: 'static/images/bread.webp',
+    mime: 'image/webp',
+    kind: 'image',
+    bytes: 100,
+    width: 800,
+    height: 600,
+    hash: 'bread'
+  } as AssetRecord;
+  s.site.shopSamples = structuredClone(BAKERY);
+  return s;
+}
+/** A binding a site kept from a store it is no longer connected to: its ID is the store's, not the samples'. */
+const bound = (
+  kind: 'collection' | 'product',
+  handle: string,
+  id = `gid://shopify/${kind === 'product' ? 'Product' : 'Collection'}/999`
+) => ({
+  kind,
+  connectionId: 'gone',
+  id,
+  handle
+});
+
 describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   let browser: Browser;
   let website: string;
   let editor: string;
   let editorWithStore: string;
   let editorAlone: string;
+  let editorBakery: string;
+  let editorShelves: string;
   beforeAll(async () => {
-    [website, editor, editorWithStore, editorAlone] = await Promise.all([
+    // A site that supplies its collections and no products.
+    const shelves = site();
+    shelves.site.shopSamples = { collections: [{ handle: 'bread', title: 'Bread' }] };
+    [website, editor, editorWithStore, editorAlone, editorBakery, editorShelves] = await Promise.all([
       bundle(site(MOCK), false),
       bundle(site(), true),
       bundle(site(MOCK), true),
-      bundle(site(), true, true)
+      bundle(site(), true, true),
+      bundle(bakery(), true),
+      bundle(shelves, true)
     ]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
@@ -927,6 +985,133 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await page.close();
       await alone.page.close();
     }
+  });
+
+  describe('with the site’s own samples (#5045)', () => {
+    const titles = (page: Page, selector: string) => page.locator(selector).allInnerTexts();
+
+    it('shows the collections a section is bound to, in its order, with their covers and addresses', async () => {
+      const rows = [
+        { collection: bound('collection', 'cakes') },
+        { collection: bound('collection', 'bread', 'gid://shopify/Collection/1') }
+      ];
+      const { page, asked, errors } = await open('collections', { collections: rows }, () => null, { script: editorBakery });
+      try {
+        await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Cakes', 'Bread']);
+        const links = await page.locator('.collection-grid__title').all();
+        expect(await Promise.all(links.map((l) => l.getAttribute('href')))).toEqual(['/collections/cakes', '/collections/bread']);
+        expect(await page.locator('img.collection-grid__image').getAttribute('src')).toBe('/images/bread.webp');
+        // Another choice of collections, in the same placement, shows those: a binding the samples don't have shows nothing.
+        await page.evaluate(
+          `window.change(${JSON.stringify({ collections: [{ collection: bound('collection', 'pastries') }, { collection: bound('collection', 'cookies') }] })})`
+        );
+        await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Pastries']);
+        // None chosen: the site's first ones, as many as the section shows.
+        await page.evaluate(`window.change(${JSON.stringify({ collections: [], count: 2 })})`);
+        await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Bread', 'Pastries']);
+        expect(asked).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('shows a collection’s own products, the products chosen, and nothing for a collection the samples don’t have', async () => {
+      const { page, asked } = await open('grid', { source: 'collection', collection: bound('collection', 'bread') }, () => null, {
+        script: editorBakery
+      });
+      try {
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf', 'Dark rye']);
+        expect(await page.locator('.shop-card__link').first().getAttribute('href')).toBe('/products/sourdough');
+        await page.evaluate(
+          `window.change(${JSON.stringify({ source: 'manual', products: [{ product: bound('product', 'croissant') }, { product: bound('product', 'sourdough') }, { product: bound('product', 'croissant') }] })})`
+        );
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Butter croissant', 'Sourdough loaf']);
+        await page.evaluate(`window.change(${JSON.stringify({ source: 'collection', collection: bound('collection', 'scones') })})`);
+        await expect.poll(() => page.locator('.shop-card__title').count()).toBe(0);
+        expect(await page.locator('.shop-note').innerText()).not.toBe('');
+        expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('sorts and filters a collection’s products, and keeps every product a grid of chosen ones names', async () => {
+      const { page, asked } = await open(
+        'grid',
+        { source: 'collection', collection: bound('collection', 'bread'), address: 'bakes' },
+        () => null,
+        {
+          script: editorBakery
+        }
+      );
+      try {
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf', 'Dark rye']);
+        await page.getByRole('combobox', { name: 'Sort by' }).selectOption('price-down');
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Dark rye', 'Sourdough loaf']);
+        await page.getByRole('checkbox', { name: /In stock/ }).check();
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf']);
+        // The same placement, now showing products chosen one by one: a sold-out one stays, whatever was filtered before.
+        await page.evaluate(
+          `window.change(${JSON.stringify({ source: 'manual', address: 'bakes', products: [{ product: bound('product', 'croissant') }, { product: bound('product', 'rye') }] })})`
+        );
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Butter croissant', 'Dark rye']);
+        expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('with collections and no products, shows nothing for a collection it lacks, and the built-in products in one it has', async () => {
+      const { page } = await open('grid', { source: 'collection', collection: bound('collection', 'scones') }, () => null, {
+        script: editorShelves
+      });
+      try {
+        await page.locator('.shop-note').waitFor();
+        await expect.poll(() => page.locator('.shop-card__title').count()).toBe(0);
+        await page.evaluate(`window.change(${JSON.stringify({ source: 'collection', collection: bound('collection', 'bread') })})`);
+        await expect.poll(() => titles(page, '.shop-card__title').then((t) => t[0])).toBe('Sample product one');
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('shows a product’s own options, and none for a product with nothing to choose', async () => {
+      const { page, asked, errors } = await open('details', { product: bound('product', 'sourdough') }, () => null, {
+        script: editorBakery
+      });
+      try {
+        await page.getByRole('heading', { name: 'Sourdough loaf' }).waitFor();
+        expect(await text(page, 'fieldset > legend')).toContain('Loaf size and how it is sliced for you');
+        expect(await text(page, '.shop-price')).toBe('$8.50');
+        expect(await page.locator('.shop-gallery__image').getAttribute('src')).toBe('https://example.com/sourdough.jpg');
+        // Another product in the same placement: its own price, and no choice to make.
+        await page.evaluate(`window.change(${JSON.stringify({ product: bound('product', 'croissant') })})`);
+        await page.getByRole('heading', { name: 'Butter croissant' }).waitFor();
+        expect(await page.locator('fieldset').count()).toBe(0);
+        expect(await text(page, '.shop-price')).toBe('$3.20');
+        expect(await page.locator('.shop-buy__button').isEnabled()).toBe(true);
+        // Sold out, as the samples say.
+        await page.evaluate(`window.change(${JSON.stringify({ product: bound('product', 'rye') })})`);
+        await page.getByRole('heading', { name: 'Dark rye' }).waitFor();
+        expect(await page.locator('.shop-buy__button').isDisabled()).toBe(true);
+        expect(asked).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('finds the site’s own products by their titles', async () => {
+      const { page, asked } = await open('search', { variant_layout: 'suggestions' }, () => null, { script: editorBakery });
+      try {
+        await page.getByRole('searchbox').pressSequentially('rye', { delay: 20 });
+        await expect.poll(() => titles(page, '.shop-search__link')).toEqual(['Dark rye']);
+        expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
   });
 
   const NOTICE = '[data-so-shop-samples]';
