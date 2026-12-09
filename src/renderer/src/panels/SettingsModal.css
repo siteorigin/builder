@@ -807,6 +807,15 @@
     box-shadow: inset 0 0 0 1px var(--border);
     overflow: hidden;
   }
+  /* Its default kit's cover (#4990): Home's first screen in the same frame, from the top left. */
+  .my-theme-shot > .kit-cover {
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .my-theme-shot > .kit-cover > img {
+    object-position: left top;
+  }
   .my-theme-shot img {
     display: block;
     width: 100%;

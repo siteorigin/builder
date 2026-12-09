@@ -388,6 +388,11 @@
   .np-start-head > .field-label {
     flex: none;
   }
+  .np-preview-kit {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: 12px;
+  }
   .np-theme-note {
     min-width: 0;
     margin: 0;
@@ -526,6 +531,21 @@
     padding: 16px 16px 0;
     overflow: hidden;
     background: var(--panel-2);
+  }
+  /* A kit pictured by its release's cover of Home (#4990), on the same desk as the drawn starters beside it: the cover
+     a sheet from the top of the frame, cut by its bottom edge, its left side kept where a site's name and heading sit. */
+  .starter-art.cover {
+    display: block;
+  }
+  .starter-art.cover > .kit-cover {
+    height: calc(100% + 1px);
+    border-radius: 3px 3px 0 0;
+    box-shadow:
+      var(--shadow-sm),
+      0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+  }
+  .starter-art.cover > .kit-cover > img {
+    object-position: left top;
   }
   .starter-art.blank {
     justify-content: center;

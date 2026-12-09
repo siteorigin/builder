@@ -9,6 +9,7 @@ import { listThemes } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { usePackPreview } from '../components/PackPreview';
+import { defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
 
 function count(n: number | undefined, one: string, many = `${one}s`): string | null {
   return n ? `${n} ${n === 1 ? one : many}` : null;
@@ -27,9 +28,22 @@ export function themeContents(t: ThemePack): string {
     .join(', ');
 }
 
+/** A theme's thumbnail drawn when its pack was built: its default kit's, for a release without covers. */
+function KitThumb({ theme, file }: { theme: ThemePack; file: string | undefined }) {
+  const shot = usePackPreview(file ? theme.id : undefined, file);
+  return shot ? (
+    <span className="my-theme-shot" aria-hidden="true">
+      <img src={shot} alt="" draggable={false} />
+    </span>
+  ) : null;
+}
+
 function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean; onRemove?: () => void }) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
-  const shot = usePackPreview(kit?.preview ? theme.id : undefined, kit?.preview);
+  // Its default kit's Home as the release drew it (#4990), each of the kit's pages a click away.
+  const covers = defaultKitCovers(theme);
+  const [inspecting, setInspecting] = useState(false);
+  const thumb = <KitThumb theme={theme} file={kit?.preview} />;
   const source =
     theme.source === 'bundled'
       ? 'Comes with SiteOrigin Builder'
@@ -40,11 +54,7 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
           : 'Installed';
   return (
     <li className="settings-row my-theme">
-      {shot ? (
-        <span className="my-theme-shot" aria-hidden="true">
-          <img src={shot} alt="" draggable={false} />
-        </span>
-      ) : null}
+      {covers ? <KitCoverCard className="my-theme-shot" pages={covers.pages} fallback={thumb} /> : thumb}
       <span className="my-theme-text">
         <span className="my-theme-head">
           <span className="settings-row-label">{theme.name}</span>
@@ -55,10 +65,30 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
         <span className="field-hint">{theme.description}</span>
         <span className="field-hint">{themeContents(theme)}</span>
       </span>
+      {covers && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-haspopup="dialog"
+          aria-label={`Preview pages of ${theme.name}’s ${covers.kit.name} site kit`}
+          onClick={() => setInspecting(true)}
+        >
+          Preview pages
+        </button>
+      )}
       {onRemove && (
         <button type="button" className="btn btn-sm" aria-label={`Remove ${theme.name}`} onClick={onRemove} disabled={inUse}>
           Remove
         </button>
+      )}
+      {inspecting && covers && (
+        <KitCoverDialog
+          title={covers.kit.name}
+          subtitle={`A site kit of the ${theme.name} theme`}
+          pages={covers.pages}
+          variation={installedVariation(theme, covers.kit.variation, covers.kit.variation)}
+          onClose={() => setInspecting(false)}
+        />
       )}
     </li>
   );

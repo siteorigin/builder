@@ -1,0 +1,148 @@
+@layer components {
+  /* ---------- A site kit's covers (#4990) ---------- */
+  /* One cover in a frame of its own size: the site's first screen, cut by the frame rather than squeezed, on a quiet
+     ground while it loads, so the frame holds still from the first render. */
+  .kit-cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+  .kit-cover > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+  }
+  .kit-cover > .spinner {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+  }
+  .kit-cover-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-align: center;
+    text-wrap: pretty;
+  }
+
+  /* At a glance: Home on a desktop, filling the card's picture area from the top, and the style named on it. */
+  .kit-cover-card {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: var(--panel-2);
+  }
+  .kit-cover-card > .kit-cover {
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .kit-cover-card > .kit-variation {
+    position: absolute;
+    inset-inline-start: 8px;
+    inset-block-end: 8px;
+    max-width: calc(100% - 16px);
+    padding: 3px 8px 3px 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--raised) 92%, transparent);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .kit-variation {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .kit-variation-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kit-variation-note {
+    color: var(--text-3);
+  }
+  .kit-swatches {
+    display: inline-flex;
+    flex: none;
+  }
+  .kit-swatches i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+  }
+  .kit-swatches i + i {
+    margin-inline-start: -4px;
+  }
+
+  /* Inspected: the pages by title, then the chosen one on a desktop and a phone, side by side at one height. */
+  .kit-inspect {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .kit-inspect-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    min-width: 0;
+  }
+  .kit-inspect-bar > .kit-variation {
+    flex-wrap: wrap;
+  }
+  .kit-screens {
+    display: grid;
+    /* The desktop and phone covers' own proportions (1280×800 and 390×844), so both stand the same height. */
+    grid-template-columns: minmax(0, 3.47fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .kit-screen {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+  }
+  .kit-screen figcaption {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .kit-cover-none[data-viewport='desktop'] {
+    aspect-ratio: 1280 / 800;
+  }
+  .kit-cover-none[data-viewport='phone'] {
+    aspect-ratio: 390 / 844;
+  }
+  .kit-inspect-empty {
+    margin: 0;
+    color: var(--text-2);
+  }
+  @media (forced-colors: active) {
+    .kit-cover {
+      border: 1px solid CanvasText;
+    }
+  }
+}

@@ -30,10 +30,11 @@ import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { StyleVariation } from '@catalogue/content';
-import { defaultTheme, getTheme, listThemes, type ThemePack } from '@catalogue/index';
+import { defaultTheme, findTheme, getTheme, listThemes, type ThemePack } from '@catalogue/index';
 import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
+import { installedKitCovers } from '@catalogue/kit-covers';
 import { isImeComposing } from '../lib/ime';
 import { rowStep } from '../lib/row-keys';
 import { endEditingHold, settleEdits } from '../lib/leave';
@@ -43,6 +44,7 @@ import { damagedReply, reopenRepaired } from '../lib/damaged-project';
 import { savedAt } from '../lib/versions';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
+import { hasCovers, installedVariation, KitCoverCard, KitCoverDialog } from './KitCoverPreview';
 import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
@@ -333,6 +335,42 @@ function StarterArt({
         </div>
       )}
     </div>
+  );
+}
+
+/** A kit starter's covers from the theme's installed release (#4990); none for the blank site, the showcase or a kit without. */
+function starterCovers(themeId: string, starter: StarterId) {
+  const theme = findTheme(themeId);
+  const kit = theme?.siteKits?.find((k) => k.id === starter);
+  return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit) } : null;
+}
+
+/**
+ * What a starter makes, as New project pictures it: a site kit by its release's own cover of Home (#4990), with the
+ * style it will be made in named beside it; the blank site, the showcase and a kit its release drew no covers of by
+ * StarterArt.
+ */
+function StarterPicture({
+  starter,
+  siteName,
+  themeId,
+  variation
+}: {
+  starter: StarterId;
+  siteName: string;
+  themeId: string;
+  variation?: string;
+}) {
+  const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
+  const covers = starterCovers(themeId, starter);
+  if (!covers || !hasCovers(covers.pages)) return art;
+  return (
+    <KitCoverCard
+      className="starter-art cover"
+      pages={covers.pages}
+      variation={installedVariation(covers.theme, variation, covers.kit.variation)}
+      fallback={art}
+    />
   );
 }
 
@@ -1450,6 +1488,10 @@ function NewProjectForm({
   const shownFor = (id: StarterId) =>
     id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined;
   const shownVariation = shownFor(starter);
+  // The chosen kit's covers, which Preview pages shows each of on a desktop and a phone (#4990).
+  const chosenCovers = starterCovers(theme.id, starter);
+  const inspectable = chosenCovers && hasCovers(chosenCovers.pages) ? chosenCovers : null;
+  const [inspecting, setInspecting] = useState(false);
   const [images, setImages] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -1733,7 +1775,7 @@ function NewProjectForm({
       >
         {status}
         <div className={`setup${cancelling && !lastStep ? ' stopping' : ''}`}>
-          <StarterArt starter={starter} siteName={name} themeId={theme.id} variation={shownVariation} />
+          <StarterPicture starter={starter} siteName={name} themeId={theme.id} variation={shownVariation} />
           <div className="setup-main">
             <ol id="setup-steps" className="progress-steps">
               {STEPS.map((s, i) => {
@@ -1948,7 +1990,27 @@ function NewProjectForm({
                 <span className="np-theme-name">{theme.name} theme.</span> {theme.description}
               </p>
             )}
+            {/* Outside the radio group, so each card stays one control: it previews the kit chosen there. */}
+            {inspectable && (
+              <button
+                type="button"
+                className="link-btn np-preview-kit"
+                aria-haspopup="dialog"
+                onClick={() => setInspecting(true)}
+              >
+                Preview {inspectable.kit.name} pages
+              </button>
+            )}
           </div>
+          {inspecting && inspectable && (
+            <KitCoverDialog
+              title={inspectable.kit.name}
+              subtitle={`A site kit of the ${theme.name} theme`}
+              pages={inspectable.pages}
+              variation={installedVariation(theme, shownVariation, inspectable.kit.variation)}
+              onClose={() => setInspecting(false)}
+            />
+          )}
           <div
             className="starter-grid"
             role="radiogroup"
@@ -1983,7 +2045,7 @@ function NewProjectForm({
                   tabIndex={on ? 0 : -1}
                   onClick={() => setStarter(s.id)}
                 >
-                  <StarterArt starter={s.id} siteName={name} themeId={theme.id} variation={shownFor(s.id)} />
+                  <StarterPicture starter={s.id} siteName={name} themeId={theme.id} variation={shownFor(s.id)} />
                   <span className="copy">
                     <span className="title-row">
                       <span className="mark" aria-hidden="true">

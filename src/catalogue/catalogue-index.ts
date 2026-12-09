@@ -108,6 +108,7 @@ export interface CatalogueKit {
   description: string;
   siteTypes: SiteType[];
   tags: string[];
+  /** Its pages in the kit's order, Home (the page at `/`) first: a picker leads with the first page's cover. */
   pages: { key: string; title: string }[];
   /** The style variation it applies, one of the release's `styleVariations`. */
   variation?: string;
