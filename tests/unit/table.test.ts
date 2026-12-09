@@ -883,7 +883,7 @@ describe('group headings (#5043)', () => {
         x.locator.at === 'table-cell' && x.locator.rowId === rowId ? [[x.locator.columnId, x.label]] : []
       );
     expect(cells(blanked)).toHaveLength(t.columns.length);
-    expect(cells(after)).toEqual([[t.columns[0].id, expect.stringContaining('row 1, group heading')]]);
+    expect(cells(after)).toEqual([[t.columns[0].id, expect.stringContaining('group heading, row 1')]]);
   });
 });
 

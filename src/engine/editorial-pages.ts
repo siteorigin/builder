@@ -320,7 +320,9 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
             push({
               locator: { at: 'table-cell', nodeId: node.id, prop, rowId: row.id, columnId: group },
               kind: 'cell',
-              label: label(`${name}: row ${r + 1}, group heading`, prop),
+              // Never spelled as an ordinary cell's ("row 1, Region"), whatever a column is named: pageBriefHolds tells
+              // the two apart by it.
+              label: label(`${name}: group heading, row ${r + 1}`, prop),
               value: toEditorialRun(cellSpans(own(row.cells, group)))
             });
             return;
