@@ -1193,10 +1193,14 @@ export interface SavedAltReview {
   picture?: string;
 }
 
-/** The installed release of a theme that can't make a starting point (#5142): a later release is asked afresh. */
+/**
+ * The installed release of a theme that can't make a starting point (#5142), by its version and its `pack.json` digest
+ * (null for a pack without one): any other release, a rebuild under the same version included, is asked afresh.
+ */
 export interface StarterRefusal {
   themeId: string;
   version: string;
+  digest: string | null;
 }
 
 export interface CreateProjectOptions {

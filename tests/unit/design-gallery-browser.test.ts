@@ -297,12 +297,15 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       root.style.overflowX = 'clip';
       seen.push(name(window.__scrollingAncestor(grid)));
       root.style.overflowX = '';
+      root.style.overflowY = 'clip';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowY = '';
       document.body.style.overflow = '';
       seen.push(name(window.__scrollingAncestor(grid)));
       host.style.overflow = '';
       return seen;
     })()`);
-    expect(scrollers).toEqual(['page', 'body', 'page']);
+    expect(scrollers).toEqual(['page', 'body', 'body', 'page']);
     // The editor's code was never part of it.
     expect(resolved.filter((id) => /editor-module|editor-entry/.test(id))).toEqual([]);
   });

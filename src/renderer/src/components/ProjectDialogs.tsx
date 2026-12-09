@@ -1134,13 +1134,17 @@ function NewProjectForm({
   // The gallery's themes, controls and the design opened, as any host of the gallery holds them (#5142). A redesign's
   // point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
   // The starting points the engine refused as one was being made (#5142), each with the installed release that refused
-  // it: left out of the gallery while that release is installed. Another release, installed since, is asked afresh.
+  // it: left out of the gallery while that release is installed. Another release (a rebuild of the same version too),
+  // installed since, is asked afresh.
   const packs = useStore((s) => s.packs);
   const [refusals, setRefusals] = useState<ReadonlyArray<StarterRefusal & { starter: StarterId }>>([]);
   const refused = useMemo(() => {
     const map = new Map<string, Set<StarterId>>();
-    for (const r of refusals)
-      if (findTheme(r.themeId)?.version === r.version) map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
+    for (const r of refusals) {
+      const now = findTheme(r.themeId);
+      if (now && now.version === r.version && (now.digest ?? null) === r.digest)
+        map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
+    }
     return map;
   }, [refusals, packs]); // eslint-disable-line react-hooks/exhaustive-deps -- read again whenever the installed themes change
   const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });

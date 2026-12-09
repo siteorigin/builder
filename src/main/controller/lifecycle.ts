@@ -900,10 +900,13 @@ class StarterGoneError extends Error {
   }
 }
 
-/** The installed release a starting point was checked against, by the theme asked for or the default: null if none is. */
+/**
+ * The installed release a starting point was checked against: the theme asked for, or the default as `starterProblem`
+ * takes it. Null when there is none.
+ */
 function checkedRelease(themeId: string | undefined): StarterRefusal | null {
-  const theme = themeId === undefined ? listThemes().find((t) => !t.devOnly) : findTheme(themeId);
-  return theme ? { themeId: theme.id, version: theme.version } : null;
+  const theme = themeId === undefined ? (listThemes().find((t) => !t.devOnly) ?? listThemes()[0]) : findTheme(themeId);
+  return theme ? { themeId: theme.id, version: theme.version, digest: theme.digest ?? null } : null;
 }
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */

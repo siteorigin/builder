@@ -1186,7 +1186,9 @@ describe('the theme a new project starts with (#390)', () => {
     vi.spyOn(themeHolds, 'hold').mockImplementationOnce(async () => {
       registerPacks(
         listThemes().map((t) =>
-          t.id === 'foundation' ? { ...t, version: releaseVersion, siteKits: t.siteKits?.filter((k) => k.id !== 'business') } : t
+          t.id === 'foundation'
+            ? { ...t, version: releaseVersion, digest: 'no-business', siteKits: t.siteKits?.filter((k) => k.id !== 'business') }
+            : t
         )
       );
       return hold();
@@ -1195,7 +1197,7 @@ describe('the theme a new project starts with (#390)', () => {
       expect(await c.create({ ...opts(replacedIn), themeId: 'foundation' })).toEqual({
         ok: false,
         message: expect.stringMatching(/no starting point "business"/),
-        starterRefused: { themeId: 'foundation', version: releaseVersion }
+        starterRefused: { themeId: 'foundation', version: releaseVersion, digest: 'no-business' }
       });
       expect(readdirSync(replacedIn)).toEqual([]);
     } finally {
