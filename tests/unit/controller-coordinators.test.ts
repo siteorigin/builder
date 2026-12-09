@@ -195,6 +195,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     delegated: [
       'apply',
       'saveWhileAsking',
+      'checkThemeSwitch',
       'undo',
       'redo',
       'undoEntry',

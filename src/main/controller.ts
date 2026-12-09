@@ -1286,6 +1286,10 @@ export class Controller {
     return this.editing.redo(expected);
   }
 
+  checkThemeSwitch(themeId: unknown, opening: unknown, revision: unknown): Promise<ApplyResult> {
+    return this.editing.checkThemeSwitch(themeId, opening, revision);
+  }
+
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {
     return this.editing.undoEntry(entryId, key);
   }

@@ -1998,6 +1998,12 @@ export class ProjectSession extends EventEmitter {
        * automatically for a picture an import added (#4269), which Undo of the import takes with it. Only with `history: false`.
        */
       amendHistory?: boolean;
+      /**
+       * Only ask whether the batch would land (#4992): it is checked in its turn as it would be saved, every refusal
+       * answered as it would be, and answered ok just before anything is saved, its Saved version included. Nothing of
+       * the project changes. Site styles' theme picker asks it of a switch before offering one.
+       */
+      checkOnly?: boolean;
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -2818,6 +2824,8 @@ export class ProjectSession extends EventEmitter {
               };
             }
           }
+          // Asked only whether it would land: it would, and nothing is saved.
+          if (opts.checkOnly) return { ok: true, revision: this.revision };
           // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there
           // already holding exactly that stands for it. If it can't be saved, the theme stays as it is. An AI request's own
           // switch is not saved so: its documents are provisional, and stopping it, or Undo, takes the whole request back.
