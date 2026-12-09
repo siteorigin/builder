@@ -919,7 +919,9 @@ export async function renderKitPictures(
         viewport,
         html,
         ...(opts.covers !== false
-          ? { cover: { file: coverFile(kit.id, page.key, viewport, variation), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) } }
+          ? {
+              cover: { file: coverFile(kit.id, page.key, viewport, variation), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) }
+            }
           : {}),
         // A capture shows the kit in its own style only.
         ...(opts.captures && variation === undefined

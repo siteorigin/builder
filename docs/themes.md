@@ -564,7 +564,7 @@ launch reads pictures from its fixture's `images/` folder, each file named by it
 
 Besides its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
 gallery can show a page below its first screen. `renderPreviews(pack, files, cacheDir, { captures: true })`
-(`scripts/packs/previews.ts`) draws them in the same pass as the covers, each page loaded once for both, and returns
+(`scripts/packs/previews.ts`) draws them in the kit's own style, in the same pass as the covers, each page loaded once for both, and returns
 them as `captures`; `writeCaptures(dir, captures, { id, version, digest })` writes them into a folder of the build's
 output: `captures/<viewport>.<kit>.<page>.webp` (`captureFile`) and `captures.json`, which names the release they show
 (theme, version and manifest digest) and lists each capture with its kit, page, screen, size in pixels, whether it was
