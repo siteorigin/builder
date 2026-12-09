@@ -220,6 +220,23 @@ describe('on this computer’s model', () => {
     expect(next.waiting).toEqual([{ id: 'F', position: 1 }]);
   });
 
+  it('never puts a local edit behind a hosted edit sent after it, though a question shares more', () => {
+    // A local question goes. A local edit, a hosted edit and a question sharing the most with the one going wait.
+    const going = run('A', 'ask', 'local', true, ['a1', 'A']);
+    const plan = planRuns(
+      [
+        going,
+        run('L', 'edit', 'local', false, ['l1', 'L']),
+        run('H', 'edit', 'hosted', false, ['h1', 'H']),
+        run('Q', 'ask', 'local', false, ['a1', 'A', 'Q'])
+      ],
+      null
+    );
+    // The question may not take the local edit's place: the hosted edit would then change the site first.
+    expect(plan.start).toEqual([]);
+    expect(plan.waiting.map((w) => w.id)).toEqual(['L', 'H', 'Q']);
+  });
+
   it('counts every request a waiting one waits for, through those it waits behind', () => {
     // A hosted edit goes; a hosted edit, a local edit and a local question wait. The question waits for the local edit,
     // which waits for the hosted one.
@@ -236,6 +253,25 @@ describe('on this computer’s model', () => {
       { id: 'H', position: 1 },
       { id: 'L', position: 2 },
       { id: 'Q', position: 3 }
+    ]);
+  });
+
+  it('counts a hosted edit behind the local requests that the local edit ahead of it waits for', () => {
+    // A local question goes; a local question, a local edit and a hosted edit wait. The hosted edit waits for the edit,
+    // which waits for the question ahead of it on this computer's model.
+    const plan = planRuns(
+      [
+        run('A', 'ask', 'local', true, ['a']),
+        run('Q', 'ask', 'local', false, ['q']),
+        run('L', 'edit', 'local', false, ['l']),
+        run('H', 'edit', 'hosted', false, ['h'])
+      ],
+      null
+    );
+    expect(plan.waiting).toEqual([
+      { id: 'Q', position: 1 },
+      { id: 'L', position: 2 },
+      { id: 'H', position: 3 }
     ]);
   });
 

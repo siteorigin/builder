@@ -60,6 +60,7 @@ import {
   saveSettings,
   sendPicksAhead,
   setState,
+  noteUnread,
   shownRun,
   trackedRun as runTracked,
   toast,
@@ -676,9 +677,12 @@ export function Chat() {
   const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) => {
     const { chatAnswer: was, chatAnswersAside: aside } = getState();
     const box = typeof next === 'function' ? next(was) : next;
-    // Typing to another question keeps what was typed to the one before, which may still wait in its own thread.
-    if (box.key === was.key || !was.key || !was.text.trim()) return setState({ chatAnswer: box });
-    setState({ chatAnswer: box, chatAnswersAside: { ...withoutKey(aside, box.key), [was.key]: was.text } });
+    if (box.key === was.key) return setState({ chatAnswer: box });
+    // Typing to another question keeps what was typed to the one before, which may still wait in its own thread; one
+    // left empty keeps nothing, so text erased there never comes back.
+    const rest = withoutKey(aside, box.key);
+    const kept = !was.key ? rest : was.text.trim() ? { ...rest, [was.key]: was.text } : withoutKey(rest, was.key);
+    setState({ chatAnswer: box, chatAnswersAside: kept });
   };
   // Back at a question typed to before, its answer is in the box again.
   useEffect(() => {
@@ -1063,9 +1067,11 @@ export function Chat() {
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
 
-  // A question waiting in another thread (#5169) is said once as it comes, wherever focus is: the strip shows it too.
+  // A question waiting in another thread (#5169) is said as each comes, wherever focus is: the strip shows it too.
+  const askedElsewhere = useRef(0);
   useEffect(() => {
-    if (asksElsewhere) sayOnce(`${asksElsewhere}:asked-elsewhere`, 'The AI needs your answer in another conversation.');
+    if (asksElsewhere)
+      sayOnce(`${asksElsewhere}:asked-elsewhere:${++askedElsewhere.current}`, 'The AI needs your answer in another conversation.');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asksElsewhere]);
 
@@ -3467,6 +3473,8 @@ export function Chat() {
       return null;
     });
     if (!stillOpen()) return;
+    // What main says has something new to read (#5169), which this window may never have heard end.
+    if (listed) noteUnread(listed.list);
     // A list that could not be read still leaves the conversation open now to copy.
     const list = listed?.list ?? [];
     if (!listed && !getState().conversation?.messages.length) return;
@@ -3627,6 +3635,7 @@ export function Chat() {
         (listing) => {
           if (!stillOpen()) return;
           if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+          noteUnread(listing.list);
           setManaging({ opening, listing });
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
@@ -4412,7 +4421,7 @@ export function Chat() {
           </div>
         )}
       </div>
-      {(busy || !!asksRun) && !runHere && (
+      {((busy && !runHere) || !!asksRun) && (
         // Another thread's request goes on in the background: its question is answered there, so Answer goes back to
         // it, and Stop stops that request by its ID and goes back to it too, where its outcome shows (#1125). It is laid
         // out as this thread's strip is: what it is doing on the first row, its actions under it at the row's end.

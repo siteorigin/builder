@@ -370,6 +370,9 @@ describe('AI events reach only their own conversation', () => {
     store.setState({ chatUnread: {} } as Partial<ChatState>);
     store.applyAiEvent({ runId: 'r_unheard', conversationId: 'c_third', kind: 'status', status: 'completed', mode: 'edit' });
     expect((state() as unknown as { chatUnread: Record<string, true> }).chatUnread).toEqual({ c_third: true });
+    // One the author stopped there has nothing new to read.
+    store.applyAiEvent({ runId: 'r_stopped', conversationId: 'c_fourth', kind: 'status', status: 'cancelled', mode: 'ask' });
+    expect((state() as unknown as { chatUnread: Record<string, true> }).chatUnread).toEqual({ c_third: true });
     expect(state().aiRuns?.r_waits).toMatchObject({ status: 'queued' });
 
     // Cancelled before it started: it leaves, with no outcome to report, as it never changed anything.

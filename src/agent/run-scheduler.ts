@@ -120,9 +120,10 @@ export function localOrder<T extends Pick<SchedulerRun, 'id' | 'seq' | 'prefix'>
 
 /**
  * The order waiting requests are weighed in: the order they were sent, except that those for this computer's model
- * take the places those requests had among the rest in the order localOrder gives them. An edit never takes a place
- * ahead of an edit for a hosted model sent before it: edits change the project in the order they were sent, whichever
- * model each goes to. The earliest sent of those left can always take the place, so each is filled.
+ * take the places those requests had among the rest in the order localOrder gives them. An edit among them never
+ * moves past an edit for a hosted model, either way: edits change the project in the order they were sent, whichever
+ * model each goes to. So each place goes to the first in localOrder that may take it, and once the places left before
+ * the next hosted edit are only enough for the local edits sent before it, those edits take them.
  */
 export function waitingOrder<T extends SchedulerRun>(
   waiting: readonly T[],
@@ -130,16 +131,22 @@ export function waitingOrder<T extends SchedulerRun>(
   batch: readonly string[] = []
 ): T[] {
   const sent = [...waiting].sort((a, b) => a.seq - b.seq);
-  const preferred = localOrder(
-    sent.filter((r) => r.lane === 'local'),
-    anchor,
-    batch
-  );
-  return sent.map((r, i) => {
+  const edit = (r: T) => resourcesOf(r).includes('canvas');
+  // Which stretch between hosted edits each local request was sent in.
+  const stretch = new Map<T, number>();
+  let hosted = 0;
+  for (const r of sent) {
+    if (r.lane !== 'local') hosted += edit(r) ? 1 : 0;
+    else stretch.set(r, hosted);
+  }
+  const preferred = localOrder([...stretch.keys()], anchor, batch);
+  return sent.map((r) => {
     if (r.lane !== 'local') return r;
-    // The hosted edits still to come after this place: a local edit sent after any of them may not take it.
-    const later = sent.slice(i + 1).filter((o) => o.lane !== 'local' && resourcesOf(o).includes('canvas'));
-    const at = preferred.findIndex((c) => !resourcesOf(c).includes('canvas') || !later.some((o) => o.seq < c.seq));
+    const here = stretch.get(r)!;
+    const placesLeft = [...stretch.entries()].filter(([o, k]) => k === here && o.seq >= r.seq).length;
+    const editsLeft = preferred.filter((o) => edit(o) && stretch.get(o) === here);
+    const at =
+      placesLeft <= editsLeft.length ? preferred.indexOf(editsLeft[0]) : preferred.findIndex((o) => !edit(o) || stretch.get(o) === here);
     return preferred.splice(at, 1)[0];
   });
 }

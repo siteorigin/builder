@@ -728,6 +728,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await expect.poll(() => answer.inputValue()).toBe('The home page');
     await page.evaluate('so.secondQuestion()');
     await expect.poll(() => answer.inputValue()).toBe('Blue');
+    // Text erased stays erased: emptied in both, nothing comes back to either.
+    await answer.fill('');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('The home page');
+    await answer.fill('');
+    await page.evaluate('so.secondQuestion()');
+    await answer.fill('Green');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('');
   });
 
   it('shows a question waiting in another thread before the edit holding the app, and answers it there (#5169)', async () => {

@@ -683,15 +683,20 @@ export class Orchestrator extends ConversationStore {
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
     const saved = this.queueSave(run.transcript);
     void saved.finally(() => run.finish?.());
-    try {
-      run.learn?.({ type: 'stop' });
-      this.setStatus(run, status);
-      this.emitMessage(run, run.message);
-      run.learn?.({ type: 'outcome', status, message: run.message });
-    } finally {
-      this.deps.onBusyChange(this.runs.size > 0);
-      this.pump();
-    }
+    // Told after: one listener that throws keeps neither the rest from hearing nor the next waiting from going.
+    const tell = (what: () => void) => {
+      try {
+        what();
+      } catch (e) {
+        console.error('AI request end could not be told', e);
+      }
+    };
+    tell(() => run.learn?.({ type: 'stop' }));
+    tell(() => this.setStatus(run, status));
+    tell(() => this.emitMessage(run, run.message));
+    tell(() => run.learn?.({ type: 'outcome', status, message: run.message }));
+    tell(() => this.deps.onBusyChange(this.runs.size > 0));
+    this.pump();
   }
 
   /**
@@ -1247,10 +1252,15 @@ export class Orchestrator extends ConversationStore {
         this.carryOut(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask);
       }
     });
-    this.deps.onBusyChange(true);
-    // The first request with words names the conversation: the editor's header shows that name at once.
-    this.emitMessage(active, userMsg, !titled && text.trim() ? conv.title : undefined);
-    this.emitMessage(active, assistant);
+    try {
+      this.deps.onBusyChange(true);
+      // The first request with words names the conversation: the editor's header shows that name at once.
+      this.emitMessage(active, userMsg, !titled && text.trim() ? conv.title : undefined);
+      this.emitMessage(active, assistant);
+    } catch (e) {
+      // Admitted all the same: it starts, or waits its turn, whatever telling the editor did.
+      console.error('AI request could not be told', e);
+    }
     // It starts now if nothing it needs is held, and otherwise waits its turn, saying where it stands (#5169).
     this.pump();
     if (!active.dispatched) active.waited = true;
@@ -1986,7 +1996,8 @@ export class Orchestrator extends ConversationStore {
       !ask && run.waited && sent?.component && Object.hasOwn(session.state.components, sent.component.id)
         ? session.state.components[sent.component.id]
         : undefined;
-    if (!waitedGone && waitedCode?.kind === 'code' && !((await this.deps.codeEnabled?.()) ?? true))
+    // A setting that can't be read leaves it to the tools, which offer no source change without Developer mode.
+    if (!waitedGone && waitedCode?.kind === 'code' && !((await this.deps.codeEnabled?.().catch(() => true)) ?? true))
       waitedGone = codeModeOff(waitedCode.name);
     if (
       !ask &&
