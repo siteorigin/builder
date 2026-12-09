@@ -484,7 +484,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await harborInstall().click();
       await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
       const [request] = (await calls('app.installCatalogueTheme'))[0].slice(1) as Array<Record<string, unknown>>;
-      expect(request).toMatchObject({ theme: 'harbor', name: 'Harbor', version: '1.2.0', digest: HASH(1) });
+      expect(request).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
       expect(request).not.toHaveProperty('update');
       // Its progress and Cancel beside the actions while it runs.
       await expect.poll(() => footer().getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');

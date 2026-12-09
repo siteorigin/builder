@@ -82,7 +82,7 @@ function ThemeRow({
   const [inspecting, setInspecting] = useState(false);
   const store = catalogueInstalls();
   const installs = useSyncExternalStore(store.subscribe, store.get);
-  // Only an update's: an install of the theme from Available themes is that row's to show.
+  // Only an update's: an install of the theme from the Themes view is that view's to show (#5148).
   const run = installs.running.get(theme.id);
   const updating = run?.update ? run : undefined;
   const failure = installs.failed.get(theme.id);
@@ -185,7 +185,7 @@ function ThemeRow({
             className="btn btn-sm"
             aria-label={`${failed ? 'Try again to update' : 'Update'} ${theme.name} to ${update.release.version}, a ${formatBytes(update.release.size)} download`}
             aria-describedby={held ? heldId : undefined}
-            // An install of it from Available themes holds the theme's one place in the queue.
+            // An install of it from the Themes view holds the theme's one place in the queue.
             disabled={!!held || !!run}
             onClick={() => void updateFromCatalogue(theme, update)}
           >
