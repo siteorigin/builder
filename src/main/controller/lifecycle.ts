@@ -816,7 +816,6 @@ export async function readManifestSummary(
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
 }
 
-/** New project options as the editor window sent them, each of the right kind (without sample images, none are added). */
 /** A catalogue theme's download as New project shows it (#4991): the `theme` step, and how far it has got. */
 function themeStep(p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>): ProgressEvent {
   const detail =
@@ -844,6 +843,7 @@ const installRequest = (v: unknown) =>
     typeof (v as Record<string, unknown>).digest === 'string' &&
     /^[0-9a-f]{64}$/.test((v as { digest: string }).digest));
 
+/** New project options as the editor window sent them, each of the right kind (without sample images, none are added). */
 function createOptions(opts: unknown): opts is CreateProjectOptions {
   if (!opts || typeof opts !== 'object') return false;
   const o = opts as Record<string, unknown>;
@@ -1326,8 +1326,8 @@ export class ProjectLifecycle {
     return null;
   }
 
-  /** `looked`: called once the creation has asked whether to wait on the website tools the form set going (#4393). */
   /**
+   * `looked`: called once the creation has asked whether to wait on the website tools the form set going (#4393).
    * `kept`: set to the name of the theme this attempt installed from the catalogue (#4991), which stays installed
    * whatever happens to the project after it.
    */
