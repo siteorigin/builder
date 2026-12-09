@@ -39,6 +39,9 @@ import { appUserData, cliThemesLoaded } from './themes';
 /** The command's name, as the envelope names it. */
 export const FETCH_COMMAND = 'theme.fetch';
 
+/** A release of `id` the app set aside while it installs another (install-recovery.ts asideName). */
+const ASIDE_OF = (id: string) => new RegExp(`^\\.old-${id}-[0-9a-f]{12}$`);
+
 /** A fetch that failed for these could not reach the server at all: the computer is offline, or the server is down. */
 const UNREACHABLE: ReadonlySet<SafeFetchErrorCode> = new Set(['network', 'not-found', 'timeout', 'unverifiable']);
 
@@ -164,6 +167,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
   if (source.kind === 'off') throw new CliError('CATALOG_UNAVAILABLE', `The theme catalog can't be read. ${source.reason}`);
   if (source.kind !== 'remote') throw new CliError('CATALOG_UNAVAILABLE', 'The siteorigin CLI reads only a theme catalog on the web.');
   const net = noting(deps.fetch ?? safeFetch);
+  const clock = deps.now ?? (() => new Date());
   const catalogue = createThemeCatalogue({
     source,
     fetch: net.fetch,
@@ -171,18 +175,24 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
     app: { version: deps.version, format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION },
     loaded: () => ({ packs: loaded.packs, committed: loaded.committed }),
     ...(deps.keys ? { keys: deps.keys } : {}),
-    ...(deps.now ? { now: deps.now } : {}),
+    now: clock,
     // One check and done: the next one a check schedules never runs.
     setTimeout: () => null,
     clearTimeout: () => undefined
   });
+  // A signal stops the index's request too: disposing the catalogue aborts the fetch under way.
+  const stop = () => catalogue.dispose();
+  deps.signal?.addEventListener('abort', stop, { once: true });
   try {
-    await catalogue.check();
-    if (deps.signal?.aborted) throw new CliError('INTERNAL', 'Canceled.');
+    const started = clock().getTime();
+    if (!deps.signal?.aborted) await catalogue.check();
+    if (deps.signal?.aborted) throw new CliError('INTERNAL', 'Canceled: the theme was not installed.');
     const view = await catalogue.view();
     const failed = net.last();
-    // Only a catalogue checked just now: a saved copy may miss a release withdrawn since.
-    if (view.state !== 'fresh' || failed) {
+    // Only a catalogue confirmed by this run's own check (a 200 that verified, or a 304 for the copy saved): a saved copy
+    // may miss a release withdrawn since, and a check that failed part way leaves the saved copy's time as it was.
+    const confirmed = view.state === 'fresh' && Date.parse(view.checkedAt) >= started;
+    if (!confirmed || failed) {
       if (failed && UNREACHABLE.has(failed.code)) throw offline('The theme catalog', failed.message);
       const reason = view.state === 'fresh' ? `The theme catalog could not be checked. ${failed?.message ?? ''}` : view.reason;
       throw new CliError('CATALOG_UNAVAILABLE', reason.trim());
@@ -195,12 +205,19 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
       const newest = entry?.releases.find(
         (r) => comparePackVersions(r.version, pin.version) > 0 || (r.version === pin.version && r.digest === pin.digest)
       );
-      if (!newest)
+      if (!newest) {
+        // The pinned release withdrawn, with nothing to take its place: said as the withdrawal it is.
+        const own = catalogue.release(pin);
+        if (!own.ok && own.code === 'withdrawn')
+          throw new CliError('THEME_WITHDRAWN', `${own.reason} The theme catalog offers no newer release of "${id}" for it.`);
         throw new CliError(
           'THEME_UNAVAILABLE',
           `The theme catalog offers no release of "${id}" that this project can use: it needs ${pin.version} or newer, built for this version of the siteorigin CLI.`
         );
-      if (already && already.version === newest.version && already.digest === newest.digest) return okEnvelope(FETCH_COMMAND, already);
+      }
+      // The release here is the newest, or newer still: nothing older is fetched in its place.
+      const order = already ? comparePackVersions(already.version, newest.version) : -1;
+      if (already && (order > 0 || (order === 0 && already.digest === newest.digest))) return okEnvelope(FETCH_COMMAND, already);
       want = { theme: id, version: newest.version, digest: newest.digest };
     }
 
@@ -213,10 +230,14 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
     }
 
     const folder = join(loaded.installed, id);
-    // The app's folder is only added to: whatever is there under the theme's ID is the app's to replace.
+    // The app's folder, however it was named (--themes-dir may name it too), is only added to: whatever is there under
+    // the theme's ID, or set aside while the app installs a release of it, is the app's to replace.
+    const real = (path: string) => fs.realpath(path).catch(() => resolve(path));
+    const inApp = !loaded.named || (await real(loaded.installed)) === (await real(join(appUserData(deps.env), 'packs')));
     const taken = async (): Promise<string | null> => {
-      if (loaded.named) return null;
-      if (!(await fs.lstat(folder).catch(() => null))) return null;
+      if (!inApp) return null;
+      const names = await fs.readdir(loaded.installed).catch(() => [] as string[]);
+      if (!names.some((n) => n === id || ASIDE_OF(id).test(n))) return null;
       const pack = loaded.packs.find((p) => p.id === id && p.source === 'user');
       return `SiteOrigin Builder has ${pack ? `release ${pack.version} of "${id}"` : `a copy of "${id}"`} installed already, which the siteorigin CLI does not replace. Install ${want.version} in SiteOrigin Builder, or fetch it into a folder of its own with --themes-dir <folder>.`;
     };
@@ -247,6 +268,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
       const failed = net.last();
       if (done.reason === 'download' && failed && UNREACHABLE.has(failed.code)) throw offline('The theme’s download', failed.message);
       if (done.reason === 'withdrawn') throw new CliError('THEME_WITHDRAWN', done.message);
+      if (done.reason === 'not-current' || done.reason === 'no-catalog') throw new CliError('CATALOG_UNAVAILABLE', done.message);
       if (done.reason === 'download' || done.reason === 'failed') throw new CliError('INTERNAL', done.message);
       throw new CliError('REFUSED', done.message);
     }
@@ -269,6 +291,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
     };
     return okEnvelope(FETCH_COMMAND, result);
   } finally {
+    deps.signal?.removeEventListener('abort', stop);
     catalogue.dispose();
   }
 }

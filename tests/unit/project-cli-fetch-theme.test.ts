@@ -289,6 +289,11 @@ describe('siteorigin theme fetch (#5063)', () => {
     expect(fetchedFrom(server)).toEqual(['/catalogue/index.json']);
     expect(readdirSync(join(userData, 'packs'))).toEqual(['studio']);
 
+    // The app's folder named with --themes-dir is still the app's.
+    const viaFlag = await cli(['theme', 'fetch', '--project', project, '--themes-dir', join(userData, 'packs')], userData, fetch);
+    expect(viaFlag).toMatchObject({ code: EXIT.REFUSED, env: { error: { code: 'REFUSED' } } });
+    expect(readFileSync(join(older, 'pack.json'), 'utf8')).toContain('"0.9.0"');
+
     const named = tmp('so-fetch-themes-');
     cpSync(v090Dir, join(named, 'studio'), { recursive: true });
     const fetched = await cli(['theme', 'fetch', '--project', project, '--themes-dir', named], userData, fetch);
@@ -300,6 +305,108 @@ describe('siteorigin theme fetch (#5063)', () => {
     expect((await cli(['doctor', '--project', project, '--themes-dir', named], userData, fetch)).code).toBe(EXIT.OK);
   });
 
+  it('refuses to replace a release the app put in its folder while the download ran', async () => {
+    const { project, userData } = machine();
+    const { fetch } = await catalogue(index([record(v100, '1.0.0')]));
+    const older = join(userData, 'packs', 'studio');
+    // The app installs 0.9.0 after the first look, while the archive downloads.
+    const racing: SafeFetch = (url, options) => {
+      if (url.endsWith('.sopack')) cpSync(v090Dir, older, { recursive: true });
+      return fetch(url, options);
+    };
+    const refused = await cli(['theme', 'fetch', '--project', project], userData, racing);
+    expect(refused).toMatchObject({
+      code: EXIT.REFUSED,
+      env: { error: { code: 'REFUSED', message: expect.stringContaining('installed already, which the siteorigin CLI does not replace') } }
+    });
+    expect(readFileSync(join(older, 'pack.json'), 'utf8')).toContain('"0.9.0"');
+    expect(readdirSync(join(userData, 'packs'))).toEqual(['studio']);
+  });
+
+  it('stops at a signal, leaving nothing behind', async () => {
+    const { project, userData } = machine();
+    const { fetch, server } = await catalogue(index([record(v100, '1.0.0')]));
+    const stop = new AbortController();
+    const stopping: SafeFetch = (url, options) => {
+      if (url.endsWith('.sopack')) stop.abort();
+      return fetch(url, options);
+    };
+    const stopped = await cli(['theme', 'fetch', '--project', project], userData, stopping, { signal: stop.signal });
+    expect(stopped).toMatchObject({ code: EXIT.INTERNAL, env: { error: { message: 'Canceled: the theme was not installed.' } } });
+    expect(readdirSync(join(userData, 'packs'))).toEqual([]);
+    // Stopped before the index is asked for: nothing is.
+    const early = await cli(['theme', 'fetch', '--project', project], userData, fetch, { signal: AbortSignal.abort() });
+    expect(early.env.error).toMatchObject({ message: 'Canceled: the theme was not installed.' });
+    expect(fetchedFrom(server).filter((u) => u.endsWith('index.json'))).toHaveLength(1);
+  });
+
+  it('refuses an index no trusted key signed, and a catalogue copy other than the pinned one, before any download', async () => {
+    const { project, userData } = machine();
+    const { fetch, server } = await catalogue(index([record(v100, '1.0.0')]));
+    const untrusted = await cli(['theme', 'fetch', '--project', project], userData, fetch, { keys: () => ({}) });
+    expect(untrusted).toMatchObject({ code: EXIT.INTERNAL, env: { error: { code: 'CATALOG_UNAVAILABLE' } } });
+    const other = await catalogue(index([record(v100, '1.0.0', { digest: 'f'.repeat(64) })]));
+    const copy = await cli(['theme', 'fetch', '--project', project], userData, other.fetch);
+    expect(copy).toMatchObject({
+      code: EXIT.INVALID_PROJECT,
+      env: { error: { code: 'THEME_UNAVAILABLE', message: expect.stringContaining('is not the copy this project was made with') } }
+    });
+    expect([...fetchedFrom(server), ...fetchedFrom(other.server)].filter((u) => u.endsWith('.sopack'))).toEqual([]);
+  });
+
+  it('with --newest, takes the newest of several, keeps a newer one already there, and says a withdrawal with no replacement', async () => {
+    const { project, userData } = machine();
+    const named = tmp('so-fetch-themes-');
+    // The pinned release is already there: --newest still asks the catalogue, and replaces it with the newest it takes.
+    const { fetch, server } = await catalogue(index([record(v100, '1.0.0'), record(v110, '1.1.0')]));
+    expect((await cli(['theme', 'fetch', '--project', project, '--themes-dir', named], userData, fetch)).env.result).toMatchObject({
+      version: '1.0.0'
+    });
+    const newest = await cli(['theme', 'fetch', '--project', project, '--newest', '--themes-dir', named], userData, fetch);
+    expect(newest).toMatchObject({ code: EXIT.OK, env: { result: { status: 'fetched', version: '1.1.0' } } });
+    const asked = fetchedFrom(server).length;
+    // A catalogue that offers only the pinned release now: the newer one here is kept, nothing downloaded.
+    const older = await catalogue(index([record(v100, '1.0.0')]));
+    const kept = await cli(['theme', 'fetch', '--project', project, '--newest', '--themes-dir', named], userData, older.fetch);
+    expect(kept).toMatchObject({ code: EXIT.OK, env: { result: { status: 'installed', version: '1.1.0' } } });
+    expect(fetchedFrom(older.server)).toEqual(['/catalogue/index.json']);
+    expect(fetchedFrom(server)).toHaveLength(asked);
+    // The pin withdrawn and nothing newer offered.
+    const fresh = machine();
+    const revoked = [{ theme: 'studio', version: '1.0.0', digest: v100.digest, reason: 'It leaks form entries.' }];
+    const none = await catalogue(index([], { revoked }));
+    const withdrawn = await cli(['theme', 'fetch', '--project', fresh.project, '--newest'], fresh.userData, none.fetch);
+    expect(withdrawn).toMatchObject({
+      code: EXIT.REFUSED,
+      env: {
+        error: { code: 'THEME_WITHDRAWN', message: expect.stringMatching(/^SiteOrigin withdrew Studio 1\.0\.0: It leaks form entries\./) }
+      }
+    });
+  });
+
+  it('says so when the release it installed still does not load for the project', async () => {
+    const { project, userData } = machine();
+    const { fetch } = await catalogue(index([record(v100, '1.0.0')]));
+    const result = await cli(['theme', 'fetch', '--project', project], userData, fetch, { reload: async () => undefined });
+    expect(result).toMatchObject({
+      code: EXIT.INTERNAL,
+      env: {
+        error: {
+          code: 'INTERNAL',
+          message: expect.stringMatching(/^Studio 1\.0\.0 was installed in .*, but the siteorigin CLI still can't use it/)
+        }
+      }
+    });
+  });
+
+  it('is listed in the help, with the offline exit code', async () => {
+    let out = '';
+    await runCli(['help'], { stdout: (t) => (out += t), stderr: () => undefined, stdin: async () => '' });
+    expect(out).toContain('theme fetch --newest');
+    expect(out).toContain('8 offline');
+    expect(EXIT.OFFLINE).toBe(8);
+  });
+
   it('keeps the catalogue history it accepted, so an older index served again is refused', async () => {
     const { project, userData } = machine();
     const newer = await catalogue(index([record(v100, '1.0.0')], { sequence: 9 }));
@@ -309,8 +416,48 @@ describe('siteorigin theme fetch (#5063)', () => {
     expect(readdirSync(userData).filter((n) => n.startsWith('cli-theme-catalog-'))).toHaveLength(1);
     const stale = await catalogue(index([record(v100, '1.0.0')], { sequence: 7 }));
     const refused = await cli(['theme', 'fetch', '--project', project, '--themes-dir', tmp('so-fetch-themes-')], userData, stale.fetch);
-    expect(refused).toMatchObject({ code: EXIT.INTERNAL, env: { error: { code: 'CATALOG_UNAVAILABLE' } } });
+    expect(refused).toMatchObject({
+      code: EXIT.INTERNAL,
+      env: {
+        error: {
+          code: 'CATALOG_UNAVAILABLE',
+          message: 'The theme catalogue index is number 7, older than number 9, which this app already has.'
+        }
+      }
+    });
     expect(fetchedFrom(stale.server)).toEqual(['/catalogue/index.json']);
+    // On a machine with no history, the same index is taken.
+    const clean = machine();
+    expect((await cli(['theme', 'fetch', '--project', clean.project], clean.userData, stale.fetch)).code).toBe(EXIT.OK);
+  });
+
+  it("reads the app's saved history for the same catalogue as a floor, and never another catalogue's", async () => {
+    const { project, userData } = machine();
+    const newer = await catalogue(index([record(v100, '1.0.0')], { sequence: 9 }));
+    expect((await cli(['theme', 'fetch', '--project', project, '--themes-dir', tmp('so-fetch-themes-')], userData, newer.fetch)).code).toBe(
+      EXIT.OK
+    );
+    // The record the CLI saved is the app's format: as the app's own, on a machine where only the app has seen index 9.
+    const [own] = readdirSync(userData).filter((n) => n.startsWith('cli-theme-catalog-'));
+    const appRecord = readFileSync(join(userData, own), 'utf8');
+    const app = machine();
+    writeFileSync(join(app.userData, 'theme-catalog.json'), appRecord);
+    const stale = await catalogue(index([record(v100, '1.0.0')], { sequence: 8 }));
+    const refused = await cli(['theme', 'fetch', '--project', app.project], app.userData, stale.fetch);
+    expect(refused).toMatchObject({
+      code: EXIT.INTERNAL,
+      env: { error: { code: 'CATALOG_UNAVAILABLE', message: expect.stringContaining('number 8, older than number 9') } }
+    });
+    expect(fetchedFrom(stale.server)).toEqual(['/catalogue/index.json']);
+    // Never written by the CLI.
+    expect(readFileSync(join(app.userData, 'theme-catalog.json'), 'utf8')).toBe(appRecord);
+    // The app's record of another catalogue is no floor for this one.
+    const other = machine();
+    writeFileSync(
+      join(other.userData, 'theme-catalog.json'),
+      appRecord.replace(JSON.stringify(INDEX_URL), JSON.stringify('https://elsewhere.example.com/index.json'))
+    );
+    expect((await cli(['theme', 'fetch', '--project', other.project], other.userData, stale.fetch)).code).toBe(EXIT.OK);
   });
 
   it('refuses a project whose lock pins no release, and reads no catalogue it has no address for', async () => {

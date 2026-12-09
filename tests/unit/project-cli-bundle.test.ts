@@ -78,6 +78,12 @@ describe('siteorigin.mjs', () => {
     const dir = project('installed', await projectOnRelease(release.dir));
     const doctor = run(['doctor', '--project', dir, '--json']);
     expect(doctor, doctor.stderr).toMatchObject({ status: 0, json: { ok: true, result: { themeId: 'studio', counts: { error: 0 } } } });
+    // `theme fetch` (#5063) finds the pinned release there already: nothing is fetched, and no network is asked.
+    const fetched = run(['theme', 'fetch', '--project', dir, '--json']);
+    expect(fetched, fetched.stderr).toMatchObject({
+      status: 0,
+      json: { command: 'theme.fetch', result: { status: 'installed', theme: 'studio', digest: release.digest } }
+    });
     // A change with the release's own code, which the loader checked with the compiler the script carries.
     const made = run(['pages', 'create', '--title', 'Services', '--project', dir, '--apply', '--json']);
     expect(made).toMatchObject({ status: 0, json: { result: { status: 'applied' } } });
@@ -172,6 +178,8 @@ describe('siteorigin.mjs', () => {
     expect(client.getServerVersion()).toMatchObject({ name: 'siteorigin-builder', version });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toContain('pages_create');
+    // Fetching a theme reaches beyond the project folder: the terminal offers it, the server does not.
+    expect(tools.map((t) => t.name)).not.toContain('theme_fetch');
     const plan = await client.callTool({ name: 'pages_create', arguments: { title: 'Services' } });
     expect(plan.structuredContent).toMatchObject({ command: 'pages.create', ok: true, dryRun: true, result: { status: 'planned' } });
     const summary = await client.readResource({ uri: 'siteorigin://project/summary' });
