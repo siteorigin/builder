@@ -709,6 +709,9 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     await rename(s, 'Moved on');
     expect(await s.branchSite({ stateRef: start.ref })).toEqual(gone);
     await s.forkAbandon(start, 'c_a', null);
+    // A turn that left the site in a state no branch is at.
+    await s.ownBranch(null);
+    await rename(s, 'In no branch');
     await s.noteTurnState('run_ask');
     expect(await s.branchSite({ stateRef: history(dir).turnStates!.at(-1)!.ref })).toEqual(gone);
     // A document's blob is in the store too, and is no state.
