@@ -826,7 +826,9 @@ export async function renderKitPictures(
   // A capture's height and quality depend on what it may weigh and how tall it may be, and where it is cut on how
   // the page is measured.
   const captureSettings = createHash('sha256')
-    .update(JSON.stringify([CAPTURE_RENDERER, screens, CAPTURE_VIEWPORTS, CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)]))
+    .update(
+      JSON.stringify([CAPTURE_RENDERER, screens, CAPTURE_VIEWPORTS, CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
+    )
     .digest('hex');
   const docs: KitPageDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
@@ -1171,7 +1173,12 @@ export async function renderPreviews(
   const kits =
     opts.covers === false && !opts.captures
       ? { covers: null, captures: null }
-      : await renderKitPictures(pack, files, cacheDir, { require: opts.require, media: opts.media, covers: opts.covers, captures: opts.captures });
+      : await renderKitPictures(pack, files, cacheDir, {
+          require: opts.require,
+          media: opts.media,
+          covers: opts.covers,
+          captures: opts.captures
+        });
   const { covers, captures } = kits;
   return {
     previews,

@@ -425,7 +425,9 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(c.width, c.file).toBe(screen.width);
       expect(c.height, c.file).toBeLessThanOrEqual(screen.maxHeight);
       expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
-      expect(c.alt, c.file).toMatch(c.cut ? /^Foundation: the top part of the .+ page of its Business site kit/ : /^Foundation: the whole /);
+      expect(c.alt, c.file).toMatch(
+        c.cut ? /^Foundation: the top part of the .+ page of its Business site kit/ : /^Foundation: the whole /
+      );
     }
     // A whole page, not its first screen: Home goes on below it at both widths.
     const home = list.filter((c) => c.page === kit.pages[0].key);
@@ -471,7 +473,9 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const junk = new Map([...media.keys()].map((f) => [f, Buffer.from('not a picture')]));
     await expect(
       renderKitPictures(pack, files, emptyCache(), { require: true, media: junk, covers: false, captures: true })
-    ).rejects.toThrow(/the Business site kit's Home page on a desktop screen: \/assets\/a_[a-z0-9]+\.webp(, \/assets\/a_[a-z0-9]+\.webp)* did not load/);
+    ).rejects.toThrow(
+      /the Business site kit's Home page on a desktop screen: \/assets\/a_[a-z0-9]+\.webp(, \/assets\/a_[a-z0-9]+\.webp)* did not load/
+    );
     const without = await renderKitPictures(pack, files, emptyCache(), { media: junk, covers: false, captures: true });
     expect([without.captures!.list, without.captures!.bytes.size, without.captures!.count]).toEqual([[], 0, 0]);
   }, 240_000);
