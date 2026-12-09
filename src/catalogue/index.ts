@@ -124,6 +124,29 @@ export function themePinProblem(state: {
 }
 
 /**
+ * The release a project open read-only for want of its theme pins, when installing a release from the theme catalogue
+ * can repair it (#4993): its theme is not installed, or the person's installed copy is an older release or another copy
+ * of the same version. Null when nothing is wrong, or when an install would not help: a lock that records no digest (an
+ * installed release is only used with the exact copy a lock records) or no valid version, or a theme the app ships or a
+ * development folder has under that ID.
+ */
+export function themeRepairPin(state: {
+  site: { themeId: string };
+  themeLock?: { theme?: { id: string; version: string; digest?: string } };
+}): { id: string; version: string; digest: string; installed: string | null } | null {
+  const id = state.site.themeId;
+  const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
+  if (!lock?.digest || typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version)) return null;
+  const pin = { id, version: lock.version, digest: lock.digest };
+  const pack = findTheme(id);
+  if (!pack) return { ...pin, installed: null };
+  if (pack.source !== 'user') return null;
+  const order = comparePackVersions(pack.version, lock.version);
+  if (order < 0 || (order === 0 && pack.digest !== lock.digest)) return { ...pin, installed: pack.version };
+  return null;
+}
+
+/**
  * The installed theme someone needs before they can edit this project in SiteOrigin Builder (#1477): its name, ID
  * and the release the project's theme lock records. Null for a theme that ships with the app, which every copy of
  * SiteOrigin Builder has.

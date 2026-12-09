@@ -17,12 +17,13 @@ import {
   catalogueRelease,
   discoveryProblem,
   offeredReleases,
+  pinnedRelease,
   type AppCompatibility,
   type CatalogueFile,
   type CatalogueRelease,
   type CatalogueReleaseProblem
 } from '@catalogue/catalogue-index';
-import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { catalogueEntries, type LoadedThemes, type MissingThemeOffer, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
   CATALOGUE_INDEX_LIMITS,
@@ -83,6 +84,16 @@ export interface ThemeCatalogue {
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
   /**
+   * What the catalogue offers a project whose theme is missing here, for its pin (#4993; pinnedRelease): the release to
+   * download, or why there is none. With `check`, a launch that has not checked the catalogue successfully yet checks
+   * it first (or joins the check under way), so a copy saved while online is not offered while offline. A withdrawal
+   * the copy it has records is said even then.
+   */
+  pinned(
+    pin: { id: string; version: string; digest: string; installed: string | null },
+    opts?: { check?: boolean }
+  ): Promise<Exclude<MissingThemeOffer, { state: 'installed' | 'none' }>>;
+  /**
    * The cover with SHA-256 `sha256` among the releases the catalogue offers now (#5062), as the index lists it, or null:
    * none offered lists it, or two list it with different sizes. Never waits for the network.
    */
@@ -119,6 +130,9 @@ interface Shown {
   checkedAt: string;
 }
 
+/** The fetch failures that mean the catalogue's server could not be reached from here at all. */
+const OFFLINE_CODES: ReadonlySet<string> = new Set(['network', 'timeout', 'not-found', 'unverifiable']);
+
 /** Whether two entity tags name the same version, weakly compared (RFC 9110): a `W/` prefix aside. */
 const sameTag = (a: string, b: string) => a.replace(/^W\//, '') === b.replace(/^W\//, '');
 
@@ -154,8 +168,11 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   let seen: CatalogueIndexSeen | null = null;
   /** The index or history in memory has not reached the store yet: the next check saves it first. */
   let unsaved = false;
-  /** How this launch's last check ended; null before it has made one. */
-  let lastCheck: { ok: true } | { ok: false; reason: string } | null = null;
+  /**
+   * How this launch's last check ended; null before it has made one. `offline` marks a failure to reach the catalogue's
+   * server at all (no connection, no name lookup, no answer in time), as against an answer that was refused.
+   */
+  let lastCheck: { ok: true } | { ok: false; reason: string; offline?: boolean } | null = null;
   /** Why there is no catalogue at all this launch: none named, or its fixture was refused. */
   let unavailable: string | null = source.kind === 'off' ? source.reason : null;
   let loading: Promise<void> | null = null;
@@ -298,8 +315,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     return loading;
   }
 
-  const fail = (reason: string) => {
-    lastCheck = { ok: false, reason };
+  const fail = (reason: string, offline = false) => {
+    lastCheck = { ok: false, reason, ...(offline ? { offline } : {}) };
     log(reason);
   };
 
@@ -329,7 +346,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     }
     if (disposed) return;
     const at = now();
-    if (!r.ok) fail(`The theme catalog could not be checked. ${r.message}`);
+    if (!r.ok) fail(`The theme catalog could not be checked. ${r.message}`, OFFLINE_CODES.has(r.code));
     else if (r.status === 304) {
       // A 304 carries the ETag its 200 would have (RFC 9110): one that names no version, or another, confirms nothing.
       if (!asked || !shown)
@@ -410,6 +427,31 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       return found.ok ? { ok: true, release: found.release } : found;
     },
     check,
+    async pinned(pin, opts = {}) {
+      await load();
+      if (opts.check && source.kind === 'remote' && !lastCheck?.ok) await check();
+      if (unavailable) return { state: 'unavailable', reason: source.kind === 'off' ? null : unavailable };
+      const want = { theme: pin.id, version: pin.version, digest: pin.digest };
+      const found = shown ? pinnedRelease(shown.verified.index, want, app, now()) : null;
+      // The copy it has withdrew the pinned release, with nothing newer in its place: that holds offline, or once expired.
+      if (found && !found.ok && found.code === 'withdrawn') return { state: 'refused', reason: found.reason };
+      if (lastCheck && !lastCheck.ok && lastCheck.offline)
+        return { state: 'offline', reason: 'It can be downloaded from the theme catalog once this computer is online.' };
+      if (!found) return { state: 'unavailable', reason: missing() };
+      if (!found.ok) return { state: 'refused', reason: found.reason };
+      const { theme, release } = found;
+      return {
+        state: 'offer',
+        theme: theme.id,
+        name: theme.name,
+        version: release.version,
+        digest: release.digest,
+        size: release.archive.size,
+        pinned: pin.version,
+        installed: pin.installed,
+        instead: found.instead
+      };
+    },
     async offeredCover(sha256) {
       await load();
       if (unavailable || !shown) return null;

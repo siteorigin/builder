@@ -961,6 +961,14 @@ export class Controller {
     return this.lifecycle.unlock();
   }
 
+  missingThemePin(opening: unknown): ReturnType<ProjectLifecycle['missingThemePin']> {
+    return this.lifecycle.missingThemePin(opening);
+  }
+
+  reopenForTheme(opening: unknown): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    return this.lifecycle.reopenForTheme(opening);
+  }
+
   setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
     return this.lifecycle.setEditingMode(opening, mode);
   }

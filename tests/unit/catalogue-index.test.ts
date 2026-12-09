@@ -663,11 +663,11 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     expect(pinnedRelease(both, pin, APP, NOW)).toMatchObject({ ok: false, code: 'withdrawn' });
   });
 
-  it('offers nothing from an index that may not be used to install, and takes the newest release for a pin with no version', () => {
+  it('offers nothing from an index that may not be used to install, and says what to do for a theme it does not have', () => {
     const expired = new Date('2026-12-15T00:00:00Z');
     expect(pinnedRelease(index(), pin, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
-    expect(pinnedRelease(index(), { theme: 'aurora' }, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
-    expect(picked(pinnedRelease(index(), { theme: 'aurora' }, APP, NOW))).toEqual({ version: '1.1.0', digest: digestOf('b'), instead: null });
+    // Not even a newer release in place of a missing one.
+    expect(pinnedRelease(index(), { ...pin, version: '0.5.0' }, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
     expect(pinnedRelease(index(), { theme: 'ember', version: '1.0.0' }, APP, NOW)).toMatchObject({
       ok: false,
       code: 'missing',

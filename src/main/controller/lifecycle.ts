@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, themePinProblem, themeRepairPin } from '@catalogue/index';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -455,6 +455,8 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
 }
 
 const PREVIEW_UNAVAILABLE = 'This project has no preview here.';
+/** A reopening for a theme just installed (reopenForTheme) whose opening is no longer the one open. */
+const REOPEN_OVERTAKEN = 'That project is no longer open read-only for want of its theme.';
 
 /** A project this app cannot generate (its theme is not here) has no preview: its kind of read-only cannot be unlocked. */
 function previewUnavailable(s: ProjectSession): boolean {
@@ -2144,10 +2146,12 @@ export class ProjectLifecycle {
    */
   private async openTrusted(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string } = {}
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: ProjectSession } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const releaseThemes = await themeHolds.hold();
     try {
+      // A reopening of one opening (reopenForTheme) that another took the place of while it waited opens nothing.
+      if (opts.reopens && this.context.session !== opts.reopens) return { ok: false, message: REOPEN_OVERTAKEN };
       return await this.openTrustedHeld(dir, opts);
     } finally {
       releaseThemes();
@@ -2156,7 +2160,7 @@ export class ProjectLifecycle {
 
   private async openTrustedHeld(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string }
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: ProjectSession }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again. Asked with the themes held, so
@@ -2167,6 +2171,8 @@ export class ProjectLifecycle {
       if (!manifest.ok)
         return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       if (!(await this.mayLeave())) return { ok: false };
+      // Another opening may have taken its place while what was being typed was saved.
+      if (opts.reopens && this.context.session !== opts.reopens) return { ok: false, message: REOPEN_OVERTAKEN };
       await this.close();
     }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
@@ -2256,6 +2262,8 @@ export class ProjectLifecycle {
             lockToken: locked ? e.owner.token : undefined,
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
           });
+          // As read now, which a change on disk since the failed opening may have left another pin: one a download repairs.
+          if (!locked && themeRepairPin(session.state)) session.readOnly = { ...session.readOnly!, missingTheme: true };
         } catch (again) {
           // Behind another app's lock, a damaged file is what really stops the project opening.
           if (locked && again instanceof ProjectFormatError && again.damaged)
@@ -2352,6 +2360,33 @@ export class ProjectLifecycle {
     // Reopening closes this read-only session: a page being added in it is settled (or kept) first (see openTrusted).
     // Only the owner the user was shown is displaced: if another app took the project since, it is shown instead.
     return this.openTrusted(s.dir, { force: s.readOnly.lockToken ?? NO_LOCK });
+  }
+
+  /**
+   * The pin of the project `opening` names, open read-only for want of its theme (#4993), for the theme catalogue to
+   * offer a download for: `installed` once the release it needs is here (another install got it), `none` for any other
+   * opening.
+   */
+  missingThemePin(opening: unknown): { state: 'none' | 'installed' } | { state: 'pin'; pin: NonNullable<ReturnType<typeof themeRepairPin>> } {
+    const s = this.context.session;
+    if (!s?.readOnly?.missingTheme || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing) return { state: 'none' };
+    const pin = themeRepairPin(s.state);
+    if (pin) return { state: 'pin', pin };
+    return themePinProblem(s.state) ? { state: 'none' } : { state: 'installed' };
+  }
+
+  /**
+   * Reopen the project `opening` names for editing once the theme release it was open read-only for want of is
+   * installed (#4993), with no restart: through the opening every project takes, which checks its pin again (as it is
+   * on disk now) with the themes held, so one that still can't be met opens read-only again and says why.
+   */
+  async reopenForTheme(opening: unknown): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    const s = this.context.session;
+    if (!s?.readOnly?.missingTheme || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing)
+      return { ok: false, message: REOPEN_OVERTAKEN };
+    const problem = themePinProblem(s.state);
+    if (problem) return { ok: false, message: problem };
+    return this.openTrusted(s.dir, { reopens: s });
   }
 
   /**

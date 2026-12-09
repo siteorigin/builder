@@ -302,7 +302,7 @@ import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
-import type { ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import type { MissingThemeOffer, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import { AppClipboard } from './app-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
@@ -3015,6 +3015,15 @@ function registerIpc() {
     typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }
   );
   handle('project:unlock', () => controller.unlock());
+  // A project open read-only for want of its theme (#4993): what the catalogue offers it, and its reopening once the
+  // release is installed (app:installCatalogueTheme). The offer is for the opening asked about, still open once known.
+  handle('project:missingThemeOffer', async (opening: unknown, check: unknown): Promise<MissingThemeOffer> => {
+    const asked = controller.missingThemePin(opening);
+    if (asked.state !== 'pin') return asked;
+    const offer = await themeCatalogueService().pinned(asked.pin, { check: check === true });
+    return controller.missingThemePin(opening).state === 'pin' ? offer : controller.missingThemePin(opening);
+  });
+  handle('project:reopenForTheme', (opening: unknown) => controller.reopenForTheme(opening));
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
   handle('project:setProjectName', (opening: unknown, name: unknown) => controller.setProjectName(opening, name));

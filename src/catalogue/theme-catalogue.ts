@@ -131,6 +131,37 @@ export type ThemeInstallResult =
   | { ok: false; canceled: true; message: string }
   | { ok: false; reason: ThemeInstallFailure; message: string };
 
+/**
+ * What the theme catalogue offers a project open read-only for want of its theme (#4993), whose lock pins `pinned` (and
+ * which has `installed` here instead, an older release or another copy, when it has one):
+ * - `offer`: the release to download, by name, with its archive's size: the pinned release itself, or (when that one is
+ *   withdrawn or no longer to be had, `instead` saying why) the newest release newer than it, which the pin accepts;
+ * - `installed`: the release the project needs is installed now, so it can be reopened for editing;
+ * - `offline`: the catalogue could not be reached, so nothing can be downloaded until it can;
+ * - `refused`: the catalogue has nothing this app may install for it, and why, with what to do instead (a withdrawn pin
+ *   with nothing newer, a theme it does not have, an out-of-date catalogue);
+ * - `unavailable`: there is no catalogue to ask (`reason` says why, or is null when this launch uses none);
+ * - `none`: the project open now is not one open read-only for want of its theme.
+ */
+export type MissingThemeOffer =
+  | {
+      state: 'offer';
+      theme: string;
+      name: string;
+      version: string;
+      digest: string;
+      /** Bytes of the release's archive. */
+      size: number;
+      pinned: string;
+      installed: string | null;
+      instead: string | null;
+    }
+  | { state: 'installed' }
+  | { state: 'offline'; reason: string }
+  | { state: 'refused'; reason: string }
+  | { state: 'unavailable'; reason: string | null }
+  | { state: 'none' };
+
 /** The themes loaded now, as far as the installed state reads them. */
 export interface LoadedThemes {
   packs: readonly Pick<ThemePack, 'id' | 'version' | 'source'>[];

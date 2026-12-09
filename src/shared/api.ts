@@ -145,6 +145,7 @@ import type {
   ThemeInstallFailure,
   ThemeInstallProgress,
   ThemeInstallRequest,
+  MissingThemeOffer,
   ThemeInstallResult
 } from '@catalogue/theme-catalogue';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
@@ -1021,7 +1022,8 @@ export interface ProjectSnapshot {
    * Set when the project is open for inspection only (a newer format, or another app is editing it), or open to a live
    * session's copy editor, who changes only its words and pictures (`copyOnly`).
    */
-  readOnly?: { reason: string; canUnlock: boolean; copyOnly?: CopyOnlyGrant } | null;
+  /** `missingTheme`: read-only for want of its theme's release, which the theme catalogue may offer (#4993). */
+  readOnly?: { reason: string; canUnlock: boolean; copyOnly?: CopyOnlyGrant; missingTheme?: true } | null;
   /** Installed theme components with a newer version in the theme. */
   themeUpdates?: ThemeUpdates;
   localState: LocalWorkspaceState;
@@ -5035,6 +5037,17 @@ export interface BuilderApi {
     /** Put a saved copy taken off the list in this opening of the project back on it (Undo). */
     restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }>;
     unlock(): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
+    /**
+     * What the theme catalogue offers the project `opening` names (its snapshot's workspaceKey), open read-only for want
+     * of its theme (`readOnly.missingTheme`, #4993): the release to download (installCatalogueTheme), or why there is
+     * none. `check` checks the catalogue first when this launch has not reached it yet.
+     */
+    missingThemeOffer(opening: string, check?: boolean): Promise<MissingThemeOffer>;
+    /**
+     * Reopen the project `opening` names for editing once the release its theme pins is installed (#4993). Its pin is
+     * checked again as it reopens: one still not met opens read-only again.
+     */
+    reopenForTheme(opening: string): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /**
      * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
      * workspaceKey): ProjectManifest.editingMode, saved outside History.
