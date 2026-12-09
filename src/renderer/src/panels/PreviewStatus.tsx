@@ -8,6 +8,7 @@ import { api, setState, useStore } from '../store';
 import { AppMark } from '../components/AppMark';
 import { Disclosure, Spinner } from '../components/ui';
 import { reportText } from '../components/FailureScreen';
+import { useMissingThemeOffer } from '../components/MissingThemeOffer';
 
 /** The one reassurance every card that stops the page gives, worded the same each time. */
 export const WORK_SAFE = 'Your work is safe. You can keep editing in Layers and the Inspector.';
@@ -377,6 +378,8 @@ export function PreviewStatus({ runtime, slow, outlined = false }: { runtime: Ru
 function PreviewCard({ runtime, slow, outlined }: { runtime: RuntimeState; slow: boolean; outlined: boolean }) {
   const safe = useSafeLine();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  // A project read-only for want of its theme is offered the release it needs (#4993), here as it opens.
+  const missing = useMissingThemeOffer(runtime.state === 'unavailable' ? runtime.message : '');
   if (runtime.state === 'ready') return null;
   if (runtime.state === 'error') return <Stopped key={runtime.message} message={runtime.message} detail={runtime.detail} />;
   if (runtime.state === 'unavailable')
@@ -386,12 +389,15 @@ function PreviewCard({ runtime, slow, outlined }: { runtime: RuntimeState; slow:
         mark={<AppMark size={36} />}
         title="Preview unavailable"
         actions={
-          <button className="btn btn-sm btn-primary" onClick={openLayers}>
-            <Layers aria-hidden="true" /> Open Layers
-          </button>
+          <>
+            {missing?.actions}
+            <button className={`btn btn-sm${missing?.actions ? '' : ' btn-primary'}`} onClick={openLayers}>
+              <Layers aria-hidden="true" /> Open Layers
+            </button>
+          </>
         }
       >
-        <p>{runtime.message}</p>
+        {missing ? <div className="missing-theme-text">{missing.text}</div> : <p>{runtime.message}</p>}
         {/* A project only a newer version can open is read-only here; one in a folder the preview cannot run from
             (#1366) is still edited in Layers and the Inspector. */}
         <p className="status-card-safe">{safe}</p>

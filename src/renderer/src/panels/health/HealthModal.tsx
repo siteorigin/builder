@@ -56,6 +56,7 @@ import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
+import { useMissingThemeOffer } from '../../components/MissingThemeOffer';
 import { Facts, Modal, Spinner, dialogFocusClaimed } from '../../components/ui';
 import { needsFixing } from '../../lib/seo-health';
 import { useSeoReport } from '../../lib/seo-report-cache';
@@ -278,6 +279,8 @@ export function HealthModal() {
   // Converting a design's edited file makes code, which needs Developer mode as all code does.
   const codeEnabled = useStore((s) => !!s.settings?.developerMode);
   const runtime = useStore((s) => s.runtime);
+  // A project read-only for want of its theme (#4993): the download offered in place of the reason alone.
+  const missingTheme = useMissingThemeOffer(snap?.readOnly?.reason ?? '', <strong>Read-only. </strong>);
   // A guest in another computer's live session (#1853): the host's findings, with only the ways to a fix its role
   // reaches; the website tools, and keeping a sample on purpose, are the host's.
   const role = useStore(shellRole);
@@ -1247,9 +1250,16 @@ export function HealthModal() {
         {snap.readOnly && (
           <div className="scope-note site health-callout" data-lock>
             <Lock aria-hidden="true" />
-            <span className="grow">
-              <strong>Read-only.</strong> {snap.readOnly.reason}
-            </span>
+            {missingTheme ? (
+              <>
+                <div className="grow missing-theme-text">{missingTheme.text}</div>
+                {missingTheme.actions && <div className="missing-theme-actions">{missingTheme.actions}</div>}
+              </>
+            ) : (
+              <span className="grow">
+                <strong>Read-only.</strong> {snap.readOnly.reason}
+              </span>
+            )}
             {snap.readOnly.canUnlock && (
               <button className="btn btn-sm" onClick={() => void unlock()}>
                 Unlock…
