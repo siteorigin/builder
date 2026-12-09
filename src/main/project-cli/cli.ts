@@ -6,7 +6,8 @@
 import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import { CliError, errorEnvelope, exitOf, type Envelope, type FileChangeSummary, type WriteResult } from './envelope';
-import { COMMANDS, commandNamed, executeCommand } from './commands';
+import { COMMANDS, commandNamed, executeCommand, type CommandSpec } from './commands';
+import { FETCH_COMMAND, type FetchThemeArgs, type FetchThemeResult } from './fetch-theme';
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -21,7 +22,38 @@ export interface CliOptions {
    * `--themes-dir` when one is. Without it, the themes already registered are used (tests).
    */
   loadThemes?: (themesDir: string | undefined) => Promise<void>;
+  /**
+   * `theme fetch` (#5063, fetch-theme.ts): fetch the release the project pins from the theme catalogue into the folder
+   * the themes were loaded from. Without it, the command is not offered (tests that don't fetch).
+   */
+  fetchTheme?: (args: FetchThemeArgs, themesDir: string | undefined) => Promise<Envelope>;
 }
+
+/**
+ * The commands only the terminal offers: not in the command table, which the MCP server offers its clients too, since
+ * they reach beyond the project folder (a download into the themes folder).
+ */
+const TERMINAL_COMMANDS: CommandSpec[] = [
+  {
+    name: FETCH_COMMAND,
+    summary:
+      "Fetch the theme release the project pins from the theme catalog into the themes folder the CLI reads (the app's installed themes, or --themes-dir).",
+    access: 'read',
+    args: z.object({
+      project: z.string().default('.').describe('The project folder (default: the current folder).'),
+      newest: z
+        .boolean()
+        .default(false)
+        .describe("Fetch the newest release the catalog offers that the project's pin takes, in place of the exact one.")
+    }),
+    run: async () => {
+      throw new CliError('USAGE', '`theme fetch` runs only at the terminal.');
+    }
+  }
+];
+
+/** The command named `name`: the command table's, or one only the terminal offers. */
+const specNamed = (name: string): CommandSpec | undefined => commandNamed(name) ?? TERMINAL_COMMANDS.find((c) => c.name === name);
 
 /**
  * `--themes-dir <folder>` (or `--themes-dir=<folder>`), which any command takes, and the words without it. A word that is
@@ -59,8 +91,8 @@ function flagKind(schema: z.ZodType): 'boolean' | 'string' | 'json' {
 /** The command the leading words name (`list pages` is `list.pages`), and the words after them. */
 function findCommand(words: string[]): { name: string; rest: string[] } | null {
   const [a, b] = words;
-  if (a && b && commandNamed(`${a}.${b}`)) return { name: `${a}.${b}`, rest: words.slice(2) };
-  if (a && commandNamed(a)) return { name: a, rest: words.slice(1) };
+  if (a && b && specNamed(`${a}.${b}`)) return { name: `${a}.${b}`, rest: words.slice(2) };
+  if (a && specNamed(a)) return { name: a, rest: words.slice(1) };
   return null;
 }
 
@@ -81,7 +113,7 @@ async function parse(argv: readonly string[], io: CliIo, seen: { name: string | 
   const found = findCommand(words);
   if (!found) throw new CliError('USAGE', `Unknown command "${words.slice(0, 2).join(' ')}". Run \`siteorigin help\` for the commands.`);
   seen.name = found.name;
-  const spec = commandNamed(found.name)!;
+  const spec = specNamed(found.name)!;
   const shape = spec.args.shape as Record<string, z.ZodType>;
   // Only the schema's own options: an inherited name (`--__proto__`, `--constructor`) is no option, and arguments are
   // kept where nothing can be inherited, so no switch is ever read from anywhere but the words given.
@@ -167,7 +199,7 @@ function readJson(text: string, from: string): unknown {
 
 function usage(): string {
   const lines = ['Usage: siteorigin <command> [arguments] [--project <folder>] [--themes-dir <folder>] [--json]', ''];
-  for (const c of COMMANDS) {
+  for (const c of [...COMMANDS, ...TERMINAL_COMMANDS]) {
     const shape = c.args.shape as Record<string, z.ZodType>;
     const pos = (c.positionals ?? []).map((p) => `<${p}>`);
     const flags = Object.keys(shape)
@@ -182,7 +214,7 @@ function usage(): string {
     '',
     'Write commands only plan the change unless --apply is given; a change that removes something needs --yes too.',
     "A project's theme is read from the themes installed in SiteOrigin Builder, or from --themes-dir, a folder that holds theme releases.",
-    'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change.'
+    'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change, 8 offline.'
   );
   return lines.join('\n');
 }
@@ -212,6 +244,14 @@ function words(env: Envelope): string {
       if (w.status === 'planned')
         out.push(w.requiresYes ? 'It removes something: run again with --apply --yes to write it.' : 'Run again with --apply to write it.');
     }
+  } else if (env.command === FETCH_COMMAND && r) {
+    const f = r as unknown as FetchThemeResult;
+    const where = f.folder ? ` in ${f.folder}` : '';
+    out.push(
+      f.status === 'fetched'
+        ? `Fetched "${f.theme}" ${f.version}${f.archived ? ' (an archived release)' : ''}${where}.`
+        : `"${f.theme}" ${f.version} is installed${where}, and the project can use it: nothing to fetch.`
+    );
   } else if (env.command === 'doctor' && r) {
     const c = r.counts as Record<string, number>;
     out.push(`${String(r.name)}: ${c.error} error${c.error === 1 ? '' : 's'}, ${c.warning} warning${c.warning === 1 ? '' : 's'}.`);
@@ -239,11 +279,17 @@ export async function runCli(argv: readonly string[], io: CliIo, opts: CliOption
     }
     json = parsed.json;
     name = parsed.name;
-    const spec = commandNamed(name)!;
+    const spec = specNamed(name)!;
     dryRun = spec.access === 'write' && parsed.args.apply !== true;
     // Only a command on a project reads the themes: help and the schema need none.
     if (Object.hasOwn(spec.args.shape, 'project')) await opts.loadThemes?.(themesDir);
-    env = await executeCommand(parsed.name, parsed.args);
+    if (name === FETCH_COMMAND) {
+      if (!opts.fetchTheme) throw new CliError('USAGE', '`theme fetch` is not available here.');
+      const args = spec.args.safeParse(parsed.args);
+      if (!args.success)
+        throw new CliError('USAGE', args.error.issues.map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; '));
+      env = await opts.fetchTheme(args.data as unknown as FetchThemeArgs, themesDir);
+    } else env = await executeCommand(parsed.name, parsed.args);
   } catch (e) {
     const err = e instanceof CliError ? e : new CliError('INTERNAL', `The command failed: ${(e as Error)?.message ?? String(e)}`);
     env = errorEnvelope(name, err, dryRun);

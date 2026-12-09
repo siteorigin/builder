@@ -6,6 +6,7 @@
  * until its client goes.
  */
 import { runCli } from './cli';
+import { fetchPinnedTheme, type FetchThemeArgs } from './fetch-theme';
 import { runMcp } from './mcp';
 import { loadCliThemes } from './themes';
 import { signalDuringWrite } from './transaction';
@@ -36,6 +37,28 @@ export async function main(argv: readonly string[], { resources, version }: Main
     // The client's input may still be open (a signal, a client that stopped reading): nothing is left to wait for.
     process.exit(code);
   }
+  // `theme fetch` stops at a signal, and its download and staging are removed before the process ends.
+  const stop = new AbortController();
+  let stopped: NodeJS.Signals | null = null;
+  const onSignal = (s: NodeJS.Signals) => {
+    stopped ??= s;
+    stop.abort();
+  };
+  const fetchTheme = async (args: FetchThemeArgs, themesDir: string | undefined) => {
+    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', onSignal);
+    try {
+      return await fetchPinnedTheme(args, {
+        version: version ?? '0.0.0',
+        env: process.env,
+        reload: () => loadThemes(themesDir),
+        signal: stop.signal
+      });
+    } finally {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    }
+  };
   const code = await runCli(
     argv,
     {
@@ -43,8 +66,8 @@ export async function main(argv: readonly string[], { resources, version }: Main
       stderr: (t) => process.stderr.write(t),
       stdin: readStdin
     },
-    { loadThemes }
+    { loadThemes, fetchTheme }
   );
-  const signal = signalDuringWrite();
+  const signal = signalDuringWrite() ?? stopped;
   process.exitCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : code;
 }

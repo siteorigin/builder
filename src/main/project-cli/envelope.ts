@@ -25,7 +25,9 @@ export const EXIT = {
   /** The project is open in SiteOrigin Builder, or another CLI is writing it. */
   LOCKED: 6,
   /** A change was cut short part way: `undo --apply` puts the files back first. */
-  INTERRUPTED: 7
+  INTERRUPTED: 7,
+  /** The theme catalog, or a theme's download, could not be reached: the computer may be offline (`theme fetch`). */
+  OFFLINE: 8
 } as const;
 
 export type ErrorCode =
@@ -33,6 +35,9 @@ export type ErrorCode =
   | 'INVALID_OPERATION'
   | 'INVALID_PROJECT'
   | 'THEME_UNAVAILABLE'
+  | 'THEME_WITHDRAWN'
+  | 'CATALOG_UNAVAILABLE'
+  | 'OFFLINE'
   | 'REFUSED'
   | 'VALIDATION_REFUSED'
   | 'UNSUPPORTED_OPERATION'
@@ -47,6 +52,9 @@ const EXIT_OF: Record<ErrorCode, number> = {
   INVALID_OPERATION: EXIT.USAGE,
   INVALID_PROJECT: EXIT.INVALID_PROJECT,
   THEME_UNAVAILABLE: EXIT.INVALID_PROJECT,
+  THEME_WITHDRAWN: EXIT.REFUSED,
+  CATALOG_UNAVAILABLE: EXIT.INTERNAL,
+  OFFLINE: EXIT.OFFLINE,
   REFUSED: EXIT.REFUSED,
   VALIDATION_REFUSED: EXIT.REFUSED,
   UNSUPPORTED_OPERATION: EXIT.REFUSED,
