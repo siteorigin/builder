@@ -7,7 +7,7 @@ import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { safeEntryPath } from '../../src/main/unzip';
 import { rmSync } from 'node:fs';
-import { bundlePages, kitPagesHtml, packCss, previewProject, renderPages } from '../../scripts/packs/previews';
+import { bundlePages, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
 
 describe('renderPages', () => {
