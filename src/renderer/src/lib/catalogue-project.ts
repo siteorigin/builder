@@ -196,8 +196,7 @@ function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: st
 
 /** What came of installing a catalogue theme: the release this run installed (null: one was there by its turn), or why not. */
 export type CatalogueInstallResult =
-  | { ok: true; installed: InstalledTheme | null }
-  | { ok: false; canceled?: true; reason?: ThemeInstallFailure; message: string };
+  { ok: true; installed: InstalledTheme | null } | { ok: false; canceled?: true; reason?: ThemeInstallFailure; message: string };
 
 /** A catalogue theme being installed: what comes of it, and its Cancel. */
 export interface CatalogueInstallRun {
@@ -290,7 +289,7 @@ export function createFromCatalogue(
       stopping = run.cancel;
       const r = await run.done;
       stopping = null;
-      if (!r.ok) return { ok: false, step: 'theme', ...r };
+      if (!r.ok) return { ...r, step: 'theme' };
       installed = r.installed;
     }
     // Canceled once the theme was in place, before the project was begun: the theme stays, and nothing else is made.

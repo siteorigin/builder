@@ -203,8 +203,7 @@ export class EditingCoordinator {
    */
   async checkThemeSwitch(themeId: unknown, opening: unknown, revision: unknown): Promise<ApplyResult> {
     const session = this.context.session;
-    if (typeof themeId !== 'string' || typeof opening !== 'string' || typeof revision !== 'number')
-      return badBatch(session);
+    if (typeof themeId !== 'string' || typeof opening !== 'string' || typeof revision !== 'number') return badBatch(session);
     if (!session || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
       return {
         ok: false,
