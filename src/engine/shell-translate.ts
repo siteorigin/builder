@@ -234,8 +234,7 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
         const text = renamed(node.text, to);
         if (text !== undefined) node.text = text;
       }
-    }
-    else if (node.kind === 'link') {
+    } else if (node.kind === 'link') {
       const to = retarget(node.link);
       if (!to) continue;
       node.link = to.link;

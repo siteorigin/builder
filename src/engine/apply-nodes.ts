@@ -1883,7 +1883,8 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       return {};
     }
     case 'link': {
-      if (node.kind !== 'link' && node.kind !== 'element' && node.kind !== 'text') fail('Only buttons, links, containers and text have a destination.');
+      if (node.kind !== 'link' && node.kind !== 'element' && node.kind !== 'text')
+        fail('Only buttons, links, containers and text have a destination.');
       if (node.kind === 'text' && node.rich) fail('Rich text links its words span by span: only plain text has a destination of its own.');
       // A count sent back as it was, from the node or the property default it is bound to, is read rather than checked.
       const was =
