@@ -18,6 +18,7 @@ interface EditorState {
   conversation: { id: string } | null;
   activeRunId: string | null;
   runStatus: string | null;
+  runConversationId: string | null;
   chatDrafts: Record<string, string>;
   chatAnswer: { key: string; text: string };
 }

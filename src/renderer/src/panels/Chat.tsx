@@ -323,6 +323,14 @@ export function Chat() {
       )?.runId ?? null
   );
   const asksRun = useStore((s) => (asksElsewhere ? s.aiRuns?.[asksElsewhere] : undefined));
+  // Every request in another thread waiting for an answer, so each new question is said, not only the one shown.
+  const asksElsewhereAll = useStore((s) =>
+    Object.values(s.aiRuns ?? {})
+      .filter((r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id)
+      .map((r) => r.runId)
+      .sort()
+      .join(' ')
+  );
   const anyRunStatus = asksRun?.status ?? appRunStatus;
   // Capturing a client review edition, as the request that strip stops is.
   const appCapturing = useStore((s) => s.runCapturing);
@@ -1073,12 +1081,21 @@ export function Chat() {
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
 
+  const heardAsking = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!asksElsewhere) return;
+    const now = new Set(asksElsewhereAll ? asksElsewhereAll.split(' ') : []);
+    const fresh = [...now].some((id) => !heardAsking.current.has(id));
+    heardAsking.current = now;
+    // None left waiting: nothing stays said that no longer holds.
+    if (!now.size) {
+      setElsewhereNote('');
+      return;
+    }
+    if (!fresh) return;
     // Worded apart from the last one, so the next question in turn is heard as a new one.
     const n = ++notedElsewhere.current;
     setElsewhereNote(n % 2 ? 'The AI needs your answer in another conversation.' : 'Another conversation needs your answer.');
-  }, [asksElsewhere]);
+  }, [asksElsewhereAll]);
 
   // One polite status message per phase change, kept outside the (sometimes hidden) dock panel so it is
   // announced wherever focus is. Streamed text is never read out piece by piece. The outcome is announced

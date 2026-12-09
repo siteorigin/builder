@@ -77,6 +77,11 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_two', conversationId: 'c_two', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
   '  firstAgain: () => flushSync(() => useStore.setState({ conversation: window.firstConv })),',
+  // A question in a fourth thread waits too, while the first still waits; then neither does.
+  "  anotherAsks: () => flushSync(() => applyAiEvent({ runId: 'run_two', conversationId: 'c_two', kind: 'status', status: 'awaiting-input', mode: 'ask' })),",
+  '  noneAsks: () => flushSync(() => {',
+  "    for (const [runId, conversationId] of [['run_live', 'c_r'], ['run_two', 'c_two']]) applyAiEvent({ runId, conversationId, kind: 'status', status: 'cancelled', mode: 'ask' });",
+  '  }),',
   // The request here waits its turn behind others (#5169), `position` in line.
   "  waitsTurn: (position) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'queued', mode: 'ask', position })),",
   // The run asks the author a question and waits for the answer.
@@ -747,9 +752,18 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
     expect(await strip.innerText()).toContain('The AI needs your answer in another conversation');
     // Said in a live region of its own, which nothing else the chat says replaces.
-    expect(await page.getByTestId('elsewhere-question-note').textContent()).toBe('The AI needs your answer in another conversation.');
+    const note = page.getByTestId('elsewhere-question-note');
+    expect(await note.textContent()).toBe('The AI needs your answer in another conversation.');
+    expect([await note.getAttribute('role'), await note.getAttribute('aria-live')]).toEqual(['status', 'polite']);
     await strip.getByRole('button', { name: 'Answer' }).click();
     expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+    // A second question while the first still waits is said too, in other words, though the strip keeps the first.
+    await page.evaluate('so.anotherAsks()');
+    expect(await note.textContent()).toBe('Another conversation needs your answer.');
+    expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
+    // Once none waits, nothing stays said.
+    await page.evaluate('so.noneAsks()');
+    expect(await note.textContent()).toBe('');
   });
 
   it('shows a request waiting its turn here with its place in line, cancelled before it starts and never steered (#5169)', async () => {
