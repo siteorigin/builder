@@ -168,7 +168,10 @@ function themeText(side: DesignSide): string {
 /** A value of a component's property in short: words clipped, a list by its length, an object by what it says. */
 export function propText(v: unknown): string {
   const clip = (s: string) => {
-    const flat = s.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    const flat = s
+      .replace(/<[^>]*>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     return flat.length > 48 ? `${flat.slice(0, 47)}…` : flat;
   };
   if (typeof v === 'string') return `"${clip(v)}"`;
@@ -257,7 +260,7 @@ function sectionInside(
   rootId: string,
   before: DesignSide,
   after: DesignSide
-): { components: ComponentChange[]; edits: number; moved: boolean } {
+): { components: ComponentChange[]; edits: number } {
   const ia = subtree(a, rootId);
   const ib = subtree(b, rootId);
   const inA = new Set(ia);
@@ -295,7 +298,8 @@ function sectionInside(
       components.push({ id, label: nodeLabel(na, before.components), definitionId: na.definitionId, change: 'removed' });
     else edits++;
   }
-  return { components, edits, moved: structural };
+  // Children reordered or regrouped with nothing else changed is one edit of the section.
+  return { components, edits: edits || (structural && !components.length ? 1 : 0) };
 }
 
 /**
@@ -305,7 +309,6 @@ function sectionInside(
 function steady(order: number[]): Set<number> {
   const tails: number[] = [];
   const prev: number[] = new Array(order.length).fill(-1);
-  const at: number[] = [];
   for (let i = 0; i < order.length; i++) {
     let lo = 0;
     let hi = tails.length;
@@ -316,7 +319,6 @@ function steady(order: number[]): Set<number> {
     }
     if (lo > 0) prev[i] = tails[lo - 1];
     tails[lo] = i;
-    at[lo] = i;
   }
   const keep = new Set<number>();
   for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.add(i);
@@ -353,14 +355,14 @@ function sectionChanges(a: PageDoc, b: PageDoc, before: DesignSide, after: Desig
     }
     const inside = sectionInside(a, b, id, before, after);
     const moved = movedIds.has(id);
-    if (!moved && !inside.components.length && !inside.edits && !inside.moved) return;
+    if (!moved && !inside.components.length && !inside.edits) return;
     out.push({
       id,
       label,
       change: moved ? 'moved' : 'modified',
       index,
       components: inside.components,
-      edits: inside.edits + (inside.moved && !inside.edits && !inside.components.length ? 1 : 0)
+      edits: inside.edits
     });
   });
   sa.forEach((id, index) => {

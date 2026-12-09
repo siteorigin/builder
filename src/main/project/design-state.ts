@@ -110,8 +110,7 @@ export class DesignCache {
       this.manifests.delete(h);
       this.parsed.delete(h);
     }
-    if (gone.size)
-      for (const [key, entry] of this.diffs) if (gone.has(entry.base) || gone.has(entry.head)) this.diffs.delete(key);
+    if (gone.size) for (const [key, entry] of this.diffs) if (gone.has(entry.base) || gone.has(entry.head)) this.diffs.delete(key);
   }
 
   clear() {

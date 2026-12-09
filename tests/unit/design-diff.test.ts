@@ -230,7 +230,9 @@ describe('structural design diffs (#5171)', () => {
       ['n_added01', 'added', 'Split hero'],
       [roots[1], 'removed', 'Logo strip']
     ]);
-    expect(changes[2].components).toEqual([{ id: roots[1], label: 'Logo strip', definitionId: 'foundation.logos.strip', change: 'removed' }]);
+    expect(changes[2].components).toEqual([
+      { id: roots[1], label: 'Logo strip', definitionId: 'foundation.logos.strip', change: 'removed' }
+    ]);
   });
 
   it('reports a component’s changed properties by name, each value in short, and its variants and styles', () => {
@@ -302,7 +304,10 @@ describe('structural design diffs (#5171)', () => {
     const next = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { ...n.themeLock!.theme, version: '0.2.0' } }));
     expect(diffDesign(sideOf(s), sideOf(next)).theme).toEqual({ before: 'foundation 0.1.0', after: 'foundation 0.2.0' });
     const copy = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { ...n.themeLock!.theme, digest: 'f'.repeat(64) } }));
-    expect(diffDesign(sideOf(s), sideOf(copy)).theme).toEqual({ before: 'foundation 0.1.0', after: `foundation 0.1.0 (${'f'.repeat(12)})` });
+    expect(diffDesign(sideOf(s), sideOf(copy)).theme).toEqual({
+      before: 'foundation 0.1.0',
+      after: `foundation 0.1.0 (${'f'.repeat(12)})`
+    });
   });
 
   it('reads damaged documents as far as it can', () => {

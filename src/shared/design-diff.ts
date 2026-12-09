@@ -130,8 +130,7 @@ export interface DesignSwatches {
 
 /** A comparison of two design states, or why it can't be made: a state gone from History, or one that can't be read. */
 export type DesignDiffResult =
-  | { ok: true; diff: DesignDiff; swatches: DesignSwatches }
-  | { ok: false; unavailable: 'state-missing' | 'state-unreadable' };
+  { ok: true; diff: DesignDiff; swatches: DesignSwatches } | { ok: false; unavailable: 'state-missing' | 'state-unreadable' };
 
 /** At most this many colours in a branch's swatches, and font families. */
 export const SWATCH_COLORS = 4;

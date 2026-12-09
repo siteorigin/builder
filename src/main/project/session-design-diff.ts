@@ -122,16 +122,18 @@ export function compareDesignStates(session: DesignDiffHost, base: string, head:
   const drop = () => {
     if (cache.get(key) === entry) cache.delete(key);
   };
-  entry.result = session.serialize(() => compare(session, entry), false).then(
-    (r) => {
-      if (!r.ok) drop();
-      return r;
-    },
-    (e: unknown) => {
-      drop();
-      throw e;
-    }
-  );
+  entry.result = session
+    .serialize(() => compare(session, entry), false)
+    .then(
+      (r) => {
+        if (!r.ok) drop();
+        return r;
+      },
+      (e: unknown) => {
+        drop();
+        throw e;
+      }
+    );
   touch(cache, key, entry, DIFF_CACHE);
   return entry.result;
 }
