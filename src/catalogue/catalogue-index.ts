@@ -248,6 +248,13 @@ export function offeredReleases(
 }
 
 /**
+ * Why the catalogue may not install a release now: the index may not be used to install anything (discoveryProblem),
+ * SiteOrigin withdrew the release, the catalogue's copy is not the one the project pins, the index has no such release,
+ * or it does not run in this app.
+ */
+export type CatalogueReleaseProblem = 'not-current' | 'withdrawn' | 'other-copy' | 'missing' | 'incompatible';
+
+/**
  * The release the catalogue may install now for `want` (a theme and version, and the digest a project pins when there
  * is one), listed or archived, since a project that pins an archived release may still fetch it; or why it may not, in
  * words a person reads. Choosing another release in its place is the caller's.
@@ -257,26 +264,36 @@ export function catalogueRelease(
   want: { theme: string; version: string; digest?: string },
   app: AppCompatibility,
   now: Date
-): { ok: true; theme: CatalogueTheme; release: CatalogueRelease } | { ok: false; reason: string } {
+): { ok: true; theme: CatalogueTheme; release: CatalogueRelease } | { ok: false; code: CatalogueReleaseProblem; reason: string } {
   const problem = discoveryProblem(index, now);
-  if (problem) return { ok: false, reason: problem };
+  if (problem) return { ok: false, code: 'not-current', reason: problem };
   const t = index.themes.find((x) => x.id === want.theme);
   const release = t?.releases.find((r) => r.version === want.version);
   const label = `${t?.name ?? `"${want.theme}"`} ${want.version}`;
   // The project's own copy withdrawn, or the catalogue's copy another one; then the catalogue's copy withdrawn, or (with
   // no copy of its own to compare) a revocation of that theme and version.
-  const withdrawn = (r: RevokedRelease) => ({ ok: false as const, reason: `SiteOrigin withdrew ${label}: ${r.reason}` });
+  const withdrawn = (r: RevokedRelease) => ({
+    ok: false as const,
+    code: 'withdrawn' as const,
+    reason: `SiteOrigin withdrew ${label}: ${r.reason}`
+  });
   const own = want.digest === undefined ? null : revocationOf(index.revoked, want);
   if (own) return withdrawn(own);
   if (release && want.digest !== undefined && want.digest !== release.digest)
-    return { ok: false, reason: `The theme catalogue's ${label} is not the copy this project was made with: their contents differ.` };
+    return {
+      ok: false,
+      code: 'other-copy',
+      reason: `The theme catalogue's ${label} is not the copy this project was made with: their contents differ.`
+    };
   const revoked = release
     ? revocationOf(index.revoked, release)
     : want.digest === undefined
       ? (index.revoked.find((r) => r.theme === want.theme && r.version === want.version) ?? null)
       : null;
   if (revoked) return withdrawn(revoked);
-  if (!t || !release) return { ok: false, reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
-  if (!runsIn(release, app)) return { ok: false, reason: `${label} does not run in this version of SiteOrigin Builder.` };
+  if (!t || !release)
+    return { ok: false, code: 'missing', reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
+  if (!runsIn(release, app))
+    return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };
 }

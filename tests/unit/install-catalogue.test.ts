@@ -1,0 +1,500 @@
+/**
+ * Installing a theme release from the catalogue (#4987): a fixture catalogue signed with a test catalogue key names a
+ * release signed with the test's pack key, whose `.sopack` is served on loopback through the app's own fetch
+ * (safe-fetch-harness.ts). A good install, and every way one is refused before anything is replaced: an archive with
+ * other bytes, more bytes or fewer than its record says, one SiteOrigin did not sign or signed with another key, a
+ * withdrawn release (before the download, and by an index accepted while it ran), a release other than its record, a
+ * newer release already installed, a theme in use, and a canceled download, each leaving an installed release as it
+ * was. Then the holds that keep project openings and theme changes apart.
+ */
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
+import { PACK_FORMAT } from '@catalogue/pack';
+import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
+import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
+import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
+import { installCatalogueRelease, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
+import { loadPackDir } from '../../src/main/packs/loader';
+import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
+import { createThemeCatalogue, type ThemeCatalogue } from '../../src/main/packs/theme-catalogue';
+import { memoryCatalogueStore } from '../../src/main/packs/theme-catalogue-cache';
+import { createThemeHolds } from '../../src/main/packs/theme-holds';
+import { zipEntries } from '../../src/main/zip';
+import { TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
+import { serve, testNetwork, type TestNetwork, type TestServer } from './safe-fetch-harness';
+
+const CATALOGUE_KEY_ID = 'test-catalogue';
+const catalogueKeys = newPackKeyPair();
+const APP: AppCompatibility = { version: '1.2.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+const NOW = new Date('2026-12-08T12:00:00Z');
+const INDEX_URL = 'https://themes.example.com/catalogue/index.json';
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+/** A release as published: its `.sopack` and the digest of its `pack.json`. */
+interface Archive {
+  bytes: Buffer;
+  digest: string;
+}
+
+/** The release folder `dir` as a `.sopack`: one folder named `id` holding every file in it. */
+async function archiveOf(dir: string, id = 'studio'): Promise<Archive> {
+  const entries = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => {
+      const abs = join(e.parentPath, e.name);
+      return { name: `${id}/${relative(dir, abs).split(sep).join('/')}`, data: readFileSync(abs) };
+    });
+  return { bytes: await zipEntries(entries), digest: sha256(readFileSync(join(dir, 'pack.json'))) };
+}
+
+const dirs: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'so-install-catalogue-'));
+  dirs.push(d);
+  return d;
+};
+
+let untrust: () => void;
+/** Studio 1.0.0 as SiteOrigin signs it; the same release without its signature; signed with a key this app lacks. */
+let signed: Archive;
+let unsigned: Archive;
+let forged: Archive;
+let stranger: Archive;
+
+beforeAll(async () => {
+  untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
+  const { dir } = writeSignedRelease(tmp(), 'studio', '1.0.0');
+  signed = await archiveOf(dir);
+  const manifest = readFileSync(join(dir, 'pack.json'));
+  // Signed under the trusted key's ID, by another key.
+  writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(manifest, newPackKeyPair().privateKey, TEST_KEY_ID));
+  forged = await archiveOf(dir);
+  // Signed by a key this app does not trust at all.
+  writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(manifest, newPackKeyPair().privateKey, 'stranger'));
+  stranger = await archiveOf(dir);
+  rmSync(join(dir, PACK_SIGNATURE));
+  unsigned = await archiveOf(dir);
+}, 120_000);
+
+afterAll(() => {
+  untrust();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const servers: TestServer[] = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((s) => s.close()));
+});
+
+const archiveUrl = (version: string, id = 'studio') => `https://themes.example.com/${id}/${version}.sopack`;
+
+/** The record of `archive` as release `version`: where it is, the size and hash it has, and its manifest's digest. */
+function record(archive: Archive, version = '1.0.0', over: Partial<CatalogueRelease> = {}): CatalogueRelease {
+  return {
+    version,
+    archive: { url: archiveUrl(version), size: archive.bytes.length, sha256: sha256(archive.bytes) },
+    digest: archive.digest,
+    publishedAt: '2026-11-01T09:00:00Z',
+    status: 'listed',
+    compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '1.0.0' } },
+    offers: { siteKits: [], styleVariations: [], fonts: ['Lora'], covers: [] },
+    ...over
+  };
+}
+
+function index(releases: CatalogueRelease[], over: Partial<CatalogueIndex> = {}, id = 'studio'): CatalogueIndex {
+  return {
+    format: 1,
+    sequence: 5,
+    issuedAt: '2026-12-01T00:00:00Z',
+    expiresAt: '2026-12-15T00:00:00Z',
+    revoked: [],
+    themes: [{ id, name: 'Studio', description: 'A calm theme.', author: 'SiteOrigin', license: 'MIT', tags: [], releases }],
+    ...over
+  };
+}
+
+/** A catalogue that has verified `first`, and takes the next index `publish` hands it. */
+async function catalogueOf(first: CatalogueIndex): Promise<{ service: ThemeCatalogue; publish: (next: CatalogueIndex) => Promise<void> }> {
+  let file = Buffer.from(signCatalogueIndex(first, catalogueKeys.privateKey, CATALOGUE_KEY_ID));
+  const service = createThemeCatalogue({
+    source: { kind: 'remote', url: INDEX_URL },
+    fetch: async (url) => ({
+      ok: true,
+      url,
+      status: 200,
+      contentType: 'application/json',
+      sniffed: 'text',
+      size: file.length,
+      bytes: file,
+      redirected: false
+    }),
+    store: memoryCatalogueStore(),
+    app: APP,
+    loaded: () => ({ packs: [], committed: new Set() }),
+    keys: () => ({ [CATALOGUE_KEY_ID]: catalogueKeys.publicKey }),
+    now: () => NOW,
+    setTimeout: () => null,
+    clearTimeout: () => undefined
+  });
+  await service.check();
+  return {
+    service,
+    publish: async (next) => {
+      file = Buffer.from(signCatalogueIndex(next, catalogueKeys.privateKey, CATALOGUE_KEY_ID));
+      await service.check();
+    }
+  };
+}
+
+/** A server for the archives, each by its path; `respond` answers in its place when given. */
+async function archives(
+  served: Record<string, Buffer>,
+  respond?: (req: IncomingMessage, res: ServerResponse) => void
+): Promise<{ net: TestNetwork; server: TestServer }> {
+  const server = await serve((req, res) => {
+    if (respond) return respond(req, res);
+    const body = served[req.url ?? ''];
+    if (!body) return void res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(body.length) }).end(body);
+  });
+  servers.push(server);
+  return { net: testNetwork({ port: server.port }), server };
+}
+
+/** Install `want` into a fresh themes folder, keeping what it said of its progress. */
+async function install(
+  catalogue: ThemeCatalogue,
+  net: TestNetwork,
+  want: { theme: string; version: string; digest: string },
+  over: Partial<CatalogueInstallOptions> = {}
+) {
+  const themes = over.userDir ?? tmp();
+  const progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>[] = [];
+  const result = await installCatalogueRelease(want, {
+    catalogue,
+    fetch: net.fetch,
+    userDir: themes,
+    reviewed: new Set(),
+    onProgress: (p) => progress.push(p),
+    ...over
+  });
+  return { result, themes, progress };
+}
+
+const want = (archive: Archive, version = '1.0.0', theme = 'studio') => ({ theme, version, digest: archive.digest });
+
+describe('installing a release from the catalogue', () => {
+  it('downloads the release its record names, checks it, puts it in place and leaves nothing else', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const { result, themes, progress } = await install(service, net, want(signed));
+    expect(result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '1.0.0', replaced: null });
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.0.0.sopack']);
+    // Only the release, under its ID: no download or staging folder left beside it.
+    expect(readdirSync(themes)).toEqual(['studio']);
+    const { pack } = await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' });
+    expect(pack).toMatchObject({ id: 'studio', version: '1.0.0', digest: signed.digest, signed: true, firstParty: true });
+    // Every byte counted, then the install.
+    const size = signed.bytes.length;
+    expect(progress[0]).toEqual({ phase: 'downloading', received: 0, total: size });
+    expect(progress.at(-2)).toEqual({ phase: 'downloading', received: size, total: size });
+    expect(progress.at(-1)).toEqual({ phase: 'installing', received: size, total: size });
+  });
+
+  it('refuses an archive whose bytes are not the ones its record names', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const other = Buffer.from(signed.bytes);
+    other[other.length - 30] ^= 0xff;
+    const { net } = await archives({ '/studio/1.0.0.sopack': other });
+    const { result, themes } = await install(service, net, want(signed));
+    expect(result).toEqual({
+      ok: false,
+      reason: 'hash',
+      message: 'The theme was not installed: its download is not the file the theme catalog names.'
+    });
+    expect(readdirSync(themes)).toEqual([]);
+  });
+
+  it('refuses an archive larger than its record says, as it arrives, and one cut short', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const size = signed.bytes.length;
+    // Sent without a length, so the limit is met part way through the body rather than at its headers.
+    const { net } = await archives({}, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.write(signed.bytes);
+      res.end(Buffer.alloc(4096, 1));
+    });
+    const big = await install(service, net, want(signed));
+    expect(big.result).toMatchObject({ ok: false, reason: 'too-large' });
+    expect(big.progress.every((p) => p.received <= size)).toBe(true);
+    expect(readdirSync(big.themes)).toEqual([]);
+    // Sent with a length longer than the record's: refused at its headers, before any of it is kept.
+    const declared = await archives({ '/studio/1.0.0.sopack': Buffer.concat([signed.bytes, Buffer.alloc(1)]) });
+    const long = await install(service, declared.net, want(signed));
+    expect(long.result).toMatchObject({ ok: false, reason: 'too-large' });
+    expect(long.progress.filter((p) => p.received > 0)).toEqual([]);
+    expect(readdirSync(long.themes)).toEqual([]);
+    const short = await archives({ '/studio/1.0.0.sopack': signed.bytes.subarray(0, size - 100) });
+    const cut = await install(service, short.net, want(signed));
+    expect(cut.result).toMatchObject({ ok: false, reason: 'size' });
+    expect(readdirSync(cut.themes)).toEqual([]);
+  });
+
+  it('refuses a release SiteOrigin did not sign, or that is signed with a key this app does not trust', async () => {
+    for (const [archive, reason, message] of [
+      [unsigned, 'unsigned', /SiteOrigin did not sign it/],
+      [forged, 'signature', /does not match the pack/],
+      [stranger, 'signature', /signed with the key "stranger", which this version of SiteOrigin Builder does not trust/]
+    ] as const) {
+      // Its record names it exactly: the archive is the one published, and only its signature is wrong.
+      const { service } = await catalogueOf(index([record(archive)]));
+      const { net } = await archives({ '/studio/1.0.0.sopack': archive.bytes });
+      const { result, themes } = await install(service, net, want(archive));
+      expect(result).toMatchObject({ ok: false, reason, message: expect.stringMatching(message) });
+      expect(readdirSync(themes)).toEqual([]);
+    }
+  });
+
+  it('never downloads a withdrawn release, and stops one an index accepted during the download withdraws', async () => {
+    const withdrawn = { theme: 'studio', version: '1.0.0', digest: signed.digest, reason: 'It leaks form submissions.' };
+    const revoked = await catalogueOf(index([record(signed)], { revoked: [withdrawn] }));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    expect((await install(revoked.service, net, want(signed))).result).toEqual({
+      ok: false,
+      reason: 'withdrawn',
+      message: 'SiteOrigin withdrew Studio 1.0.0: It leaks form submissions.'
+    });
+    expect(server.requests).toEqual([]);
+    // Withdrawn by a newer index accepted after the release was downloaded and checked, just before it went in place.
+    const { service, publish } = await catalogueOf(index([record(signed)]));
+    const themes = tmp();
+    writeFileSync(join(themes, 'keep.txt'), 'Already here.');
+    const { result } = await install(service, net, want(signed), {
+      userDir: themes,
+      install: {
+        whileQuiet: async (swap) => {
+          await publish(index([record(signed)], { sequence: 6, revoked: [withdrawn] }));
+          return swap();
+        }
+      }
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(server.requests).toHaveLength(1);
+    expect(readdirSync(themes)).toEqual(['keep.txt']);
+    // Over a release already installed: the one moved aside for it goes back, as it was.
+    const again = await catalogueOf(index([record(signed)]));
+    const installed = await install(again.service, net, want(signed));
+    expect(installed.result).toMatchObject({ ok: true });
+    const before = readFileSync(join(installed.themes, 'studio', 'pack.json'));
+    const over = await install(again.service, net, want(signed), {
+      userDir: installed.themes,
+      install: {
+        whileQuiet: async (swap) => {
+          await again.publish(index([record(signed)], { sequence: 6, revoked: [withdrawn] }));
+          return swap();
+        }
+      }
+    });
+    expect(over.result).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(readdirSync(installed.themes)).toEqual(['studio']);
+    expect(readFileSync(join(installed.themes, 'studio', 'pack.json'))).toEqual(before);
+  });
+
+  it('refuses a release that is not the one its record names: another theme, version or manifest', async () => {
+    const a = 'a'.repeat(64);
+    // The record's archive is this very file, so only what is inside it differs.
+    const cases = [
+      { label: 'theme', entry: index([record(signed)], {}, 'aurora'), want: want(signed, '1.0.0', 'aurora'), path: '/studio/1.0.0.sopack' },
+      { label: 'version', entry: index([record(signed, '1.0.1')]), want: want(signed, '1.0.1'), path: '/studio/1.0.1.sopack' },
+      {
+        label: 'manifest',
+        entry: index([record(signed, '1.0.0', { digest: a })]),
+        want: { ...want(signed), digest: a },
+        path: '/studio/1.0.0.sopack'
+      }
+    ];
+    for (const c of cases) {
+      const { service } = await catalogueOf(c.entry);
+      const { net, server } = await archives({ [c.path]: signed.bytes });
+      const { result, themes } = await install(service, net, c.want);
+      expect(
+        server.requests.map((r) => r.url),
+        c.label
+      ).toEqual([c.path]);
+      expect(result, c.label).toMatchObject({ ok: false, reason: 'mismatch' });
+      expect(readdirSync(themes), c.label).toEqual([]);
+    }
+  });
+
+  it('keeps a newer release installed, and a theme a project or an AI run holds', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const older = await install(service, net, want(signed), { install: { installedVersion: () => '2.0.0' } });
+    expect(older.result).toMatchObject({ ok: false, reason: 'downgrade', message: expect.stringMatching(/Studio 2\.0\.0 is installed/) });
+    expect(readdirSync(older.themes)).toEqual([]);
+    const held = await install(service, net, want(signed), {
+      install: { inUse: (id) => (id === 'studio' ? 'The open project uses this theme.' : null) }
+    });
+    expect(held.result).toEqual({ ok: false, reason: 'in-use', message: 'The open project uses this theme.' });
+    expect(readdirSync(held.themes)).toEqual([]);
+  });
+
+  it('says why when the catalogue can’t install it: not in the index, or no index at all', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net, server } = await archives({});
+    expect((await install(service, net, want(signed, '9.0.0'))).result).toMatchObject({ ok: false, reason: 'missing' });
+    const none = createThemeCatalogue({
+      source: { kind: 'off', reason: 'No catalogue.' },
+      fetch: net.fetch,
+      store: memoryCatalogueStore(),
+      app: APP,
+      loaded: () => ({ packs: [], committed: new Set() })
+    });
+    expect((await install(none, net, want(signed))).result).toEqual({ ok: false, reason: 'no-catalog', message: 'No catalogue.' });
+    expect(server.requests).toEqual([]);
+  });
+
+  it('cancels a download part way, and a release checked but not yet in place, leaving nothing behind', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const half = Math.floor(signed.bytes.length / 2);
+    // Half the archive, then nothing more until the connection is closed.
+    const { net } = await archives({}, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(signed.bytes.length) });
+      res.write(signed.bytes.subarray(0, half));
+    });
+    const abort = new AbortController();
+    const part = await install(service, net, want(signed), {
+      signal: abort.signal,
+      onProgress: (p) => {
+        if (p.received > 0) abort.abort();
+      }
+    });
+    expect(part.result).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
+    expect(readdirSync(part.themes)).toEqual([]);
+    // Canceled after it was downloaded and checked, at the last moment before it goes in place.
+    const whole = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const late = new AbortController();
+    const last = await install(service, whole.net, want(signed), {
+      signal: late.signal,
+      install: {
+        whileQuiet: (swap) => {
+          late.abort();
+          return swap();
+        }
+      }
+    });
+    expect(last.result).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
+    expect(readdirSync(last.themes)).toEqual([]);
+    // And over a release already installed, which stays.
+    const installed = await install(service, whole.net, want(signed));
+    expect(installed.result).toMatchObject({ ok: true });
+    const later = new AbortController();
+    const over = await install(service, whole.net, want(signed), {
+      userDir: installed.themes,
+      signal: later.signal,
+      install: {
+        whileQuiet: (swap) => {
+          later.abort();
+          return swap();
+        }
+      }
+    });
+    expect(over.result).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
+    expect(readdirSync(installed.themes)).toEqual(['studio']);
+  });
+});
+
+describe('keeping project openings and theme changes apart', () => {
+  it('holds a change until the openings under way end, and an opening until the change under way ends', async () => {
+    const holds = createThemeHolds();
+    const order: string[] = [];
+    const release = await holds.hold();
+    const other = await holds.hold();
+    const changing = holds.change(async () => {
+      order.push('change');
+      await new Promise((r) => setTimeout(r, 20));
+      order.push('changed');
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(order).toEqual([]);
+    // An opening asked for while the change waits waits for it in turn.
+    const opening = holds.hold().then((done) => {
+      order.push('opening');
+      return done;
+    });
+    release();
+    release();
+    expect(holds.held).toBe(1);
+    await new Promise((r) => setTimeout(r, 10));
+    // One opening still holds them.
+    expect(order).toEqual([]);
+    other();
+    expect(holds.held).toBe(0);
+    await changing;
+    (await opening)();
+    expect(order).toEqual(['change', 'changed', 'opening']);
+    expect(holds.held).toBe(0);
+  });
+
+  it('runs one change at a time, and lets a failed change free the openings after it', async () => {
+    const holds = createThemeHolds();
+    const order: string[] = [];
+    const first = holds.change(async () => {
+      order.push('first');
+      await new Promise((r) => setTimeout(r, 10));
+      order.push('first failed');
+      throw new Error('The disk failed.');
+    });
+    const second = holds.change(async () => {
+      order.push('second');
+      await new Promise((r) => setTimeout(r, 10));
+      order.push('second done');
+    });
+    const third = holds.change(async () => void order.push('third'));
+    await expect(first).rejects.toThrow('The disk failed.');
+    await second;
+    await third;
+    (await holds.hold())();
+    expect(order).toEqual(['first', 'first failed', 'second', 'second done', 'third']);
+  });
+
+  it('lets a change canceled while it waits for an opening give up its turn, and the openings after it go on', async () => {
+    const holds = createThemeHolds();
+    const release = await holds.hold();
+    const abort = new AbortController();
+    let ran = false;
+    const changing = holds.change(async () => void (ran = true), abort.signal);
+    const waited = expect(changing).rejects.toMatchObject({ name: 'AbortError' });
+    // An opening behind it waits for it, until it is canceled.
+    let opened = false;
+    const opening = holds.hold().then((done) => ((opened = true), done));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(opened).toBe(false);
+    abort.abort();
+    await waited;
+    (await opening)();
+    expect(opened).toBe(true);
+    release();
+    expect(ran).toBe(false);
+    // Canceled before it began, it never waits at all.
+    await expect(holds.change(async () => 1, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(holds.held).toBe(0);
+    // Nor does one canceled while another change is under way.
+    let finish!: () => void;
+    const under = holds.change(() => new Promise<void>((r) => (finish = r)));
+    const queued = new AbortController();
+    let queuedRan = false;
+    const behind = holds.change(async () => void (queuedRan = true), queued.signal);
+    queued.abort();
+    await expect(behind).rejects.toMatchObject({ name: 'AbortError' });
+    finish();
+    await under;
+    expect(queuedRan).toBe(false);
+  });
+});

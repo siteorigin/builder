@@ -13,7 +13,15 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { discoveryProblem, offeredReleases, type AppCompatibility, type CatalogueFile } from '@catalogue/catalogue-index';
+import {
+  catalogueRelease,
+  discoveryProblem,
+  offeredReleases,
+  type AppCompatibility,
+  type CatalogueFile,
+  type CatalogueRelease,
+  type CatalogueReleaseProblem
+} from '@catalogue/catalogue-index';
 import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
@@ -64,6 +72,14 @@ export interface ThemeCatalogue {
   start(): void;
   /** The catalogue as it is now, once the saved copy has been read: never waits for the network. */
   view(): Promise<ThemeCatalogueView>;
+  /** Settles once the saved copy (or the fixture) has been read, so `release` answers from it. */
+  ready(): Promise<void>;
+  /**
+   * The release the catalogue may install now for `want` (catalogueRelease), from the newest index this launch verified
+   * and at this moment, or why not. Answered at once, so an install asks again just before it puts the release in place:
+   * an index accepted while it downloaded may have withdrawn it, or the one it had may have expired.
+   */
+  release(want: { theme: string; version: string; digest?: string }): CatalogueReleaseLookup;
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
   /**
@@ -87,6 +103,10 @@ export interface ThemeCatalogue {
   /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
   dispose(): void;
 }
+
+/** The release the catalogue may install, or why not: catalogueRelease's answer, or `no-catalog` when there is no index. */
+export type CatalogueReleaseLookup =
+  { ok: true; release: CatalogueRelease } | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
 
 /** The index shown: the last one accepted, with where and when it was fetched. */
 interface Shown {
@@ -151,12 +171,13 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   /** The save under way, until it ends. */
   let saving: Promise<void> | null = null;
 
+  /** Why there is no index to show, or null when there is one. */
+  const missing = (): string | null =>
+    unavailable ?? (shown ? null : lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalog has not been fetched yet.');
+
   function compute(at: Date): ThemeCatalogueView {
-    if (unavailable) return { state: 'unavailable', reason: unavailable, index: null, themes: [] };
-    if (!shown) {
-      const reason = lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalog has not been fetched yet.';
-      return { state: 'unavailable', reason, index: null, themes: [] };
-    }
+    const none = missing();
+    if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [] };
     const { index } = shown.verified;
     const head = { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt };
     const problem = discoveryProblem(index, at);
@@ -380,6 +401,13 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     async view() {
       await load();
       return compute(now());
+    },
+    ready: load,
+    release(want) {
+      const none = missing();
+      if (none || !shown || !ready) return { ok: false, code: 'no-catalog', reason: none ?? 'The theme catalog has not been read yet.' };
+      const found = catalogueRelease(shown.verified.index, want, app, now());
+      return found.ok ? { ok: true, release: found.release } : found;
     },
     check,
     async offeredCover(sha256) {

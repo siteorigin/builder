@@ -314,7 +314,9 @@ export class LibraryCoordinator {
    * Run `fn` while no edit of the open project is being made (ProjectSession.exclusive), or at once when none is open:
    * a reload of development themes (#3781) looks at the themes the project needs and swaps them in one turn.
    */
-  whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+  async whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+    // A project being closed is no longer the open one before its last writes are made: they are waited for first.
+    await this.peers.lifecycle.closing?.catch(() => undefined);
     const session = this.context.session;
     return session ? session.exclusive(fn) : fn();
   }
@@ -322,6 +324,14 @@ export class LibraryCoordinator {
   /** The themes the open project needs (ProjectSession.themeIdsInUse): none when no project is open. */
   themeIdsInUse(): string[] {
     return this.context.session?.themeIdsInUse() ?? [];
+  }
+
+  /**
+   * The themes an install may not replace (ProjectSession.themeIdsInstallsKeep): those the open project needs, but for a
+   * theme it is open read-only for want of. None when no project is open.
+   */
+  themeIdsInstallsKeep(): string[] {
+    return this.context.session?.themeIdsInstallsKeep() ?? [];
   }
 
   /**

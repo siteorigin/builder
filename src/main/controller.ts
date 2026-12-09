@@ -1461,6 +1461,10 @@ export class Controller {
     return this.library.themeIdsInUse();
   }
 
+  themeIdsInstallsKeep(): string[] {
+    return this.library.themeIdsInstallsKeep();
+  }
+
   themesReloaded(): Promise<void> {
     return this.library.themesReloaded();
   }

@@ -6,7 +6,13 @@
  *
  * Like catalogue-index.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
-import { offeredReleases, type AppCompatibility, type CatalogueIndex, type CatalogueOffers } from './catalogue-index';
+import {
+  offeredReleases,
+  type AppCompatibility,
+  type CatalogueIndex,
+  type CatalogueOffers,
+  type CatalogueReleaseProblem
+} from './catalogue-index';
 import { comparePackVersions, type ThemePack } from './pack';
 
 /** A release the app could install: the newest first, each with exactly what it offers. */
@@ -67,6 +73,63 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
   index: { sequence: number; issuedAt: string; expiresAt: string } | null;
   themes: ThemeCatalogueEntry[];
 };
+
+/**
+ * A release to install from the catalogue (#4987): a theme's release as the catalogue view names it, its manifest
+ * digest included, so what lands is exactly the release the person chose (or a project pins). `requestId` is the
+ * caller's own name for the install, which its progress and its Cancel name.
+ */
+export interface ThemeInstallRequest {
+  requestId: string;
+  theme: string;
+  version: string;
+  digest: string;
+}
+
+/**
+ * Where an install from the catalogue has got to: waiting for the theme changes queued before it, downloading
+ * (`received` of `total` bytes), or checking and putting the release in place.
+ */
+export interface ThemeInstallProgress {
+  requestId: string;
+  theme: string;
+  version: string;
+  phase: 'queued' | 'downloading' | 'installing';
+  received: number;
+  total: number;
+}
+
+/**
+ * Why a theme was not installed, for the editor to say what to do about it:
+ * - the catalogue may not install it now (catalogueRelease's problems), or there is no catalogue (`no-catalog`);
+ * - the download failed (`download`), sent more than the catalogue says the archive is (`too-large`), or sent other
+ *   bytes than it names (`size`, `hash`);
+ * - the archive is not a release SiteOrigin signed (`unsigned`, `signature`), or not the one the catalogue names
+ *   (`mismatch`), or does not load (`refused`);
+ * - a project, an AI run or its checkpoint uses the theme (`in-use`), a newer release is installed (`downgrade`), the
+ *   same request is already under way (`busy`), or the disk failed (`failed`).
+ */
+export type ThemeInstallFailure =
+  | CatalogueReleaseProblem
+  | 'no-catalog'
+  | 'download'
+  | 'too-large'
+  | 'size'
+  | 'hash'
+  | 'unsigned'
+  | 'signature'
+  | 'mismatch'
+  | 'refused'
+  | 'in-use'
+  | 'downgrade'
+  | 'busy'
+  | 'failed';
+
+/** What came of an install from the catalogue: the release in place, canceled, or why not, in words a person reads. */
+export type ThemeInstallResult =
+  | { ok: true; id: string; name: string; version: string; replaced: string | null }
+  | { ok: false; canceled: true; message: string }
+  | { ok: false; reason: ThemeInstallFailure; message: string };
 
 /** The themes loaded now, as far as the installed state reads them. */
 export interface LoadedThemes {
