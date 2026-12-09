@@ -1720,7 +1720,10 @@ export class ProjectLifecycle {
         message: msg === 'Canceled' ? 'Project creation was canceled.' : 'The project could not be created.',
         detail: msg
       });
-      return msg ? { ok: false, message: msg } : { ok: false };
+      // A release that replaced the theme meanwhile and can't make this starting point refuses it as the first check
+      // would have (#5142); a theme removed meanwhile is not the starting point's doing.
+      const starterRefused = e instanceof StarterGoneError && (opts.themeId === undefined || !!findTheme(opts.themeId));
+      return msg ? { ok: false, message: msg, ...(starterRefused ? { starterRefused: true as const } : {}) } : { ok: false };
     }
   }
 
