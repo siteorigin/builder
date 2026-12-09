@@ -600,7 +600,16 @@ export async function pageBriefHolds(state: ProjectState, brief: PageCopyBrief |
   } catch {
     return false;
   }
-  return canonicalJson(briefProjection(again)) === canonicalJson(briefProjection(brief));
+  // A table cell's label says what it is (a column's cell, or a group heading, #5043): a cell made a heading since the
+  // brief keeps its place, kind and words, so only its label tells that the writer's words would now head a group.
+  const cellLabels = (b: Brief) =>
+    b.target === 'page-copy'
+      ? b.sections.flatMap((s) => s.fields.flatMap((f) => (f.locator.at === 'table-cell' ? [[f.fieldId, f.label]] : [])))
+      : [];
+  return (
+    canonicalJson(briefProjection(again)) === canonicalJson(briefProjection(brief)) &&
+    canonicalJson(cellLabels(again)) === canonicalJson(cellLabels(brief))
+  );
 }
 
 // ---------------------------------------------------------------------------

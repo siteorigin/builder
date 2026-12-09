@@ -8,6 +8,8 @@ import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, TableValue } from '@shared/types';
 import { COPY_EDITOR_CELL_SOURCE, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { TABLE_LIMITS } from '@engine/table';
+import { extractPageCopyBrief, pageBriefHolds } from '@engine/editorial-pages';
+import { newId } from '@shared/ids';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -114,6 +116,23 @@ const renameColumn = (owner: OwnerRef, nodeId: string, columnId: string, value: 
   action: 'renameColumn',
   columnId,
   value
+});
+
+describe('a group heading in a Copy Editor’s worksheet (#5043)', () => {
+  it('holds an unattended worksheet back once a cell it offers becomes a group heading, its words unchanged', async () => {
+    const { state, owner, placed } = rates();
+    const one: TableValue = {
+      columns: [{ id: 'col_day', label: 'Day' }],
+      rows: [{ id: 'row_n', cells: { col_day: [{ text: 'North' }] } }]
+    };
+    const s1 = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'rates', value: one }]).state;
+    const brief = await extractPageCopyBrief(s1, { assignmentId: newId(), pageId: owner.id, title: 'Rates' });
+    expect(await pageBriefHolds(s1, brief)).toBe(true);
+    const s2 = applyOperations(s1, [
+      { type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'setRowKind', rowId: 'row_n', value: 'heading' }
+    ]).state;
+    expect(await pageBriefHolds(s2, brief)).toBe(false);
+  });
 });
 
 describe('a table a design passes to Foundation’s Table block (#3457)', () => {

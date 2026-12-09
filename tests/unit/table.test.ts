@@ -832,6 +832,7 @@ describe('group headings (#5043)', () => {
     expect(resolveTable(lost, { state: PROJECT }).rows.map((r) => r.groupColumnId)).toEqual(marks);
     expect(shownTable(lost)!.rows.map((r) => r.groupColumnId)).toEqual(marks);
     expect(shownTable(lost)!.rows[0].cells).toEqual(REGIONS.rows[0].cells);
+    expect(cellWords(shownTable(lost)!.rows[5].cells.col_hours)).toBe('By appointment');
     // A pipe table has no heading across it: the words go first, whichever column holds them.
     const east = {
       ...REGIONS,
