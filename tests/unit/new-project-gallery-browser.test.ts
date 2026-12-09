@@ -492,6 +492,19 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(0);
     await page.getByRole('button', { name: 'Install theme from file…' }).click();
     await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
+    // With the catalogue online and no theme installed (#5060), its designs are offered, and a theme file is too.
+    await context.close();
+    await open({ installed: [] });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    expect(await page.locator('[data-notice="none-installed"]').innerText()).toContain('No theme is installed yet.');
+    await page.getByRole('button', { name: 'Install theme from file…' }).click();
+    await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
+    // Not once a theme is installed: the gallery says nothing of it.
+    await context.close();
+    await open();
+    await expect.poll(cards).toEqual(expect.arrayContaining(['Café', 'Gallery']));
+    expect(await page.locator('[data-notice]').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Install theme from file…' }).count()).toBe(0);
   });
 
   it('opens a blank site with its themes to choose from, and in development offers the showcase apart from the gallery', async () => {
