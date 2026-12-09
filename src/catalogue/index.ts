@@ -31,15 +31,12 @@ export function registerPacks(packs: ThemePack[]): void {
 }
 
 /**
- * Packs as releases, each by ID, version and `pack.json` digest, in one string that is the same in every process that
- * loaded the same releases: what a check of a starting point was made under (#5142), a starting point being able to
- * draw on another theme's layouts.
+ * Packs as releases, each by ID, version and `pack.json` digest, in their loaded order, in one string that is the same
+ * in every process that loaded the same releases: what a check of a starting point was made under (#5142). A starting
+ * point can draw on another theme's layouts, the first that fits in this order, so the order is part of it.
  */
 export function releasesKeyOf(packs: readonly ThemePack[]): string {
-  return packs
-    .map((p) => `${p.id}@${p.version}#${p.digest ?? ''}`)
-    .sort()
-    .join('\n');
+  return packs.map((p) => `${p.id}@${p.version}#${p.digest ?? ''}`).join('\n');
 }
 
 /** The loaded packs as releases (releasesKeyOf). */
