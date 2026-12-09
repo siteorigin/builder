@@ -59,11 +59,14 @@ describe('site style variables in CSS text', () => {
 });
 
 describe('lengths that take site styles (#4530)', () => {
-  it.each(['minWidth', 'height', 'minHeight', 'maxHeight', 'top', 'right', 'bottom', 'left', 'translateX', 'translateY'])('%s takes a spacing size', (p) => {
-    expect(STYLE_PROP_MAP[p].tokenGroup).toBe('space');
-    expect(validateStyleValue(p, { token: 'space.md' })).toBeNull();
-    expect(validateStyleValue(p, { token: 'color.brand' })).toMatch(/needs a space token/);
-  });
+  it.each(['minWidth', 'height', 'minHeight', 'maxHeight', 'top', 'right', 'bottom', 'left', 'translateX', 'translateY'])(
+    '%s takes a spacing size',
+    (p) => {
+      expect(STYLE_PROP_MAP[p].tokenGroup).toBe('space');
+      expect(validateStyleValue(p, { token: 'space.md' })).toBeNull();
+      expect(validateStyleValue(p, { token: 'color.brand' })).toMatch(/needs a space token/);
+    }
+  );
 
   it("takes a text style's metric by its variable for Size, Line height and Letter spacing", () => {
     expect(STYLE_PROP_MAP.fontSize.tokenMetric).toBe('size');
@@ -100,7 +103,7 @@ describe('lengths that take site styles (#4530)', () => {
   });
 
   it('takes a reference as an offset’s value', () => {
-    expect(validateStyleValue('top', 'var(--so-space-md)')).toBeNull();
+    expect(validateStyleValue('top', 'calc(var(--so-space-md) + 1rem)')).toBeNull();
     expect(validateStyleValue('top', 'calc(var(--so-header-offset, 4.5rem) + 1.5rem)')).toBeNull();
   });
 

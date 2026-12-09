@@ -1874,7 +1874,7 @@ export function stylePropBindingError(
     return `${def.label} takes no site style, so it cannot follow a component property.`;
   // A shift is held within its limits, which a placement could take any spacing size past; an offset's value is checked
   // again as the stylesheet is written, which a property's variable would not pass.
-  if (propId === 'translateX' || propId === 'translateY' || propId === 'inset')
+  if (propId === 'translateX' || propId === 'translateY' || isInsetSide(propId))
     return `${def.label} takes only a site style set here, so it cannot follow a component property.`;
   if (!schema) return `The component has no property "${name}".`;
   const label = schema.label || name;

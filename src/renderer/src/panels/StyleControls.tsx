@@ -2128,13 +2128,7 @@ function Control({
     setPicking({
       anchor: el,
       current: ref.id,
-      rows: tokenRows(
-        tokens,
-        tokens.filter(
-          (t) => t.group === ref.group && (t.group !== 'container' || !def.containerTokens || def.containerTokens.includes(t.id))
-        ),
-        ref.metric
-      ),
+      rows: tokenRows(tokens, menuTokens(tokens, ref.group as TokenDef['group'], def.containerTokens), ref.metric),
       pick: (row) => replace(tokenRefText(row.id, ref.metric)),
       back: () => expr.current?.focus(),
       away: (press) => !discards(press) && settle(press)
