@@ -1,0 +1,63 @@
+/**
+ * The theme catalogue as the main process last verified it (#4985), for a surface that shows it: New project's and Site
+ * styles' pickers (useProjectThemes, project-themes.ts) and App settings › Themes (#4989).
+ *
+ * Opened, it reads the view at once, without waiting for the network, then checks the catalogue: a connection lost
+ * since the last check shows before anything is chosen to download, and the app's own first check waits a while after
+ * launch. Each later change arrives as `theme-catalog:changed`. `retry` is a surface's Try again.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { api } from '../store';
+
+/** The view (null until it has been read), whether a check is under way, and a way to check again. */
+export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking: boolean; retry: () => void } {
+  const [view, setView] = useState<ThemeCatalogueView | null>(null);
+  // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered.
+  const [checks, setChecks] = useState(0);
+  // Counts the views the catalogue has sent: an answer to a read or a check asked for before the latest is older than it.
+  const heard = useRef(0);
+  // Whether the surface is still open: an answer that arrives once it has closed changes nothing.
+  const open = useRef(true);
+  const check = useCallback(() => {
+    const asked = heard.current;
+    setChecks((n) => n + 1);
+    void Promise.resolve()
+      .then(() => api.app.checkThemeCatalogue())
+      .then(
+        (v) => open.current && heard.current === asked && setView(v),
+        () => undefined
+      )
+      .finally(() => open.current && setChecks((n) => n - 1));
+  }, []);
+  useEffect(() => {
+    let gone = false;
+    open.current = true;
+    const off = api.on('theme-catalog:changed', (v) => {
+      heard.current++;
+      setView(v);
+    });
+    const asked = heard.current;
+    void Promise.resolve()
+      .then(() => api.app.themeCatalogue())
+      .then(
+        (v) => {
+          if (gone) return;
+          if (heard.current === asked) setView(v);
+          if (v.canCheck) check();
+        },
+        (e: unknown) => {
+          // The installed themes are offered all the same, with Try again.
+          if (gone || heard.current !== asked) return;
+          const reason = `The theme catalog could not be read: ${e instanceof Error ? e.message : String(e)}`;
+          setView({ state: 'unavailable', reason, index: null, themes: [], canCheck: true });
+        }
+      );
+    return () => {
+      gone = true;
+      open.current = false;
+      off();
+    };
+  }, [check]);
+  return { view, checking: checks > 0, retry: check };
+}
