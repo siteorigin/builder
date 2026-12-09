@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   CircleAlert,
@@ -20,7 +20,6 @@ import type {
   ProgressEvent,
   ProjectTrustSummary,
   SiteDiscovery,
-  StarterRefusal,
   TrustRequest,
   Unpacking,
   WebsiteTools,
@@ -30,7 +29,7 @@ import type {
 import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
-import { findTheme, releasesKey } from '@catalogue/index';
+import { findTheme } from '@catalogue/index';
 import { starterTakesSamples, type StarterId } from '@catalogue/starter-options';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { isImeComposing } from '../lib/ime';
@@ -50,6 +49,7 @@ import { formatBytes } from '../lib/storage';
 import { designKey, type Design, type DesignTheme } from '../lib/design-gallery';
 import { DesignGallery, DesignPicture, DesignPreview, DesignSummary, DownloadBlocked, scrollingAncestor } from './DesignGallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
+import { addStarterRefusal, useRefusedStarters } from '../lib/starter-refusals';
 import './ProjectDialogs.css';
 
 /*
@@ -1049,10 +1049,14 @@ function problemOf(message: string): Problem {
  * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
  * on; its site's name is suggested for the project. `website`: from a plain website's folder (#4562), the same way.
  * `design`: a design chosen elsewhere (#5141), which opens on naming the site; its Back is `onBack`, back to where the
- * design was chosen, and closes the dialog without one.
+ * design was chosen, and closes the dialog without one. `onCreated` is called in place of `onClose` once the project is
+ * made, for a host that goes with the dialog then (the Themes view, #5145), and `onKeepEditing` in its place when the
+ author chose to keep editing the open project rather than leave it, so the project is in reach again.
  */
 export function NewProjectModal({
   onClose,
+  onCreated,
+  onKeepEditing,
   onBack,
   redesign,
   wordpress,
@@ -1060,6 +1064,8 @@ export function NewProjectModal({
   design
 }: {
   onClose: () => void;
+  onCreated?: () => void;
+  onKeepEditing?: () => void;
   onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
@@ -1068,7 +1074,18 @@ export function NewProjectModal({
 }) {
   const ready = useStore((s) => s.packs.ready);
   if (ready)
-    return <NewProjectForm onClose={onClose} onBack={onBack} redesign={redesign} wordpress={wordpress} website={website} design={design} />;
+    return (
+      <NewProjectForm
+        onClose={onClose}
+        onCreated={onCreated}
+        onKeepEditing={onKeepEditing}
+        onBack={onBack}
+        redesign={redesign}
+        wordpress={wordpress}
+        website={website}
+        design={design}
+      />
+    );
   return (
     <Modal title={wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project'} icon={<LayoutTemplate />} onClose={onClose}>
       <p className="muted" role="status">
@@ -1080,12 +1097,6 @@ export function NewProjectModal({
 
 /** What the gallery says when the design chosen went without a reason of its own (its theme removed, or out of reach). */
 const LOST_DESIGN = 'The design you chose is no longer available. Choose another.';
-
-/**
- * The starting points main refused as one was being made (#5142), each with the releases it was checked under, kept
- * while the window is open: New project opened again leaves them out too, while those releases are installed.
- */
-let starterRefusals: ReadonlyArray<StarterRefusal & { starter: StarterId }> = [];
 
 /** The New project dialog's title when it starts from a WordPress site (#3698), or a website's folder (#4562). */
 const NEW_FROM_WORDPRESS = 'New project from WordPress';
@@ -1116,6 +1127,8 @@ function installDetail(p: ThemeInstallProgress | null): string | undefined {
  */
 function NewProjectForm({
   onClose,
+  onCreated,
+  onKeepEditing,
   onBack,
   redesign,
   wordpress,
@@ -1123,6 +1136,8 @@ function NewProjectForm({
   design
 }: {
   onClose: () => void;
+  onCreated?: () => void;
+  onKeepEditing?: () => void;
   onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
@@ -1142,14 +1157,8 @@ function NewProjectForm({
   // The starting points the engine refused as one was being made (#5142), each with the releases it was checked under:
   // left out of the gallery while those are what is installed. Any change to them (a rebuild of the same version too)
   // has it asked afresh, since a starting point can draw on another theme's layouts.
-  const packs = useStore((s) => s.packs);
-  const [refusals, setRefusals] = useState(() => starterRefusals);
-  const refused = useMemo(() => {
-    const map = new Map<string, Set<StarterId>>();
-    const now = releasesKey();
-    for (const r of refusals) if (r.releases === now) map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
-    return map;
-  }, [refusals, packs]); // eslint-disable-line react-hooks/exhaustive-deps -- read again whenever the installed themes change
+  // Kept while the window is open, and shared with the Themes view (#5145): lib/starter-refusals.ts.
+  const refused = useRefusedStarters();
   const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });
   const {
     notice,
@@ -1506,19 +1515,17 @@ function NewProjectForm({
       return;
     }
     // Shown: the dialog has done its job (over the editor it would otherwise stay over the new project).
-    if (r.ok) return onClose();
+    if (r.ok) return (onCreated ?? onClose)();
     // The project behind the dialog, if any, is still open and takes input again.
     endEditingHold();
     // The author chose to keep editing it: the dialog makes way.
-    if (r.step === 'project' && r.message === undefined) return onClose();
+    if (r.step === 'project' && r.message === undefined) return (onKeepEditing ?? onClose)();
     // Anything else is explained here, with the form as it was, to fix and try again. A theme installed on the way stays.
     const kept = r.step === 'project' && r.installed ? ` The ${r.installed.name} theme stays installed.` : '';
     // A starting point the engine can't make on its theme (#5142), checked as it was about to be made and never while
     // browsing: back to the gallery, which leaves it out from then on and says why. The name and folder stay.
     if (r.step === 'project' && r.starterRefused && r.message) {
-      const by = r.starterRefused;
-      starterRefusals = [...starterRefusals, { ...by, starter: made }];
-      setRefusals(starterRefusals);
+      addStarterRefusal(r.starterRefused, made);
       setLost(r.message + kept);
       setStage(null);
       setFetching(null);

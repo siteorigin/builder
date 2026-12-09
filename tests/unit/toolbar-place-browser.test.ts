@@ -494,6 +494,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await openMenu(mark())).toEqual([
       'All projects',
       'New project…',
+      'Browse themes',
       'Open project…',
       'Import…',
       'Join live session…',
@@ -754,6 +755,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await openMenu(mark())).toEqual([
       'All projects',
       'New project…',
+      'Browse themes',
       'Open project…',
       'Import…',
       'Join live session…',
@@ -948,6 +950,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       .toEqual([
         'All projects',
         'New project…',
+        'Browse themes',
         'Open project…',
         'Import…',
         'Join live session…',

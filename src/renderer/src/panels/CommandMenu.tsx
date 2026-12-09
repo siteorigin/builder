@@ -85,7 +85,8 @@ import {
   ZoomOut,
   Scan,
   Percent,
-  Package
+  Package,
+  LayoutTemplate
 } from 'lucide-react';
 import { claimDialogFocus, dialogOpener, useDialogFocus, sendCommand } from '../components/ui';
 import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
@@ -946,6 +947,16 @@ export function CommandMenu() {
         group: 'App',
         icon: <Plus />,
         run: () => sendCommand('new-project')
+      },
+      // Every design, installed and from the theme catalogue, in a view of its own over this project (#5145).
+      {
+        id: 'browsethemes',
+        label: 'Browse themes',
+        keywords: 'themes designs site kits templates catalogue catalog gallery',
+        action: 'Open the Themes view',
+        group: 'App',
+        icon: <LayoutTemplate />,
+        run: () => sendCommand('browse-themes')
       },
       // The one Import dialog (#3695) with no destination chosen: what it reads says where it goes (#3697).
       {

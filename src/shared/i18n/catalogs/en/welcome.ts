@@ -8,6 +8,7 @@ import type { Catalog } from '../../types';
 export default {
   'actions.newProject': 'New project…',
   'actions.newProjectHint': 'Start from a ready-made site',
+  'actions.themes': 'Themes',
   'actions.wordpress': 'Start from a WordPress site…',
   'actions.wordpressHint': 'Bring its posts and pages into a new project',
   'actions.open': 'Open project…',

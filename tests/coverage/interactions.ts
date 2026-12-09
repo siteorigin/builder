@@ -235,6 +235,44 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'projects.browse-themes',
+    area: 'projects',
+    intent: 'Browse every design, installed and from the theme catalogue, without starting anything, then start a site from one',
+    start: 'Welcome, or a project already open',
+    routes: [
+      'welcome:Themes',
+      'menu:File > Browse Themes…',
+      'command:browsethemes',
+      'item:Toolbar:Browse themes',
+      'dialog:Themes › Design',
+      'dialog:Themes › Back to designs',
+      'dialog:Themes › Start with this design',
+      'dialog:Themes › Install',
+      'dialog:Themes › Escape'
+    ],
+    outcome:
+      'The Themes view fills the window over Welcome or the project, which stays as it was; a design opens its preview and Back returns to its card; Start with this design opens New project on naming the site with that design and style, and the project made from it opens with the view gone; a theme with no site kit is listed and installs from the view',
+    scenario: 'gallery catalogue fixture · none',
+    proof: [
+      { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'Welcome’s side rail opens the Themes view over the whole window' },
+      {
+        test: 'tests/e2e/themes-view.mjs',
+        kind: 'e2e',
+        step: 'a design from the catalogue opens its preview, and Back returns to its card'
+      },
+      { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'an installed design starts a project on New project’s naming step' },
+      {
+        test: 'tests/e2e/themes-view.mjs',
+        kind: 'e2e',
+        step: 'File → Browse Themes… opens it over the open project, and closing it leaves the project as it was'
+      },
+      { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'the command menu opens it too' },
+      { test: 'tests/unit/themes-view-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit', step: 'offers File → Browse Themes…' }
+    ],
+    gaps: [{ missing: 'Browse themes in the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
+  },
+  {
     id: 'projects.packaged',
     area: 'projects',
     intent: 'Make and preview a site in the installed app, on a computer with no Node',

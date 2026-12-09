@@ -1,0 +1,405 @@
+/**
+ * The Themes view (#5145), in a real browser with its real styles: it fills the window over what was there, which goes
+ * inert; it lists every design, installed and from the catalogue, and the themes with no site kit, each installed or
+ * installable; a card opens its preview and Back or Escape returns to the card; "Start with this design" opens New
+ * project on naming the site with the design and style chosen, Back from there returns to the preview, and a project
+ * made from it closes the view. It says when it is loading and when no theme can be had.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getTheme, type ThemePack } from '@catalogue/index';
+import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://themes-view.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** Welcome, as far as the view needs it: a Themes button that opens the view, and the view's host beside it. */
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  `import { ThemesHost } from ${renderer('components/ThemesView')};`,
+  `import { setState, useStore } from ${renderer('store')};`,
+  'registerPacks(window.__packs);',
+  "useStore.setState({ packs: { ready: !window.__loading, refused: [], userDir: '' } });",
+  'window.__store = useStore;',
+  "const stand = h('main', { className: 'stand' }, h('button', { type: 'button', id: 'opener', onClick: () => setState({ themesOpen: true }) }, 'Themes'));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, stand, h(ThemesHost))));"
+].join('\n');
+
+/** The preload bridge: what the view and New project ask for, answered from `window.__*`; anything else answers nothing. */
+const BRIDGE = `
+  window.__calls = [];
+  window.__listeners = {};
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  const emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
+  const answer = (path, args) => {
+    switch (path) {
+      case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
+      case 'projects.websiteTools': return 'local';
+      case 'app.info': return { dev: false };
+      case 'app.themeCatalogue': return window.__view;
+      case 'app.checkThemeCatalogue': return window.__view;
+      case 'app.packPreview': return picture(args[1]);
+      case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+      case 'app.installCatalogueTheme': {
+        const r = args[0];
+        emit('packs:installProgress', { requestId: r.requestId, theme: r.theme, version: r.version, phase: 'downloading', received: 512, total: 2048 });
+        return new Promise((done) => {
+          window.__finishInstall = () => done({ ok: true, id: r.theme, name: r.name, version: r.version, replaced: null });
+          window.__failInstall = (message) => done({ ok: false, reason: 'failed', message });
+        });
+      }
+      case 'projects.create': return new Promise((done) => { window.__finishCreate = (r) => done(r || { ok: true, workspaceKey: '/w#1' }); });
+      default: return null;
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') {
+        const [channel, cb] = args;
+        (window.__listeners[channel] ||= []).push(cb);
+        return () => { window.__listeners[channel] = window.__listeners[channel].filter((x) => x !== cb); };
+      }
+      window.__calls.push([path, ...args]);
+      return Promise.resolve(answer(path, args));
+    }
+  });
+  window.builder = any('');
+`;
+
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/StarterPicture.css',
+  'src/renderer/src/components/DesignGallery.css',
+  'src/renderer/src/components/ProjectDialogs.css',
+  'src/renderer/src/components/KitCoverPreview.css',
+  'src/renderer/src/components/ThemesView.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
+
+const HASH = (n: number) => n.toString(16).padStart(64, '0');
+
+/** A catalogue theme with `kits` site kits (none for a theme of patterns and layouts only). */
+function entry(id: string, name: string, kits: Array<{ id: string; name: string }>, n: number): ThemeCatalogueEntry {
+  return {
+    id,
+    name,
+    description: `The ${name} theme.`,
+    author: 'SiteOrigin',
+    license: 'GPL-3.0-or-later',
+    tags: [],
+    installed: { state: 'not-installed' },
+    releases: [
+      {
+        version: '1.2.0',
+        digest: HASH(n),
+        size: 2048,
+        publishedAt: '2026-11-01T00:00:00.000Z',
+        offers: {
+          defaultKit: kits[0]?.id,
+          fonts: [],
+          styleVariations: [{ id: 'night', name: 'Night', swatches: ['#101010', '#fafafa'] }],
+          siteKits: kits.map((k) => ({
+            id: k.id,
+            name: k.name,
+            description: `${k.name}, on ${name}.`,
+            siteTypes: ['hospitality'],
+            tags: [],
+            pages: [{ key: 'home', title: 'Home' }],
+            home: 'home',
+            samplePictures: true
+          })),
+          covers: kits.length
+            ? (['desktop', 'phone'] as const).map((viewport, v) => ({
+                kit: kits[0].id,
+                page: 'home',
+                viewport,
+                width: viewport === 'desktop' ? 1440 : 390,
+                height: viewport === 'desktop' ? 900 : 844,
+                alt: `${kits[0].name} home on a ${viewport}`,
+                url: `https://example.test/${id}/home-${viewport}.webp`,
+                sha256: HASH(n * 10 + v + 1),
+                size: 1
+              }))
+            : []
+        }
+      }
+    ]
+  } as ThemeCatalogueEntry;
+}
+
+const HARBOR = entry(
+  'harbor',
+  'Harbor',
+  [
+    { id: 'cafe', name: 'Café' },
+    { id: 'gallery', name: 'Gallery' }
+  ],
+  1
+);
+/** A theme of patterns and layouts only: no site kit, so no card. */
+const PLAIN = entry('plain', 'Plain', [], 2);
+
+const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
+  ({
+    state: 'fresh',
+    checkedAt: '2026-12-01T00:00:00.000Z',
+    index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
+    themes,
+    revoked: [],
+    featured: [],
+    canCheck: false,
+    ...state
+  }) as ThemeCatalogueView;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'themes-view',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives.
+        resolveId: (id, importer) =>
+          id === '\0entry' || id === '\0editor'
+            ? id
+            : /\/editor-module$/.test(id)
+              ? '\0editor'
+              : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
+                ? '\0empty'
+                : null,
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0empty'
+              ? ''
+              : id === '\0editor'
+                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                : null
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The Themes view did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+  const foundation = getTheme('foundation');
+  const kitNames = foundation.siteKits!.map((k) => k.name);
+  /** An installed theme with no site kit, as a theme of patterns and layouts only would be. */
+  const quiet: ThemePack = { ...foundation, id: 'quiet', name: 'Quiet', siteKits: [] };
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  async function open({
+    installed = [foundation, quiet],
+    catalogue = view([HARBOR, PLAIN]),
+    loading = false,
+    width = 1280,
+    height = 800
+  }: { installed?: ThemePack[]; catalogue?: ThemeCatalogueView; loading?: boolean; width?: number; height?: number } = {}) {
+    context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const setup = `window.__view = ${json(catalogue)}; window.__loading = ${loading};`;
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${setup}${BRIDGE}window.__packs = ${json(installed)};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.locator('#opener').focus();
+    await page.keyboard.press('Enter');
+    await themes().waitFor();
+  }
+
+  // Page code goes in as strings: this file is type-checked without the DOM lib.
+  const themes = () => page.getByRole('dialog', { name: 'Themes' });
+  const cards = () => page.locator('.design-card strong').allInnerTexts();
+  const card = (name: string) => page.locator('.design-grid').getByRole('button', { name, exact: true });
+  const focused = () =>
+    page.evaluate<string | null>(
+      `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.dataset.design || document.activeElement.textContent)`
+    );
+  const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  const isOpen = () => page.evaluate<boolean>('window.__store.getState().themesOpen');
+
+  it('fills the window over what was there, lists every design and each theme without one, and closes back to its opener', async () => {
+    await open();
+    const box = await themes().boundingBox();
+    expect(box).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    // What was under it can't be reached, by pointer, keyboard or screen reader.
+    expect(await page.evaluate<boolean>(`document.getElementById('root').inert`)).toBe(true);
+    await expect.poll(focused).toBe('Search designs');
+    // The installed theme's kits, then the catalogue's.
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
+    expect(await cards()).toEqual(expect.arrayContaining([...kitNames, 'Café', 'Gallery']));
+    // The themes with no site kit, which make no card: the installed one says so, the other installs from here.
+    const plain = page.getByRole('region', { name: 'Themes without site kits' });
+    const rows = plain.getByRole('listitem');
+    expect(await rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
+    expect(await rows.filter({ hasText: 'Quiet' }).getByText('Installed', { exact: true }).count()).toBe(1);
+    const install = plain.getByRole('button', { name: 'Install Plain 1.2.0, a 2 KB download' });
+    await install.click();
+    const installs = await calls('app.installCatalogueTheme');
+    expect(installs).toHaveLength(1);
+    expect(installs[0][1]).toMatchObject({ theme: 'plain', version: '1.2.0', digest: HASH(2) });
+    await expect.poll(() => plain.getByRole('status').count()).toBe(1);
+    // Its progress and Cancel, while it runs, whatever the filters say: a kind of site leaves out the other theme.
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
+    await expect.poll(() => plain.getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
+    const kinds = page.getByRole('group', { name: 'Kind of site' });
+    await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
+    // Cancel asks main to stop that install.
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).click();
+    await expect.poll(async () => (await calls('app.cancelCatalogueThemeInstall')).length).toBe(1);
+    expect((await calls('app.cancelCatalogueThemeInstall'))[0][1]).toBe((installs[0][1] as { requestId: string }).requestId);
+    // Its failure stays in sight too, until it is dismissed.
+    await page.evaluate(`window.__failInstall('Plain could not be installed: the download stopped.')`);
+    await expect.poll(() => plain.getByRole('alert').innerText()).toBe('Plain could not be installed: the download stopped.');
+    await plain.getByRole('button', { name: 'Dismiss' }).click();
+    await expect.poll(() => rows.count()).toBe(0);
+    await kinds.getByRole('button', { name: 'All designs' }).click();
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
+    // Tried again, and installed.
+    await plain.getByRole('button', { name: 'Install Plain 1.2.0, a 2 KB download' }).click();
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
+    await page.evaluate('window.__finishInstall()');
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor({ state: 'detached' });
+    expect(await plain.getByRole('alert').count()).toBe(0);
+    // A search narrows them as it narrows the designs.
+    await page.getByRole('searchbox', { name: 'Search designs' }).fill('quiet');
+    expect(await rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
+    await page.getByRole('searchbox', { name: 'Search designs' }).fill('');
+    // Escape on the gallery closes the view, back to what opened it.
+    await page.keyboard.press('Escape');
+    await themes().waitFor({ state: 'detached' });
+    expect(await isOpen()).toBe(false);
+    expect(await page.evaluate<boolean>(`document.getElementById('root').inert`)).toBe(false);
+    await expect.poll(focused).toBe('Themes');
+  });
+
+  it('opens a design’s preview, and Back or Escape returns to its card', async () => {
+    await open();
+    await card('Gallery').click();
+    await expect.poll(focused).toBe('Gallery');
+    expect(await page.getByRole('heading', { name: 'Gallery', level: 3 }).count()).toBe(1);
+    expect(await page.getByRole('radiogroup', { name: 'Style' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await expect.poll(focused).toBe('harbor\ngallery');
+    // Escape steps back from a preview, and leaves the view open.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('.themes-view').getAttribute('data-step')).toBe('preview');
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('harbor\ngallery');
+    expect(await themes().count()).toBe(1);
+    expect(await isOpen()).toBe(true);
+  });
+
+  it('starts with the design on New project’s naming step, back to the preview, and closes once the project is made', async () => {
+    await open();
+    await card('Café').click();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
+    await page.getByRole('button', { name: 'Start with this design' }).click();
+    const newProject = page.getByRole('dialog', { name: 'New project' });
+    await newProject.waitFor();
+    expect(await newProject.getByText('Step 2 of 2: Name your site').count()).toBe(1);
+    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('new-project-name');
+    // The view stays under it, and can't be reached while it is open.
+    expect(await page.evaluate<boolean>(`document.querySelector('.themes-backdrop').inert`)).toBe(true);
+    // Back: the preview, as it was, with the style chosen.
+    await newProject.getByRole('button', { name: 'Back', exact: true }).click();
+    await newProject.waitFor({ state: 'detached' });
+    await expect.poll(focused).toBe('Start with this design');
+    expect(await page.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Again, and made: the theme downloaded first (the release shown), then the project, in the style chosen.
+    await page.getByRole('button', { name: 'Start with this design' }).click();
+    await newProject.waitFor();
+    await page.locator('#new-project-name').fill('Harbour Rooms');
+    await page.locator('#new-project-name').press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0][1]).toMatchObject({ theme: 'harbor', version: '1.2.0' });
+    await page.evaluate('window.__finishInstall()');
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    expect((await calls('projects.create'))[0][1]).toMatchObject({
+      name: 'Harbour Rooms',
+      themeId: 'harbor',
+      starter: 'cafe',
+      variation: 'night'
+    });
+    await page.evaluate('window.__finishCreate()');
+    // The view went with the dialog.
+    await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+    expect(await isOpen()).toBe(false);
+  });
+
+  it('says it is loading until the themes are, and what to do when no theme can be had', async () => {
+    await open({
+      installed: [],
+      loading: true,
+      catalogue: view([], { state: 'unavailable', reason: 'The theme catalog could not be reached.', canCheck: true })
+    });
+    expect(await themes().getByRole('status').filter({ hasText: 'Loading themes…' }).count()).toBe(1);
+    await page.evaluate(`window.__store.setState({ packs: { ready: true, refused: [], userDir: '' } })`);
+    const note = themes().locator('[data-notice="no-theme"]');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('A theme has to be downloaded before you can make a site.');
+    // Each of its ways on does what it says.
+    const checks = (await calls('app.checkThemeCatalogue')).length;
+    await note.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBeGreaterThan(checks);
+    await note.getByRole('button', { name: 'Install theme from file…' }).click();
+    await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
+    expect(await cards()).toEqual([]);
+  });
+
+  it('keeps the gallery inside a narrow window, with nothing scrolling sideways', async () => {
+    await open({ width: 420, height: 700 });
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
+    const sideways = await page.evaluate<boolean>(`(() => {
+      const body = document.querySelector('.themes-body');
+      return body.scrollWidth > body.clientWidth || document.documentElement.scrollWidth > window.innerWidth;
+    })()`);
+    expect(sideways).toBe(false);
+  });
+});

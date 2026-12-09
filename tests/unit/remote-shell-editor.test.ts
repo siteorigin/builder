@@ -1863,6 +1863,7 @@ describe('the host’s AI (#769)', () => {
       'newcomponent',
       'studio:c1',
       'newproject',
+      'browsethemes',
       'openproject',
       'getstarted',
       'code-workspace',
@@ -1958,6 +1959,10 @@ describe('the host’s AI (#769)', () => {
 
   it('refuses a guest the File menu’s version commands, which would open the host’s versions (#4217)', () => {
     for (const cmd of ['version-history', 'save-version']) expect(session.LOCAL_PROJECT_COMMANDS.has(cmd), cmd).toBe(true);
+  });
+
+  it('refuses a guest File → Browse Themes, which starts a project of this computer’s (#5145)', () => {
+    expect(session.LOCAL_PROJECT_COMMANDS.has('browse-themes')).toBe(true);
   });
 
   it('takes a guest from Project health only where its role reaches (#1853)', () => {

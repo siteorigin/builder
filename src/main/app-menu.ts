@@ -96,6 +96,8 @@ export function menuCommandsOffered({
   const project = free && projectOpen;
   return {
     'new-project': local,
+    // The Themes view (#5145) starts a project of this computer's, as New project does.
+    'browse-themes': local,
     // Starting from a WordPress site is Welcome's: offered only while no project is open (#4201).
     'start-from-wordpress': local && !projectOpen,
     // So is starting from a website folder (#4562).
@@ -507,6 +509,13 @@ export function appMenuTemplate(
           accelerator: 'CmdOrCtrl+Shift+N',
           enabled: offered['new-project'],
           click: send('new-project')
+        },
+        // Every design to browse, installed and from the theme catalogue, in a view of its own (#5145).
+        {
+          id: 'browse-themes',
+          label: t('menu.file.browseThemes'),
+          enabled: offered['browse-themes'],
+          click: send('browse-themes')
         },
         // Welcome's Start from a WordPress site… (#3698), offered while no project is open (#4201).
         {

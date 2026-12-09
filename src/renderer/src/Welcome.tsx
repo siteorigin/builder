@@ -18,6 +18,7 @@ import {
   FolderOpen,
   FolderX,
   Globe,
+  LayoutTemplate,
   Moon,
   PanelsTopLeft,
   Pin,
@@ -339,6 +340,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         perfMark('newProject.requested', { from: 'menu' });
         setCreating({});
       }
+      // The Themes view (#5145), over Welcome.
+      if (cmd === 'browse-themes' && !openingRef.current) setState({ themesOpen: true });
       if (cmd === 'start-from-wordpress' && !openingRef.current) void startFrom(WORDPRESS_CHOOSER);
       if (cmd === 'start-from-website-folder' && !openingRef.current) void startFrom(WEBSITE_CHOOSER);
       if (cmd === 'open-project') void open();
@@ -901,6 +904,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                 {keys.newProject.label}
               </kbd>
+            </button>
+            {/* Every design, installed and from the theme catalogue, to browse without starting anything (#5145). */}
+            <button className="welcome-action" disabled={!!opening} onClick={() => setState({ themesOpen: true })}>
+              <LayoutTemplate className="ico" aria-hidden="true" />
+              <span className="label">{t('actions.themes')}</span>
             </button>
             {/* One project opens at a time: a second open while one is on its way would not close the first. */}
             <button

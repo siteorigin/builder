@@ -857,6 +857,7 @@ export function Toolbar() {
         ...(recentRows.length ? [{ separator: true as const }, { heading: 'Open recent' }, ...recentRows] : []),
         { separator: true },
         { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
+        { label: 'Browse themes', icon: <LayoutTemplate />, onSelect: () => sendCommand('browse-themes') },
         { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
         { label: 'Import…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import') },
         { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
