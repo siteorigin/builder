@@ -733,7 +733,12 @@ describe('group headings (#5043)', () => {
     const moved = { ...plain, rows: [{ id: 'row_n', cells: spanned({ col_studio: '', col_hours: 'East' }) }] };
     expect(step({ action: 'setRowKind', rowId: 'row_n', value: 'heading' }, moved).value.rows[0].groupColumnId).toBe('col_hours');
     // A blank row heads with its first column, or the column named.
+    // Marking keeps every cell as it was.
+    expect(step({ action: 'setRowKind', rowId: 'row_n', value: 'heading' }, plain).value.rows[0].cells).toEqual(REGIONS.rows[0].cells);
     const blank = { ...plain, rows: [{ id: 'row_b', cells: {} }] };
+    // A blank heading made one again keeps its cell, so a step typed into it still lands.
+    const onHours = step({ action: 'setRowKind', rowId: 'row_b', value: 'heading', columnId: 'col_hours' }, blank).value;
+    expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading' }, onHours).value.rows[0].groupColumnId).toBe('col_hours');
     expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading' }, blank).value.rows[0].groupColumnId).toBe('col_studio');
     expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading', columnId: 'col_hours' }, blank).value.rows[0].groupColumnId).toBe(
       'col_hours'
@@ -769,6 +774,11 @@ describe('group headings (#5043)', () => {
     const removed = step({ action: 'removeColumn', columnId: 'col_studio' }).value;
     expect(removed.rows[0]).toEqual({ id: 'row_n', cells: { col_hours: cell('North') }, groupColumnId: 'col_hours' });
     expect(removed.rows[1]).toEqual({ id: 'row_n1', cells: { col_hours: cell('9 to 5') } });
+    // With columns either side, to the first one left.
+    const phone = inserted.columnId!;
+    const middle = step({ action: 'removeColumn', columnId: 'col_studio' }, inserted.value).value;
+    expect(middle.columns.map((c) => c.id)).toEqual([phone, 'col_hours']);
+    expect(middle.rows[0]).toEqual({ id: 'row_n', cells: { [phone]: cell('North'), col_hours: [] }, groupColumnId: phone });
     const copy = step({ action: 'duplicateRow', rowId: 'row_s' });
     expect(copy.value.rows[3]).toEqual({ ...REGIONS.rows[2], id: copy.rowId });
     expect(rowTitle(REGIONS, REGIONS.rows[0], 0)).toBe('North');
@@ -800,6 +810,9 @@ describe('group headings (#5043)', () => {
     expect(refused(() => step(paste))).toContain('the table changed');
     const rows = [['Pier', '8 to 4']];
     expect(refused(() => step({ action: 'importRows', rows, seen: tableSeen(plain, 'append') }))).toContain('the table changed');
+    // Nor once the group they would join has been renamed.
+    const renamed = step({ action: 'setCell', rowId: 'row_s', columnId: 'col_studio', value: 'South coast' }).value;
+    expect(refused(() => step({ action: 'importRows', rows, seen: tableSeen(REGIONS, 'append') }, renamed))).toContain('the table changed');
     // Appended rows join the last group.
     const added = step({ action: 'importRows', rows, seen: tableSeen(REGIONS, 'append') }).value;
     expect(added.rows.at(-1)!.groupColumnId).toBeUndefined();
@@ -808,16 +821,17 @@ describe('group headings (#5043)', () => {
   it('hands a heading on to the site, the content projection and the Markdown copy, and drops one whose column is gone', () => {
     const lost = {
       ...REGIONS,
-      rows: [...REGIONS.rows, { id: 'row_x', cells: spanned({ col_studio: 'West' }), groupColumnId: 'col_gone' }]
+      rows: [
+        ...REGIONS.rows,
+        { id: 'row_x', cells: spanned({ col_studio: 'West' }), groupColumnId: 'col_gone' },
+        // Damaged too: words in another cell, which an ordinary row shows.
+        { id: 'row_y', cells: spanned({ col_studio: 'East', col_hours: 'By appointment' }), groupColumnId: 'col_studio' }
+      ]
     };
-    expect(resolveTable(lost, { state: PROJECT }).rows.map((r) => r.groupColumnId)).toEqual([
-      'col_studio',
-      undefined,
-      'col_studio',
-      undefined,
-      undefined
-    ]);
-    expect(shownTable(lost)!.rows.map((r) => r.groupColumnId)).toEqual(['col_studio', undefined, 'col_studio', undefined, undefined]);
+    const marks = ['col_studio', undefined, 'col_studio', undefined, undefined, undefined];
+    expect(resolveTable(lost, { state: PROJECT }).rows.map((r) => r.groupColumnId)).toEqual(marks);
+    expect(shownTable(lost)!.rows.map((r) => r.groupColumnId)).toEqual(marks);
+    expect(shownTable(lost)!.rows[0].cells).toEqual(REGIONS.rows[0].cells);
     // A pipe table has no heading across it: the words go first, whichever column holds them.
     const east = {
       ...REGIONS,
@@ -976,7 +990,7 @@ describe('the AI’s view of a table', () => {
 
   it('describes the type in the catalogue index', () => {
     const entry = catalogueIndex('foundation').find((e) => e.componentId === 'data.table')!;
-    expect(entry.props.table).toContain('table{columns:string[], rows:string[][]}');
+    expect(entry.props.table).toContain('table{columns:string[], rows:(string[]|{heading:string})[]}');
   });
 
   it('shows every row and column ID, and says when it shortens cells, even for the largest table', () => {

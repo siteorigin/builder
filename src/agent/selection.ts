@@ -165,7 +165,7 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
   edit_selected_list: 'Change one item of a list in the selected element: update, insert, remove or move it.',
   edit_selected_table:
-    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename or align a column, or insert, remove or move a row or column. Other cells stay where they are.',
+    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename or align a column, insert, remove or move a row or column, or make a row a group heading over the rows below it (setRowKind, value heading) or an ordinary row again (value row). Other cells stay where they are.',
   style_selected_element: STYLE_DESCRIPTION_HEAD + STYLE_DESCRIPTION_TAIL,
   request_wider_scope: 'Ask the user for permission to change more than the selected element, when the request cannot be done inside it.'
 };
@@ -175,7 +175,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Send only the properties that change.',
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
   edit_selected_table:
-    'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
+    'Set a cell, rename or align a column, duplicate a row, insert, remove or move a row or column, or setRowKind a row to heading or row, by the IDs in its content.',
   style_selected_element:
     'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transform {"transforms":[...]}, transformOrigin "X% Y%", transition {"transitions":[{"property":"opacity","duration":"200ms","delay":"0.1s","easing":"smooth"}]} (property a CSS property, "all", colors, movement or common). gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows takes row sizes. gridTemplateAreas names regions (\'"a a" "b c"\'); a child takes one with gridArea.',
   // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.

@@ -25,8 +25,10 @@ export const TABLE_SVELTE = String.raw`<script>
 	 * "rowHeaders", the first column names its row the same way (scope="row") and stays pinned at the start while the
 	 * other columns scroll past. A row with "groupColumnId" is a group heading: it opens a body of its own (<tbody>) over
 	 * the rows below it, up to the next heading, its words (its cell under that column) one heading cell across the
-	 * table (scope="rowgroup"), so a screen reader announces the group (a region, a year) with every row in it. Rows
-	 * before the first heading are a body of their own, with none. A table wider than its container scrolls sideways inside its own region, which the
+	 * table (scope="rowgroup"), so a screen reader announces the group (a region, a year) with every row in it: each
+	 * cell under a heading also names its column, row and group headings outright ("headers"), as not every screen
+	 * reader follows a row group's scope. Rows before the first heading are a body of their own, with none. A heading
+	 * whose column the table lacks, or with words in another cell, shows as an ordinary row, hiding nothing. A table wider than its container scrolls sideways inside its own region, which the
 	 * keyboard can reach and scroll, and which is named by "caption" (shown above the table), else by "label" (the
 	 * heading of the section around it, say), else by the site's word for a table. Each edge the table continues past is
 	 * shaded, so a visitor whose screen shows no scrollbar sees that more of it scrolls into view there; the shade goes
@@ -70,8 +72,12 @@ export const TABLE_SVELTE = String.raw`<script>
 	const text = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 	const columns = $derived((Array.isArray(table?.columns) ? table.columns : []).filter((c) => isEntry(c) && typeof c.id === 'string'));
 	const rows = $derived((Array.isArray(table?.rows) ? table.rows : []).filter(isEntry));
-	// The column a group heading's words are under, or none for an ordinary row (and for a column the table lacks).
-	const headingColumn = (row) => (typeof row.groupColumnId === 'string' ? columns.find((c) => c.id === row.groupColumnId) : undefined);
+	// The column a group heading's words are under, or none for an ordinary row (and for a damaged heading: a column the
+	// table lacks, or words in another cell).
+	const headingColumn = (row) => {
+		const column = typeof row.groupColumnId === 'string' ? columns.find((c) => c.id === row.groupColumnId) : undefined;
+		return column && !columns.some((c) => c !== column && cell(row, c).some((s) => s.text.trim())) ? column : undefined;
+	};
 	// The table's bodies: each group heading opens one over the rows below it, and rows before the first are one with
 	// no heading. A table of no rows still has its (empty) body.
 	const groups = $derived.by(() => {
@@ -83,6 +89,16 @@ export const TABLE_SVELTE = String.raw`<script>
 		}
 		return out.length ? out : [{ heading: null, rows: [] }];
 	});
+	const grouped = $derived(groups.some((group) => group.heading));
+	// IDs a grouped table's cells name their headings by, unique to this table.
+	const columnId = (i) => uid + '-col-' + i;
+	const groupId = (g) => uid + '-group-' + g;
+	const rowHeadId = (g, r) => uid + '-row-' + g + '-' + r;
+	// The headings a cell under a group heading names: its column's, its row's, and its group's.
+	const headers = (g, r, i) => {
+		if (!groups[g].heading) return undefined;
+		return [columnId(i), rowHeaders && i > 0 ? rowHeadId(g, r) : '', groupId(g)].filter(Boolean).join(' ');
+	};
 	// A cell's spans; plain text reads as its words.
 	const cell = (row, column) => {
 		const v = isEntry(row.cells) && Object.hasOwn(row.cells, column.id) ? row.cells[column.id] : undefined;
@@ -134,8 +150,8 @@ export const TABLE_SVELTE = String.raw`<script>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	{...attrs}
-	class={['so-table__scroll', pinned && 'so-table__scroll--pinned', className]}
-	style:--so-table-columns={pinned ? columns.length : undefined}
+	class={['so-table__scroll', pinned && 'so-table__scroll--pinned', grouped && 'so-table__scroll--grouped', className]}
+	style:--so-table-columns={pinned || grouped ? columns.length : undefined}
 	role="region"
 	tabindex="0"
 	aria-labelledby={captionText ? uid + '-caption' : undefined}
@@ -146,7 +162,7 @@ export const TABLE_SVELTE = String.raw`<script>
 		<thead>
 			<tr>
 				{#each columns as column, c (c)}
-					<th class={['so-table__cell', 'so-table__column-head', aligned(column), columnHeadClass]} scope="col">{#if figures(text(column.label))}<bdi>{text(column.label)}</bdi>{:else}{text(column.label)}{/if}</th>
+					<th class={['so-table__cell', 'so-table__column-head', aligned(column), columnHeadClass]} scope="col" id={grouped ? columnId(c) : undefined}>{#if figures(text(column.label))}<bdi>{text(column.label)}</bdi>{:else}{text(column.label)}{/if}</th>
 				{/each}
 			</tr>
 		</thead>
@@ -154,16 +170,16 @@ export const TABLE_SVELTE = String.raw`<script>
 			<tbody>
 				{#if group.heading}
 					<tr class="so-table__group-row">
-						<th class={['so-table__cell', 'so-table__group-head', groupHeadClass]} scope="rowgroup" colspan={columns.length}><span class="so-table__group-text">{@render content(cell(group.heading.row, group.heading.column))}</span></th>
+						<th class={['so-table__cell', 'so-table__group-head', groupHeadClass]} scope="rowgroup" colspan={columns.length} id={groupId(g)}><span class="so-table__group-text">{@render content(cell(group.heading.row, group.heading.column))}</span></th>
 					</tr>
 				{/if}
 				{#each group.rows as row, r (r)}
 					<tr>
 						{#each columns as column, i (i)}
 							{#if rowHeaders && i === 0}
-								<th class={['so-table__cell', 'so-table__row-head', aligned(column), rowHeadClass]} scope="row">{@render content(cell(row, column))}</th>
+								<th class={['so-table__cell', 'so-table__row-head', aligned(column), rowHeadClass]} scope="row" id={group.heading ? rowHeadId(g, r) : undefined} headers={headers(g, r, i)}>{@render content(cell(row, column))}</th>
 							{:else}
-								<td class={['so-table__cell', aligned(column), cellClass]}>{@render content(cell(row, column))}</td>
+								<td class={['so-table__cell', aligned(column), cellClass]} headers={headers(g, r, i)}>{@render content(cell(row, column))}</td>
 							{/if}
 						{/each}
 					</tr>
@@ -223,12 +239,19 @@ export const TABLE_SVELTE = String.raw`<script>
 		border-block-end-color: currentColor;
 		font-weight: 600;
 	}
-	/* In a table wider than its region, a group heading's words stay in view at its start while the values scroll. */
+	/* In a table wider than its region, a group heading's words stay in view at its start while the values scroll,
+	   wrapping within the region's width (which the region measures for them), so a long one is never cut at its edge. */
 	@media screen {
+		.so-table__scroll--grouped {
+			container-type: inline-size;
+			contain-intrinsic-inline-size: calc(var(--so-table-columns, 3) * 8em);
+		}
 		.so-table__group-text {
 			display: inline-block;
 			position: sticky;
 			inset-inline-start: 0;
+			max-inline-size: calc(100cqi - var(--so-table-cell-padding-inline, 1em));
+			overflow-wrap: anywhere;
 		}
 	}
 	.so-table__column-head {
@@ -384,7 +407,8 @@ export const TABLE_SVELTE = String.raw`<script>
 	}
 	/* At phone widths a link alone in its cell is a tap target of a fingertip's size, its words centred in it. */
 	@media screen and (max-width: 767.98px) {
-		.so-table__cell > :global(a.so-table__cell-link) {
+		.so-table__cell > :global(a.so-table__cell-link),
+		.so-table__group-text > :global(a.so-table__cell-link) {
 			display: inline-block;
 			align-content: center;
 			min-block-size: 44px;

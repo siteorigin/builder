@@ -213,9 +213,11 @@ function regions(state: ProjectState): ResolvedTableValue {
       row('row_harbour', 'Harbour', '9 to 5'),
       row('row_pier', 'Pier', '10 to 4'),
       // Its words under another column than the first: still one heading across the table.
-      heading('row_east', 'East (opening soon)', 'col_hours'),
+      heading('row_east', 'East, opening soon beside the harbour with late hours on Fridays and Saturdays', 'col_hours'),
       heading('row_south', 'South'),
-      row('row_old', 'Old town', '10 to 6')
+      row('row_old', 'Old town', '10 to 6'),
+      // Damaged: words in a second cell. It shows as an ordinary row, hiding neither.
+      { ...heading('row_west', 'West'), cells: { ...row('x', 'West', 'By appointment').cells } }
     ]
   };
   return resolveTable(table, { state });
@@ -913,13 +915,47 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
             [first, 'Pier']
           ]
         },
-        { heading: ['East (opening soon)', 4, true, classed], rows: [] },
-        { heading: ['South', 4, true, classed], rows: [[first, 'Old town']] }
+        { heading: ['East, opening soon beside the harbour with late hours on Fridays and Saturdays', 4, true, classed], rows: [] },
+        {
+          heading: ['South', 4, true, classed],
+          rows: [
+            [first, 'Old town'],
+            [first, 'West']
+          ]
+        }
       ];
       expect(await bodies('.grouped')).toEqual(expected('TD', false));
       expect(await bodies('.grouped-pinned')).toEqual(expected('TH', true));
       // An ordinary row's heading stays a row heading.
-      expect(await page.locator('.grouped-pinned th[scope="row"]').count()).toBe(4);
+      expect(await page.locator('.grouped-pinned th[scope="row"]').count()).toBe(5);
+      /** The words of the headings each cell of a row names outright (none before the first group heading). */
+      const named = (selector: string, words: string) =>
+        page.locator(selector).evaluate(
+          (r: any, words: string) =>
+            [...[...r.querySelectorAll('tbody tr')].find((tr: any) => tr.firstElementChild.textContent === words).children].map((c: any) =>
+              (c.getAttribute('headers') ?? '')
+                .split(' ')
+                .filter(Boolean)
+                .map((id: string) => r.ownerDocument.getElementById(id)?.textContent)
+            ),
+          words
+        );
+      expect(await named('.grouped', 'Harbour')).toEqual([
+        ['Studio', 'North'],
+        ['Hours', 'North'],
+        ['Phone', 'North'],
+        ['Note', 'North']
+      ]);
+      expect(await named('.grouped-pinned', 'Harbour')).toEqual([
+        ['Studio', 'North'],
+        ['Hours', 'Harbour', 'North'],
+        ['Phone', 'Harbour', 'North'],
+        ['Note', 'Harbour', 'North']
+      ]);
+      expect(await named('.grouped', 'Online')).toEqual([[], [], [], []]);
+      // Every ID is unique across both tables.
+      const all = await page.evaluate(() => [...document.querySelectorAll('[id]')].map((e: any) => e.id));
+      expect(new Set(all).size).toBe(all.length);
       // The column names are still the one table head.
       expect(await page.locator('.grouped thead th[scope="col"]').count()).toBe(4);
       await hydrate(page, 'groups');
@@ -932,24 +968,31 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
   it('leaves group headings out of the pinned column, their words in view while the values scroll (#5043)', async () => {
     for (const dir of ['ltr', 'rtl'] as const)
       await serve({ name: 'groups', width: 360, dir }, async (page) => {
-        const read = () =>
-          page.locator('.grouped-pinned').evaluate((r: any) => {
+        const read = (selector: string) =>
+          page.locator(selector).evaluate((r: any) => {
             const box = r.getBoundingClientRect();
             const head = r.querySelector('th[scope="rowgroup"]');
-            const words = head.querySelector('.so-table__group-text').getBoundingClientRect();
+            const rowHead = r.querySelector('th[scope="row"]');
+            // Every heading's words, the long one wrapped within the region.
+            const all = [...r.querySelectorAll('.so-table__group-text')].map((w: any) => w.getBoundingClientRect());
             return {
               scrolls: r.scrollWidth > r.clientWidth + 8,
               head: getComputedStyle(head).position,
               spans: Math.abs(head.getBoundingClientRect().width - r.querySelector('table').getBoundingClientRect().width) <= 1,
               shade: getComputedStyle(head, '::after').content,
-              rowHead: getComputedStyle(r.querySelector('th[scope="row"]')).position,
-              inView: words.left >= box.left - 1 && words.right <= box.right + 1
+              rowHead: rowHead ? getComputedStyle(rowHead).position : null,
+              inView: all.every((words: any) => words.left >= box.left - 1 && words.right <= box.right + 1)
             };
           });
-        const base = { scrolls: true, head: 'static', spans: true, shade: 'none', rowHead: 'sticky', inView: true };
-        expect(await read()).toEqual(base);
-        await scrollTo(page, '.grouped-pinned', 1);
-        expect(await read()).toEqual(base);
+        for (const [selector, rowHead] of [
+          ['.grouped-pinned', 'sticky'],
+          ['.grouped', null]
+        ] as const) {
+          const base = { scrolls: true, head: 'static', spans: true, shade: 'none', rowHead, inView: true };
+          expect(await read(selector)).toEqual(base);
+          await scrollTo(page, selector, 1);
+          expect(await read(selector)).toEqual(base);
+        }
       });
   });
 

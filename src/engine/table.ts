@@ -289,10 +289,10 @@ export function tableSeen(table: TableValue, mode: 'append' | 'replace'): string
     mode === 'replace'
       ? table.rows.map((r) => [r.id, table.columns.map((c) => cellSpans(entry(r.cells) ? r.cells[c.id] : undefined))])
       : null,
-    // The group headings: rows added or pasted under them land in their groups.
+    // The group headings, with their words: rows added or pasted under them land in their groups.
     table.rows.flatMap((r) => {
       const g = groupColumnOf(r, table.columns);
-      return g ? [[r.id, g]] : [];
+      return g ? [[r.id, g, cellWords(entry(r.cells) ? r.cells[g] : undefined)]] : [];
     })
   ]);
   let hash = 0x811c9dc5;
@@ -598,7 +598,9 @@ function applyStep(
       const named = edit.columnId ? table.columns[columnAt()] : undefined;
       if (named && filled.length && filled[0].id !== named.id)
         fail(`${label} → row ${r + 1}: its words are in its ${filled[0].label} cell, so its heading is that cell.`);
-      rows[r] = { ...row, groupColumnId: (named ?? filled[0] ?? table.columns[0]).id };
+      // A heading made one again keeps its cell unless another is named (a blank one's would otherwise move).
+      const kept = !named && row.groupColumnId ? row.groupColumnId : undefined;
+      rows[r] = { ...row, groupColumnId: kept ?? (named ?? filled[0] ?? table.columns[0]).id };
       return { value: { ...table, rows } };
     }
     case 'renameColumn': {

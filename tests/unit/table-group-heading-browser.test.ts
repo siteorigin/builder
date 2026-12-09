@@ -129,7 +129,9 @@ describe.skipIf(!browserInstalled)('group headings in the table editor, in a bro
       const first = row.locator('td').first();
       expect(await first.textContent()).toBe('North');
       expect(await first.getAttribute('data-cell')).toBe('row_north col_hours');
-      expect(await first.locator('.table-grid-text').evaluate((el: any) => getComputedStyle(el).fontWeight)).toBe('600');
+      expect(await first.locator('.table-grid-text').evaluate((el: any) => (globalThis as any).getComputedStyle(el).fontWeight)).toBe(
+        '600'
+      );
       expect(await row.locator('td').nth(1).getAttribute('data-cell')).toBeNull();
       await page.getByRole('button', { name: 'Group heading North' }).click();
       expect(await fields(page)).toEqual([['col_hours', 'Group heading', 'North']]);
@@ -140,6 +142,13 @@ describe.skipIf(!browserInstalled)('group headings in the table editor, in a bro
       await expect
         .poll(() => page.evaluate(() => (globalThis as any).document.activeElement?.id ?? ''))
         .toMatch(/cell-row_north-col_hours$/);
+      // Its copy opens to its one field, its words' own column, ready to type in.
+      await page.getByRole('button', { name: 'Duplicate row North' }).click();
+      await expect.poll(() => page.evaluate(() => (globalThis as any).table?.rows?.[1]?.groupColumnId)).toBe('col_hours');
+      const copy = await page.evaluate(() => (globalThis as any).table.rows[1].id);
+      await expect
+        .poll(() => page.evaluate(() => (globalThis as any).document.activeElement?.id ?? ''))
+        .toMatch(new RegExp(`cell-${copy}-col_hours$`));
       expect(errors).toEqual([]);
     } finally {
       await close();

@@ -1686,7 +1686,7 @@ function designSummary(state: ProjectState, def: ComponentDefinition, nested: (i
 }
 
 /** How a table is written whole, and its limits. */
-const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
+const TABLE_SIGNATURE = `table{columns:string[], rows:(string[]|{heading:string})[]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
 
 /** One property as a short type signature: "string", "link", "enum(a|b)", "list<title:required string, icon:icon>". */
 function propSignature(s: PropSchema): string {

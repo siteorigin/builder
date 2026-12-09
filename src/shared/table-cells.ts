@@ -38,12 +38,17 @@ export const publishesTable = (def: Pick<ComponentDefinition, 'properties'>, pro
 };
 
 /**
- * The column whose cell holds a group heading's words (TableRow.groupColumnId), or undefined for an ordinary row and for
- * one that names a column the table does not have (a damaged value), which shows as an ordinary row.
+ * The column whose cell holds a group heading's words (TableRow.groupColumnId), or undefined for an ordinary row. A
+ * damaged heading (one naming a column the table does not have, or with words in another cell) shows as an ordinary
+ * row, everywhere a table is read, so no words it holds are hidden: the engine reads it so too (engine/table.ts).
  */
 export function groupColumnOf(row: unknown, columns: ReadonlyArray<{ id: unknown }>): string | undefined {
-  const g = row && typeof row === 'object' ? (row as { groupColumnId?: unknown }).groupColumnId : undefined;
-  return typeof g === 'string' && columns.some((c) => c.id === g) ? g : undefined;
+  if (!row || typeof row !== 'object') return undefined;
+  const { groupColumnId: g, cells } = row as { groupColumnId?: unknown; cells?: unknown };
+  if (typeof g !== 'string' || !columns.some((c) => c.id === g)) return undefined;
+  const byId = cells && typeof cells === 'object' && !Array.isArray(cells) ? (cells as Record<string, unknown>) : {};
+  const other = columns.some((c) => c.id !== g && typeof c.id === 'string' && Object.hasOwn(byId, c.id) && cellWords(byId[c.id]).trim());
+  return other ? undefined : g;
 }
 
 /** A cell's words, as a visitor reads them: no marks, no destinations. */
