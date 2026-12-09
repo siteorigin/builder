@@ -23,7 +23,7 @@ import {
   type CatalogueRelease,
   type CatalogueReleaseProblem
 } from '@catalogue/catalogue-index';
-import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { catalogueEntries, type LoadedThemes, type ThemeCatalogueState, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
   CATALOGUE_INDEX_LIMITS,
@@ -190,7 +190,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const canCheck = source.kind === 'remote';
   const compute = (at: Date): ThemeCatalogueView => ({ ...shownAt(at), canCheck });
 
-  function shownAt(at: Date): Omit<ThemeCatalogueView, 'canCheck'> {
+  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes'> {
     const none = missing();
     if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [] };
     const { index } = shown.verified;

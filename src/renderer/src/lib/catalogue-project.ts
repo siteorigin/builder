@@ -25,7 +25,7 @@ import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
 
 /** A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install. */
 export type ProjectThemeChoice =
-  { kind: 'installed'; theme: ThemePack } | { kind: 'catalogue'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
+  { kind: 'installed'; theme: ThemePack } | { kind: 'available'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
 
 /**
  * What a picker says about the themes it offers:
@@ -61,7 +61,7 @@ export function projectThemeChoices(view: ThemeCatalogueView, installed: readonl
     const have = new Set(installed.map((t) => t.id));
     for (const entry of view.themes) {
       const release = entry.releases[0];
-      if (release && !have.has(entry.id)) choices.push({ kind: 'catalogue', theme: entry, release });
+      if (release && !have.has(entry.id)) choices.push({ kind: 'available', theme: entry, release });
     }
     return { choices, notice: { kind: 'online' } };
   }
@@ -156,7 +156,7 @@ export interface CatalogueProjectOptions {
 }
 
 const CANCELED = 'Canceled.';
-const newId = () => `catalogue-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+const newId = () => `theme-project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** Why a theme's release can't make the project asked for, or null: a kit or style variation it doesn't offer. */
 function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: string, variation: string | null | undefined): string | null {
@@ -184,7 +184,7 @@ export async function createFromCatalogue(
   const { theme: choice, project, redesign } = request;
   const themeId = choice.theme.id;
   // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded.
-  const install = choice.kind === 'catalogue' && !isInstalled(themeId) ? choice : null;
+  const install = choice.kind === 'available' && !isInstalled(themeId) ? choice : null;
   if (install) {
     const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);
     if (problem) return { ok: false, step: 'theme', reason: 'choice', message: problem };

@@ -83,9 +83,9 @@ describe('the themes a picker offers for a new project', () => {
     // fixture makes no project, so it is never offered.
     expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
       ['installed', 'meadow'],
-      ['catalogue', 'aurora']
+      ['available', 'aurora']
     ]);
-    expect(choices[1]).toMatchObject({ kind: 'catalogue', release: { version: '2.0.0', digest: DIGEST } });
+    expect(choices[1]).toMatchObject({ kind: 'available', release: { version: '2.0.0', digest: DIGEST } });
   });
 
   it('offers the installed themes alone while the catalogue can’t be reached, and says more are online', () => {
@@ -210,7 +210,7 @@ function fakeApi() {
 const PROJECT = { name: 'Meadow Studio', parentDir: '/projects', starter: 'studio', sampleImages: true, variation: 'dusk' };
 const fromCatalogue = (over: Partial<CatalogueProjectRequest> = {}): CatalogueProjectRequest => {
   const theme = entry('aurora');
-  return { theme: { kind: 'catalogue', theme, release: theme.releases[0] }, project: PROJECT, ...over };
+  return { theme: { kind: 'available', theme, release: theme.releases[0] }, project: PROJECT, ...over };
 };
 const progress = (phase: ThemeInstallProgress['phase'], received = 0, requestId = 'run-1'): ThemeInstallProgress => ({
   requestId,
