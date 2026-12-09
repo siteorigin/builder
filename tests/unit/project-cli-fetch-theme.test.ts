@@ -323,6 +323,36 @@ describe('siteorigin theme fetch (#5063)', () => {
     expect(readdirSync(join(userData, 'packs'))).toEqual(['studio']);
   });
 
+  it("never replaces what the app's folder holds under the theme's ID in another case", async () => {
+    const { project, userData } = machine();
+    const { fetch } = await catalogue(index([record(v100, '1.0.0')]));
+    const other = join(userData, 'packs', 'Studio');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'keep.txt'), 'the app’s');
+    // Refused on a volume that ignores case; beside it on one that doesn't: either way, it is left as it was.
+    await cli(['theme', 'fetch', '--project', project], userData, fetch);
+    expect(readFileSync(join(other, 'keep.txt'), 'utf8')).toBe('the app’s');
+  });
+
+  it('with --newest, says a newer release already there was withdrawn rather than using it', async () => {
+    const { project, userData } = machine();
+    const named = tmp('so-fetch-themes-');
+    const { fetch } = await catalogue(index([record(v100, '1.0.0'), record(v110, '1.1.0')]));
+    expect((await cli(['theme', 'fetch', '--project', project, '--newest', '--themes-dir', named], userData, fetch)).code).toBe(EXIT.OK);
+    const revoked = [{ theme: 'studio', version: '1.1.0', digest: v110.digest, reason: 'It drops the footer.' }];
+    const later = await catalogue(index([record(v100, '1.0.0'), record(v110, '1.1.0')], { sequence: 6, revoked }));
+    const withdrawn = await cli(['theme', 'fetch', '--project', project, '--newest', '--themes-dir', named], userData, later.fetch);
+    expect(withdrawn).toMatchObject({
+      code: EXIT.REFUSED,
+      env: {
+        error: {
+          code: 'THEME_WITHDRAWN',
+          message: `SiteOrigin withdrew Studio 1.1.0: It drops the footer. It is the release in ${join(named, 'studio')}: remove it, then run the command again to fetch one this project can use.`
+        }
+      }
+    });
+  });
+
   it('stops at a signal, leaving nothing behind', async () => {
     const { project, userData } = machine();
     const { fetch, server } = await catalogue(index([record(v100, '1.0.0')]));

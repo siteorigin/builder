@@ -217,7 +217,16 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
       }
       // The release here is the newest, or newer still: nothing older is fetched in its place.
       const order = already ? comparePackVersions(already.version, newest.version) : -1;
-      if (already && (order > 0 || (order === 0 && already.digest === newest.digest))) return okEnvelope(FETCH_COMMAND, already);
+      if (already && (order > 0 || (order === 0 && already.digest === newest.digest))) {
+        // Kept only while the catalogue just checked has not withdrawn it.
+        const local = already.digest ? catalogue.release({ theme: id, version: already.version, digest: already.digest }) : null;
+        if (local && !local.ok && local.code === 'withdrawn')
+          throw new CliError(
+            'THEME_WITHDRAWN',
+            `${local.reason} It is the release${already.folder ? ` in ${already.folder}` : ' here'}: remove it, then run the command again to fetch one this project can use.`
+          );
+        return okEnvelope(FETCH_COMMAND, already);
+      }
       want = { theme: id, version: newest.version, digest: newest.digest };
     }
 
@@ -236,8 +245,15 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
     const inApp = !loaded.named || (await real(loaded.installed)) === (await real(join(appUserData(deps.env), 'packs')));
     const taken = async (): Promise<string | null> => {
       if (!inApp) return null;
-      const names = await fs.readdir(loaded.installed).catch(() => [] as string[]);
-      if (!names.some((n) => n === id || ASIDE_OF(id).test(n))) return null;
+      // Looked up by its path, so a folder under another case on a volume that ignores case is found as the installer will.
+      const there = await fs.lstat(folder).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
+      );
+      // A folder that can't be read is never taken to be empty.
+      const names = await fs.readdir(loaded.installed).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : null));
+      const aside = names === null || names.some((n) => ASIDE_OF(id).test(n.toLowerCase()));
+      if (!there && !aside) return null;
       const pack = loaded.packs.find((p) => p.id === id && p.source === 'user');
       return `SiteOrigin Builder has ${pack ? `release ${pack.version} of "${id}"` : `a copy of "${id}"`} installed already, which the siteorigin CLI does not replace. Install ${want.version} in SiteOrigin Builder, or fetch it into a folder of its own with --themes-dir <folder>.`;
     };
