@@ -30,7 +30,7 @@ import type {
 import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
-import { findTheme } from '@catalogue/index';
+import { findTheme, releasesKey } from '@catalogue/index';
 import { starterTakesSamples, type StarterId } from '@catalogue/starter-options';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { isImeComposing } from '../lib/ime';
@@ -1082,8 +1082,8 @@ export function NewProjectModal({
 const LOST_DESIGN = 'The design you chose is no longer available. Choose another.';
 
 /**
- * The starting points main refused as one was being made (#5142), each with the release that refused it, kept while the
- * app runs: New project opened again leaves them out too, for as long as that release is installed.
+ * The starting points main refused as one was being made (#5142), each with the releases it was checked under, kept
+ * while the window is open: New project opened again leaves them out too, while those releases are installed.
  */
 let starterRefusals: ReadonlyArray<StarterRefusal & { starter: StarterId }> = [];
 
@@ -1139,18 +1139,15 @@ function NewProjectForm({
   const [parent, setParent] = useState('');
   // The gallery's themes, controls and the design opened, as any host of the gallery holds them (#5142). A redesign's
   // point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
-  // The starting points the engine refused as one was being made (#5142), each with the installed release that refused
-  // it: left out of the gallery while that release is installed. Another release (a rebuild of the same version too),
-  // installed since, is asked afresh.
+  // The starting points the engine refused as one was being made (#5142), each with the releases it was checked under:
+  // left out of the gallery while those are what is installed. Any change to them (a rebuild of the same version too)
+  // has it asked afresh, since a starting point can draw on another theme's layouts.
   const packs = useStore((s) => s.packs);
   const [refusals, setRefusals] = useState(() => starterRefusals);
   const refused = useMemo(() => {
     const map = new Map<string, Set<StarterId>>();
-    for (const r of refusals) {
-      const now = findTheme(r.themeId);
-      if (now && now.version === r.version && (now.digest ?? null) === r.digest)
-        map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
-    }
+    const now = releasesKey();
+    for (const r of refusals) if (r.releases === now) map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
     return map;
   }, [refusals, packs]); // eslint-disable-line react-hooks/exhaustive-deps -- read again whenever the installed themes change
   const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });

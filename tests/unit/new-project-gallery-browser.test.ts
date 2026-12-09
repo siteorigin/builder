@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { getTheme, type ThemePack } from '@catalogue/index';
+import { getTheme, releasesKeyOf, type ThemePack } from '@catalogue/index';
 import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SiteType } from '@catalogue/content';
 import type { CatalogueIndex } from '@catalogue/catalogue-index';
@@ -526,7 +526,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const why = `The Foundation theme cannot make the ${refused.name}: its menu is full. Choose another theme or starting point.`;
     // Refused by a release no longer installed (replaced as it was being made, here by a rebuild under the same version):
     // said, and the kit stays to try again.
-    const gone = { themeId: 'foundation', version: foundation.version, digest: 'another-build' };
+    const gone = { themeId: 'foundation', releases: releasesKeyOf([{ ...foundation, digest: 'another-build' }]) };
     await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: ${JSON.stringify(gone)} })`);
     await page.locator('.design-grid').waitFor();
     expect(await page.getByText(why).count()).toBe(1);
@@ -537,7 +537,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => create.isDisabled()).toBe(false);
     await create.click();
     await expect.poll(async () => (await calls('projects.create')).length).toBe(2);
-    const by = { themeId: 'foundation', version: foundation.version, digest: foundation.digest ?? null };
+    const by = { themeId: 'foundation', releases: releasesKeyOf([foundation]) };
     await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: ${JSON.stringify(by)} })`);
     await page.locator('.design-grid').waitFor();
     await expect.poll(cards).not.toContain(refused.name);

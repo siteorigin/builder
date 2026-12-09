@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
+import { findTheme, listThemes, packsGeneration, releasesKey, themePinProblem } from '@catalogue/index';
 import { downloadablePin } from '../packs/missing-theme';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -889,7 +889,7 @@ class FolderTakenError extends Error {}
 
 /**
  * A new project's theme or starting point that is no longer there once the themes are held (#4991): said as it is.
- * `refusedBy`: the installed release that can't make it, when the theme itself is still there (#5142).
+ * `refusedBy`: the theme that can't make it, under the releases held, when the theme itself is still there (#5142).
  */
 class StarterGoneError extends Error {
   constructor(
@@ -901,12 +901,12 @@ class StarterGoneError extends Error {
 }
 
 /**
- * The installed release a starting point was checked against: the theme asked for, or the default as `starterProblem`
- * takes it. Null when there is none.
+ * A starting point's refusal by the theme it was checked against (the theme asked for, or the default as
+ * `starterProblem` takes it), under the releases installed now. Null when there is no such theme.
  */
 function checkedRelease(themeId: string | undefined): StarterRefusal | null {
   const theme = themeId === undefined ? (listThemes().find((t) => !t.devOnly) ?? listThemes()[0]) : findTheme(themeId);
-  return theme ? { themeId: theme.id, version: theme.version, digest: theme.digest ?? null } : null;
+  return theme ? { themeId: theme.id, releases: releasesKey() } : null;
 }
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
