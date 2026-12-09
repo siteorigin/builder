@@ -173,7 +173,7 @@ import type { KeptDraftRecord, KeptDraftStore } from './kept-drafts';
 import type { KeptShot } from './kept-page-shot';
 import type { StarterPicture } from './starter-pictures';
 import type { KeptFrame } from '@shared/kept-page';
-import type { ControllerContext, Coordinators } from './controller/context';
+import type { CatalogueThemeInstaller, ControllerContext, Coordinators } from './controller/context';
 import { ExportCoordinator, type SourceExportOptions, type ReviewDraftRoutes } from './controller/export';
 import { GitPublishing } from './controller/git-publishing';
 import { HostingPublishing } from './controller/hosting';
@@ -443,6 +443,11 @@ export class Controller {
   onSessionClosed: (() => void) | null = null;
   /** Asks the editor to save what is still being typed before the project is unloaded; false keeps it open. */
   beforeLeave: (() => Promise<boolean>) | null = null;
+  /**
+   * Installs the catalogue release a new project starts from when its theme is not installed (#4991; index.ts sets it,
+   * a stand-in in tests): projects.create's `install`. Without one, such a project is refused.
+   */
+  installCatalogueTheme: CatalogueThemeInstaller | null = null;
   /** A project opening began or ended (openingKey changed): a close that was allowed ends it as it starts. */
   onOpeningChange: (() => void) | null = null;
   aiBusy = () => false;
@@ -704,6 +709,10 @@ export class Controller {
       get beforeLeave() {
         const hook = controller.beforeLeave;
         return hook ? () => Reflect.apply(hook, controller, []) : null;
+      },
+      get installCatalogueTheme() {
+        const hook = controller.installCatalogueTheme;
+        return hook ? (...args: Parameters<CatalogueThemeInstaller>) => Reflect.apply(hook, controller, args) : null;
       },
       get onOpeningChange() {
         const hook = controller.onOpeningChange;

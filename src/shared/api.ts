@@ -1198,6 +1198,13 @@ export interface CreateProjectOptions {
    * project's site details, collections and entries, and library files. The open project is left as it is.
    */
   redesign?: boolean;
+  /**
+   * The catalogue release of `themeId` to install first when that theme is not installed (#4991), as the theme catalogue
+   * lists it (ThemeCatalogueEntry's releases): its `theme` progress step downloads and installs it, and the project is
+   * then made from it. Cancel stops the download, and a release that finished installing stays installed. A theme that
+   * is installed already, at any version, is used as it is: nothing is downloaded.
+   */
+  install?: { version: string; digest: string };
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
   /**
@@ -1622,10 +1629,18 @@ export interface PackageDiffEntry {
 }
 
 export interface ProgressEvent {
-  /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
-  step: 'files' | 'preview' | 'done' | 'error';
+  /**
+   * `theme`: the theme the project starts from being downloaded from the catalogue and installed (#4991), only when it
+   * was not installed. `preview`: the project opening in the editor, its website tools then set up behind it (#3830).
+   */
+  step: 'theme' | 'files' | 'preview' | 'done' | 'error';
   message: string;
   detail?: string;
+  /**
+   * For `theme`: where the install has got to, as ThemeInstallProgress says it: waiting for the theme changes asked for
+   * before it, downloading (`received` of `total` bytes), or checking and putting the release in place.
+   */
+  download?: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>;
   /** The attempt this is about, as its create call named it. */
   attempt?: string;
 }
@@ -3825,6 +3840,11 @@ export interface BuilderApi {
      * searchThemeCatalogue (catalogue/theme-catalogue.ts), locally.
      */
     themeCatalogue(): Promise<ThemeCatalogueView>;
+    /**
+     * Check the theme catalogue now (#4991), or join the check under way, and answer the catalogue as it then is: what a
+     * picker's Try again does when the catalogue could not be reached. `theme-catalog:changed` brings the change too.
+     */
+    checkThemeCatalogue(): Promise<ThemeCatalogueView>;
     /**
      * One of the catalogue's covers by its SHA-256 (#5062), fetched by the main process and checked against the index,
      * or kept from an earlier fetch: `ready` with its bytes, `offline` or `failed` with why. Only a cover the catalogue

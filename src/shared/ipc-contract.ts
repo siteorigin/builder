@@ -321,6 +321,7 @@ const createProject = shape({
   themeId: opt(str),
   variation: opt(nullable(str)),
   redesign: opt(bool),
+  install: opt(shape({ version: str, digest: str })),
   attempt: opt(str),
   source: opt(str),
   wordpressStart: opt(str)
@@ -411,6 +412,7 @@ export const IPC = {
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),
   'app:themeCatalogue': ch('app.themeCatalogue'),
+  'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:catalogueImage': ch('app.catalogueImage', str),
   'packs:preview': ch('app.packPreview', str, str, opt(str)),
   'packs:installFile': ch('app.installTheme'),

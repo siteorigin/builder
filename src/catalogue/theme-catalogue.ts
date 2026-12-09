@@ -11,6 +11,7 @@ import {
   type AppCompatibility,
   type CatalogueIndex,
   type CatalogueOffers,
+  type CatalogueRelease,
   type CatalogueReleaseProblem
 } from './catalogue-index';
 import { comparePackVersions, type ThemePack } from './pack';
@@ -189,6 +190,109 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
     const fields = [entry.name, entry.description, ...entry.tags].map(fold);
     return words.every((word) => fields.some((field) => field.includes(word)));
   });
+}
+
+/**
+ * A theme a picker may offer to start a new project or a redesigned copy from (#4991): one installed, which a project is
+ * made from at once with no download, or one from the catalogue, which Create installs first (CreateProjectOptions'
+ * `install`, its newest release). `available`: whether it can be chosen now. An installed theme always can; one from the
+ * catalogue only while the catalogue can be reached, since choosing it downloads it.
+ */
+export type ThemeChoice =
+  | { id: string; name: string; installed: true; available: true }
+  | {
+      id: string;
+      name: string;
+      installed: false;
+      available: boolean;
+      /** The release Create installs first: the newest the catalogue offers this app. */
+      install: { version: string; digest: string };
+      /** What that release offers: its site kits and style variations, which the picker offers for it. */
+      offers: CatalogueOffers;
+    };
+
+/**
+ * What a picker says about the themes it offers, with them (#4991):
+ * - `more-online`: the catalogue can't be reached now, so only the installed themes can be chosen, and there are more
+ *   online;
+ * - `needs-download`: no theme is installed and none can be downloaded now, so a theme has to be downloaded first: the
+ *   picker offers Try again (app.checkThemeCatalogue) and installing a `.sopack` file (app.installTheme).
+ * `reason` is the catalogue's own account of why it can't be used, when it gave one.
+ */
+export type ThemeChoiceNotice = { kind: 'more-online' | 'needs-download'; message: string; reason?: string };
+
+export interface ThemeChoices {
+  /** The installed themes first, in the order given, then those only the catalogue has, in its order. */
+  themes: ThemeChoice[];
+  notice: ThemeChoiceNotice | null;
+}
+
+/** Said when no theme is installed and none can be downloaded now. */
+export const NEEDS_DOWNLOAD =
+  'A theme has to be downloaded before you can create a project. Connect to the internet and try again, or install a theme from a file.';
+/** Said when the catalogue can be reached but offers no theme this app can install, and none is installed. */
+export const NOTHING_TO_DOWNLOAD =
+  'A theme has to be installed before you can create a project, and the theme catalog has none for this version of SiteOrigin Builder. Install a theme from a file, or try again later.';
+/** Said when the catalogue can't be reached and themes are installed. */
+export const MORE_ONLINE = 'More themes are available online. Only the installed themes can be chosen until you’re connected.';
+
+/**
+ * The themes a picker offers now, and what it says about them (#4991), from the catalogue as the main process last
+ * sent it and the themes installed (the editor's loaded packs; development fixtures, which never start a project, are
+ * left out). The catalogue counts as reachable only while it is `fresh` and the computer is not known to be offline
+ * (`online`): a saved copy (`stale`), an expired one or none means the catalogue's themes are listed, when it lists
+ * them, but can't be chosen. A theme installed at any version is the installed one, whatever the catalogue's newest is:
+ * creating from it needs no network.
+ */
+export function themeChoices(
+  view: Pick<ThemeCatalogueView, 'state' | 'themes'> & { reason?: string },
+  installed: readonly Pick<ThemePack, 'id' | 'name' | 'devOnly'>[],
+  opts: { online?: boolean } = {}
+): ThemeChoices {
+  const reachable = view.state === 'fresh' && opts.online !== false;
+  const loaded = new Set(installed.map((p) => p.id));
+  const own: ThemeChoice[] = installed.filter((p) => !p.devOnly).map((p) => ({ id: p.id, name: p.name, installed: true, available: true }));
+  const online: ThemeChoice[] = view.themes.flatMap((entry) => {
+    const newest = entry.releases[0];
+    if (loaded.has(entry.id) || !newest) return [];
+    return [
+      {
+        id: entry.id,
+        name: entry.name,
+        installed: false,
+        available: reachable,
+        install: { version: newest.version, digest: newest.digest },
+        offers: newest.offers
+      }
+    ];
+  });
+  const reason = view.state === 'fresh' ? undefined : view.reason;
+  const why = reason ? { reason } : {};
+  let notice: ThemeChoiceNotice | null = null;
+  if (!own.length && !reachable) notice = { kind: 'needs-download', message: NEEDS_DOWNLOAD, ...why };
+  else if (!own.length && !online.length) notice = { kind: 'needs-download', message: NOTHING_TO_DOWNLOAD };
+  else if (!reachable) notice = { kind: 'more-online', message: MORE_ONLINE, ...why };
+  return { themes: [...own, ...online], notice };
+}
+
+/**
+ * Why a project can't be made from catalogue release `release` with `starter` and `variation` (#4991), or null: checked
+ * before the release is downloaded, so a choice it doesn't offer downloads nothing. Only a listed release starts a new
+ * project (an archived one is kept for the projects that pin it), and only with one of its site kits or an empty site
+ * (`blank`; `showcase` in a development build), and one of its style variations or none.
+ */
+export function catalogueChoiceProblem(
+  release: Pick<CatalogueRelease, 'status' | 'offers'>,
+  starter: string,
+  variation: string | null | undefined,
+  themeName: string
+): string | null {
+  if (release.status !== 'listed') return `This release of ${themeName} is no longer offered. Choose the theme again.`;
+  if (starter !== 'blank' && starter !== 'showcase' && !release.offers.siteKits.some((k) => k.id === starter))
+    return `The ${themeName} theme has no starting point "${starter}". Choose another.`;
+  if (typeof variation === 'string' && !release.offers.styleVariations.some((v) => v.id === variation))
+    return `The ${themeName} theme has no style "${variation}". Choose another.`;
+  return null;
 }
 
 /**

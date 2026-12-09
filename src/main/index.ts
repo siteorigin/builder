@@ -72,7 +72,7 @@ import {
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
-import { installCatalogueRelease } from './packs/install-catalogue';
+import { installCatalogueRelease, installInTurn, newProjectRelease } from './packs/install-catalogue';
 import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
@@ -545,6 +545,34 @@ const offlineFetch: typeof safeFetch = async (url) => ({
 });
 
 /**
+ * Install a theme release from the catalogue in turn with the other theme changes (#4987, installInTurn): downloaded,
+ * checked, put in place and registered, saying how far it has got. `before` may answer in the install's place.
+ */
+function installCatalogueInTurn(
+  want: Pick<ThemeInstallRequest, 'theme' | 'version' | 'digest'>,
+  opts: Parameters<typeof installInTurn>[2]
+): Promise<ThemeInstallResult> {
+  const { signal, onProgress } = opts;
+  return installInTurn(
+    themeChanges,
+    () => {
+      const cat = installedCatalogue();
+      return installCatalogueRelease(want, {
+        catalogue: themeCatalogueService(),
+        fetch: automated ? offlineFetch : safeFetch,
+        userDir: cat.userDir || join(app.getPath('userData'), 'packs'),
+        // The first-party releases' code, also while a development release stands in for its theme (#3781).
+        reviewed: shippedPackCode(),
+        install: installGuards(signal),
+        signal,
+        onProgress
+      });
+    },
+    opts
+  );
+}
+
+/**
  * Install a theme release from the catalogue (#4987), in turn with the other theme changes: downloaded, checked, put in
  * place and registered, telling the editor how far it has got.
  */
@@ -556,40 +584,30 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
   const abort = new AbortController();
   let settle!: () => void;
   catalogueInstalls.set(requestId, { abort, settled: new Promise<void>((resolve) => (settle = resolve)) });
-  const canceled: ThemeInstallResult = { ok: false, canceled: true, message: 'Canceled.' };
-  let started = false;
   const tell = (p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => {
     if (win && !win.isDestroyed())
       win.webContents.send('packs:installProgress', { requestId, theme, version, ...p } satisfies ThemeInstallProgress);
   };
   try {
-    tell({ phase: 'queued', received: 0, total: 0 });
-    const turn = themeChanges(async (): Promise<ThemeInstallResult> => {
-      started = true;
-      // Canceled while it waited for its turn.
-      if (abort.signal.aborted) return canceled;
-      const cat = installedCatalogue();
-      return installCatalogueRelease(request, {
-        catalogue: themeCatalogueService(),
-        fetch: automated ? offlineFetch : safeFetch,
-        userDir: cat.userDir || join(app.getPath('userData'), 'packs'),
-        // The first-party releases' code, also while a development release stands in for its theme (#3781).
-        reviewed: shippedPackCode(),
-        install: installGuards(abort.signal),
-        signal: abort.signal,
-        onProgress: tell
-      });
-    });
-    // Canceled before its turn, it answers at once: the turn, when it comes, does nothing.
-    const canceledInQueue = new Promise<ThemeInstallResult>((resolve) =>
-      abort.signal.addEventListener('abort', () => !started && resolve(canceled), { once: true })
-    );
-    return await Promise.race([turn, canceledInQueue]);
+    return await installCatalogueInTurn(request, { signal: abort.signal, onProgress: tell });
   } finally {
     catalogueInstalls.delete(requestId);
     settle();
   }
 }
+
+/**
+ * The theme a new project starts from, installed from the catalogue (#4991; ProjectLifecycle's `install`), in turn with
+ * the other theme changes. Not at all when the theme is installed by the time its turn comes (a file installed ahead of
+ * it, say): the answer names the one installed. The starter and style must be ones the release offers, checked before
+ * anything is downloaded.
+ */
+controller.installCatalogueTheme = (want, { signal, onProgress }) =>
+  installCatalogueInTurn(want, {
+    signal,
+    onProgress,
+    before: () => newProjectRelease(want, { installed: findTheme, catalogue: themeCatalogueService() })
+  });
 
 /**
  * The development theme folders this launch names (#3781, packs/dev-packs.ts), read once: SITEORIGIN_DEV_PACKS, which a
@@ -1832,6 +1850,12 @@ function registerIpc() {
   handle('app:catalogue', () => installedCatalogue());
   // The themes the catalogue offers (#4985), from the index verified last: never waits for the network.
   handle('app:themeCatalogue', () => themeCatalogueService().view());
+  // Try again, where the catalogue could not be reached (#4991): checked now, or the check under way joined.
+  handle('app:checkThemeCatalogue', async () => {
+    const catalogue = themeCatalogueService();
+    await catalogue.check();
+    return catalogue.view();
+  });
   // A cover the catalogue offers, by its digest (#5062): the editor never fetches one itself.
   handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.

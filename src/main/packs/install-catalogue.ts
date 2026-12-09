@@ -13,7 +13,14 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import type { ThemeInstallFailure, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import {
+  catalogueChoiceProblem,
+  type ThemeInstallFailure,
+  type ThemeInstallProgress,
+  type ThemeInstallRequest,
+  type ThemeInstallResult
+} from '@catalogue/theme-catalogue';
+import type { ThemePack } from '@catalogue/pack';
 import type { SafeFetch } from '../safe-fetch';
 import { installPackFile, PACK_FILE_EXTENSION, type InstallOptions } from './install-file';
 import type { ThemeCatalogue } from './theme-catalogue';
@@ -139,4 +146,67 @@ export async function installCatalogueRelease(
     await handle?.close().catch(() => undefined);
     await fs.rm(file, { force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * Run an install from the catalogue (`install`) in its turn of the theme changes (`queue`, which runs one at a time),
+ * saying it is queued first. Canceled before its turn, it answers at once, and the turn, when it comes, does nothing;
+ * once its turn has come, a cancel is the install's own to answer, so what it downloaded is removed before it does.
+ * `before`, asked once the turn has come, may answer in the install's place.
+ */
+export async function installInTurn(
+  queue: <T>(run: () => Promise<T>) => Promise<T>,
+  install: () => Promise<ThemeInstallResult>,
+  opts: {
+    signal: AbortSignal;
+    onProgress: (progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => void;
+    before?: () => Promise<ThemeInstallResult | null>;
+  }
+): Promise<ThemeInstallResult> {
+  const { signal, onProgress } = opts;
+  let started = false;
+  let stop: (() => void) | null = null;
+  try {
+    onProgress({ phase: 'queued', received: 0, total: 0 });
+    const turn = queue(async (): Promise<ThemeInstallResult> => {
+      started = true;
+      // Canceled while it waited for its turn.
+      if (signal.aborted) return CANCELED;
+      const instead = await opts.before?.();
+      if (instead) return instead;
+      if (signal.aborted) return CANCELED;
+      return install();
+    });
+    const canceledInQueue = new Promise<ThemeInstallResult>((resolve) => {
+      stop = () => !started && resolve(CANCELED);
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop, { once: true });
+    });
+    return await Promise.race([turn, canceledInQueue]);
+  } finally {
+    if (stop) signal.removeEventListener('abort', stop);
+  }
+}
+
+/**
+ * What a new project's theme install from the catalogue (#4991) answers before anything is downloaded, in its turn of
+ * the theme changes, or null to download it: the theme installed already, at any version (a file installed ahead of it,
+ * say), is the one the project is made from; a release the catalogue can't install now is refused with why; and so is
+ * a starter or style the release does not offer (catalogueChoiceProblem).
+ */
+export async function newProjectRelease(
+  want: Pick<ThemeInstallRequest, 'theme' | 'version' | 'digest'> & { starter: string; variation?: string | null },
+  opts: {
+    installed: (id: string) => Pick<ThemePack, 'id' | 'name' | 'version'> | undefined;
+    catalogue: Pick<ThemeCatalogue, 'ready' | 'release' | 'view'>;
+  }
+): Promise<ThemeInstallResult | null> {
+  const there = opts.installed(want.theme);
+  if (there) return { ok: true, id: there.id, name: there.name, version: there.version, replaced: null };
+  await opts.catalogue.ready();
+  const found = opts.catalogue.release(want);
+  if (!found.ok) return fail(found.code, found.reason);
+  const name = (await opts.catalogue.view()).themes.find((t) => t.id === want.theme)?.name ?? want.theme;
+  const problem = catalogueChoiceProblem(found.release, want.starter, want.variation, name);
+  return problem ? fail('missing', problem) : null;
 }

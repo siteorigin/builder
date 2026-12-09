@@ -1236,6 +1236,8 @@ const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
   { id: 'files', label: 'Preparing files' },
   { id: 'preview', label: 'Opening your project' }
 ];
+/** The step before them when the theme is downloaded from the catalogue first (#4991). */
+const THEME_STEP: { id: ProgressEvent['step']; label: string } = { id: 'theme', label: 'Downloading the theme' };
 
 /**
  * What a failed attempt is about, so the message lands beside what it concerns: the name (a folder by that name is
@@ -1468,6 +1470,8 @@ function NewProjectForm({
   const chosenParent = useRef(false);
   const live = useRef(true);
   const stepRef = useRef<ProgressEvent['step'] | null>(null);
+  // Whether this attempt downloads its theme first (#4991), as its first `theme` step tells.
+  const [downloads, setDownloads] = useState(false);
   // A long destination wraps, and a problem appears beneath the name and folder; the previews give back whatever height
   // that adds to the row (--np-extra), so the form still fits the window and the dialog keeps its height.
   const pathWatch = useRef<{ disconnect: () => void } | null>(null);
@@ -1539,6 +1543,7 @@ function NewProjectForm({
     );
     const off = api.on('create:progress', (p) => {
       if (!attempt.current || p.attempt !== attempt.current) return;
+      if (p.step === 'theme') setDownloads(true);
       // Each step is timed from when it began, so a long one shows it is still going.
       if (stepRef.current !== p.step) {
         stepRef.current = p.step;
@@ -1612,7 +1617,8 @@ function NewProjectForm({
     tools !== null &&
     !(shown?.about === 'name' && shown.target === target) &&
     !(shown === liveProblem && liveProblem?.about === 'location');
-  const idx = progress ? STEPS.findIndex((s) => s.id === progress.step) : -1;
+  const steps = downloads ? [THEME_STEP, ...STEPS] : STEPS;
+  const idx = progress ? steps.findIndex((s) => s.id === progress.step) : -1;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
   const announce =
     !progress || !inProgress
@@ -1623,7 +1629,7 @@ function NewProjectForm({
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
           ? progress.message
-          : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
+          : `Step ${idx + 1} of ${steps.length}. ${steps[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
       {announce}
@@ -1645,6 +1651,7 @@ function NewProjectForm({
     setProblem(null);
     setCancelling(false);
     stepRef.current = 'files';
+    setDownloads(false);
     setStepSince(Date.now());
     setProgress({ step: 'files', message: 'Preparing project files…' });
     perfMark('create.requested', { starter, sampleImages: images });
@@ -1736,7 +1743,7 @@ function NewProjectForm({
           <StarterArt starter={starter} siteName={name} themeId={theme.id} variation={shownVariation} />
           <div className="setup-main">
             <ol id="setup-steps" className="progress-steps">
-              {STEPS.map((s, i) => {
+              {steps.map((s, i) => {
                 const done = i < idx || progress.step === 'done';
                 const active = i === idx;
                 return (

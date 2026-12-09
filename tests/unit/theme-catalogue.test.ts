@@ -13,9 +13,14 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT } from '@catalogue/pack';
 import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
 import {
+  MORE_ONLINE,
+  NEEDS_DOWNLOAD,
+  NOTHING_TO_DOWNLOAD,
+  catalogueChoiceProblem,
   catalogueEntries,
   installedState,
   searchThemeCatalogue,
+  themeChoices,
   type LoadedThemes,
   type ThemeCatalogueView
 } from '@catalogue/theme-catalogue';
@@ -908,5 +913,96 @@ describe('the editor’s view of it', () => {
     expect(ids('studios')).toEqual(['aurora']);
     expect(ids('portfolio calm')).toEqual(['aurora']);
     expect(ids('portfolio menu')).toEqual([]);
+  });
+});
+
+describe('what a picker may offer to start a project from (#4991)', () => {
+  const FOUNDATION = { id: 'foundation', name: 'Foundation', devOnly: false };
+  const aurora = () => catalogueEntries(index(), APP, NOW, NOTHING_LOADED);
+  const view = (state: ThemeCatalogueView['state'], themes = aurora(), reason?: string) => ({
+    state,
+    themes,
+    ...(reason ? { reason } : {})
+  });
+  const offered = { id: 'aurora', name: 'Aurora', installed: false, install: { version: '1.1.0', digest: digestOf('b') } };
+
+  it('offers the installed themes and, while the catalogue can be reached, its newest release of each other theme', () => {
+    const choices = themeChoices(view('fresh'), [FOUNDATION]);
+    expect(choices.notice).toBeNull();
+    expect(choices.themes).toEqual([
+      { id: 'foundation', name: 'Foundation', installed: true, available: true },
+      { ...offered, available: true, offers: aurora()[0].releases[0].offers }
+    ]);
+  });
+
+  it('offline, offers only the installed themes, lists the catalogue’s it has a copy of, and says more are online', () => {
+    const reason = 'The theme catalog could not be checked. The server could not be reached.';
+    for (const state of ['stale', 'unavailable', 'expired'] as const) {
+      const themes = state === 'stale' ? aurora() : [];
+      const choices = themeChoices(view(state, themes, reason), [FOUNDATION]);
+      expect(choices.notice).toEqual({ kind: 'more-online', message: MORE_ONLINE, reason });
+      expect(choices.themes.filter((t) => t.available).map((t) => t.id)).toEqual(['foundation']);
+      expect(choices.themes.map((t) => t.id)).toEqual(state === 'stale' ? ['foundation', 'aurora'] : ['foundation']);
+    }
+    // A fresh copy read from disk while the computer is known to be offline is no way to download one either.
+    const known = themeChoices(view('fresh'), [FOUNDATION], { online: false });
+    expect(known.notice).toEqual({ kind: 'more-online', message: MORE_ONLINE });
+    expect(known.themes.find((t) => t.id === 'aurora')).toMatchObject({ available: false });
+  });
+
+  it('with no theme installed and the catalogue unreachable, says a theme has to be downloaded first', () => {
+    const reason = 'The theme catalog has not been fetched yet.';
+    const none = themeChoices(view('unavailable', [], reason), []);
+    expect(none).toEqual({ themes: [], notice: { kind: 'needs-download', message: NEEDS_DOWNLOAD, reason } });
+    // A saved copy lists what could be downloaded, which can't be yet.
+    const saved = themeChoices(view('stale', aurora(), reason), []);
+    expect(saved.notice).toMatchObject({ kind: 'needs-download', message: NEEDS_DOWNLOAD });
+    expect(saved.themes).toEqual([expect.objectContaining({ id: 'aurora', available: false })]);
+    // Reached, but with nothing this app can install.
+    expect(themeChoices(view('fresh', []), []).notice).toEqual({ kind: 'needs-download', message: NOTHING_TO_DOWNLOAD });
+    // Development fixtures never start a project, so they are no theme to choose.
+    expect(themeChoices(view('unavailable', []), [{ id: 'foundation-alt', name: 'Foundation Alt', devOnly: true }]).notice).toMatchObject({
+      kind: 'needs-download'
+    });
+  });
+
+  it('takes a theme installed at any version as the installed one, and never offers to download it again', () => {
+    const installed = [{ id: 'aurora', name: 'Aurora', devOnly: false }];
+    for (const state of ['fresh', 'stale'] as const)
+      expect(themeChoices(view(state), installed).themes).toEqual([{ id: 'aurora', name: 'Aurora', installed: true, available: true }]);
+    // A development release standing in for it is not offered, nor downloaded in its place.
+    expect(themeChoices(view('fresh'), [{ id: 'aurora', name: 'Aurora', devOnly: true }]).themes).toEqual([]);
+  });
+
+  it('offers the catalogue’s themes again once Try again reaches it', async () => {
+    const { net } = await publish(index());
+    let fetch = testNetwork().fetch;
+    const { service } = catalogue({ fetch: (...args) => fetch(...args) });
+    service.start();
+    await service.check();
+    expect(themeChoices(await service.view(), []).notice).toMatchObject({ kind: 'needs-download' });
+    fetch = net.fetch;
+    // What app.checkThemeCatalogue does: a check, then the catalogue as it is.
+    await service.check();
+    const again = themeChoices(await service.view(), []);
+    expect(again.notice).toBeNull();
+    expect(again.themes).toEqual([expect.objectContaining({ id: 'aurora', available: true, install: offered.install })]);
+  });
+});
+
+describe('a catalogue release chosen to start a project (#4991)', () => {
+  it('takes one of its site kits or an empty site, and one of its styles or none', () => {
+    const r = release('1.1.0', digestOf('b'));
+    for (const starter of ['business', 'blank', 'showcase'])
+      for (const variation of ['dusk', null, undefined]) expect(catalogueChoiceProblem(r, starter, variation, 'Aurora')).toBeNull();
+  });
+
+  it('refuses a kit or a style the release does not offer, and an archived release, before anything is downloaded', () => {
+    const r = release('1.1.0', digestOf('b'));
+    expect(catalogueChoiceProblem(r, 'shop', null, 'Aurora')).toBe('The Aurora theme has no starting point "shop". Choose another.');
+    expect(catalogueChoiceProblem(r, 'business', 'night', 'Aurora')).toBe('The Aurora theme has no style "night". Choose another.');
+    expect(catalogueChoiceProblem({ ...r, status: 'archived' }, 'business', null, 'Aurora')).toBe(
+      'This release of Aurora is no longer offered. Choose the theme again.'
+    );
   });
 });

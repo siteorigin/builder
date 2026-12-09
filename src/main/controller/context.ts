@@ -33,6 +33,18 @@ import type { TurnCaptures } from '../runtime/ai-turn-captures';
 import type { LiveHostManager } from '../live/host';
 import type { LiveGuestManager } from '../live/guest';
 import type { AuthorSave } from '@agent/orchestrator';
+import type { ThemeInstallProgress, ThemeInstallResult } from '@catalogue/theme-catalogue';
+
+/**
+ * Install the catalogue release a new project starts from (#4991), in turn with the other theme changes: the app sets it
+ * (index.ts), a test stands one in. `starter` and `variation` are checked to be ones the release offers before anything
+ * is downloaded. `signal` cancels it until the release goes in place; `onProgress` says how far it has got. A theme that
+ * is installed by the time its turn comes is not downloaded again: the answer names the one installed.
+ */
+export type CatalogueThemeInstaller = (
+  want: { theme: string; version: string; digest: string; starter: string; variation?: string | null },
+  opts: { signal: AbortSignal; onProgress: (progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => void }
+) => Promise<ThemeInstallResult>;
 
 export interface ControllerContext {
   /** The open project, or null: set only by the lifecycle, as it attaches and closes one. */
@@ -92,6 +104,8 @@ export interface ControllerContext {
   readonly onSessionClosing: (() => Promise<void>) | null;
   readonly onSessionClosed: (() => void) | null;
   readonly beforeLeave: (() => Promise<boolean>) | null;
+  /** Install a new project's theme from the catalogue (Controller.installCatalogueTheme), or null when the app has none. */
+  readonly installCatalogueTheme: CatalogueThemeInstaller | null;
   readonly onOpeningChange: (() => void) | null;
   /** The folder the preview runs from when it is a private copy of the project, or null. */
   readonly stage: string | null;

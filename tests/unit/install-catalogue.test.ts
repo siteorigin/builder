@@ -18,7 +18,12 @@ import { PACK_FORMAT } from '@catalogue/pack';
 import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
-import { installCatalogueRelease, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
+import {
+  installCatalogueRelease,
+  installInTurn,
+  newProjectRelease,
+  type CatalogueInstallOptions
+} from '../../src/main/packs/install-catalogue';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { createThemeCatalogue, type ThemeCatalogue } from '../../src/main/packs/theme-catalogue';
@@ -496,5 +501,119 @@ describe('keeping project openings and theme changes apart', () => {
     finish();
     await under;
     expect(queuedRan).toBe(false);
+  });
+});
+
+/** Theme changes one at a time, as the app queues them: each runs once the one before it has ended. */
+function changes() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const next = last.then(run, run);
+    last = next.catch(() => undefined);
+    return next;
+  };
+}
+
+describe('a new project’s theme from the catalogue (#4991)', () => {
+  const KIT = {
+    id: 'portfolio',
+    name: 'Portfolio',
+    description: 'Show your work.',
+    siteTypes: ['portfolio' as const],
+    tags: [],
+    pages: [{ key: 'home', title: 'Home' }],
+    samplePictures: false
+  };
+  const offering = (archive: Archive) =>
+    record(archive, '1.0.0', {
+      offers: { siteKits: [KIT], styleVariations: [{ id: 'dusk', name: 'Dusk', swatches: ['#101820'] }], fonts: [], covers: [] }
+    });
+
+  it('waits its turn, then downloads and installs the release, saying it was queued first', async () => {
+    const { service } = await catalogueOf(index([offering(signed)]));
+    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const themes = tmp();
+    const progress: string[] = [];
+    const result = await installInTurn(
+      changes(),
+      () => installCatalogueRelease(want(signed), { catalogue: service, fetch: net.fetch, userDir: themes, reviewed: new Set() }),
+      { signal: new AbortController().signal, onProgress: (p) => progress.push(p.phase) }
+    );
+    expect(result).toMatchObject({ ok: true, id: 'studio', version: '1.0.0' });
+    expect(progress).toEqual(['queued']);
+    expect(readdirSync(themes)).toEqual(['studio']);
+  });
+
+  it('answers a cancel at once while it waits for its turn, and its turn then downloads nothing', async () => {
+    const { service } = await catalogueOf(index([offering(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const turns = changes();
+    let finish!: () => void;
+    // Another theme change under way, which the install waits for.
+    const ahead = turns(() => new Promise<void>((resolve) => (finish = resolve)));
+    const abort = new AbortController();
+    let installs = 0;
+    const waiting = installInTurn(
+      turns,
+      () => (
+        installs++,
+        installCatalogueRelease(want(signed), { catalogue: service, fetch: net.fetch, userDir: tmp(), reviewed: new Set() })
+      ),
+      { signal: abort.signal, onProgress: () => undefined }
+    );
+    abort.abort();
+    expect(await waiting).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
+    finish();
+    await ahead;
+    // The turn has come and gone.
+    await turns(async () => undefined);
+    expect(installs).toBe(0);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('downloads nothing for a theme installed by the time its turn comes, and makes the project from that one', async () => {
+    const { service } = await catalogueOf(index([offering(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    let installs = 0;
+    const result = await installInTurn(
+      changes(),
+      () => (
+        installs++,
+        installCatalogueRelease(want(signed), { catalogue: service, fetch: net.fetch, userDir: tmp(), reviewed: new Set() })
+      ),
+      {
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+        // A file installed ahead of it put Studio 0.9.0 in place.
+        before: () =>
+          newProjectRelease(
+            { ...want(signed), starter: 'portfolio' },
+            { installed: (id) => (id === 'studio' ? { id, name: 'Studio', version: '0.9.0' } : undefined), catalogue: service }
+          )
+      }
+    );
+    expect(result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '0.9.0', replaced: null });
+    expect(installs).toBe(0);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('refuses a starter or style the release does not offer, and a release the catalogue can’t install, before downloading', async () => {
+    const { service } = await catalogueOf(index([offering(signed)]));
+    const opts = { installed: () => undefined, catalogue: service };
+    const choose = (starter: string, variation?: string | null, version = '1.0.0') =>
+      newProjectRelease({ ...want(signed, version), starter, variation }, opts);
+    expect(await choose('portfolio', 'dusk')).toBeNull();
+    expect(await choose('blank', null)).toBeNull();
+    expect(await choose('shop')).toEqual({
+      ok: false,
+      reason: 'missing',
+      message: 'The Studio theme has no starting point "shop". Choose another.'
+    });
+    expect(await choose('portfolio', 'night')).toEqual({
+      ok: false,
+      reason: 'missing',
+      message: 'The Studio theme has no style "night". Choose another.'
+    });
+    expect(await choose('portfolio', null, '9.0.0')).toMatchObject({ ok: false, reason: 'missing' });
   });
 });

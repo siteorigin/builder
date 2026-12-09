@@ -80,7 +80,14 @@ describe('new project requests (#1856)', () => {
       { ...good, sampleImages: 'yes' },
       { ...good, sampleImages: null },
       { ...good, themeId: 5 },
-      { ...good, attempt: {} }
+      { ...good, attempt: {} },
+      // A catalogue release to install first names a version, a manifest digest, and the theme it is of (#4991).
+      { ...good, themeId: 'studio', install: 'studio' },
+      { ...good, themeId: 'studio', install: { version: '1.0.0' } },
+      { ...good, themeId: 'studio', install: { version: '1.0', digest: 'a'.repeat(64) } },
+      { ...good, themeId: 'studio', install: { version: '1.0.0', digest: 'A'.repeat(64) } },
+      { ...good, install: { version: '1.0.0', digest: 'a'.repeat(64) } },
+      { ...good, themeId: '../studio', install: { version: '1.0.0', digest: 'a'.repeat(64) } }
     ])
       expect(await c.create(opts as never)).toEqual({
         ok: false,

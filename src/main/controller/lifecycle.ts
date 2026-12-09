@@ -59,6 +59,9 @@ import {
   starterTakesSamples
 } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
+import { PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
+import type { ThemeInstallProgress, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import { bytesText } from '@shared/performance';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -814,6 +817,33 @@ export async function readManifestSummary(
 }
 
 /** New project options as the editor window sent them, each of the right kind (without sample images, none are added). */
+/** A catalogue theme's download as New project shows it (#4991): the `theme` step, and how far it has got. */
+function themeStep(p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>): ProgressEvent {
+  const detail =
+    p.phase === 'installing'
+      ? 'Checking the theme and installing it'
+      : p.phase === 'downloading' && p.total > 0
+        ? `Downloaded ${bytesText(p.received)} of ${bytesText(p.total)}`
+        : undefined;
+  return {
+    step: 'theme',
+    message: 'Downloading the theme…',
+    ...(detail ? { detail } : {}),
+    download: { phase: p.phase, received: p.received, total: p.total }
+  };
+}
+
+/** The catalogue release a new project's theme is installed from, as projects.create is sent it (#4991). */
+const installRequest = (v: unknown) =>
+  v === undefined ||
+  (!!v &&
+    typeof v === 'object' &&
+    typeof (v as Record<string, unknown>).version === 'string' &&
+    PACK_VERSION_RE.test((v as { version: string }).version) &&
+    (v as { version: string }).version.length <= 64 &&
+    typeof (v as Record<string, unknown>).digest === 'string' &&
+    /^[0-9a-f]{64}$/.test((v as { digest: string }).digest));
+
 function createOptions(opts: unknown): opts is CreateProjectOptions {
   if (!opts || typeof opts !== 'object') return false;
   const o = opts as Record<string, unknown>;
@@ -826,6 +856,9 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     (o.variation === undefined || o.variation === null || (typeof o.variation === 'string' && o.variation.length <= 80)) &&
     (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') &&
     optionalText(o.themeId) &&
+    // A release to install names the theme it is of, by an ID a theme may have.
+    installRequest(o.install) &&
+    (o.install === undefined || (typeof o.themeId === 'string' && PACK_ID_RE.test(o.themeId))) &&
     optionalText(o.attempt) &&
     optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean') &&
@@ -1212,7 +1245,15 @@ export class ProjectLifecycle {
     void looking.then(() => this.mayJoinTools.delete(looking));
     const run = timed(
       'controller.create',
-      () => this.createProject(opts, abort, looked),
+      async () => {
+        const kept = { theme: null as string | null };
+        const r = await this.createProject(opts, abort, looked, kept);
+        // A theme this attempt installed from the catalogue stays installed (#4991): a Cancel says so, since it is the
+        // one thing the attempt made that was kept.
+        return !r.ok && kept.theme && r.message && /^Cancell?ed\.?$/i.test(r.message)
+          ? { ...r, message: `Canceled. The ${kept.theme} theme stays installed.` }
+          : r;
+      },
       (r) => ({ ok: r?.ok ?? false })
     )();
     this.creations.set(run, abort);
@@ -1286,33 +1327,42 @@ export class ProjectLifecycle {
   }
 
   /** `looked`: called once the creation has asked whether to wait on the website tools the form set going (#4393). */
-  private async createProject(opts: CreateProjectOptions, abort: AbortController, looked: () => void): Promise<CreateResult> {
+  /**
+   * `kept`: set to the name of the theme this attempt installed from the catalogue (#4991), which stays installed
+   * whatever happens to the project after it.
+   */
+  private async createProject(
+    opts: CreateProjectOptions,
+    abort: AbortController,
+    looked: () => void,
+    kept: { theme: string | null } = { theme: null }
+  ): Promise<CreateResult> {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
     const name = opts.name.trim();
     if (!name) return { ok: false, message: 'Enter a project name.' };
+    // A theme only the catalogue has is installed first (#4991), once the destination is known to be good and the open
+    // project may be left. One installed already, at any version, is used as it is: nothing is downloaded.
+    const fromCatalogue =
+      opts.install && opts.themeId !== undefined && !findTheme(opts.themeId) ? { theme: opts.themeId, ...opts.install } : null;
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
-    // written: the project would otherwise open on another theme, or stop half made.
-    if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly)
-      return {
-        ok: false,
-        message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`
-      };
-    const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
-    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens.
-    const redesignFrom = opts.redesign
-      ? this.context.session
-        ? { state: structuredClone(this.context.session.state), dir: this.context.session.dir }
-        : null
-      : null;
-    if (opts.redesign && !redesignFrom) return { ok: false, message: 'Open the project to redesign first.' };
-    if (app.isPackaged && starterOption?.devOnly)
-      return {
-        ok: false,
-        message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`
-      };
-    const themeProblem = starterProblem(opts.starter, opts.themeId);
-    if (themeProblem) return { ok: false, message: themeProblem };
+    // written: the project would otherwise open on another theme, or stop half made. Checked at once for an installed
+    // theme, and for one from the catalogue once it is installed.
+    const themeProblem = (): string | null => {
+      if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly)
+        return `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`;
+      const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
+      if (app.isPackaged && starterOption?.devOnly)
+        return `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`;
+      return starterProblem(opts.starter, opts.themeId);
+    };
+    const early = fromCatalogue ? null : themeProblem();
+    if (early) return { ok: false, message: early };
+    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. One whose
+    // theme is downloaded first reads it again once the theme is in place.
+    const redesigning = opts.redesign ? this.context.session : null;
+    if (opts.redesign && !redesigning) return { ok: false, message: 'Open the project to redesign first.' };
+    let redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;
     const { folder, fallback } = projectFolder(name);
     let dir = join(opts.parentDir, folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
@@ -1335,6 +1385,34 @@ export class ProjectLifecycle {
     if (!(await this.mayLeave())) return { ok: false };
     // Cancelled before anything happened: the open project stays open.
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
+    if (fromCatalogue) {
+      const install = this.context.installCatalogueTheme;
+      if (!install) return { ok: false, message: 'Themes can’t be downloaded here. Choose an installed theme.' };
+      progress(themeStep({ phase: 'queued', received: 0, total: 0 }));
+      let installed: ThemeInstallResult;
+      try {
+        installed = await install(
+          { ...fromCatalogue, starter: opts.starter, variation: opts.variation },
+          { signal, onProgress: (p) => progress(themeStep(p)) }
+        );
+      } catch (e) {
+        installed = { ok: false, reason: 'failed', message: `The theme could not be installed: ${(e as Error).message}` };
+      }
+      // Nothing was installed, and nothing else was made: the open project stays open.
+      if (!installed.ok) return { ok: false, message: 'canceled' in installed ? 'Canceled.' : installed.message };
+      // In place from here on, and kept: a Cancel or a failure after this point leaves the theme installed.
+      kept.theme = installed.name;
+      if (signal.aborted) return { ok: false, message: 'Canceled.' };
+      if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
+      const problem = themeProblem();
+      if (problem) return { ok: false, message: problem };
+      if (redesigning) {
+        // The project to redesign is the one open when Create was pressed, as it is now.
+        if (this.context.session !== redesigning)
+          return { ok: false, message: 'The project to redesign was closed while its new theme was downloaded, so nothing was made.' };
+        redesignFrom = { state: structuredClone(redesigning.state), dir: redesigning.dir };
+      }
+    }
     // Set only once this attempt has created the folder itself: only then may it remove the folder on failure.
     let createdDir = false;
     // That folder's identity as it was made: a folder put in its place before it was claimed is no folder of its making.
@@ -1435,6 +1513,9 @@ export class ProjectLifecycle {
       if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
       looked();
       releaseThemes = await themeHolds.hold();
+      // A theme removed since it was checked is never stood in for by the default one.
+      if (opts.themeId !== undefined && !findTheme(opts.themeId))
+        throw new Error(`The theme "${opts.themeId}" is no longer installed. Choose another theme.`);
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1546,6 +1627,7 @@ export class ProjectLifecycle {
       // A new Business or Blank site opens with its Get started list, measured against the site as the starter made it
       // (a Blank site's first step is adding a heading, #3768). Once the author has hidden the list it starts hidden, and
       // Show Get started (the command menu) brings it back. The development showcase has none.
+      const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
       const seed = !!starterOption?.kit || starterOption?.id === 'blank';
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);

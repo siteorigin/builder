@@ -248,6 +248,20 @@ describe('the IPC contract', () => {
     expect(refusal('projects:create', [{ name: 'Harbour', parentDir: '/sites', starter: 'blank' }])).toMatchObject({
       issues: [{ index: 0 }]
     });
+    // A theme only the catalogue has names the release to install first (#4991).
+    const fromCatalogue = {
+      name: 'Harbour',
+      parentDir: '/sites',
+      starter: 'business',
+      sampleImages: true,
+      themeId: 'studio',
+      install: { version: '1.0.0', digest: 'a'.repeat(64) }
+    };
+    expect(checkIpcArgs('projects:create', [fromCatalogue])).toEqual([fromCatalogue]);
+    for (const install of [{ version: '1.0.0' }, { version: 1, digest: 'a'.repeat(64) }, 'studio', null])
+      expect(refusal('projects:create', [{ ...fromCatalogue, install }])).toMatchObject({ issues: [{ index: 0 }] });
+    // Try again, where the catalogue could not be reached, takes nothing.
+    expect(checkIpcArgs('app:checkThemeCatalogue', [])).toEqual([]);
     expect(refusal('project:shopifyTest', [{ draft: {} }, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
     const from = { kind: 'product', connectionId: 'c1', id: 'gid://shopify/Product/1', handle: 'mug' };
     for (const path of [[], ['a', 1.5], ['a', -1]])
