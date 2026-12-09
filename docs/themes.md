@@ -350,7 +350,7 @@ edit to a project's own component.
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is
   unpacked into a staging folder, loaded as the app loads installed themes, and only then put in place.
 - Settings → Themes also lists the themes the catalogue offers (#4989) and installs them from it (#4987), searched and
-  filtered locally. Each installed release records how it came, `catalogue` or `file`, in `.install-origin` beside its
+  filtered locally. Each installed release records how it came, `catalog` or `file`, in `.install-origin` beside its
   files: written by the installer after it drops every file the manifest doesn't list, outside the manifest and its
   signature, and read back as `ThemePack.installOrigin`, so Settings says where each theme came from.
 - A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's

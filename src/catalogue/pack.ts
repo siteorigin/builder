@@ -108,7 +108,7 @@ export interface ThemePack extends ThemeContent {
    * file a person chose. The installer records it beside the release's files, and the loader reads it back; a release
    * never says it of itself.
    */
-  installOrigin?: 'catalogue' | 'file';
+  installOrigin?: 'catalog' | 'file';
   /**
    * An installed pack whose release SiteOrigin signed (`pack.sig`, checked against the app's publisher keys): its own
    * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.

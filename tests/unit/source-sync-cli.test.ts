@@ -798,7 +798,7 @@ describe('an exported project with sources', () => {
   it("gives the sync the project's theme beside its script, a shipped one too, and takes it away again (#2125, #5059)", async () => {
     const shipped = listThemes();
     const foundation = getTheme('foundation');
-    const acme = { ...foundation, id: 'acme', name: 'Acme', source: 'user' as const, installOrigin: 'catalogue' as const };
+    const acme = { ...foundation, id: 'acme', name: 'Acme', source: 'user' as const, installOrigin: 'catalog' as const };
     registerPacks([...shipped, acme]);
     try {
       const dest = temp('so-sync-theme-');

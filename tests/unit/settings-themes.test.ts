@@ -159,12 +159,12 @@ describe('the themes App settings offers from the catalogue', () => {
   });
 
   it('says where each installed theme came from, never that it comes with the app, and never guesses', () => {
-    expect(themeOrigin({ source: 'user', installOrigin: 'catalogue' })).toBe('From the theme catalog');
+    expect(themeOrigin({ source: 'user', installOrigin: 'catalog' })).toBe('From the theme catalog');
     expect(themeOrigin({ source: 'user', installOrigin: 'file' })).toBe('From a file');
     // A record that can't be read is no reason to say either.
     expect(themeOrigin({ source: 'user' })).toBe('Source unknown');
     // Only an installed release has a record: a development folder's or the repository's is what its folder says.
-    expect(themeOrigin({ source: 'dev', installOrigin: 'catalogue' })).toBe('From a development folder');
+    expect(themeOrigin({ source: 'dev', installOrigin: 'catalog' })).toBe('From a development folder');
     expect(themeOrigin({ source: 'bundled', installOrigin: 'file' })).toBe('Repository release');
     for (const source of ['user', 'dev', 'bundled'] as const) expect(themeOrigin({ source })).not.toMatch(/comes with/i);
   });

@@ -372,7 +372,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       name: 'Aurora',
       version: '2.1.0',
       source: 'user',
-      installOrigin: 'catalogue',
+      installOrigin: 'catalog',
       signed: true
     };
     // What the main process does once the release is in place: packs:changed first, then the answer.

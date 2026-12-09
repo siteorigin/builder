@@ -124,7 +124,7 @@ export function installProgressText(
 export function themeOrigin(theme: Pick<ThemePack, 'source' | 'installOrigin'>): string {
   if (theme.source === 'dev') return 'From a development folder';
   if (theme.source === 'user')
-    return theme.installOrigin === 'catalogue'
+    return theme.installOrigin === 'catalog'
       ? 'From the theme catalog'
       : theme.installOrigin === 'file'
         ? 'From a file'

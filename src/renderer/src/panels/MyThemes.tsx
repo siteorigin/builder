@@ -77,7 +77,7 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
           <span className="my-theme-version">{theme.version}</span>
           <span className="badge">{themeOrigin(theme)}</span>
           {/* What a file brings: SiteOrigin's signature lets its own code run, which an unsigned release can't. */}
-          {theme.source === 'user' && theme.installOrigin !== 'catalogue' && theme.signed && (
+          {theme.source === 'user' && theme.installOrigin !== 'catalog' && theme.signed && (
             <span className="badge">Signed by SiteOrigin</span>
           )}
           {inUse && <span className="badge">This project’s theme</span>}
@@ -534,7 +534,7 @@ export function MyThemes() {
       !(await confirmDialog({
         title: `Remove ${t.name}?`,
         body: `Projects made with ${t.name} open read-only until it is installed again. ${
-          t.installOrigin === 'catalogue'
+          t.installOrigin === 'catalog'
             ? 'It can be installed again from the theme catalog any time.'
             : t.installOrigin === 'file'
               ? 'Its file can be installed again any time.'

@@ -207,7 +207,7 @@ describe('installing a release from the catalogue', () => {
     const { pack } = await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' });
     expect(pack).toMatchObject({ id: 'studio', version: '1.0.0', digest: signed.digest, signed: true, firstParty: true });
     // Said to have come from the catalogue (#4989), which App settings › Themes shows, once the themes are scanned.
-    expect(await originIn(themes)).toBe('catalogue');
+    expect(await originIn(themes)).toBe('catalog');
     // Every byte counted, then the install.
     const size = signed.bytes.length;
     expect(progress[0]).toEqual({ phase: 'downloading', received: 0, total: size });
@@ -379,7 +379,7 @@ describe('installing a release from the catalogue', () => {
     const themes = tmp();
     const origin = () => originIn(themes);
     expect((await install(service, net, want(signed), { userDir: themes })).result).toMatchObject({ ok: true });
-    expect(await origin()).toBe('catalogue');
+    expect(await origin()).toBe('catalog');
     // The very same signed archive chosen as a file replaces it, and says it came from a file: its digest is no clue.
     const file = join(tmp(), 'studio.sopack');
     writeFileSync(file, signed.bytes);
@@ -388,9 +388,9 @@ describe('installing a release from the catalogue', () => {
     // An archive that brings a record of its own, as a file or a folder, is recorded as what it is.
     for (const brings of ['file', 'folder'] as const) {
       const { dir } = writeSignedRelease(tmp(), 'studio', '1.0.0');
-      if (brings === 'file') writeFileSync(join(dir, INSTALL_ORIGIN_FILE), 'catalogue');
-      else mkdirSync(join(dir, INSTALL_ORIGIN_FILE, 'catalogue'), { recursive: true });
-      if (brings === 'folder') writeFileSync(join(dir, INSTALL_ORIGIN_FILE, 'catalogue', 'x'), 'catalogue');
+      if (brings === 'file') writeFileSync(join(dir, INSTALL_ORIGIN_FILE), 'catalog');
+      else mkdirSync(join(dir, INSTALL_ORIGIN_FILE, 'catalog'), { recursive: true });
+      if (brings === 'folder') writeFileSync(join(dir, INSTALL_ORIGIN_FILE, 'catalog', 'x'), 'catalog');
       const carried = join(tmp(), `carried-${brings}.sopack`);
       writeFileSync(carried, (await archiveOf(dir)).bytes);
       // The release checked before it goes in place never says what the archive's own record claims.

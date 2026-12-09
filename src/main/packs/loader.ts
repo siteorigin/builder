@@ -114,7 +114,7 @@ async function installOriginOf(dir: string): Promise<ThemePack['installOrigin']>
     (b) => b.toString('utf8').trim(),
     () => ''
   );
-  return text === 'catalogue' || text === 'file' ? text : undefined;
+  return text === 'catalog' || text === 'file' ? text : undefined;
 }
 
 export const LIMITS = {
