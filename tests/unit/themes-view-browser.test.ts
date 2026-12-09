@@ -344,6 +344,9 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const search = page.getByRole('searchbox', { name: 'Search designs' });
     await search.fill('quiet');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
+    // By a font it brings, as its designs would be: Quiet is Foundation's fonts, Plain names none.
+    await search.fill('plus jakarta');
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
     // A font: the installed theme's designs, which bring it, and none of the catalogue's.
     await search.fill('plus jakarta');
     await expect.poll(async () => (await cards()).sort()).toEqual([...kitNames].sort());

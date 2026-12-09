@@ -91,14 +91,17 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
   const [chosenType, setType] = useState<SiteType | null>(null);
   const [chosenTheme, setTheme] = useState<string | null>(null);
   // A control the gallery doesn't show narrows nothing, and a kind of site or a theme no design has any more (the
-  // catalogue went out of reach) shows them all again.
-  // A control that goes takes what was chosen in it along (the catalogue out of reach leaves too few designs to
-  // narrow), so a theme or a search picked before never comes back unasked when the designs do.
+  // catalogue went out of reach) shows them all again. Once no check is under way, a control or a choice that went
+  // takes what was chosen along, so a theme or a search picked before never comes back unasked when the designs do;
+  // while a check runs, what it answers may bring them back, and they are kept for it.
+  const typeGone = !controls.types || (chosenType !== null && !types.includes(chosenType));
+  const themeGone = !controls.themes || (chosenTheme !== null && !filterThemes.some((t) => t.id === chosenTheme));
   useEffect(() => {
+    if (checking) return;
     if (!controls.search) setQuery('');
-    if (!controls.types) setType(null);
-    if (!controls.themes) setTheme(null);
-  }, [controls.search, controls.types, controls.themes]);
+    if (typeGone) setType(null);
+    if (themeGone) setTheme(null);
+  }, [checking, controls.search, typeGone, themeGone]);
   const query = controls.search ? typed : '';
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;

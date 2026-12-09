@@ -155,7 +155,7 @@ function DesignStyles({ design, id }: { design: Design; id: string }) {
         {styles.length === 1 ? `Style: ${styles[0].name}.` : `${styles.length} styles: ${styles.map((v) => v.name).join(', ')}.`}
       </span>
       {styles.map((v) => (
-        <span key={v.key} className="kit-swatches" title={v.name} aria-hidden="true">
+        <span key={v.key} className="kit-swatches" aria-hidden="true">
           {v.swatches.map((c, i) => (
             <i key={i} style={{ background: c }} />
           ))}

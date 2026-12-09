@@ -329,6 +329,7 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     // Themes without a site kit are searched the same way.
     const themes = designThemes([installed, available]);
     expect(searchDesignThemes(themes, 'terracotta').map((t) => t.id)).toEqual(['foundation']);
+    expect(searchDesignThemes(themes, 'plus jakarta').map((t) => t.id)).toEqual(['foundation']);
     expect(searchDesignThemes(themes, 'night').map((t) => t.id)).toEqual(['foundation', 'harbor']);
     expect(searchDesignThemes(themes, 'calm coastal').map((t) => t.id)).toEqual(['harbor']);
     expect(searchDesignThemes(themes, '')).toHaveLength(2);
