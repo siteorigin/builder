@@ -288,6 +288,15 @@ describe('the verifier refuses', () => {
         `${at}.offers.covers.2`,
         /second desktop cover of that page in that style/
       ],
+      [
+        withRelease((r) => {
+          // Dawn drawn on a desktop only, and of Home only.
+          r.offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fdf6e3'] });
+          r.offers.covers.push({ ...r.offers.covers[0], variation: 'dawn' });
+        }),
+        `${at}.offers.covers`,
+        /kit "business" in the style variation "dawn", but none of its page "home" on a phone screen/
+      ],
       [withRelease((r) => (r.archive.url = 'http://themes.example.com/a.sopack')), `${at}.archive.url`, /not an https URL/],
       [
         withRelease((r) => (r.offers.covers[0].url = 'https://user:secret@themes.example.com/c.webp')),
@@ -320,7 +329,16 @@ describe('the verifier refuses', () => {
     const i = withRelease((r) => {
       r.offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fdf6e3'] });
       const own = r.offers.covers[0];
-      r.offers.covers.push({ ...own, variation: 'dawn', sha256: digestOf('a'), url: 'https://themes.example.com/aurora/covers/dawn.webp' });
+      for (const page of ['home', 'about'])
+        for (const viewport of ['desktop', 'phone'] as const)
+          r.offers.covers.push({
+            ...own,
+            page,
+            viewport,
+            variation: 'dawn',
+            sha256: digestOf('a'),
+            url: `https://themes.example.com/aurora/covers/dawn-${page}-${viewport}.webp`
+          });
     });
     expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))).toBeNull();
     expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).not.toThrow();

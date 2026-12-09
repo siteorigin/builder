@@ -554,10 +554,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Another page looked at in Night.
     const pages = page.getByRole('group', { name: `${kit.name} pages` }).getByRole('button');
     await pages.nth(1).click();
-    await expect.poll(drawn).not.toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
-    const looked = await drawn();
-    expect(looked.length).toBeGreaterThan(0);
-    expect(looked.every((f) => f.endsWith(`.${night.id}.webp`))).toBe(true);
+    // That page's pictures in Night, on a desktop and a phone.
+    const title = await pages.nth(1).innerText();
+    const key = kit.pages.find((p) => p.title === title)!.key;
+    const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === key).map((c) => c.file);
+    expect(looked).toHaveLength(2);
+    await expect.poll(drawn).toEqual(looked);
     // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();

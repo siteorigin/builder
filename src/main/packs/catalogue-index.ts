@@ -251,6 +251,21 @@ const offers = z
       const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
       if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
     });
+    // A kit drawn in another style is drawn whole in it: every page on both screens, as the loader asks of a pack, so a
+    // picker that shows the style has a picture of each page to show (#5133).
+    const styled = new Map<string, Set<string>>();
+    for (const c of o.covers)
+      if (c.variation !== undefined && variations.has(c.variation) && kits.has(c.kit) && c.variation !== kits.get(c.kit)!.variation)
+        styled.set(c.kit, (styled.get(c.kit) ?? new Set()).add(c.variation));
+    for (const [kitId, styles] of styled)
+      for (const style of styles)
+        for (const p of kits.get(kitId)!.pages)
+          for (const viewport of ['desktop', 'phone'] as const)
+            if (!covered.has(`${kitId}/${style}/${p.key}/${viewport}`))
+              problem(
+                `has covers of the kit "${kitId}" in the style variation "${style}", but none of its page "${p.key}" on a ${viewport} screen`,
+                ['covers']
+              );
   });
 
 const release = z.strictObject({
