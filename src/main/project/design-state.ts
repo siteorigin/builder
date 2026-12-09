@@ -1,0 +1,163 @@
+/**
+ * Design states of conversation branches (#5168). A state is the site's canonical documents as a manifest: each
+ * document's project-relative path and the SHA-256 of its text, every text stored in History's blob store. The manifest
+ * is stored there too, under its own hash, which is the state's ref. Nothing here touches Saved versions.
+ */
+import { HISTORY_LIMIT } from '@shared/api';
+import { sha } from './fsutil';
+import type { BranchState, HistoryFile, TurnState } from './session-types';
+
+/** A state's ref, and a document's hash in a manifest: a stored blob's name. */
+export const STATE_REF = /^[a-f0-9]{64}$/;
+
+/** A state's documents: path to the hash of its text. */
+export type Manifest = ReadonlyMap<string, string>;
+
+/** A manifest's stored text: its paths in code-unit order, so the same documents always give the same text and ref. */
+export function manifestText(leaves: Manifest): string {
+  const docs: Record<string, string> = {};
+  for (const path of [...leaves.keys()].sort()) docs[path] = leaves.get(path)!;
+  return JSON.stringify({ docs });
+}
+
+/** A document path a manifest may name: relative, inside the project, never a parent's. */
+const docPath = (p: string) =>
+  !!p && !p.startsWith('/') && !p.includes('\\') && !p.split('/').some((s) => s === '' || s === '.' || s === '..');
+
+/** The manifest stored as `text`, or null when it is not one this app wrote. */
+export function readManifest(text: string): Manifest | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const docs = (raw as { docs?: unknown } | null)?.docs;
+  if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
+  const out = new Map<string, string>();
+  for (const [path, hash] of Object.entries(docs)) {
+    if (!docPath(path) || typeof hash !== 'string' || !STATE_REF.test(hash)) return null;
+    out.set(path, hash);
+  }
+  return out;
+}
+
+/** A conversation's ID, as the conversation store makes them: also its file's name. */
+export const CONVERSATION_ID = /^c_[a-z0-9]+$/;
+
+/**
+ * What a session keeps in memory of design states, so a save in a branch hashes only the documents it changed: each
+ * document's last text and hash, the blobs known to be stored, and the manifests read or made.
+ */
+export class DesignCache {
+  private hashes = new Map<string, { text: string; hash: string }>();
+  /** Blobs known to be on disk: a sweep that removes one forgets it (forget). */
+  readonly stored = new Set<string>();
+  readonly manifests = new Map<string, Manifest>();
+  /**
+   * Counts every forget: a manifest read that began before one (outside the queue of writes, as storageInfo reads) is
+   * not cached, as what it read may be gone since.
+   */
+  generation = 0;
+
+  /** The hash of each document of `docs`, worked out again only for one whose text changed since it was last hashed. */
+  leaves(docs: ReadonlyMap<string, string>): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [path, text] of docs) {
+      const kept = this.hashes.get(path);
+      if (kept?.text === text) out.set(path, kept.hash);
+      else {
+        const hash = sha(text);
+        this.hashes.set(path, { text, hash });
+        out.set(path, hash);
+      }
+    }
+    // A document gone from the project takes its text with it: the cache holds no more than the project does.
+    if (this.hashes.size > docs.size) for (const path of this.hashes.keys()) if (!docs.has(path)) this.hashes.delete(path);
+    return out;
+  }
+
+  /** Blobs a sweep removed: neither stored nor, for a manifest, still read. */
+  forget(removed: Iterable<string>) {
+    // Bumped before and after the blobs go (as the sweeps call it): a read that overlapped a removal is never cached.
+    this.generation++;
+    for (const h of removed) {
+      this.stored.delete(h);
+      this.manifests.delete(h);
+    }
+  }
+
+  clear() {
+    this.generation++;
+    this.hashes.clear();
+    this.stored.clear();
+    this.manifests.clear();
+  }
+}
+
+/** `h` with `branches`, the field left out when no conversation is a branch. */
+export function withBranches(h: HistoryFile, branches: Record<string, BranchState>): HistoryFile {
+  const { branches: _old, ...rest } = h;
+  return Object.keys(branches).length ? { ...rest, branches } : rest;
+}
+
+/** The branch of conversation `id` in `h`, if it is one. */
+export function branchOf(h: HistoryFile, id: string | null | undefined): BranchState | null {
+  return id && h.branches && Object.hasOwn(h.branches, id) ? h.branches[id] : null;
+}
+
+/** `h` with run `runId`'s turn leaving state `ref`: listed last, the oldest let go past HISTORY_LIMIT. */
+export function withTurnState(h: HistoryFile, runId: string, ref: string): HistoryFile {
+  const kept: TurnState[] = (h.turnStates ?? []).filter((t) => t.runId !== runId);
+  kept.push({ runId, ref });
+  return { ...h, turnStates: kept.slice(-HISTORY_LIMIT) };
+}
+
+/** What the kept design states need (designRoots). */
+export interface DesignRoots {
+  /**
+   * The manifest of each state a branch's base or head or a fork's start holds, and every document it names: kept
+   * whatever History keeps, and never counted toward its size.
+   */
+  blobs: Set<string>;
+  /**
+   * Each document, by path and hash, of a branch's base or head or a fork's start: the media they name are kept until
+   * the branch goes or its head moves on.
+   */
+  docs: Array<[string, string]>;
+  /**
+   * Each recent turn's state that no branch or fork holds, oldest first, with its manifest and documents: kept with
+   * the media it names by a sweep, and counted toward History's size once its steps are trimmed (the oldest turns go
+   * then). Freeing up space lets a turn go with the media it names (reclaimStorage), so a fork from it starts with no
+   * state.
+   */
+  turns: Array<{ runId: string; blobs: string[]; docs: Array<[string, string]> }>;
+}
+
+/** `h` without the turn states `gone` picks. */
+export function withoutTurns(h: HistoryFile, gone: (t: TurnState) => boolean): HistoryFile {
+  const { turnStates, ...rest } = h;
+  const kept = (turnStates ?? []).filter((t) => !gone(t));
+  return kept.length ? { ...rest, turnStates: kept } : rest;
+}
+
+const ref = (v: unknown): v is string => typeof v === 'string' && STATE_REF.test(v);
+
+/**
+ * `h` with only the branches and turn states this app could have written: a record damaged on disk is let go, so it
+ * can neither stop a save nor keep anything from a sweep.
+ */
+export function usableDesignStates(h: HistoryFile): HistoryFile {
+  const branches: Record<string, BranchState> = {};
+  const raw: unknown = h.branches;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw))
+    for (const [id, b] of Object.entries(raw as Record<string, unknown>)) {
+      const { base, head } = (b ?? {}) as Partial<BranchState>;
+      if (CONVERSATION_ID.test(id) && (base === null || ref(base)) && (head === null || ref(head))) branches[id] = { base, head };
+    }
+  const turns = (Array.isArray(h.turnStates) ? (h.turnStates as unknown[]) : []).filter(
+    (t): t is TurnState => !!t && typeof (t as TurnState).runId === 'string' && ref((t as TurnState).ref)
+  );
+  const { turnStates: _turns, ...rest } = withBranches(h, branches);
+  return turns.length ? { ...rest, turnStates: turns.slice(-HISTORY_LIMIT) } : rest;
+}

@@ -2637,7 +2637,22 @@ export interface Conversation {
   compactions?: Compaction[];
   /** The conversation it was forked from, and where (#5166): absent on one started on its own. */
   lineage?: ConversationLineage;
+  /**
+   * A fork's design state as main recorded it when it was made (#5168): never in the conversation's file, whose branch
+   * main keeps with the project's History.
+   */
+  designState?: ConversationDesignState;
 }
+
+/**
+ * Where a forked conversation's site design starts and stands (#5168), each a ref to a design state main stores with
+ * the project's History: the state it was forked at (`baseStateRef`) and the one its committed changes have reached
+ * (`headStateRef`). A fork from a turn whose state can no longer be had (`unavailable`: aged out of History, or its
+ * stored state unreadable) has neither, so its design can't be rewound to that turn.
+ */
+export type ConversationDesignState =
+  | { baseStateRef: string; headStateRef: string }
+  | { baseStateRef: null; headStateRef: null; unavailable: 'history-pruned' | 'state-unreadable' };
 
 /**
  * Where a forked conversation came from (#5166), fixed when it was forked: its messages up to `throughMessageId` are

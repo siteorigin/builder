@@ -319,7 +319,8 @@ export interface SavedVersionsHost {
     expectedRevision: number,
     reviewed?: { files: string[]; replaced: string[]; others?: string[] },
     stopped?: () => boolean,
-    forRun?: boolean
+    forRun?: boolean,
+    branch?: string | null
   ) => Promise<RestoreVersionResult>;
   restoreOnItsOwn: (entry: HistoryEntry, at: number) => Promise<ApplyResult>;
   restorePlan: (v: SavedVersion) => Promise<
@@ -2070,7 +2071,8 @@ export function restoreVersionForRun(
     session.activeRun = null;
     let r: RestoreVersionResult;
     try {
-      r = await session.restoreNow(id, expectedRevision, reviewed, stopped, true);
+      // The author's step, asked for in the run's conversation: that branch's head moves with it (#5168).
+      r = await session.restoreNow(id, expectedRevision, reviewed, stopped, true, run.conversationId);
     } catch (e) {
       // Saved, and something after the save failed (a listener): the restore landed, and is reported as it stands, with
       // the History step it made when that is the newest.
@@ -2094,14 +2096,18 @@ export function restoreVersionForRun(
 }
 
 /** restoreVersion's work, run inside serialize once nothing stops a restore. */
-/** `forRun`: an AI request restoring it for the author, which never changes what the author locked (#2404). */
+/**
+ * `forRun`: an AI request restoring it for the author, which never changes what the author locked (#2404). `branch`:
+ * the conversation whose branch the restore belongs to (CommitOptions.branch), when not the one open.
+ */
 export async function restoreNow(
   session: SavedVersionsHost,
   id: string,
   expectedRevision: number,
   reviewed?: { files: string[]; replaced: string[]; others?: string[] },
   stopped?: () => boolean,
-  forRun = false
+  forRun = false,
+  branch?: string | null
 ): Promise<RestoreVersionResult> {
   // A saved version holds the site's design as it was: Content mode (#2403) never puts that back.
   if (contentModeOn(session.state))
@@ -2237,7 +2243,8 @@ export async function restoreNow(
           ? await session.persist(shareUnchanged(session.state, session.docs, plan.state, plan.docs), {
               label,
               source: 'user',
-              restore: true
+              restore: true,
+              ...(branch !== undefined ? { branch } : {})
             })
           : null;
       });

@@ -15,6 +15,7 @@ import { ASSETS_DOC, DOC_DIR } from './documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
+import { type DesignCache, type DesignRoots, withoutTurns } from './design-state';
 import type {
   ActiveRunInfo,
   Attempt,
@@ -67,6 +68,11 @@ export interface AssetInventory {
   pinned: Set<string>;
   /** For each history entry, the needles of imported files its versions name. */
   byEntry: Array<Set<string>>;
+  /**
+   * For each recent chat turn's design state no branch holds (#5168), the needles of imported files it names. Counted
+   * only when space is freed: a sweep pins them instead.
+   */
+  byTurn: Array<{ runId: string; named: Set<string> }>;
   /** A file the importer wrote: a picture or font named as it names them, or a document, video or recording whose bytes have the hash its name gives. */
   imported(f: AssetFile): boolean;
   /** A file the project uses now: one the library lists, or one something in the project names. */
@@ -200,6 +206,15 @@ export interface HistoryHost {
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   pinnedBlobs: () => Set<string>;
+  /** What the kept design states of conversation branches and recent turns need (session-branches.ts, #5168). */
+  designRoots: () => Promise<DesignRoots>;
+  advanceBranch: (
+    h: HistoryFile,
+    owner: string | null | undefined,
+    docs: ReadonlyMap<string, string>,
+    live?: boolean
+  ) => Promise<HistoryFile | null>;
+  readonly designCache: DesignCache;
   planHistory: (
     docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
     opts: CommitOptions & {
@@ -239,7 +254,7 @@ export interface HistoryHost {
   stillOwner: () => Promise<boolean>;
   storagePlan: (h: HistoryFile) => Promise<{
     info: StorageInfo;
-    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null;
+    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number>; turns: string[] } | null;
   }>;
   sweep: () => Promise<void>;
   readonly sweepDelayMs: number;
@@ -366,7 +381,9 @@ export async function installHistory(session: HistoryHost, history: HistoryFile)
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
 export async function recordHistory(session: HistoryHost, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string }) {
   const planned = session.planHistory(docs, opts, session.revision);
-  await session.installHistory(planned.history);
+  // A change the author chose in conversation `opts.branch` moves its branch's head with the step (#5168).
+  const branched = opts.branch ? await session.advanceBranch(planned.history, opts.branch, session.docs) : null;
+  await session.installHistory(branched ?? planned.history);
   // Collect when history was pruned, and every so often for blobs left by provisional AI batches and undo.
   if (planned.pruned || --session.gcCountdown <= 0) session.sweepSoon();
 }
@@ -532,13 +549,17 @@ export async function collectGarbageNow(session: HistoryHost) {
   const blobDir = session.local('history', 'blobs');
   const sizes = await session.blobSizes();
   const pinned = session.pinnedBlobs();
+  // What branches and forks being made hold (#5168) is kept whatever History keeps: dropping steps frees none of it,
+  // so none of it counts toward History's size. A recent turn's state counts once the steps are trimmed.
+  const design = await session.designRoots();
+  let turns = design.turns;
   // Trimmed on a copy, installed only once it is saved: a failed save leaves History as the disk has it, and the
   // versions it names are kept.
   const next: HistoryFile = { ...session.history, entries: [...session.history.entries] };
-  const total = () => {
-    const all = new Set([...pinned, ...next.entries.flatMap(entryBlobs)]);
+  const total = (withTurns = false) => {
+    const all = new Set([...pinned, ...next.entries.flatMap(entryBlobs), ...(withTurns ? turns.flatMap((t) => t.blobs) : [])]);
     let bytes = 0;
-    for (const b of all) bytes += sizes.get(b) ?? 0;
+    for (const b of all) if (!design.blobs.has(b)) bytes += sizes.get(b) ?? 0;
     return bytes;
   };
   let dropped = 0;
@@ -555,13 +576,35 @@ export async function collectGarbageNow(session: HistoryHost) {
     }
     dropped++;
   }
-  if (dropped) {
-    await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
-    session.history = next;
+  // Then the oldest turns' states, each a point a fork can no longer start from, never a step of History.
+  while (turns.length && total(true) > session.historyByteLimit) turns = turns.slice(1);
+  const gone = new Set(design.turns.slice(0, design.turns.length - turns.length).map((t) => t.runId));
+  const trimmed = gone.size ? withoutTurns(next, (t) => gone.has(t.runId)) : next;
+  if (dropped || trimmed !== next) {
+    await atomicWrite(session.local('history', 'history.json'), historyText(trimmed, session.savedRevision));
+    session.history = trimmed;
     session.emit('history');
   }
-  const keep = new Set([...pinned, ...session.history.entries.flatMap(entryBlobs), ...(await session.blobsNamedOnDisk())]);
-  for (const b of sizes.keys()) if (!keep.has(b)) await fs.rm(join(blobDir, `${b}.json`), { force: true });
+  const keep = new Set([
+    ...pinned,
+    ...design.blobs,
+    ...turns.flatMap((t) => t.blobs),
+    ...session.history.entries.flatMap(entryBlobs),
+    ...(await session.blobsNamedOnDisk())
+  ]);
+  const removed: string[] = [];
+  try {
+    for (const b of sizes.keys())
+      if (!keep.has(b)) {
+        // Forgotten first: a design state made later stores again what was taken here, even if a later removal fails.
+        session.designCache.forget([b]);
+        removed.push(b);
+        await fs.rm(join(blobDir, `${b}.json`), { force: true });
+      }
+  } finally {
+    // And again once they are gone: a read outside the queue (storageInfo) that overlapped a removal is not cached.
+    session.designCache.forget(removed);
+  }
   // What a save of a version that stopped part way left, which no version names.
   await session.versions.collect().catch(() => 0);
   await session.gateAssets(() => session.collectAssets());
@@ -772,6 +815,7 @@ export async function assetInventory(session: HistoryHost, h: HistoryFile, mode:
   const tokens = [...new Set(candidates.flatMap(fileNeedles))];
   const pinned = new Set<string>();
   const byEntry = h.entries.map(() => new Set<string>());
+  const byTurn: AssetInventory['byTurn'] = [];
   let current = new Set<string>();
   if (tokens.length) {
     for (const p of session.attempts.keys()) await session.attemptContent(p);
@@ -787,6 +831,16 @@ export async function assetInventory(session: HistoryHost, h: HistoryFile, mode:
     // A conflict list or run marker on disk may name versions too.
     for (const b of await session.blobsNamedOnDisk([session.local('sessions', 'active-run.json'), session.local('conflicts.json')]))
       for (const t of await session.namedIn(b, tokens)) pinned.add(t);
+    // So may the design states conversation branches keep (#5168), until they are let go. A recent turn's keeps what it
+    // names from a sweep, but not from freeing up space, which lets the turn go instead (reclaimStorage).
+    const roots = await session.designRoots();
+    for (const [p, b] of roots.docs) for (const t of await session.namedIn(b, tokens, p)) pinned.add(t);
+    for (const turn of roots.turns) {
+      const named = new Set<string>();
+      for (const [p, b] of turn.docs) for (const t of await session.namedIn(b, tokens, p)) named.add(t);
+      if (mode === 'sweep') for (const t of named) pinned.add(t);
+      else if (named.size) byTurn.push({ runId: turn.runId, named });
+    }
     for (const [i, e] of h.entries.entries())
       for (const [p, d] of [...Object.entries(e.docs), ...Object.entries(e.files ?? {})])
         for (const b of [d.before, d.after]) if (b) for (const t of await session.namedIn(b, tokens, p)) byEntry[i].add(t);
@@ -806,6 +860,7 @@ export async function assetInventory(session: HistoryHost, h: HistoryFile, mode:
     files,
     pinned,
     byEntry,
+    byTurn,
     imported,
     inUse,
     unneeded: (f) => imported(f) && due(f) && !inUse(f) && !namesAsset(pinned, f) && !inHistory(f)
@@ -830,7 +885,10 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
 export async function storagePlan(
   session: HistoryHost,
   h: HistoryFile
-): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
+): Promise<{
+  info: StorageInfo;
+  drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number>; turns: string[] } | null;
+}> {
   const inv = await session.assetInventory(h, 'storage');
   const sizes = await session.blobSizes();
   const media = { files: 0, bytes: 0 };
@@ -843,7 +901,8 @@ export async function storagePlan(
       continue;
     }
     if (!inv!.imported(f)) continue;
-    const inHistory = inv!.byEntry.some((s) => namesAsset(s, f));
+    // Kept for History's steps or a recent chat turn's state, which can let it go, or pinned by what can't.
+    const inHistory = inv!.byEntry.some((s) => namesAsset(s, f)) || inv!.byTurn.some((t) => namesAsset(t.named, f));
     const pinned = namesAsset(inv!.pinned, f);
     if (!inHistory && !pinned) continue;
     kept.files++;
@@ -877,14 +936,22 @@ export async function storagePlan(
       to = i;
       break;
     }
+  // A recent turn whose design state names a file that goes is let go with it: a fork from it starts with no state.
+  const turns = inv.byTurn.filter((t) => freeable.some((f) => namesAsset(t.named, f))).map((t) => t.runId);
+  const roots = await session.designRoots();
   const stays = new Set([
     ...session.pinnedBlobs(),
+    ...roots.blobs,
+    ...roots.turns.filter((t) => !turns.includes(t.runId)).flatMap((t) => t.blobs),
     ...h.entries.slice(from, to).flatMap(entryBlobs),
     ...(await session.blobsNamedOnDisk())
   ]);
   const blobs = new Map<string, number>();
   for (const e of [...h.entries.slice(0, from), ...h.entries.slice(to)])
     for (const b of entryBlobs(e)) if (!stays.has(b) && sizes.has(b)) blobs.set(b, sizes.get(b)!);
+  // So do the states of the turns let go, what nothing else keeps of them.
+  for (const t of roots.turns)
+    if (turns.includes(t.runId)) for (const b of t.blobs) if (!stays.has(b) && sizes.has(b)) blobs.set(b, sizes.get(b)!);
   const undo = h.entries.slice(0, from);
   const redo = h.entries.slice(to);
   // Everything the author is shown, so a reclaim confirmed for one plan never carries out another.
@@ -894,7 +961,8 @@ export async function storagePlan(
       undo: undo.map((e) => [e.id, e.docs]),
       redo: redo.map((e) => [e.id, e.docs]),
       files: freeable.map((f) => [f.name, f.bytes]).sort(),
-      blobs: [...blobs].sort()
+      blobs: [...blobs].sort(),
+      turns: [...turns].sort()
     })
   );
   info.reclaim = {
@@ -906,7 +974,7 @@ export async function storagePlan(
     keptUndo: h.cursor - from,
     keptRedo: to - h.cursor
   };
-  return { info, drop: { dir: inv.dir, from, to, files: freeable, blobs } };
+  return { info, drop: { dir: inv.dir, from, to, files: freeable, blobs, turns } };
 }
 
 /**
@@ -935,7 +1003,10 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       if (!drop || info.reclaim?.key !== key)
         return { ok: false, message: 'The project changed since the space was worked out. Check what will be freed, then try again.' };
       const h = session.history;
-      const next: HistoryFile = { ...h, entries: h.entries.slice(drop.from, drop.to), cursor: h.cursor - drop.from };
+      const gone = new Set(drop.turns);
+      const next: HistoryFile = withoutTurns({ ...h, entries: h.entries.slice(drop.from, drop.to), cursor: h.cursor - drop.from }, (t) =>
+        gone.has(t.runId)
+      );
       noteDropped(next, h.entries.slice(0, drop.from), 'applied');
       noteDropped(next, h.entries.slice(drop.to), 'undone');
       await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
@@ -956,7 +1027,11 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       };
       for (const f of drop.files)
         if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
+      // Forgotten first, so a design state made later stores again what goes here even if a removal fails, and again
+      // once they are gone, so a read outside the queue (storageInfo) that overlapped a removal is not cached.
+      session.designCache.forget(drop.blobs.keys());
       for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
+      session.designCache.forget(drop.blobs.keys());
       return {
         ok: true,
         freed,

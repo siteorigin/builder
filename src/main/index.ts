@@ -203,6 +203,7 @@ import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize'
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setReopenRecords } from './project/reopen-record';
+import { asRequest } from './project/asked-branch';
 import {
   endToolsSeeds,
   resumeToolsSeeds,
@@ -1893,7 +1894,14 @@ const handle = createHandle({
   trace,
   traced,
   // The requests made so often that tracing each would crowd out the steps around them.
-  quiet: new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup'])
+  quiet: new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup']),
+  // The conversation open as a request is made: what it saves is that conversation's, however long it takes (#5168).
+  admit: () => {
+    const session = controller.session;
+    if (!session) return (run) => run();
+    const branch = session.branchNow();
+    return (run) => asRequest(session, branch, run);
+  }
 });
 
 /** The window's pages and frames in the trace: their loads, failures, console output and crashes. */

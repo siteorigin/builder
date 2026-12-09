@@ -806,6 +806,43 @@ describe('crash durability', { timeout: 300_000 }, () => {
       expect(again.state.components[r.def.id]?.source).toBe(r.sourceText);
     });
   });
+
+  it('keeps a branch’s head on the documents a save leaves, wherever the save is cut short (#5168)', async () => {
+    const own = async (s: ProjectSession) => {
+      await s.ownBranch('c_a');
+    };
+    const points = await eachCrashPoint(
+      {
+        build: async (s) => {
+          await own(s);
+          const start = await s.forkStart('c_a');
+          await s.forkRecord(start, 'c_a', 'c_b', null, null);
+          // Their files, so reopening keeps both branches.
+          mkdirSync(join(s.dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
+          for (const id of ['c_a', 'c_b'])
+            writeFileSync(
+              join(s.dir, '.siteorigin', 'sessions', 'chat', `${id}.json`),
+              JSON.stringify({ id, title: id, createdAt: '', messages: [] })
+            );
+        },
+        start: own
+      },
+      (s) => s.apply({ operations: [{ type: 'site.update', name: 'Saved in A' }] }, { label: 'Rename site' }),
+      async (s) => {
+        const h = JSON.parse(readFileSync(join(s.dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+          branches: Record<string, { base: string; head: string }>;
+        };
+        const blob = (hash: string) => readFileSync(join(s.dir, '.siteorigin', 'history', 'blobs', `${hash}.json`), 'utf8');
+        const site = (ref: string) => blob((JSON.parse(blob(ref)) as { docs: Record<string, string> }).docs['siteorigin/site.json']);
+        // A's head is the project as reopening leaves it, the save whole or not at all; its base and B's never moved.
+        expect(site(h.branches.c_a.head)).toBe(readFileSync(join(s.dir, 'siteorigin', 'site.json'), 'utf8'));
+        expect(h.branches.c_a.base).toBeNull();
+        expect(h.branches.c_b.head).toBe(h.branches.c_b.base);
+        expect(JSON.parse(site(h.branches.c_b.head)).name).toBe('Persist');
+      }
+    );
+    expect(points).toBeGreaterThan(3);
+  });
 });
 
 describe('flush order', () => {

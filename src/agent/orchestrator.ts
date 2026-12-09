@@ -1082,11 +1082,18 @@ export class Orchestrator extends ConversationStore {
           }
           // The run's outcome, however it ended: the turn as it was left, with its result, changes and checks.
           active.learn?.({ type: 'outcome', status: assistant.result.status, message: assistant });
+          // The design state the turn left (#5168), for a fork from it later: one its commit recorded is kept. Queued
+          // before the project's next change can be, so it is the project as the turn left it, and recorded before
+          // the transcript that ends with the turn is saved, so a reply on disk always has its state.
+          const noted =
+            active.transcript.opening === this.opening
+              ? active.transcript.session.noteTurnState?.(runId).catch(() => undefined)
+              : undefined;
           // Only this run's own entry goes: the registry never loses another request's.
           if (this.runs.get(runId) === active) this.runs.delete(runId);
           // Queued before the app hears it is idle, so nothing it does on hearing that can land ahead of the save.
           // The project may have closed meanwhile; a chat log that cannot be written is not worth an unhandled error.
-          const saved = this.queueSave(active.transcript);
+          const saved = this.queueSave(active.transcript, noted);
           this.deps.onBusyChange(this.runs.size > 0);
           await saved;
         } finally {
@@ -1678,7 +1685,7 @@ export class Orchestrator extends ConversationStore {
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
     // A handed-off attempt already holds the checkpoint its rollback took (#3866).
-    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId);
+    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId, run.conversationId);
     if (lockErr) {
       await finish('failed', lockErr, { error: lockErr });
       return;

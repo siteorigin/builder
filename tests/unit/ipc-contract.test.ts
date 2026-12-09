@@ -397,6 +397,37 @@ describe('the main process’s end of a request (src/main/ipc-handle.ts)', () =>
     expect(fn).toHaveBeenCalledWith('/sites/harbour');
   });
 
+  it('takes what a request is answered within as it is admitted, before it waits for the packs (#5168)', async () => {
+    let verified: () => void = () => undefined;
+    const gate = createPacksGate(() => new Promise<void>((resolve) => (verified = resolve)));
+    const listeners = new Map<string, Listener>();
+    let open = 'c_a';
+    const seen: string[] = [];
+    const handle = createHandle({
+      ipcMain: { handle: (channel: string, listener: Listener) => void listeners.set(channel, listener) } as never,
+      authorize: () => undefined,
+      after: (authorize, run) => gate.after(authorize, run),
+      trace: () => undefined,
+      traced: String,
+      quiet: new Set(),
+      admit: () => {
+        const at = open;
+        return (run) => {
+          seen.push(at);
+          return run();
+        };
+      }
+    });
+    const fn = vi.fn(() => undefined);
+    handle('projects:removeRecent', fn);
+    const waiting = listeners.get('projects:removeRecent')!({} as IpcMainInvokeEvent, '/sites/harbour');
+    open = 'c_b';
+    verified();
+    await waiting;
+    expect(fn).toHaveBeenCalledWith('/sites/harbour');
+    expect(seen).toEqual(['c_a']);
+  });
+
   it('traces a refusal without the value refused', async () => {
     const b = boundary();
     b.handle('ai:setKey', vi.fn() as never);

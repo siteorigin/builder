@@ -5,6 +5,7 @@ import {
   type ChatGeneratedFile,
   type CompactedConversation,
   type Conversation,
+  type ConversationDesignState,
   type ConversationState,
   type ConversationSummary,
   type RunState
@@ -15,7 +16,7 @@ import { forkOf, forkPoint, readForkOptions } from '@shared/conversation-fork';
 import { newId } from '@shared/ids';
 import { normalizeOrganization, type ConversationOrganization } from '@shared/conversation-organization';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
-import { type ActiveRun, type OrchestratorDeps, type RunSession, type RunTranscript } from './orchestrator-shared';
+import { type ActiveRun, type ForkStart, type OrchestratorDeps, type RunSession, type RunTranscript } from './orchestrator-shared';
 
 /**
  * Whether conversation `id`'s generated files folder is the conversation's own (#1926): reached from the project's
@@ -104,7 +105,21 @@ export abstract class ConversationStore {
   private clearingIn = new Map<object, number>();
   /** This opening of the project, replaced when another begins: a request admitted in an earlier one saves nothing. */
   protected opening: object = {};
-  conversation: Conversation | null = null;
+  private opened: Conversation | null = null;
+  /** The conversation the editor has open: the one a request the author sends goes to. */
+  get conversation(): Conversation | null {
+    return this.opened;
+  }
+  set conversation(c: Conversation | null) {
+    const was = this.opened?.id ?? null;
+    this.opened = c;
+    // The author's saves from now belong to its branch, if it is one (#5168); those already queued keep theirs.
+    if ((c?.id ?? null) !== was)
+      void this.deps
+        .session()
+        ?.ownBranch?.(c?.id ?? null)
+        .catch(() => undefined);
+  }
   /**
    * Changes of the open conversation asked for, counted: an open that read its file while a later one was asked for
    * gives way to it, so the thread main sends to is the one the editor shows last.
@@ -545,33 +560,59 @@ export abstract class ConversationStore {
     const held = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
     const snapshot = held ? structuredClone(held) : null;
     if (snapshot) forkPoint(snapshot.messages, throughMessageId);
-    return this.queueFileChange(async () => {
-      const turn = refusal();
-      if (turn) throw new Error(turn);
-      // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
-      if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
-      const source =
-        snapshot ??
-        (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
-          throw e.code === 'ENOENT' ? new Error('Unknown conversation.') : e;
-        }));
-      // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
-      await fs.mkdir(dir, { recursive: true });
-      if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
-        throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
-      // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
-      source.title = this.names.get(id) ?? held?.title ?? source.title;
-      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
-      // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
-      const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
-      try {
-        await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
-      } catch (e) {
-        await files.undo();
-        throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
-      }
-      return fork;
-    });
+    // The site's design as the fork is asked for (#5168), taken in turn with the saves asked for before it, and held
+    // until the fork is recorded or fails: a change saved before the fork's turn comes is not the fork's.
+    const starting = session.forkStart?.(id) ?? null;
+    // Its failure is the fork's, heard when the fork's turn comes.
+    starting?.catch(() => undefined);
+    let start: ForkStart | null = null;
+    let recorded: string | null = null;
+    try {
+      return await this.queueFileChange(async () => {
+        start = starting && (await starting);
+        const turn = refusal();
+        if (turn) throw new Error(turn);
+        // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
+        if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
+        const source =
+          snapshot ??
+          (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
+            throw e.code === 'ENOENT' ? new Error('Unknown conversation.') : e;
+          }));
+        // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
+        await fs.mkdir(dir, { recursive: true });
+        if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
+          throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
+        // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
+        source.title = this.names.get(id) ?? held?.title ?? source.title;
+        const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
+        // Its design state, recorded before its file is written: a crash between them leaves a branch with no file,
+        // which the next opening lets go. From its parent's latest reply, the design the fork was asked for; from an
+        // earlier one, the design that reply's turn left.
+        let designState: ConversationDesignState | undefined;
+        if (start && session.forkRecord) {
+          const latest = forkPoint(source.messages);
+          const through = fork.messages[fork.messages.length - 1];
+          const parentRunId = source.messages.find((m) => m?.id === latest)?.runId ?? null;
+          recorded = fork.id;
+          designState = await session.forkRecord(start, id, fork.id, through.id === latest ? null : { runId: through.runId }, parentRunId);
+        }
+        // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
+        const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
+        try {
+          await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
+        } catch (e) {
+          await files.undo();
+          throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
+        }
+        return designState ? { ...fork, designState } : fork;
+      });
+    } catch (e) {
+      // Not made: the design it held, and the branches it made, are let go.
+      const held = start as ForkStart | null;
+      if (held) await session.forkAbandon?.(held, id, recorded).catch(() => undefined);
+      throw e;
+    }
   }
 
   /**
@@ -648,6 +689,9 @@ export abstract class ConversationStore {
           await fs.rm(files, { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
+        // Its branch goes with it (#5168), and whatever only that kept is let go: its forks keep their own. One that
+        // can't be let go now is, when the project next opens, as its conversation has no file.
+        await session.dropBranches?.([id]).catch(() => undefined);
       });
     } finally {
       removing.delete(id);
@@ -679,6 +723,8 @@ export abstract class ConversationStore {
           // Only this opening's: a clear an earlier opening queued never turns this one's lists away.
           if (this.opening === opening) this.organizationRevision++;
           await fs.rm(dir, { recursive: true, force: true });
+          // Every branch goes with its conversation (#5168).
+          if (session && this.deps.session() === session) await session.dropBranches?.(null).catch(() => undefined);
         });
       else await this.saving;
     } finally {
@@ -758,15 +804,17 @@ export abstract class ConversationStore {
 
   /**
    * Save a request's transcript after any save already under way, so the newest bytes are always the last written. Its
-   * thread is held in memory until the write lands (see unsaved): one that is skipped or fails stays there.
+   * thread is held in memory until the write lands (see unsaved): one that is skipped or fails stays there. `after`, a
+   * record the transcript must not reach the disk ahead of (the design state its turn left, #5168), is waited for first.
    */
-  protected queueSave(to: RunTranscript): Promise<void> {
+  protected queueSave(to: RunTranscript, after?: Promise<unknown>): Promise<void> {
     // Each save its own entry: an earlier one that lands never lets go of what a later one has still to write.
     const save = {};
     if (to.opening === this.opening && !to.deleted.has(to.conv.id)) this.unsaved.set(to.conv.id, { conv: to.conv, save });
     const write = this.transcriptWrite(to);
     this.saving = this.saving
       .then(async () => {
+        await after?.catch(() => undefined);
         if ((await write?.()) && this.unsaved.get(to.conv.id)?.save === save) this.unsaved.delete(to.conv.id);
       })
       .catch(() => undefined);

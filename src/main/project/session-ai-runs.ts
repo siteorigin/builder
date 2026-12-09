@@ -103,7 +103,8 @@ export interface AiRunsHost {
   restoreRunFiles: (files: ActiveRunInfo['files']) => Promise<string[]>;
   revertAroundConflicts: (run: ActiveRunInfo, touched: string[], changedOutside: string[]) => Promise<void>;
   revision: number;
-  runCheckpoint: (runId: string) => ActiveRunInfo;
+  runCheckpoint: (runId: string, conversationId: string | null) => ActiveRunInfo;
+  runDesignState: (h: HistoryFile, runId: string, conversationId: string | null, docs: ReadonlyMap<string, string>) => Promise<HistoryFile>;
   runMarker: (before: Map<string, string>, docs: Map<string, string>) => Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }>;
   saveConflicts: () => Promise<undefined>;
   saveLocalState: () => Promise<void>;
@@ -122,22 +123,25 @@ export interface AiRunsHost {
   writeRunMarker: (docs?: Map<string, string>) => Promise<void>;
 }
 
-export function beginRun(session: AiRunsHost, runId: string): Promise<string | null> {
+export function beginRun(session: AiRunsHost, runId: string, conversationId: string | null = null): Promise<string | null> {
   return session.serialize(
     timed('session.beginRun', async () => {
       if (session.activeRun) return 'Another AI request is already running.';
       if (!(await session.stillOwner())) return session.readOnly?.reason ?? LOCK_UNCHECKED;
       if (session.unsettled) return UNSETTLED;
       if (session.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
-      session.activeRun = session.runCheckpoint(runId);
+      session.activeRun = session.runCheckpoint(runId, conversationId);
       await session.writeRunMarker();
       return null;
     })
   );
 }
 
-/** A run `runId` holding the project as it is now, with nothing of its own written yet. */
-export function runCheckpoint(session: AiRunsHost, runId: string): ActiveRunInfo {
+/**
+ * A run `runId` holding the project as it is now, with nothing of its own written yet, for a request made in
+ * conversation `conversationId` (#5168).
+ */
+export function runCheckpoint(session: AiRunsHost, runId: string, conversationId: string | null): ActiveRunInfo {
   // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
   return {
     id: runId,
@@ -146,7 +150,8 @@ export function runCheckpoint(session: AiRunsHost, runId: string): ActiveRunInfo
     startRevision: session.revision,
     written: new Map(),
     hashes: new Map(),
-    files: new Map()
+    files: new Map(),
+    conversationId
   };
 }
 
@@ -501,6 +506,16 @@ export async function commitRun(
             files
           )
         : null;
+    // The design state its turn left (#5168), recorded in the step that keeps its changes, and the branch of the
+    // conversation it was asked in moved there when it changed a document: decided, and taken back on a crash, with
+    // them. One that changed only notes or other files moves no branch.
+    if (planned)
+      planned.history = await session.runDesignState(
+        planned.history,
+        run.id,
+        Object.keys(changed).length ? run.conversationId : null,
+        session.docs
+      );
     if (stillWanted && !stillWanted()) throw new Error('Canceled');
     // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
     session.activeRun = null;
@@ -516,6 +531,12 @@ export async function commitRun(
       } else {
         // Nothing changed: restoring the checkpoint and keeping the run are the same thing.
         await removeDurable(session.local('sessions', 'active-run.json'));
+        // Its turn still left a design state (#5168): the project as it stands, a History step it took included. It
+        // moves no branch, as it committed nothing. Best effort: the request's end records it otherwise.
+        await session
+          .runDesignState(session.history, run.id, null, session.docs)
+          .then((h) => session.installHistory(h))
+          .catch(() => undefined);
       }
     } catch (e) {
       session.unsettled = true;
@@ -590,7 +611,8 @@ export function abortRun(
       for (const p of touched) if ((await session.diskContent(p)) !== (session.docs.get(p) ?? null)) changedOutside.push(p);
       if (touched.length && !changedOutside.length) {
         try {
-          await session.persist(run.beforeState, { label: 'Revert AI changes', history: false, source: 'system' });
+          // A rollback commits nothing of any branch's (#5168): the heads stay where the committed changes left them.
+          await session.persist(run.beforeState, { label: 'Revert AI changes', history: false, source: 'system', branch: null });
         } catch (e) {
           if (!(e instanceof DiskConflictError)) throw e;
           changedOutside.push(e.path);
@@ -613,7 +635,7 @@ export function abortRun(
     }
     let restarted = false;
     if (restart && !changedOutside.length && !kept.length) {
-      session.activeRun = session.runCheckpoint(restart);
+      session.activeRun = session.runCheckpoint(restart, run.conversationId);
       try {
         await session.writeRunMarker();
         restarted = true;

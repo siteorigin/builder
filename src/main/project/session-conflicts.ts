@@ -181,6 +181,7 @@ export interface ConflictsHost {
   attemptContent: (path: string) => Promise<string | null | undefined>;
   readonly attempts: Map<string, Attempt>;
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
+  readonly branchOwner: string | null;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
   readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
@@ -635,7 +636,9 @@ export function resolveConflict(
       if (Object.keys(changed).length)
         await session.recordHistory(changed, {
           label: choice === 'merge' ? 'Merge external change' : 'Keep external change',
-          source: 'system'
+          source: 'system',
+          // The author's choice, made in the conversation open in the editor: its branch takes it (#5168).
+          branch: session.branchOwner
         });
       await session.saveLocalState();
       // Kept, the external version brought every edited code with it (code with errors refuses the choice): nothing waits.

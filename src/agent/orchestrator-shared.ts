@@ -9,6 +9,7 @@ import {
   type ChatMessage,
   type ChatMode,
   type Conversation,
+  type ConversationDesignState,
   type DescribeImageResult,
   type InspectLayoutOptions,
   type ProviderId,
@@ -194,6 +195,15 @@ export function endpointGuidance(writes: boolean, node: boolean): string {
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, delete_endpoint (only when the author asks to remove one), declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); a public variable (its name starts with PUBLIC_, its value sent to every visitor's browser, never a secret) is read the same way from "$app/env/public", by a component too; never write a secret into code: the author types values in Site settings > Deployment and API endpoints > API endpoints. The author allows each save, deletion and test request in the app's words. ${CALLED_FROM_CODE} ${deploy}`;
 }
 
+/**
+ * A fork's design state as it was asked for (#5168, main/project/session-branches.ts): held by the session, from any
+ * sweep, until the fork is recorded or given up. `enrolled`: the head the fork made its parent a branch at, if it did.
+ */
+export interface ForkStart {
+  ref: string;
+  enrolled: string | null;
+}
+
 export interface RunSession {
   dir: string;
   state: ProjectState;
@@ -201,7 +211,24 @@ export interface RunSession {
   /** Set while the project is open for inspection only: chat is readable and nothing is stored. */
   readOnly?: { reason: string; canUnlock?: boolean } | null;
   local(...parts: string[]): string;
-  beginRun(runId: string): Promise<string | null>;
+  /** `conversationId`: the conversation the request was made in (#5168), whose branch its committed changes move. */
+  beginRun(runId: string, conversationId?: string | null): Promise<string | null>;
+  /**
+   * Conversation branches' design states (#5168, main/project/session-branches.ts). Optional: a session that keeps none
+   * (a test's) forks, deletes and runs as before.
+   */
+  ownBranch?(id: string | null): Promise<void>;
+  noteTurnState?(runId: string): Promise<void>;
+  forkStart?(parentId: string): Promise<ForkStart>;
+  forkRecord?(
+    start: ForkStart,
+    parentId: string,
+    childId: string,
+    turn: { runId?: string } | null,
+    parentRunId: string | null
+  ): Promise<ConversationDesignState>;
+  forkAbandon?(start: ForkStart, parentId: string, childId: string | null): Promise<void>;
+  dropBranches?(ids: string[] | null): Promise<void>;
   /**
    * `guest`: the live-session guest the run was for (#769), named on its History step, and their admission. `stillWanted`: asked last
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.

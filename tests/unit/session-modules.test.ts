@@ -18,6 +18,7 @@ import * as canonicalConflicts from '../../src/main/project/session-conflicts';
 import * as canonicalWrites from '../../src/main/project/session-writes';
 import * as sessionCommands from '../../src/main/project/session-commands';
 import * as undoHistory from '../../src/main/project/session-history';
+import * as conversationBranches from '../../src/main/project/session-branches';
 import * as projectLock from '../../src/main/project/project-lock';
 import * as shared from '../../src/main/project/session-shared';
 
@@ -30,7 +31,8 @@ const HOSTED = {
   canonicalConflicts,
   canonicalWrites,
   sessionCommands,
-  undoHistory
+  undoHistory,
+  conversationBranches
 };
 const HOSTED_FILES = [
   'session-saved-versions',
@@ -40,7 +42,8 @@ const HOSTED_FILES = [
   'session-conflicts',
   'session-writes',
   'session-commands',
-  'session-history'
+  'session-history',
+  'session-branches'
 ].map((m) => `src/main/project/${m}.ts`);
 const MODULES = [...HOSTED_FILES, ...['project-lock', 'session-shared', 'session-types'].map((m) => `src/main/project/${m}.ts`)];
 const SESSION = 'src/main/project/session.ts';
