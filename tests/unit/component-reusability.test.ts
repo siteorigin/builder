@@ -405,6 +405,18 @@ describe('literal colors and spacing', () => {
       expect(nodes.has(k)).toBe(false);
   });
 
+  it('does not suggest a site style for a literal size or offset the picker offers one for (#4530)', () => {
+    const s = fresh();
+    build(s);
+    const def = Object.values(s.components).find((d) => d.name === 'Banner')!;
+    const body = def.tree!.nodes.body;
+    // 48px is the 2XL spacing style, and 24px the Medium one.
+    body.styles = { ...body.styles, base: { ...body.styles?.base, minHeight: '48px', height: '24px', top: '24px', translateY: '24px' } };
+    const keys = new Set(reusability(s).map((d) => `${d.nodeId}|${field(d)[3]}|${field(d)[4]}`));
+    for (const prop of ['minHeight', 'height', 'top', 'translateY']) expect(keys.has(`body|base|${prop}`)).toBe(false);
+    expect(keys.has('body|base|paddingBlock')).toBe(true);
+  });
+
   it('keeps the hairline floor whatever the spacing scale', () => {
     const s = fresh();
     build(s);

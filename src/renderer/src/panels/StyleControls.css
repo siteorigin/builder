@@ -2480,4 +2480,230 @@
   .pin-bottom-right > span {
     place-self: end end;
   }
+
+  /* ---------- Site styles in a value (#4530) ----------
+     A connect button after the field opens TokenPicker; a link set here shows as a chip in the field's place, with the
+     menu narrowed to its chevron beside it; a length's text draws each site style it reads as a chip (TokenExprField). */
+  .style-connect {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+  }
+  .style-connect:hover,
+  .style-connect[aria-expanded='true'] {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .style-connect svg {
+    width: 14px;
+    height: 14px;
+  }
+  .style-field.is-linked {
+    gap: 4px;
+  }
+  .style-token-chip {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    text-align: start;
+  }
+  .style-token-chip.is-set {
+    font-weight: 500;
+    background-color: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .editor.defining .style-token-chip.is-set {
+    background-color: color-mix(in srgb, var(--plum) 10%, var(--raised));
+  }
+  .style-token-chip:hover {
+    border-color: var(--text-3);
+  }
+  .style-token-chip-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+  }
+  .style-token-chip-glyph {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
+  /* Beside a chip the menu keeps its other choices (not changed here, a property, a custom value) behind its chevron. */
+  .style-field > .select.style-select-more {
+    flex: 0 0 28px;
+    padding-inline: 0;
+    color: transparent;
+    background-position: center;
+  }
+  .style-field > .select.style-select-more option,
+  .style-field > .select.style-select-more optgroup {
+    color: var(--text);
+  }
+  /* A length's text with chips: one line, as a typed field is. */
+  .token-expr {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    overflow: hidden;
+    cursor: text;
+  }
+  .token-expr:focus-within {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .token-expr .cm-editor {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: transparent;
+  }
+  .token-expr .cm-editor.cm-focused {
+    outline: none;
+  }
+  .token-expr .cm-scroller {
+    overflow: hidden;
+    font: inherit;
+    line-height: 24px;
+  }
+  .token-expr .cm-content {
+    padding: 0 8px;
+    caret-color: var(--text);
+  }
+  .token-expr .cm-line {
+    padding: 0;
+  }
+  .token-expr .cm-placeholder {
+    color: var(--text-3);
+  }
+  .token-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline: 1px;
+    padding: 0 5px;
+    height: 18px;
+    vertical-align: middle;
+    border-radius: var(--r-xs);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--accent-text);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .token-chip-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .token-chip-tip {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  /* The picker: a search, then the styles the value takes, each with its swatch or specimen and what it writes. */
+  .token-picker {
+    position: fixed;
+    width: 280px;
+    max-width: calc(100vw - 16px);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .token-picker-search {
+    flex: none;
+  }
+  .token-picker-list {
+    max-height: min(300px, 45vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .token-picker-list .menu-item {
+    cursor: pointer;
+  }
+  .token-picker-list .menu-label {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--raised);
+  }
+  .token-picker-value {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .token-picker-check {
+    flex: none;
+    width: 14px;
+    display: inline-flex;
+    color: var(--accent-text);
+  }
+  .token-picker-check svg {
+    width: 14px;
+    height: 14px;
+  }
+  .token-picker-empty {
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .token-specimen {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .token-specimen.is-length {
+    height: 6px;
+    min-width: 2px;
+    border-radius: 1px;
+    background: var(--text-3);
+  }
+  .token-specimen.is-radius {
+    border: 1.5px solid var(--text-2);
+    border-inline-end-color: transparent;
+    border-block-end-color: transparent;
+    width: 16px;
+    height: 16px;
+  }
+  .token-specimen.is-shadow {
+    border-radius: 3px;
+    background: var(--raised);
+  }
+  .token-specimen.is-type {
+    width: auto;
+    height: auto;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--text-2);
+  }
+  .token-specimen.is-glyph {
+    color: var(--text-3);
+  }
+  @media (forced-colors: active) {
+    .token-chip,
+    .style-token-chip {
+      border: 1px solid ButtonText;
+    }
+  }
 }

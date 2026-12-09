@@ -6,13 +6,25 @@ import { describeTextShadow } from '@shared/text-shadows';
 import { describeTransition, isTransitionValue } from '@shared/transitions';
 import { describeClipPath } from '@shared/clip-path';
 import { describeEasing } from '@shared/easing';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MutableRefObject,
+  type PointerEvent
+} from 'react';
 import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
   EyeOff,
   Layers,
+  Link2,
   Monitor,
   Palette,
   RotateCcw,
@@ -60,6 +72,7 @@ import {
   winningRival,
   stylePropBindingError,
   textWeight,
+  linkedValueError,
   validateStyleValue,
   withColumnSizes,
   wrapApplies,
@@ -74,6 +87,18 @@ import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, fitCrops, parseFocus, parseRatio } from '@shared/focus';
 import { parseRatioPair, ratioPreset } from '@shared/ratio';
 import { FitControl, RatioControl } from './AspectControls';
+import {
+  findTokenRefs,
+  hasTokenRefs,
+  metricRefError,
+  tokenRefText,
+  tokenVarIndex,
+  type TokenRefRange,
+  type TokenVarTarget
+} from '@shared/token-refs';
+import { TokenPicker, tokenDetail, tokenRows, type TokenRow } from './TokenPicker';
+import type { ChipInfo, TokenExprHandle } from './TokenExprField';
+import { deferred } from '../lib/deferred';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage, overlayPaint } from './BackgroundImageControl';
@@ -115,6 +140,24 @@ import { readComputedStyle } from '../lib/computed-style';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
 import { styleRowGroups, withChildProps } from '../lib/grid-child';
+
+// The chip field is built on CodeMirror, whose code loads the first time a value reading a site style shows, so opening
+// the Inspector (or a test rendering these controls outside a browser) never evaluates it. Until then the value stands
+// in, in words.
+const TokenExprField = deferred(
+  () => import('./TokenExprField').then((m) => m.TokenExprField),
+  (p, load) => (
+    <div className={`${p.className} token-expr`} aria-busy={!load.failed} aria-label={p.ariaLabel}>
+      {load.failed ? (
+        <button type="button" className="style-scope-link" onClick={load.retry}>
+          Couldn’t load this field. Try again
+        </button>
+      ) : (
+        p.words(p.value)
+      )}
+    </div>
+  )
+);
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
@@ -301,8 +344,35 @@ export function describeStyleValue(
   }
   return (
     def.options?.find((o) => o.value === String(v))?.label ??
-    (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : String(v))
+    (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : refWords(String(v), tokens))
   );
+}
+
+/** The words a text style's metric is named by after the style's own name, on a chip. */
+const METRIC_WORDS: Record<string, string> = { size: 'size', 'line-height': 'line height', tracking: 'letter spacing' };
+
+/** How a chip names the site style it reads: its label, a text style's metric after it, what it writes, its colour. */
+function chipInfo(tokens: TokenDef[], ref: Pick<TokenVarTarget, 'id' | 'group' | 'metric'>): ChipInfo {
+  const t = tokenOf(tokens, ref.id);
+  const name = t?.label ?? ref.id;
+  return {
+    label: ref.metric ? `${name} ${METRIC_WORDS[ref.metric] ?? ref.metric}` : name,
+    detail: tokenDetail(tokens, ref.id, ref.metric),
+    ...(ref.group === 'color' ? { color: colorOf(tokens, ref.id) } : {})
+  };
+}
+
+/** CSS text as words: each site style it reads by its chip's name, never by its variable (#4530). */
+function refWords(text: string, tokens: TokenDef[], index?: ReadonlyMap<string, TokenVarTarget>): string {
+  if (!/var\(/i.test(text)) return text;
+  const refs = findTokenRefs(text, index ?? tokenVarIndex(tokens));
+  let out = '';
+  let at = 0;
+  for (const r of refs) {
+    out += `${text.slice(at, r.from)}${chipInfo(tokens, r).label}`;
+    at = r.to;
+  }
+  return out + text.slice(at);
 }
 
 /** A component property as the panel names it: its label, or its name where the panel has no label for it. */
@@ -2008,8 +2078,147 @@ function Control({
     };
   };
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
-  const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides);
+  // A length typed in its own field lists no site styles in a menu: its connect button chooses them.
+  const tokOpts = def.fieldFirst ? [] : tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides);
   const set = value !== undefined;
+  // The site styles its connect button offers (#4530): those it takes as a whole, or a text style's one metric (Size).
+  const metric = def.tokenMetric;
+  const pickRows = useMemo(
+    () =>
+      def.kind === 'media'
+        ? []
+        : tokenRows(
+            tokens,
+            metric
+              ? tokens.filter((t) => t.group === 'text')
+              : tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides).filter(
+                  (t) => !linkedValueError(tokens, def.id, { token: t.id })
+                ),
+            metric
+          ),
+    [tokens, def, metric]
+  );
+  const refIndex = useMemo(() => tokenVarIndex(tokens), [tokens]);
+  const refInfo = useMemo(() => (ref: TokenRefRange) => chipInfo(tokens, ref), [tokens]);
+  // The picker open now: where from, the style it starts at, what a choice does, and where focus goes back to.
+  const [picking, setPicking] = useState<{
+    anchor: HTMLElement;
+    current?: string;
+    /** The styles it lists, when not the ones the value takes as a whole: those a chip in its text can be swapped for. */
+    rows?: TokenRow[];
+    pick: (row: TokenRow) => void;
+    back: () => void;
+    /** Gone without a choice and without coming back (`press`: where a press closing it landed): a draft left for it is saved. */
+    away?: (press?: EventTarget | null) => void;
+  } | null>(null);
+  // Another size, state or value closes it: a choice never lands somewhere it was not opened for.
+  useEffect(() => setPicking(null), [scope, styleState, def.id]);
+  const connect = useRef<HTMLButtonElement>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  // The custom value's field, which a style can be put into at its caret, and whether it had focus just before the
+  // connect button: then a choice goes into its text, else it links the whole value.
+  const expr = useRef<TokenExprHandle | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // A press on this field's own Cancel, closing a picker, takes the draft away rather than saving it.
+  const discards = (press?: EventTarget | null) => press instanceof Node && !!cancelRef.current?.contains(press);
+  const armed = useRef(false);
+  // A chip in the text is swapped for a style of its own kind (a text style by the same metric), whatever the value
+  // takes as a whole: Size reading a spacing size inside calc() swaps it for another spacing size.
+  const openChip = (el: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) =>
+    setPicking({
+      anchor: el,
+      current: ref.id,
+      rows: tokenRows(tokens, menuTokens(tokens, ref.group as TokenDef['group'], def.containerTokens), ref.metric),
+      pick: (row) => replace(tokenRefText(row.id, ref.metric)),
+      back: () => expr.current?.focus(),
+      away: (press) => !discards(press) && settle(press)
+    });
+  // The style the value follows as a whole now: a link, or a text style's metric by its variable alone.
+  const wholeRef = isToken(value) ? value.token : typeof value === 'string' && metric ? findTokenRefs(value, refIndex)[0]?.id : undefined;
+  // Linking the whole value: a text style's metric by its variable; else the link, a colour keeping the strength the
+  // link in effect paints at.
+  const linkWhole = (id: string) => {
+    if (metric) return onSet(tokenRefText(id, metric));
+    const was = set ? value : under;
+    return onSet(def.kind === 'color' && isToken(was) && partStrength(was) ? { token: id, alpha: was.alpha } : { token: id });
+  };
+  const openWhole = (from: HTMLElement) =>
+    setPicking({
+      anchor: from,
+      current: wholeRef,
+      pick: (row) => {
+        linkWhole(row.id);
+        // Focus goes to the chip the link shows as, once it is drawn.
+        requestAnimationFrame(() => (chip.current ?? connect.current)?.focus());
+      },
+      back: () => from.focus()
+    });
+  const connectButton = (shown = true) =>
+    shown &&
+    pickRows.length > 0 && (
+      <Tooltip label="Use a site style">
+        <button
+          ref={connect}
+          type="button"
+          className="style-connect"
+          aria-label={`${label}: use a site style`}
+          aria-haspopup="dialog"
+          aria-expanded={!!picking && picking.anchor === connect.current}
+          // Where focus was just before: in the custom value's field, a choice goes into its text at the caret.
+          // The caret is taken now, before leaving the field (which saves it) can move it.
+          onPointerDown={() => {
+            armed.current = !!expr.current?.owns(document.activeElement);
+            expr.current?.capture(armed.current);
+          }}
+          onFocus={(e) => {
+            if (armed.current) return;
+            armed.current = !!expr.current?.owns(e.relatedTarget);
+            expr.current?.capture(armed.current);
+          }}
+          onClick={(e) => {
+            if (picking) return setPicking(null);
+            const btn = e.currentTarget;
+            const field = armed.current ? expr.current : null;
+            armed.current = false;
+            // Straight from the text, with the caret inside its math (or between an offset's values), the style goes in
+            // at the caret; otherwise it is the whole value.
+            const pad = field ? insertsAt(def.id, field.text(), field.caret()) : null;
+            if (!pad) {
+              expr.current?.capture(false);
+              return openWhole(btn);
+            }
+            // The field as it is when the choice lands: the typed one may have handed over to the chip field meanwhile.
+            setPicking({
+              anchor: btn,
+              pick: (row) => expr.current?.insert(pad[0] + tokenRefText(row.id, metric) + pad[1]),
+              back: () => expr.current?.focus(),
+              away: (press) => !discards(press) && expr.current?.settle(press)
+            });
+          }}
+        >
+          <Link2 size={14} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
+  const pickerShown = () =>
+    picking && (
+      <TokenPicker
+        anchor={picking.anchor}
+        label={label}
+        rows={picking.rows ?? pickRows}
+        current={picking.current}
+        paint={(id) => linkedColor(tokens, { token: id })}
+        onPick={(row) => {
+          setPicking(null);
+          picking.pick(row);
+        }}
+        onClose={(back, press) => {
+          setPicking(null);
+          if (back) picking.back();
+          else picking.away?.(press);
+        }}
+      />
+    );
   const state = !set ? ' is-inherited' : changed === false ? ' is-start' : ' is-set';
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
   const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
@@ -2227,7 +2436,7 @@ function Control({
   if (def.kind === 'length' && !def.options?.length && !tokOpts.length && !followable.length && !creatable && !linked && !bound)
     return (
       <div className="style-typed">
-        <CheckedValueInput
+        <TokenValueInput
           // Each size and state has its own field: text refused in one never shows, or saves, in another.
           key={`${scope}:${styleState ?? ''}`}
           def={def}
@@ -2238,13 +2447,24 @@ function Control({
           onSet={onSet}
           ariaLabel={label}
           describedBy={describedBy}
+          index={refIndex}
+          info={refInfo}
+          words={(t) => refWords(t, tokens, refIndex)}
+          exprRef={expr}
+          onChip={openChip}
         />
+        {connectButton()}
+        {pickerShown()}
       </div>
     );
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue =
     drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
+  // A link set here shows as a chip, unless a custom value is being drafted over it.
+  const chipped = linked && !custom;
+  const chipNamed = chipped ? chipInfo(tokens, { id: value.token, group: def.kind === 'color' ? 'color' : '' }) : undefined;
+  const chipTip = chipNamed && (chipNamed.detail ? `${chipNamed.label}, ${chipNamed.detail}` : chipNamed.label);
   // A property followed shows, to a custom value and a colour picker, the site style it starts at.
   const followed = (v: StyleValue | undefined): StyleValue | undefined => {
     if (!isStylePropRef(v)) return v;
@@ -2306,37 +2526,92 @@ function Control({
         : undefined;
   const options = pointing(listed);
   // The field that takes the custom value as it is written.
-  const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) => (
-    <CustomValueInput
-      // Each size and state has its own field: text refused in one never shows, or saves, in another.
-      key={`${scope}:${styleState ?? ''}`}
-      def={def}
-      className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
-      value={literal ? String(value) : ''}
-      placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
-      autoFocus={autoFocus}
-      onSet={save}
-      ariaLabel={project ? `${label} stack` : def.kind === 'border' || def.kind === 'shadow' ? `${label} CSS value` : `${label} value`}
-      describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
-    />
-  );
+  const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) =>
+    def.kind === 'length' || def.kind === 'border' || def.kind === 'shadow' ? (
+      // A length's custom value can read site styles inside it (`calc( [Medium] + 1rem)`), drawn as chips (#4530).
+      <TokenValueInput
+        key={`${scope}:${styleState ?? ''}`}
+        def={def}
+        className={`input sm grow style-input${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
+        value={literal ? String(value) : ''}
+        placeholder={currentText ?? (def.placeholder ? `For example ${def.placeholder}` : undefined)}
+        autoFocus={autoFocus}
+        onSet={save}
+        ariaLabel={def.kind === 'border' || def.kind === 'shadow' ? `${label} CSS value` : `${label} value`}
+        describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
+        index={refIndex}
+        info={refInfo}
+        words={(t) => refWords(t, tokens, refIndex)}
+        exprRef={expr}
+        onChip={openChip}
+      />
+    ) : (
+      <CustomValueInput
+        // Each size and state has its own field: text refused in one never shows, or saves, in another.
+        key={`${scope}:${styleState ?? ''}`}
+        def={def}
+        className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
+        value={literal ? String(value) : ''}
+        placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
+        autoFocus={autoFocus}
+        onSet={save}
+        ariaLabel={project ? `${label} stack` : `${label} value`}
+        describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
+      />
+    );
   return (
     <>
-      <Tooltip state={linkedName}>
-        <span className={`style-field${lead ? ' has-lead' : ''}`}>
-          {lead && <Lead def={def} v={lead} tokens={tokens} />}
-          {lead && (
+      <Tooltip state={chipped ? undefined : linkedName}>
+        <span className={`style-field${chipped ? ' is-linked' : lead ? ' has-lead' : ''}`}>
+          {chipped ? (
+            // A link set here, as a chip of its style (#4530): a press chooses another, Backspace removes it.
+            <Tooltip state={chipTip}>
+              <button
+                ref={chip}
+                type="button"
+                className={`style-token-chip${state}`}
+                aria-haspopup="dialog"
+                aria-expanded={!!picking && picking.anchor === chip.current}
+                aria-describedby={describedBy}
+                aria-keyshortcuts="Backspace"
+                onClick={(e) => (picking ? setPicking(null) : openWhole(e.currentTarget))}
+                onKeyDown={(e) => {
+                  if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.repeat) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSet(null);
+                  requestAnimationFrame(() => (picker.current ?? connect.current)?.focus());
+                }}
+              >
+                {def.kind === 'color' ? (
+                  <ColorChip className="style-token-chip-swatch" color={linkedColor(tokens, value)} />
+                ) : (
+                  <Palette className="style-token-chip-glyph" aria-hidden="true" />
+                )}
+                <span className="ellipsis">{describeStyleValue(def, value, tokens)}</span>
+              </button>
+            </Tooltip>
+          ) : (
+            lead && <Lead def={def} v={lead} tokens={tokens} />
+          )}
+          {lead && !chipped && (
             <span id={linkId} className="sr-only">
               {linkedName}
             </span>
           )}
           <select
             ref={picker}
-            className={`select sm grow style-select style-pick${drafting && !literal ? ' is-drafting' : state}`}
+            className={`select sm grow style-select style-pick${drafting && !literal ? ' is-drafting' : state}${chipped ? ' style-select-more' : ''}`}
             value={selectValue}
             aria-label={label}
-            aria-describedby={[describedBy, lead ? linkId : undefined].filter(Boolean).join(' ') || undefined}
+            aria-describedby={[describedBy, lead && !chipped ? linkId : undefined].filter(Boolean).join(' ') || undefined}
             onKeyDown={(e) => {
+              // Beside a link's chip, Backspace removes the link here too, as on the chip.
+              if (chipped && (e.key === 'Backspace' || e.key === 'Delete') && !e.repeat) {
+                e.preventDefault();
+                onSet(null);
+                return;
+              }
               // An open list's Escape is its own: it closes the list.
               if (e.key === 'Escape' && drafting && !literal && !e.currentTarget.matches(':open')) {
                 e.preventDefault();
@@ -2397,6 +2672,8 @@ function Control({
           </select>
         </span>
       </Tooltip>
+      {connectButton(!chipped)}
+      {pickerShown()}
       {strength && (
         <span className="style-strength">
           <span className="style-strength-label" aria-hidden="true">
@@ -2516,6 +2793,7 @@ function Control({
                 type="button"
                 className="style-scope-link"
                 tabIndex={-1}
+                ref={cancelRef}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={cancelDraft}
               >
@@ -2621,6 +2899,140 @@ function CustomValueInput({
 }
 
 /**
+ * A length's value field (#4530): typed text in a plain field, and once it reads a site style (a chip put in at the
+ * caret, or a value saved that way), the same text with each style drawn as a chip (TokenExprField). The field's
+ * owner puts a style in through `exprRef`, at the caret it left, keeping the text around it.
+ */
+function TokenValueInput({
+  index,
+  info,
+  words,
+  exprRef,
+  onChip,
+  ...field
+}: Omit<Parameters<typeof CheckedValueInput>[0], 'inputRef'> & {
+  index: ReadonlyMap<string, TokenVarTarget>;
+  info: (ref: TokenRefRange) => ChipInfo;
+  words: (text: string) => string;
+  exprRef: MutableRefObject<TokenExprHandle | null>;
+  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) => void;
+}) {
+  // A style put into typed text: the text with it, and where the caret goes, until the chip field takes it over.
+  const [draft, setDraft] = useState<{ text: string; at: number } | null>(null);
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  // Where the caret was in the typed text when the picker opened: a style goes in there, in this field or in the chip
+  // field that takes over once the text is saved with a style in it.
+  const caret = useRef<{ from: number; to: number; lead: number } | null>(null);
+  // The saved value as of the latest render, for a handle kept from an earlier one.
+  const saved = useRef(field.value);
+  saved.current = field.value;
+  // The chip field's code loads as soon as a field that can hand over to it shows, so a style picked into typed text
+  // never finds it still loading (and the handle still pointing at this field).
+  useEffect(() => {
+    void TokenExprField.load().catch(() => {});
+  }, []);
+  // The saved text is trimmed: the selection moves with it.
+  const shift = caret.current ? caret.current.lead - (field.value.length - field.value.trimStart().length) : 0;
+  const handed = caret.current && {
+    from: Math.max(0, caret.current.from - shift),
+    to: Math.max(0, caret.current.to - shift)
+  };
+  if (draft || hasTokenRefs(field.value, index))
+    return (
+      <TokenExprField
+        value={field.value}
+        initial={draft ?? undefined}
+        caret={handed ?? undefined}
+        index={index}
+        info={info}
+        className={field.className}
+        placeholder={field.placeholder}
+        ariaLabel={field.ariaLabel}
+        describedBy={field.describedBy}
+        autoFocus={field.autoFocus}
+        clearable={field.clearable}
+        check={(t) => validateStyleValue(field.def.id, t) ?? metricRefError(field.def.id, t, index)}
+        onSet={field.onSet}
+        onChip={onChip}
+        handle={exprRef}
+        words={words}
+      />
+    );
+  const at = () => {
+    const el = input.current;
+    const end = el?.value.length ?? field.value.length;
+    return caret.current
+      ? { from: caret.current.from, to: caret.current.to }
+      : { from: el?.selectionStart ?? end, to: el?.selectionEnd ?? end };
+  };
+  // The text and selection a handle kept from an earlier render works on. With the typed field gone (its text saved,
+  // the chip field still loading), the saved text as it is now, the selection shifted by the whitespace the save trimmed.
+  const where = () => {
+    const el = input.current;
+    const now = el?.value ?? saved.current;
+    let { from, to } = at();
+    if (!el && caret.current) {
+      const by = caret.current.lead - (now.length - now.trimStart().length);
+      from = Math.max(0, Math.min(now.length, from - by));
+      to = Math.max(0, Math.min(now.length, to - by));
+    }
+    return { now, from, to };
+  };
+  exprRef.current = {
+    insert: (text) => {
+      const { now, from, to } = where();
+      caret.current = null;
+      setDraft({ text: now.slice(0, from) + text + now.slice(to), at: from + text.length });
+    },
+    owns: (el) => !!input.current && (document.activeElement === input.current || el === input.current),
+    text: () => where().now,
+    focus: () => input.current?.focus(),
+    caret: () => {
+      const { from, to } = where();
+      return { from, to };
+    },
+    capture: (keep) => {
+      caret.current = null;
+      const text = input.current?.value ?? saved.current;
+      if (keep) caret.current = { ...at(), lead: text.length - text.trimStart().length };
+    },
+    settle: () => {}
+  };
+  return <CheckedValueInput {...field} inputRef={input} />;
+}
+
+/**
+ * Whether a style chosen from the connect button goes into a value's text at the selection rather than replacing the
+ * whole value, and the spaces it needs around it there: only where a value can stand. Inside a function's parentheses
+ * that is an operand's place (`calc( | + 1rem)`, `calc(1rem + |)`, or a selected operand), so a style is never glued to
+ * a number (`1remvar(…)`); in an offset it is between its values. Anywhere else (after `8px`) it is the whole value.
+ */
+function insertsAt(propId: string, text: string, sel: { from: number; to: number }): [string, string] | null {
+  const before = text.slice(0, sel.from);
+  const after = text.slice(sel.to);
+  let depth = 0;
+  for (const ch of before) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+  const prev = before.slice(-1);
+  const next = after.slice(0, 1);
+  const spaced = (c: string) => !c || /\s/.test(c);
+  if (depth > 0) {
+    // The nearest characters that aren't spaces: an opening bracket, a comma or an operator on each side.
+    const p = before.trimEnd().slice(-1);
+    const n = after.trimStart().slice(0, 1);
+    // The end of the text counts: an expression still being typed (`calc(1rem + |`) takes its next operand there.
+    if (!/[(,+\-*/]/.test(p) || (n && !/[),+\-*/]/.test(n))) return null;
+    // A selection replaced whole keeps the brackets balanced: never `2rem)` with the bracket closing the expression.
+    let open = 0;
+    for (const ch of text.slice(sel.from, sel.to)) if ((open += ch === '(' ? 1 : ch === ')' ? -1 : 0) < 0) return null;
+    if (open) return null;
+    return [spaced(prev) || prev === '(' || prev === ',' ? '' : ' ', spaced(next) || next === ')' || next === ',' ? '' : ' '];
+  }
+  if (propId !== 'inset' || !text.trim()) return null;
+  if (!spaced(prev) && !spaced(next)) return null;
+  return [spaced(prev) ? '' : ' ', spaced(next) ? '' : ' '];
+}
+
+/**
  * A custom value that isn't a colour, checked as it is typed with the same check the project applies: text it refuses
  * stays in the field with the reason beside it, marked as not saved, until it is corrected or discarded (Escape), so
  * the reason is never left in a toast away from the field.
@@ -2635,7 +3047,8 @@ function CheckedValueInput({
   onSet,
   ariaLabel,
   describedBy,
-  handle
+  handle,
+  inputRef
 }: {
   def: StylePropDef;
   className: string;
@@ -2649,6 +3062,8 @@ function CheckedValueInput({
   onSet: (v: StyleValue | null) => void;
   ariaLabel: string;
   describedBy?: string;
+  /** The field itself, for a style put in at its caret (TokenValueInput). */
+  inputRef?: MutableRefObject<HTMLInputElement | HTMLTextAreaElement | null>;
 }) {
   const refuse = (t: string) => {
     const err = t.trim() ? validateStyleValue(def.id, t.trim()) : null;
@@ -2666,6 +3081,7 @@ function CheckedValueInput({
         autoFocus={autoFocus}
         check={refuse}
         onProblem={(p) => setProblem(p?.message ?? null)}
+        inputRef={inputRef}
         // Refused text never reaches the project, even from a field that goes away while focused.
         onCommit={(t) => (t.trim() ? (refuse(t) ? false : onSet(t.trim())) : clearable ? onSet(null) : false)}
         ariaLabel={ariaLabel}

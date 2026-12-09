@@ -40,6 +40,7 @@ import {
   isStateStyleProp,
   isStylePropRef,
   linkShapeError,
+  linkedValueError,
   stateStyleError,
   styleBindingProblem,
   validateStyleValue
@@ -2959,6 +2960,8 @@ const GRAMMAR_PROPS = new Set([
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
  */
 function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnostic[]) {
+  // The site's styles with their values, read once the first link needs them.
+  let tokens: ReturnType<typeof effectiveTokens> | undefined;
   return (
     rs: ResponsiveStyles | undefined,
     label: string,
@@ -3206,6 +3209,19 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
             nodeId,
             site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
           });
+        else {
+          // A style past what the property allows (a shift beyond its limits), from a theme changed under it (#4530).
+          const beyond = linkedValueError((tokens ??= effectiveTokens(state)), prop, { token });
+          if (beyond)
+            out.push({
+              severity: 'warning',
+              code: 'TOKEN_GROUP',
+              message: `${label}: ${beyond}`,
+              owner,
+              nodeId,
+              site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+            });
+        }
       }
     }
   };

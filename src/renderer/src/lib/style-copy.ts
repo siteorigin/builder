@@ -20,7 +20,8 @@ import type {
   StyleScope,
   StyleScopeKey,
   StyleState,
-  StyleValue
+  StyleValue,
+  TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import {
@@ -32,6 +33,7 @@ import {
   offeredStyleProps,
   placementStyleControls,
   scrimVars,
+  linkedValueError,
   stateStyleError,
   styleSetFor,
   TEXT_VAR_SUFFIXES,
@@ -40,6 +42,7 @@ import {
   STRICT_COLOR_PROPS
 } from '@shared/styles';
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
+import { metricRefError } from '@shared/token-refs';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
@@ -432,6 +435,8 @@ const removed = (token: string) => `It uses the site style “${token}”, which
 
 /** What a check of the copy needs: the site styles now (by ID and as CSS text names them), and when it was copied. */
 interface Known {
+  /** The site's styles with their values, for what a link writes. */
+  list: TokenDef[];
   tokens: Set<string>;
   vars: Set<string>;
   copied: Set<string>;
@@ -486,6 +491,12 @@ function prepare(
     const missing = written.flatMap(scrimVars).find((name) => !colors.has(name));
     if (missing) return { error: `Its color follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
   }
+  // A style whose value here is past what the property allows (a shift beyond its limits), as the edit refuses it.
+  const beyond = token ? linkedValueError(known.list, property, { token }) : null;
+  if (beyond) return { error: beyond };
+  // A text metric's variable names a text style this site has, by that metric.
+  const metric = metricRefError(property, v, known.list);
+  if (metric) return { error: metric };
   // CSS text naming a site style's variable (or one of a text style's metrics): only a style there was when copied,
   // and is no longer, is missing.
   // A transform's axes are CSS text too.
@@ -601,7 +612,12 @@ export function planStylePaste(
   const destination = styleSelection(state, ref, reach);
   if (!destination) return { destination, rows: [], operations: [] };
   const now = effectiveTokens(state);
-  const known: Known = { tokens: new Set(now.map((t) => t.id)), vars: new Set(now.map((t) => tokenVar(t.id))), copied: new Set(copy.vars) };
+  const known: Known = {
+    list: now,
+    tokens: new Set(now.map((t) => t.id)),
+    vars: new Set(now.map((t) => tokenVar(t.id))),
+    copied: new Set(copy.vars)
+  };
   // A size's paste takes its state rules too: they change how it looks there.
   const scopes = scope === 'every' ? ALL_KEYS : keysAt(scope);
   const rows: PasteRow[] = [];
