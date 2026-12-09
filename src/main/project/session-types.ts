@@ -135,6 +135,32 @@ export interface HistoryFile {
    * the session's own History never carries it.
    */
   revision?: number;
+  /**
+   * The design state of each conversation branch (#5168), by conversation ID: kept with History so a save moves the
+   * head of the branch it belongs to in the same journal as its documents. Absent when no conversation is a branch.
+   */
+  branches?: Record<string, BranchState>;
+  /**
+   * The design state each recent chat turn left (#5168), by its run ID, oldest first and at most HISTORY_LIMIT: what a
+   * fork from that turn starts from. A turn no longer listed has aged out, and so has its state.
+   */
+  turnStates?: TurnState[];
+}
+
+/**
+ * A conversation branch's design state (#5168): each a ref, the hash of a stored manifest of the site's canonical
+ * documents (design-state.ts). `base` is where it was forked, `head` where its committed changes have taken it. Both
+ * are null for a fork from a turn whose state had aged out of History, until a change of its own gives it a head.
+ */
+export interface BranchState {
+  base: string | null;
+  head: string | null;
+}
+
+/** The design state a chat turn left (#5168): its run, and the ref of the site as the turn ended. */
+export interface TurnState {
+  runId: string;
+  ref: string;
 }
 
 /**
@@ -160,6 +186,8 @@ export interface ActiveRunInfo {
    * (null: none), the text the run left (null: removed), and every version (by hash) it put there.
    */
   files: Map<string, { before: string | null; after: string | null; written: Set<string | null> }>;
+  /** The conversation the run's request was made in (#5168), whose branch its committed changes move: null for none. */
+  conversationId: string | null;
 }
 
 /**
@@ -243,6 +271,12 @@ export interface CommitOptions {
   guard?: (next: ProjectState | null) => ToolError | null;
   /** The change passed Content mode's check (#2403): its History step says so (HistoryEntry.contentMode). */
   contentMode?: boolean;
+  /**
+   * The conversation whose branch the change belongs to (#5168), when it is not the one open as the change is saved: a
+   * command that saves only once something else is done says where it was asked (ProjectSession.branchNow). null: no
+   * branch's, as for an AI request's rollback, which commits nothing of one.
+   */
+  branch?: string | null;
 }
 
 /** How a change is saved (ProjectSession.persist). */

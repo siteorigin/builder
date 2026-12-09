@@ -843,6 +843,8 @@ export class AssetCoordinator {
     const record = s.state.assets.assets[assetId];
     if (record?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
     const name = record.name.trim() || 'The image';
+    // The conversation it was asked in (#5168): the copy saves into its branch, whichever is open once it is made.
+    const branch = s.branchNow();
     const buf = await readLibraryImage(s.dir, record);
     if (!buf) return { ok: false, message: `The original file of ${name} is missing. Locate it first.` };
     return this.serialImport(() =>
@@ -887,7 +889,8 @@ export class AssetCoordinator {
             return { ok: true, assetId: made.record.id, message: `${made.record.name} is already in Assets.` };
           // Only on top of the project as it was when the copy was written (or now, when nothing was written); an
           // unrelated change meanwhile is no reason to fail, as long as both pictures are as they were.
-          const apply = (expectedRevision: number) => s.apply({ operations: opsNow(), expectedRevision }, { label, source: 'user' });
+          const apply = (expectedRevision: number) =>
+            s.apply({ operations: opsNow(), expectedRevision }, { label, source: 'user', branch });
           let r = await apply(at.revision >= 0 ? at.revision : s.revision);
           if (r.error?.code === 'STALE_REVISION' && fresh()) r = await apply(s.revision);
           if (r.error?.code === 'STALE_REVISION') return changed;

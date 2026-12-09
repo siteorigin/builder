@@ -19,6 +19,11 @@ export interface IpcBoundary {
   traced(error: unknown): string;
   /** The requests made so often that tracing each would crowd out the steps around them. */
   quiet: ReadonlySet<string>;
+  /**
+   * What a request is answered within, taken as it is admitted, before it waits for anything: the conversation the
+   * editor has open then, for the saves it makes (src/main/project/asked-branch.ts, #5168).
+   */
+  admit?: () => <T>(run: () => T) => T;
 }
 
 export interface HandleOptions {
@@ -31,7 +36,7 @@ export interface HandleOptions {
  * checked; one made while the theme packs are still being verified waits for them and is authorized again, unless the
  * channel is `anytime`.
  */
-export function createHandle({ ipcMain, authorize, after, trace, traced, quiet }: IpcBoundary) {
+export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, admit }: IpcBoundary) {
   let asked = 0;
   // The channel is taken from its name alone (NoInfer), so the handler is typed by it: its answers keep their literals.
   return function handle<C extends IpcChannel>(channel: C, fn: NoInfer<IpcHandler<C>>, { anytime = false }: HandleOptions = {}): void {
@@ -47,7 +52,8 @@ export function createHandle({ ipcMain, authorize, after, trace, traced, quiet }
       try {
         // Checked before anything of it runs, and before it waits for the packs: a refusal answers at once.
         const args = checkIpcArgs(channel, sent);
-        const run = () => fn(...args);
+        const within = admit?.();
+        const run = within ? () => within(() => fn(...args)) : () => fn(...args);
         answer = anytime ? run() : after(again, run);
       } catch (e) {
         if (!silent) trace('ipc', `#${id} ${channel} threw after ${Date.now() - at}ms: ${traced(e)}`);

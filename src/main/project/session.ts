@@ -17,6 +17,7 @@ import type {
   AiTurnReview,
   CloudCopy,
   ConflictChoice,
+  ConversationDesignState,
   FileText,
   MissingAssetFiles,
   PackageUsage,
@@ -161,6 +162,9 @@ import * as canonicalWrites from './session-writes';
 import { CLEAN_HASHES } from './session-writes';
 import * as sessionCommands from './session-commands';
 import * as undoHistory from './session-history';
+import * as conversationBranches from './session-branches';
+import type { BranchesHost, ForkStart, TurnDesign } from './session-branches';
+import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
 import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
 import { type KeptScan, type ScannedDoc, SETTLE_MS } from './settled-scan';
@@ -516,6 +520,14 @@ export class ProjectSession extends EventEmitter {
   private savedRevision = 0;
   private docs = new Map<string, string>();
   private history: HistoryFile = emptyHistory();
+  /** The conversation whose branch a save belongs to (#5168), as of the save's turn (session-branches.ts ownBranch). */
+  private branchOwner: string | null = null;
+  /** The conversation the editor has open now, which branchOwner becomes in its turn. */
+  private branchWanted: string | null = null;
+  /** Design states' hashes, stored blobs and manifests held between saves (design-state.ts). */
+  private readonly designCache = new DesignCache();
+  /** Forks started and not yet recorded or given up: the design states they hold are kept from any sweep meanwhile. */
+  private readonly designPins = new Set<ForkStart>();
   private generated: GeneratedManifest = { generator: GENERATOR_VERSION, files: {} };
   /** The files the app writes for each state an import check has asked about (writtenFiles). */
   private written = new WeakMap<ProjectState, Set<string> | null>();
@@ -1040,6 +1052,9 @@ export class ProjectSession extends EventEmitter {
       historyRevision(historyFile)
     );
     s.savedRevision = s.revision;
+    // A branch a crash left without its conversation keeps nothing from the first sweep (#5168). After the revision is
+    // known: letting it go rewrites History, which records the revision.
+    await s.reconcileBranches();
     loading();
     // Validate the final state (after any rollback) before generating anything from it.
     const validating = perf.span('session.open.validate');
@@ -3144,6 +3159,83 @@ export class ProjectSession extends EventEmitter {
   private blobsNamedOnDisk(files?: string[]): Promise<Set<string>> {
     return undoHistory.blobsNamedOnDisk(this.host, files);
   }
+
+  // -------------------------------------------------------------------------
+  // Conversation branches' design states (session-branches.ts, #5168)
+  // -------------------------------------------------------------------------
+
+  private committedDocs(): Map<string, string> {
+    return conversationBranches.committedDocs(this.host);
+  }
+  private designStateOf(docs: ReadonlyMap<string, string>): Promise<string> {
+    return conversationBranches.designStateOf(this.host, docs);
+  }
+  private designManifest(ref: string): Promise<Manifest | null> {
+    return conversationBranches.designManifest(this.host, ref);
+  }
+  private designRoots(): Promise<DesignRoots> {
+    return conversationBranches.designRoots(this.host);
+  }
+  /** The conversation the editor has open is `id`: saves queued from now belong to its branch, if it is one. */
+  ownBranch(id: string | null): Promise<void> {
+    return conversationBranches.ownBranch(this.host, id);
+  }
+  /** The conversation open now, for a command that saves only once something else is done (CommitOptions.branch). */
+  branchNow(): string | null {
+    return conversationBranches.branchNow(this.host);
+  }
+  private advanceBranch(
+    h: HistoryFile,
+    owner: string | null | undefined,
+    docs: ReadonlyMap<string, string>,
+    live?: boolean
+  ): Promise<HistoryFile | null> {
+    return conversationBranches.advanceBranch(this.host, h, owner, docs, live);
+  }
+  private runDesignState(
+    h: HistoryFile,
+    runId: string,
+    conversationId: string | null,
+    docs: ReadonlyMap<string, string>
+  ): Promise<HistoryFile> {
+    return conversationBranches.runDesignState(this.host, h, runId, conversationId, docs);
+  }
+  /** Record the design state chat turn `runId` left, unless its run's commit did. */
+  noteTurnState(runId: string): Promise<void> {
+    return conversationBranches.noteTurnState(this.host, runId);
+  }
+  private turnDesign(runId: string): Promise<TurnDesign> {
+    return conversationBranches.turnDesign(this.host, runId);
+  }
+  /** The design state chat turn `runId` left, or why it can't be had (aged out, or unreadable). */
+  turnDesignState(runId: string): Promise<TurnDesign> {
+    return conversationBranches.turnDesignState(this.host, runId);
+  }
+  /** A fork of conversation `parentId` is asked for: the design it starts from, held until it is recorded or given up. */
+  forkStart(parentId: string): Promise<ForkStart> {
+    return conversationBranches.forkStart(this.host, parentId);
+  }
+  /** Record fork `childId` of `parentId`, started as `start`, at its parent's latest reply (`turn` null) or reply run `turn.runId`. */
+  forkRecord(
+    start: ForkStart,
+    parentId: string,
+    childId: string,
+    turn: { runId?: string } | null,
+    parentRunId: string | null
+  ): Promise<ConversationDesignState> {
+    return conversationBranches.forkRecord(this.host, start, parentId, childId, turn, parentRunId);
+  }
+  /** A fork started as `start` that is not made after all: what it held, and the branches it made, are let go. */
+  forkAbandon(start: ForkStart, parentId: string, childId: string | null): Promise<void> {
+    return conversationBranches.forkAbandon(this.host, start, parentId, childId);
+  }
+  /** Conversations `ids` were deleted (all, for null): their branches go. */
+  dropBranches(ids: string[] | null): Promise<void> {
+    return conversationBranches.dropBranches(this.host, ids);
+  }
+  private reconcileBranches(): Promise<void> {
+    return conversationBranches.reconcileBranches(this.host);
+  }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);
   }
@@ -3184,7 +3276,7 @@ export class ProjectSession extends EventEmitter {
   }
   private storagePlan(h: HistoryFile): Promise<{
     info: StorageInfo;
-    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null;
+    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number>; turns: string[] } | null;
   }> {
     return undoHistory.storagePlan(this.host, h);
   }
@@ -3444,9 +3536,10 @@ export class ProjectSession extends EventEmitter {
     expectedRevision: number,
     reviewed?: { files: string[]; replaced: string[]; others?: string[] },
     stopped?: () => boolean,
-    forRun = false
+    forRun = false,
+    branch?: string | null
   ): Promise<RestoreVersionResult> {
-    return savedVersions.restoreNow(this.host, id, expectedRevision, reviewed, stopped, forRun);
+    return savedVersions.restoreNow(this.host, id, expectedRevision, reviewed, stopped, forRun, branch);
   }
   private putFilesBack(written: Array<{ path: string; hash: string; prior: string | null }>, aside: string): Promise<boolean> {
     return savedVersions.putFilesBack(this.host, written, aside);
@@ -3543,11 +3636,12 @@ export class ProjectSession extends EventEmitter {
   // AI runs: session-ai-runs.ts
   // -------------------------------------------------------------------------
 
-  beginRun(runId: string): Promise<string | null> {
-    return aiRuns.beginRun(this.host, runId);
+  /** `conversationId`: the conversation the request was made in (#5168), whose branch its committed changes move. */
+  beginRun(runId: string, conversationId: string | null = null): Promise<string | null> {
+    return aiRuns.beginRun(this.host, runId, conversationId);
   }
-  private runCheckpoint(runId: string): ActiveRunInfo {
-    return aiRuns.runCheckpoint(this.host, runId);
+  private runCheckpoint(runId: string, conversationId: string | null): ActiveRunInfo {
+    return aiRuns.runCheckpoint(this.host, runId, conversationId);
   }
   private writeRunMarker(docs: Map<string, string> = this.docs) {
     return aiRuns.writeRunMarker(this.host, docs);
@@ -3720,6 +3814,7 @@ export class ProjectSession extends EventEmitter {
     this.generation.clear();
     this.seenOnDisk.clear();
     this.contentHashes.clear();
+    this.designCache.clear();
     this.siteIcons.clear();
   }
 }
@@ -3732,7 +3827,8 @@ type SessionHost = SavedVersionsHost &
   ConflictsHost &
   WritesHost &
   CommandsHost &
-  HistoryHost;
+  HistoryHost &
+  BranchesHost;
 /**
  * The members of ProjectSession those modules use, each by its literal name, which is how TypeScript reads a private
  * member's type: SessionHostCheck fails to compile unless the session has every member their host interfaces name, with
@@ -3953,6 +4049,17 @@ type SessionSees = {
   writeRevision: ProjectSession['writeRevision'];
   writeRunMarker: ProjectSession['writeRunMarker'];
   writeState: ProjectSession['writeState'];
+  branchOwner: ProjectSession['branchOwner'];
+  branchWanted: ProjectSession['branchWanted'];
+  designCache: ProjectSession['designCache'];
+  designPins: ProjectSession['designPins'];
+  committedDocs: ProjectSession['committedDocs'];
+  designStateOf: ProjectSession['designStateOf'];
+  designManifest: ProjectSession['designManifest'];
+  designRoots: ProjectSession['designRoots'];
+  advanceBranch: ProjectSession['advanceBranch'];
+  runDesignState: ProjectSession['runDesignState'];
+  turnDesign: ProjectSession['turnDesign'];
   written: ProjectSession['written'];
   writtenFiles: ProjectSession['writtenFiles'];
   wroteWhole: ProjectSession['wroteWhole'];
@@ -3988,7 +4095,7 @@ function usableHistory(file: HistoryFile | null): HistoryFile {
   if (!file || file.schemaVersion !== SCHEMA_VERSION) return emptyHistory();
   // The revision it was written at is the project's (historyRevision), not History's.
   const { revision: _revision, ...history } = file;
-  return history;
+  return usableDesignStates(history);
 }
 
 /** What opening a project says of the cloud drives' conflict copies it found beside its documents (#3836). */

@@ -1421,7 +1421,10 @@ describe('forking a conversation (#5166)', () => {
     const fork = await env.orch.forkConversation('c_parent');
     expect(fork.id).toMatch(/^c_[a-z0-9]+$/);
     expect(fork.id).not.toBe('c_parent');
-    expect(env.stored(fork.id)).toEqual(fork);
+    // Its design state is main's, kept with the project's History (#5168): never in its file.
+    const { designState, ...saved } = fork;
+    expect(env.stored(fork.id)).toEqual(saved);
+    expect(designState).toEqual({ baseStateRef: expect.stringMatching(/^[a-f0-9]{64}$/), headStateRef: designState?.baseStateRef });
     expect(fork.messages).toEqual(env.stored('c_parent').messages);
     expect(fork.title).toBe('Fork of Make a launch checklist');
     expect(Date.parse(fork.createdAt)).toBeGreaterThan(Date.parse('2026-11-23T09:00:00.000Z'));
@@ -1786,5 +1789,124 @@ describe('forking a conversation (#5166)', () => {
     expect(first[0]).toContain('Summary of the earlier conversation');
     expect(first).toContain(pasted(3));
     for (const i of [0, 1, 2]) expect(first).not.toContain(pasted(i));
+  });
+
+  describe('design states (#5168)', () => {
+    const history = (dir: string) =>
+      JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+        branches?: Record<string, { base: string | null; head: string | null }>;
+      };
+    /** The site's name in stored design state `ref`. */
+    const siteName = (dir: string, ref: string | null) => {
+      const blob = (h: string) => readFileSync(join(dir, '.siteorigin', 'history', 'blobs', `${h}.json`), 'utf8');
+      const docs = (JSON.parse(blob(ref!)) as { docs: Record<string, string> }).docs;
+      return (JSON.parse(blob(docs['siteorigin/site.json'])) as { name: string }).name;
+    };
+    const rename = async (env: Awaited<ReturnType<typeof setup>>, name: string) =>
+      expect((await env.session.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename site' })).ok).toBe(true);
+    /** Ask in the open conversation's Ask mode, which changes nothing, and wait for it to be saved. */
+    const askOnly = async (env: Awaited<ReturnType<typeof setup>>, text: string) => {
+      const conv = (await env.orch.loadConversations()).active;
+      expect(await env.orch.send(text, { ...env.ctx, mode: 'ask' }, conv.id)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the question to be answered');
+      await until(() => existsSync(env.file(conv.id)) && env.stored(conv.id).messages.at(-2)?.text === text, 'the transcript to be saved');
+    };
+
+    it('starts a fork from the latest reply at the site as it stands, and one from an earlier reply where its turn left it', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      await rename(env, 'Renamed between');
+      await askOnly(env, 'What does the footer say?');
+      await env.ask('Add a footer');
+      // Saved after the latest reply: a fork from it starts from the project as it is asked for, not as the reply left it.
+      await rename(env, 'Renamed after');
+      const replies = env.stored(id).messages.filter((m) => m.role === 'assistant');
+
+      const early = await env.orch.forkConversation(id, { throughMessageId: replies[0].id });
+      expect(siteName(env.dir, early.designState!.baseStateRef)).toBe('Studio');
+      // A question that changed nothing starts its fork at the site as the question left it.
+      const asked = await env.orch.forkConversation(id, { throughMessageId: replies[1].id });
+      expect(siteName(env.dir, asked.designState!.baseStateRef)).toBe('Renamed between');
+      const latest = await env.orch.forkConversation(id);
+      expect(siteName(env.dir, latest.designState!.baseStateRef)).toBe('Renamed after');
+      for (const f of [early, asked, latest]) expect(f.designState!.headStateRef).toBe(f.designState!.baseStateRef);
+
+      // The parent, open in the editor, became a branch with its first change; forks of it are branches of their own.
+      const branches = history(env.dir).branches!;
+      expect(Object.keys(branches).sort()).toEqual([id, early.id, asked.id, latest.id].sort());
+      expect(branches[id].base).toBeNull();
+      expect(siteName(env.dir, branches[id].head)).toBe('Renamed after');
+      expect(branches[early.id]).toEqual({ base: early.designState!.baseStateRef, head: early.designState!.baseStateRef });
+    });
+
+    it('moves the head of the conversation open in the editor as the author saves, and keeps the others where they were', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      const fork = await env.orch.forkConversation(id);
+      await rename(env, 'In the parent');
+      let branches = history(env.dir).branches!;
+      expect(siteName(env.dir, branches[id].head)).toBe('In the parent');
+      expect(branches[fork.id].head).toBe(fork.designState!.baseStateRef);
+
+      await env.orch.openConversation(fork.id);
+      await rename(env, 'In the fork');
+      branches = history(env.dir).branches!;
+      expect(siteName(env.dir, branches[fork.id].head)).toBe('In the fork');
+      expect(siteName(env.dir, branches[id].head)).toBe('In the parent');
+    });
+
+    it('starts a fork asked for before a save lands without it, and the parent open in the editor takes the save', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      const release = hold(env.orch);
+      const forking = env.orch.forkConversation(id);
+      await rename(env, 'Saved meanwhile');
+      release();
+      const fork = await forking;
+      expect(siteName(env.dir, fork.designState!.baseStateRef)).toBe('Studio');
+      const branches = history(env.dir).branches!;
+      expect(siteName(env.dir, branches[id].head)).toBe('Saved meanwhile');
+      expect(branches[fork.id].head).toBe(fork.designState!.baseStateRef);
+    });
+
+    it('makes a fork from a reply whose turn has aged out, saying its design can’t be rewound there', async () => {
+      const env = await setup();
+      env.write(three('c_parent'));
+      const fork = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta0' });
+      expect(fork.messages).toHaveLength(2);
+      expect(fork.designState).toEqual({ baseStateRef: null, headStateRef: null, unavailable: 'history-pruned' });
+      expect(history(env.dir).branches![fork.id]).toEqual({ base: null, head: null });
+    });
+
+    it('lets go of a deleted conversation’s branch, and of every branch when the history is cleared', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      const fork = await env.orch.forkConversation(id);
+      const other = await env.orch.forkConversation(id);
+      await env.orch.deleteConversation(fork.id);
+      expect(Object.keys(history(env.dir).branches!).sort()).toEqual([id, other.id].sort());
+      // The one open in the editor too.
+      await env.orch.deleteConversation(id);
+      expect(Object.keys(history(env.dir).branches!)).toEqual([other.id]);
+      await env.orch.forkConversation(other.id);
+      await env.orch.clearHistory();
+      expect(history(env.dir).branches).toBeUndefined();
+    });
+
+    it('records no branch for a fork that fails, nor for the parent it made one as it was asked for', async () => {
+      const env = await setup();
+      env.write(three('c_parent'));
+      await env.orch.openConversation('c_parent');
+      let current = true;
+      const release = hold(env.orch);
+      const forking = env.orch.forkConversation('c_parent', undefined, () => current);
+      // The parent, open in the editor, became a branch as the fork was asked for.
+      await until(() => existsSync(join(env.dir, '.siteorigin', 'history', 'history.json')), 'the parent to become a branch');
+      expect(Object.keys(history(env.dir).branches!)).toEqual(['c_parent']);
+      current = false;
+      release();
+      await expect(forking).rejects.toThrow(/not forked/);
+      await until(() => history(env.dir).branches === undefined, 'the branch to be let go');
+    });
   });
 });
