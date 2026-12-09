@@ -808,7 +808,7 @@ export function Chat() {
   // the one Settings choose for the next message.
   const inFlight = runHere ? turnRecipient(working) : null;
   /** A turn has started and not ended, even before its status arrives (a local server can take a while to answer). */
-  const pending = busy || running || !!(working && !working.result);
+  const pending = running || !!(working && !working.result);
   // With no local model chosen, the server's first model takes the next message: asked whenever it may have changed
   // (another conversation, a finished run, coming back to the app), so a server that now runs another model is a switch.
   const autoLocal =
