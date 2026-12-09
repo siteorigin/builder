@@ -31,14 +31,26 @@ describe('border tokens in the generated CSS (#3531)', () => {
     expect(CONSENT_CSS).toMatch(/:where\(\.so-consent\)[^}]*border-block-end: 1px solid var\(--so-color-border, /);
   });
 
-  it("lets a theme set the shop gallery ratio and the shop controls' edge (#5041)", () => {
+  it('lets a theme set the shop gallery ratio and the shop controls edge (#5041)', () => {
     const file = (name: string) => SHOP_FILES.find(([n]) => n === name)?.[1] ?? '';
-    expect(file('ShopGallery.svelte')).toContain('aspect-ratio: var(--so-shop-gallery-ratio, 1);');
-    const edge = 'var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent))';
-    expect(file('ShopOptions.svelte').split(`border: 1px solid ${edge}`)).toHaveLength(4);
-    expect(file('ShopPurchase.svelte')).toContain(`border: 1px solid ${edge}`);
-    for (const name of ['ShopOptions.svelte', 'ShopPurchase.svelte']) expect(file(name)).not.toContain('currentColor 45%');
-    expect(SHOPIFY_CART_CSS).not.toContain('var(--so-color-border, color-mix(in srgb, currentColor 25%');
+    const rule = (name: string, selector: string) =>
+      file(name).match(new RegExp(`\n\t${selector.replace(/\./g, '\\.')}(?: [^{]*)? \\{([^}]*)\\}`))?.[1] ?? '';
+    const edge = 'border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));';
+    expect(rule('ShopGallery.svelte', '.shop-gallery__image')).toContain('aspect-ratio: var(--so-shop-gallery-ratio, 1);');
+    expect(file('ShopGallery.svelte').match(/aspect-ratio:/g)).toHaveLength(1);
+    for (const [name, selector] of [
+      ['ShopOptions.svelte', '.shop-options__value'],
+      ['ShopOptions.svelte', '.shop-options__swatch'],
+      ['ShopOptions.svelte', '.shop-options__select'],
+      ['ShopPurchase.svelte', '.shop-buy__quantity']
+    ] as const) {
+      expect(rule(name, selector), selector).toContain(edge);
+    }
+    expect(file('ShopFilters.svelte')).toContain(edge);
+    for (const [name, source] of SHOP_FILES) expect(source, name).not.toContain('currentColor 45%');
+    const cartEdge = String.raw`border: 1px solid var\(--so-color-control-edge, color-mix\(in srgb, currentColor 52%, transparent\)\)`;
+    expect(SHOPIFY_CART_CSS).toMatch(new RegExp(String.raw`:where\(\.so-cart__quantity\)[^}]*${cartEdge}`));
+    expect(SHOPIFY_CART_CSS).toMatch(new RegExp(String.raw`:where\(\.so-cart__discount input\)[^}]*${cartEdge}`));
   });
 
   it('never puts a --so-border-* token after a width and style anywhere in the generator', () => {
