@@ -454,6 +454,10 @@ describe('the catalogue key', () => {
     expect(Object.keys(TRUSTED_PACK_KEYS)).toEqual(['siteorigin-release-2026']);
     expect(Object.keys(TRUSTED_CATALOGUE_KEYS)).toEqual(['siteorigin-catalogue-2026']);
     for (const pem of [...Object.values(TRUSTED_PACK_KEYS), ...Object.values(TRUSTED_CATALOGUE_KEYS)]) expect(ed25519(pem)).toBe('ed25519');
+    // Each under its own ID: the keys published on #4978, never swapped.
+    const raw = (pem: string) => createPublicKey(pem).export({ type: 'spki', format: 'der' }).toString('base64');
+    expect(raw(TRUSTED_PACK_KEYS['siteorigin-release-2026'])).toBe('MCowBQYDK2VwAyEAsVsH7wOVgs5ieiChj7xaiq3M32a/unuNxj1bdV2sbrY=');
+    expect(raw(TRUSTED_CATALOGUE_KEYS['siteorigin-catalogue-2026'])).toBe('MCowBQYDK2VwAyEAOS8ePMNrzqbh3IHonInF0f1M0DKvXklaDpnU6MHOjNk=');
     // An index under the release key's ID is refused before its signature is read, and so is a release under the
     // catalogue key's: neither key is looked up in the other's list.
     const asRelease = verifyCatalogueIndex(signed(index(), keys, 'siteorigin-release-2026'), { seen: null, now: NOW });

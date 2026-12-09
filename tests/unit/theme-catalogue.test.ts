@@ -854,9 +854,10 @@ describe('where a launch reads the catalogue', () => {
     expect(themeCatalogueSource({}, { packaged: false, automated: false })).toMatchObject({ kind: 'off' });
     expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged: false, automated: false })).toEqual(production);
     expect(themeCatalogueSource({}, { packaged: true, automated: true })).toMatchObject({ kind: 'off' });
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged: true, automated: true })).toMatchObject({
-      kind: 'off'
-    });
+    for (const packaged of [true, false])
+      expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged, automated: true })).toMatchObject({
+        kind: 'off'
+      });
   });
 
   it('takes only an https folder with nothing secret in its address', () => {
