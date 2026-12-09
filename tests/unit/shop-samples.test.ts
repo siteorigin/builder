@@ -331,7 +331,7 @@ describe('the sample shop in the project', () => {
     renamed.site.shopSamples!.products![0].title = 'Seeded loaf';
     expect(websitePrint(renamed)).toEqual(websitePrint(s));
     const retitled = structuredClone(s);
-    retitled.site.siteName = 'Another bakery';
+    retitled.site.name = 'Another bakery';
     expect(websitePrint(retitled)).not.toEqual(websitePrint(s));
   });
 
