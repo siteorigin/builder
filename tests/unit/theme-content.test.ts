@@ -85,7 +85,11 @@ const CONTENT: ThemeContent = {
             entries: [{ title: 'First post', featuredImage: '@media:room' }],
             inMenu: true
           }
-        ]
+        ],
+        shopSamples: {
+          collections: [{ handle: 'bread', title: 'Bread by {siteName}', image: { assetId: '@media:room' }, products: ['loaf'] }],
+          products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId: '@media:room', alt: 'A loaf' }] }]
+        }
       },
       { header: (b) => [b.place('shell.header')], footer: (b) => [b.place('shell.footer', { tagline: 'Made by {siteName}' })] }
     )
@@ -257,11 +261,24 @@ describe('site kits', () => {
     const footer = Object.values(s.site.shell.footer.nodes)[0] as InstanceNode;
     expect(footer.props.tagline).toBe('Made by Kowhai Studio');
     expect(s.manifest.starterKit).toEqual({ theme: 'foundation', kit: 'mini' });
+    // Its sample shop (#5045), its pictures the theme's, as the site's own.
+    expect(s.site.shopSamples).toEqual({
+      collections: [
+        { handle: 'bread', title: 'Bread by Kowhai Studio', image: { assetId, alt: 'A bright room with a long table' }, products: ['loaf'] }
+      ],
+      products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId, alt: 'A loaf' }] }]
+    });
+    expect(validateState(s).filter((d) => d.code === 'SHOP_SAMPLES_INVALID')).toEqual([]);
   });
 
   it('without sample pictures make no library records and leave pictures empty', () => {
     const s = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
     expect(Object.keys(s.assets.assets)).toEqual([]);
+    // The sample shop shows its products and collections with none.
+    expect(s.site.shopSamples).toEqual({
+      collections: [{ handle: 'bread', title: 'Bread by Kowhai Studio', products: ['loaf'] }],
+      products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [] }]
+    });
     const home = Object.values(s.pages).find((p) => p.route === '/')!;
     expect((instances(s, home.id)[0].props.image as ImageValue).assetId).toBeNull();
   });
