@@ -862,7 +862,15 @@ describe('a variant’s thumbnail (#3464)', () => {
     const state = createStarterState('showcase', 'Bakery', false, 'foundation');
     const grid = Object.values(state.components).find((d) => d.componentId === 'shop.collection-grid')!.id;
     const hero = Object.values(state.components).find((d) => d.componentId === 'hero.split')!.id;
-    state.assets.assets.cover = { id: 'cover', name: 'c.webp', file: 'static/images/c.webp', mime: 'image/webp', kind: 'image', bytes: 1, hash: 'one' } as never;
+    state.assets.assets.cover = {
+      id: 'cover',
+      name: 'c.webp',
+      file: 'static/images/c.webp',
+      mime: 'image/webp',
+      kind: 'image',
+      bytes: 1,
+      hash: 'one'
+    } as never;
     const before = keyContent(state, grid);
     const heroBefore = keyContent(state, hero);
     state.site.shopSamples = { collections: [{ handle: 'bread', title: 'Bread', image: { assetId: 'cover' } }] };
@@ -874,7 +882,13 @@ describe('a variant’s thumbnail (#3464)', () => {
     // A component that is not a shop's shows none of it.
     expect(keyContent(state, hero)).toBe(heroBefore);
     // A site with a store reads that instead.
-    const connected = { ...state, site: { ...state.site, shopify: { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' } } } as ProjectState;
+    const connected = {
+      ...state,
+      site: {
+        ...state.site,
+        shopify: { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' }
+      }
+    } as ProjectState;
     expect(keyContent(connected, grid)).toBe(keyContent({ ...connected, site: { ...connected.site, shopSamples: undefined } }, grid));
   });
 

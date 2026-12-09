@@ -20,7 +20,8 @@ export const MAX_SAMPLE_COLLECTIONS = 48;
 
 const text = (max: number) => z.string().max(max);
 const handle = z.string().refine(isShopifyHandle, 'is not a Shopify handle (lowercase letters, digits, hyphens and underscores)');
-const gid = (type: ShopifyGidType) => z.string().refine((v) => isShopifyGid(v, type), `is not a Shopify ${type} ID (gid://shopify/${type}/…)`);
+const gid = (type: ShopifyGidType) =>
+  z.string().refine((v) => isShopifyGid(v, type), `is not a Shopify ${type} ID (gid://shopify/${type}/…)`);
 /** An amount as Shopify writes one: `24`, `24.0`, `24.50`. */
 const amount = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/, 'is not an amount such as "24.00"');
 

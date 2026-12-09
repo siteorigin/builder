@@ -576,9 +576,18 @@ export function collectionList(props) {
   return storeRead(() => {
     const first = Math.min(48, Math.max(1, Math.round(Number(props().count)) || 6));
     if (ownCollections) {
-      const rows = (Array.isArray(props().collections) ? props().collections : []).map((c) => c?.collection).filter((b) => b?.kind === 'collection');
+      const rows = (Array.isArray(props().collections) ? props().collections : [])
+        .map((c) => c?.collection)
+        .filter((b) => b?.kind === 'collection');
       const sample = rows.length ? samplesNamed(ownCollections, rows, 'collection') : ownCollections.slice(0, first);
-      return { key: keyOf('site collections', sample.map((c) => c.id)), sampled: true, sample };
+      return {
+        key: keyOf(
+          'site collections',
+          sample.map((c) => c.id)
+        ),
+        sampled: true,
+        sample
+      };
     }
     const ids = [
       ...new Set(

@@ -43,7 +43,17 @@ const BAKERY: ShopSamples = {
 };
 
 const picture = (id: string, file: string): AssetRecord =>
-  ({ id, name: file, file: `static/images/${file}`, mime: 'image/webp', kind: 'image', bytes: 10, width: 800, height: 600, hash: id }) as AssetRecord;
+  ({
+    id,
+    name: file,
+    file: `static/images/${file}`,
+    mime: 'image/webp',
+    kind: 'image',
+    bytes: 10,
+    width: 800,
+    height: 600,
+    hash: id
+  }) as AssetRecord;
 
 /** The showcase (every shop component placed), with no store, a bakery's samples (null: none) and their pictures. */
 function bakery(samples: unknown = structuredClone(BAKERY), shopify?: ShopifyConnection): ProjectState {
@@ -91,7 +101,9 @@ describe('reading a sample shop', () => {
         ]
       })
     ).toBe('products.0.options make 121 combinations, more than 100');
-    expect(problem({ products: [{ ...bun, options: [{ name: 'A', values: ['x', 'x'] }] }] })).toBe('products.0.options.0.values name "x" twice');
+    expect(problem({ products: [{ ...bun, options: [{ name: 'A', values: ['x', 'x'] }] }] })).toBe(
+      'products.0.options.0.values name "x" twice'
+    );
     expect(problem({ products: [bun], extra: true })).not.toBeNull();
     expect(problem([])).not.toBeNull();
   });

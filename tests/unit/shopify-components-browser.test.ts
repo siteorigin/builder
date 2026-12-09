@@ -254,7 +254,11 @@ function bakery(): ProjectState {
   return s;
 }
 /** A binding a site kept from a store it is no longer connected to: its ID is the store's, not the samples'. */
-const bound = (kind: 'collection' | 'product', handle: string, id = `gid://shopify/${kind === 'product' ? 'Product' : 'Collection'}/999`) => ({
+const bound = (
+  kind: 'collection' | 'product',
+  handle: string,
+  id = `gid://shopify/${kind === 'product' ? 'Product' : 'Collection'}/999`
+) => ({
   kind,
   connectionId: 'gone',
   id,
@@ -982,7 +986,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const titles = (page: Page, selector: string) => page.locator(selector).allInnerTexts();
 
     it('shows the collections a section is bound to, in its order, with their covers and addresses', async () => {
-      const rows = [{ collection: bound('collection', 'cakes') }, { collection: bound('collection', 'bread', 'gid://shopify/Collection/1') }];
+      const rows = [
+        { collection: bound('collection', 'cakes') },
+        { collection: bound('collection', 'bread', 'gid://shopify/Collection/1') }
+      ];
       const { page, asked, errors } = await open('collections', { collections: rows }, () => null, { script: editorBakery });
       try {
         await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Cakes', 'Bread']);
@@ -992,7 +999,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         ]);
         expect(await page.locator('img.collection-grid__image').getAttribute('src')).toBe('/images/bread.webp');
         // Another choice of collections, in the same placement, shows those: a binding the samples don't have shows nothing.
-        await page.evaluate(`window.change(${JSON.stringify({ collections: [{ collection: bound('collection', 'pastries') }, { collection: bound('collection', 'cookies') }] })})`);
+        await page.evaluate(
+          `window.change(${JSON.stringify({ collections: [{ collection: bound('collection', 'pastries') }, { collection: bound('collection', 'cookies') }] })})`
+        );
         await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Pastries']);
         // None chosen: the site's first ones, as many as the section shows.
         await page.evaluate(`window.change(${JSON.stringify({ collections: [], count: 2 })})`);

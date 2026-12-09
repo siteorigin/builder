@@ -774,14 +774,12 @@ function shopSamplesDiagnostics(state: ProjectState): Diagnostic[] {
     const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     return !asset || !isPictureAsset(asset);
   });
-  return missing.map(
-    (id): Diagnostic => ({
+  return missing.map((id): Diagnostic => ({
     severity: 'warning',
     code: 'SHOP_SAMPLES_INVALID',
     message: `The site’s sample shop shows the image “${id}”, which is not an image in the project, so the editor shows it with no picture.`,
     site: `shopSamples:${id}`
-  })
-  );
+  }));
 }
 
 /** Component definitions (computed lists, UI state, designs and their bindings) and the links their defaults hold. */

@@ -136,7 +136,13 @@ function sampleImage(state: ProjectState, img: ShopSampleImage | undefined, fall
   if ('url' in img) return { id: null, url: img.url, altText: alt, width: img.width ?? null, height: img.height ?? null };
   const asset = Object.hasOwn(state.assets.assets, img.assetId) ? state.assets.assets[img.assetId] : undefined;
   if (!asset || !isPictureAsset(asset) || typeof asset.file !== 'string' || !asset.file) return null;
-  return { id: null, url: '/' + asset.file.replace(/^static\//, ''), altText: alt, width: asset.width ?? null, height: asset.height ?? null };
+  return {
+    id: null,
+    url: '/' + asset.file.replace(/^static\//, ''),
+    altText: alt,
+    width: asset.width ?? null,
+    height: asset.height ?? null
+  };
 }
 
 /** Every combination of the options' values, in order: one empty combination for a product with none. */
@@ -201,16 +207,14 @@ export function siteShopSamples(state: ProjectState): SiteSampleShop | null {
   if (!read?.ok) return null;
   const products = (read.samples.products ?? []).map((p) => sampleProduct(state, p));
   const byHandle = new Map(products.map((p) => [p.handle, p.id]));
-  const collections = (read.samples.collections ?? []).map(
-    (c): SiteSampleCollection => ({
-      id: c.id ?? `gid://shopify/Collection/site-${c.handle}`,
-      handle: c.handle,
-      title: c.title,
-      description: c.description ?? '',
-      image: sampleImage(state, c.image, c.title),
-      products: (c.products ?? []).flatMap((h) => (byHandle.has(h) ? [byHandle.get(h)!] : []))
-    })
-  );
+  const collections = (read.samples.collections ?? []).map((c): SiteSampleCollection => ({
+    id: c.id ?? `gid://shopify/Collection/site-${c.handle}`,
+    handle: c.handle,
+    title: c.title,
+    description: c.description ?? '',
+    image: sampleImage(state, c.image, c.title),
+    products: (c.products ?? []).flatMap((h) => (byHandle.has(h) ? [byHandle.get(h)!] : []))
+  }));
   if (!products.length && !collections.length) return null;
   return { collections: collections.length ? collections : null, products: products.length ? products : null };
 }
