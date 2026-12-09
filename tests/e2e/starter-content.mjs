@@ -298,11 +298,14 @@ try {
   await win.getByRole('button', { name: /^New project…/ }).click();
   const form = win.getByRole('dialog', { name: 'New project' });
   await form.waitFor();
+  // Development runs offer the showcase apart from the gallery's designs (#4988).
+  await form.getByRole('button', { name: 'Component showcase' }).click();
+  await form.getByRole('button', { name: 'Use this design' }).click();
+  await form.getByRole('button', { name: 'Project options' }).click();
   await eventually(async () =>
     assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
   );
   await form.getByLabel('Project name').fill('Every Part');
-  await form.getByRole('radio', { name: 'Component showcase' }).click();
   assert.equal(
     await form.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked'),
     'true',

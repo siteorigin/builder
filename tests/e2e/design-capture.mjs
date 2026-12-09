@@ -77,9 +77,8 @@ await win
   .getByRole('button', { name: /New project/ })
   .first()
   .click();
-await win.waitForSelector('.modal');
-await win.fill('input[placeholder^="For example"]', 'Harbour Lane Studio');
-await shot('new-project', '.starter-grid');
+await win.waitForSelector('.modal .design-grid');
+await shot('new-project', '.design-grid');
 await closeModal();
 
 // Seed recents: a blank site with a long name, then the business starter we edit in.

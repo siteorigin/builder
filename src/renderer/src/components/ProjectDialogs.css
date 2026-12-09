@@ -1,9 +1,14 @@
 @layer components {
   /* ---------- New project, setup, Trust this project, Unpacking ---------- */
-  /* New project is wide enough to draw the site at nearly its thumbnails' own size, so a theme reads at a glance; it
-     still fits the smallest window (1100px). Setup shows the starter beside its steps and needs less. */
+  /* New project is wide enough for a gallery of four designs a row, or a design's desktop and phone pictures side by
+     side; it still fits the smallest window (1100px). Setup shows the starter beside its steps and needs less. */
   .modal:has(> .modal-body > .new-project-form) {
     width: min(960px, calc(100vw - 48px));
+  }
+  /* The body scrolls as the gallery grows, and keeps a classic scrollbar's room whatever it shows, so nothing shifts
+     sideways as the search narrows the cards to fewer rows (#2143). */
+  .modal-body:has(> .new-project-form) {
+    scrollbar-gutter: stable;
   }
   .modal:has(> .modal-body > .setup) {
     width: min(720px, calc(100vw - 48px));
@@ -31,19 +36,6 @@
   .np-wordpress b {
     color: var(--text);
     font-weight: 600;
-  }
-  /* Name and folder are one decision, side by side so the starting point below has the height; a problem with either
-     spans both. */
-  /* Two equal columns on the starters' own grid, so the name stands over the first starter and the folder over the
-     second. */
-  .np-identity {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 12px;
-  }
-  .np-identity > .scope-note {
-    grid-column: 1 / -1;
   }
   .np-path-row {
     display: flex;
@@ -197,329 +189,6 @@
     min-width: 0;
   }
 
-  .np-start {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  /* Several themes (installed packs, development runs): the theme heads the choice it changes, as a row of cards that
-     compare at a glance (#3756), and the chosen one's description beneath them. Two lines are kept for the description
-     whichever theme is chosen, so switching never moves the previews. */
-  .np-theme {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    column-gap: 10px;
-    row-gap: 6px;
-    margin-bottom: 6px;
-  }
-  .np-theme > .field-label {
-    line-height: 30px;
-  }
-  .np-theme > .np-theme-about {
-    grid-column: 2;
-  }
-  .np-theme-about {
-    min-height: calc(2 * 18px);
-    margin: 0;
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
-  .np-theme-later {
-    color: var(--text-3);
-  }
-  /* One row of cards of one width, wide enough for most names on two lines; more themes than fit scroll sideways, so
-     the previews below keep their height. The padding keeps a focus ring's gap inside the scroller. */
-  .theme-row {
-    position: relative;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 264px;
-    gap: 8px;
-    min-width: 0;
-    margin: -4px;
-    padding: 4px;
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-  .theme-card {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    padding-block: 8px;
-    padding-inline: 8px 24px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--border-control);
-    background: var(--raised);
-    color: var(--text);
-    text-align: start;
-    transition:
-      border-color 120ms,
-      box-shadow 120ms;
-  }
-  .theme-card:hover:not([aria-checked='true']) {
-    background: color-mix(in srgb, var(--text) 5%, var(--raised));
-  }
-  .theme-card:hover:not([aria-checked='true']) .mark {
-    box-shadow: inset 0 0 0 1.5px var(--text-2);
-  }
-  .theme-card[aria-checked='true'] {
-    border-color: var(--accent);
-  }
-  .theme-card[aria-checked='true']::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: calc(var(--r-md) - 1px);
-    box-shadow: inset 0 0 0 1px var(--accent);
-    pointer-events: none;
-  }
-  .theme-card:focus-visible {
-    outline-offset: 2px;
-  }
-  /* The theme's page colour with "Aa" in its display face and text colour, over its brand, accent and inverse colours:
-     light in either app theme, since it is the site's look, not the app's. */
-  .theme-sample {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    width: 44px;
-    height: 44px;
-    padding: 5px 5px 6px;
-    border-radius: 6px;
-    background: var(--raised);
-    color: var(--text);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
-    overflow: hidden;
-  }
-  /* A picture of the site's colours, kept in forced colours as an image is. */
-  .theme-sample {
-    forced-color-adjust: none;
-  }
-  .theme-sample-type {
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-  .theme-sample-swatches {
-    display: flex;
-    gap: 3px;
-  }
-  .theme-sample-swatches > i {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
-  }
-  /* The whole name, wrapped rather than cut off, and room for two lines of it on every card so the row keeps one height. */
-  .theme-copy {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    min-height: calc(2 * 17px + 2px + 16px);
-  }
-  .theme-copy strong {
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 17px;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-  }
-  .theme-meta {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-2);
-  }
-  .theme-card .mark {
-    position: absolute;
-    top: 8px;
-    inset-inline-end: 8px;
-    width: 14px;
-    height: 14px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px var(--border-control);
-  }
-  .theme-card[aria-checked='true'] .mark {
-    background: var(--accent-fill);
-    box-shadow: none;
-    color: var(--on-accent);
-  }
-  .theme-card .mark svg {
-    width: 10px;
-    height: 10px;
-    stroke-width: 3;
-  }
-  @media (forced-colors: active) {
-    .theme-card .mark {
-      border: 1.5px solid CanvasText;
-      box-shadow: none;
-    }
-    .theme-card[aria-checked='true'] .mark {
-      forced-color-adjust: none;
-      border-color: Highlight;
-      background: Highlight;
-      color: HighlightText;
-    }
-    .theme-card[aria-checked='true'] {
-      border-color: Highlight;
-    }
-    .theme-card[aria-checked='true']::after {
-      box-shadow: none;
-      border: 1px solid Highlight;
-    }
-  }
-  /* The choice's label, and with one theme what the previews are drawn in, said quietly on the same line: it is a
-     fact about the starters, not a setting. */
-  .np-start-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-  .np-start-head > .field-label {
-    flex: none;
-  }
-  .np-preview-kit {
-    flex: none;
-    margin-inline-start: auto;
-    font-size: 12px;
-  }
-  .np-theme-note {
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    font-size: 12px;
-    color: var(--text-3);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .np-theme-note .np-theme-name {
-    color: var(--text-2);
-    font-weight: 500;
-  }
-  /* The starters side by side as equals, each drawing its pages at the same scale, so they compare at a glance. A theme
-     may ship any number of them, so the grid wraps rather than squeezing a card under a readable width (#3757): the
-     usual five fit one row of the 960px dialog, and any more start a second. */
-  .starter-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
-  }
-  .starter-card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 0;
-    border-radius: var(--r-md);
-    border: 1px solid var(--border-control);
-    background: var(--raised);
-    color: var(--text);
-    text-align: start;
-    overflow: hidden;
-    transition:
-      border-color 120ms,
-      box-shadow 120ms;
-  }
-  /* Hover keeps the control edge and lifts the surface, and the empty ring firms up. */
-  .starter-card:hover:not([aria-checked='true']) {
-    background: color-mix(in srgb, var(--text) 5%, var(--raised));
-  }
-  .starter-card:hover:not([aria-checked='true']) .mark {
-    box-shadow: inset 0 0 0 1.5px var(--text-2);
-  }
-  .starter-card[aria-checked='true'] {
-    border-color: var(--accent);
-  }
-  /* The selected ring is two pixels all the way round, the second drawn inside, so a focus ring keeps its full gap. */
-  .starter-card[aria-checked='true']::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: calc(var(--r-md) - 1px);
-    box-shadow: inset 0 0 0 1px var(--accent);
-    pointer-events: none;
-  }
-  .starter-card:focus-visible {
-    outline-offset: 2px;
-  }
-  .starter-card .copy {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--border);
-  }
-  .starter-card .title-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    min-width: 0;
-  }
-  /* A radio's own mark: an empty ring, filled with a check when chosen, so the choice never rests on colour alone. */
-  .starter-card .mark {
-    width: 16px;
-    height: 16px;
-    flex: none;
-    margin-top: calc((1lh - 16px) / 2);
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px var(--border-control);
-  }
-  .starter-card[aria-checked='true'] .mark {
-    background: var(--accent-fill);
-    box-shadow: none;
-    color: var(--on-accent);
-  }
-  .starter-card .mark svg {
-    width: 11px;
-    height: 11px;
-    stroke-width: 3;
-  }
-  /* Forced colours drop the ring drawn as a shadow: the empty mark takes a real edge, the chosen one the system's
-     selected colours, and the chosen card a Highlight edge. */
-  @media (forced-colors: active) {
-    .starter-card .mark {
-      border: 1.5px solid CanvasText;
-      box-shadow: none;
-    }
-    .starter-card[aria-checked='true'] .mark {
-      forced-color-adjust: none;
-      border-color: Highlight;
-      background: Highlight;
-      color: HighlightText;
-    }
-    .starter-card[aria-checked='true'] {
-      border-color: Highlight;
-    }
-    .starter-card[aria-checked='true']::after {
-      box-shadow: none;
-      border: 1px solid Highlight;
-    }
-  }
-  .starter-card strong {
-    min-width: 0;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .starter-card .blurb {
-    padding-inline-start: 24px;
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
-
   /* The starter's pages on a quiet desk, in the site's own colours and type (set inline from its theme), light in
      either app theme: Home tall on the left and running on below the card's edge, each other page's top beside it.
      The pages are cut by the card, never faded into it, so no app colour is painted over the site's. */
@@ -671,98 +340,331 @@
     font-family: var(--site-body, inherit);
     font-size: clamp(6.5px, 3.6cqw, 11px);
   }
-  /* New project's previews take what the window can spare, from a strip that still shows each page's top on the
-     smallest window to most of Home's first screen on a tall one, so a few pixels of height never step them. A
-     wrapped folder or a problem takes its own height from the previews (--np-extra), so Create stays where it was. The
-     budget is the dialog's own height limit (primitives.css: the window less its margin and any notice's band) less
-     --np-rest, the rest of the dialog at its spacing (head, fields, captions, option, footer). */
-  .new-project-form {
-    --np-rest: 372px;
-    --np-extra: 0px;
+  /* ---------- New project's first step: Choose a design (#4988) ---------- */
+  .np-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
-  .new-project-form:has(> .np-start > .np-theme) {
-    --np-rest: 498px;
-  }
-  /* The previews' height depends on whether the destination wraps (--np-extra), and the destination wraps by the body's
-     width, which a classic scrollbar takes from. Reserving the scrollbar's room always keeps that width fixed, so the
-     two never feed each other near the wrap point (#2143). */
-  .modal-body:has(> .new-project-form) {
-    scrollbar-gutter: stable;
-  }
-  /* The reserved gutter (--np-gutter, measured by the form) comes out of the body's right padding, so the form lines up
-     with the header and the footer's buttons. */
-  .modal-body:has(> .new-project-form) {
-    padding-inline-end: max(0px, calc(18px - var(--np-gutter, 0px)));
-  }
-  /* The previews give back the height of a problem and of a wrapped destination at every window size, up to their
-     ceiling as well as below it, so the dialog keeps its height and Create its place while a name is typed. */
-  .new-project-form .starter-art {
-    height: clamp(
-      80px,
-      calc(100vh - 32px - max(32px, var(--toast-band, 0px)) - var(--np-rest) - var(--np-extra)),
-      calc(300px - var(--np-extra))
-    );
-    container: np-art / size;
-  }
-  /* At its shallowest, Business shows About alone beside Home, whole enough to read, rather than two slivers. */
-  @container np-art (max-height: 150px) {
-    .starter-art .sheet.side:last-child:not(:first-child) {
-      display: none;
-    }
-    .starter-art .sheet.side:first-child {
-      border-radius: 3px 3px 0 0;
-      margin-bottom: -1px;
-    }
-  }
-  /* A blank site's one page at the scale of the other starters' Home, so the two compare page for page. */
-  .new-project-form .starter-art.blank .sheet.home {
-    flex-basis: 60%;
-  }
-  /* The minimum window: the tallest form (a problem with a wrapped destination) fits without scrolling. */
-  @media (max-height: 740px) {
-    /* The starters' label sits nearer its cards than the fields above it. */
-    .new-project-form {
-      --np-rest: 342px;
-      gap: 9px;
-    }
-    .new-project-form:has(> .np-start > .np-theme) {
-      --np-rest: 455px;
-    }
-    .new-project-form .np-start {
-      gap: 5px;
-    }
-    /* Rows closer, columns kept on the starters' 12px so the fields still stand over their cards. */
-    .new-project-form .np-identity {
-      row-gap: 6px;
-    }
-    .new-project-form .starter-art {
-      padding-top: 10px;
-    }
-    .new-project-form .starter-art.blank {
-      padding-bottom: 10px;
-    }
-    .new-project-form .np-theme {
-      row-gap: 4px;
-      margin-bottom: 2px;
-    }
-    .new-project-form .theme-card {
-      padding-block: 6px;
-    }
-    .starter-card .copy {
-      gap: 2px;
-      padding: 6px 12px 8px;
-    }
-  }
-
-  /* Either starter's option takes the same height, so switching never moves the buttons. The switch stays within the
-     first starter's width, beside its words rather than across the dialog. */
-  .np-option {
+  /* The search, and beside it the starting points that are no design. */
+  .np-gallery-head {
     display: flex;
     align-items: center;
-    gap: 16px;
     flex-wrap: wrap;
-    min-height: 42px;
+    gap: 8px 12px;
   }
+  .np-gallery-head > .np-search {
+    flex: 1 1 280px;
+    margin: 0;
+  }
+  .np-other-starts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+  /* The kinds of site, and in a preview the other starting points and themes: one quiet row of toggles that wraps. */
+  .np-types,
+  .np-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .np-type {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--raised);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .np-type:hover:not([aria-pressed='true']) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .np-type[aria-pressed='true'] {
+    border-color: var(--accent, var(--text));
+    background: var(--accent-soft, var(--active));
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--accent, var(--text));
+  }
+  @media (forced-colors: active) {
+    .np-type[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+  .np-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .np-offline {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  .np-offline-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 320px;
+  }
+  .np-offline-reason {
+    color: var(--text-3);
+  }
+  .np-offline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The designs as equals, each a card of the same size: as many a row as the dialog fits at a readable width, any
+     more on the rows below, which the body scrolls to. */
+  .design-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .design-grid > li {
+    display: flex;
+    min-width: 0;
+  }
+  .design-card {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    color: var(--text);
+    text-align: start;
+    overflow: hidden;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
+  }
+  .design-card:hover {
+    border-color: var(--text-3);
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  .design-card:focus-visible {
+    outline-offset: 2px;
+  }
+  .design-card > .starter-art,
+  .design-card > .kit-cover-card {
+    height: 150px;
+    flex: none;
+  }
+  .design-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .design-copy strong {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .design-theme {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .design-theme > .badge svg {
+    width: 12px;
+    height: 12px;
+  }
+  /* A catalogue kit with no picture to show: the same desk, with a quiet mark of a page. */
+  .starter-art.design-none {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--text-3);
+  }
+  .starter-art.design-none > svg {
+    width: 28px;
+    height: 28px;
+  }
+  .np-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 8px 0;
+    color: var(--text-2);
+  }
+  .np-empty > p {
+    margin: 0;
+  }
+
+  /* ---------- A design opened from the gallery ---------- */
+  .np-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .np-preview-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .np-preview-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .np-preview-title:focus {
+    outline: none;
+  }
+  .np-preview-about,
+  .np-preview-download {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .np-preview-download {
+    color: var(--text-3);
+  }
+  /* The pictures take the room, and what the design includes and can change sits beside them. */
+  .np-preview-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: 20px;
+    align-items: start;
+  }
+  .np-preview-shots > .starter-art,
+  .np-preview-shots > .kit-cover-card {
+    height: 300px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .np-preview-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .np-preview-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .np-preview-section > h4 {
+    margin: 0;
+  }
+  .np-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding-inline-start: 18px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+
+  /* ---------- New project's second step: Name your site ---------- */
+  .new-project-form[data-step='name'] {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .np-summary {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .np-summary > .starter-art,
+  .np-summary > .kit-cover-card {
+    height: 150px;
+  }
+  .np-summary-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .np-summary-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .np-change {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .np-naming {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .np-download-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .np-download-note > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+  .np-options-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .np-options-body[hidden] {
+    display: none;
+  }
+  .np-options-body > .switch-row {
+    justify-content: flex-start;
+    gap: 12px;
+  }
+  .np-download {
+    grid-column: 2 / -1;
+    width: 100%;
+    height: 6px;
+  }
+
   .np-variation {
     display: flex;
     align-items: center;
@@ -808,17 +710,6 @@
   }
   .np-swatches i + i {
     margin-inline-start: -4px;
-  }
-  @media (max-height: 740px) {
-    .np-option {
-      min-height: 36px;
-    }
-  }
-  .np-option > .switch-row {
-    flex: 0 1 auto;
-    min-width: 0;
-    justify-content: flex-start;
-    gap: 12px;
   }
   .np-option-note {
     margin: 0;

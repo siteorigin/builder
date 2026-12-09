@@ -8452,6 +8452,9 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       await win.locator('.welcome-action').first().click();
       const dialog = win.getByRole('dialog', { name: 'New project' });
       await dialog.waitFor({ timeout: 30_000 });
+      // The design first (#4988): Business, from the gallery and its preview.
+      await dialog.getByRole('button', { name: 'Business', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Use this design' }).click();
       // Create waits for the check of the website tools; it must find every one of them on this computer.
       const tools = dialog.locator('#new-project-tools');
       for (let end = Date.now() + 60_000; (await tools.getAttribute('data-tools')) === 'checking';) {
@@ -8463,10 +8466,8 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
         said === 'local',
         `the New project dialog says the website tools are ${said}, not on this computer: the profile's npm cache does not hold the starter's packages`
       );
-      expect(
-        (await dialog.getByRole('radio', { name: /Business/ }).getAttribute('aria-checked')) === 'true',
-        'the Business starter is not the one chosen'
-      );
+      expect((await dialog.locator('.np-summary-name').innerText()) === 'Business', 'the Business starter is not the one chosen');
+      await dialog.getByRole('button', { name: 'Project options' }).click();
       expect(await dialog.getByRole('switch', { name: 'Include sample images' }).isChecked(), 'sample images are not included');
       await dialog.getByLabel('Project name').fill(projectName);
       const create = dialog.getByRole('button', { name: 'Create project' });

@@ -171,12 +171,15 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'projects.create',
     area: 'projects',
-    intent: 'Make a new site, choosing its theme and starter content',
+    intent: 'Make a new site, choosing its design from the installed and catalogue themes, then naming it',
     start: 'Welcome in a fresh profile, or a project already open',
     routes: [
       'welcome:New project',
-      'dialog:New project › Theme',
-      'dialog:New project › Starter',
+      'dialog:New project › Search designs',
+      'dialog:New project › Kind of site',
+      'dialog:New project › Design',
+      'dialog:New project › Use this design',
+      'dialog:New project › Project options',
       'dialog:New project › Create project',
       'dialog:New project › Escape',
       'menu:File > New Project…',

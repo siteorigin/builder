@@ -1584,8 +1584,13 @@ function NewProjectForm({
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
   const shown = (problem?.about === 'name' && problem.target && problem.target !== target ? null : problem) ?? liveProblem;
-  // A problem with where the project goes opens Project options, where the folder is: it needs attention there.
-  const optionsShown = optionsOpen || shown?.about === 'location' || (shown?.about === 'name' && shown.target === target);
+  // A problem with where the project goes opens Project options, where the folder is: it needs attention there. Opened
+  // for it, it stays open once the problem is answered, until it is closed.
+  const needsOptions = shown?.about === 'location' || (shown?.about === 'name' && shown.target === target);
+  const optionsShown = optionsOpen || needsOptions;
+  useEffect(() => {
+    if (needsOptions) setOptionsOpen(true);
+  }, [needsOptions]);
   // The author learns whether anything is downloaded before committing to it, by the button or by Enter, and is not
   // offered the same folder again once it was found taken.
   const canCreate =
@@ -2058,8 +2063,13 @@ function NewProjectForm({
                 // A clash with a folder of that name follows the destination; a problem with the chosen folder stays.
                 if (problem?.about === 'canceled' || (problem?.text === EMPTY_NAME && e.target.value.trim())) setProblem(null);
               }}
-              // Only a fresh press: Enter held through a cancel that hands focus back here must not start again.
-              onKeyDown={(e) => e.key === 'Enter' && !e.repeat && !isImeComposing(e) && void create()}
+              // Only a fresh press: Enter held through a cancel that hands focus back here must not start again. Its
+              // keypress is held back too: focus moves to Cancel as setup starts, and must not press it.
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.repeat || isImeComposing(e)) return;
+                e.preventDefault();
+                void create();
+              }}
             />
           </Field>
           {shown && shown.about !== 'location' && error}

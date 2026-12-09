@@ -27,7 +27,12 @@ async function startFrom(file, name) {
   await entry.click();
   await form.waitFor();
   assert.match(await form.getByTestId('new-project-wordpress').innerText(), /Starts from export\.xml\./);
+  // The design first (#4988), then the name, with the folder and sample images under Project options.
+  await form.getByRole('button', { name: 'Business', exact: true }).click();
+  await form.getByRole('button', { name: 'Use this design' }).click();
+  assert.match(await form.getByTestId('new-project-wordpress').innerText(), /Starts from export\.xml\./);
   assert.equal(await form.getByLabel('Project name').inputValue(), 'Riverside Bakery', 'the site’s own name is suggested');
+  await form.getByRole('button', { name: 'Project options' }).click();
   await eventually(async () =>
     assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
   );

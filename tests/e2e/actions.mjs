@@ -91,19 +91,19 @@ try {
   const dialog = await eventually(async () => {
     const c = (await snapshot({ scope: 'editor', maxNodes: 20 })).context;
     assert.equal(c.dialog?.name, 'New project');
-    assert.equal(c.focus?.name, 'Project name', 'the dialog puts the focus in its first field');
+    assert.equal(c.focus?.name, 'Search designs', 'the dialog puts the focus in its gallery’s search');
     return c.dialog;
   });
   const workspaceBefore = readdirSync(session.paths.workspace).sort();
   await press('Shift+Tab');
   const back = (await snapshot({ scope: 'editor', maxNodes: 5 })).context;
-  assert.notEqual(back.focus?.name, 'Project name', 'Shift+Tab moved the focus');
+  assert.notEqual(back.focus?.name, 'Search designs', 'Shift+Tab moved the focus');
   assert.equal(back.dialog?.name, 'New project', 'and it stayed in the dialog');
   await press('Tab');
   assert.equal(
     (await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name,
-    'Project name',
-    'Tab brought it back to the first field'
+    'Search designs',
+    'Tab brought it back to the search'
   );
   await press('Escape');
   await eventually(async () => {
@@ -122,31 +122,22 @@ try {
     assert.equal(c.dialog?.name, 'New project');
     return c.dialog;
   });
+  // The design: the blank site opened and left, then Business opened and used, each step moving the dialog on.
+  await click((await find({ role: 'button', name: 'Start from a blank site', within: form.ref })).ref);
+  await eventually(async () => assert.ok(await find({ role: 'heading', name: 'Blank site', within: form.ref }), 'the blank site is previewed'));
+  await click((await find({ role: 'button', name: 'Back to designs', within: form.ref })).ref);
+  const business = await eventually(async () => find({ role: 'button', name: 'Business', within: form.ref }));
+  await click(business.ref);
+  await eventually(async () => assert.ok(await find({ role: 'heading', name: 'Business', within: form.ref }), 'Business is previewed'));
+  await click((await find({ role: 'button', name: 'Use this design', within: form.ref })).ref);
   // Fill replaces what a field holds; typing into it adds at the caret.
-  const nameField = await find({ role: 'textbox', name: 'Project name', within: form.ref });
+  const nameField = await eventually(async () => find({ role: 'textbox', name: 'Project name', within: form.ref }));
   await act('ui.fill', { target: { ref: nameField.ref }, text: 'A placeholder name' });
   await act('ui.fill', { target: { ref: nameField.ref }, text: 'Harbour Lane' });
   await act('ui.type', { target: { ref: nameField.ref }, text: ' Studio' });
   assert.equal((await find({ ref: nameField.ref })).value, 'Harbour Lane Studio', 'the name was replaced, then added to');
-  // The starter: Blank, then Business, each click moving the choice.
-  const blank = await find({ role: 'radio', name: 'Blank', exact: false, within: form.ref });
-  const business = await find({ role: 'radio', name: 'Business', exact: false, within: form.ref });
-  await click(blank.ref);
-  await eventually(async () =>
-    assert.deepEqual(
-      [(await find({ ref: blank.ref })).checked, (await find({ ref: business.ref })).checked ?? false],
-      [true, false],
-      'Blank is chosen'
-    )
-  );
-  await click(business.ref);
-  await eventually(async () =>
-    assert.deepEqual(
-      [(await find({ ref: blank.ref })).checked ?? false, (await find({ ref: business.ref })).checked],
-      [false, true],
-      'Business is chosen'
-    )
-  );
+  // The folder is under Project options.
+  await click((await find({ role: 'button', name: 'Project options', within: form.ref })).ref);
   ok(
     await call('desktop.setAnswers', {
       answers: [{ dialog: 'open', title: 'Choose where to create the project', selection: 'folder', paths: ['workspace'] }]

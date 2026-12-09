@@ -144,10 +144,10 @@ const escape = async () => {
 // ---- New project: the starters, each drawn in its theme ----
 if (!ONLY || ONLY.test('new-project')) {
   await win.locator('.welcome-action[aria-keyshortcuts]', { hasText: 'New project' }).click();
-  await win.waitForSelector('.starter-grid');
-  await win.locator('.starter-grid .starter-art').first().waitFor();
+  await win.waitForSelector('.design-grid');
+  await win.locator('.design-grid .starter-art').first().waitFor();
   await pause(2500);
-  await shot('new-project', '.starter-grid', { crop: '.modal', pad: 0 });
+  await shot('new-project', '.design-grid', { crop: '.modal', pad: 0 });
   await escape();
   await win.locator('.modal').waitFor({ state: 'detached' });
 }
