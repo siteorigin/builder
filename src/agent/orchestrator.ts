@@ -19,6 +19,7 @@ import {
   type ChatGeneratedFile,
   type ChatImageRef,
   type ChatMessage,
+  type ChatMode,
   type ChatReviewEdition,
   type ChatSteer,
   type EditorOpening,
@@ -295,6 +296,7 @@ import {
 import { describedBy } from './describe-tool';
 import { modelInfo } from './models';
 import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
+import { laneOf, planRuns, type RunLane } from './run-scheduler';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
@@ -404,6 +406,33 @@ export {
   CONTENT_MODE_GUIDANCE
 } from './orchestrator-prompts';
 
+/**
+ * Why an edit that waited its turn (#5169) can no longer change what it was sent about, or null when it still can: the
+ * component design it edits everywhere is gone, or the element it was limited to is gone from where it was selected,
+ * or is no longer the part of it the author chose (it would otherwise reach the whole placement). `selected`: what the
+ * request was limited to when it was admitted, when that was an element.
+ */
+function waitedTargetGone(state: ProjectState, ctx: ChatContext | undefined, selected: { part: boolean } | undefined): string | null {
+  if (!ctx) return null;
+  if (ctx.component) {
+    const def = Object.hasOwn(state.components, ctx.component.id) ? state.components[ctx.component.id] : undefined;
+    if (def?.owner !== 'project' || !(def.kind === 'code' || (def.kind === 'managed' && def.tree)))
+      return `${ctx.component.name || 'That component'} is no longer in the site.`;
+  }
+  const sel = ctx.selection;
+  if (!selected || !sel) return null;
+  const gone = `${ctx.selectionLabel || 'The selected element'} is no longer where it was.`;
+  let nodes: Record<string, unknown>;
+  try {
+    nodes = getTree(state, sel.owner).nodes;
+  } catch {
+    return gone;
+  }
+  if (!Object.hasOwn(nodes, sel.instancePath[0] ?? sel.nodeId)) return gone;
+  const now = requestAuthority(ctx, state);
+  return now.kind === 'selection' && !!now.part === selected.part ? null : gone;
+}
+
 export class Orchestrator extends ConversationStore {
   /** `check`, timed as the span `name` while timing marks are on. */
   private timedCheck<T>(name: string, check: () => T): T {
@@ -416,7 +445,25 @@ export class Orchestrator extends ConversationStore {
   }
   /** The project is closing (see close): no request may start, or it would run on past the close unstopped. */
   private closing = false;
-  /** Some request is going, in this opening or still ending from the one before. */
+  /** Requests admitted, counted (#5169): the order those waiting go in, but for this computer's model (run-scheduler). */
+  private admissions = 0;
+  /**
+   * The messages of the conversation this computer's model worked on last (#5169), whose prompt its server may still
+   * hold: the next local request is weighed against them. Null until one has run in this opening.
+   */
+  private localAnchor: string[] | null = null;
+  /** The local requests whose order was fixed when this computer's model last went to a new one (run-scheduler). */
+  private localBatch: string[] = [];
+  /** How each request still waiting starts, by its ID (#5169): taken, once, as it starts or is cancelled. */
+  private launches = new Map<string, () => void>();
+  /** Stops of every request (or every one on a session) under way: nothing waiting starts until each is done. */
+  private holding = 0;
+  /**
+   * Counts every stop of every request and every new opening (#5169): a request still being admitted across one (its
+   * model being read) is turned away, as it would otherwise start after the stop that should have ended it.
+   */
+  private generation = 0;
+  /** Some request is admitted, waiting its turn or going, in this opening or still ending from the one before. */
   get busy() {
     return this.runs.size > 0;
   }
@@ -426,23 +473,23 @@ export class Orchestrator extends ConversationStore {
     return this.editRunId !== null;
   }
 
-  /** The request that may change the site, holding the project: null while none is, a question never does. */
+  /**
+   * The request that may change the site, holding the project: null while none is. A question never does, nor does an
+   * edit still waiting its turn (#5169).
+   */
   get editRunId(): string | null {
-    for (const r of this.runs.values()) if (r.mode === 'edit') return r.id;
+    for (const r of this.runs.values()) if (r.mode === 'edit' && r.dispatched) return r.id;
     return null;
   }
 
   /** The request being worked on (the one holding the project, if any), so a caller can stop exactly that one. */
   get runId(): string | null {
-    return this.editRunId ?? this.runs.keys().next().value ?? null;
+    return this.editRunId ?? [...this.runs.values()].find((r) => r.dispatched)?.id ?? null;
   }
 
-  /**
-   * Whether a request may be admitted beside those going now (#5167): one at a time, whatever its mode, as each runs on
-   * the live project. Admission policy and scheduling build on the run registry in their own changes.
-   */
-  protected admitsAnother(): boolean {
-    return this.runs.size === 0;
+  /** A request of this opening is filed in conversation `id`, waiting or going: each takes one at a time (#5169). */
+  private runIn(id: string): boolean {
+    return this.openingRuns().some((r) => r.transcript.conv.id === id);
   }
 
   /**
@@ -481,6 +528,7 @@ export class Orchestrator extends ConversationStore {
   async close(waitMs = 5000) {
     this.closing = true;
     const going = [...this.runs.values()];
+    // Those waiting are cancelled before anything going is stopped, so none of them starts as another ends.
     this.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((r) => (timer = setTimeout(r, waitMs)));
@@ -496,11 +544,18 @@ export class Orchestrator extends ConversationStore {
   }
 
   reset() {
+    // A request still waiting from the opening before never starts in this one: it is cancelled, saving into none.
+    this.generation++;
+    for (const run of [...this.runs.values()])
+      if (!run.dispatched) this.cancelWaiting(run, 'The project was closed before this request started.');
+    this.localAnchor = null;
+    this.localBatch = [];
     this.conversation = null;
     this.deleted = new Set();
     this.removing = new Set();
     this.names = new Map();
     this.unsaved = new Map();
+    this.unread = new Set();
     this.opening = {};
     // A request still ending is filed in no conversation of the next opening, and sends its text whole again.
     for (const run of this.runs.values()) {
@@ -556,8 +611,58 @@ export class Orchestrator extends ConversationStore {
       status,
       mode: run.mode,
       ...(this.saveable(run) ? { saveable: true } : {}),
-      ...(run.capturing ? { capturing: true } : {})
+      ...(run.capturing ? { capturing: true } : {}),
+      ...(status === 'queued' && run.position !== undefined ? { position: run.position } : {})
     });
+  }
+
+  /**
+   * Start each waiting request that may start now, and tell those still waiting where they stand (#5169): see
+   * run-scheduler. Each one is claimed before anything is awaited, so two calls never start the same request, or two
+   * that need the same thing. Nothing starts while the project closes or every request is being stopped.
+   */
+  private pump() {
+    if (this.holding || this.closing || !this.launches.size) return;
+    const runs = [...this.runs.values()];
+    const plan = planRuns(
+      runs.map((r) => ({ id: r.id, mode: r.mode, lane: r.lane, started: r.dispatched, seq: r.seq, prefix: r.prefix })),
+      this.localAnchor,
+      this.localBatch
+    );
+    this.localBatch = plan.batch;
+    for (const id of plan.start) {
+      const launch = this.launches.get(id);
+      this.launches.delete(id);
+      launch?.();
+    }
+    for (const { id, position } of plan.waiting) {
+      const run = this.runs.get(id);
+      if (!run || run.dispatched || run.position === position) continue;
+      run.position = position;
+      this.setStatus(run, 'queued');
+    }
+  }
+
+  /**
+   * End request `run`, still waiting its turn (#5169), before it starts: its turn says why (`summary`) and is saved,
+   * and the requests after it move up. `failed`: it could not start (its project closed); otherwise it was cancelled.
+   * Nothing it would have held is let go, as it held nothing. Once only.
+   */
+  private cancelWaiting(run: ActiveRun, summary: string, failed = false) {
+    if (run.dispatched || !this.launches.delete(run.id)) return;
+    const status: RunStatus = failed ? 'failed' : 'cancelled';
+    run.steerable = false;
+    run.learn?.({ type: 'stop' });
+    run.message.result = { status, summary, changes: [], validation: [], canUndo: false };
+    if (run.message.model) run.message.model.unanswered = true;
+    this.setStatus(run, status);
+    this.emitMessage(run, run.message);
+    run.learn?.({ type: 'outcome', status, message: run.message });
+    if (this.runs.get(run.id) === run) this.runs.delete(run.id);
+    const saved = this.queueSave(run.transcript);
+    this.deps.onBusyChange(this.runs.size > 0);
+    void saved.finally(() => run.finish?.());
+    this.pump();
   }
 
   /**
@@ -619,7 +724,11 @@ export class Orchestrator extends ConversationStore {
     recipient?: unknown,
     delegation?: RunDelegation
   ): Promise<{ ok: boolean; runId?: string; message?: string }> {
-    if (!this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
+    // A collaborator's request goes now or not at all (#5169): their session follows one request of theirs at a time.
+    const idle = { ok: false, message: 'The AI is already working on a request.' };
+    if (delegation && this.runs.size) return idle;
+    // Each conversation takes one request at a time: the next one there is the editor's to queue behind it.
+    const working = { ok: false, message: 'The AI is already working on a request in this conversation.' };
     if (this.closing) return { ok: false, message: 'The project is closing.' };
     const clearing = { ok: false, message: 'The conversation history is being cleared. Send your message again in a moment.' };
     if (this.clearing) return clearing;
@@ -634,13 +743,14 @@ export class Orchestrator extends ConversationStore {
     if (!this.conversation) {
       await this.loadConversations();
       // Checked again: a request or a clear may have started while the list was loading.
-      if (!this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
+      if (delegation && this.runs.size) return idle;
       if (this.clearing) return clearing;
       if (this.compacting) return compacting;
     }
     const conv = this.conversation!;
     if (conversationId !== undefined && conv.id !== conversationId)
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
+    if (this.runIn(conv.id)) return working;
     // A collaborator's request is an edit of the page, the selection or the whole site it sent, or a question about the
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.
@@ -716,7 +826,8 @@ export class Orchestrator extends ConversationStore {
       if (code && context.mode !== 'ask' && !((await this.deps.codeEnabled?.()) ?? true))
         return { ok: false, message: codeModeOff(def!.name) };
       // Checked again, as after loading the conversations: something may have started or changed while the setting was read.
-      if (code && !this.admitsAnother()) return { ok: false, message: 'The AI is already working on a request.' };
+      if (code && this.runIn(conv.id)) return working;
+      if (code && delegation && this.runs.size) return idle;
       if (code && this.clearing) return clearing;
       if (code && this.closing) return { ok: false, message: 'The project is closing.' };
       if (code && !codeDesignIn(session.state, context.component.id))
@@ -996,6 +1107,35 @@ export class Orchestrator extends ConversationStore {
         ok: false,
         message: `Make it my own isn’t continued. Say what you want changed in your own words, or choose Make it my own on “${typeof rebuiltPrior.name === 'string' ? rebuiltPrior.name : 'the theme component'}” again.`
       };
+    // Where the request goes, read before it is admitted (#5169): what it holds as it runs, and so when it may start,
+    // depends on it. A chat that routes automatically (#3866) goes to the tier routing chooses for it now, and hands on
+    // only as that route says. Without a route (a collaborator's request, no tiers to choose from, or the tiers could not
+    // be read) it goes to the free tier the composer showed, never to whatever model Settings name. A request that names
+    // no model goes to the one Settings name now, bound so that it never goes to another once it starts.
+    const mode: ChatMode = context.mode === 'ask' ? 'ask' : 'edit';
+    const routed = !!intended?.routed && !delegation && !!this.deps.routes;
+    const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
+    const generation = this.generation;
+    const opening = this.opening;
+    const route = routed ? await this.planRoute(session, mode, userMsg, earlier) : null;
+    const bound = named ?? (routed || !this.deps.defaultRecipient ? null : await this.deps.defaultRecipient().catch(() => null));
+    // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
+    // request admitted now goes in without another wait.
+    if (this.closing) return { ok: false, message: 'The project is closing.' };
+    if (this.clearing) return clearing;
+    if (this.compacting) return compacting;
+    if (this.generation !== generation)
+      return { ok: false, message: 'The AI was stopped, so your message was not sent. It is still in the message box.' };
+    if (this.deps.session() !== session || this.opening !== opening || this.conversation !== conv)
+      return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
+    if (this.runIn(conv.id)) return working;
+    if (delegation && this.runs.size) return idle;
+    // A routed request holds this computer's model if any tier it may go to runs there.
+    const lane: RunLane = route
+      ? [route.start, route.escalate].some((t) => !!t && laneOf(t.recipient) === 'local')
+        ? 'local'
+        : 'hosted'
+      : laneOf(bound);
     // Named by its first request with words in it, unless the author has named it.
     const titled = conv.named || conv.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
     // Where its steps reach the project and its preview, bound now (#5167): never whichever project is open at a step.
@@ -1026,11 +1166,6 @@ export class Orchestrator extends ConversationStore {
           }
         }
       : null;
-    // A chat that routes automatically (#3866): routing chooses each attempt's recipient. Without a route (a
-    // collaborator's request, no tiers to choose from, or the tiers could not be read) it goes to the free tier the
-    // composer showed, never to whatever model Settings name.
-    const routed = !!intended?.routed && !delegation && !!this.deps.routes;
-    const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
     let ended!: () => void;
     const active: ActiveRun = {
       id: runId,
@@ -1038,31 +1173,74 @@ export class Orchestrator extends ConversationStore {
       sentText: null,
       ended: new Promise<void>((r) => (ended = r)),
       delegation: delegation ?? null,
-      mode: context?.mode === 'ask' ? 'ask' : 'edit',
+      mode,
       abort: new AbortController(),
-      status: 'preparing',
+      // Until it starts, which is at once when nothing it needs is held (see pump).
+      status: 'queued',
       pendingQuestion: null,
       steerable: true,
       authorEdits: [],
       message: assistant,
       conversationId: conv.id,
       reached: false,
-      recipient: named,
+      recipient: bound,
       routed,
+      route,
       transcript,
       learn,
-      teacher: learn ? (recorder?.teacher ?? null) : null
+      teacher: learn ? (recorder?.teacher ?? null) : null,
+      dispatched: false,
+      lane,
+      seq: this.admissions++,
+      prefix: [...earlier.map((m) => m.id), userMsg.id, assistant.id],
+      finish: () => ended()
     };
+    // What an edit is limited to, as the project is now: one that waits its turn checks it again as it starts.
+    const authority = mode === 'edit' ? requestAuthority(stored, session.state) : null;
+    if (authority?.kind === 'selection') active.selected = { part: !!authority.part };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.runs.set(runId, active);
+    this.launches.set(runId, () => {
+      this.dispatch(active);
+      this.carryOut(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask);
+    });
     this.deps.onBusyChange(true);
     // The first request with words names the conversation: the editor's header shows that name at once.
     this.emitMessage(active, userMsg, !titled && text.trim() ? conv.title : undefined);
     this.emitMessage(active, assistant);
+    // It starts now if nothing it needs is held, and otherwise waits its turn, saying where it stands (#5169).
+    this.pump();
+    if (!active.dispatched) active.waited = true;
+    return { ok: true, runId };
+  }
+
+  /**
+   * Request `run` starts (pump): from here it holds what it needs (the project for an edit, this computer's model for a
+   * local one) until it has ended, and a local one's conversation is what that model holds next.
+   */
+  private dispatch(run: ActiveRun) {
+    run.dispatched = true;
+    delete run.position;
+    if (run.lane === 'local') this.localAnchor = run.prefix;
     // The editor learns the request is running, and in which thread, from its status: sent at once, before the model
     // is set up (a local server can take a while), so it can be shown and stopped from the start.
-    this.setStatus(active, 'preparing');
-    void this.execute(active, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask)
+    this.setStatus(run, 'preparing');
+    this.deps.onBusyChange(true);
+  }
+
+  /** Carry request `run` out, now it has started, and end it however that goes: its turn saved, the next one let in. */
+  private carryOut(
+    active: ActiveRun,
+    userMsg: ChatMessage,
+    assistant: ChatMessage,
+    earlier: ChatMessage[],
+    summary: EarlierSummary | null,
+    start: number,
+    request: string | undefined,
+    requestTask: 'component' | undefined
+  ) {
+    const runId = active.id;
+    void this.execute(active, userMsg, assistant, earlier, summary, start, request, requestTask)
       .catch((e: Error) => console.error('AI request failed', e))
       // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
       .finally(async () => {
@@ -1091,25 +1269,44 @@ export class Orchestrator extends ConversationStore {
               : undefined;
           // Only this run's own entry goes: the registry never loses another request's.
           if (this.runs.get(runId) === active) this.runs.delete(runId);
+          // A thread that gained a turn while another was open has something new to read there (#5169), until opened.
+          // One the author stopped has nothing they haven't seen, and one whose project closed belongs to no thread now.
+          const thread = active.transcript.conv.id;
+          if (assistant.result.status !== 'cancelled' && active.transcript.opening === this.opening && this.conversation?.id !== thread)
+            this.unread.add(thread);
           // Queued before the app hears it is idle, so nothing it does on hearing that can land ahead of the save.
           // The project may have closed meanwhile; a chat log that cannot be written is not worth an unhandled error.
           const saved = this.queueSave(active.transcript, noted);
           this.deps.onBusyChange(this.runs.size > 0);
+          // What it held is free: the next request waiting for it starts, once it has rolled back or kept its changes.
+          this.pump();
           await saved;
         } finally {
-          ended();
+          active.finish?.();
         }
       });
-    return { ok: true, runId };
   }
 
   /** Stop every request going (the project is closing, or the app is stopping the AI), or only those working on `session`. */
   stop(session?: RunSession) {
-    for (const run of [...this.runs.values()]) if (!session || run.host.session === session) this.halt(run);
+    // A request still being admitted (its model being read) is turned away too, and nothing waiting starts as each
+    // one going is stopped: those waiting for the same project are cancelled with them.
+    this.generation++;
+    this.holding++;
+    try {
+      for (const run of [...this.runs.values()]) if (!session || run.host.session === session) this.halt(run);
+    } finally {
+      this.holding--;
+    }
+    this.pump();
   }
 
-  /** Stop `run`: its question, if one waits, is answered as stopped, exactly once. */
+  /**
+   * Stop `run`: its question, if one waits, is answered as stopped, exactly once. One still waiting its turn (#5169) is
+   * cancelled there and then, as it has nothing to undo.
+   */
   private halt(run: ActiveRun) {
+    if (!run.dispatched) return this.cancelWaiting(run, 'Cancelled before it started.');
     if (run.status !== 'stopping') run.learn?.({ type: 'stop' });
     this.setStatus(run, 'stopping');
     run.steerable = false;
@@ -1203,6 +1400,8 @@ export class Orchestrator extends ConversationStore {
     if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
+    // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
+    if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
     if (messageMentions(said).length > MAX_MENTIONS)
       return { ok: false, message: `A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.` };
@@ -1249,8 +1448,9 @@ export class Orchestrator extends ConversationStore {
     // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
     // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
     run.compactAt = run.delegation || session.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
-    // Routed (#3866): the tier that suits the request, and where a failing attempt may hand it on.
-    const route = run.routed ? await this.planRoute(run, userMsg, earlier) : null;
+    // Routed (#3866): the tier that suited the request when it was admitted (#5169), and where a failing attempt may
+    // hand it on. Its turn holds what that route needs.
+    const route = run.routed ? (run.route ?? null) : null;
     if (route)
       run.learn?.({
         type: 'route',
@@ -1315,8 +1515,7 @@ export class Orchestrator extends ConversationStore {
    * now and what the editor sent: never from the request's words. Null when routing can offer none: the request goes to
    * the default model, which says what is missing.
    */
-  private async planRoute(run: ActiveRun, userMsg: ChatMessage, earlier: ChatMessage[]): Promise<Route | null> {
-    const session = run.host.session;
+  private async planRoute(session: RunSession, mode: ChatMode, userMsg: ChatMessage, earlier: ChatMessage[]): Promise<Route | null> {
     const options = await this.deps.routes?.().catch(() => null);
     if (!options) return null;
     const context = userMsg.context;
@@ -1325,8 +1524,7 @@ export class Orchestrator extends ConversationStore {
       context?.component && Object.hasOwn(session.state.components, context.component.id)
         ? session.state.components[context.component.id]
         : undefined;
-    const codeComponent =
-      run.mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
+    const codeComponent = mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
     // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
     // round again.
     const last = [...earlier].reverse().find((m) => m.role === 'assistant' && !m.guest);
@@ -1738,13 +1936,16 @@ export class Orchestrator extends ConversationStore {
         else rebuildGone = `No release of the theme “${rebuildOf.name}” comes from is here to rebuild it from.`;
       }
     }
+    // So does one that waited its turn (#5169) for an element or a component design that has gone meanwhile.
+    const waitedGone = !ask && run.waited ? waitedTargetGone(session.state, sent, run.selected) : null;
     if (
       !ask &&
       ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) ||
         entryGone ||
         layoutGone ||
         groupMoved ||
-        rebuildGone)
+        rebuildGone ||
+        waitedGone)
     ) {
       const entryGoneText = entryGone
         ? (() => {
@@ -1754,13 +1955,15 @@ export class Orchestrator extends ConversationStore {
         : '';
       const gone = rebuildGone
         ? rebuildGone
-        : groupMoved
-          ? 'Some of the selected layers are no longer where they were.'
-          : entryGone
-            ? entryGoneText
-            : layoutGone
-              ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.`
-              : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
+        : waitedGone
+          ? waitedGone
+          : groupMoved
+            ? 'Some of the selected layers are no longer where they were.'
+            : entryGone
+              ? entryGoneText
+              : layoutGone
+                ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.`
+                : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
       try {
         await session.abortRun();
       } catch (e) {
@@ -1774,13 +1977,15 @@ export class Orchestrator extends ConversationStore {
       await finish('failed', `${gone} ${UNCHANGED}`, {
         error: rebuildGone
           ? 'rebuild refused'
-          : groupMoved
-            ? 'layers moved'
-            : entryGone
-              ? 'entry removed'
-              : layoutGone
-                ? 'layout removed'
-                : 'page removed'
+          : waitedGone
+            ? 'target removed'
+            : groupMoved
+              ? 'layers moved'
+              : entryGone
+                ? 'entry removed'
+                : layoutGone
+                  ? 'layout removed'
+                  : 'page removed'
       });
       return;
     }

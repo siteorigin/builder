@@ -655,8 +655,12 @@ export interface ActiveRun {
   position?: number;
   /** It waited for its turn: what it is about is checked again as it starts. */
   waited?: boolean;
+  /** An edit limited to an element when it was admitted: whether that was a part of it (see waitedTargetGone). */
+  selected?: { part: boolean };
   /** Routed (#3866): the tier it goes to and where it may hand on, chosen when it was admitted. */
   route?: Route | null;
+  /** Settles `ended`: once its turn's save is queued, however it ended. */
+  finish?: () => void;
 }
 
 interface PendingQuestion {

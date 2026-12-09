@@ -122,7 +122,11 @@ export function localOrder<T extends Pick<SchedulerRun, 'id' | 'seq' | 'prefix'>
  * The order waiting requests are weighed in: the order they were sent, except that those for this computer's model
  * take the places those requests had among the rest in the order localOrder gives them.
  */
-export function waitingOrder<T extends SchedulerRun>(waiting: readonly T[], anchor: readonly string[] | null, batch: readonly string[] = []): T[] {
+export function waitingOrder<T extends SchedulerRun>(
+  waiting: readonly T[],
+  anchor: readonly string[] | null,
+  batch: readonly string[] = []
+): T[] {
   const sent = [...waiting].sort((a, b) => a.seq - b.seq);
   const local = localOrder(
     sent.filter((r) => r.lane === 'local'),
