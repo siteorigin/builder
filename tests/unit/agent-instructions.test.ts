@@ -324,7 +324,7 @@ describe('agent instructions match the tool definitions (#815)', () => {
       '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] }, "groupColumnId"? }] }',
       // A group heading, stored and in the short form (#5043).
       '{ "heading": "North" } for a group heading',
-      "groupColumnId marking a group heading with its words in that column's cell",
+      'groupColumnId marking a group heading with its words in the cell under that column',
       'col_ or row_ then up to 32 lowercase letters or digits',
       'spans { text, strong?, em?, link? } with links { type, target }',
       'each link { href, newTab?, rel?, download? } or dropped',
