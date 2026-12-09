@@ -9,13 +9,14 @@ import { delimiter, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 import type { ComponentDefinition } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
-import { SITE_TYPES } from '@catalogue/content';
+import { COVER_VIEWPORTS, SITE_TYPES, coverFile } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
 import { loadPackDir, loadPacks, reusesBeyond, type PackRoot } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
+import { webpPixels } from '../../src/main/packs/verify';
 import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { loadInstalledPacks, packPreview, packRoots, reviewedWithout, shippedPackCode } from '../../src/main/packs/installed';
@@ -2128,6 +2129,179 @@ describe('development theme folders (#3781)', () => {
       ['atelier', 'user']
     ]);
     expect(reloaded.refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/not valid JSON/) }]);
+  });
+});
+
+describe('site kit covers (#5058)', () => {
+  /** A copy of Foundation as it is committed, its kits' covers and all. */
+  const foundationCopy = () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    return { root, dir: join(root, 'foundation') };
+  };
+  const bundled = (root: string): PackRoot => ({ dir: root, source: 'bundled' });
+  const business = (m: PackManifest) => m.siteKits!.find((k) => k.id === 'business')!;
+
+  it('loads every kit page on each screen a cover shows, at that screen’s size and within its weight, and the editor can show them', async () => {
+    const { root, dir } = foundationCopy();
+    const { pack, files } = await loadPackDir(dir, bundled(root));
+    expect(pack.siteKits!.length).toBeGreaterThan(1);
+    for (const kit of pack.siteKits!) {
+      // Each page, in the kit's order, at desktop width and then on a phone.
+      expect(kit.covers!.map((c) => `${c.page} ${c.viewport}`)).toEqual(kit.pages.flatMap((p) => [`${p.key} desktop`, `${p.key} phone`]));
+      for (const c of kit.covers!) {
+        const screen = COVER_VIEWPORTS[c.viewport];
+        expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport));
+        expect([c.width, c.height]).toEqual([screen.width, screen.height]);
+        expect(c.alt).toBe(
+          `Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`
+        );
+        expect(files.get(c.file)!.size).toBeLessThanOrEqual(screen.maxBytes);
+        const picture = await sharp(join(dir, c.file)).metadata();
+        expect([picture.format, picture.width, picture.height]).toEqual(['webp', screen.width, screen.height]);
+      }
+    }
+    // The editor reads a cover as it reads a thumbnail, and nothing else of the release.
+    registerPackFiles(pack.id, files);
+    expect(await packPreview(pack.id, business(manifestOf(dir)).covers![1].file)).toMatch(/^data:image\/webp;base64,./);
+    expect(await packPreview(pack.id, firstFont(dir))).toBeNull();
+  });
+
+  it('refuses covers that are not each kit page once on every screen, at its size, in the covers folder and within its weight', async () => {
+    const cases: Array<[string, (m: PackManifest) => void, string | RegExp]> = [
+      [
+        'a cover of a page the kit does not have',
+        (m) => (business(m).covers![0].page = 'nowhere'),
+        'Site kit Business has a cover of the page "nowhere", which the kit does not have.'
+      ],
+      [
+        'a cover drawn at another size',
+        (m) => (business(m).covers![1].height = 800),
+        'Site kit Business\'s phone cover of the page "home" is 390×800; a phone cover is 390×844.'
+      ],
+      [
+        'a cover drawn at another width only',
+        (m) => (business(m).covers![0].width = 1440),
+        'Site kit Business\'s desktop cover of the page "home" is 1440×800; a desktop cover is 1280×800.'
+      ],
+      [
+        'two covers drawn to one file',
+        (m) => (business(m).covers![1].file = business(m).covers![0].file),
+        'covers/desktop.business.home.webp is named for more than one use.'
+      ],
+      [
+        'two of one page on one screen',
+        (m) => business(m).covers!.push({ ...business(m).covers![0] }),
+        'Site kit Business has two desktop covers of the page "home".'
+      ],
+      [
+        'a page with no cover on a phone',
+        (m) => business(m).covers!.splice(1, 1),
+        'Site kit Business has covers, but none of the page "home" on a phone screen.'
+      ],
+      [
+        'a cover outside the covers folder',
+        (m) => (business(m).covers![0].file = 'previews/hero.split.webp'),
+        'Site kit Business\'s cover of the page "home" names previews/hero.split.webp, which is not a .webp image in the covers folder.'
+      ],
+      [
+        'a cover that is not a picture',
+        (m) => (business(m).covers![0].file = 'covers/desktop.business.home.woff2'),
+        'Site kit Business\'s cover of the page "home" names covers/desktop.business.home.woff2, which is not a .webp image in the covers folder.'
+      ],
+      [
+        'a cover heavier than its screen allows',
+        (m) => (m.files[business(m).covers![1].file].size = COVER_VIEWPORTS.phone.maxBytes + 1),
+        `covers/phone.business.home.webp is larger than ${COVER_VIEWPORTS.phone.maxBytes / 1024} KB.`
+      ],
+      [
+        'a desktop cover heavier than a desktop cover may be',
+        (m) => (m.files[business(m).covers![0].file].size = COVER_VIEWPORTS.desktop.maxBytes + 1),
+        `covers/desktop.business.home.webp is larger than ${COVER_VIEWPORTS.desktop.maxBytes / 1024} KB.`
+      ],
+      [
+        'a kit’s page thumbnails by their old name',
+        (m) => Object.assign(business(m), { pagePreviews: { home: 'previews/hero.split.webp' } }),
+        /pagePreviews/
+      ]
+    ];
+    for (const [name, change, reason] of cases) {
+      const { root, dir } = foundationCopy();
+      edit(dir, change);
+      await expect(loadPackDir(dir, bundled(root)), name).rejects.toThrow(reason);
+    }
+    // A phone cover whose file is the desktop picture, listed with its own size and hash, is not the picture the manifest names.
+    const { root, dir } = foundationCopy();
+    replaceListed(dir, 'covers/phone.business.home.webp', readFileSync(join(dir, 'covers/desktop.business.home.webp')));
+    await expect(loadPackDir(dir, bundled(root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 1280×800, but the pack lists 390×844.'
+    );
+    // Wrong in one dimension only, and light enough for a phone cover.
+    const short = await sharp({ create: { width: 390, height: 800, channels: 3, background: '#808080' } })
+      .webp()
+      .toBuffer();
+    expect(short.length).toBeLessThan(COVER_VIEWPORTS.phone.maxBytes);
+    const other = foundationCopy();
+    replaceListed(other.dir, 'covers/phone.business.home.webp', short);
+    await expect(loadPackDir(other.dir, bundled(other.root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 390×800, but the pack lists 390×844.'
+    );
+    // And wrong in its width only.
+    const narrow = await sharp({ create: { width: 360, height: 844, channels: 3, background: '#808080' } })
+      .webp()
+      .toBuffer();
+    const third = foundationCopy();
+    replaceListed(third.dir, 'covers/phone.business.home.webp', narrow);
+    await expect(loadPackDir(third.dir, bundled(third.root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 360×844, but the pack lists 390×844.'
+    );
+  });
+
+  it('reads the size a WebP picture says it is, lossy, lossless or extended', async () => {
+    const make = (o: { alpha?: boolean; lossless?: boolean }) =>
+      sharp({
+        create: { width: 37, height: 21, channels: o.alpha ? 4 : 3, background: { r: 200, g: 40, b: 40, alpha: o.alpha ? 0.5 : 1 } }
+      })
+        .webp({ lossless: !!o.lossless })
+        .toBuffer();
+    for (const o of [{}, { lossless: true }, { alpha: true }, { alpha: true, lossless: true }])
+      expect(webpPixels(await make(o)), JSON.stringify(o)).toEqual({ width: 37, height: 21 });
+    expect(webpPixels(Buffer.from('RIFF0000WEBPVP8 nothing here at all'))).toBeNull();
+    // The smallest lossless picture: 28 bytes, a 390×844 one with a single colour.
+    const tiny = Buffer.from('5249464614000000574542505650384c080000002f85c1d210888808', 'hex');
+    expect(webpPixels(tiny)).toEqual({ width: 390, height: 844 });
+    // Cut short of its sizes, or of a version other than 0, it says no size.
+    expect(webpPixels(tiny.subarray(0, 24))).toBeNull();
+    const versioned = Buffer.from(tiny);
+    versioned[24] |= 0x20;
+    expect(webpPixels(versioned)).toBeNull();
+    // A chunk that says it ends before its sizes do, whatever bytes follow it.
+    const cut = Buffer.from(tiny);
+    cut.writeUInt32LE(4, 16);
+    expect(webpPixels(cut)).toBeNull();
+    // A first chunk that says it runs past the file's end, lossy or lossless, says no size: its picture is cut short.
+    const lossy = await make({});
+    expect(lossy.subarray(12, 16).toString('latin1')).toBe('VP8 ');
+    for (const whole of [lossy, tiny]) {
+      const long = Buffer.from(whole);
+      long.writeUInt32LE(long.readUInt32LE(16) + 2, 16);
+      expect(webpPixels(long)).toBeNull();
+    }
+    // A lossy frame that is not a key frame has no size of its own to give.
+    const inter = Buffer.from(lossy);
+    inter[20] |= 1;
+    expect(webpPixels(inter)).toBeNull();
+  });
+
+  it('accepts a kit with no covers, as a build without a browser leaves it', async () => {
+    const { root, dir } = foundationCopy();
+    edit(dir, (m) => {
+      const kit = business(m);
+      for (const c of kit.covers!) delete m.files[c.file];
+      delete kit.covers;
+    });
+    const { pack } = await loadPackDir(dir, bundled(root));
+    expect(pack.siteKits!.find((k) => k.id === 'business')!.covers).toBeUndefined();
   });
 });
 

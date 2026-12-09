@@ -4041,7 +4041,57 @@
 						}
 					}
 				}
-			}
+			},
+			"covers": [
+				{
+					"page": "home",
+					"viewport": "desktop",
+					"file": "covers/desktop.business.home.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Home page of its Business site kit, at desktop width."
+				},
+				{
+					"page": "home",
+					"viewport": "phone",
+					"file": "covers/phone.business.home.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Home page of its Business site kit, on a phone."
+				},
+				{
+					"page": "about",
+					"viewport": "desktop",
+					"file": "covers/desktop.business.about.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the About page of its Business site kit, at desktop width."
+				},
+				{
+					"page": "about",
+					"viewport": "phone",
+					"file": "covers/phone.business.about.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the About page of its Business site kit, on a phone."
+				},
+				{
+					"page": "contact",
+					"viewport": "desktop",
+					"file": "covers/desktop.business.contact.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Contact page of its Business site kit, at desktop width."
+				},
+				{
+					"page": "contact",
+					"viewport": "phone",
+					"file": "covers/phone.business.contact.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Contact page of its Business site kit, on a phone."
+				}
+			]
 		},
 		{
 			"id": "studio",
@@ -4274,7 +4324,89 @@
 						}
 					}
 				}
-			}
+			},
+			"covers": [
+				{
+					"page": "home",
+					"viewport": "desktop",
+					"file": "covers/desktop.studio.home.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Home page of its Studio site kit, at desktop width."
+				},
+				{
+					"page": "home",
+					"viewport": "phone",
+					"file": "covers/phone.studio.home.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Home page of its Studio site kit, on a phone."
+				},
+				{
+					"page": "work",
+					"viewport": "desktop",
+					"file": "covers/desktop.studio.work.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Work page of its Studio site kit, at desktop width."
+				},
+				{
+					"page": "work",
+					"viewport": "phone",
+					"file": "covers/phone.studio.work.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Work page of its Studio site kit, on a phone."
+				},
+				{
+					"page": "process",
+					"viewport": "desktop",
+					"file": "covers/desktop.studio.process.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Process page of its Studio site kit, at desktop width."
+				},
+				{
+					"page": "process",
+					"viewport": "phone",
+					"file": "covers/phone.studio.process.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Process page of its Studio site kit, on a phone."
+				},
+				{
+					"page": "about",
+					"viewport": "desktop",
+					"file": "covers/desktop.studio.about.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the About page of its Studio site kit, at desktop width."
+				},
+				{
+					"page": "about",
+					"viewport": "phone",
+					"file": "covers/phone.studio.about.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the About page of its Studio site kit, on a phone."
+				},
+				{
+					"page": "contact",
+					"viewport": "desktop",
+					"file": "covers/desktop.studio.contact.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Contact page of its Studio site kit, at desktop width."
+				},
+				{
+					"page": "contact",
+					"viewport": "phone",
+					"file": "covers/phone.studio.contact.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Contact page of its Studio site kit, on a phone."
+				}
+			]
 		},
 		{
 			"id": "journal",
@@ -4509,7 +4641,57 @@
 						}
 					}
 				}
-			}
+			},
+			"covers": [
+				{
+					"page": "home",
+					"viewport": "desktop",
+					"file": "covers/desktop.journal.home.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Home page of its Journal site kit, at desktop width."
+				},
+				{
+					"page": "home",
+					"viewport": "phone",
+					"file": "covers/phone.journal.home.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Home page of its Journal site kit, on a phone."
+				},
+				{
+					"page": "about",
+					"viewport": "desktop",
+					"file": "covers/desktop.journal.about.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the About page of its Journal site kit, at desktop width."
+				},
+				{
+					"page": "about",
+					"viewport": "phone",
+					"file": "covers/phone.journal.about.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the About page of its Journal site kit, on a phone."
+				},
+				{
+					"page": "contact",
+					"viewport": "desktop",
+					"file": "covers/desktop.journal.contact.webp",
+					"width": 1280,
+					"height": 800,
+					"alt": "Foundation: the Contact page of its Journal site kit, at desktop width."
+				},
+				{
+					"page": "contact",
+					"viewport": "phone",
+					"file": "covers/phone.journal.contact.webp",
+					"width": 390,
+					"height": 844,
+					"alt": "Foundation: the Contact page of its Journal site kit, on a phone."
+				}
+			]
 		}
 	],
 	"styleVariations": [
@@ -28218,6 +28400,94 @@
 		}
 	},
 	"files": {
+		"covers/desktop.business.about.webp": {
+			"size": 35624,
+			"sha256": "e27cda3d88dd6033c4bdd0ab0de308c7911bd4cde7b01373edd5de168a346244"
+		},
+		"covers/desktop.business.contact.webp": {
+			"size": 22266,
+			"sha256": "bd656adbffca3036333f5a17bbc534cba0b4a9c85ad00c7d0ab36ad8f883661b"
+		},
+		"covers/desktop.business.home.webp": {
+			"size": 74240,
+			"sha256": "0f0220a79cc3efd10e0dad79a5d3ad603b2f07c0cf277243ab476445fe528fb4"
+		},
+		"covers/desktop.journal.about.webp": {
+			"size": 55746,
+			"sha256": "850ed731093b148697b976b47404ed2ce54140a70d2e5fa86b565ea16da03bbe"
+		},
+		"covers/desktop.journal.contact.webp": {
+			"size": 20844,
+			"sha256": "4443230e318ca056d40251a546a1827c9e39f9c69889b165846b9f2ce9fa8996"
+		},
+		"covers/desktop.journal.home.webp": {
+			"size": 20720,
+			"sha256": "95f436449f10c6d9fbe6b0047acefdd708879b4fc3a48a154dba0efb03ae77b8"
+		},
+		"covers/desktop.studio.about.webp": {
+			"size": 61536,
+			"sha256": "5449ceb828ea95dbe46626ae39efa87b2d3946999cb96907b9391be6367f7147"
+		},
+		"covers/desktop.studio.contact.webp": {
+			"size": 25142,
+			"sha256": "29e8bd0b785271646baaa32c912899aad3cca830ede3a08e1df9914c8f6ecf18"
+		},
+		"covers/desktop.studio.home.webp": {
+			"size": 76188,
+			"sha256": "b186cbfb24e53954e07c5f7db4fe189886870d5e3ad7a8f1a61969405f6fbe6a"
+		},
+		"covers/desktop.studio.process.webp": {
+			"size": 35312,
+			"sha256": "d536f3bb78a5ce1e8894495f6066202ba1932a46879a53ac806839790a171041"
+		},
+		"covers/desktop.studio.work.webp": {
+			"size": 51412,
+			"sha256": "3f1cb476066be5ab9c513e7fdce36b94de8cd7385eb77ec339a7b5669dc0ce48"
+		},
+		"covers/phone.business.about.webp": {
+			"size": 28316,
+			"sha256": "687c127c688689fa9b79d38bd6ac3d7bea96bc5275edacbdc85b1ccd29454f21"
+		},
+		"covers/phone.business.contact.webp": {
+			"size": 15468,
+			"sha256": "0468e82490d8822b30a7011749404a21a4eab47e5c654dc1a83646c46b768d85"
+		},
+		"covers/phone.business.home.webp": {
+			"size": 32204,
+			"sha256": "b3c239ed644a94e8c972c96be1af8fde8362112025992abf13ed0f0fae997512"
+		},
+		"covers/phone.journal.about.webp": {
+			"size": 24040,
+			"sha256": "b6d603c790b6ebea964601c47e71772e9b61376b7023e482747dc14716080fb8"
+		},
+		"covers/phone.journal.contact.webp": {
+			"size": 13496,
+			"sha256": "aa2a78a99a1ff598a7daab3180b27782b52f48a3afb3a7e3d14f9d9be737555a"
+		},
+		"covers/phone.journal.home.webp": {
+			"size": 19642,
+			"sha256": "e16fa2a11c62a14f9be253683f37d2e13c6fb27f32d5a90683cf7524cad1845e"
+		},
+		"covers/phone.studio.about.webp": {
+			"size": 25252,
+			"sha256": "11f51f18f0a54bd8c2db484867627682b5c827732a4ec41fb7ee9ffb9a3bd0c5"
+		},
+		"covers/phone.studio.contact.webp": {
+			"size": 16062,
+			"sha256": "9d1a208affbacc8a25d1e95c8b28509aeea51bb00ffe33fcbf28fe3443ffc757"
+		},
+		"covers/phone.studio.home.webp": {
+			"size": 33096,
+			"sha256": "09d12ecbe305ee7ceac3a748af57009a2690634e857de501b72223bf47c40d81"
+		},
+		"covers/phone.studio.process.webp": {
+			"size": 19540,
+			"sha256": "c7dcfbaa3b0a24f56500b23f074229e08cdf4177dff0ec7645a0c7b68fe7f6f7"
+		},
+		"covers/phone.studio.work.webp": {
+			"size": 23666,
+			"sha256": "36b9af88c488919f147a8baefc3c4ae17d5ce92fd928b540c0044111b849022d"
+		},
 		"fonts/dm-sans-latin-ext-wght-italic.woff2": {
 			"size": 20808,
 			"sha256": "6e646d2022808fb4532e77d38a9348e4dcf832796be2acc43a79052b60900db2"
@@ -29548,7 +29818,7 @@
 		},
 		"previews/shop.collection-filters.webp": {
 			"size": 2098,
-			"sha256": "e8b8a5ff6f715463d652bc3291875cca1862ba0ef20c0909bc80f0338a46a33a"
+			"sha256": "dd5a795f2c2009af96a2e10e67fb72771f815d5a8d3be562086d42968628afd3"
 		},
 		"previews/shop.collection-grid--layout-four-columns.webp": {
 			"size": 2624,
@@ -29592,27 +29862,27 @@
 		},
 		"previews/shop.product-details--content-blocks.webp": {
 			"size": 2380,
-			"sha256": "06ef490a4ea2cf0e97bc9c9a5c909a064855348f457c6f5fc37473612b1d7d2d"
+			"sha256": "b1b00f02f3a35d067b4cb8d9248ab18ee8a4eed2e265080c8c8bdc285681fa43"
 		},
 		"previews/shop.product-details--content-own-gallery.webp": {
-			"size": 2452,
-			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-details--layout-stacked.webp": {
 			"size": 382,
 			"sha256": "b2ec28c80699c07245640afc787e9bf8a24c702e61ed8f0925675757338a97f7"
 		},
 		"previews/shop.product-details--tone-inverse.webp": {
-			"size": 2506,
-			"sha256": "9e271043b20da21114949faa6d3e835f1e05000d0778aadc966c953e37eeb887"
+			"size": 2502,
+			"sha256": "e0ffd6b9d21353cdd916b1dfb08a8a86e848a159a7bd1418cb1f0bb50a7a7007"
 		},
 		"previews/shop.product-details--tone-muted.webp": {
-			"size": 2402,
-			"sha256": "93f12350cdab48c7192eceaa653365e68311805823fd738fcb12df1438c7e8c8"
+			"size": 2394,
+			"sha256": "c06f8a6967a19c2d10a6227cfb842dd936e16b35d6deaf55dd22d3f5b3543228"
 		},
 		"previews/shop.product-details.webp": {
-			"size": 2452,
-			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-gallery--thumbnails-beside.webp": {
 			"size": 724,
@@ -29643,8 +29913,8 @@
 			"sha256": "1a8ccc0b129d7d7f9c79bdd87c8d1e0e004aa2ccf7eeec7e13d36effc7da3ca4"
 		},
 		"previews/shop.purchase.webp": {
-			"size": 1258,
-			"sha256": "0ddd3af1898cabb7d70cb28e9a96fc51548a839c2df8551ab8e41eabc499f8a6"
+			"size": 1262,
+			"sha256": "64404c7e8c576015e37c7851ac5571c67c8abd2e6c5c7385f859bb700f10be5c"
 		},
 		"previews/shop.search--layout-suggestions.webp": {
 			"size": 1886,
@@ -29663,8 +29933,8 @@
 			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
 		},
 		"previews/shop.variant-selector--presentation-dropdowns.webp": {
-			"size": 1264,
-			"sha256": "50462f075d81a2bdd14d0ef28a069fdc67cf49eece4ebc16fc00ea120a1c4301"
+			"size": 1266,
+			"sha256": "fd88a5644d5c24a9836d81afc1488dbd8ac9a3b05639ce7e23cf4b149127149d"
 		},
 		"previews/shop.variant-selector--presentation-swatches.webp": {
 			"size": 3812,

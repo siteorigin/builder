@@ -13,7 +13,15 @@ import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { PACK_SIGNATURE, trustedPackKeys } from './signing';
 import { sha256Hex } from '@shared/sha256';
-import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, type PackNode, type PackTree } from '@catalogue/content';
+import {
+  BUNDLED_SAMPLE_LICENSE,
+  CONTENT_REF_RE,
+  COVER_VIEWPORTS,
+  type CoverViewport,
+  type PackNode,
+  type PackTree,
+  type SiteKit
+} from '@catalogue/content';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
@@ -499,6 +507,31 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
 }
 
 /**
+ * A site kit's covers: each of its pages on every one of COVER_VIEWPORTS, once, at that screen's size, and nothing else,
+ * so a picker that shows a kit's covers has a whole set or none.
+ */
+function checkCovers(kit: SiteKit, where: string): void {
+  const keys = new Set(kit.pages.map((p) => p.key));
+  const seen = new Set<string>();
+  for (const c of kit.covers ?? []) {
+    if (!keys.has(c.page)) refuse(`${where} has a cover of the page "${c.page}", which the kit does not have.`);
+    const screen = COVER_VIEWPORTS[c.viewport];
+    if (c.width !== screen.width || c.height !== screen.height)
+      refuse(
+        `${where}'s ${c.viewport} cover of the page "${c.page}" is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
+      );
+    if (!c.file.startsWith('covers/') || !c.file.endsWith('.webp'))
+      refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not a .webp image in the covers folder.`);
+    const key = `${c.page}\n${c.viewport}`;
+    if (seen.has(key)) refuse(`${where} has two ${c.viewport} covers of the page "${c.page}".`);
+    seen.add(key);
+  }
+  for (const p of kit.pages)
+    for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
+      if (!seen.has(`${p.key}\n${viewport}`)) refuse(`${where} has covers, but none of the page "${p.key}" on a ${viewport} screen.`);
+}
+
+/**
  * The theme's content refers only to what the pack has: its components (by ID in the pack, never a project's
  * definition), its layouts, variations and sample pictures, and (in a kit) the kit's own pages. Every tree reaches each
  * of its nodes once. What a placement's values hold is checked when it is placed, as any edit is.
@@ -685,6 +718,7 @@ function checkContent(m: PackManifest, firstParty: boolean) {
         refuse(`${where}: the page "${p.key}" uses the page layout "${p.layout}", which the pack does not have.`);
       if (p.tree) tree(`${where}: the page "${p.key}"`, p.tree, keys, collections);
     }
+    if (kit.covers) checkCovers(kit, where);
   }
   for (const d of [
     m.defaults?.siteKit && !(m.siteKits ?? []).some((k) => k.id === m.defaults!.siteKit) ? `site kit "${m.defaults.siteKit}"` : '',
@@ -855,11 +889,18 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
     ...(m.styleVariations ?? []),
     ...(m.collectionLayouts ?? [])
   ].flatMap((c) => (c.preview ? [c.preview] : []));
-  for (const kit of m.siteKits ?? []) thumbs.push(...Object.values(kit.pagePreviews ?? {}));
   for (const f of thumbs) {
     if (!f.startsWith('previews/')) refuse(`A thumbnail names ${f}, which is not in the previews folder.`);
     used.add(f);
   }
+  // Each kit's covers, each held to the weight its screen allows and the size the manifest gives it.
+  const covers = new Map<string, { maxBytes: number; pixels: { width: number; height: number } }>();
+  for (const kit of m.siteKits ?? [])
+    for (const c of kit.covers ?? []) {
+      if (used.has(c.file)) refuse(`${c.file} is named for more than one use.`);
+      used.add(c.file);
+      covers.set(c.file, { maxBytes: COVER_VIEWPORTS[c.viewport].maxBytes, pixels: { width: c.width, height: c.height } });
+    }
   const listed = Object.keys(m.files);
   if (listed.length > LIMITS.files) refuse(`The pack lists ${listed.length} files; at most ${LIMITS.files} are allowed.`);
   for (const f of used) if (!m.files[f]) refuse(`${f} is used but not listed in the pack's files.`);
@@ -876,11 +917,13 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   let tooLarge: string | undefined;
   let total = read.bytes;
   for (const [rel, want] of Object.entries(m.files)) {
-    const limit = rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes;
+    const cover = covers.get(rel);
+    const limit =
+      cover?.maxBytes ?? (rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes);
     if (want.size > limit) tooLarge = `${rel} is larger than ${limit / 1024} KB.`;
     else if ((total += want.size) > LIMITS.packBytes) tooLarge = `The pack is larger than ${LIMITS.packBytes / 1024 / 1024} MB.`;
     if (tooLarge) break;
-    listedFiles.push({ rel, size: want.size, sha256: want.sha256 });
+    listedFiles.push({ rel, size: want.size, sha256: want.sha256, ...(cover ? { pixels: cover.pixels } : {}) });
   }
   // Each file before it is the one listed: same size and hash, a real file inside the pack, of the expected type. A
   // problem with one of them comes before a later file's size, as when each file was checked in turn.

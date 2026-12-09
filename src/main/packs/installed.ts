@@ -180,9 +180,10 @@ export function reviewedWithout(id: string): ReadonlySet<string> {
   return new Set(reviewers.flatMap((r) => (r.installed && r.id === id ? [] : r.code)));
 }
 
-/** A preview image of a loaded pack, as a data URL the editor can show under its content security policy. */
+/** A preview image or a site kit's cover of a loaded pack, as a data URL the editor can show under its content security policy. */
 export async function packPreview(packId: unknown, file: unknown, release?: unknown): Promise<string | null> {
-  if (typeof packId !== 'string' || typeof file !== 'string' || !file.startsWith('previews/') || !packFileInfo(packId, file)) return null;
+  if (typeof packId !== 'string' || typeof file !== 'string' || !/^(previews|covers)\//.test(file) || !packFileInfo(packId, file))
+    return null;
   // Asked for one release (its digest) while another has been loaded since (#3781): the asker has the wrong one.
   const digest = findTheme(packId)?.digest;
   if (digest && typeof release === 'string' && release !== digest) return null;

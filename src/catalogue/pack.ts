@@ -262,7 +262,7 @@ export function comparePackVersions(a: string, b: string): number {
   return 0;
 }
 /** A file in a release: one folder deep, lower-case, no dots or slashes that could leave the pack. */
-export const PACK_FILE_RE = /^(fonts|previews|media)\/[a-z0-9][a-z0-9._-]{0,119}\.(woff2|webp)$/;
+export const PACK_FILE_RE = /^(fonts|previews|media|covers)\/[a-z0-9][a-z0-9._-]{0,119}\.(woff2|webp)$/;
 
 /**
  * The tokens every theme defines (the theme contract): a component from any installed theme reads these, so it

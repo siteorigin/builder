@@ -209,9 +209,16 @@ describe('the committed theme releases', () => {
     const read = (r: (typeof LOCKED_RELEASES)[number]) =>
       JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
     const [foundation, alt] = ['foundation', 'foundation-alt'].map((id) => read(LOCKED_RELEASES.find((r) => r.id === id)!));
-    // The thumbnails are drawn in each pack's own tokens, so only their file contents differ: the paths and the fonts are the same.
+    // The thumbnails and kit covers are drawn in each pack's own tokens, so only their file contents differ: the paths and
+    // the fonts are the same, and a cover's alt text differs only in the pack's name.
     const OWN = new Set(['id', 'name', 'description', 'devOnly', 'tokens', 'components', 'files']);
-    const shared = (m: PackManifest) => Object.fromEntries(Object.entries(m).filter(([k]) => !OWN.has(k)));
+    const shared = (m: PackManifest) =>
+      Object.fromEntries(
+        Object.entries({
+          ...m,
+          siteKits: m.siteKits?.map((k) => ({ ...k, covers: k.covers?.map((c) => ({ ...c, alt: c.alt.replace(m.name, '<pack>') })) }))
+        }).filter(([k]) => !OWN.has(k))
+      );
     expect(shared(alt)).toEqual(shared(foundation));
     // The same tokens in the same order, differing in value at most.
     const valueless = (m: PackManifest) => m.tokens.map(({ value: _value, ...t }) => t);
@@ -538,7 +545,25 @@ describe('the committed theme releases', () => {
       delete options[option];
       missing = `${componentId} ${axis}=${option}`;
     });
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation has no thumbnail for ${missing}.`]);
+    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation has no thumbnail or cover for ${missing}.`]);
+  });
+
+  it('refuse a release missing a site kit page’s cover, even one that loads and matches its lock (#5058)', async () => {
+    const root = committedCopy();
+    repin(root, 'foundation', (m, dir) => {
+      // The kit goes without its covers whole, as a build that could not draw them all leaves it.
+      const kit = m.siteKits!.find((k) => k.id === 'studio')!;
+      for (const c of kit.covers!) {
+        delete m.files[c.file];
+        rmSync(join(dir, c.file));
+      }
+      delete kit.covers;
+    });
+    const problems = await committedReleaseProblems(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(
+      /^resources\/packs\/foundation has no thumbnail or cover for the studio kit's home page on a desktop, the studio kit's home page on a phone, /
+    );
   });
 
   it('count a thumbnail of the defaults and of each other option, for every component but the shell', () => {

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AppearPreset, MotionSpeed } from '@shared/types';
 import { APPEAR_PRESETS, COMPONENT_CATEGORIES, MOTION_SPEEDS, SLOT_PRIMITIVES } from '@shared/types';
 import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE, STATIC_HTML_CHECK_KINDS } from '@catalogue/pack';
-import { PAGE_LAYOUT_CATEGORIES, SITE_TYPES } from '@catalogue/content';
+import { COVER_VIEWPORTS, PAGE_LAYOUT_CATEGORIES, SITE_TYPES, type CoverViewport } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
 
 const ID = z
@@ -210,6 +210,14 @@ const kitCollection = z.strictObject({
   entries: z.array(z.record(z.string(), z.unknown())).max(100),
   inMenu: z.boolean().optional()
 });
+const kitCover = z.strictObject({
+  page: CONTENT_ID,
+  viewport: z.enum(Object.keys(COVER_VIEWPORTS) as [CoverViewport, ...CoverViewport[]]),
+  file,
+  width: z.number().int().positive().max(10000),
+  height: z.number().int().positive().max(10000),
+  alt: text(400).min(1)
+});
 const siteKit = z.strictObject({
   ...card,
   siteTypes: z
@@ -223,7 +231,10 @@ const siteKit = z.strictObject({
   footer: packTree,
   pages: z.array(kitPage).min(1).max(60),
   collections: z.array(kitCollection).max(20).optional(),
-  pagePreviews: z.record(CONTENT_ID, file).optional()
+  covers: z
+    .array(kitCover)
+    .max(60 * Object.keys(COVER_VIEWPORTS).length)
+    .optional()
 });
 
 export const manifestSchema = z.strictObject({

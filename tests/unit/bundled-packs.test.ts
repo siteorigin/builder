@@ -102,9 +102,9 @@ function authored(id: string): AuthoredPack {
 }
 
 /**
- * Stage a release as the build does, without drawing thumbnails: the committed ones' own thumbnails and sample
- * pictures, and Foundation's thumbnails for the third, whose components are Foundation's, recording the plain-HTML
- * checks `declared` names.
+ * Stage a release as the build does, without drawing thumbnails: the committed ones' own thumbnails, kit covers and
+ * sample pictures, and Foundation's thumbnails for the third, whose components are Foundation's, recording the
+ * plain-HTML checks `declared` names.
  */
 async function stage(theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']): Promise<StagedRelease> {
   const like = findTheme(theme.id) ?? findTheme('foundation')!;
@@ -114,7 +114,13 @@ async function stage(theme: AuthoredPack, dir: string, declared: LockedRelease['
   // Every thumbnail, those drawn in a style variation too (#4053).
   const thumbs = Object.values(like.previews ?? {}).flatMap(previewFiles);
   const mediaFiles = own ? (like.media ?? []).map((m) => m.file) : [];
-  const bytes = new Map([...thumbs, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
+  // Each kit's covers, from the committed release of the same kits.
+  const siteKits = pack.siteKits?.map((kit) => {
+    const covers = like.siteKits?.find((k) => k.id === kit.id)?.covers;
+    return own && covers ? { ...kit, covers } : kit;
+  });
+  const coverFiles = (siteKits ?? []).flatMap((k) => (k.covers ?? []).map((c) => c.file));
+  const bytes = new Map([...thumbs, ...mediaFiles, ...coverFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
   const staged = join(dir, STAGING, pack.id);
   const { record } = await staticHtmlRecord(pack, declared);
   const digest = writeRelease(
@@ -122,6 +128,7 @@ async function stage(theme: AuthoredPack, dir: string, declared: LockedRelease['
     {
       ...pack,
       previews: like.previews,
+      ...(siteKits ? { siteKits } : {}),
       ...(own && like.media ? { media: like.media } : {}),
       ...(Object.keys(record).length ? { staticHtml: record } : {})
     },

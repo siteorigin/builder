@@ -208,6 +208,11 @@ describe('the first problem, in the manifest’s order', () => {
 
   it('puts no more than 4 MB of listed files in one batch', async () => {
     const { root, dir } = foundationCopy();
+    // The fonts listed first, the files a pack may list largest (a release lists its covers before them).
+    edit(dir, (m) => {
+      const first = (f: string) => (f.startsWith('fonts/') ? 0 : 1);
+      m.files = Object.fromEntries(Object.entries(m.files).sort(([a], [b]) => first(a) - first(b)));
+    });
     const listed = listedOf(dir);
     expect(listed.slice(0, 3).every((f) => f.startsWith('fonts/'))).toBe(true);
     edit(dir, (m) => {
