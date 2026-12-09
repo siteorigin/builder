@@ -3,7 +3,7 @@
  * tell similar ones apart, the order it lists them in, and the search that finds one by its title, by anything
  * the author asked in it, or by what the assistant answered and changed.
  */
-import type { ChatMessage, Conversation, ConversationSummary } from './api';
+import type { ChatMessage, Conversation, ConversationLineage, ConversationSummary } from './api';
 import { plainMentions } from './chat-mentions';
 
 /** A conversation's title before its first message. */
@@ -91,9 +91,33 @@ export function lastActivity(c: Pick<Conversation, 'createdAt' | 'messages'>): s
   return latest;
 }
 
+/** A stored conversation's ID: the name of its file. */
+export const CONVERSATION_ID = /^c_[a-z0-9]+$/;
+
+const isConversationId = (v: unknown): v is string => typeof v === 'string' && CONVERSATION_ID.test(v);
+
+/** Where a stored conversation was forked from (#5166) when that reads in full, or null: a damaged record is none. */
+export function readLineage(raw: unknown): ConversationLineage | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const l = raw as Record<string, unknown>;
+  if (!isConversationId(l.rootId) || !isConversationId(l.parentId) || typeof l.parentTitle !== 'string') return null;
+  if (typeof l.throughMessageId !== 'string' || !l.throughMessageId) return null;
+  if (typeof l.turnNumber !== 'number' || !Number.isSafeInteger(l.turnNumber) || l.turnNumber < 1) return null;
+  if (!Array.isArray(l.ancestorIds) || !l.ancestorIds.every(isConversationId)) return null;
+  return {
+    rootId: l.rootId,
+    parentId: l.parentId,
+    parentTitle: storedTitle({ title: l.parentTitle }),
+    throughMessageId: l.throughMessageId,
+    turnNumber: l.turnNumber,
+    ancestorIds: [...l.ancestorIds]
+  };
+}
+
 /** What the list shows and searches of a stored conversation: each `@` mention as the name it shows, never its token. */
 export function summarize(c: Conversation): ConversationSummary {
   const plain = (texts: string[]) => texts.map(plainMentions);
+  const lineage = readLineage(c.lineage);
   return {
     id: c.id,
     title: storedTitle(c),
@@ -102,7 +126,8 @@ export function summarize(c: Conversation): ConversationSummary {
     prompts: plain(promptsOf(c.messages)),
     replies: plain(repliesOf(c.messages)),
     changes: plain(changesOf(c.messages)),
-    ...(c.named ? { named: true } : {})
+    ...(c.named ? { named: true } : {}),
+    ...(lineage ? { lineage } : {})
   };
 }
 

@@ -3475,6 +3475,19 @@ function registerIpc() {
     if (blocked) throw new Error(blocked);
     return orchestrator.compactConversation(id);
   });
+  // Forked only in the opening of the project the author asked in (#5166), and answered only while it lasts; a
+  // read-only view keeps no conversation. A fork the opening's end overtook is not put in place.
+  handle('ai:forkConversation', async (id: string, key: string, options?: { throughMessageId?: string; title?: string }) => {
+    const changed = 'The project changed, so the conversation was not forked.';
+    if (key !== controller.openingKey) throw new Error(changed);
+    const blocked = readOnlyReason();
+    if (blocked) throw new Error(blocked);
+    const forked = await orchestrator.forkConversation(id, options, () => key === controller.openingKey).catch((e: unknown) => {
+      throw key === controller.openingKey ? e : new Error(changed);
+    });
+    if (key !== controller.openingKey) throw new Error(changed);
+    return forked;
+  });
   // Chat history belongs to the app editing the project; a read-only view never clears it.
   handle('ai:clearHistory', async (key?: string) => {
     // Cleared only in the opening of the project the confirmation was given in.
