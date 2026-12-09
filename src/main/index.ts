@@ -580,7 +580,8 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
         signal: abort.signal,
         onProgress: tell,
         // A project made from the catalogue (#4991): a release of the theme loaded by this turn is the one it uses.
-        ...(request.ifMissing ? { loaded: (id: string) => installedCatalogue().packs.find((p) => p.id === id) } : {})
+        // A development fixture makes no project, so it never stands in for the theme.
+        ...(request.ifMissing ? { loaded: (id: string) => installedCatalogue().packs.find((p) => p.id === id && !p.devOnly) } : {})
       });
     });
     // Canceled before its turn, it answers at once: the turn, when it comes, does nothing.
@@ -1847,7 +1848,8 @@ function registerIpc() {
   // Checked again now (#4991): a picker's Try again. Joins a check under way, and fetches nothing in a launch that can't.
   handle('app:checkThemeCatalogue', async () => {
     const service = themeCatalogueService();
-    await service.check();
+    // A quit under way waits for the check it may be making (quiesce): none is begun for it to wait on.
+    if (!controller.quitting) await service.check();
     return service.view();
   });
   // A cover the catalogue offers, by its digest (#5062): the editor never fetches one itself.

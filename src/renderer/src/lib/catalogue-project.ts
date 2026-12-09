@@ -143,25 +143,38 @@ export interface CatalogueProjectApi {
 }
 
 export interface CatalogueProjectOptions {
-  /** Cancel: stops the step under way. A theme that went in place before it stays installed; no project is left. */
-  signal?: AbortSignal;
   /** Each step's progress, as it comes: only this flow's own. */
   onStep?: (step: CatalogueProjectStep) => void;
-  /** Asking to stop the step under way failed: it goes on, and the dialog says so (Cancel may be pressed again). */
-  onCancelFailed?: (error: unknown) => void;
   /** Whether a theme is installed now: the editor's loaded themes unless given. */
   installed?: (id: string) => boolean;
   /** The name the install and the creation go by in their progress and their Cancel: a new one unless given. */
   id?: string;
 }
 
+/** A project being made from the catalogue: what comes of it, and its Cancel. */
+export interface CatalogueProjectRun {
+  done: Promise<CatalogueProjectResult>;
+  /**
+   * Stop the step under way: the install, or the creation, named by its own attempt so no other dialog's is touched.
+   * Between the steps, the flow stops there. A theme that went in place before the Cancel reached it stays installed,
+   * and no project is begun; a project that got too far to stop is made all the same, and `done` says which. Rejects
+   * when the request to stop could not be sent: the step goes on, and Cancel may be asked again.
+   */
+  cancel(): Promise<void>;
+}
+
 const CANCELED = 'Canceled.';
 const newId = () => `theme-project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+/** The creation's own answer to its Cancel (as New project reads it, ProjectDialogs problemOf). */
+const CANCELED_ANSWER = /^Cancell?ed\b/i;
 
-/** Why a theme's release can't make the project asked for, or null: a kit or style variation it doesn't offer. */
+/**
+ * Why a theme's release can't make the project asked for, or null: a kit or style variation it doesn't offer. Only an
+ * empty site is made by every release; the development showcase is never made from a theme that has to be downloaded.
+ */
 function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: string, variation: string | null | undefined): string | null {
   const { siteKits, styleVariations } = release.offers;
-  if (starter !== 'blank' && starter !== 'showcase' && !siteKits.some((k) => k.id === starter))
+  if (starter !== 'blank' && !siteKits.some((k) => k.id === starter))
     return `${name} ${release.version} has no site kit "${starter}". Choose another kit.`;
   if (typeof variation === 'string' && !styleVariations.some((v) => v.id === variation))
     return `${name} ${release.version} has no style "${variation}". Choose another style.`;
@@ -170,116 +183,107 @@ function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: st
 
 /**
  * Make a project from `request.theme`, installing it first when it isn't installed. Each step listens for its own
- * progress only while it runs, and Cancel reaches only the step under way: the install (which a release already in
- * place survives), the moment between the steps, or the creation, named by its attempt so no other dialog's is touched.
+ * progress only while it runs, and Cancel reaches only the step under way (CatalogueProjectRun.cancel). The first step
+ * is asked for before this returns.
  */
-export async function createFromCatalogue(
+export function createFromCatalogue(
   api: CatalogueProjectApi,
   request: CatalogueProjectRequest,
   options: CatalogueProjectOptions = {}
-): Promise<CatalogueProjectResult> {
-  const { signal, onStep, onCancelFailed } = options;
+): CatalogueProjectRun {
+  const { onStep } = options;
   const isInstalled = options.installed ?? ((id: string) => !!findTheme(id));
   const id = options.id ?? newId();
   const { theme: choice, project, redesign } = request;
   const themeId = choice.theme.id;
-  // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded.
-  const install = choice.kind === 'available' && !isInstalled(themeId) ? choice : null;
-  if (install) {
-    const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);
-    if (problem) return { ok: false, step: 'theme', reason: 'choice', message: problem };
-  }
-  if (signal?.aborted) return install ? { ok: false, step: 'theme', canceled: true, message: CANCELED } : canceledBefore(null);
+  let canceled = false;
+  /** How to stop the step under way, while one is. */
+  let stopping: (() => Promise<void>) | null = null;
 
-  let installed: InstalledTheme | null = null;
-  if (install) {
-    const r = await during(
-      signal,
-      () => api.app.cancelCatalogueThemeInstall(id),
-      onCancelFailed,
-      api.on('packs:installProgress', (progress) => {
-        if (progress.requestId === id) onStep?.({ step: 'theme', progress });
-      }),
-      () =>
-        api.app.installCatalogueTheme({
-          requestId: id,
-          theme: themeId,
-          version: install.release.version,
-          digest: install.release.digest,
-          // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
-          ifMissing: true
-        })
-    ).catch((e: unknown): ThemeInstallResult => ({
-      ok: false,
-      reason: 'failed',
-      message: `The theme could not be installed: ${errorText(e)}`
-    }));
-    if (!r.ok) {
-      if ('canceled' in r) return { ok: false, step: 'theme', canceled: true, message: r.message || CANCELED };
-      return { ok: false, step: 'theme', reason: r.reason, message: r.message };
+  /** Run one step, its progress heard and its Cancel routed to it for as long as it runs, and no longer. */
+  const step = async <T>(stop: () => Promise<void>, listen: () => () => void, run: () => Promise<T>): Promise<T> => {
+    let off: (() => void) | null = null;
+    stopping = stop;
+    try {
+      // Heard from before it is asked for, so nothing it says is missed.
+      off = listen();
+      return await run();
+    } finally {
+      stopping = null;
+      off?.();
     }
-    if (!r.already) installed = { id: r.id, name: r.name, version: r.version };
-  }
-  // Canceled once the theme was in place, before the project was begun: the theme stays, and nothing else is made.
-  if (signal?.aborted) return canceledBefore(installed);
+  };
 
-  const r = await during(
-    signal,
-    () => api.projects.cancelCreate(id),
-    onCancelFailed,
-    api.on('create:progress', (progress) => {
-      if (progress.attempt === id) onStep?.({ step: 'project', progress });
-    }),
-    () =>
-      api.projects.create({
-        ...project,
-        themeId,
-        ...(redesign ? { redesign: true, redesignOpening: redesign.opening } : {}),
-        attempt: id
-      })
-  ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
-  if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
+  const flow = async (): Promise<CatalogueProjectResult> => {
+    // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded.
+    const install = choice.kind === 'available' && !isInstalled(themeId) ? choice : null;
+    let installed: InstalledTheme | null = null;
+    if (install) {
+      const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);
+      if (problem) return { ok: false, step: 'theme', reason: 'choice', message: problem };
+      const r = await step(
+        () => api.app.cancelCatalogueThemeInstall(id),
+        () =>
+          api.on('packs:installProgress', (progress) => {
+            if (progress.requestId === id) onStep?.({ step: 'theme', progress });
+          }),
+        () =>
+          api.app.installCatalogueTheme({
+            requestId: id,
+            theme: themeId,
+            version: install.release.version,
+            digest: install.release.digest,
+            // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
+            ifMissing: true
+          })
+      ).catch((e: unknown): ThemeInstallResult => ({
+        ok: false,
+        reason: 'failed',
+        message: `The theme could not be installed: ${errorText(e)}`
+      }));
+      if (!r.ok) {
+        if ('canceled' in r) return { ok: false, step: 'theme', canceled: true, message: r.message || CANCELED };
+        return { ok: false, step: 'theme', reason: r.reason, message: r.message };
+      }
+      if (!r.already) installed = { id: r.id, name: r.name, version: r.version };
+    }
+    // Canceled once the theme was in place, before the project was begun: the theme stays, and nothing else is made.
+    if (canceled) return { ok: false, step: 'project', canceled: true, message: CANCELED, installed };
+
+    const r = await step(
+      () => api.projects.cancelCreate(id),
+      () =>
+        api.on('create:progress', (progress) => {
+          if (progress.attempt === id) onStep?.({ step: 'project', progress });
+        }),
+      () =>
+        api.projects.create({
+          ...project,
+          themeId,
+          ...(redesign ? { redesign: true, redesignOpening: redesign.opening } : {}),
+          attempt: id
+        })
+    ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
+    if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
+    // Canceled is what the creation answers when it was: a refusal of its own, or Keep editing, stays what it was even
+    // when a Cancel was asked for meanwhile.
+    return {
+      ok: false,
+      step: 'project',
+      ...(r.message !== undefined && CANCELED_ANSWER.test(r.message) ? { canceled: true as const } : {}),
+      ...(r.message !== undefined ? { message: r.message } : {}),
+      installed
+    };
+  };
+
   return {
-    ok: false,
-    step: 'project',
-    ...(signal?.aborted ? { canceled: true as const } : {}),
-    ...(r.message !== undefined ? { message: r.message } : {}),
-    installed
+    done: flow(),
+    cancel: () => {
+      canceled = true;
+      const stop = stopping;
+      return stop ? Promise.resolve().then(stop) : Promise.resolve();
+    }
   };
 }
-
-const canceledBefore = (installed: InstalledTheme | null): CatalogueProjectResult => ({
-  ok: false,
-  step: 'project',
-  canceled: true,
-  message: CANCELED,
-  installed
-});
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/**
- * Run one step: its progress listener (already subscribed, so nothing it says is missed) and Cancel's route to it last
- * as long as it does, and no longer. A Cancel pressed while it runs asks it to stop, and the step's own answer says
- * what came of that: a step that had got too far to stop still answers as done.
- */
-async function during<T>(
-  signal: AbortSignal | undefined,
-  stop: () => Promise<void>,
-  onCancelFailed: ((error: unknown) => void) | undefined,
-  off: () => void,
-  run: () => Promise<T>
-): Promise<T> {
-  const cancel = () => {
-    void Promise.resolve()
-      .then(stop)
-      .catch((e: unknown) => onCancelFailed?.(e));
-  };
-  signal?.addEventListener('abort', cancel, { once: true });
-  try {
-    return await run();
-  } finally {
-    signal?.removeEventListener('abort', cancel);
-    off();
-  }
-}

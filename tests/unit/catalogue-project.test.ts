@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ThemePack } from '@catalogue/pack';
 import type { ThemeCatalogueEntry, ThemeCatalogueView, ThemeInstallProgress, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import { registerPacks } from '@catalogue/index';
 import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
 import {
   createFromCatalogue,
@@ -89,34 +90,36 @@ describe('the themes a picker offers for a new project', () => {
   });
 
   it('offers the installed themes alone while the catalogue can’t be reached, and says more are online', () => {
-    for (const view of [
-      stale([entry('aurora')]),
-      { state: 'expired', reason: 'The theme catalog is out of date.', index: head, themes: [], canCheck: true } as ThemeCatalogueView,
-      { state: 'unavailable', reason: OFFLINE_REASON, index: null, themes: [], canCheck: true } as ThemeCatalogueView
-    ]) {
-      const { choices, notice } = projectThemeChoices(view, [pack('meadow')], true);
+    for (const [view, checking] of [
+      [stale([entry('aurora')]), true],
+      [{ state: 'expired', reason: 'The theme catalog is out of date.', index: head, themes: [], canCheck: true }, false],
+      [{ state: 'unavailable', reason: OFFLINE_REASON, index: null, themes: [], canCheck: true }, true]
+    ] as [ThemeCatalogueView, boolean][]) {
+      const { choices, notice } = projectThemeChoices(view, [pack('meadow')], checking);
       expect(choices.map((c) => c.theme.id)).toEqual(['meadow']);
       expect(notice).toEqual({
         kind: 'offline',
         message: 'More themes are available online. Connect to the internet, then try again to see them.',
         reason: 'reason' in view ? view.reason : '',
         canRetry: true,
-        checking: true
+        checking
       });
     }
   });
 
   it('says a theme has to be downloaded first when none is installed and the catalogue can’t be reached, with Try again', () => {
-    const { choices, notice } = projectThemeChoices(stale([entry('aurora')]), [pack('fixture', { devOnly: true })]);
-    expect(choices).toEqual([]);
-    expect(notice).toEqual({
-      kind: 'no-theme',
-      message:
-        'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
-      reason: OFFLINE_REASON,
-      canRetry: true,
-      checking: false
-    });
+    for (const checking of [false, true]) {
+      const { choices, notice } = projectThemeChoices(stale([entry('aurora')]), [pack('fixture', { devOnly: true })], checking);
+      expect(choices).toEqual([]);
+      expect(notice).toEqual({
+        kind: 'no-theme',
+        message:
+          'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
+        reason: OFFLINE_REASON,
+        canRetry: true,
+        checking
+      });
+    }
   });
 
   it('offers no Try again in a launch that can’t fetch the catalogue, and still offers a theme file', () => {
@@ -128,10 +131,12 @@ describe('the themes a picker offers for a new project', () => {
       canRetry: false,
       checking: false
     });
-    expect(projectThemeChoices(stale([], false), [pack('meadow')]).notice).toMatchObject({
+    expect(projectThemeChoices(none, [pack('meadow')]).notice).toEqual({
       kind: 'offline',
       message: 'More themes are available online.',
-      canRetry: false
+      reason: 'None here.',
+      canRetry: false,
+      checking: false
     });
   });
 });
@@ -148,23 +153,26 @@ function deferred<T>(): Deferred<T> {
 }
 
 type CreateReply = { ok: boolean; message?: string; workspaceKey?: string };
+type InstallRequest = Parameters<CatalogueProjectApi['app']['installCatalogueTheme']>[0];
 
 /**
  * The app's API as the flow uses it, each call held until the test answers it. A Cancel stops the step it names, as
- * main does, unless the test says that step has got too far to stop (`late`).
+ * main does, unless the test says that step has got too far to stop (`late`) or the request to stop fails.
  */
 function fakeApi() {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
   const calls: string[] = [];
-  const installs: Array<{
-    request: Parameters<CatalogueProjectApi['app']['installCatalogueTheme']>[0];
-    reply: Deferred<ThemeInstallResult>;
-  }> = [];
+  const installs: Array<{ request: InstallRequest; reply: Deferred<ThemeInstallResult> }> = [];
   const creates: Array<{ opts: CreateProjectOptions; reply: Deferred<CreateReply> }> = [];
-  const late = { install: false, create: false, cancelFails: false };
+  const late = { install: false, create: false, cancelFails: 0 };
+  const failCancel = () => {
+    if (late.cancelFails <= 0) return false;
+    late.cancelFails--;
+    return true;
+  };
   const api = {
     app: {
-      installCatalogueTheme(request: (typeof installs)[number]['request']) {
+      installCatalogueTheme(request: InstallRequest) {
         calls.push(`install ${request.theme} ${request.version}`);
         const reply = deferred<ThemeInstallResult>();
         installs.push({ request, reply });
@@ -172,12 +180,9 @@ function fakeApi() {
       },
       async cancelCatalogueThemeInstall(requestId: string) {
         calls.push(`cancel install ${requestId}`);
-        if (late.cancelFails) throw new Error('The app did not answer.');
+        if (failCancel()) throw new Error('The app did not answer.');
         const pending = installs.find((i) => i.request.requestId === requestId);
         if (pending && !late.install) pending.reply.resolve({ ok: false, canceled: true, message: 'Canceled.' });
-      },
-      async checkThemeCatalogue() {
-        throw new Error('not used');
       }
     },
     projects: {
@@ -189,7 +194,7 @@ function fakeApi() {
       },
       async cancelCreate(attempt?: string) {
         calls.push(`cancel create ${attempt}`);
-        if (late.cancelFails) throw new Error('The app did not answer.');
+        if (failCancel()) throw new Error('The app did not answer.');
         const pending = creates.find((c) => c.opts.attempt === attempt);
         if (pending && !late.create) pending.reply.resolve({ ok: false, message: 'Canceled.' });
       }
@@ -223,19 +228,14 @@ const progress = (phase: ThemeInstallProgress['phase'], received = 0, requestId 
 const step = (s: ProgressEvent['step'], attempt = 'run-1'): ProgressEvent => ({ step: s, message: s, attempt });
 const notInstalled = () => false;
 const INSTALLED = { ok: true as const, id: 'aurora', name: 'Aurora', version: '2.0.0', replaced: null };
+const AURORA = { id: 'aurora', name: 'Aurora', version: '2.0.0' };
 
 /** Start the flow with the fake API, keeping the steps it reports. */
-function run(fake: ReturnType<typeof fakeApi>, request = fromCatalogue(), signal?: AbortSignal, installed = notInstalled) {
+/** `installed` null: the editor's loaded themes say whether the theme is installed. */
+function run(fake: ReturnType<typeof fakeApi>, request = fromCatalogue(), installed: ((id: string) => boolean) | null = notInstalled) {
   const steps: CatalogueProjectStep[] = [];
-  const cancelFailures: unknown[] = [];
-  const done = createFromCatalogue(fake.api, request, {
-    id: 'run-1',
-    signal,
-    installed,
-    onStep: (s) => steps.push(s),
-    onCancelFailed: (e) => cancelFailures.push(e)
-  });
-  return { done, steps, cancelFailures };
+  const flow = createFromCatalogue(fake.api, request, { id: 'run-1', ...(installed ? { installed } : {}), onStep: (s) => steps.push(s) });
+  return { ...flow, steps };
 }
 
 /** Let the flow's awaited replies and its next call through. */
@@ -248,11 +248,15 @@ describe('making a project from a theme the catalogue offers', () => {
     expect(fake.installs.map((i) => i.request)).toEqual([
       { requestId: 'run-1', theme: 'aurora', version: '2.0.0', digest: DIGEST, ifMissing: true }
     ]);
+    // The project is not asked for until the theme is in.
+    expect(fake.creates).toEqual([]);
     fake.emit('packs:installProgress', progress('queued'));
     fake.emit('packs:installProgress', progress('downloading', 40));
     // Another install's progress is not this flow's.
     fake.emit('packs:installProgress', progress('downloading', 99, 'someone-else'));
     fake.emit('packs:installProgress', progress('installing', 100));
+    await settle();
+    expect(fake.creates).toEqual([]);
     fake.installs[0].reply.resolve(INSTALLED);
     await settle();
     expect(fake.creates.map((c) => c.opts)).toEqual([{ ...PROJECT, themeId: 'aurora', attempt: 'run-1' }]);
@@ -262,7 +266,7 @@ describe('making a project from a theme the catalogue offers', () => {
     fake.emit('create:progress', step('files', 'another-dialog'));
     fake.emit('create:progress', step('preview'));
     fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
-    expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: { id: 'aurora', name: 'Aurora', version: '2.0.0' } });
+    expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: AURORA });
     expect(steps).toEqual([
       { step: 'theme', progress: progress('queued') },
       { step: 'theme', progress: progress('downloading', 40) },
@@ -281,7 +285,7 @@ describe('making a project from a theme the catalogue offers', () => {
       fromCatalogue()
     ]) {
       const fake = fakeApi();
-      const { done } = run(fake, request, undefined, () => true);
+      const { done } = run(fake, request, () => true);
       expect(fake.installs).toEqual([]);
       expect(fake.creates).toHaveLength(1);
       fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
@@ -290,11 +294,28 @@ describe('making a project from a theme the catalogue offers', () => {
     }
   });
 
+  it('reads the editor’s loaded themes for whether a theme is installed', async () => {
+    try {
+      registerPacks([pack('aurora')]);
+      const fake = fakeApi();
+      void run(fake, fromCatalogue(), null);
+      expect(fake.calls).toEqual(['create aurora studio']);
+      registerPacks([pack('meadow')]);
+      const missing = fakeApi();
+      void run(missing, fromCatalogue(), null);
+      expect(missing.calls).toEqual(['install aurora 2.0.0']);
+    } finally {
+      registerPacks([]);
+    }
+  });
+
   it('makes the project from the theme installed by the install’s turn, and says it installed nothing', async () => {
     const fake = fakeApi();
-    const { done } = run(fake);
+    const { done } = run(fake, fromCatalogue({ project: { ...PROJECT, variation: null } }));
     fake.installs[0].reply.resolve({ ...INSTALLED, version: '3.0.0', already: true });
     await settle();
+    // No style asked for stays none.
+    expect(fake.creates[0].opts).toEqual({ ...PROJECT, variation: null, themeId: 'aurora', attempt: 'run-1' });
     fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
     expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: null });
   });
@@ -306,15 +327,16 @@ describe('making a project from a theme the catalogue offers', () => {
     await settle();
     expect(fake.creates[0].opts).toEqual({ ...PROJECT, themeId: 'aurora', redesign: true, redesignOpening: 'w1', attempt: 'run-1' });
     fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
-    expect(await done).toMatchObject({ ok: true });
+    expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: AURORA });
   });
 
   it('makes no project when the download fails, and says why', async () => {
     const fake = fakeApi();
-    const { done } = run(fake);
+    const { done, steps } = run(fake);
     fake.emit('packs:installProgress', progress('downloading', 10));
     fake.installs[0].reply.resolve({ ok: false, reason: 'download', message: 'The theme could not be downloaded. Offline.' });
     expect(await done).toEqual({ ok: false, step: 'theme', reason: 'download', message: 'The theme could not be downloaded. Offline.' });
+    expect(steps).toEqual([{ step: 'theme', progress: progress('downloading', 10) }]);
     expect(fake.creates).toEqual([]);
     expect(fake.listening()).toBe(0);
   });
@@ -329,8 +351,9 @@ describe('making a project from a theme the catalogue offers', () => {
       reason: 'failed',
       message: 'The theme could not be installed: The app is quitting.'
     });
+    expect(fake.listening()).toBe(0);
     const again = fakeApi();
-    const second = run(again, undefined, undefined, () => true);
+    const second = run(again, undefined, () => true);
     again.creates[0].reply.reject(new Error('The app is quitting.'));
     expect(await second.done).toEqual({
       ok: false,
@@ -338,9 +361,10 @@ describe('making a project from a theme the catalogue offers', () => {
       message: 'The project could not be created: The app is quitting.',
       installed: null
     });
+    expect(again.listening()).toBe(0);
   });
 
-  it('passes a refusal of the project on as it is, with the theme it installed', async () => {
+  it('passes the project’s own answer on as it is, with the theme it installed', async () => {
     const fake = fakeApi();
     const { done } = run(fake);
     fake.installs[0].reply.resolve(INSTALLED);
@@ -350,13 +374,19 @@ describe('making a project from a theme the catalogue offers', () => {
       ok: false,
       step: 'project',
       message: '/projects/meadow-studio already exists and is not empty.',
-      installed: { id: 'aurora', name: 'Aurora', version: '2.0.0' }
+      installed: AURORA
     });
+    // The author chose to keep editing the project open: no message, and no cancel.
+    const kept = fakeApi();
+    const second = run(kept, undefined, () => true);
+    kept.creates[0].reply.resolve({ ok: false });
+    expect(await second.done).toEqual({ ok: false, step: 'project', installed: null });
   });
 
-  it('installs nothing for a kit or style its release doesn’t offer', async () => {
+  it('installs nothing for a kit or style its release doesn’t offer, or the development showcase', async () => {
     for (const project of [
       { ...PROJECT, starter: 'portfolio' },
+      { ...PROJECT, starter: 'showcase' },
       { ...PROJECT, variation: 'noon' }
     ]) {
       const fake = fakeApi();
@@ -372,21 +402,13 @@ describe('making a project from a theme the catalogue offers', () => {
 });
 
 describe('cancelling a project made from the catalogue', () => {
-  it('does nothing at all when it is canceled before it begins', async () => {
-    const fake = fakeApi();
-    const abort = new AbortController();
-    abort.abort();
-    expect(await run(fake, undefined, abort.signal).done).toEqual({ ok: false, step: 'theme', canceled: true, message: 'Canceled.' });
-    expect(fake.calls).toEqual([]);
-  });
-
   for (const phase of ['queued', 'downloading', 'installing'] as const)
     it(`stops the install while it is ${phase}, leaving no theme and no project`, async () => {
       const fake = fakeApi();
-      const abort = new AbortController();
-      const { done } = run(fake, undefined, abort.signal);
+      const { done, cancel, steps } = run(fake);
       fake.emit('packs:installProgress', progress(phase, phase === 'queued' ? 0 : 50));
-      abort.abort();
+      expect(steps).toEqual([{ step: 'theme', progress: progress(phase, phase === 'queued' ? 0 : 50) }]);
+      await cancel();
       expect(await done).toEqual({ ok: false, step: 'theme', canceled: true, message: 'Canceled.' });
       expect(fake.calls).toEqual(['install aurora 2.0.0', 'cancel install run-1']);
       expect(fake.creates).toEqual([]);
@@ -396,36 +418,32 @@ describe('cancelling a project made from the catalogue', () => {
   it('keeps a theme that went in place before the Cancel reached it, and makes no project', async () => {
     const fake = fakeApi();
     fake.late.install = true;
-    const abort = new AbortController();
-    const { done } = run(fake, undefined, abort.signal);
-    abort.abort();
-    await settle();
+    const { done, cancel } = run(fake);
+    await cancel();
     fake.installs[0].reply.resolve(INSTALLED);
-    expect(await done).toEqual({
-      ok: false,
-      step: 'project',
-      canceled: true,
-      message: 'Canceled.',
-      installed: { id: 'aurora', name: 'Aurora', version: '2.0.0' }
-    });
+    expect(await done).toEqual({ ok: false, step: 'project', canceled: true, message: 'Canceled.', installed: AURORA });
     expect(fake.calls).toEqual(['install aurora 2.0.0', 'cancel install run-1']);
+  });
+
+  it('stops between the steps: the install answered, the project not yet asked for', async () => {
+    const fake = fakeApi();
+    const { done, cancel } = run(fake);
+    fake.installs[0].reply.resolve(INSTALLED);
+    // The install's answer is in, and the flow has not gone on yet: no step is under way for the Cancel to reach.
+    await Promise.resolve();
+    await cancel();
+    expect(await done).toEqual({ ok: false, step: 'project', canceled: true, message: 'Canceled.', installed: AURORA });
+    expect(fake.calls).toEqual(['install aurora 2.0.0']);
   });
 
   it('stops the project being made, naming its own creation, and keeps the theme installed', async () => {
     const fake = fakeApi();
-    const abort = new AbortController();
-    const { done } = run(fake, undefined, abort.signal);
+    const { done, cancel } = run(fake);
     fake.installs[0].reply.resolve(INSTALLED);
     await settle();
     fake.emit('create:progress', step('files'));
-    abort.abort();
-    expect(await done).toEqual({
-      ok: false,
-      step: 'project',
-      canceled: true,
-      message: 'Canceled.',
-      installed: { id: 'aurora', name: 'Aurora', version: '2.0.0' }
-    });
+    await cancel();
+    expect(await done).toEqual({ ok: false, step: 'project', canceled: true, message: 'Canceled.', installed: AURORA });
     // The install had ended: the Cancel went to the creation alone.
     expect(fake.calls).toEqual(['install aurora 2.0.0', 'create aurora studio', 'cancel create run-1']);
     expect(fake.listening()).toBe(0);
@@ -434,26 +452,39 @@ describe('cancelling a project made from the catalogue', () => {
   it('answers as made when the project had got too far to stop', async () => {
     const fake = fakeApi();
     fake.late.create = true;
-    const abort = new AbortController();
-    const { done } = run(fake, undefined, abort.signal, () => true);
+    const { done, cancel } = run(fake, undefined, () => true);
     fake.emit('create:progress', step('preview'));
-    abort.abort();
-    await settle();
+    await cancel();
+    expect(fake.calls).toEqual(['create aurora studio', 'cancel create run-1']);
     fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
     expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: null });
   });
 
-  it('says so when a Cancel can’t be asked for, and the step goes on', async () => {
+  it('keeps a refusal of the project’s own as it is when a Cancel came too late to stop it', async () => {
     const fake = fakeApi();
-    fake.late.cancelFails = true;
-    const abort = new AbortController();
-    const { done, cancelFailures } = run(fake, undefined, abort.signal);
-    abort.abort();
-    await settle();
-    expect(cancelFailures).toEqual([new Error('The app did not answer.')]);
+    fake.late.create = true;
+    const { done, cancel } = run(fake, undefined, () => true);
+    await cancel();
+    fake.creates[0].reply.resolve({ ok: false, message: '/projects/meadow-studio already exists and is not empty.' });
+    expect(await done).toEqual({
+      ok: false,
+      step: 'project',
+      message: '/projects/meadow-studio already exists and is not empty.',
+      installed: null
+    });
+  });
+
+  it('lets a Cancel that could not be sent be asked again, and the step goes on meanwhile', async () => {
+    const fake = fakeApi();
+    fake.late.cancelFails = 1;
+    const { done, cancel } = run(fake);
     fake.installs[0].reply.resolve(INSTALLED);
-    // Canceled meanwhile, it begins no project once the theme is in.
-    expect(await done).toMatchObject({ ok: false, step: 'project', canceled: true });
-    expect(fake.creates).toEqual([]);
+    await settle();
+    await expect(cancel()).rejects.toThrow('The app did not answer.');
+    expect(fake.creates).toHaveLength(1);
+    // Asked again, it reaches the creation.
+    await cancel();
+    expect(await done).toEqual({ ok: false, step: 'project', canceled: true, message: 'Canceled.', installed: AURORA });
+    expect(fake.calls).toEqual(['install aurora 2.0.0', 'create aurora studio', 'cancel create run-1', 'cancel create run-1']);
   });
 });

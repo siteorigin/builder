@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme, themePinProblem } from '@catalogue/index';
+import { findTheme, packsGeneration, themePinProblem } from '@catalogue/index';
 import { downloadablePin } from '../packs/missing-theme';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -887,6 +887,9 @@ async function insideSource(dir: string, source: string): Promise<string | null>
 /** The new project's folder was found taken: told as written, never mistaken for another failure by its wording. */
 class FolderTakenError extends Error {}
 
+/** A new project's theme or starting point that is no longer there once the themes are held (#4991): said as it is. */
+class StarterGoneError extends Error {}
+
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
 const TOOLS_FAILED =
   'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
@@ -1208,10 +1211,13 @@ export class ProjectLifecycle {
     void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
+    // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused.
+    const attempt = opts.attempt;
+    if (attempt !== undefined && this.createAttempts.has(attempt))
+      return { ok: false, message: 'That project is already being made, so it was not made again.' };
     const abort = new AbortController();
     this.createAbort = abort;
-    const attempt = opts.attempt;
-    if (attempt) this.createAttempts.set(attempt, abort);
+    if (attempt !== undefined) this.createAttempts.set(attempt, abort);
     let looked!: () => void;
     const looking = new Promise<void>((r) => (looked = r));
     abort.signal.addEventListener('abort', () => looked(), { once: true });
@@ -1229,7 +1235,7 @@ export class ProjectLifecycle {
       looked();
       this.creations.delete(run);
       if (this.createAbort === abort) this.createAbort = null;
-      if (attempt && this.createAttempts.get(attempt) === abort) this.createAttempts.delete(attempt);
+      if (attempt !== undefined && this.createAttempts.get(attempt) === abort) this.createAttempts.delete(attempt);
     }
   }
 
@@ -1324,6 +1330,8 @@ export class ProjectLifecycle {
       };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
+    // The themes the check above read: changed by the time they are held (below), they are checked again.
+    const checkedThemes = packsGeneration();
     const { folder, fallback } = projectFolder(name);
     let dir = join(opts.parentDir, folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
@@ -1446,6 +1454,13 @@ export class ProjectLifecycle {
       if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
       looked();
       releaseThemes = await themeHolds.hold();
+      // Held now, the themes are the ones the project is made with. A theme removed or replaced since they were checked
+      // above (a removal queued behind the install a project from the catalogue waited for, #4991) is said, never stood
+      // in for by the default theme.
+      if (packsGeneration() !== checkedThemes) {
+        const gone = starterProblem(opts.starter, opts.themeId);
+        if (gone) throw new StarterGoneError(gone);
+      }
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1647,7 +1662,7 @@ export class ProjectLifecycle {
         ? (refused.message ?? '')
         : takenOver
           ? 'The new project’s lock was taken or removed while it was being set up, so it was not opened.'
-          : e instanceof FolderTakenError
+          : e instanceof FolderTakenError || e instanceof StarterGoneError
             ? e.message
             : friendlyError((e as Error).message);
       const note = (more: string) => (msg = msg ? `${msg} ${more}` : more);

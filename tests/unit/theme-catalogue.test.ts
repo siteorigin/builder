@@ -259,7 +259,12 @@ describe('checking the catalogue', () => {
     const { service, store } = catalogue({ fetch: net.fetch });
     await service.check();
     expect(server.requests.map((r) => r.url)).toEqual(['/catalogue/index.json']);
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/could not be checked/) });
+    // A check that failed can be asked for again (#4991).
+    expect(await service.view()).toMatchObject({
+      state: 'unavailable',
+      reason: expect.stringMatching(/could not be checked/),
+      canCheck: true
+    });
     expect(store.record).toBeNull();
   });
 

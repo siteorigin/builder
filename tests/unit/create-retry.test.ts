@@ -139,6 +139,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ToolsDownloadError } = await import('../../src/main/runtime/availability');
 const { ProjectLockedError, ProjectSession } = await import('../../src/main/project/session');
 const { projectFolderName } = await import('@shared/project-name');
+const { themeHolds } = await import('../../src/main/packs/theme-holds');
 const { isUntouchedStarterSite } = await import('@catalogue/starters');
 
 type Step = 'files' | 'preview';
@@ -466,6 +467,11 @@ describe('New project after Cancel', () => {
     await vi.waitFor(() => expect(waiting.has('first')).toBe(true), { timeout: 5000 });
     const second = c.create({ ...opts(parent), attempt: 'a-second' });
     await vi.waitFor(() => expect(waiting.has('second')).toBe(true), { timeout: 5000 });
+    // A second creation under a name one running has is refused before anything is made.
+    expect(await c.create({ ...opts(parent), name: 'Twice Over', attempt: 'a-first' })).toEqual({
+      ok: false,
+      message: 'That project is already being made, so it was not made again.'
+    });
     // The first is named: the second, begun later and so the one an unnamed Cancel means, goes on.
     c.cancelCreate('a-first');
     // One never begun cancels nothing.
@@ -482,6 +488,13 @@ describe('New project after Cancel', () => {
     c.cancelCreate('a-second');
     waiting.get('third')!();
     expect(await third).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    // And its name is free again once it has ended.
+    settings.atTrust = null;
+    expect(await c.create({ ...opts(parent), name: 'First Again', attempt: 'a-first' })).toEqual({
+      ok: true,
+      workspaceKey: expect.any(String)
+    });
+    expect(readdirSync(parent).sort()).toEqual(['first-again', 'meadow-studio', 'third-way']);
   });
 
   for (const starter of ['business', 'blank'] as const) {
@@ -521,6 +534,8 @@ describe('a redesigned copy (#4991)', () => {
     const copy = await c.create({ ...opts(parent), name: 'New Look', redesign: true, redesignOpening: made.workspaceKey });
     expect(copy).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session!.dir).toBe(join(parent, 'new-look'));
+    // The old site's details carried into the new design.
+    expect(c.session!.state.site.name).toBe('Old Site');
     expect(existsSync(join(from, 'siteorigin.project.json'))).toBe(true);
   });
 });
@@ -1134,6 +1149,26 @@ describe('the theme a new project starts with (#390)', () => {
         id: SECOND_THEME_ID,
         version: '0.1.0'
       });
+    } finally {
+      await restorePacks();
+    }
+
+    // Removed after the checks, before the themes are held (a removal queued behind a catalogue install, #4991): said,
+    // and nothing is made, rather than a project on the default theme.
+    await registerSecondTheme();
+    const removedFrom = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-theme-')));
+    dirs.push(removedFrom);
+    const hold = themeHolds.hold.bind(themeHolds);
+    vi.spyOn(themeHolds, 'hold').mockImplementationOnce(async () => {
+      await restorePacks();
+      return hold();
+    });
+    try {
+      expect(await c.create({ ...opts(removedFrom), themeId: SECOND_THEME_ID, starter: 'blank' })).toEqual({
+        ok: false,
+        message: `The theme "${SECOND_THEME_ID}" is not installed. Choose another theme.`
+      });
+      expect(readdirSync(removedFrom)).toEqual([]);
     } finally {
       await restorePacks();
     }
