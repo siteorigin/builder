@@ -513,10 +513,15 @@ export function App() {
 /**
  * Welcome on show, uncovered and drawn: while it stands, the memory a closed project left in this renderer is counted
  * down to being given back (lib/release-memory.ts). The outline covering it, the editor or a failure drawn in its place
- * ends its standing.
+ * ends its standing. Each time it comes, the theme catalogue is checked if it is due (#5138).
  */
 function WelcomeStands() {
   useEffect(() => memoryRelease.stands(), []);
+  useEffect(() => {
+    void Promise.resolve()
+      .then(() => api.app.welcomeShown())
+      .catch(() => undefined);
+  }, []);
   return null;
 }
 

@@ -24,6 +24,7 @@ import { newPackKeyPair } from '../../src/main/packs/signing';
 import {
   CATALOGUE_CHECK_INTERVAL_MS,
   CATALOGUE_FIRST_CHECK_MS,
+  CATALOGUE_STALE_MS,
   createThemeCatalogue,
   type ThemeCatalogueOptions
 } from '../../src/main/packs/theme-catalogue';
@@ -154,7 +155,8 @@ async function publish(first: CatalogueIndex, etag = '"v1"') {
 
 /** A catalogue with its own clock and timers: `timers` holds what it asked to be woken for, by delay. */
 function catalogue(over: Partial<ThemeCatalogueOptions> & Pick<ThemeCatalogueOptions, 'fetch'>) {
-  const clock = { now: NOW };
+  /** The wall clock, and one that never goes back (uptime). */
+  const clock = { now: NOW, up: 0 };
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
   const views: ThemeCatalogueView[] = [];
   const logs: string[] = [];
@@ -166,6 +168,7 @@ function catalogue(over: Partial<ThemeCatalogueOptions> & Pick<ThemeCatalogueOpt
     loaded: () => NOTHING_LOADED,
     keys: trusted,
     now: () => clock.now,
+    uptime: () => clock.up,
     setTimeout: (fn, ms) => {
       const t = { fn, ms, cleared: false };
       timers.push(t);
@@ -943,6 +946,211 @@ describe('the schedule', () => {
     });
     expect(net.asked).toEqual([]);
     expect(timers).toEqual([]);
+  });
+});
+
+describe('checks between the schedule’s (#5138)', () => {
+  /** Moves both clocks on by `ms`. */
+  const pass = (clock: { now: Date; up: number }, ms: number) => {
+    clock.now = new Date(clock.now.getTime() + ms);
+    clock.up += ms;
+  };
+
+  it('checks within moments of a launch on Welcome, in the place of the check due once launch has settled', async () => {
+    const { net, server } = await publish(index());
+    const { service, timers } = catalogue({ fetch: net.fetch });
+    // Not before the catalogue has started.
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(0);
+    service.start();
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(1);
+    expect(await service.view()).toMatchObject({ state: 'fresh' });
+    // The launch's own first check is not made as well: the next is an interval on.
+    expect(timers.find((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)!.cleared).toBe(true);
+    expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toHaveLength(1);
+  });
+
+  it('checks on a launch on Welcome however recently the saved copy was checked, then not again for a few minutes', async () => {
+    const saved = await savedAfter(index(), '"v1"', new Date(NOW.getTime() - 60_000).toISOString());
+    const { net, server } = await publish(index());
+    const { service, clock } = catalogue({ fetch: net.fetch, store: memoryCatalogueStore(saved) });
+    service.start();
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(1);
+    expect(server.requests[0].headers['if-none-match']).toBe('"v1"');
+    // Welcome shown again (a project closed) soon after.
+    pass(clock, CATALOGUE_STALE_MS - 1);
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(1);
+    pass(clock, 1);
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it('never brings the launch’s first check forward for the window’s focus, while a project may be opening', async () => {
+    const saved = await savedAfter(index(), '"v1"', new Date(NOW.getTime() - 2 * CATALOGUE_CHECK_INTERVAL_MS).toISOString());
+    const { net, server } = await publish(index());
+    const { service, timers } = catalogue({ fetch: net.fetch, store: memoryCatalogueStore(saved) });
+    service.start();
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(0);
+    timers.find((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)!.fn();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+    await service.settled();
+  });
+
+  it('checks again on focus once the last check that worked is older than a few minutes, measured from when it was checked', async () => {
+    const { net, server } = await publish(index());
+    const { service, clock } = catalogue({ fetch: net.fetch });
+    service.start();
+    await service.check();
+    expect(server.requests).toHaveLength(1);
+    // Fresh for hours by the index's own state, but checked again once a few minutes have passed.
+    pass(clock, CATALOGUE_STALE_MS - 1);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(1);
+    pass(clock, 1);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(2);
+    // A 304 is a check that worked: the next waits from it.
+    expect(server.requests[1].headers['if-none-match']).toBe('"v1"');
+    pass(clock, CATALOGUE_STALE_MS - 1);
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(2);
+    // A wall clock moved back makes it due: the time since can't be known.
+    clock.now = new Date(NOW.getTime() - 60_000);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(3);
+  });
+
+  it('brings a theme published since the last check to every surface showing the catalogue', async () => {
+    const { net, published } = await publish(index());
+    const { service, views, clock } = catalogue({ fetch: net.fetch });
+    service.start();
+    await service.check();
+    expect(views.at(-1)!.themes.map((t) => t.id)).toEqual(['aurora']);
+    const first = index().themes[0];
+    const borealis = { ...first, id: 'borealis', name: 'Borealis', releases: [release('1.0.0', digestOf('c'))] };
+    published.file = signed(index({ sequence: 6, themes: [first, borealis] }));
+    published.etag = '"v2"';
+    pass(clock, CATALOGUE_STALE_MS);
+    await service.checkIfDue();
+    expect(views.at(-1)).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    expect(views.at(-1)!.themes.map((t) => t.id)).toEqual(['aurora', 'borealis']);
+  });
+
+  it('backs off after failed checks, twice as long after each up to the interval, and from scratch once one works', async () => {
+    const { net, server, published } = await publish(index());
+    published.status = 503;
+    const { service, clock } = catalogue({ fetch: net.fetch, intervalMs: 4 * CATALOGUE_STALE_MS });
+    service.start();
+    let since = 0;
+    /** Asks `ms` after the last failure ended, and says whether it fetched. */
+    const askAfter = async (ms: number) => {
+      const before = server.requests.length;
+      pass(clock, ms - since);
+      since = ms;
+      await service.checkIfDue();
+      const fetched = server.requests.length > before;
+      if (fetched) since = 0;
+      return fetched;
+    };
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(1);
+    expect(await askAfter(CATALOGUE_STALE_MS - 1)).toBe(false);
+    expect(await askAfter(CATALOGUE_STALE_MS)).toBe(true);
+    expect(await askAfter(2 * CATALOGUE_STALE_MS - 1)).toBe(false);
+    expect(await askAfter(2 * CATALOGUE_STALE_MS)).toBe(true);
+    // At most the interval.
+    expect(await askAfter(4 * CATALOGUE_STALE_MS - 1)).toBe(false);
+    expect(await askAfter(4 * CATALOGUE_STALE_MS)).toBe(true);
+    expect(await askAfter(4 * CATALOGUE_STALE_MS - 1)).toBe(false);
+    expect(await askAfter(4 * CATALOGUE_STALE_MS)).toBe(true);
+    // A wall clock moved back holds nothing back early: the backoff is on a clock that never goes back.
+    clock.now = new Date(NOW.getTime() - CATALOGUE_CHECK_INTERVAL_MS);
+    await service.checkIfDue({ early: true });
+    expect(server.requests).toHaveLength(5);
+    // A picker's Try again is asked for by a person, and checks whatever the backoff.
+    published.status = undefined;
+    await service.check();
+    expect(await service.view()).toMatchObject({ state: 'fresh' });
+    // Then only the age of that check counts.
+    published.status = 503;
+    pass(clock, CATALOGUE_STALE_MS);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(7);
+    pass(clock, CATALOGUE_STALE_MS);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(8);
+  });
+
+  it('counts a check that threw as failed: the copy is no longer called fresh, and the next waits', async () => {
+    const { net, server } = await publish(index());
+    let broken = false;
+    const fetch: ThemeCatalogueOptions['fetch'] = (url, init) => (broken ? Promise.reject(new Error('Socket gone.')) : net.fetch(url, init));
+    const { service, clock, logs } = catalogue({ fetch });
+    service.start();
+    await service.checkIfDue({ early: true });
+    expect(await service.view()).toMatchObject({ state: 'fresh' });
+    broken = true;
+    pass(clock, CATALOGUE_STALE_MS);
+    await service.checkIfDue();
+    expect(await service.view()).toMatchObject({ state: 'stale', reason: 'The theme catalog check failed: Socket gone.' });
+    expect(logs).toContain('The theme catalog check failed: Socket gone.');
+    broken = false;
+    pass(clock, CATALOGUE_STALE_MS - 1);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(1);
+    pass(clock, 1);
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(2);
+    expect(await service.view()).toMatchObject({ state: 'fresh' });
+  });
+
+  it('makes one check at a time, none while the app quits, and none in a launch with no catalogue', async () => {
+    let held: (() => void) | null = null;
+    const server = await serve((_q, res) => {
+      held = () => res.writeHead(200, { etag: '"v1"' }).end(signed(index()));
+    });
+    servers.push(server);
+    const { service, clock } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
+    service.start();
+    const checking = service.check();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+    await Promise.all([service.checkIfDue({ early: true }), service.checkIfDue()]);
+    expect(server.requests).toHaveLength(1);
+    (held as unknown as () => void)();
+    await checking;
+    // Quitting: nothing more, however long ago the last check.
+    pass(clock, CATALOGUE_CHECK_INTERVAL_MS);
+    await service.quiesce();
+    await service.checkIfDue({ early: true });
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(1);
+
+    for (const source of [{ kind: 'off', reason: 'None here.' }, { kind: 'fixture', dir: '/nowhere' }] as const) {
+      const net = testNetwork();
+      const other = catalogue({ fetch: net.fetch, source, readFixture: () => Promise.reject(new Error('No fixture.')) });
+      other.service.start();
+      await other.service.checkIfDue({ early: true });
+      pass(other.clock, CATALOGUE_CHECK_INTERVAL_MS);
+      await other.service.checkIfDue();
+      expect(net.asked).toEqual([]);
+    }
+  });
+
+  it('keeps the launch’s first check when a quit is called off before it', async () => {
+    const { net, server } = await publish(index());
+    const { service, timers } = catalogue({ fetch: net.fetch });
+    service.start();
+    await service.quiesce();
+    service.resume();
+    const first = timers.filter((t) => !t.cleared);
+    expect(first.map((t) => t.ms)).toEqual([CATALOGUE_FIRST_CHECK_MS]);
+    first[0].fn();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+    await service.settled();
   });
 });
 

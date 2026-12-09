@@ -104,7 +104,7 @@ const BRIDGE = `
       leaveResult() {},
       setPreviewScheme() {},
       project: ns({ feed: async () => null, retryPreview: (attempt) => void window.calls.push(['retryPreview', attempt ?? null]) }),
-      app: ns({ releaseMemory: () => void window.calls.push('releaseMemory') }),
+      app: ns({ releaseMemory: () => void window.calls.push('releaseMemory'), welcomeShown: async () => void window.calls.push('welcomeShown') }),
       projects: ns({
         recents: async () => recents,
         warm: async (dir) => void window.calls.push(['warm', dir]),
@@ -506,6 +506,21 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await page.clock.runFor(60_000);
     expect(await visible('.welcome')).toBe(true);
     expect(await releases()).toBe(2);
+  });
+
+  it('says Welcome is on show at launch and each time it is uncovered again, so the theme catalog is checked (#5138)', async () => {
+    const shown = async () => (await calls()).filter((c) => c === 'welcomeShown').length;
+    // At launch, before the themes are verified: the check is not held back for them.
+    await expect.poll(shown).toBe(1);
+    await so('packsReady');
+    // The outline over Welcome is a project opening: nothing is said while it covers Welcome.
+    await so('set', { openingProject: { id: 99, name: 'Coast Florist' }, openingSince: 0 });
+    await expect.poll(() => visible('.editor-skeleton')).toBe(true);
+    expect(await shown()).toBe(1);
+    // The open came to nothing: Welcome is back, and said again.
+    await so('set', { openingProject: null, openingSince: null });
+    await expect.poll(() => visible('.welcome')).toBe(true);
+    await expect.poll(shown).toBe(2);
   });
 
   it('closes History with its project, so it never shows over the one opened next (#4217)', async () => {

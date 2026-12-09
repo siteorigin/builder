@@ -393,6 +393,18 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await row('harbor').count()).toBe(1);
   });
 
+  it('offers a theme published while it is open as soon as the catalog has it, asking nothing more (#5138)', async () => {
+    await open(view({ themes: [THEMES[0]] }));
+    await row('aurora').waitFor();
+    expect(await row('harbor').count()).toBe(0);
+    await expect.poll(asks).toMatchObject({ themeCatalogue: 1, checkThemeCatalogue: 1 });
+    // A check made in the background (Welcome, or the window back in front) found Harbor.
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${JSON.stringify(view({ index: { sequence: 4, issuedAt: '2026-12-09T10:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' } }))})`);
+    await row('harbor').waitFor();
+    expect(await row('harbor').getByRole('button', { name: 'Install Harbor 2.1.0, a 2.5 MB download' }).count()).toBe(1);
+    expect(await asks()).toMatchObject({ themeCatalogue: 1, checkThemeCatalogue: 1 });
+  });
+
   it('lets go of a chosen tag no theme on offer carries any longer', async () => {
     await open(view());
     const portfolio = page.getByRole('button', { name: 'portfolio', exact: true });

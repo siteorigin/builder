@@ -1915,6 +1915,15 @@ function registerIpc() {
     if (!controller.quitting) await service.check();
     return service.view();
   });
+  // Welcome on show (#5138): a launch that opens on it checks the catalogue now, not once launch has settled, and a
+  // return to it checks again when the last check is a few minutes old. Before the themes are verified, never waiting.
+  handle(
+    'app:welcomeShown',
+    () => {
+      if (!controller.quitting) void themeCatalogue?.checkIfDue({ early: true });
+    },
+    { anytime: true }
+  );
   // A cover or full-length render the catalogue offers, by its digest (#5062, #5139): the editor never fetches one itself.
   handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
@@ -4168,6 +4177,8 @@ async function createWindow() {
     controller.windowFocused();
     // A project folder moved or deleted while the app was in the background is shown unavailable in Open Recent.
     refreshRecentMenu();
+    // A theme published while the app was in the background (#5138): checked when the last check is a few minutes old.
+    if (!controller.quitting) void themeCatalogue?.checkIfDue();
   });
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
