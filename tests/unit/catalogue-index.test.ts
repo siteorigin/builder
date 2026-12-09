@@ -63,6 +63,7 @@ function release(version: string, digest: string, over: Partial<CatalogueRelease
             { key: 'home', title: 'Home' },
             { key: 'about', title: 'About' }
           ],
+          home: 'home',
           variation: 'dusk',
           samplePictures: true
         }
@@ -253,6 +254,11 @@ describe('the verifier refuses', () => {
       ],
       [withRelease((r) => (r.offers.siteKits[0].siteTypes = [])), `${at}.offers.siteKits.0.siteTypes`, />=1/],
       [withRelease((r) => (r.offers.defaultKit = 'studio')), `${at}.offers.defaultKit`, /default kit "studio", which it lacks/],
+      [
+        withRelease((r) => (r.offers.siteKits[0].home = 'contact')),
+        `${at}.offers.siteKits.0.home`,
+        /Home page "contact", which the kit lacks/
+      ],
       [withRelease((r) => (r.offers.siteKits[0].variation = 'dawn')), `${at}.offers.siteKits.0.variation`, /style variation "dawn"/],
       [withRelease((r) => (r.offers.covers[0].page = 'contact')), `${at}.offers.covers.0.page`, /page "contact", which the kit lacks/],
       [withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0] })), `${at}.offers.covers.1`, /second desktop cover/],

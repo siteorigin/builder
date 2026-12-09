@@ -100,8 +100,9 @@ export function usePreviewExtent(packId: string | undefined, file: string | unde
 export type PackPreviewState = { state: 'loading' } | { state: 'ready'; url: string } | { state: 'missing' };
 
 export function usePackPreviewState(packId: string | undefined, file: string | undefined): PackPreviewState {
-  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now.
-  useStore((s) => s.packs);
+  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now, and a preview main
+  // couldn't give before is asked for again.
+  const packs = useStore((s) => s.packs);
   const key = packId && file ? keyOf(packId, file) : null;
   // The answer is kept with the preview it is for, so a tile that now shows another preview never shows the last one's.
   const [got, setGot] = useState<{ key: string; url: string | null } | null>(null);
@@ -114,7 +115,7 @@ export function usePackPreviewState(packId: string | undefined, file: string | u
     return () => {
       live = false;
     };
-  }, [packId, file, key]);
+  }, [packId, file, key, packs]);
   if (!key) return { state: 'missing' };
   const url = ready.get(key) ?? (got?.key === key ? got.url : null);
   if (url) return { state: 'ready', url };

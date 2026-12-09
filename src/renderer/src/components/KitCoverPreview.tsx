@@ -65,21 +65,9 @@ export function catalogueVariation(
   };
 }
 
-/** One cover's picture: `ready` to draw, or why not yet, and how to ask again for one the catalogue sends. */
+/** One cover's picture: `ready` to draw, or why not yet. */
 type CoverState =
-  | { state: 'loading' }
-  | { state: 'ready'; url: string }
-  | { state: 'missing' }
-  | { state: 'offline' | 'failed'; reason: string; retry: () => void };
-
-function useReleaseCover(packId: string, file: string): CoverState {
-  return usePackPreviewState(packId, file);
-}
-
-function useCatalogueCover(sha256: string): CoverState {
-  const { retry, ...shown } = useCatalogueImage(sha256);
-  return shown.state === 'offline' || shown.state === 'failed' ? { ...shown, retry } : shown;
-}
+  { state: 'loading' } | { state: 'ready'; url: string } | { state: 'missing' } | { state: 'offline' | 'failed'; reason: string };
 
 /** Draws one cover; the hook that fetches it is chosen by where it comes from, so each kind is its own component. */
 function Cover(props: CoverProps) {
@@ -89,25 +77,38 @@ function Cover(props: CoverProps) {
 interface CoverProps {
   shot: KitCoverShot;
   viewport: 'desktop' | 'phone';
-  /** Decorative: the picture has no alt text and offers no Retry (it sits inside a control that names it). */
-  decorative?: boolean;
-  /** What to show when the release has no picture to give. Absent: a line saying so. */
+  /**
+   * At a glance, inside a card that names the kit: the picture is decorative (no alt text, no Try again), drawn in a
+   * frame with this class and the variation beside it.
+   */
+  card?: { className?: string; variation?: ShownVariation };
+  /** What stands in the card's place when the release has no picture to give. */
   fallback?: ReactNode;
 }
 
 function ReleaseCover(props: CoverProps) {
   const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'release' }>;
-  return <CoverFrame {...props} cover={useReleaseCover(source.packId, source.file)} />;
+  return <CoverFrame {...props} cover={usePackPreviewState(source.packId, source.file)} />;
 }
 
 function CatalogueCover(props: CoverProps) {
   const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalogue' }>;
-  return <CoverFrame {...props} cover={useCatalogueCover(source.sha256)} />;
+  const { retry, ...cover } = useCatalogueImage(source.sha256);
+  return <CoverFrame {...props} cover={cover} retry={retry} />;
 }
 
-function CoverFrame({ shot, viewport, decorative, fallback, cover }: CoverProps & { cover: CoverState }) {
+function CoverFrame({ shot, viewport, card, fallback, cover: given, retry }: CoverProps & { cover: CoverState; retry?: () => void }) {
+  // A picture that came but can't be drawn: the release's is one it can't give, the catalogue's one to ask for again.
+  const [broken, setBroken] = useState<string | null>(null);
+  const cover: CoverState =
+    given.state === 'ready' && given.url === broken
+      ? retry
+        ? { state: 'failed', reason: 'The picture couldn’t be drawn.' }
+        : { state: 'missing' }
+      : given;
   if (cover.state === 'missing' && fallback !== undefined) return <>{fallback}</>;
-  return (
+  const decorative = !!card;
+  const frame = (
     <span
       className="kit-cover"
       data-viewport={viewport}
@@ -116,7 +117,14 @@ function CoverFrame({ shot, viewport, decorative, fallback, cover }: CoverProps 
       style={{ aspectRatio: `${shot.width} / ${shot.height}` }}
     >
       {cover.state === 'ready' ? (
-        <img src={cover.url} alt={decorative ? '' : shot.alt} width={shot.width} height={shot.height} draggable={false} />
+        <img
+          src={cover.url}
+          alt={decorative ? '' : shot.alt}
+          width={shot.width}
+          height={shot.height}
+          draggable={false}
+          onError={() => setBroken(cover.url)}
+        />
       ) : cover.state === 'loading' ? (
         decorative ? null : (
           <Spinner />
@@ -126,18 +134,32 @@ function CoverFrame({ shot, viewport, decorative, fallback, cover }: CoverProps 
           <span>
             {cover.state === 'missing'
               ? 'This picture couldn’t be read from the theme.'
-              : cover.state === 'offline'
-                ? `${cover.reason} The picture shows once you’re online.`
+              : cover.state === 'offline' && !decorative
+                ? `${cover.reason} Try again once you’re online.`
                 : cover.reason}
           </span>
-          {!decorative && (cover.state === 'offline' || cover.state === 'failed') && (
-            <button type="button" className="btn btn-sm" onClick={cover.retry}>
+          {!decorative && retry && (cover.state === 'offline' || cover.state === 'failed') && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setBroken(null);
+                retry();
+              }}
+            >
               <RefreshCw aria-hidden="true" />
               Try again
             </button>
           )}
         </span>
       )}
+    </span>
+  );
+  if (!card) return frame;
+  return (
+    <span className={`kit-cover-card${card.className ? ` ${card.className}` : ''}`} aria-hidden="true">
+      {frame}
+      {card.variation && <VariationNote variation={card.variation} />}
     </span>
   );
 }
@@ -156,6 +178,9 @@ function VariationNote({ variation, long }: { variation: ShownVariation; long?: 
     </span>
   );
 }
+
+const coverKey = (shot: KitCoverShot) =>
+  shot.source.from === 'release' ? `${shot.source.packId}\n${shot.source.file}` : shot.source.sha256;
 
 /** Whether a kit has a cover to be shown by at a glance; without one a picker draws it some other way. */
 export const hasCovers = (pages: readonly KitCoverPage[]) => leadCover(pages) !== undefined;
@@ -188,12 +213,8 @@ export function KitCoverCard({
 }) {
   const lead = leadCover(pages);
   if (!lead) return <>{fallback}</>;
-  return (
-    <span className={`kit-cover-card${className ? ` ${className}` : ''}`} aria-hidden="true">
-      <Cover shot={lead.shot} viewport="desktop" decorative fallback={fallback} />
-      {variation && <VariationNote variation={variation} />}
-    </span>
-  );
+  // Keyed by the picture, so one that couldn't be drawn is never held against the next kit's.
+  return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} fallback={fallback} />;
 }
 
 /**

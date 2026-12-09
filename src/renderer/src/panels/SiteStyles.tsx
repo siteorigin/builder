@@ -1143,6 +1143,8 @@ function ThemeCard({
   const refusedPacks = useStore((s) => s.packs.refused);
   const packsDir = useStore((s) => s.packs.userDir);
   const [choosing, setChoosing] = useState(false);
+  // Its default kit's pages, previewed in a dialog of their own (#4990).
+  const [inspecting, setInspecting] = useState(false);
   const [picked, setPicked] = useState(theme.id);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1181,6 +1183,7 @@ function ThemeCard({
   const open = () => {
     setPicked(theme.id);
     setRefusal(null);
+    setInspecting(false);
     setChoosing(true);
     // Into the list at the theme in use, as a radio group is entered.
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#${CSS.escape(chooserId)} input:checked`)?.focus());
@@ -1258,7 +1261,6 @@ function ThemeCard({
   // Without either, the sample takes the room.
   const nextCovers = nextLook ? defaultKitCovers(next) : null;
   const nextShot = usePackPreview(nextLook && !nextCovers ? next.id : undefined, themeShotFile(next));
-  const [inspecting, setInspecting] = useState(false);
   // An installed copy of the site's own theme that could not be loaded is the same problem as the missing theme.
   // A release whose pack.json couldn't be read names no ID: its folder, named for the pack, does.
   const ownRefusal = missing ? refusedPacks.find((r) => (r.packId ?? r.dir.split(/[\\/]/).pop()) === st.site.themeId) : undefined;

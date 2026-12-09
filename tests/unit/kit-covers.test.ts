@@ -19,10 +19,10 @@ const cover = (page: string, viewport: 'desktop' | 'phone'): KitCover => ({
 });
 
 const kit = (covers?: KitCover[]): Pick<SiteKit, 'pages' | 'covers'> => ({
-  // Home isn't the kit's first page: the picker still leads with it.
+  // Home isn't the kit's first page, nor keyed `home`: the picker still leads with it, by its address.
   pages: [
     { key: 'about', title: 'About', route: '/about/' },
-    { key: 'home', title: 'Home', route: '/' },
+    { key: 'welcome', title: 'Welcome', route: '/' },
     { key: 'contact', title: 'Contact', route: '/contact/' }
   ],
   ...(covers ? { covers } : {})
@@ -30,25 +30,25 @@ const kit = (covers?: KitCover[]): Pick<SiteKit, 'pages' | 'covers'> => ({
 
 describe('an installed kit’s covers', () => {
   it('lists Home first, then the other pages in the kit’s order, each with its covers from the release', () => {
-    const pages = installedKitCovers('acme', kit(['home', 'about', 'contact'].flatMap((p) => [cover(p, 'desktop'), cover(p, 'phone')])));
-    expect(pages.map((p) => p.key)).toEqual(['home', 'about', 'contact']);
+    const pages = installedKitCovers('acme', kit(['welcome', 'about', 'contact'].flatMap((p) => [cover(p, 'desktop'), cover(p, 'phone')])));
+    expect(pages.map((p) => p.key)).toEqual(['welcome', 'about', 'contact']);
     expect(pages[0]).toEqual({
-      key: 'home',
-      title: 'Home',
+      key: 'welcome',
+      title: 'Welcome',
       desktop: {
-        source: { from: 'release', packId: 'acme', file: 'covers/desktop.shop.home.webp' },
+        source: { from: 'release', packId: 'acme', file: 'covers/desktop.shop.welcome.webp' },
         width: 1280,
         height: 800,
-        alt: 'home on desktop'
+        alt: 'welcome on desktop'
       },
       phone: {
-        source: { from: 'release', packId: 'acme', file: 'covers/phone.shop.home.webp' },
+        source: { from: 'release', packId: 'acme', file: 'covers/phone.shop.welcome.webp' },
         width: 390,
         height: 844,
-        alt: 'home on phone'
+        alt: 'welcome on phone'
       }
     });
-    expect(leadCover(pages)?.shot.source).toEqual({ from: 'release', packId: 'acme', file: 'covers/desktop.shop.home.webp' });
+    expect(leadCover(pages)?.shot.source).toEqual({ from: 'release', packId: 'acme', file: 'covers/desktop.shop.welcome.webp' });
   });
 
   it('has none for a release built without covers, so the picker draws the kit instead', () => {
@@ -57,13 +57,13 @@ describe('an installed kit’s covers', () => {
   });
 
   it('leads with Home on a desktop, and with another page’s desktop cover when Home has only a phone one', () => {
-    const pages = installedKitCovers('acme', kit([cover('home', 'phone'), cover('contact', 'desktop')]));
+    const pages = installedKitCovers('acme', kit([cover('welcome', 'phone'), cover('contact', 'desktop')]));
     expect(pages.map((p) => [p.key, !!p.desktop, !!p.phone])).toEqual([
-      ['home', false, true],
+      ['welcome', false, true],
       ['contact', true, false]
     ]);
     expect(leadCover(pages)?.page.key).toBe('contact');
-    expect(leadCover(installedKitCovers('acme', kit([cover('home', 'phone')])))).toBeUndefined();
+    expect(leadCover(installedKitCovers('acme', kit([cover('welcome', 'phone')])))).toBeUndefined();
   });
 
   it('gives every Foundation kit its Home page on a desktop and a phone, from the release the app ships', () => {
@@ -73,7 +73,11 @@ describe('an installed kit’s covers', () => {
       const pages = installedKitCovers(foundation.id, k);
       expect(pages.map((p) => p.key)).toEqual(k.pages.map((p) => p.key));
       expect(pages[0].key).toBe(k.pages.find((p) => p.route === '/')!.key);
-      expect(pages.every((p) => p.desktop && p.phone)).toBe(true);
+      for (const p of pages)
+        for (const viewport of ['desktop', 'phone'] as const) {
+          const own = k.covers!.find((c) => c.page === p.key && c.viewport === viewport)!;
+          expect(p[viewport]?.source).toEqual({ from: 'release', packId: foundation.id, file: own.file });
+        }
       expect(leadCover(pages)?.page.key).toBe(pages[0].key);
     }
   });
@@ -95,11 +99,13 @@ describe('a catalogue kit’s covers', () => {
         description: '',
         siteTypes: ['shop'],
         tags: [],
+        // Home is the page the catalogue names, wherever the kit lists it.
         pages: [
-          { key: 'home', title: 'Home' },
           { key: 'products', title: 'Products' },
+          { key: 'start', title: 'Start' },
           { key: 'about', title: 'About' }
         ],
+        home: 'start',
         samplePictures: false
       },
       {
@@ -109,30 +115,32 @@ describe('a catalogue kit’s covers', () => {
         siteTypes: ['other'],
         tags: [],
         pages: [{ key: 'home', title: 'Home' }],
+        home: 'home',
         samplePictures: false
       }
     ],
-    // Another kit's cover of a page with the same key is never this kit's.
+    // Another kit's cover of a page with the same key is never this kit's, even listed before it.
     covers: [
+      listed('other', 'start', 'desktop'),
       listed('shop', 'about', 'desktop'),
-      listed('shop', 'home', 'phone'),
-      listed('shop', 'home', 'desktop'),
+      listed('shop', 'start', 'phone'),
+      listed('shop', 'start', 'desktop'),
       listed('bare', 'products', 'desktop')
     ]
   };
 
-  it('lists the kit’s pages in its order, only those with a cover, each by its SHA-256', () => {
+  it('lists Home first, then the kit’s other pages in its order, only those with a cover, each by its SHA-256', () => {
     const pages = catalogueKitCovers(offers, 'shop');
     expect(pages.map((p) => [p.key, p.title, p.desktop?.source, p.phone?.source])).toEqual([
       [
-        'home',
-        'Home',
-        { from: 'catalogue', sha256: listed('shop', 'home', 'desktop').sha256 },
-        { from: 'catalogue', sha256: listed('shop', 'home', 'phone').sha256 }
+        'start',
+        'Start',
+        { from: 'catalogue', sha256: listed('shop', 'start', 'desktop').sha256 },
+        { from: 'catalogue', sha256: listed('shop', 'start', 'phone').sha256 }
       ],
       ['about', 'About', { from: 'catalogue', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
     ]);
-    expect(leadCover(pages)?.page.key).toBe('home');
+    expect(leadCover(pages)?.page.key).toBe('start');
   });
 
   it('has none for a kit the release drew no covers of, or one it doesn’t offer', () => {

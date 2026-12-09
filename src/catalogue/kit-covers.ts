@@ -70,16 +70,13 @@ export function installedKitCovers(packId: string, kit: Pick<SiteKit, 'pages' | 
   }));
 }
 
-/**
- * A kit's covers as a catalogue release lists them, before it is downloaded. The catalogue lists a kit's pages in the
- * kit's own order, without their addresses, and the kit's first page is its Home.
- */
+/** A kit's covers as a catalogue release lists them, before it is downloaded: Home is the page the catalogue names. */
 export function catalogueKitCovers(offers: Pick<CatalogueOffers, 'siteKits' | 'covers'>, kitId: string): KitCoverPage[] {
   const kit = offers.siteKits.find((k) => k.id === kitId);
   if (!kit) return [];
   return coverPages(
     kit.pages,
-    undefined,
+    kit.home,
     offers.covers.filter((c) => c.kit === kitId),
     (c) => ({ from: 'catalogue', sha256: c.sha256 })
   );

@@ -70,6 +70,7 @@ function release(version: string, digest: string, over: Partial<CatalogueRelease
           siteTypes: ['business'],
           tags: ['services'],
           pages: [{ key: 'home', title: 'Home' }],
+          home: 'home',
           variation: 'dusk',
           samplePictures: true
         }

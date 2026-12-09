@@ -32,9 +32,11 @@ const ENTRY = [
   "const kit = theme.siteKits.find((k) => k.id === 'business');",
   "const fallback = h('span', { className: 'drawn' }, 'Drawn starter');",
   "const unreadable = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'unreadable') })) };",
+  "const broken = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'broken') })) };",
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
   "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, kit), variation: installedVariation(theme, 'night', kit.variation), fallback })),",
   "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, unreadable), fallback })),",
+  "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, broken), fallback })),",
   "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, { ...kit, covers: undefined }), fallback })),",
   "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, 'dusk', undefined) }))",
   ')));'
@@ -54,6 +56,8 @@ const BRIDGE = `
       if (path === 'app.packPreview') {
         window.__releaseAsks.push(args);
         if (args[1].includes('unreadable')) return Promise.resolve(null);
+        // Bytes main sent that the browser can't draw.
+        if (args[1].includes('broken')) return Promise.resolve('data:image/webp;base64,AAAA');
         return Promise.resolve('data:image/svg+xml,' + encodeURIComponent(picture(args[0] + ' ' + args[1] + ' ' + args[2])));
       }
       if (path === 'app.catalogueImage') {
@@ -90,6 +94,7 @@ const offers = {
         { key: 'products', title: 'Products' },
         { key: 'about', title: 'About' }
       ],
+      home: 'home',
       samplePictures: false
     }
   ],
@@ -192,7 +197,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await page.locator('#installed .kit-variation-name').innerText()).toBe(night.name);
     expect(await page.locator('#installed .kit-swatches i').count()).toBe(3);
     // Only Home's desktop cover is asked for at a glance, and nothing of the catalogue for an installed kit.
-    const asked = await page.evaluate<string[][]>('window.__releaseAsks.filter((a) => !a[1].includes("unreadable"))');
+    const asked = await page.evaluate<string[][]>('window.__releaseAsks.filter((a) => a[1].includes("business"))');
     expect(asked.map((a) => a[1])).toEqual([home.file]);
     const listed = offers.covers.map((c) => c.sha256);
     expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => !listed.includes(s))).toEqual([]);
@@ -201,10 +206,14 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([240, 160]);
   });
 
-  it('draws the starter instead when the release can’t give the picture, or drew no covers', async () => {
+  it('draws the starter instead when the release can’t give the picture, can’t be drawn, or drew no covers', async () => {
     await open({});
     await expect.poll(() => page.locator('#unreadable .drawn').count()).toBe(1);
+    // In the card's place, not inside its frame.
+    expect(await page.locator('#unreadable .kit-cover-card').count()).toBe(0);
     expect(await page.locator('#unreadable .kit-cover').count()).toBe(0);
+    await expect.poll(() => page.locator('#broken .drawn').count()).toBe(1);
+    expect(await page.locator('#broken .kit-cover-card').count()).toBe(0);
     expect(await page.locator('#none .drawn').count()).toBe(1);
     expect(await page.locator('#none .kit-cover').count()).toBe(0);
   });
@@ -231,9 +240,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await phone.getByRole('progressbar').count()).toBe(1);
 
     await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('offline');
-    expect(await desktop.getByRole('status').innerText()).toContain(
-      'The theme catalog can’t be reached. The picture shows once you’re online.'
-    );
+    expect(await desktop.getByRole('status').innerText()).toContain('The theme catalog can’t be reached. Try again once you’re online.');
     await desktop.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('failed');
     expect(await desktop.getByRole('status').innerText()).toContain('The picture isn’t the one the catalog lists.');

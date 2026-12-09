@@ -109,6 +109,12 @@
     gap: 10px 16px;
     min-width: 0;
   }
+  /* A kit with many pages wraps its titles onto more rows rather than pushing the covers sideways. */
+  .segmented.kit-pages {
+    flex-wrap: wrap;
+    height: auto;
+    max-width: 100%;
+  }
   .kit-inspect-bar > .kit-variation {
     flex-wrap: wrap;
   }
