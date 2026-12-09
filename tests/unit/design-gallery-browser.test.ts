@@ -513,7 +513,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // A palette of many colours wraps inside a short stage rather than spilling over the details.
     await page.setViewportSize({ width: 600, height: 500 });
     await page.evaluate(`(() => {
-      const row = document.querySelector('.np-stage .np-specimen-colours');
+      const row = document.querySelector('.np-stage .np-specimen-colors');
       for (let i = 0; i < 10; i++) row.append(row.firstElementChild.cloneNode());
     })()`);
     const fits = await page.evaluate<boolean>(`(() => {

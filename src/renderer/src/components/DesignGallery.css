@@ -675,13 +675,13 @@
     border-radius: var(--r-md);
     background: var(--panel-2);
   }
-  .np-specimen-colours {
+  .np-specimen-colors {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     max-width: 100%;
   }
-  .np-specimen-colours i {
+  .np-specimen-colors i {
     width: 24px;
     height: 24px;
     border-radius: 50%;
@@ -726,7 +726,7 @@
     text-align: center;
     gap: 14px;
   }
-  .np-specimen[data-large] .np-specimen-colours i {
+  .np-specimen[data-large] .np-specimen-colors i {
     width: 40px;
     height: 40px;
   }
@@ -736,7 +736,7 @@
     line-height: 34px;
   }
   .np-specimen[data-large] .np-specimen-type,
-  .np-specimen[data-large] .np-specimen-colours {
+  .np-specimen[data-large] .np-specimen-colors {
     align-items: center;
     justify-content: center;
   }

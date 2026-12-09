@@ -687,7 +687,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const nightly = page.locator('.np-stage').getByRole('group', { name: 'Night style' });
     await nightly.waitFor();
     expect(
-      await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colours i')].map((i) => i.style.background)`)
+      await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colors i')].map((i) => i.style.background)`)
     ).toEqual(['rgb(16, 16, 16)', 'rgb(250, 250, 250)']);
     // The same specimen in the details, under the styles.
     expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);

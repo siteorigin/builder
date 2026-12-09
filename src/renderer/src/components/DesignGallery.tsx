@@ -727,7 +727,7 @@ function StyleSpecimen({
   return (
     <div className="np-specimen" role="group" aria-label={`${name} style`} data-large={large ? '' : undefined}>
       {swatches.length > 0 && (
-        <span className="np-specimen-colours" aria-hidden="true">
+        <span className="np-specimen-colors" aria-hidden="true">
           {swatches.map((c, i) => (
             <i key={i} style={{ background: c }} />
           ))}
