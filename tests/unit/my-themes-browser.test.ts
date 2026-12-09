@@ -421,7 +421,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       .waitFor();
     await context.close();
 
-    await open(view({ state: 'expired', reason: 'The theme catalogue is out of date.', themes: [] } as Partial<ThemeCatalogueView>));
+    await open(view({ state: 'expired', reason: 'The theme catalog is out of date.', themes: [] } as Partial<ThemeCatalogueView>));
     await notice().waitFor();
     expect(await notice().locator('.badge').innerText()).toBe('Expired');
     expect(await available().count()).toBe(0);

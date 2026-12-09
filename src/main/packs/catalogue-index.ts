@@ -269,15 +269,15 @@ function namedReleases(index: CatalogueIndex): Map<string, string> | CatalogueRe
     const key = releaseKey(theme, version);
     const had = byName.get(key);
     if (had !== undefined && had !== digest)
-      return refuse('conflicting-release', `The theme catalogue index names two different releases as ${theme} ${version}.`);
+      return refuse('conflicting-release', `The theme catalog index names two different releases as ${theme} ${version}.`);
     const owner = byDigest.get(digest);
     if (owner !== undefined && owner !== key)
       return refuse(
         'conflicting-release',
-        `The theme catalogue index names one release as both ${owner.replace('@', ' ')} and ${theme} ${version}.`
+        `The theme catalog index names one release as both ${owner.replace('@', ' ')} and ${theme} ${version}.`
       );
     if (inThemes) {
-      if (listed.has(key)) return refuse('malformed', `The theme catalogue index lists ${theme} ${version} twice.`);
+      if (listed.has(key)) return refuse('malformed', `The theme catalog index lists ${theme} ${version} twice.`);
       listed.add(key);
     }
     byName.set(key, digest);
@@ -293,18 +293,18 @@ function namedReleases(index: CatalogueIndex): Map<string, string> | CatalogueRe
  */
 export function parseCatalogueIndex(payload: Uint8Array): { ok: true; index: CatalogueIndex } | CatalogueRefusal {
   const shape = jsonShapeProblem(payload, CATALOGUE_INDEX_LIMITS);
-  if (shape) return refuse('malformed', `The theme catalogue index ${shape}`);
+  if (shape) return refuse('malformed', `The theme catalog index ${shape}`);
   const json = readCanonicalJson(payload, CATALOGUE_INDEX_LIMITS.bytes);
-  if (json === null) return refuse('malformed', 'The theme catalogue index is not canonical JSON, as signCatalogueIndex writes it.');
+  if (json === null) return refuse('malformed', 'The theme catalog index is not canonical JSON, as signCatalogueIndex writes it.');
   if (json && typeof json === 'object' && 'format' in json && typeof json.format === 'number' && json.format !== CATALOGUE_INDEX_FORMAT)
     return refuse(
       'format',
-      `The theme catalogue index is in format ${String(json.format)}; this app reads format ${CATALOGUE_INDEX_FORMAT}.`
+      `The theme catalog index is in format ${String(json.format)}; this app reads format ${CATALOGUE_INDEX_FORMAT}.`
     );
   const parsed = indexSchema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return refuse('malformed', `The theme catalogue index is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
+    return refuse('malformed', `The theme catalog index is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
   }
   const index = parsed.data as CatalogueIndex;
   const named = namedReleases(index);
@@ -334,25 +334,25 @@ function historyProblem(
   if (index.sequence < seen.sequence)
     return refuse(
       'older',
-      `The theme catalogue index is number ${index.sequence}, older than number ${seen.sequence}, which this app already has.`
+      `The theme catalog index is number ${index.sequence}, older than number ${seen.sequence}, which this app already has.`
     );
   if (index.sequence === seen.sequence && digest !== seen.digest)
     return refuse(
       'sequence-reused',
-      `The theme catalogue index is a different index with the number ${index.sequence} of one this app already has.`
+      `The theme catalog index is a different index with the number ${index.sequence} of one this app already has.`
     );
   const owners = new Map(Object.entries(seen.releases).map(([key, d]) => [d, key]));
   for (const [key, d] of named) {
     if (Object.hasOwn(seen.releases, key) && seen.releases[key] !== d)
       return refuse(
         'conflicting-release',
-        `The theme catalogue index names ${key.replace('@', ' ')} as a different release from the one an earlier index named.`
+        `The theme catalog index names ${key.replace('@', ' ')} as a different release from the one an earlier index named.`
       );
     const owner = owners.get(d);
     if (owner !== undefined && owner !== key)
       return refuse(
         'conflicting-release',
-        `The theme catalogue index names ${key.replace('@', ' ')} as the release an earlier index named ${owner.replace('@', ' ')}.`
+        `The theme catalog index names ${key.replace('@', ' ')} as the release an earlier index named ${owner.replace('@', ' ')}.`
       );
   }
   const revoked = new Set(index.revoked.map((r) => r.digest));
@@ -361,7 +361,7 @@ function historyProblem(
   const was = owners.get(dropped);
   return refuse(
     'dropped-revocation',
-    `The theme catalogue index no longer revokes ${was ? was.replace('@', ' ') : `the release ${dropped.slice(0, 12)}`}, which an earlier index revoked.`
+    `The theme catalog index no longer revokes ${was ? was.replace('@', ' ') : `the release ${dropped.slice(0, 12)}`}, which an earlier index revoked.`
   );
 }
 
@@ -386,7 +386,7 @@ export function verifyCatalogueIndex(
   { seen, now, keys = trustedCatalogueKeys() }: VerifyCatalogueOptions
 ): VerifiedCatalogueIndex | CatalogueRefusal {
   if (file.length > CATALOGUE_INDEX_LIMITS.bytes)
-    return refuse('unreadable', `The theme catalogue index is larger than ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`);
+    return refuse('unreadable', `The theme catalog index is larger than ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`);
   // Its three members take one brace, three colons and two commas: a member named twice goes past them.
   const shape = jsonShapeProblem(file, { depth: 1, marks: 6 });
   let envelope: SignedCatalogueIndex;
@@ -398,7 +398,7 @@ export function verifyCatalogueIndex(
   } catch {
     return refuse(
       'unreadable',
-      'The theme catalogue index is not a signed index: it should be one object of its key ID, signature and payload.'
+      'The theme catalog index is not a signed index: it should be one object of its key ID, signature and payload.'
     );
   }
   const pem = Object.hasOwn(keys, envelope.keyId) ? keys[envelope.keyId] : undefined;
@@ -406,12 +406,12 @@ export function verifyCatalogueIndex(
   if (!key)
     return refuse(
       'untrusted-key',
-      `The theme catalogue index is signed with the key "${envelope.keyId}", which this version of SiteOrigin Builder does not trust for the catalogue.`
+      `The theme catalog index is signed with the key "${envelope.keyId}", which this version of SiteOrigin Builder does not trust for the catalog.`
     );
   const signature = base64Bytes(envelope.signature);
   const payload = base64Bytes(envelope.payload);
   if (!signature || signature.length !== 64 || !payload)
-    return refuse('unreadable', 'The theme catalogue index is not a signed index: its signature or payload is not base64.');
+    return refuse('unreadable', 'The theme catalog index is not a signed index: its signature or payload is not base64.');
   let good = false;
   try {
     good = cryptoVerify(null, payload, key, signature);
@@ -421,7 +421,7 @@ export function verifyCatalogueIndex(
   if (!good)
     return refuse(
       'bad-signature',
-      'The theme catalogue index does not match its signature. It is damaged or was changed after it was signed.'
+      'The theme catalog index does not match its signature. It is damaged or was changed after it was signed.'
     );
 
   const parsed = parseCatalogueIndex(payload);
@@ -460,19 +460,19 @@ export function signCatalogueIndex(
   seen: CatalogueIndexSeen | null = null
 ): string {
   if (!KEY_ID.test(keyId))
-    throw new Error(`"${keyId}" is not a catalogue key ID: lower-case letters, digits, dots, dashes and underscores.`);
+    throw new Error(`"${keyId}" is not a catalog key ID: lower-case letters, digits, dots, dashes and underscores.`);
   const payload = Buffer.from(canonicalJson(index), 'utf8');
   const parsed = parseCatalogueIndex(payload);
   if (!parsed.ok) throw new Error(parsed.reason);
   const history = seen ? historyProblem(parsed.index, sha256(payload), namedReleases(parsed.index) as Map<string, string>, seen) : null;
   if (history) throw new Error(history.reason);
   const key = createPrivateKey(privateKeyPem);
-  if (key.asymmetricKeyType !== 'ed25519') throw new Error('The catalogue key is not an Ed25519 key.');
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('The catalog key is not an Ed25519 key.');
   const signature = cryptoSign(null, payload, key).toString('base64');
   const file = JSON.stringify({ keyId, signature, payload: payload.toString('base64') } satisfies SignedCatalogueIndex, null, '\t') + '\n';
   if (Buffer.byteLength(file) > CATALOGUE_INDEX_LIMITS.bytes)
     throw new Error(
-      `The theme catalogue index is too large to sign: the app reads at most ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`
+      `The theme catalog index is too large to sign: the app reads at most ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`
     );
   return file;
 }

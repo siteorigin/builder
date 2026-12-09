@@ -285,7 +285,7 @@ describe('the verifier refuses', () => {
     for (const [i, path, why] of cases) {
       const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
       expect(v?.code, path).toBe('malformed');
-      expect(v?.reason, path).toMatch(new RegExp(`^The theme catalogue index is malformed at ${path.replace(/\./g, '\\.')}: `));
+      expect(v?.reason, path).toMatch(new RegExp(`^The theme catalog index is malformed at ${path.replace(/\./g, '\\.')}: `));
       expect(v?.reason, path).toMatch(why);
       expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
     }
@@ -563,7 +563,7 @@ describe('what the catalogue offers', () => {
     expect(catalogueRelease(i, { theme: 'aurora', version: '9.0.0' }, APP, NOW)).toEqual({
       ok: false,
       code: 'missing',
-      reason: 'The theme catalogue has no release 9.0.0 of "aurora".'
+      reason: 'The theme catalog has no release 9.0.0 of "aurora".'
     });
   });
 
@@ -573,7 +573,7 @@ describe('what the catalogue offers', () => {
     const other = {
       ok: false,
       code: 'other-copy',
-      reason: "The theme catalogue's Aurora 1.0.0 is not the copy this project was made with: their contents differ."
+      reason: "The theme catalog's Aurora 1.0.0 is not the copy this project was made with: their contents differ."
     };
     expect(catalogueRelease(index(), { ...pin, digest: digestOf('9') }, APP, NOW)).toEqual(other);
     // The catalogue's copy withdrawn is not the project's: the project's is another copy.
@@ -591,7 +591,7 @@ describe('what the catalogue offers', () => {
   it('offers and installs nothing from an index that has expired, while the clock is behind it, or with no clock', () => {
     const cases: [Date, RegExp][] = [
       [new Date('2026-12-15T00:00:00Z'), /out of date: it expired at 2026-12-15 00:00 UTC/],
-      [new Date('2026-11-30T00:00:00Z'), /clock is behind: the theme catalogue was issued at 2026-12-01 00:00 UTC/],
+      [new Date('2026-11-30T00:00:00Z'), /clock is behind: the theme catalog was issued at 2026-12-01 00:00 UTC/],
       [new Date(Number.NaN), /clock can't be read/]
     ];
     for (const [now, why] of cases) {
@@ -658,7 +658,7 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     });
     const gone = newer();
     gone.themes[0].releases.shift();
-    expect(pick(gone)).toMatchObject({ version: '1.5.0', exact: false, instead: 'The theme catalogue has no release 1.0.0 of "aurora".' });
+    expect(pick(gone)).toMatchObject({ version: '1.5.0', exact: false, instead: 'The theme catalog has no release 1.0.0 of "aurora".' });
     expect(pick(newer(), { ...pin, digest: digestOf('9') })).toMatchObject({ version: '1.5.0', exact: false });
     // Never an older release than the pin, which it does not accept.
     expect(pick(newer(), { theme: 'aurora', version: '1.6.0' })).toMatchObject({ ok: false, code: 'missing' });
@@ -717,13 +717,13 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     expect(pick(index(), pin, later)).toEqual({
       ok: false,
       code: 'not-current',
-      reason: expect.stringMatching(/^The theme catalogue is out of date: it expired at 2026-12-15 00:00 UTC/)
+      reason: expect.stringMatching(/^The theme catalog is out of date: it expired at 2026-12-15 00:00 UTC/)
     });
     const revoked = index({ revoked: [{ ...pin, reason: 'It leaks form submissions.' }] });
     expect(pick(revoked, pin, later)).toMatchObject({
       ok: false,
       code: 'not-current',
-      reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. The theme catalogue is out of date/)
+      reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. The theme catalog is out of date/)
     });
   });
 });
