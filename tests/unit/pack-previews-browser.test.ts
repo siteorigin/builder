@@ -459,6 +459,12 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     for (const damage of [
       // Cut short after its header and the start of its WebP.
       (bytes: Buffer) => bytes.subarray(0, bytes.indexOf(10) + 13),
+      // A byte of its WebP changed where it lies.
+      (bytes: Buffer) => {
+        const changed = Buffer.from(bytes);
+        changed[changed.length - 100] ^= 0xff;
+        return changed;
+      },
       // Its measure taller than its page, or than a capture may be, with its WebP's own digest.
       (bytes: Buffer) => {
         const head = JSON.parse(bytes.subarray(0, bytes.indexOf(10)).toString()) as { sha256: string };
