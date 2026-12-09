@@ -35,6 +35,7 @@ import type {
   RemotePresence,
   RemoteState,
   RetrySaveResult,
+  RunState,
   RunStatus,
   RuntimeState,
   SavedAltReview,
@@ -998,6 +999,12 @@ export interface State {
    */
   variantStyle: { definitionId: string; axis: string; variant: string } | null;
   conversation: Conversation | null;
+  /**
+   * The requests going in the open project, by run ID (#5167), each with the conversation it was filed in ('' once its
+   * project closed). The run fields below show the one of them that holds the app (projectRuns), which every reader of
+   * `runStatus` reads.
+   */
+  aiRuns: Record<string, RunState>;
   runStatus: RunStatus | null;
   activeRunId: string | null;
   /** What kind of request is running, while `runStatus` is set: a question never holds the project. */
@@ -1360,6 +1367,7 @@ const live = create<State>((set) => ({
   templateMode: null,
   variantStyle: null,
   conversation: null,
+  aiRuns: {},
   runStatus: null,
   activeRunId: null,
   runMode: null,
@@ -4581,35 +4589,100 @@ export function refreshProviders(): Promise<void> {
     );
 }
 
-/** The running request, if any, filed in no thread now: its project closed, so it shows in none of the next one's. */
-export const detachedRun = (): Partial<State> => (getState().activeRunId ? { runConversationId: '' } : {});
+/** The run fields of state `s` (see `aiRuns`). */
+type RunFields = Pick<State, 'aiRuns' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'runSaveable' | 'runCapturing'>;
+
+/**
+ * `runs` as the store keeps them (#5167): the registry, and the app-wide run fields showing the request that holds the
+ * app, the one that may change the site, or else a question going. None going leaves them empty.
+ */
+export function projectRuns(runs: Record<string, RunState>): RunFields {
+  const all = Object.values(runs);
+  const run = all.find((r) => r.mode !== 'ask') ?? all[0];
+  if (!run)
+    return {
+      aiRuns: runs,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      runConversationId: null,
+      runSaveable: false,
+      runCapturing: false
+    };
+  const ask = run.mode === 'ask';
+  return {
+    aiRuns: runs,
+    runStatus: run.status,
+    activeRunId: run.runId,
+    runMode: ask ? 'ask' : 'edit',
+    runConversationId: run.conversationId,
+    runSaveable: !ask && run.status === 'awaiting-input' && !!run.saveable,
+    runCapturing: !ask && !!run.capturing
+  };
+}
+
+/**
+ * The requests `s` tracks: its registry, with the one holding the app as its run fields show it. Kept through
+ * projectRuns, the two always agree; a state whose run fields were set on their own (a restored or seeded one) is
+ * read by those fields: none named means none going.
+ */
+function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing'> & Partial<RunFields>): Record<string, RunState> {
+  const id = s.activeRunId;
+  if (!id || !s.runStatus) return {};
+  return {
+    ...s.aiRuns,
+    [id]: {
+      runId: id,
+      status: s.runStatus,
+      mode: s.runMode === 'ask' ? 'ask' : 'edit',
+      conversationId: s.runConversationId ?? '',
+      ...(s.runSaveable ? { saveable: true } : {}),
+      ...(s.runCapturing ? { capturing: true } : {})
+    }
+  };
+}
+
+/** Request `runId` as `s` tracks it, or null when it tracks none by that ID. */
+const trackedRun = (s: Parameters<typeof trackedRuns>[0], runId: string): RunState | null => {
+  const runs = trackedRuns(s);
+  return Object.hasOwn(runs, runId) ? runs[runId] : null;
+};
+
+/** The requests going, if any, filed in no thread now: their project closed, so they show in none of the next one's. */
+export const detachedRun = (): Partial<State> => {
+  const runs = trackedRuns(getState());
+  const ids = Object.keys(runs);
+  return ids.length ? projectRuns(Object.fromEntries(ids.map((id) => [id, { ...runs[id], conversationId: '' }]))) : {};
+};
 
 /** Requests that have ended, newest last: nothing they send after their end (their final message aside) runs them again. */
 const endedRuns: string[] = [];
 const ENDED_KEPT = 20;
 
 /**
- * Status is the run's alone: it says which request runs, and in which conversation, whichever one is on screen (main
- * sends it from the moment a request starts). Messages and text change only the conversation they name, and only
- * while it is on screen.
+ * Status is each run's own (#5167): it says which request runs, and in which conversation, whichever one is on screen
+ * (main sends it from the moment a request starts), and changes that request's record alone. Messages and text change
+ * only the conversation they name, and only while it is on screen.
  */
 export function applyAiEvent(e: AiEvent) {
   const s = getState();
   if (e.kind === 'status') {
-    statusSeen++;
+    for (const touched of statusReads) touched.add(e.runId);
     if (endedRuns.includes(e.runId)) return;
     const terminal = ['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status!);
+    const runs = { ...trackedRuns(s) };
+    const was = Object.hasOwn(runs, e.runId) ? runs[e.runId] : null;
     if (terminal) {
       endedRuns.push(e.runId);
       if (endedRuns.length > ENDED_KEPT) endedRuns.shift();
-      // The end of a request other than the running one ends nothing (main runs one at a time).
-      if (s.activeRunId && s.activeRunId !== e.runId) return;
+      // The end of a request this window does not track ends none of those it does: each request ends only itself.
+      if (!was && Object.keys(runs).length) return;
     }
     // A question never changes the site, so edits typed while it runs are not held or checked against it.
     const ask = e.mode === 'ask';
     if (!ask) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
-    const detached = e.conversationId === '' || (s.activeRunId === e.runId && s.runConversationId === '');
+    const detached = e.conversationId === '' || was?.conversationId === '';
     // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
     // request can still finish cleanly after Stop is pressed (#1998, #4540).
     const stopped = e.status === 'stopping' ? pauseQueuesAfter(s.chatQueue, e.runId, QUEUE_STOPPED) : s.chatQueue;
@@ -4619,34 +4692,30 @@ export function applyAiEvent(e: AiEvent) {
       terminal && !detached && e.status !== 'cancelled' && e.conversationId && e.conversationId !== s.conversation?.id
         ? { chatUnread: { ...s.chatUnread, [e.conversationId]: true as const } }
         : {};
-    // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended.
+    if (terminal) delete runs[e.runId];
+    else
+      runs[e.runId] = {
+        runId: e.runId,
+        status: e.status!,
+        mode: ask ? 'ask' : 'edit',
+        conversationId: detached ? '' : e.conversationId,
+        ...(!ask && e.status === 'awaiting-input' && e.saveable ? { saveable: true } : {}),
+        ...(!ask && e.capturing ? { capturing: true } : {})
+      };
+    // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended,
+    // and no other request that may change the site is going.
     const ended =
-      terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd)
+      terminal && !ask && !Object.values(runs).some((r) => r.mode !== 'ask') && s.heldEdits.some((h) => h.waitsForEnd)
         ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) }
         : {};
-    setState(
-      terminal
-        ? {
-            runStatus: null,
-            activeRunId: null,
-            runMode: null,
-            runConversationId: null,
-            runSaveable: false,
-            runCapturing: false,
-            ...ended,
-            ...unread,
-            ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } })
-          }
-        : {
-            runStatus: e.status!,
-            activeRunId: e.runId,
-            runMode: ask ? 'ask' : 'edit',
-            runConversationId: detached ? '' : e.conversationId,
-            runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable,
-            runCapturing: !ask && !!e.capturing,
-            ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {})
-          }
-    );
+    setState({
+      ...projectRuns(runs),
+      ...(terminal
+        ? { ...ended, ...unread, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
+        : stopped !== s.chatQueue
+          ? { chatQueue: stopped }
+          : {})
+    });
     // What the request learned about a local server (it answered, or it is down), or about the free SiteOrigin tier (it
     // answered, or its allowance is used up), is what Chat and Settings show next, whichever model the chat used.
     if (terminal) void refreshProviders();
@@ -4662,7 +4731,7 @@ export function applyAiEvent(e: AiEvent) {
     // The page the author asked to go to (#1357), opened as Pages opens it: only while that request is the one running,
     // and only if the page is still in the site this window shows.
     const pageId = e.pageId;
-    if (pageId && s.activeRunId === e.runId && s.snapshot && Object.hasOwn(s.snapshot.state.pages, pageId)) pageOpener?.(pageId);
+    if (pageId && trackedRun(s, e.runId) && s.snapshot && Object.hasOwn(s.snapshot.state.pages, pageId)) pageOpener?.(pageId);
     return;
   }
   if (e.kind === 'open-editor') {
@@ -4677,8 +4746,7 @@ export function applyAiEvent(e: AiEvent) {
         !!now.snapshot &&
         now.snapshot.workspaceKey === key &&
         now.conversation?.id === e.conversationId &&
-        now.activeRunId === e.runId &&
-        now.runStatus !== 'stopping' &&
+        (trackedRun(now, e.runId)?.status ?? 'stopping') !== 'stopping' &&
         openingInSite(now.snapshot.state, opening)
       );
     };
@@ -4735,8 +4803,11 @@ let catchingUp: { key: string; again: boolean } | null = null;
  */
 let shownWhole: Set<string> | null = null;
 
-/** Status events received, counted: a run's status read from main is older than any that arrived while it was read. */
-let statusSeen = 0;
+/**
+ * For each conversation read under way (showConversation), the runs whose status arrived meanwhile: what the read says
+ * of those is older than what the window has now.
+ */
+const statusReads = new Set<Set<string>>();
 /** The conversation showConversation is reading, and whether events for it arrived meanwhile (with nothing to land in). */
 let showing: { id: string; missed: boolean } | null = null;
 
@@ -4755,28 +4826,20 @@ export async function showConversation(
   const id = fallback.id;
   const mine = { id, missed: false };
   showing = mine;
-  const seen = statusSeen;
+  const touched = new Set<string>();
+  statusReads.add(touched);
   const read = await Promise.resolve()
     .then(() => api.ai.readConversation(id, opening))
-    .catch(() => null);
+    .catch(() => null)
+    .finally(() => statusReads.delete(touched));
   if (showing === mine) showing = null;
   if (!current() || getState().snapshot?.workspaceKey !== opening) return;
-  // The request still going, in this thread or another: a window reloaded on another thread learns it holds the app,
-  // and where it is answered and stopped (#1125).
-  const run = read?.conversation.id === id ? read.run : null;
-  // A status that arrived while it was read is newer than the one read (the run may have ended meanwhile).
-  const status =
-    run && statusSeen === seen
-      ? {
-          runStatus: run.status,
-          activeRunId: run.runId,
-          runMode: run.mode,
-          runConversationId: run.conversationId,
-          runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable,
-          runCapturing: run.mode !== 'ask' && !!run.capturing
-        }
-      : {};
-  if (run && statusSeen === seen && run.mode !== 'ask') aiEpoch++;
+  // The requests still going, in this thread or others: a window reloaded on another thread learns which hold the app,
+  // and where each is answered and stopped (#1125, #5167). A status that arrived while it was read is newer than the
+  // one read (the run may have ended meanwhile), and a request that has ended never comes back.
+  const fresh = read?.conversation.id === id ? read.runs.filter((r) => !touched.has(r.runId) && !endedRuns.includes(r.runId)) : [];
+  const status = fresh.length ? projectRuns({ ...trackedRuns(getState()), ...Object.fromEntries(fresh.map((r) => [r.runId, r])) }) : {};
+  if (fresh.some((r) => r.mode !== 'ask')) aiEpoch++;
   setState({ conversation: read?.conversation.id === id ? read.conversation : fallback, ...extra(), ...status });
   if (mine.missed) catchUpConversation(id, opening);
 }

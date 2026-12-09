@@ -23,6 +23,11 @@
 /** Where the installed journal is found on the main process's globalThis. */
 export const AI_JOURNAL = Symbol.for('siteorigin.aiJournal');
 
+/** The statuses a run ends with: its streamed text is let go then (its final message holds it whole). */
+const ENDED = new Set(['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted']);
+/** How many runs' streamed text is kept at most: one that never ends is let go once newer ones crowd it out. */
+const STREAMED_KEPT = 16;
+
 export interface JournalRecord {
   /** From 1, in the order the events were sent. */
   seq: number;
@@ -65,8 +70,11 @@ export class AiJournal {
   private deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   private spent = false;
   private stopAll: (() => void) | null = null;
-  /** The streamed text of the latest run's turn, whole, which the next piece of it is added to. */
-  private streamed: { key: string; text: string } | null = null;
+  /**
+   * Each run's streamed turn text, whole, by run and conversation (#5167): the next piece of a run's text is added to
+   * its own, whatever another run sent in between. A run's entry goes once it has ended.
+   */
+  private streamed = new Map<string, string>();
 
   constructor(opts: AiJournalOptions = {}) {
     this.maxRecords = opts.maxRecords ?? 5000;
@@ -109,21 +117,36 @@ export class AiJournal {
       kind?: unknown;
       runId?: unknown;
       conversationId?: unknown;
+      status?: unknown;
       text?: unknown;
       at?: unknown;
-      message?: { role?: unknown; text?: unknown };
+      message?: { role?: unknown; text?: unknown; result?: unknown };
     } | null;
     if (!e || typeof e !== 'object' || typeof e.runId !== 'string') return event;
     const key = `${e.runId}|${String(e.conversationId)}`;
-    if (e.kind === 'message' && e.message?.role === 'assistant' && typeof e.message.text === 'string')
-      this.streamed = { key, text: e.message.text };
+    if (e.kind === 'status' && typeof e.status === 'string' && ENDED.has(e.status)) {
+      for (const k of this.streamed.keys()) if (k.startsWith(`${e.runId}|`)) this.streamed.delete(k);
+      return event;
+    }
+    // A turn's final message holds its text whole: nothing streams after it.
+    if (e.kind === 'message' && e.message?.role === 'assistant' && typeof e.message.text === 'string') {
+      if (e.message.result) this.streamed.delete(key);
+      else this.remember(key, e.message.text);
+    }
     if (e.kind !== 'text' || typeof e.text !== 'string') return event;
-    const before = this.streamed?.key === key ? this.streamed.text : '';
+    const before = this.streamed.get(key) ?? '';
     const text = typeof e.at === 'number' ? before.slice(0, e.at) + e.text : e.text;
-    this.streamed = { key, text };
+    this.remember(key, text);
     if (typeof e.at !== 'number') return event;
     const { at: _at, ...rest } = e;
     return { ...rest, text };
+  }
+
+  /** Keep `text` as the run `key`'s streamed text, the newest last; never more than a few runs' worth. */
+  private remember(key: string, text: string) {
+    this.streamed.delete(key);
+    this.streamed.set(key, text);
+    if (this.streamed.size > STREAMED_KEPT) this.streamed.delete(this.streamed.keys().next().value!);
   }
 
   /** What stops the assistant (its running request and any code fix) when a deadline passes. */

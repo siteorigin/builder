@@ -38,7 +38,7 @@ const listed: Conversation = {
 };
 const live: ConversationState = {
   conversation: { ...listed, messages: [user, asking] },
-  run: { runId: 'r_live', status: 'awaiting-input', mode: 'edit', conversationId: 'c_live' }
+  runs: [{ runId: 'r_live', status: 'awaiting-input', mode: 'edit', conversationId: 'c_live' }]
 };
 
 const conversations = vi.fn(async () => ({ active: listed, list: [] }));

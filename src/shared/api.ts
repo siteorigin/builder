@@ -2674,14 +2674,27 @@ export interface CompactedConversation {
 
 /** A stored conversation as Earlier conversations lists it (see shared/conversations). */
 /**
+ * A request still going in an opening of the project (#5167), as main and the editor track it: by its own ID and the
+ * conversation it was filed in, never as the one request there is. `saveable` and `capturing` as its status event says.
+ */
+export interface RunState {
+  runId: string;
+  status: RunStatus;
+  mode: ChatMode;
+  conversationId: string;
+  saveable?: boolean;
+  capturing?: boolean;
+}
+
+/**
  * A conversation as main has it now, read by its ID without opening it: the live thread while a request is filed in it
- * (its newest turn included, saved or not), otherwise its stored file. `run`: the request still going in this opening
- * of the project, in whichever conversation it was filed (`conversationId`), so a window reloaded on another thread
- * still knows it holds the app, and where to answer or stop it (#1125).
+ * (its newest turn included, saved or not), otherwise its stored file. `runs`: every request still going in this opening
+ * of the project, each with the conversation it was filed in (`conversationId`), so a window reloaded on another thread
+ * still knows which hold the app, and where to answer or stop each (#1125).
  */
 export interface ConversationState {
   conversation: Conversation;
-  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean; capturing?: boolean } | null;
+  runs: RunState[];
 }
 
 export interface ConversationSummary {

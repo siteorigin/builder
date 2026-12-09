@@ -350,9 +350,9 @@ describe('conversations in the assistant', () => {
     // The request's thread is still the one it was filed in, and is read as it is in memory.
     const read = await orch.readConversation(running.id);
     expect(read.conversation.messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['Running request']);
-    expect(read.run).toMatchObject({ conversationId: running.id, mode: 'edit' });
+    expect(read.runs).toEqual([expect.objectContaining({ conversationId: running.id, mode: 'edit' })]);
     // Read from any other thread, the request still says where it runs.
-    expect((await orch.readConversation(earlier)).run).toMatchObject({ conversationId: running.id });
+    expect((await orch.readConversation(earlier)).runs).toEqual([expect.objectContaining({ conversationId: running.id })]);
     held.release();
     await until(() => !orch.busy);
     const file = join(chatDir, `${running.id}.json`);
@@ -360,7 +360,7 @@ describe('conversations in the assistant', () => {
     expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual([
       'Running request'
     ]);
-    expect((await orch.readConversation(earlier)).run).toBeNull();
+    expect((await orch.readConversation(earlier)).runs).toEqual([]);
   });
 
   it('an open still reading its file gives way to a conversation asked for after it', async () => {

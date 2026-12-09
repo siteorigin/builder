@@ -1118,7 +1118,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     const read = await env.orch.readConversation(id);
     expect(said(read.conversation)).toEqual(['user: Write an About page', 'assistant: Done.']);
     expect(read.conversation.title).toBe('Write an About page');
-    expect(read.run).toEqual({ runId: r.runId, status: 'running', mode: 'edit', conversationId: id });
+    expect(read.runs).toEqual([{ runId: r.runId, status: 'running', mode: 'edit', conversationId: id }]);
     // Nothing was opened, and what was read is a copy: changing it changes nothing in main.
     expect(env.orch.conversation?.id).toBe(other);
     read.conversation.messages[1].text = 'Changed';
@@ -1128,7 +1128,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     await until(() => !env.orch.busy, 'the request to finish');
     // Once it has ended, the run is gone from the read, and its turn's result is in it.
     const after = await env.orch.readConversation(id);
-    expect(after.run).toBeNull();
+    expect(after.runs).toEqual([]);
     expect(after.conversation.messages[1]).toMatchObject({ runId: r.runId, result: { status: 'no-changes' } });
   });
 
@@ -1141,7 +1141,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     expect(env.stored(first).messages).toHaveLength(2);
     const read = await env.orch.readConversation(first);
     expect(said(read.conversation)).toEqual(['user: Write an About page', 'assistant: Done.', 'user: And a footer', 'assistant: Done.']);
-    expect(read.run).toMatchObject({ runId: r.runId, mode: 'edit' });
+    expect(read.runs).toEqual([expect.objectContaining({ runId: r.runId, mode: 'edit' })]);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');
   });
@@ -1157,7 +1157,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     // A rename queued before the read is in what it reads.
     await env.orch.renameConversation(stored.id, 'Homepage brief');
     const read = await env.orch.readConversation(stored.id);
-    expect(read).toMatchObject({ conversation: { id: stored.id, title: 'Homepage brief' }, run: null });
+    expect(read).toMatchObject({ conversation: { id: stored.id, title: 'Homepage brief' }, runs: [] });
     expect(said(read.conversation)).toEqual(['user: Design a calm homepage', 'assistant: Done.']);
     expect(env.orch.conversation?.id).toBe(fresh);
     // The open conversation is read as it is in memory, though it has no file.
@@ -1198,7 +1198,7 @@ describe('reading a conversation by its ID (#1123)', () => {
     await until(() => env.adapter.waiting, 'the request to stream');
     env.orch.reset();
     const read = await env.orch.readConversation(first);
-    expect(read.run).toBeNull();
+    expect(read.runs).toEqual([]);
     expect(read.conversation.messages).toHaveLength(2);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');

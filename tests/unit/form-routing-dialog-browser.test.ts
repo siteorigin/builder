@@ -35,7 +35,7 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'ai.answer') { window.answers.push(args.join(' | ')); return Promise.resolve(true); }
       // Main's copy of a thread, by ID, as reading it answers.
-      if (path === 'ai.readConversation') return Promise.resolve({ conversation: (window.threads ?? {})[args[0]], run: null });
+      if (path === 'ai.readConversation') return Promise.resolve({ conversation: (window.threads ?? {})[args[0]], runs: [] });
       return any('');
     }
   });

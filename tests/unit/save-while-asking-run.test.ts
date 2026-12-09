@@ -193,7 +193,7 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
     const runId = await env.send('Rename the site');
     const q = await env.asked();
     expect(env.lastStatus()).toMatchObject({ status: 'awaiting-input', saveable: true });
-    expect((await env.orch.readConversation(env.orch.conversation!.id)).run).toMatchObject({ runId, saveable: true });
+    expect((await env.orch.readConversation(env.orch.conversation!.id)).runs).toEqual([expect.objectContaining({ runId, saveable: true })]);
     const opening = partOf<{ workspaceKey: string }>(env.c, 'lifecycle').workspaceKey;
     // Made in an earlier opening of the project: never saved into this one.
     expect(
@@ -440,8 +440,8 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
     expect(env.lastStatus()).not.toHaveProperty('saveable');
     // A window reading the thread again hears the same.
     const read = await env.orch.readConversation(env.orch.conversation!.id);
-    expect(read.run).toMatchObject({ runId, status: 'awaiting-input' });
-    expect(read.run).not.toHaveProperty('saveable');
+    expect(read.runs).toEqual([expect.objectContaining({ runId, status: 'awaiting-input' })]);
+    expect(read.runs[0]).not.toHaveProperty('saveable');
     const before = env.session.revision;
     expect(await env.c.saveWhileAsking({ operations: urlEdit }, { runId, base: typed, label: 'Update site settings' })).toMatchObject({
       ok: false,
@@ -551,7 +551,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     const runId = await env.send('Rename the site');
     const q = await env.asked();
     // As a step_history before the question leaves it: nothing is saved beside the request, which no longer holds a checkpoint.
-    (env.orch as unknown as { run: { pendingQuestion: { saveable: boolean } } }).run.pendingQuestion.saveable = false;
+    (env.orch as unknown as { runs: Map<string, { pendingQuestion: { saveable: boolean } }> }).runs.get(runId)!.pendingQuestion.saveable = false;
     const admitted = env.orch.admitAnswerImage(runId, q.id!);
     expect(admitted).toMatchObject({ edit: false });
     admitted!.done();

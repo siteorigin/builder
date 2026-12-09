@@ -392,7 +392,7 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
     const answers: Array<(c: Conversation) => void> = [];
     const readConversation = vi.fn(
       (_id: string, _key: string) =>
-        new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, run: null })))
+        new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, runs: [] })))
     );
     const openConversation = vi.fn();
     const w = (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
@@ -681,13 +681,13 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_live', conversationId: 'c_live', kind: 'message', message: final });
     answers[0]({
       conversation: conv([user, streaming]),
-      run: { runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: null, activeRunId: null });
     // The final turn it missed is read again, as main has it now.
     await until(() => answers.length === 2, 'the read again');
-    answers[1]({ conversation: conv([user, final]), run: null });
+    answers[1]({ conversation: conv([user, final]), runs: [] });
     await until(() => store.getState().conversation?.messages.at(-1)?.text === 'Hello.', 'the final turn');
     expect(store.getState().conversation?.messages).toEqual([user, final]);
     expect(store.getState().runStatus).toBeNull();
@@ -714,7 +714,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'Hel' });
     answers[0]({
       conversation: conv([user, reply('Hel')]),
-      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: 'running', activeRunId: 'r_stream' });
@@ -723,7 +723,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'lo', at: 3 });
     answers[1]({
       conversation: conv([user, reply('Hel')]),
-      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+      runs: [{ runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }]
     });
     await new Promise((r) => setTimeout(r, 10));
     expect(said(store.getState().conversation?.messages)).toEqual(['user: Hi', 'assistant: Hello']);
@@ -757,7 +757,7 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     w().builder.ai = {
       readConversation: async () => ({
         conversation: asking,
-        run: { runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' }
+        runs: [{ runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' }]
       })
     };
     await store.showConversation({ ...asking, messages: [] }, 'w1', () => true);
@@ -905,7 +905,7 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     expect(await store.openThread(Promise.resolve(b), 'w1')).toBe(true);
     expect(await store.openThread(Promise.resolve(final), 'w1')).toBe(true);
     // The read from before the switch answers with the turn mid-reply: it is older, and is dropped.
-    answers[0]({ conversation: a(reply('Hel lo')), run: null });
+    answers[0]({ conversation: a(reply('Hel lo')), runs: [] });
     await new Promise((r) => setTimeout(r, 10));
     expect(said(store.getState().conversation?.messages)).toEqual(['user: Hi', 'assistant: Hello.']);
   });

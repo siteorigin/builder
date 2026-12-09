@@ -5,7 +5,7 @@
  * before the chat heard it had, or the project was opened again).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiEvent, ChatMessage, Conversation, ConversationState, RunStatus } from '@shared/api';
+import type { AiEvent, ChatMessage, Conversation, ConversationState, RunState, RunStatus } from '@shared/api';
 import { NO_COMMENT_PINS, type CommentPinsState, type PinStatus } from '@shared/comment-pins';
 import type { ElementRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -78,9 +78,9 @@ const turn = (runId: string, result?: Partial<NonNullable<ChatMessage['result']>
   runId,
   ...(result ? { result: { summary: '', changes: [], validation: [], canUndo: false, ...result } } : {})
 });
-const read = (messages: ChatMessage[], run: ConversationState['run'] = null): ConversationState => ({
+const read = (messages: ChatMessage[], run: RunState | null = null): ConversationState => ({
   conversation: { id: RUN.conversationId, messages } as Conversation,
-  run
+  runs: run ? [run] : []
 });
 const until = async (ok: () => boolean, what: string) => {
   for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 5));

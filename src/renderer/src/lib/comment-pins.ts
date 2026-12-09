@@ -464,7 +464,8 @@ export function reconcileSentPins(conversationId?: string) {
             // A result is how the request ended, whenever it was read.
             if (turn?.result) return endedStatus(turn.result);
             if (!quiet(runId)) return null;
-            return read.run?.runId === runId ? liveStatus(read.run.status) : 'interrupted';
+            const going = read.runs.find((r) => r.runId === runId);
+            return going ? liveStatus(going.status) : 'interrupted';
           });
         },
         (e: unknown) => {
