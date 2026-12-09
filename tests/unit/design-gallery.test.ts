@@ -4,18 +4,27 @@
  * tags; the development showcase is never one of them; a blank site is made from an installed theme first.
  */
 import { describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
+import { PACK_FORMAT } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
-import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
+import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
 import {
   blankTheme,
   chosenDesignTheme,
   designThemes,
   filterGallery,
+  GALLERY_SEARCH_MIN,
+  GALLERY_SHOWCASE_MAX,
+  GALLERY_THEME_FILTER_MIN,
+  galleryControls,
   galleryDesigns,
-  gallerySiteTypes
+  gallerySiteTypes,
+  galleryThemes,
+  type Design
 } from '../../src/renderer/src/lib/design-gallery';
+import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const foundation = getTheme('foundation');
 const installed: ProjectThemeChoice = { kind: 'installed', theme: foundation };
@@ -176,7 +185,8 @@ describe('New project gallery', () => {
     expect(filterGallery(designs, { query: 'CAFE' }).map((d) => d.kit.id)).toEqual(['cafe']);
     expect(filterGallery(designs, { query: 'coffee harbor' }).map((d) => d.kit.id)).toEqual(['cafe']);
     expect(filterGallery(designs, { query: 'harbor' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
-    expect(filterGallery(designs, { type: 'portfolio', query: 'art' }).map((d) => d.kit.id)).toEqual(['gallery']);
+    // A tag, with the theme's name (Foundation's Plus Jakarta Sans holds "art" too).
+    expect(filterGallery(designs, { type: 'portfolio', query: 'art harbor' }).map((d) => d.kit.id)).toEqual(['gallery']);
     expect(filterGallery(designs, { query: 'nothing like it' })).toEqual([]);
     expect(filterGallery(designs, {})).toHaveLength(designs.length);
   });
@@ -217,5 +227,82 @@ describe('New project gallery', () => {
     expect(chosenDesignTheme([signed], { themeId: 'foundation' }, undefined, other)?.id).toBe('foundation');
     const refused = new Map([['foundation', new Set(['studio'])]]);
     expect(chosenDesignTheme([installed], { themeId: 'foundation' }, refused)?.kits.map((k) => k.id)).not.toContain('studio');
+  });
+});
+
+/** The large signed catalogue (#5139) as New project offers it beside the installed Foundation: 37 designs, eight themes. */
+function manyDesigns(): Design[] {
+  const now = new Date('2026-12-09T12:00:00Z');
+  const { index } = galleryCatalogue(now);
+  const app = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+  const entries = catalogueEntries(index, app, now, { packs: [], committed: new Set() });
+  const choices: ProjectThemeChoice[] = entries.map((theme) => ({ kind: 'available', theme, release: theme.releases[0] }));
+  return galleryDesigns(designThemes([installed, ...choices]));
+}
+
+describe('the gallery fitted to how many designs there are (#5146)', () => {
+  const foundationDesigns = galleryDesigns(designThemes([installed]));
+  const many = manyDesigns();
+
+  it('shows a handful of designs as a showcase, with no control that has nothing to narrow', () => {
+    expect(foundationDesigns.length).toBeLessThanOrEqual(GALLERY_SHOWCASE_MAX);
+    expect(galleryControls(foundationDesigns)).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
+    // Even kinds of site that would narrow them, from two themes: a few designs are read faster than filtered.
+    const few = galleryDesigns(designThemes([available])).concat(foundationDesigns.slice(0, 2));
+    expect(few.length).toBe(GALLERY_SHOWCASE_MAX);
+    expect(gallerySiteTypes(few).length).toBeGreaterThan(1);
+    expect(galleryControls(few)).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
+    expect(galleryControls([])).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
+  });
+
+  it('moves to a grid past the showcase, and offers each control once it has something to do', () => {
+    // One more than a showcase, from two themes: a grid, filtered by kind of site, with nothing to search or pick a theme of.
+    const five = galleryDesigns(designThemes([installed, available]));
+    expect(five.length).toBe(GALLERY_SHOWCASE_MAX + 1);
+    expect(galleryControls(five)).toEqual({ layout: 'grid', types: true, search: false, themes: false });
+    // Kinds of site that are each for every design narrow nothing.
+    const alike = many.slice(0, GALLERY_SHOWCASE_MAX + 1).map((d) => ({ ...d, kit: { ...d.kit, siteTypes: ['business' as const] } }));
+    expect(galleryControls(alike).types).toBe(false);
+    // A search from GALLERY_SEARCH_MIN designs, a theme filter from GALLERY_THEME_FILTER_MIN themes.
+    expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN - 1)).search).toBe(false);
+    expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN)).search).toBe(true);
+    const fromThemes = (n: number) => many.filter((d) => galleryThemes(many).slice(0, n).includes(d.theme));
+    expect(galleryControls(fromThemes(GALLERY_THEME_FILTER_MIN - 1)).themes).toBe(false);
+    expect(galleryControls(fromThemes(GALLERY_THEME_FILTER_MIN)).themes).toBe(true);
+  });
+
+  it('offers every control over the large signed catalogue, with no change made for any of its themes', () => {
+    expect(many).toHaveLength(GALLERY_CATALOGUE_KITS + foundationDesigns.length);
+    expect(galleryControls(many)).toEqual({ layout: 'grid', types: true, search: true, themes: true });
+    // The themes to narrow to, each once, in the gallery's order: the installed one first.
+    const themes = galleryThemes(many);
+    expect(themes.map((t) => t.id)).toEqual([...new Set(many.map((d) => d.theme.id))]);
+    expect(themes[0].id).toBe('foundation');
+    const meadow = filterGallery(many, { theme: 'meadow' });
+    expect(meadow.length).toBeGreaterThan(0);
+    expect(meadow.every((d) => d.theme.id === 'meadow')).toBe(true);
+    // A theme and a kind of site narrow together.
+    const both = filterGallery(many, { theme: 'meadow', type: 'shop' });
+    expect(both.map((d) => d.kit.id)).toEqual(['florist']);
+  });
+
+  it('finds designs by the fonts and style variation names of their theme', () => {
+    // The fixture's odd themes bring Fraunces as well as Inter; Foundation brings both among its own.
+    const fraunces = filterGallery(many, { query: 'fraunces' });
+    expect(new Set(fraunces.map((d) => d.theme.id))).toEqual(
+      new Set(galleryThemes(many).filter((t) => t.fonts.includes('Fraunces')).map((t) => t.id))
+    );
+    expect(fraunces.some((d) => d.theme.id === 'foundation')).toBe(true);
+    expect(fraunces.some((d) => d.theme.id === 'harbor')).toBe(false);
+    expect(filterGallery(many, { query: 'plus jakarta' }).every((d) => d.theme.id === 'foundation')).toBe(true);
+    expect(filterGallery(many, { query: 'plus jakarta' })).toHaveLength(foundationDesigns.length);
+    // A style variation by its name, accents and case ignored, and with other words.
+    expect(filterGallery(many, { query: 'TERRACOTTA' })).toHaveLength(foundationDesigns.length);
+    const night = filterGallery(many, { query: 'night bakery' });
+    expect(night.map((d) => `${d.theme.id}/${d.kit.id}`)).toEqual(['harbor/bakery']);
+    // An installed theme's fonts are its release's, each named once.
+    const [own] = designThemes([installed]);
+    expect(own.fonts).toEqual([...new Set(foundation.fonts.map((f) => f.name))]);
+    expect(own.fonts).toContain('Fraunces');
   });
 });
