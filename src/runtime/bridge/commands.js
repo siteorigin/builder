@@ -60,6 +60,7 @@ import { surroundingsOf } from './surroundings.js';
 import { computedOf } from './computed.js';
 import { FORCE_STATES, setForced } from './forced-states.js';
 import { startReplay, stopReplay } from './replay.js';
+import { startScrollMotionPreview, stopScrollMotionPreview } from './scroll-motion-preview.js';
 import { reportHistory } from './reporting.js';
 import { columnGridMessage } from './column-grid.js';
 
@@ -101,8 +102,12 @@ export function installCommands() {
           }
           case 'mode': {
             const next = m.payload.mode === 'preview' ? 'preview' : 'edit';
-            // Another mode shows the element as that mode does: a replay stops. The same mode said again lets it finish.
-            if (next !== bridge.mode) stopReplay();
+            // Another mode shows the element as that mode does: a replay stops, and a jump through a rise on its way lets
+            // go. The same mode said again lets them finish.
+            if (next !== bridge.mode) {
+              stopReplay();
+              stopScrollMotionPreview();
+            }
             bridge.mode = next;
             bridge.canvasFrame = m.payload.canvas === true;
             bridge.formEpoch++;
@@ -151,8 +156,12 @@ export function installCommands() {
             bridge.sizeEvery = !!bridge.selected && m.payload.sizeEvery === true;
             // Whether the selected part of a code placement takes size handles, so it is measured for them (#4900).
             bridge.sizePart = !!bridge.selected?.part && m.payload.sizePart === true;
-            // Another selection: the replay of the last one stops. A change of hover alone lets it finish.
-            if (!sameDesc(was.selected, bridge.selected)) stopReplay();
+            // Another selection: the replay of the last one stops, and so does a jump through its rise on its way. A
+            // change of hover alone lets them finish.
+            if (!sameDesc(was.selected, bridge.selected)) {
+              stopReplay();
+              stopScrollMotionPreview();
+            }
             // The page's outline is of what was selected: the editor draws the new selection's own.
             if (!sameDesc(was.selected, bridge.selected)) dropGhost();
             // The author selected something else meanwhile: the element asked for is no longer the one to show. What an Undo
@@ -222,6 +231,8 @@ export function installCommands() {
             const show = !!m.payload.show;
             const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
             stopShowing();
+            // What the editor asks to show now has the last word over a jump through a rise on its way.
+            stopScrollMotionPreview();
             // What the editor asks to show has the last word over a scroll back still on its way, and over the place kept
             // for a placement's note going (#4511).
             giveWay();
@@ -282,6 +293,7 @@ export function installCommands() {
             navRequest = id;
             stopShowing();
             stopReplay();
+            stopScrollMotionPreview();
             askedFor(path);
             if (m.payload.fullReload === true) {
               location.assign(path);
@@ -312,6 +324,7 @@ export function installCommands() {
           case 'traverse': {
             // Back or Forward from the editor's bar: the site puts the page where that entry had it (#4511).
             giveWay();
+            stopScrollMotionPreview();
             const nav = window.navigation;
             const key = String(m.payload.key || '');
             const current = nav && nav.currentEntry;
@@ -667,6 +680,7 @@ export function installCommands() {
               scheduleRects();
             }
             stopReplay();
+            stopScrollMotionPreview();
             settleMove();
             settleStandIns();
             settleDeletes();
@@ -681,6 +695,19 @@ export function installCommands() {
             if (Number.isSafeInteger(m.revision) && m.revision < bridge.revision) break;
             if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !sameDesc(desc, bridge.selected)) break;
             startReplay(desc, typeof m.payload.preset === 'string' ? m.payload.preset : null);
+            break;
+          }
+          // Scroll the page, in Preview, to a point of the selected container's rise (see startScrollMotionPreview).
+          // Asked of a page this frame has since left, before a change it has since taken, or of an element that is no
+          // longer the selection, it moves nothing.
+          case 'scrollMotionPreview': {
+            if (leftBehind(m)) break;
+            if (Number.isSafeInteger(m.revision) && m.revision < bridge.revision) break;
+            const { id, desc, point } = m.payload || {};
+            if (bridge.mode !== 'preview' || typeof id !== 'string' || !id || id.length > 100) break;
+            if (point !== 'start' && point !== 'midpoint' && point !== 'end') break;
+            if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !sameDesc(desc, bridge.selected)) break;
+            void startScrollMotionPreview(id, desc, point);
             break;
           }
           // The state the Inspector edits, shown on the selected element; a state of null clears it.

@@ -282,6 +282,12 @@
     flex: none;
     margin-left: 0.28em;
   }
+  /* A rise's Start, Midpoint and End in Preview (#5056): one row, each as wide as the others. */
+  .insp-rise-jumps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
   .insp-mini-row {
     display: inline-flex;
     align-items: center;

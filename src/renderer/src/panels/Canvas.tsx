@@ -30,6 +30,7 @@ import { presetForWidth, scopeForWidth } from '@shared/styles';
 import { commitOps } from '../store';
 import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
+import { currentScrollMotionJump, SCROLL_MOTION_PREVIEW_EVENT, type ScrollMotionPreviewDetail } from '../lib/scroll-motion-preview';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
 import { codeTextDesc, refExists, treeFor } from '@shared/model';
@@ -72,7 +73,7 @@ import { canvasStep, type CanvasStep } from '../lib/canvas-steps';
 import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
+import { frameShowsOrigin, newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
 import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
@@ -2739,6 +2740,28 @@ export function Canvas() {
   useEffect(() => {
     if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode, canvas: true });
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The Inspector's jump through a rise (#5056): asked of the page once it has been told Preview, after the effect
+  // above in the same render, so the page never hears it while still in Edit. One the editor has since let go of
+  // (another jump, selection, mode, page or revision) is never asked.
+  const [jumpAsked, setJumpAsked] = useState<ScrollMotionPreviewDetail | null>(null);
+  useEffect(() => {
+    const ask = (e: Event) => setJumpAsked((e as CustomEvent<ScrollMotionPreviewDetail>).detail ?? null);
+    window.addEventListener(SCROLL_MOTION_PREVIEW_EVENT, ask);
+    return () => window.removeEventListener(SCROLL_MOTION_PREVIEW_EVENT, ask);
+  }, []);
+  useEffect(() => {
+    if (!jumpAsked) return;
+    if (currentScrollMotionJump()?.id !== jumpAsked.id) {
+      setJumpAsked(null);
+      return;
+    }
+    // Not yet to a frame that holds no page of the preview's (one replacing it): it is asked once that page is ready.
+    if (!ready || mode !== 'preview' || studioPending.current || !frameShowsOrigin(frameRef.current, origin)) return;
+    const desc = descFor(getState().selection);
+    if (desc) post('scrollMotionPreview', { id: jumpAsked.id, point: jumpAsked.point, desc });
+    setJumpAsked(null);
+  }, [jumpAsked, ready, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The page draws the editor's own controls (the formatting toolbar) at the editor's size: it is told the zoom as it
   // changes, a window resized at Fit included.

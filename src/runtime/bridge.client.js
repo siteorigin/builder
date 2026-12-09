@@ -22,6 +22,7 @@ import { installToolbar } from './bridge/toolbar.js';
 import { previewState, settled } from './bridge/layout.js';
 import { installForcedStates } from './bridge/forced-states.js';
 import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
+import { installScrollMotionPreview, stopScrollMotionPreview } from './bridge/scroll-motion-preview.js';
 import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
@@ -46,6 +47,7 @@ installTextFocus();
 installToolbar();
 installForcedStates();
 installReplay();
+installScrollMotionPreview();
 installCommands();
 installPageWatch();
 installFileDrag();
@@ -76,8 +78,9 @@ if (import.meta.hot) {
     settleDeletes();
     // An option chosen in the Inspector gives way to its save once the page shows it.
     settleVariants();
-    // The change shows as designed: a replay of what was there before stops.
+    // The change shows as designed: a replay of what was there before stops, and a jump through a rise on its way lets go.
     stopReplay();
+    stopScrollMotionPreview();
     // A code placement that threw is tried again with the change (#1526).
     retryRenderErrors();
     // The selection's boxes and spacing are reported again before the revision is acknowledged: an update of styles

@@ -2471,7 +2471,14 @@ const putBack = (setAside: Record<string, string>, left: string, restored: strin
  * page and the place on it the author left; Canvas lets it go when the visitor moves on). It is not scrolled to: the
  * visitor may have scrolled the page, and the page stays as they left it.
  */
-export function setMode(mode: 'edit' | 'preview') {
+export function setMode(
+  mode: 'edit' | 'preview',
+  /**
+   * Preview with the selection kept, and the Inspector beside the page rather than put away as Preview puts it
+   * (#4051): the Inspector's jump through a rise (#5056) stays with what it is about, and its button keeps the focus.
+   */
+  opts?: { keepSelection?: boolean }
+) {
   // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
   // front, it is not what the canvas shows, so the studio ends first.
   if (mode === 'preview' && getState().workspace) leaveStudio();
@@ -2495,7 +2502,7 @@ export function setMode(mode: 'edit' | 'preview') {
           ? s.previewReturn
           : null;
     endArrival();
-    setState({ mode, selection: null, previewReturn: back });
+    setState(opts?.keepSelection ? { mode, previewReturn: back, dockOpen: s.dockOpen } : { mode, selection: null, previewReturn: back });
     return;
   }
   if (s.mode === 'edit') return;

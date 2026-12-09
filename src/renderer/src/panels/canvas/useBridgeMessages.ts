@@ -5,6 +5,7 @@ import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
 import { standInReport } from '../../lib/stand-ins';
+import { frameReady, settleScrollMotionJump, visitorMovedOn } from '../../lib/scroll-motion-preview';
 import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
@@ -96,7 +97,7 @@ import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
 import { closeCursorChat, slashOnPage } from '../../lib/live-cursor';
-import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
+import { addressPath, frameEntry, movedOn, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
@@ -575,6 +576,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           perfMark('canvas.ready', { revision: shownRevision.current, path, mode: s.mode, studio });
           // The visitor left the page they were on.
           if (reloaded && !studio && s.previewReturn) setState({ previewReturn: null });
+          // And the container a rise jump carried into Preview, with what the jump said of the page before (#5056). Any
+          // page arriving lets go of what a jump said of the one before it.
+          if (reloaded && !studio) visitorMovedOn();
+          frameReady();
           setReady(true);
           frameLoadFailed.current = false;
           // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
@@ -713,10 +718,19 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'history': {
           if (showsStudio() || s.definitionMode?.studio) break;
           const at = frameEntry(p);
-          if (at && getState().mode === 'preview') visitorAt(at);
+          if (at && getState().mode === 'preview') {
+            visitorAt(at);
+            // The visitor went to another entry than the last (a link, a #section, Back): what a rise jump said was about
+            // the place left, and the container it carried into Preview goes with it (#5056).
+            if (movedOn(journeyRef.current.at, at)) visitorMovedOn();
+          }
           if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
           break;
         }
+        case 'scrollMotionPreviewResult':
+          // What the page shows at the point of the rise the Inspector jumped to (#5056), for the jump still on its way.
+          settleScrollMotionJump(p);
+          break;
         case 'motion':
           // Whether the canvas shows reduced motion: the Inspector's Replay says why it is off.
           if (typeof p.reduce === 'boolean' && p.reduce !== getState().canvasReducedMotion) setState({ canvasReducedMotion: p.reduce });
