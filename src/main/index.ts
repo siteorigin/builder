@@ -1889,10 +1889,12 @@ function registerIpc() {
   });
   // A project open read-only for want of its theme (#4993): what the catalogue offers for it, and downloading that and
   // reopening the project to edit it. Cancel is app:cancelCatalogueThemeInstall with the same request.
-  handle('project:missingTheme', async (opening: string) => {
+  handle('project:missingTheme', async (opening: string, check?: boolean) => {
     if (controller.missingThemeProject()?.opening !== opening) return null;
     const catalogue = themeCatalogueService();
     await catalogue.ready();
+    // Check again, asked for by the person once they are back online: the check under way, or a new one.
+    if (check) await catalogue.check();
     // Another project opened while the saved catalogue was read: this request was for the one before.
     if (controller.missingThemeProject()?.opening !== opening) return null;
     const offer = currentMissingThemeOffer();

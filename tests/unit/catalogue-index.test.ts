@@ -707,7 +707,7 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     expect(advice(release('1.2.0', digestOf('c'), { status: 'archived', compatibility: compat({ min: '2.0.0' }) }))).toMatchObject({
       reason: switchTheme
     });
-    expect(advice(release('1.2.0', digestOf('c'), { compatibility: compat({ min: '0.1.0', below: '1.0.0' }) }))).toMatchObject({
+    expect(advice(release('1.2.0', digestOf('c'), { compatibility: compat({ min: '0.1.0', below: '1.2.0' }) }))).toMatchObject({
       reason: switchTheme
     });
   });

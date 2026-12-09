@@ -5046,9 +5046,9 @@ export interface BuilderApi {
     /**
      * What the project `opening` names, open read-only for want of its theme (`readOnly.themeMissing`, #4993), can do
      * about it: the release the theme catalog offers to download for it, or why none; null for another project. Asked
-     * again when `theme-catalog:changed` or `packs:changed` comes.
+     * again when `theme-catalog:changed` or `packs:changed` comes. `check` checks the catalog first (Check again).
      */
-    missingTheme(opening: string): Promise<MissingThemeOffer | null>;
+    missingTheme(opening: string, check?: boolean): Promise<MissingThemeOffer | null>;
     /**
      * Download the release `missingTheme` offered for the project `opening` names, then reopen the project to edit it,
      * its pin checked again. `packs:installProgress` says how far the download has got under `requestId`, and

@@ -651,6 +651,12 @@ describe('downloading a project’s missing theme (#4993)', () => {
     ).toBeNull();
     expect(missingThemeOffer(p, service, new Set(['studio']))).toBeNull();
     expect(missingThemeOffer({ ...p, readOnly: null }, service, new Set())).toBeNull();
+    // A digest that is not a manifest's SHA-256 names no release the catalogue could bring.
+    const prefixed = {
+      ...p,
+      state: { ...p.state, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: `sha256:${signed.digest}` } } }
+    };
+    expect(missingThemeOffer(prefixed, service, new Set())).toBeNull();
     // Read-only for another reason (another app is editing it): nothing to download.
     expect(missingThemeOffer({ ...p, readOnly: {} }, service, new Set())).toBeNull();
     // A lock whose version is not a release version: restoring the lock comes first.

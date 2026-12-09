@@ -63,6 +63,7 @@ async function download(opening: string, version: string, digest: string, retry:
 export function MissingTheme({ opening }: { opening: string }) {
   const [shown, setShown] = useState<{ opening: string; offer: MissingThemeOffer | null } | null>(null);
   const [asked, setAsked] = useState(0);
+  const [checking, setChecking] = useState(false);
   const now = useSyncExternalStore(subscribe, () => downloads);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
@@ -114,10 +115,32 @@ export function MissingTheme({ opening }: { opening: string }) {
         )}
       </div>
     );
-  if (offer.state === 'offline' || offer.state === 'unavailable')
+  if (offer.state === 'unavailable')
     return (
       <div className="missing-theme" data-missing-theme={offer.state}>
         <p className="grow missing-theme-note">{offer.reason}</p>
+      </div>
+    );
+  if (offer.state === 'offline')
+    return (
+      <div className="missing-theme" data-missing-theme={offer.state}>
+        <p className="grow missing-theme-note">{offer.reason}</p>
+        <button
+          ref={actionRef}
+          className="btn btn-sm"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void api.project
+              .missingTheme(opening, true)
+              .then((o) => setShown({ opening, offer: o }))
+              .catch(() => undefined)
+              .finally(() => setChecking(false));
+          }}
+        >
+          {checking ? <Spinner /> : <RefreshCw aria-hidden="true" />}
+          Check again
+        </button>
       </div>
     );
   const retry = () => setAsked((n) => n + 1);

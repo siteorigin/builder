@@ -210,6 +210,8 @@ describe('the IPC contract', () => {
     expect(refusal('project:installMissingTheme', [missing])).toMatchObject({ issues: [{ index: 0 }, { index: 1, got: 'left out' }] });
     expect(refusal('project:installMissingTheme', ['w1', { ...missing, digest: 1 }])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('project:missingTheme', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    expect(checkIpcArgs('project:missingTheme', ['w1', true])).toEqual(['w1', true]);
+    expect(refusal('project:missingTheme', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({

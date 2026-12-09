@@ -2357,6 +2357,8 @@ export class ProjectLifecycle {
     if (!session.readOnly)
       await addRecent(dir, projectDisplayName(session.state), session.state.manifest.projectId, opts.replaces).catch(() => undefined);
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
+    // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
+    if (opts.expect && session.readOnly) return { ok: false, message: session.readOnly.reason };
     return { ok: true };
   }
 
