@@ -201,11 +201,11 @@ const CLOCK_SLACK_MS = 5 * 60 * 1000;
 export function discoveryProblem(index: Pick<CatalogueIndex, 'issuedAt' | 'expiresAt'>, now: Date): string | null {
   const at = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
   if (!Number.isFinite(now.getTime()))
-    return "This computer's clock can't be read, so the theme catalogue can't be checked for being current.";
+    return "This computer's clock can't be read, so the theme catalog can't be checked for being current.";
   if (now.getTime() < Date.parse(index.issuedAt) - CLOCK_SLACK_MS)
-    return `This computer's clock is behind: the theme catalogue was issued at ${at(index.issuedAt)}. Themes can be browsed and installed once the clock is right.`;
+    return `This computer's clock is behind: the theme catalog was issued at ${at(index.issuedAt)}. Themes can be browsed and installed once the clock is right.`;
   if (now.getTime() >= Date.parse(index.expiresAt))
-    return `The theme catalogue is out of date: it expired at ${at(index.expiresAt)}. Themes can be browsed and installed again once a current catalogue is fetched.`;
+    return `The theme catalog is out of date: it expired at ${at(index.expiresAt)}. Themes can be browsed and installed again once a current catalog is fetched.`;
   return null;
 }
 
@@ -286,7 +286,7 @@ export function catalogueRelease(
     return {
       ok: false,
       code: 'other-copy',
-      reason: `The theme catalogue's ${label} is not the copy this project was made with: their contents differ.`
+      reason: `The theme catalog's ${label} is not the copy this project was made with: their contents differ.`
     };
   const revoked = release
     ? revocationOf(index.revoked, release)
@@ -295,7 +295,7 @@ export function catalogueRelease(
       : null;
   if (revoked) return withdrawn(revoked);
   if (!t || !release)
-    return { ok: false, code: 'missing', reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
+    return { ok: false, code: 'missing', reason: `The theme catalog has no release ${want.version} of "${want.theme}".` };
   if (!runsIn(release, app))
     return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };

@@ -451,7 +451,7 @@ describe('siteorigin theme fetch (#5063)', () => {
       env: {
         error: {
           code: 'CATALOG_UNAVAILABLE',
-          message: 'The theme catalogue index is number 7, older than number 9, which this app already has.'
+          message: 'The theme catalog index is number 7, older than number 9, which this app already has.'
         }
       }
     });

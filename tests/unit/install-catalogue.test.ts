@@ -635,7 +635,7 @@ describe('downloading a project’s missing theme (#4993)', () => {
       version: '1.1.0',
       digest: newer.digest,
       exact: false,
-      instead: 'The theme catalogue has no release 1.0.0 of "studio".'
+      instead: 'The theme catalog has no release 1.0.0 of "studio".'
     });
     expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.1.0.sopack']);
     expect(result).toEqual({ ok: true });
