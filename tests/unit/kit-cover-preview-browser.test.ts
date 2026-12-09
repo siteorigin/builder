@@ -45,16 +45,17 @@ const ENTRY = [
   '}',
   "const products = catalogueKitCovers(window.__offers, 'shop').filter((p) => p.key === 'products');",
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
+  // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
+  // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
+  "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
+  "  window.__cards === 'chosen' && h('div', { id: 'chosen-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback, open: true })),",
   "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, night, 'night'), variation: installedVariation(theme, 'night'), fallback })),",
   "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, unreadable), fallback })),",
   "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, broken), fallback })),",
   "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, { ...kit, covers: undefined }), fallback })),",
   "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, undefined) })),",
-  // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
-  // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
-  "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
-  "  window.__cards === 'chosen' && h('div', { id: 'chosen-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback, open: true })),",
-  "  h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
+  // Left out when a card is asked for: its open asks would fill the cache's slots before the gallery card's.
+  "  !window.__cards && h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
   ')));'
 ].join('\n');
 
@@ -305,10 +306,13 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   });
 
   it('asks for the inspected kit’s and the chosen design’s pictures ahead of a gallery card’s (#5144)', async () => {
+    // The Shop kit's asks only: the styled kit's inspector, also on the page, asks for its own.
+    const shop = [sha('home-desktop'), sha('home-phone'), sha('products-desktop')];
     const priorities = async () => {
-      await expect.poll(() => page.evaluate<unknown[][]>('window.__catalogueAsked').then((a) => a.length)).toBe(3);
-      const asked = await page.evaluate<[string, string][]>('window.__catalogueAsked');
-      return Object.fromEntries(asked.map(([digest, priority]) => [digest, priority]));
+      const shopAsked = async () =>
+        (await page.evaluate<[string, string][]>('window.__catalogueAsked')).filter(([digest]) => shop.includes(digest));
+      await expect.poll(async () => (await shopAsked()).length).toBe(3);
+      return Object.fromEntries(await shopAsked());
     };
     // The inspector's Home covers go ahead; a gallery card's Products cover waits behind them.
     await open({}, { cards: 'gallery' });
