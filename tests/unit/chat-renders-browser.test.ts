@@ -1823,6 +1823,41 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await card().waitFor();
     };
 
+    // Queue and Steer beside the model button while the request runs (#5304): at the column's narrowest the model's name
+    // keeps a readable part of itself, and every control stays inside the box, rather than the name giving all its room.
+    for (const width of [300, 360, 480])
+      it(`keeps the model’s name readable beside Queue and Steer in a ${width}px column (#5304)`, async () => {
+        const read = (n: string) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8');
+        const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0] ?? '';
+        await page.addStyleTag({
+          content: [layers, ...['styles/tokens', 'styles/reset', 'styles/primitives', 'styles/layout', 'panels/Chat'].map(read)].join('\n')
+        });
+        await page.addStyleTag({ content: `#root { width: ${width}px; }` });
+        await box().fill('Now the footer');
+        await page.getByRole('button', { name: 'Queue', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Steer', exact: true }).waitFor();
+        const r = await page.evaluate<{ label: number; name: number; spill: number; overlap: boolean; dump: string }>(`(() => {
+          const foot = document.querySelector('.composer-foot');
+          const label = foot.querySelector('.composer-model .label');
+          const f = foot.getBoundingClientRect();
+          const parts = [...foot.children].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0);
+          const overlap = parts.some((b, i) => i > 0 && b.left < parts[i - 1].right - 0.5);
+          const spill = Math.max(0, ...parts.map((b) => b.right - f.right), ...parts.map((b) => f.left - b.left));
+          // The width of the name's text, as one line with nothing cut.
+          const probe = document.createElement('span');
+          probe.style.cssText = 'position: absolute; white-space: nowrap; visibility: hidden';
+          probe.textContent = label.textContent;
+          label.appendChild(probe);
+          const name = probe.getBoundingClientRect().width;
+          probe.remove();
+          return { label: label.getBoundingClientRect().width, name, spill, overlap, dump: [...foot.children].map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().width)).join(' ') + ' foot:' + Math.round(f.width) };
+        })()`);
+        // 'test-model', the whole of it, or at least its first several letters.
+        expect(r.label, r.dump).toBeGreaterThanOrEqual(Math.min(r.name, 40));
+        expect(r.spill, r.dump).toBe(0);
+        expect(r.overlap, r.dump).toBe(false);
+      });
+
     it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
       expect(await box().getAttribute('placeholder')).toBe('Steer this request, or queue a follow-up…');
       await queue();

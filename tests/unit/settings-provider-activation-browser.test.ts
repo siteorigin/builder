@@ -577,6 +577,35 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       });
       await expect.poll(said).toBe('Local model: 1 model.');
     });
+
+    // The server started after Settings opened, at the address already saved (#5304): Enter asks it again, as Try again does.
+    it('asks the saved server again when Enter is pressed in its unchanged address (#5304)', async () => {
+      const server = 'http://127.0.0.1:9/v1';
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local', undefined, {
+        toolMode: 'auto',
+        localModels: offline(server)
+      });
+      await page.locator('#settings-connection').filter({ hasText: 'Can’t reach the server' }).waitFor();
+      const before = await asked('ai.localModels');
+      await page.evaluate(
+        (s) => ((globalThis as unknown as { bridge: { answers: Record<string, () => unknown> } }).bridge.answers['ai.localModels'] = () => ({
+          ok: true,
+          models: ['first-model'],
+          server: s
+        })),
+        server
+      );
+      await page.locator('#settings-local-url').press('Enter');
+      await expect.poll(() => asked('ai.localModels')).toBeGreaterThan(before);
+      await reachable();
+      // Nothing changed, so nothing is written.
+      const writes = await page.evaluate(() =>
+        (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter(
+          (c) => c[0] === 'app.setSettings' && (c[1] as { ai?: { local?: unknown } }).ai?.local !== undefined
+        )
+      );
+      expect(writes).toEqual([]);
+    });
   });
 
   it('asks nothing of the local server while AI features are off, and asks afresh when they come back (#3769)', async () => {

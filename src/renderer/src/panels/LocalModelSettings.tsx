@@ -273,6 +273,10 @@ export function LocalModelSettings({
     if (next.ok && next.url !== submitted.current) {
       submitted.current = next.url;
       void update({ ai: { local: { baseURL: next.url } } });
+    } else if (explicit && next.ok && next.url === local.baseURL) {
+      // The address in use, entered again (#5304): asked afresh, as Try again does, since its server may have started
+      // since. An address still being saved is asked once it arrives.
+      void userRefresh();
     }
     if (next.ok) {
       edited.current = false;
@@ -504,7 +508,8 @@ export function LocalModelSettings({
                   // Consumed here, so the press that moves focus can't also confirm on the button it lands on.
                   e.preventDefault();
                   document.getElementById('settings-status-action')?.focus();
-                } else commit();
+                  // A held key asks the server once, not once per repeat.
+                } else if (!e.repeat) commit();
               }
               // A switch to another machine waiting to be confirmed: Escape backs out of it rather than closing.
               else if (e.key === 'Escape' && proposedHost) {

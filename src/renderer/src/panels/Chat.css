@@ -2168,6 +2168,8 @@
      puts the caret in the text, so the whole box takes the text cursor, and focus is the house ring around the box. */
   .composer {
     flex: none;
+    /* Its width decides how much its footer's controls say (Queue and Steer, #5304). */
+    container: composer / inline-size;
     margin: 8px 12px 12px;
     border-radius: var(--r-md);
     border: 1px solid var(--border-control);
@@ -2683,6 +2685,23 @@
   .send-btn.queue-btn svg {
     width: 13px;
     height: 13px;
+  }
+  /* In a narrow column the two words would take all the model button's room and leave it a bare caret (#5304): Queue and
+     Steer become their icons, square like Send, and keep their words for assistive technology. */
+  @container composer (width < 364px) {
+    .send-btn.queue-btn {
+      width: 28px;
+      padding: 0;
+      justify-content: center;
+    }
+    .send-btn.queue-btn > .queue-btn-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
   /* Beside Steer (#4540), which sends now as the Send button does, Queue is the quieter of the two. */
   .send-btn.queue-btn:not(.steer-btn):not(:disabled, [aria-disabled='true']) {

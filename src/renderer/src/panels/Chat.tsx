@@ -5787,7 +5787,7 @@ export function Chat() {
                       queueDraft();
                     }}
                   >
-                    <Clock aria-hidden="true" /> Queue
+                    <Clock aria-hidden="true" /> <span className="queue-btn-text">Queue</span>
                   </button>
                 </Tooltip>
                 <Tooltip
@@ -5815,7 +5815,7 @@ export function Chat() {
                       void steerDraft();
                     }}
                   >
-                    <ArrowUp aria-hidden="true" /> Steer
+                    <ArrowUp aria-hidden="true" /> <span className="queue-btn-text">Steer</span>
                   </button>
                 </Tooltip>
               </>
