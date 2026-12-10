@@ -41,6 +41,7 @@ import {
   type ChatEditScope,
   type ChatImageRef,
   type ChatMessage,
+  type ConversationSummary,
   type ProviderId,
   type RunState,
   type SteerResult
@@ -259,7 +260,7 @@ import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, rea
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer } from './chat/TurnParts';
-import { MentionedText, MentionMarks, MentionMenu, useMentionBox } from './chat/Mentions';
+import { MentionedText, MentionMarks, MentionMenu, OpenConversationContext, useMentionBox } from './chat/Mentions';
 import { DictationBar, DictationButton, useDictationState } from './chat/Dictation';
 import { ComposerDictation, type DictatedRange } from '../lib/dictation/composer';
 import { joinDictated } from '../lib/dictation/commands';
@@ -807,13 +808,54 @@ export function Chat() {
     sizeToFit(ta);
   });
   /** The last `@` menu worked out, kept while nothing it depends on changes (the arrows only move its highlight). */
-  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({
+  const mentionMemo = useRef<{
+    state: ProjectState | null;
+    query: string;
+    pageId: string | null;
+    text: string;
+    threads: ConversationSummary[] | undefined;
+    rows: MentionOption[];
+  }>({
     state: null,
     query: '',
     pageId: null,
     text: '',
+    threads: undefined,
     rows: []
   });
+  /**
+   * The project's conversations an `@` can name (#5174), listed with their branches' designs once for each `@` the author
+   * types: by the project's opening, the open thread and where the `@` is, so a reply for another is never shown.
+   */
+  const [mentionThreads, setMentionThreads] = useState<{ key: string; list: ConversationSummary[] } | null>(null);
+  /** The listing the `@` being typed wants (set as the menu is worked out below), and the one last asked for. */
+  const threadsWanted = useRef<string | null>(null);
+  const threadsAsked = useRef<{ key: string } | null>(null);
+  useEffect(() => {
+    const key = threadsWanted.current;
+    // An `@` put away lets go of its listing: the next one lists them afresh, deleted and new ones as they are then.
+    if (!key) {
+      threadsAsked.current = null;
+      if (mentionThreads) setMentionThreads(null);
+      return;
+    }
+    if (threadsAsked.current?.key === key) return;
+    // Only the latest asking is shown, even one for the same `@` asked again.
+    const asked = { key };
+    threadsAsked.current = asked;
+    // What an earlier asking listed is let go of too: the new one lists them as they are now.
+    if (mentionThreads) setMentionThreads(null);
+    void api.ai
+      .conversations({ design: true })
+      .then((r) => {
+        if (threadsAsked.current === asked && Array.isArray(r?.list)) setMentionThreads({ key, list: r.list });
+      })
+      // Without the list the menu names the project's items alone.
+      .catch(() => {});
+  });
+  /** What a conversation chip of a sent message does (#5174), read when it is pressed: set once `show` is. */
+  const openNamedRef = useRef<(id: string) => void>(() => {});
+  const openNamed = useCallback((id: string) => openNamedRef.current(id), []);
   const answering = useRef<string | null>(null);
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
@@ -2551,12 +2593,20 @@ export function Chat() {
   // One put away with Escape is not searched for at all.
   const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
   const mentionPage = scope.page?.id ?? pageId ?? null;
+  threadsWanted.current = mention && conversation ? `${snap.workspaceKey}:${conversation.id}:${mention.start}` : null;
+  const threads = mentionThreads && mentionThreads.key === threadsWanted.current ? mentionThreads.list : undefined;
   const mentionRows: MentionOption[] = (() => {
     if (!mention) return [];
     const m = mentionMemo.current;
-    if (m.state === st && m.query === mention.query && m.pageId === mentionPage && m.text === composerText) return m.rows;
-    const rows = mentionOptions(st, mention.query, { pageId: mentionPage, text: composerText });
-    mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, rows };
+    if (m.state === st && m.query === mention.query && m.pageId === mentionPage && m.text === composerText && m.threads === threads)
+      return m.rows;
+    const rows = mentionOptions(st, mention.query, {
+      pageId: mentionPage,
+      text: composerText,
+      conversations: threads,
+      conversationId: conversation?.id
+    });
+    mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, threads, rows };
     return rows;
   })();
   const mentionOpen = !!mention && mentionMenuShows(mention.query, mentionRows.length);
@@ -3447,6 +3497,16 @@ export function Chat() {
       (shown) => shown && focusComposer(),
       (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
     );
+  // A conversation chip of a sent message opens the conversation it names (#5174); the open one's brings the author
+  // back to the message box. One deleted since says so in words.
+  openNamedRef.current = (id) => {
+    if (id === conversation?.id) return void focusComposer();
+    show(
+      api.ai.openConversation(id).catch((e: Error) => {
+        throw /Unknown conversation|deleted/.test(e?.message ?? '') ? new Error('That conversation is no longer in this project.') : e;
+      })
+    );
+  };
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */
   const toRunThread = (id = runThreadId) => void openRunThread(id).then((shown) => shown && focusComposer());
 
@@ -4058,7 +4118,7 @@ export function Chat() {
           return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
         })()
       : null;
-  return (
+  const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
@@ -5526,4 +5586,6 @@ export function Chat() {
       )}
     </div>
   );
+  // A conversation chip in the messages opens the conversation it names (#5174).
+  return <OpenConversationContext.Provider value={openNamed}>{body}</OpenConversationContext.Provider>;
 }

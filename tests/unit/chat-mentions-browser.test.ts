@@ -47,7 +47,12 @@ const ENTRY = [
 const BRIDGE = `
   window.bridge = { calls: [] };
   const b = window.bridge;
-  const answers = { 'ai.send': () => ({ ok: true, runId: 'run_1' }) };
+  const answers = {
+    'ai.send': () => ({ ok: true, runId: 'run_1' }),
+    // The project's conversations (#5174), as a test sets them.
+    'ai.conversations': () => b.conversations,
+    'ai.openConversation': (id) => ({ id, title: id, createdAt: '2026-11-29T00:00:00.000Z', messages: [] })
+  };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -170,7 +175,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       path
     );
   const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
-  const menu = () => page.getByRole('listbox', { name: 'Mention a page, section, component, entry, asset or design token' });
+  const menu = () => page.getByRole('listbox', { name: 'Mention a page, section, component, entry, asset, design token or conversation' });
   const draft = () => page.evaluate<string>('so.draft()');
 
   beforeEach(() => {
@@ -726,6 +731,84 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await chip.hover();
     await page.locator('.tip').waitFor();
     expect(await page.locator('.tip').innerText()).toBe('Page');
+  });
+
+  it('names another conversation from the menu, its family first, and opens it from a sent message’s chip (#5174)', async () => {
+    await mount();
+    const at = '2026-11-29T00:00:00.000Z';
+    const row = (id: string, title: string, lineage?: Record<string, unknown>) => ({
+      id,
+      title,
+      createdAt: at,
+      updatedAt: at,
+      prompts: [],
+      replies: [],
+      changes: [],
+      ...(lineage ? { lineage } : {})
+    });
+    const fork = (parentId: string, turnNumber: number) => ({
+      rootId: 'c_root',
+      parentId,
+      parentTitle: 'Site refresh',
+      throughMessageId: 'm_x',
+      turnNumber,
+      ancestorIds: [parentId]
+    });
+    const list = [
+      row('c_warmer', 'Warm newsletter'),
+      row('c_m', 'Mentions', fork('c_root', 1)),
+      {
+        ...row('c_warm', 'Warm Grid', fork('c_root', 1)),
+        design: { colors: [], fonts: [], counts: { color: 2, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 } }
+      },
+      row('c_root', 'Site refresh')
+    ];
+    await page.evaluate(
+      (l) => ((globalThis as unknown as { bridge: { conversations: unknown } }).bridge.conversations = { list: l, active: null }),
+      list as unknown[]
+    );
+    await box().click();
+    await box().pressSequentially('Take the palette from @warm');
+    await menu().waitFor();
+    const rows = menu().getByRole('group', { name: 'Conversations' }).getByRole('option');
+    await expect
+      .poll(() => rows.allInnerTexts())
+      .toEqual([
+        expect.stringMatching(/^Warm Grid\s*Sibling branch, 2 colors changed$/),
+        expect.stringMatching(/^Warm newsletter\s*Conversation$/)
+      ]);
+    // Listed with each branch's design, once for this @.
+    expect(await calls('ai.conversations')).toEqual([[{ design: true }]]);
+    await rows.first().click();
+    const token = mentionToken({ kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' });
+    await expect.poll(draft).toBe(`Take the palette from ${token} `);
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    const [[, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
+    expect(ctx.mentions).toEqual([{ kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' }]);
+
+    // A branch deleted since: the next @, even at the same place in the same conversation, lists them afresh.
+    await page.evaluate(
+      (l) => ((globalThis as unknown as { bridge: { conversations: unknown } }).bridge.conversations = { list: l, active: null }),
+      list.filter((r) => r.id !== 'c_warm') as unknown[]
+    );
+    await box().pressSequentially('Take the palette from @warm');
+    await menu().waitFor();
+    await expect.poll(() => rows.allInnerTexts()).toEqual([expect.stringMatching(/^Warm newsletter\s*Conversation$/)]);
+    expect(await calls('ai.conversations')).toHaveLength(2);
+    await box().fill('');
+
+    // A sent message's chip opens the conversation it names.
+    await page.evaluate((m) => (globalThis as unknown as { so: { addMessage(m: unknown): void } }).so.addMessage(m), {
+      id: 'm1',
+      role: 'user',
+      text: `Take the palette from ${token}`,
+      time: at,
+      context: { pageId: state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }
+    });
+    const chip = page.getByRole('button', { name: 'Conversation: Warm Grid. Open it' });
+    await chip.click();
+    await expect.poll(() => calls('ai.openConversation')).toEqual([['c_warm']]);
   });
 
   /**

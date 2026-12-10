@@ -2142,14 +2142,16 @@ export type ChatSeoView =
 /** A copied component attached to an AI chat message (#3476): one of the project's components, by its ID. */
 export type ChatCopiedComponent = { definitionId: string; label: string };
 
-export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset' | 'token' | 'file' | 'code';
+export type ChatMentionKind =
+  'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset' | 'token' | 'file' | 'code' | 'conversation';
 /**
  * One item an AI chat message names with `@`, by the IDs that make it that item and the name it had when it was named.
  * A section is one of a page's top-level sections; a component is one of the project's own; an asset is a library
  * image or document; a token is one of the site's design tokens (Site styles), the theme's or the project's own (#4544).
  * A file is one of the project's code files by its project path, and code is lines of one, as the code editor held
  * them when the author added them to the message (#4545): `code` is their exact text, carried in the message's own
- * words, and absent from the mentions a request lists beside them.
+ * words, and absent from the mentions a request lists beside them. A conversation is another of the project's AI
+ * conversations, a design branch (#5174): the run is told its lineage, recent requests and what its design changed.
  */
 export type ChatMention =
   | { kind: 'page'; pageId: string; label: string }
@@ -2160,7 +2162,8 @@ export type ChatMention =
   | { kind: 'asset'; assetId: string; label: string }
   | { kind: 'token'; tokenId: string; label: string }
   | { kind: 'file'; path: string; label: string }
-  | { kind: 'code'; path: string; startLine: number; endLine: number; label: string; code?: string };
+  | { kind: 'code'; path: string; startLine: number; endLine: number; label: string; code?: string }
+  | { kind: 'conversation'; conversationId: string; label: string };
 
 export interface ChatContext {
   pageId: string;

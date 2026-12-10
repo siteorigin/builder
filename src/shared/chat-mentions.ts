@@ -2,7 +2,7 @@ import type { ChatMention, ChatMentionKind } from './api';
 
 /**
  * Items an AI chat message names with `@` (#1999): a page, a section on a page, a project component, a collection, an
- * entry, a library asset or a design token (#4544). Each one is written into the message as a token that carries its own IDs,
+ * entry, a library asset, a design token (#4544) or another AI conversation, a design branch (#5174). Each one is written into the message as a token that carries its own IDs,
  * `@[Pricing](page:pg_x)`, so the words say which item they mean however many share its name, and the draft keeps them
  * through a restart, a recall and a retry with nothing kept beside it. The name in the brackets is what the author
  * reads; the IDs after it are what the request is about.
@@ -23,7 +23,8 @@ export const MENTION_KINDS: readonly ChatMentionKind[] = [
   'asset',
   'token',
   'file',
-  'code'
+  'code',
+  'conversation'
 ];
 
 /** The kinds the code editor adds (#4545), never offered by the `@` menu. */
@@ -80,6 +81,8 @@ function idsOf(m: ChatMention): string[] {
       return [m.path];
     case 'code':
       return [m.path, `${m.startLine}-${m.endLine}`];
+    case 'conversation':
+      return [m.conversationId];
   }
 }
 
@@ -122,7 +125,7 @@ export function mentionToken(m: ChatMention): string {
 // code token's text follows its range as one JSON string, which never holds "@[" as itself (mentionToken writes it
 // escaped): a string left open by hand ends at the next token instead of taking it in.
 const TOKEN =
-  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n@]|@(?!\[)|\\(?:["\\/bfnrt]|u[\dA-Fa-f]{4}))*"))/g;
+  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token|conversation):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n@]|@(?!\[)|\\(?:["\\/bfnrt]|u[\dA-Fa-f]{4}))*"))/g;
 
 function decode(part: string, max = MAX_ID): string | null {
   try {
@@ -153,6 +156,9 @@ function readCode(json: string | undefined): string | null {
   }
 }
 
+/** A conversation's ID, as its file is named (shared/conversations CONVERSATION_ID, which reads this module). */
+const conversationIdOk = (v: unknown): v is string => typeof v === 'string' && /^c_[a-z0-9]{1,198}$/.test(v);
+
 /** A code token's range, from 1, start no later than end. */
 const rangeOk = (a: number, b: number) => Number.isInteger(a) && Number.isInteger(b) && a >= 1 && a <= b && b <= MAX_LINE;
 
@@ -177,6 +183,8 @@ function fromParts(label: string, kind: ChatMentionKind, ids: string): ChatMenti
       return two ? null : { kind, assetId: a, label };
     case 'token':
       return two ? null : { kind, tokenId: a, label };
+    case 'conversation':
+      return two || !conversationIdOk(a) ? null : { kind, conversationId: a, label };
     default:
       return null;
   }
@@ -354,6 +362,10 @@ export function readMentions(value: unknown): ChatMention[] | null | undefined {
       case 'token':
         if (!idOk(r.tokenId)) return null;
         out.push({ kind: 'token', tokenId: r.tokenId, label });
+        break;
+      case 'conversation':
+        if (!conversationIdOk(r.conversationId)) return null;
+        out.push({ kind: 'conversation', conversationId: r.conversationId, label });
         break;
       case 'file':
         if (!pathOk(r.path)) return null;

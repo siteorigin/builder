@@ -46,11 +46,19 @@ export interface ComponentChange {
   label: string;
   definitionId: string;
   change: 'added' | 'removed' | 'modified';
-  /** The properties that differ, at most PROP_PREVIEWS of them; `moreProps` counts the rest. */
+  /**
+   * The properties that differ, at most PROP_PREVIEWS of them; `moreProps` counts the rest. For an added placement,
+   * those it was set to (`after`), and for a removed one, those it had (`before`) (#5174).
+   */
   props?: PropChange[];
   moreProps?: number;
   /** Its variant choices differ. */
   variants?: true;
+  /**
+   * Its variant choices by axis (#5174): those that differ, or for an added or removed placement those it was set to,
+   * each side in short.
+   */
+  variantChoices?: PropChange[];
   /** Its own styles (overrides for its parts or items) differ. */
   styles?: true;
   /** Its other settings differ: its anchor, entrance, when it shows, the data it lists. */
@@ -111,6 +119,11 @@ export interface DesignDiff {
   /** Which colour palettes visitors get, when that differs (a dark palette turned on or off): counted as a colour change. */
   colorScheme?: { before: ColorSchemeMode; after: ColorSchemeMode };
   tokens: Record<DesignDomain, TokenChange[]>;
+  /**
+   * When a font family changed (#5174): every font token's family on both sides, changed or not, so the pairing a
+   * branch moved to reads whole (a body font it kept beside a display font it changed).
+   */
+  fontFamilies?: Array<{ id: string; label: string; before: string | null; after: string | null }>;
   /** In the head's page order, then the pages it no longer has. */
   pages: PageChange[];
   definitions: DefinitionChange[];

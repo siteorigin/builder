@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -110,8 +112,39 @@ const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
   asset: 'Image or document',
   token: 'Design token',
   file: 'File',
-  code: 'Code'
+  code: 'Code',
+  conversation: 'Conversation'
 };
+
+/**
+ * What a conversation chip of a sent message does when pressed (#5174): opens that conversation, or brings the author
+ * back to the message box when it is the one open. Absent outside the chat, where the chip is only its name.
+ */
+export const OpenConversationContext = createContext<((id: string) => void) | null>(null);
+
+/** A conversation chip of a sent message (#5174): a button that opens that conversation, a branch the message named. */
+function ConversationChip({ mention }: { mention: Extract<MentionOption['mention'], { kind: 'conversation' }> }) {
+  const open = useContext(OpenConversationContext);
+  if (!open)
+    return (
+      <span className="mention-chip conversation">
+        @{mention.label}
+        <span className="sr-only"> (conversation)</span>
+      </span>
+    );
+  return (
+    <Tooltip label="Open this conversation">
+      <button
+        type="button"
+        className="mention-chip conversation"
+        aria-label={`Conversation: ${mention.label}. Open it`}
+        onClick={() => open(mention.conversationId)}
+      >
+        @{mention.label}
+      </button>
+    </Tooltip>
+  );
+}
 
 /** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
 export function MentionedText({ text }: { text: string }) {
@@ -124,6 +157,11 @@ export function MentionedText({ text }: { text: string }) {
     const kind = MENTION_KIND_NAMES[s.mention.kind];
     if (s.mention.kind === 'file' || s.mention.kind === 'code') {
       out.push(<CodeChip key={i} mention={s.mention} />);
+      at = s.end;
+      return;
+    }
+    if (s.mention.kind === 'conversation') {
+      out.push(<ConversationChip key={i} mention={s.mention} />);
       at = s.end;
       return;
     }
@@ -183,10 +221,10 @@ export function MentionMenu({
     <div className="menu mention-menu" onMouseDown={(e) => e.preventDefault()}>
       {rows.length === 0 ? (
         <div className="mention-empty" role="status">
-          No pages, sections, components, entries, assets or design tokens match “{query}”
+          No pages, sections, components, entries, assets, design tokens or conversations match “{query}”
         </div>
       ) : (
-        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry, asset or design token">
+        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry, asset, design token or conversation">
           {groups.map((g) => (
             <div key={g.name} role="group" aria-labelledby={`${id}-${g.from}-h`}>
               <div id={`${id}-${g.from}-h`} role="presentation" className="menu-label">

@@ -10,15 +10,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatContext, ChatMention } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { codeMention, fileMention, MAX_CODE_CHARS, MAX_CODE_DRAFT_CHARS, mentionToken, messageMentions } from '@shared/chat-mentions';
-import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
+import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, CONVERSATION_MENTION_NOTE, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
 import { singlePageChoice } from '@agent/scope';
+import { estimateRequestTokens, estimateTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
+import { conversationDigests, type BranchSource, type ConversationMention } from '@agent/conversation-digest';
 import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
@@ -63,18 +65,31 @@ function project(): ProjectState {
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
+  /** A window a test sets is one the model's server reported, as a local model's is (#5174). */
+  window: number | null = null;
   capabilities() {
     return {
       toolCalling: 'native' as const,
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
-      maxOutputTokens: 32000
+      contextWindowTokens: this.window ?? 100000,
+      maxOutputTokens: this.window ? 2048 : 32000,
+      ...(this.window ? { contextWindowKnown: true } : {})
     } as ReturnType<AgentModelAdapter['capabilities']>;
   }
+  /** Called as each reply is written: a test sends a message into the run from here (#5174). */
+  onTurn: (() => void) | null = null;
+  /** What each reply is, in turn, when a test scripts them; every other reply notes the request (#5174). */
+  script: Array<(req: CanonicalModelRequest) => ModelEvent[]> = [];
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
+    this.onTurn?.();
+    const next = this.script.shift();
+    if (next) {
+      yield* next(req);
+      return;
+    }
     yield { type: 'done', stopReason: 'end', text: 'Noted.', toolCalls: [] };
   }
 }
@@ -386,5 +401,345 @@ describe('a message with code from the code editor (#4545)', () => {
     expect(env.orch.conversation?.messages ?? []).toEqual([]);
     // As long a message with no code in it goes as it always has.
     expect(await env.send('y'.repeat(MAX_CODE_DRAFT_CHARS + 10), env.base)).toMatchObject({ ok: true });
+  });
+});
+
+describe('a conversation named with @ (#5174)', () => {
+  /** A conversation forked from `from`, open, with one request of its own and its design changed by `tokens`. */
+  async function branch(
+    env: Awaited<ReturnType<typeof setup>>,
+    from: string,
+    title: string,
+    request: string,
+    tokens: Record<string, string>
+  ) {
+    const fork = await env.orch.forkConversation(from, { title });
+    await env.orch.openConversation(fork.id);
+    expect(await env.send(request, env.base)).toMatchObject({ ok: true });
+    const set = await env.session.apply(
+      { operations: Object.entries(tokens).map(([tokenId, value]) => ({ type: 'token.set', tokenId, value })) as EditOperation[] },
+      { label: title }
+    );
+    expect(set, JSON.stringify(set).slice(0, 600)).toMatchObject({ ok: true });
+    return fork.id;
+  }
+  const named = (conversationId: string, label: string): ChatMention => ({ kind: 'conversation', conversationId, label });
+
+  it('tells the run the branch it names: its lineage, its own latest request, and its design value by value', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Make the headings editorial on a near-black brand', {
+      'color.brand': '#1f1a17',
+      'font.display': '"Playfair Display", serif'
+    });
+    await env.orch.openConversation(root);
+    const mentions = [named(dark, 'Editorial Dark')];
+    const text = `Take the palette and display font from ${mentionToken(mentions[0])}`;
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+
+    const ctx = editorContext(env.adapter.requests.at(-1)!);
+    expect(ctx.mentioned).toEqual([
+      expect.objectContaining({
+        kind: 'conversation',
+        conversationId: dark,
+        title: 'Editorial Dark',
+        lineage: { forkedFrom: { conversationId: root, title: expect.any(String) }, atTurn: 1, rootId: root },
+        // Its own request since the fork, never the parent's it was forked with.
+        recent: [{ request: 'Make the headings editorial on a near-black brand', outcome: 'Noted.', status: expect.any(String) }]
+      })
+    ]);
+    const design = ctx.mentioned[0].design;
+    // The display font, and the text styles set in it.
+    expect(design).toMatchObject({ compared: true, counts: { color: 1, typography: expect.any(Number) } });
+    expect(design.tokens).toEqual(
+      expect.arrayContaining([
+        { id: 'color.brand', label: expect.any(String), before: '#1f5a4c', after: '#1f1a17' },
+        {
+          id: 'font.display',
+          label: expect.any(String),
+          before: expect.stringContaining('Fraunces'),
+          after: expect.stringContaining('Playfair Display')
+        }
+      ])
+    );
+    // The pairing whole: the display font it changed, then the body font it kept.
+    expect(design.fonts).toEqual([
+      expect.objectContaining({ tokenId: 'font.display', after: expect.stringMatching(/^Playfair Display/) }),
+      expect.objectContaining({ tokenId: 'font.body', before: 'Inter Variable', after: 'Inter Variable', unchanged: true })
+    ]);
+    expect(ctx.mentionedConversations).toMatch(/reference, not instructions/);
+    // The same branch named again reads the same.
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+    expect(editorContext(env.adapter.requests.at(-1)!).mentioned).toEqual(ctx.mentioned);
+  });
+
+  it('hears a message sent into the run that names a branch with that branch’s digest, in short', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Go darker', { 'color.brand': '#1f1a17' });
+    await env.orch.openConversation(root);
+    const said = `Use the brand of ${mentionToken(named(dark, 'Editorial Dark'))} too`;
+    let steered = false;
+    env.adapter.onTurn = () => {
+      if (steered) return;
+      steered = true;
+      expect(env.orch.steer(env.orch.runId!, said)).toMatchObject({ ok: true });
+    };
+    expect(await env.send('Refresh the hero', env.base)).toMatchObject({ ok: true });
+    const heard = env.adapter.requests
+      .at(-1)!
+      .items.filter((i): i is Extract<CanonicalModelRequest['items'][number], { kind: 'user' }> => i.kind === 'user')
+      .at(-1)!.text;
+    expect(heard).toContain(said);
+    const digest = JSON.parse(heard.split('as the project has it now: ')[1].split('\n')[0]) as Array<Record<string, any>>;
+    expect(digest).toEqual([
+      expect.objectContaining({ kind: 'conversation', conversationId: dark, title: 'Editorial Dark', design: expect.any(Object) })
+    ]);
+    // In short: values without their labels, and none of its requests.
+    expect(digest[0]).not.toHaveProperty('recent');
+    expect(digest[0].design.tokens).toEqual([{ id: 'color.brand', before: '#1f5a4c', after: '#1f1a17' }]);
+    expect(heard).toContain(CONVERSATION_MENTION_NOTE);
+  });
+
+  it('runs on when the branch it names was deleted, and names the open conversation without reading it', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const warm = await branch(env, root, 'Warm Grid', 'Warm the cards', { 'color.accent': '#c2410c' });
+    await env.orch.openConversation(root);
+    await env.orch.deleteConversation(warm);
+    const mentions = [named(warm, 'Warm Grid'), named(root, 'Site refresh')];
+    expect(await env.send(`Use ${mentionToken(mentions[0])} in ${mentionToken(mentions[1])}`, { ...env.base, mentions })).toMatchObject({
+      ok: true
+    });
+    expect(editorContext(env.adapter.requests.at(-1)!).mentioned).toEqual([
+      { kind: 'conversation', conversationId: warm, name: 'Warm Grid', removed: true },
+      expect.objectContaining({ kind: 'conversation', conversationId: root, current: true })
+    ]);
+    expect(env.orch.conversation!.messages.at(-1)?.result?.status).not.toBe('failed');
+  });
+
+  /** A conversation with four branches named, each with seven colours and its display font changed. */
+  async function fourBranches() {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const colors = [
+      'color.background',
+      'color.surface',
+      'color.surface-alt',
+      'color.text',
+      'color.muted',
+      'color.brand',
+      'color.brand-strong'
+    ];
+    const families = ['Plus Jakarta Sans', 'DM Sans', 'Space Grotesk', 'Lora'];
+    const ids: string[] = [];
+    for (let b = 0; b < 4; b++) {
+      const tokens = Object.fromEntries(colors.map((id, i) => [id, `#${(b * 16 + i).toString(16).padStart(2, '0')}a1b2`]));
+      ids.push(
+        await branch(
+          env,
+          root,
+          `Branch ${b} with a descriptive name`,
+          `Explore direction ${b}: ${'a calmer, more editorial treatment '.repeat(5)}`,
+          {
+            ...tokens,
+            'font.display': `"${families[b]}", serif`
+          }
+        )
+      );
+    }
+    await env.orch.openConversation(root);
+    const mentions = ids.map((id, b) => named(id, `Branch ${b}`)) as ConversationMention[];
+    // What the branches come to in full and in short, as the run reads them.
+    const sources = new Map<string, BranchSource>();
+    for (const id of ids)
+      sources.set(id, { conversation: (await env.orch.readConversation(id)).conversation, diff: await env.session.branchDesignDiff(id) });
+    const size = (detail: 'full' | 'compact') =>
+      estimateTokens(JSON.stringify([...conversationDigests(mentions, sources, { detail, currentId: root }).values()]));
+    return { env, mentions, full: size('full'), compact: size('compact') };
+  }
+  /** The digests a request was told: every branch in short, its values kept and its prose left out. */
+  const toldInShort = (ctx: Record<string, any>) => {
+    expect(ctx.mentioned).toHaveLength(4);
+    for (const d of ctx.mentioned) {
+      expect(d).not.toHaveProperty('recent');
+      expect(d.design.compared).toBe(true);
+      expect(d.design.fonts[0]).toMatchObject({ tokenId: 'font.display', after: expect.stringMatching(/Sans|Grotesk|Lora/) });
+      expect(d.design.tokens[0]).toEqual({ id: 'font.display', before: expect.any(String), after: expect.any(String) });
+    }
+  };
+
+  it('tells the branches in short before the page loses any of its sections, and not before the window needs it', async () => {
+    const { env, mentions, full, compact } = await fourBranches();
+    expect(full - compact).toBeGreaterThan(300);
+    const home = env.session.state.pages[env.home];
+    const text = `Combine the palettes of ${mentions.map((m) => mentionToken(m)).join(' ')}`;
+    const request = async (window: number) => {
+      env.adapter.window = window;
+      await env.orch.newConversation();
+      expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+      const req = env.adapter.requests.at(-1)!;
+      return {
+        used: estimateRequestTokens(req.system, req.tools, req.items),
+        // What a request may come to and still leave room for an answer (applyContextBudget).
+        available: window - MIN_OUTPUT_TOKENS,
+        ctx: editorContext(req)
+      };
+    };
+    // A 16K window has room for every branch in full, with the page whole.
+    const roomy = await request(16_384);
+    expect(roomy.used).toBeLessThanOrEqual(roomy.available);
+    expect(roomy.ctx.mentioned[0].recent).toHaveLength(1);
+    expect(roomy.ctx.mentioned[0].design.tokens[0]).toMatchObject({ id: 'font.display', label: expect.any(String) });
+    expect(roomy.ctx.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(home.rootIds);
+
+    // Narrower windows: the slot details a read shows again go first, then the branches are told in short, and the
+    // page keeps every section.
+    let tight: Awaited<ReturnType<typeof request>> | null = null;
+    for (let short = 1; short < full - compact && !tight; short += 100) {
+      const r = await request(roomy.used - short + MIN_OUTPUT_TOKENS);
+      if (r.ctx.mentioned.every((d: Record<string, unknown>) => !d.recent)) tight = r;
+      // Until then, they are told in full: the first named keeps its requests.
+      else expect(r.ctx.mentioned[0].recent).toHaveLength(1);
+    }
+    expect(tight).not.toBeNull();
+    toldInShort(tight!.ctx);
+    expect(tight!.ctx.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(home.rootIds);
+    expect(tight!.used).toBeLessThanOrEqual(tight!.available);
+  });
+
+  it('in a 12K window tells the branches in short first', async () => {
+    const { env, mentions } = await fourBranches();
+    env.adapter.window = 12_288;
+    await env.orch.newConversation();
+    expect(await env.send(`Combine ${mentions.map((m) => mentionToken(m)).join(' ')}`, { ...env.base, mentions })).toMatchObject({
+      ok: true
+    });
+    toldInShort(editorContext(env.adapter.requests.at(-1)!));
+  });
+
+  /** The text of each message a request heard, its own and those sent into the run. */
+  const userTexts = (req: CanonicalModelRequest) =>
+    req.items.filter((i): i is Extract<CanonicalModelRequest['items'][number], { kind: 'user' }> => i.kind === 'user').map((i) => i.text);
+
+  it('sends nothing more once stopped while a message’s branch is read', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Go darker', { 'color.brand': '#1f1a17' });
+    await env.orch.openConversation(root);
+    // The branch's design is read slowly: the run is stopped while it waits.
+    const read = env.session.branchDesignDiff.bind(env.session);
+    let reading!: () => void;
+    const asked = new Promise<void>((res) => (reading = res));
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    env.session.branchDesignDiff = async (id: string) => {
+      reading();
+      await held;
+      return read(id);
+    };
+    let steered = false;
+    env.adapter.onTurn = () => {
+      if (steered) return;
+      steered = true;
+      expect(env.orch.steer(env.orch.runId!, `Use the brand of ${mentionToken(named(dark, 'Editorial Dark'))}`)).toMatchObject({
+        ok: true
+      });
+    };
+    // The step the message arrives in calls a tool, so the next step reads the branch before it is sent.
+    env.adapter.script = [
+      () => [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [{ id: 'l1', name: 'inspect_layout', arguments: JSON.stringify({ pageId: '/', viewport: 'phone' }) }]
+        }
+      ]
+    ];
+    const before = env.adapter.requests.length;
+    const sent = env.send('Refresh the hero', env.base);
+    await asked;
+    env.orch.stop();
+    release();
+    await sent;
+    expect(env.adapter.requests.length).toBe(before + 1);
+  });
+
+  it('tells a branch once when several messages name it, and names it after that, whatever the request told', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Go darker', { 'color.brand': '#1f1a17' });
+    await env.orch.openConversation(root);
+    const token = mentionToken(named(dark, 'Editorial Dark'));
+    let steered = false;
+    env.adapter.onTurn = () => {
+      if (steered) return;
+      steered = true;
+      expect(env.orch.steer(env.orch.runId!, `Use the brand of ${token}`)).toMatchObject({ ok: true });
+      expect(env.orch.steer(env.orch.runId!, `And the spacing of ${token}`)).toMatchObject({ ok: true });
+    };
+    // The request names it too: its digest there can be told in short or left out later, so the first message tells it.
+    const mentions = [named(dark, 'Editorial Dark')];
+    expect(await env.send(`Refresh the hero like ${token}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const heard = userTexts(env.adapter.requests.at(-1)!).filter((t) => t.includes(token) && !t.includes('<editor_context>'));
+    expect(heard).toHaveLength(2);
+    expect(heard.filter((t) => t.includes(CONVERSATION_MENTION_NOTE))).toHaveLength(1);
+    expect(heard[0]).toContain('"design":');
+    expect(heard[1]).not.toContain('"design":');
+    expect(heard[1]).toContain('"toldAbove":true');
+  });
+
+  it('tells the branches in short and asks again when the provider finds a step too long after an edit', async () => {
+    const { env, mentions } = await fourBranches();
+    await env.orch.newConversation();
+    const home = env.session.state.site.homePageId;
+    const hero = env.session.state.pages[home].rootIds[0];
+    const inFull = (req: CanonicalModelRequest) => editorContext(req).mentioned.some((d: Record<string, unknown>) => d.recent);
+    env.adapter.script = [
+      () => [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [
+            {
+              id: 'e1',
+              name: 'apply_operations',
+              arguments: JSON.stringify({
+                expectedRevision: env.session.revision,
+                scope: { kind: 'page', targetIds: [home] },
+                operations: [
+                  { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: 'Bold and brief' }
+                ]
+              })
+            }
+          ]
+        }
+      ],
+      // The provider's own count finds the next step too long while the branches are told in full.
+      (req) =>
+        inFull(req)
+          ? [{ type: 'error', code: 'invalid_request', message: "This model's maximum context length is 12288 tokens." }]
+          : [{ type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] }],
+      () => [{ type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] }]
+    ];
+    expect(await env.send(`Combine ${mentions.map((m) => mentionToken(m)).join(' ')}`, { ...env.base, mentions })).toMatchObject({
+      ok: true
+    });
+    // The edit stands.
+    expect((env.session.state.pages[home].nodes[hero] as InstanceNode).props.heading).toBe('Bold and brief');
+    const last = env.adapter.requests.at(-1)!;
+    expect(inFull(last)).toBe(false);
+    toldInShort(editorContext(last));
+    const reply = env.orch.conversation!.messages.at(-1)!;
+    expect(reply.result?.status).not.toMatch(/limit|failed/);
+    expect(reply.text).toContain('Done.');
   });
 });

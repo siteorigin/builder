@@ -3255,6 +3255,11 @@ export class ProjectSession extends EventEmitter {
   unpinDesign(pin: DesignPin, sweep = true): void {
     return conversationBranches.unpinDesign(this.host, pin, sweep);
   }
+
+  /** The comparison of conversation `id`'s branch, head with base (#5174), or null when it has no design state of its own. */
+  branchDesignDiff(id: string): Promise<DesignDiffResult | null> {
+    return designDiffs.branchDesignDiff(this.host, id);
+  }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);
   }

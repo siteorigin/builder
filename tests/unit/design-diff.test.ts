@@ -128,6 +128,16 @@ describe('structural design diffs (#5171)', () => {
     for (const id of ['text.display', 'text.h1', 'text.h2', 'text.stat'])
       expect(typography[id]).toMatchObject({ group: 'text', family: { before: 'Fraunces Variable', after: 'Playfair Display' } });
     expect(typography['text.display'].after).toBe('Playfair Display 480 clamp(2.6rem, 1.4rem + 4.4vw, 4.5rem)/1.03 -0.025em');
+    // The pairing whole (#5174): the body font it kept beside the display font it changed.
+    expect(diff.fontFamilies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'font.display', before: 'Fraunces Variable', after: 'Playfair Display' }),
+        expect.objectContaining({ id: 'font.body', before: 'Inter Variable', after: 'Inter Variable' })
+      ])
+    );
+    // Only when a family changed.
+    const colour = edited(s, (n) => (n.tokens.overrides['color.brand'] = '#ff3366'));
+    expect(diffDesign(sideOf(s), sideOf(colour)).fontFamilies).toBeUndefined();
     // A text style whose metrics changed, in the same font.
     expect(typography['text.body']).toMatchObject({
       before: 'Inter Variable 400 1rem/1.625 -0.011em',
@@ -254,8 +264,14 @@ describe('structural design diffs (#5171)', () => {
     // An added page's sections are all added, with what is placed in them; a removed page's all removed.
     expect(diff.pages[1].sections.map((x) => x.change)).toEqual(home(s).rootIds.map(() => 'added'));
     expect(diff.pages[1].sections[0].components).toEqual([
-      { id: home(s).rootIds[0], label: 'Split hero', definitionId: 'foundation.hero.split', change: 'added' }
+      expect.objectContaining({ id: home(s).rootIds[0], label: 'Split hero', definitionId: 'foundation.hero.split', change: 'added' })
     ]);
+    // An added placement says what it was set to (#5174): its properties as written, at most PROP_PREVIEWS of them.
+    const added = diff.pages[1].sections[0].components[0];
+    expect(added.props).toHaveLength(PROP_PREVIEWS);
+    expect(added.props![1]).toEqual({ name: 'heading', after: '"Calm, considered spaces for everyday life"' });
+    expect(added.props!.every((p) => p.before === undefined)).toBe(true);
+    expect(added.moreProps).toBeGreaterThan(0);
     expect(diff.pages[4].sections.map((x) => x.change)).toEqual(s.pages[third].rootIds.map(() => 'removed'));
     expect(diff.pages[4].sections.length).toBeGreaterThan(0);
     expect(diff.counts.pages).toBe(5);
@@ -281,8 +297,11 @@ describe('structural design diffs (#5171)', () => {
       [roots[1], 'removed', 'Logo strip']
     ]);
     expect(changes[2].components).toEqual([
-      { id: roots[1], label: 'Logo strip', definitionId: 'foundation.logos.strip', change: 'removed' }
+      expect.objectContaining({ id: roots[1], label: 'Logo strip', definitionId: 'foundation.logos.strip', change: 'removed' })
     ]);
+    // A removed placement says what it had, never what it has.
+    expect(changes[2].components[0].props?.length).toBeGreaterThan(0);
+    expect(changes[2].components[0].props!.every((p) => p.after === undefined && p.before !== undefined)).toBe(true);
   });
 
   it('counts one section moved among others as one move', () => {
@@ -380,6 +399,14 @@ describe('structural design diffs (#5171)', () => {
     expect(section).toMatchObject({ id: home(s).rootIds[0], change: 'modified', label: 'Split hero', edits: 0 });
     const [hero] = section.components;
     expect(hero).toMatchObject({ change: 'modified', definitionId: 'foundation.hero.split', variants: true, styles: true });
+    // Which choice changed, with both sides (#5174).
+    expect(hero.variantChoices).toEqual([
+      {
+        name: 'layout',
+        ...(sectionAt(s, 0).variants?.layout === undefined ? {} : { before: propText(sectionAt(s, 0).variants!.layout) }),
+        after: '"image-left"'
+      }
+    ]);
     const props = Object.fromEntries(hero.props!.map((p) => [p.name, p]));
     expect(props.heading.after).toBe('"A much bolder headline for the branch that says…"');
     expect(props.headingLevel.after).toBe('1');
@@ -415,7 +442,9 @@ describe('structural design diffs (#5171)', () => {
     const [section] = diffDesign(sideOf(s), sideOf(next)).pages[0].sections;
     // The text changed, and so did the wrapper, which holds one more node.
     expect(section).toMatchObject({ id: 'n_wrap0001', change: 'modified', label: 'Section', edits: 2 });
-    expect(section.components).toEqual([{ id: 'n_inner001', label: 'Inner hero', definitionId: 'foundation.hero.split', change: 'added' }]);
+    expect(section.components).toEqual([
+      expect.objectContaining({ id: 'n_inner001', label: 'Inner hero', definitionId: 'foundation.hero.split', change: 'added' })
+    ]);
   });
 
   it('finds a component placed in another’s slot', () => {
