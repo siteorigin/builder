@@ -5954,11 +5954,14 @@ export class Orchestrator extends ConversationStore {
         // request to it: one turned off, given another model or left without a key since is never sent the request.
         if (!frontierCleared && ctl.target?.tier === 'frontier') {
           if (!(await this.offeredNow(ctl.target))) {
-            await revertAndFinish(
-              'failed',
-              `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`,
-              'tier withdrawn'
-            );
+            // Withdrawn because the computer went offline (#5178): said so, and offered again as it was once back online.
+            if (this.deps.offline?.()) await revertAndFinish('failed', `${OFFLINE_RUN} ${UNCHANGED}`, 'offline', 'resend');
+            else
+              await revertAndFinish(
+                'failed',
+                `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`,
+                'tier withdrawn'
+              );
             return;
           }
           // A Stop pressed while Settings were read is not missed: nothing is sent after it.

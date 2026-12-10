@@ -452,6 +452,29 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(JSON.stringify(result)).toContain('offline');
   });
 
+  it('says a frontier request whose tier went with the connection is offline, to send again as it was (#5178)', async () => {
+    let offline = false;
+    const held: { offer?: RouteOptions } = {};
+    const env = await setup(
+      ({ offer }) => ((held.offer = offer), []),
+      () => [() => finish('Done.')],
+      {
+        // The connection drops once the request is admitted, before the frontier model is asked: main offers the
+        // cloud tiers no more.
+        onRoutes: (n) => {
+          if (n < 2) return;
+          offline = true;
+          Object.assign(held.offer!, { hosted: null, frontier: null, offline: true });
+        },
+        offline: () => offline
+      }
+    );
+    const { result } = await env.run('Redesign the whole site', { scope: 'site' });
+    expect(env.top.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', resend: true });
+    expect(result?.summary).toContain('offline');
+  });
+
   it('never admits a request bound to a model over the network while offline, routed or chosen (#5178)', async () => {
     const env = await setup(
       () => [() => finish('Done.')],
