@@ -53,7 +53,6 @@ import {
   withPinReopened,
   withoutDonePins,
   withoutPin,
-  withPinRestored,
   pinNoteDraft
 } from './comment-pin-state';
 
@@ -74,6 +73,12 @@ export function commentModeRefusal(s: State = getState()): string | null {
     return 'Comment pins go on a page being edited on the canvas.';
   return null;
 }
+
+/**
+ * The pins being saved as notes (#5313): each holds still until main has kept its note or refused it, so nothing
+ * opens, moves or sends it meanwhile, and a second press waits for the first.
+ */
+const savingNotes = new Set<string>();
 
 /** Whether Comment pin mode is on in the open project. */
 export const commentModeOn = (s: Pick<State, 'commentMode' | 'snapshot'>): boolean =>
@@ -109,7 +114,7 @@ export const toggleCommentMode = () => (commentModeOn(getState()) ? exitCommentM
  */
 export function openPin(id: string | null) {
   const s = getState();
-  if (s.openPin === id) return;
+  if (s.openPin === id || (id && savingNotes.has(id))) return;
   const pins = withPinOpened(s.commentPins, s.openPin, id);
   setState({ openPin: id && pins.pins.some((p) => p.id === id) ? id : null, commentPins: pins });
 }
@@ -236,6 +241,7 @@ export function movePin(
   scroll: { x: number; y: number },
   nths: readonly number[] = []
 ): boolean {
+  if (savingNotes.has(id)) return false;
   const s = getState();
   const pin = s.commentPins.pins.find((p) => p.id === id);
   if (!pin || !commentModeOn(s) || !s.snapshot || pin.pageId !== s.pageId) return false;
@@ -363,7 +369,13 @@ export function sendPins(): boolean {
   // so what is sent is what the pin shows.
   const pins = withDraftsKept(s.commentPins, pageId);
   if (pins !== s.commentPins) setState({ commentPins: pins });
-  const batch = pinBatch(snap.state, pageId, sendablePins(pins, pageId), s.viewport);
+  // A pin being saved as a note is that note's.
+  const batch = pinBatch(
+    snap.state,
+    pageId,
+    sendablePins(pins, pageId).filter((p) => !savingNotes.has(p.id)),
+    s.viewport
+  );
   if ('error' in batch) return (toast(batch.error, 'info'), false);
   setState({
     chatRequest: {
@@ -397,15 +409,11 @@ export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | unde
 // Save as a note (#5313)
 // ---------------------------------------------------------------------------
 
-/** The pins being saved as notes: a second press waits for the first. */
-const savingNotes = new Set<string>();
-export const isSavingPinNote = (id: string): boolean => savingNotes.has(id);
-
 /**
  * Save a pin to Notes & tasks as a note on its element, at its width (lib/comment-pin-state pinNoteDraft), with or
- * without an AI to send it to. The pin leaves the page as Save is pressed, its crop with it, so nothing changes it,
- * sends it or saves it again while main keeps the note; once kept, Notes & tasks is offered. A refusal (main's, or why
- * the pin can't be a note yet) leaves it, or puts it back, as it was, its editor open to change it and save again.
+ * without an AI to send it to. Its editor closes as a click outside it would, and the pin holds still where it is (kept
+ * with the project) until main answers: once the note is kept the pin leaves the page, its crop with it, and Notes &
+ * tasks is offered; a refusal (main's, or why the pin can't be a note yet) leaves it as it was, its editor open again.
  */
 export async function savePinAsNote(id: string): Promise<boolean> {
   const s = getState();
@@ -419,24 +427,25 @@ export async function savePinAsNote(id: string): Promise<boolean> {
   }
   const draft = pinNoteDraft(pin);
   if ('error' in draft) return (toast(draft.error, 'info'), false);
+  if (s.openPin === id) closePin();
   savingNotes.add(id);
-  stopCrop(id);
-  setState({ commentPins: withoutPin(getState().commentPins, id), ...(getState().openPin === id ? { openPin: null } : {}) });
+  let kept = false;
   try {
-    if (await addNoteAt(opening, draft)) {
-      toast('Saved to Notes & tasks.', 'info', { label: 'Show notes', run: showProjectNotes, opening });
-      return true;
-    }
-    const now = getState();
-    if (now.snapshot?.workspaceKey === opening) {
-      setState({ commentPins: withPinRestored(now.commentPins, pin) });
-      // Its editor again, where its words can be changed, when it shows here.
-      if (commentModeOn(getState()) && shownPins(getState()).some((p) => p.id === id)) openPin(id);
-    }
-    return false;
+    kept = await addNoteAt(opening, draft);
   } finally {
     savingNotes.delete(id);
   }
+  const now = getState();
+  if (now.snapshot?.workspaceKey !== opening) return kept;
+  if (!kept) {
+    // Its editor again, where its words can be changed, when it shows here.
+    if (commentModeOn(now) && !now.openPin && shownPins(now).some((p) => p.id === id)) openPin(id);
+    return false;
+  }
+  stopCrop(id);
+  setState({ commentPins: withoutPin(getState().commentPins, id), ...(getState().openPin === id ? { openPin: null } : {}) });
+  toast('Saved to Notes & tasks.', 'info', { label: 'Show notes', run: showProjectNotes, opening });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
