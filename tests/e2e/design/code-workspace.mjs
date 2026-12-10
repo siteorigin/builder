@@ -1,6 +1,6 @@
 // Design capture for the code workspace in Developer mode (CodeWorkspace.tsx, WorkspacePreview.tsx,
 // WorkspaceChecks.tsx, WorkspaceEndpoint.tsx): the file list with no code of the project's own yet and populated,
-// nothing open, a code component beside its preview, unsaved property defaults in that preview, a project file clean
+// the first component opened on its own, a code component beside its preview, unsaved property defaults in that preview, a project file clean
 // and edited, a newer version on disk under unsaved edits, the checks below with Svelte problems and with failed
 // tests, an endpoint with its tools in the side pane, the new-file and rename forms, and a narrow window.
 // Opt-in only, never part of `npm run test:e2e`:
@@ -358,7 +358,8 @@ for (const [path, text] of Object.entries(FILES)) {
 await openWorkspace();
 await win.locator('.cw-file', { hasText: 'format.ts' }).first().waitFor({ timeout: 30000 });
 // Opened with nothing named, the first file in the list opens on its own (#5242).
-await win.locator('.cw-file.component[aria-current="true"]').waitFor({ timeout: 30000 });
+await win.locator('.cw-file.component[aria-current="true"]', { hasText: 'Class timetable' }).waitFor({ timeout: 30000 });
+await win.locator('.code-workspace .cm-content', { hasText: 'This week at the wheel' }).waitFor({ timeout: 30000 });
 await shot('rest', ['.cw-file:has-text("format.ts")', '.cw-file:has-text("+server.ts")', '.cw-file.component[aria-current="true"]']);
 
 // ---- A code component beside its preview ----

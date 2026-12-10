@@ -43,7 +43,7 @@ import {
   Trash2
 } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
-import { codeLanguage, codePathProblem } from '@shared/code-workspace';
+import { MAX_CODE_FILE_BYTES, codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
 import { codeIntelFile, type CodeIntelQuestion } from '@shared/code-intel';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
@@ -782,10 +782,15 @@ const groupFiles = (files: CodeFileList | null): Array<[string, CodeFileEntry[]]
   if (files?.ok) for (const f of files.files) by.set(folderOf(f.path), [...(by.get(folderOf(f.path)) ?? []), f]);
   return [...by].sort(([a], [b]) => a.localeCompare(b));
 };
-/** The first file the list shows: its first code component, else the first of the project's own files, else none. */
+/**
+ * The first file the list shows: its first code component, else the first of the project's own files the editor can
+ * read (one too large to open is passed over), else none.
+ */
 const firstListed = (code: Array<{ id: string }>, files: CodeFileList | null): WorkspaceFile | null => {
   if (code.length) return { kind: 'component', definitionId: code[0].id };
-  const path = groupFiles(files)[0]?.[1][0]?.path;
+  const path = groupFiles(files)
+    .flatMap(([, entries]) => entries)
+    .find((f) => f.size <= MAX_CODE_FILE_BYTES)?.path;
   return path ? { kind: 'file', path } : null;
 };
 /** A file's name as its title gives it: a SvelteKit route file (`+server.ts`) with its route's folder, which is what tells it apart. */

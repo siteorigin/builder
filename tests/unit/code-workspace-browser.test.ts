@@ -244,6 +244,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       ai?: boolean;
       /** The first listing of the project's files held until window.__releaseList. */
       holdList?: boolean;
+      /** The packages package.json declares. */
+      packages?: string[];
     } = {}
   ) => {
     const code = setup.source ?? source;
@@ -257,7 +259,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
       'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
     };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__spots = ${json(setup.spots ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)}; window.__holdList = ${json(!!setup.holdList)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__spots = ${json(setup.spots ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)}; window.__holdList = ${json(!!setup.holdList)}; window.__packages = ${json(setup.packages ?? [])};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -306,26 +308,45 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
   });
 
-  it('opens the first file in its list when opened with none named, a component before the project’s files (#5242)', async () => {
-    await open();
+  /** The project with `names` as its code components, made in that order. */
+  const withComponents = (...names: string[]) =>
+    applyOperations(
+      createStarterState('blank', 'Test Studio', false),
+      names.map((name) => ({ type: 'component.createCode' as const, name, source }))
+    ).state;
+
+  it('opens the first component in its list when opened with none named (#5242)', async () => {
+    // Made out of the list's order, which is by name.
+    await open({ project: withComponents('Zebra', 'Greeting') });
     await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
     expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('Greeting');
     expect(await page.getByText('Nothing is open yet.').count()).toBe(0);
-    await page.context().close();
-    // No code components: the first of the project's own files, in the list's order.
-    await open({ project: createStarterState('blank', 'Test Studio', false) });
-    await page.locator('.code-title-name', { hasText: 'Card.svelte' }).waitFor();
-    expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('Card.svelte');
-    expect((await calls()).filter((c) => c[0] === 'read')).toEqual([['read', 'src/lib/Card.svelte', 'w1']]);
   });
 
-  it('keeps a file chosen before the list was read, and opens nothing after a choice (#5242)', async () => {
-    await open({ holdList: true });
+  it('opens the first of the project’s own files in the list’s order when it has no components (#5242)', async () => {
+    // Listed Card.svelte first, shown src/ itself first.
+    await open({
+      project: createStarterState('blank', 'Test Studio', false),
+      files: {
+        'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
+        'src/z.ts': { text: 'export const z = 1;\n', hash: 'h-z' }
+      }
+    });
+    await page.locator('.code-title-name', { hasText: 'z.ts' }).waitFor();
+    expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('z.ts');
+    expect((await calls()).filter((c) => c[0] === 'read')).toEqual([['read', 'src/z.ts', 'w1']]);
+  });
+
+  it('keeps a file chosen before the list was read, and opens nothing in place of one moved to the Trash (#5242)', async () => {
+    await open({ holdList: true, project: withComponents('Alpha', 'Greeting') });
     // The components are listed from the project at once, the files once they are read: one chosen before that stays.
     await page.locator('.cw-file', { hasText: 'Greeting' }).click();
     await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
     await page.evaluate('window.__releaseList()');
     await page.locator('.cw-file', { hasText: 'util.js' }).waitFor();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('Greeting');
+    expect(await page.locator('.code-title-name').innerText()).toContain('Greeting');
     await openFile('util.js');
     // Moved to the Trash, nothing takes its place, however often the list is read again.
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -335,16 +356,29 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       .getByRole('button', { name: 'Move to Trash' })
       .click();
     await page.getByText('Nothing is open yet.').waitFor();
+    await page.evaluate(`window.__files['src/lib/later.js'] = { text: '', hash: 'h-later' }`);
     await page.getByRole('button', { name: 'Refresh the file list' }).click();
-    await page.locator('.cw-file', { hasText: 'Card.svelte' }).waitFor();
+    await page.locator('.cw-file', { hasText: 'later.js' }).waitFor();
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     expect(await page.getByText('Nothing is open yet.').count()).toBe(1);
   });
 
-  it('opens nothing on its own when the project has no code yet (#5242)', async () => {
+  it('opens nothing on its own when the project has no code yet, nor once some arrives, and previews the page (#5242)', async () => {
     await open({ files: {}, project: createStarterState('blank', 'Test Studio', false) });
     await page.getByText('No code of the project’s own yet.', { exact: false }).waitFor();
     expect(await page.getByText('Nothing is open yet.').count()).toBe(1);
+    // With nothing open, the preview is of the page, in a frame that never speaks for the canvas.
+    const frame = page.locator('.cw-preview iframe');
+    await frame.waitFor();
+    expect(await frame.getAttribute('name')).toMatch(/^so-measure-/);
+    expect(await frame.getAttribute('src')).toBe(PREVIEW + home.route);
+    // The first listing settled what opens first: a file made since is listed, not opened.
+    await page.evaluate(`window.__files['src/lib/later.js'] = { text: '', hash: 'h-later' }`);
+    await page.getByRole('button', { name: 'Refresh the file list' }).click();
+    await page.locator('.cw-file', { hasText: 'later.js' }).waitFor();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await page.getByText('Nothing is open yet.').count()).toBe(1);
+    expect((await calls()).some((c) => c[0] === 'read')).toBe(false);
   });
 
   /**
@@ -404,11 +438,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         'src/lib/math.ts': { text: 'export const total = 1;\n', hash: 'h-math' },
         'src/lib/site.css': { text: '.promo { color: red }\n', hash: 'h-site' },
         'src/lib/Card.svelte': { text: '<div class="card"></div>\n<script>\n</script>\n<style>\n.card {}\n</style>\n', hash: 'h-card' }
-      }
+      },
+      packages: ['zod', '@scope/pkg']
     });
-    // Declared after the first file opened on its own read the project's index: coming back to the app reads it again.
-    await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
-    await page.evaluate(`window.__packages = ['zod', '@scope/pkg']; window.dispatchEvent(new Event('focus'))`);
     await openFile('Card.svelte');
     const list = page.locator('.cm-tooltip-autocomplete');
     const options = () => list.locator('li[role="option"]');
