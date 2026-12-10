@@ -4,7 +4,9 @@
 // artboard; a follow-up sent from a branch's artboard updates that artboard live; Escape goes back to the single canvas.
 // Then (#5177) a branch's whole design is applied to the canvas and undone, and colours picked from one branch and a
 // section with its image from another are applied as a step each, every branch adopted from keeping its head.
-// Last (#5408), a pinch over an artboard's page zooms the stage, and a card renames its branch and hides it.
+// Then (#5408), a pinch over an artboard's page zooms the stage, and a card renames its branch and hides it. Last
+// (#5435), a branch is promoted to the conversation its family started from, the other variation archived with it,
+// and the notice's Undo takes its design back off that conversation.
 // A scripted model drives the app's real adapter and orchestrator.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -385,6 +387,36 @@ try {
     .click();
   await eventually(async () => assert.equal(await stage().locator('.variations-card').count(), 2));
   assert.match((await stage().locator('[data-variations-branches]').textContent()) ?? '', /2 of 3 branches/);
+
+  step('a branch promoted to the conversation its family started from, the other archived, and Undo taking it back');
+  // Bold, open in the chat and on the canvas, has Coastal's colors now; the first conversation keeps its teal.
+  const unpromoted = heads();
+  await card(boldId).locator('[data-variations-more]').click();
+  await page()
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /Promote to “Teal first”/ })
+    .click();
+  const promoteDialog = page().getByRole('dialog', { name: 'Apply “Bold” to “Teal first”?' });
+  // Coastal, hidden from the stage, is still one of the variations it offers to archive.
+  await promoteDialog.getByRole('checkbox', { name: 'Archive the other variation: “Coastal”' }).check();
+  await page().screenshot({ path: `${SHOTS}/design-variations-promote.png` });
+  await promoteDialog.getByRole('button', { name: 'Apply design' }).click();
+  // The comparison is over: the first conversation is open in the chat, with Bold's design on the canvas.
+  await stage().waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), 'Teal first'));
+  await eventually(async () => assert.equal(await canvasHas(CORAL), true));
+  assert.equal(await canvasHas(TEAL), false);
+  assert.notEqual(heads()[rootId], unpromoted[rootId], 'the first conversation’s branch has Bold’s design');
+  assert.equal(heads()[boldId], unpromoted[boldId], 'Bold keeps its head');
+  const organized = await page().evaluate(() => window.builder.ai.conversations());
+  assert.deepEqual(organized.organization.archived, [coastalId]);
+  await page().screenshot({ path: `${SHOTS}/design-variations-promoted.png` });
+  // Undo takes Bold's design back off the first conversation, which stays open with its own.
+  await undoFromToast();
+  await eventually(async () => assert.equal(await canvasHas(TEAL), true));
+  assert.equal(await canvasHas(CORAL), false);
+  assert.equal(heads()[rootId], unpromoted[rootId]);
+  assert.equal(await page().locator('.chat-title').textContent(), 'Teal first');
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');
