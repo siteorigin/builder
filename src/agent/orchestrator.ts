@@ -1199,7 +1199,10 @@ export class Orchestrator extends ConversationStore {
     // (a follow-up the editor sends as soon as it hears the result), so it never refuses a thread that is done.
     const ending = this.openingRuns().find((r) => r.transcript.conv.id === conv.id);
     if (ending) await ending.ended;
-    const route = routed ? await this.planRoute(session, mode, userMsg, earlier, conv.id) : null;
+    const planned = routed ? await this.planRoute(session, mode, userMsg, earlier, conv.id) : null;
+    // Offline with no model on this computer to take it (#5178): nothing can, so it is never sent to the free tier.
+    if (planned === 'offline') return { ok: false, message: OFFLINE_UNROUTED };
+    const route = planned;
     const bound = named ?? (routed || !this.deps.defaultRecipient ? null : await this.deps.defaultRecipient().catch(() => null));
     // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
     // request admitted now goes in without another wait.
@@ -1921,7 +1924,7 @@ export class Orchestrator extends ConversationStore {
     userMsg: ChatMessage,
     earlier: ChatMessage[],
     conversationId: string
-  ): Promise<Route | null> {
+  ): Promise<Route | 'offline' | null> {
     const options = await this.deps.routes?.().catch(() => null);
     if (!options) return null;
     const context = userMsg.context;
@@ -1937,7 +1940,8 @@ export class Orchestrator extends ConversationStore {
     const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
     const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
     const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
-    return chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier, conversationId }), options);
+    const route = chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier, conversationId }), options);
+    return route ?? (options.offline ? 'offline' : null);
   }
 
   /** Whether routing still offers `target` as it was chosen: the same tier, provider and model (#3866). */
@@ -7194,6 +7198,9 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 
 /** How a History step a request took is named: its entry's label, or how many it took. */
 /** What the card says of a change a request tried after its History step and never made (#2012). */
+/** A routed request sent offline with no model on this computer to take it (#5178). */
+const OFFLINE_UNROUTED =
+  'This computer is offline and has no AI model of its own to take this request, so it was not sent. It is still in the message box: send it again once you are back online.';
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {

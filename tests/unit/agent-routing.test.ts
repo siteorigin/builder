@@ -168,7 +168,8 @@ describe('offeredTiers', () => {
     expect(offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED)).toEqual({
       local: { provider: 'local', model: 'builder-2b', localServer: here },
       hosted: null,
-      frontier: null
+      frontier: null,
+      offline: true
     });
     // So a request combining two branches starts on it, rather than on a tier that can't be reached.
     const offline = offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED);

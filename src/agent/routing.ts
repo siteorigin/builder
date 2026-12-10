@@ -25,6 +25,8 @@ export interface RouteOptions {
   hosted: Recipient | null;
   /** The frontier model Settings name for automatic routing, when its provider has a key. Null: never automatically. */
   frontier: Recipient | null;
+  /** The computer is offline (#5178): only `local` can be reached, and with none, nothing can. */
+  offline?: true;
 }
 
 /** What the main process knows of the tiers it may offer. */
@@ -55,7 +57,7 @@ export function offeredTiers(f: TierFacts, profiles = LOCAL_MODEL_PROFILES): Rou
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';
   const frontier: Recipient | null = provider && key ? { provider, model: chosen || PROVIDER_MODELS[provider][0].id } : null;
-  if (f.offline) return { local, hosted: null, frontier: null };
+  if (f.offline) return { local, hosted: null, frontier: null, offline: true };
   return { local, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier };
 }
 

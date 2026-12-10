@@ -373,6 +373,31 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(turn).toMatchObject({ provider: 'siteorigin' });
   });
 
+  it('sends nothing, and never to the free tier, while offline with no model on this computer (#5178)', async () => {
+    const env = await setup(
+      () => [() => finish('Done.')],
+      () => [],
+      { options: { local: null, hosted: null, frontier: null, offline: true } }
+    );
+    const r = await env.orch.send(
+      'Combine the two designs',
+      {
+        pageId: env.session.state.site.homePageId,
+        pageTitle: 'Home',
+        selection: null,
+        selectionLabel: null,
+        viewport: 1280,
+        scope: 'page'
+      },
+      undefined,
+      ROUTED
+    );
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('offline') });
+    expect(env.opened).toEqual([]);
+    expect(env.hosted.requests).toHaveLength(0);
+    expect(env.orch.busy).toBe(false);
+  });
+
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {
     const unusable = (): ModelEvent[] => [
       {
