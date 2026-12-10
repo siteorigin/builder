@@ -14,12 +14,7 @@
  */
 import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { findTheme } from '@catalogue/index';
-import type {
-  ThemeCatalogueRelease,
-  ThemeInstallFailure,
-  ThemeInstallProgress,
-  ThemeInstallResult
-} from '@catalogue/theme-catalogue';
+import type { ThemeCatalogueRelease, ThemeInstallFailure, ThemeInstallProgress, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import type { CreateProjectOptions, ProgressEvent, StarterRefusal } from '@shared/api';
 
 /**

@@ -65,13 +65,7 @@ export const SEARCH_DESIGNS_ARGS = z.object({
     .describe('Only designs with every one of these tags, each a whole tag such as "editorial".'),
   theme: z.string().trim().min(1).max(80).optional().describe('Only designs of this theme, by its ID or name.'),
   font: z.string().trim().min(1).max(80).optional().describe('Only designs whose theme brings a font with this name, such as "Inter".'),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_SEARCH_LIMIT)
-    .optional()
-    .describe(`At most this many designs. Default ${SEARCH_LIMIT}.`),
+  limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).optional().describe(`At most this many designs. Default ${SEARCH_LIMIT}.`),
   offset: z.number().int().min(0).optional().describe('Read on: the nextOffset given before, with the same filters.')
 });
 
@@ -87,12 +81,7 @@ export const RECOMMEND_DESIGNS_ARGS = z.object({
         themeId: id('The theme’s ID, from search_designs.'),
         kitId: id('The kit’s ID, from search_designs.'),
         variation: id('One of the theme’s styles, by its ID from read_design. Leave it out for the kit’s own style.').optional(),
-        rationale: z
-          .string()
-          .trim()
-          .min(1)
-          .max(280)
-          .describe('Why it fits what the author described, in a sentence or two.'),
+        rationale: z.string().trim().min(1).max(280).describe('Why it fits what the author described, in a sentence or two.'),
         suggestedSiteName: z
           .string()
           .trim()
@@ -299,8 +288,7 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
       about: clip(kit.description || theme.description, 120)
     };
     // Whole designs only, and always one, so offset reads on from exactly where this stopped.
-    if (designs.length && JSON.stringify({ ...head, designs: [...designs, design], nextOffset: total }).length > SEARCH_RESULT_CHARS)
-      break;
+    if (designs.length && JSON.stringify({ ...head, designs: [...designs, design], nextOffset: total }).length > SEARCH_RESULT_CHARS) break;
     designs.push(design);
   }
   const next = offset + designs.length;
@@ -313,7 +301,10 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
       ...(total
         ? {}
         : {
-            hint: words.length || a.tags || a.theme || a.font ? 'Nothing matched: search with fewer words or filters.' : 'No design is on offer now.'
+            hint:
+              words.length || a.tags || a.theme || a.font
+                ? 'Nothing matched: search with fewer words or filters.'
+                : 'No design is on offer now.'
           })
     }
   };
@@ -337,7 +328,13 @@ function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: In
   };
   const style = (s: Omit<InventoryStyle, 'id' | 'name'>) => ({
     swatches: s.swatches.slice(0, 4),
-    ...(s.fonts ? { fonts: s.fonts.map((f) => `${clip(f.name, 40)} (${f.role === 'both' ? 'headings and text' : f.role === 'display' ? 'headings' : 'text'})`) } : {})
+    ...(s.fonts
+      ? {
+          fonts: s.fonts.map(
+            (f) => `${clip(f.name, 40)} (${f.role === 'both' ? 'headings and text' : f.role === 'display' ? 'headings' : 'text'})`
+          )
+        }
+      : {})
   });
   const short = (text: string) => clip(text, 60);
   const others = theme.kits.filter((k) => k.id !== kit.id);
@@ -461,7 +458,9 @@ function recommendDesigns(a: z.infer<typeof RECOMMEND_DESIGNS_ARGS>, inventory: 
 function withoutBlanks(name: StartupDesignToolName, args: unknown): unknown {
   const drop = (o: unknown, keys: readonly string[]) => {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
-    return Object.fromEntries(Object.entries(o).filter(([k, v]) => !(keys.includes(k) && (v === null || (typeof v === 'string' && !v.trim())))));
+    return Object.fromEntries(
+      Object.entries(o).filter(([k, v]) => !(keys.includes(k) && (v === null || (typeof v === 'string' && !v.trim()))))
+    );
   };
   if (name === 'search_designs') return drop(args, ['siteType', 'query', 'tags', 'theme', 'font', 'limit', 'offset']);
   if (name !== 'recommend_designs' || !args || typeof args !== 'object') return args;

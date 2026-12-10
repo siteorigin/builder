@@ -123,7 +123,6 @@ export function projectThemeChoices(view: ThemeCatalogueView, installed: readonl
   return { choices, canDownload: false, notice };
 }
 
-
 /** What an installed release brings, counted as the catalogue counts a release (#5139): its shell parts aren't components. */
 export function installedCounts(theme: Pick<ThemePack, 'components' | 'pageLayouts' | 'patterns'>): CatalogueCounts {
   return {
