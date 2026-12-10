@@ -271,6 +271,22 @@ describe('pages sharing a folder with no page at it (#5315)', () => {
     ]);
   });
 
+  it('settles a folder move on a large site after a bounded search, still drawing the move', () => {
+    const a = Array.from({ length: 100 }, (_, i) => [`a${i}`, `/alpha/p${i}/`] as const);
+    const b = Array.from({ length: 100 }, (_, i) => [`b${i}`, `/beta/p${i}/`] as const);
+    const plain = Array.from({ length: 298 }, (_, i) => [`x${i}`, `/plain-${i}/`] as const);
+    const big = site(Object.fromEntries([['home', '/'], ...a, ...b, ['contact', '/contact/'], ...plain]));
+    const ids = (l: readonly (readonly [string, string])[]) => l.map(([id]) => id);
+    const saved = ['home', ...ids(a.slice(0, 95)), 'b0', 'contact', ...ids(a.slice(95)), ...ids(b.slice(1)), ...ids(plain)];
+    const drawnBig = outline(big, saved);
+    const o = stepped(big, drawnBig.order, drawnBig.place, 'folder:/alpha/', 1)!;
+    expect(o).toBeTruthy();
+    const started = performance.now();
+    const out = savedOrderFor(big, saved, drawnBig.order, drawnBig.place, 'folder:/alpha/', o);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(outline(big, out).order).toEqual(o);
+  });
+
   it('saves subpages straight after their page, as the project saves any order', () => {
     const kids = site({ home: '/', a: '/services/a/', x: '/contact/', b: '/services/b/', b1: '/services/b/one/', c: '/services/c/' });
     const saved = ['home', 'a', 'x', 'b', 'b1', 'c'];

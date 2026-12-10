@@ -83,6 +83,9 @@ export function outline(st: Sited, saved: readonly string[]): Outline {
   return { order, place };
 }
 
+/** How many saved orders a move tries before it saves the listed order. */
+export const MOVE_TRIES = 200;
+
 /**
  * The saved order for a move whose listed order is `next` (#5315). Folder rows draw pages together that the saved
  * order may hold apart, so as few pages as can be change places: first the page moved and the siblings it went past,
@@ -119,13 +122,18 @@ export function savedOrderFor(
   if (swapped) return swapped;
   // The fewest of the block's pages, in saved order, that draw it where it goes: a folder is drawn where its first page
   // is, and a page's subpages follow it however they are saved.
-  const block = known.filter((x) => pagesOf(blockOf(order, place, id)).includes(x));
+  // The search stops after a fixed number of tries, so a move on a large site stays as quick as a click (#5315); past
+  // it, the listed order is saved.
+  const own = new Set(pagesOf(blockOf(order, place, id)));
+  const block = known.filter((x) => own.has(x));
   const from = known.indexOf(block[0]);
+  let tries = MOVE_TRIES;
   for (let n = 1; n <= block.length; n++) {
     const go = new Set(block.slice(0, n));
     const rest = known.filter((x) => !go.has(x));
     const at = Array.from({ length: rest.length + 1 }, (_, j) => j).sort((x, y) => Math.abs(x - from) - Math.abs(y - from));
     for (const j of at) {
+      if (tries-- <= 0) return listed;
       const alone = draws([...rest.slice(0, j), ...go, ...rest.slice(j)]);
       if (alone) return alone;
     }
