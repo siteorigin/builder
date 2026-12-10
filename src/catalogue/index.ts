@@ -233,7 +233,7 @@ export function themePinProblem(
     return recordsRelease(lock)
       ? `This project uses the theme "${id}" ${lock!.version}, which is not installed. Install it, then open the project again to edit it.`
       : lock?.digest
-        ? `This project uses the theme "${id}"${typeof lock.version === 'string' ? ` ${lock.version}` : ''}, which is not on this computer, and its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`
+        ? `This project uses the theme "${id}"${typeof lock.version === 'string' ? ` ${lock.version}` : ''}, which is not installed, and its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`
         : `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not on this computer, and its theme lock does not record which copy. Open the project in the copy of SiteOrigin Builder it was made with to edit it.`;
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
