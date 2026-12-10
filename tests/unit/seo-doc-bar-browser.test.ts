@@ -109,7 +109,8 @@ function journalPost(title = TITLE): ProjectState {
       excerpt: 'Before the first sketch: how you cook, what you store and where the light falls.'
     } as EditOperation,
     { type: 'entry.update', collectionId: 'journal', entryId: 'en_kitchen', seoTitle: SEO_TITLE } as EditOperation,
-    { type: 'page.update', pageId: 'pg_services', seoTitle: SEO_TITLE } as EditOperation
+    { type: 'page.update', pageId: 'pg_services', seoTitle: SEO_TITLE } as EditOperation,
+    { type: 'page.create', pageId: 'pg_menu', title: `${title} ${title}`, route: '/料理/季節の献立/' } as EditOperation
   );
 }
 
@@ -219,6 +220,20 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     await mount(844, { title: `${TITLE}: the light, the storage and the way you really cook, week in and week out` });
     const address = await box('.seo-bar .seo-address');
     expect(address.width, `address ${address.width}px`).toBeGreaterThanOrEqual(await room('.seo-bar .seo-address', SLUG_START));
+  });
+
+  it('counts a full-width character as two of a short address’s ch', async () => {
+    const { addressCh } = await import('../../src/renderer/src/lib/address-width');
+    expect(addressCh('/services/')).toBe(10);
+    expect(addressCh('/料理/季節の献立と器/')).toBe(3 + 2 * 9);
+    expect(addressCh('/블로그/')).toBe(2 + 2 * 3);
+  });
+
+  it('keeps a short full-width address whole beside a long title', async () => {
+    await mount(844, { subject: { kind: 'page', pageId: 'pg_menu' } });
+    expect(await page.locator('.seo-bar .seo-address').innerText()).toBe('/料理/季節の献立/');
+    expect((await box('.seo-bar .seo-address')).cut).toBe(0);
+    expect((await box('.seo-bar .seo-title')).cut).toBeGreaterThan(0);
   });
 
   it('gives a short address no more room than it takes', async () => {

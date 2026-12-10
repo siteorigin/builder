@@ -97,6 +97,7 @@ import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
 import { useSeoReport } from '../lib/seo-report-cache';
+import { addressCh } from '../lib/address-width';
 import { WindowedRows, type RowBlock, type RowShape, type WindowedRowsApi } from '../components/WindowedRows';
 
 /**
@@ -1938,7 +1939,7 @@ export function SeoView({ shown }: { shown: boolean }) {
             <h2 className="seo-title ellipsis">{doc.title}</h2>
             <Tooltip label={doc.address} skip={untruncated}>
               {/* Its floor is never wider than the address itself (SeoView.css). */}
-              <span className="seo-address ellipsis" style={{ '--seo-address-ch': `${doc.address.length}ch` } as CSSProperties}>
+              <span className="seo-address ellipsis" style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}>
                 {doc.address}
               </span>
             </Tooltip>
@@ -1966,6 +1967,7 @@ export function SeoView({ shown }: { shown: boolean }) {
         {siteSettings && (
           <Tooltip
             label="Visibility settings"
+            clipped
             state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings"
           >
             <button
