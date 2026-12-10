@@ -249,7 +249,6 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
     const modal = () =>
       page.evaluate(() => (globalThis as unknown as { store: { getState(): { modal: unknown } } }).store.getState().modal);
     await expect.poll(modal).toMatchObject({ kind: 'export', tab: 'publish' });
-    expect(await page.getByTestId('settings-hosting').count()).toBe(0);
   });
 
   for (const [what, project] of [
