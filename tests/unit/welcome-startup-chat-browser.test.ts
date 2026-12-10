@@ -635,4 +635,37 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await close();
     }
   });
+
+  it('keeps a message put back in the box in sight while its model needs setting up, emptied or not', async () => {
+    sequence = 0;
+    const { page, errors, close } = await open({ recents: [project(1)], providers: FRESH, bundled: READY });
+    try {
+      await entry(page).click();
+      await box(page).fill('A bakery');
+      await box(page).press('Enter');
+      await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery', model: 'bundled' }]);
+      await emit(
+        page,
+        { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery' } },
+        { type: 'failed', runId: 'run-1', error: { code: 'unavailable', message: 'The on-device model stopped.' } }
+      );
+      // The on-device model is gone, and Settings' OpenAI has no key: the finder offers the ways to set a model up.
+      await page.evaluate(`window.__emit('ai:bundledModel', { state: 'unavailable' })`);
+      await expect.poll(() => box(page).count()).toBe(0);
+      await finder(page).getByRole('button', { name: 'Edit message', exact: true }).click();
+      await expect.poll(() => box(page).inputValue()).toBe('A bakery');
+      expect(await finder(page).getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).count()).toBe(1);
+      // Emptied to write it again, the box stays, and nothing can be sent until a model is ready.
+      await box(page).fill('');
+      await page.waitForTimeout(100);
+      expect(await box(page).count()).toBe(1);
+      await box(page).fill('A cafe');
+      await box(page).press('Enter');
+      await page.waitForTimeout(100);
+      expect(await sent(page)).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
 });

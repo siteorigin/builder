@@ -95,6 +95,9 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   const heading = useRef<HTMLHeadingElement>(null);
   const following = useRef(true);
   const [checking, setChecking] = useState(false);
+  // A message put back in the box while its model needs setting up: the box stays, emptied or not, until a model can
+  // take it (or the finder closes).
+  const [keepBox, setKeepBox] = useState(false);
   const [listing, setListing] = useState<LocalListing>({ state: 'loading' });
   const listingSeq = useRef(0);
 
@@ -288,6 +291,7 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   const putBack = (ended: StartupChatEnded) => {
     chat.dismiss();
     setDraft(draft.trim() ? `${ended.user.text}\n\n${draft}` : ended.user.text);
+    setKeepBox(setupNeeded);
     focusBox();
   };
   const startOver = () => {
@@ -315,7 +319,10 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   const setupNeeded = readiness.kind === 'setup';
   // A run under way keeps its box and Stop, whatever the next message's model now needs, and a message put back in the
   // box stays in sight while a model is set up for it.
-  const composing = !setupNeeded || running || sending || !!draft.trim();
+  const composing = !setupNeeded || running || sending || keepBox || !!draft.trim();
+  useEffect(() => {
+    if (!setupNeeded) setKeepBox(false);
+  }, [setupNeeded]);
   const empty = turns === 0;
   // Nothing set up yet: the ways to set a model up, as the editor's chat offers them (`.chat-connect-start`).
   const connect = setupNeeded && (
