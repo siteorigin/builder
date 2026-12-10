@@ -7,6 +7,7 @@ import { filterChipRows } from '../lib/chatMentions';
 import { isImeComposing } from '../lib/ime';
 import { openMenus } from '../components/ui';
 import { ColorChip } from '../components/ColorPick';
+import { placeTokenPicker, popoverRoom } from '../lib/popover-room';
 
 /**
  * The searchable list of site styles a Style value can follow (#4530), opened from the field's connect button or from
@@ -146,16 +147,20 @@ export function TokenPicker({
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const anchorEl = () => (anchor instanceof HTMLElement ? anchor : anchor.current);
   const optionId = (i: number) => `${id}-o${i}`;
-  // Under what it opens from, else above it, inside the window.
+  // Under what it opens from, else above it, kept inside the editor's workspace: clear of the toolbar, the status bar
+  // and the right rail beside the dock (#5221).
   useLayoutEffect(() => {
     const el = box.current;
-    const a = anchorEl()?.getBoundingClientRect();
+    const anchored = anchorEl();
+    const a = anchored?.getBoundingClientRect();
     if (!el || !a) return;
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const left = Math.max(EDGE, Math.min(a.left, window.innerWidth - w - EDGE));
-    const below = a.bottom + GAP;
-    const top = below + h <= window.innerHeight - EDGE || a.top - GAP - h < EDGE ? below : a.top - GAP - h;
+    const room = popoverRoom(anchored, EDGE);
+    // With little room its list scrolls in less height, rather than the picker running over the chrome.
+    const tall = `${Math.max(0, room.bottom - room.top)}px`;
+    const wide = `${Math.max(0, room.right - room.left)}px`;
+    if (el.style.maxHeight !== tall) el.style.maxHeight = tall;
+    if (el.style.maxWidth !== wide) el.style.maxWidth = wide;
+    const { left, top } = placeTokenPicker(a, { w: el.offsetWidth, h: el.offsetHeight }, room, GAP);
     setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
   });
   useEffect(() => {
