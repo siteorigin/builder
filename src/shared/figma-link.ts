@@ -55,7 +55,7 @@ function readLink(text: string, outer: boolean): { ok: true; link: FigmaLink } |
   if (parts.length === 1 && parts[0] === 'embed') {
     const inner = url.searchParams.get('url');
     if (!outer || !inner) return notALink;
-    const named = [...url.searchParams.getAll('node-id'), ...url.searchParams.getAll('node_id')];
+    const named = [...url.searchParams.getAll('node-id'), ...url.searchParams.getAll('node_id')].filter((x) => x.trim());
     if (!named.length) return readLink(inner, false);
     let innerUrl: URL;
     try {
@@ -63,14 +63,15 @@ function readLink(text: string, outer: boolean): { ok: true; link: FigmaLink } |
     } catch {
       return notALink;
     }
-    // Named in both, the same frame is one frame; two different ones are refused below.
+    // Named in both, the same frame is one frame; two different ones are refused below. A blank one names none.
     const same = (x: string) => x.trim().replace(/-/g, ':');
-    const have = innerUrl.searchParams.getAll('node-id').map(same);
-    for (const id of named) {
-      if (have.includes(same(id))) continue;
-      have.push(same(id));
-      innerUrl.searchParams.append('node-id', id);
-    }
+    const have = innerUrl.searchParams
+      .getAll('node-id')
+      .filter((x) => x.trim())
+      .map(same);
+    for (const id of named) if (!have.includes(same(id))) have.push(same(id));
+    innerUrl.searchParams.delete('node-id');
+    for (const id of have) innerUrl.searchParams.append('node-id', id);
     return readLink(innerUrl.href, false);
   }
   if (parts.length < 2 || !FILE_TYPES.has(parts[0])) return notALink;

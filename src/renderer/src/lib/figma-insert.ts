@@ -134,8 +134,11 @@ export async function importFigma(): Promise<string | undefined> {
   }
 }
 
-/** Why a frame by link didn't go in, for the Import from Figma dialog to say beside what the author fixes. */
-export type FigmaLinkRefusal = { ok: false; problem: FigmaFetchProblem | 'place'; message: string };
+/**
+ * Why a frame by link didn't go in, for the Import from Figma dialog to say beside what the author fixes. `kept`: a token
+ * typed for it is now the saved one.
+ */
+export type FigmaLinkRefusal = { ok: false; problem: FigmaFetchProblem | 'place'; message: string; kept?: boolean };
 
 /**
  * Fetch the frame `link` names from Figma, with `token` when one was just typed or else the saved one, and insert it
@@ -178,7 +181,9 @@ export async function importFigmaLink(
     if (!got || signal.aborted || getState().snapshot?.workspaceKey !== opening) return { ok: false, problem: 'gone' };
     if (!got.ok) return got;
     const done = await insertFrame(got.node, opening, 'link', ready);
-    return done.ok ? done : { ok: false, problem: done.place ? 'place' : 'frame', message: done.message };
+    return done.ok
+      ? done
+      : { ok: false, problem: done.place ? 'place' : 'frame', message: done.message, ...(got.kept ? { kept: true } : {}) };
   } finally {
     importing = false;
   }

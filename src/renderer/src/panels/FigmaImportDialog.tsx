@@ -47,17 +47,16 @@ export function FigmaImportDialog({
     },
     []
   );
-  const readStatus = () =>
-    api.figma
+  useEffect(() => {
+    void api.figma
       .tokenStatus()
       .catch(() => ({ ok: false as const, message: 'Your saved Figma credentials couldn’t be read.' }))
       .then((r) => {
         if (!open.current) return;
         setToken(r.ok ? { state: r.saved ? 'saved' : 'none' } : { state: 'failed', message: r.message });
         if (!r.ok) setSaid(r.message);
-        return r;
       });
-  useEffect(() => void readStatus(), []);
+  }, []);
 
   const close = () => onClose(link);
   // The token field shows when none is saved, when the saved one is being replaced, and when it can't be read.
@@ -119,9 +118,6 @@ export function FigmaImportDialog({
     setBusy(null);
     if (r.problem === 'gone') return;
     setSaid(r.message);
-    // Figma may have taken a token typed (the file or frame was what it refused): it is saved now.
-    const status = typed === null ? null : await readStatus();
-    if (!open.current) return;
     if (r.problem === 'token') {
       // The token is what to fix: offer its field, whatever was saved.
       setReplacing(true);
@@ -129,7 +125,9 @@ export function FigmaImportDialog({
       toToken();
       return;
     }
-    if (status?.ok && status.saved) {
+    // Figma took a token typed (the file or frame was what it refused), and it was saved: no longer asked for.
+    if (r.kept) {
+      setToken({ state: 'saved' });
       setReplacing(false);
       setTokenText('');
       setTokenError('');

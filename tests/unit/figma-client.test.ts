@@ -34,7 +34,11 @@ describe('fetchFigmaFrame', () => {
   it('asks api.figma.com for the one node, with the token in its header, and hands back that node', async () => {
     const decoy = { ...FRAME, id: '9:9', name: 'Decoy' };
     const { server, net } = await figma((_q, res) =>
-      json(res, 200, reply({ '9:9': { document: decoy }, '1:2': { document: FRAME, components: {}, styles: {} } }))
+      json(
+        res,
+        200,
+        reply({ '9:9': { document: decoy }, '1:2': { document: FRAME, components: {}, styles: {} }, '9:10': { document: decoy } })
+      )
     );
     expect(await fetchFigmaFrame(LINK, TOKEN, net.fetch)).toEqual({ ok: true, node: FRAME });
     expect(net.asked).toEqual([`https://api.figma.com/v1/files/${LINK.fileKey}/nodes?ids=1%3A2`]);

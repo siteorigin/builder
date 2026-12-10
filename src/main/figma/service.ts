@@ -30,6 +30,8 @@ const why = (e: unknown, fallback: string) => (e instanceof FigmaCredentialError
 export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; fetch: SafeFetch }): FigmaService {
   /** The fetch under way, one at a time. */
   let running: AbortController | null = null;
+  /** Counts the author's own saves and removals: a token typed for a fetch is never kept over one made since it began. */
+  let chosen = 0;
   const status = async (): Promise<FigmaTokenStatus> => {
     try {
       return { ok: true, saved: (await store.token()) !== null };
@@ -40,6 +42,7 @@ export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; f
   return {
     tokenStatus: status,
     async setToken(token) {
+      chosen++;
       try {
         await store.save(token);
       } catch (e) {
@@ -63,6 +66,7 @@ export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; f
       if (running) return { ok: false, problem: 'busy', message: RUNNING };
       const mine = new AbortController();
       running = mine;
+      const since = chosen;
       try {
         let token = typed?.trim() ?? null;
         if (token === null) {
@@ -74,11 +78,12 @@ export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; f
         }
         if (!token) return { ok: false, problem: 'token', message: NO_TOKEN };
         const got = await fetchFigmaFrame(parsed.link, token, fetch, mine.signal);
-        // A token typed is kept for next time once Figma has taken it; one it refused, or that never reached it, is not.
-        // The frame comes in whether or not it could be kept: the dialog asks for it again if not.
-        if (typed !== null && !mine.signal.aborted && (got.ok || TOKEN_TAKEN.has(got.problem)))
-          await store.save(token).catch(() => undefined);
-        return got;
+        if (typed === null || mine.signal.aborted || !(got.ok || TOKEN_TAKEN.has(got.problem))) return got;
+        // A token typed is kept for next time once Figma has taken it (one it refused, or that never reached it, is not),
+        // unless the fetch was called off or the author saved or removed a token meanwhile. The answer says whether it
+        // was, for the dialog to stop asking for it; the frame comes in either way.
+        const kept = await store.save(token, () => !mine.signal.aborted && chosen === since).catch(() => false);
+        return { ...got, kept };
       } finally {
         if (running === mine) running = null;
       }

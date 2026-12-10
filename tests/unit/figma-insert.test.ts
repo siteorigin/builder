@@ -322,9 +322,9 @@ describe('Import from Figma by link (#5378)', () => {
   const node = frame.nodes['1:2'].document as unknown as Extract<FigmaFrameFetch, { ok: true }>['node'];
   const asked = (token: string | null = null) => {
     const readies: number[] = [];
-    let n = 0;
     const dialog = new AbortController();
-    return { opts: { token, signal: dialog.signal, ready: () => readies.push(++n) }, readies, dialog };
+    // Each call says how many edits had been sent when it came.
+    return { opts: { token, signal: dialog.signal, ready: () => void readies.push(applies) }, readies, dialog };
   };
 
   it('fetches the frame and puts it where a section goes in one change, selected, with what it left out beside an Undo', async () => {
@@ -338,7 +338,7 @@ describe('Import from Figma by link (#5378)', () => {
     // A token just typed goes with the request, for the main process to keep once Figma takes it.
     expect(tokens).toEqual(['figd_JustTypedToken1234']);
     // The dialog is told to close once, after the frame is planned and before it is saved.
-    expect(readies).toEqual([1]);
+    expect(readies).toEqual([0]);
     expect(applies).toBe(1);
     expect(session.historyInfo().entries.length).toBe(entries + 1);
     const ids = page().rootIds;

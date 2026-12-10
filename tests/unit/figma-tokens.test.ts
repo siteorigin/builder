@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFigmaTokenStore, FIGMA_CREDENTIALS_FILE } from '../../src/main/figma/tokens';
+import { createFigmaTokenStore, FIGMA_CREDENTIALS_FILE, type FigmaTokenStore } from '../../src/main/figma/tokens';
 import { createFigmaService } from '../../src/main/figma/service';
 import { isPrivateFileName } from '../../src/main/project/private-files';
 import type { SafeFetch } from '../../src/main/safe-fetch/types';
@@ -160,20 +160,57 @@ describe('the Figma service', () => {
     const down = createFigmaService({ store, fetch: answering([], undefined, 502) });
     expect(await down.fetchFrame(LINK, OTHER)).toMatchObject({ ok: false, problem: 'network' });
     expect(await store.token()).toBe(TOKEN);
-    // Taken, though the frame wasn't found: kept.
+    // Taken, though the frame wasn't found: kept, and the answer says so.
     const missing = createFigmaService({ store, fetch: answering([], undefined, 404) });
-    expect(await missing.fetchFrame(LINK, OTHER)).toMatchObject({ ok: false, problem: 'file' });
+    expect(await missing.fetchFrame(LINK, OTHER)).toMatchObject({ ok: false, problem: 'file', kept: true });
     expect(await store.token()).toBe(OTHER);
     // Taken with the frame: kept, and the frame comes back without it.
     await store.save(null);
     const ok = createFigmaService({ store, fetch: answering([]) });
     const got = await ok.fetchFrame(LINK, TOKEN);
-    expect(got).toEqual({ ok: true, node: FRAME });
+    expect(got).toEqual({ ok: true, node: FRAME, kept: true });
+    expect(JSON.stringify(got)).not.toContain(TOKEN);
     expect(await store.token()).toBe(TOKEN);
-    // A locked file isn't written over, but the frame still comes in.
+    // With the saved token, nothing is saved or said about keeping.
+    expect(await ok.fetchFrame(LINK)).toEqual({ ok: true, node: FRAME });
+    // A locked file isn't written over, and the answer says the token wasn't kept; the frame still comes in.
     writeFileSync(file(), LOCKED);
-    expect(await ok.fetchFrame(LINK, OTHER)).toEqual({ ok: true, node: FRAME });
+    expect(await ok.fetchFrame(LINK, OTHER)).toEqual({ ok: true, node: FRAME, kept: false });
     expect(readFileSync(file(), 'utf8')).toBe(LOCKED);
+  });
+
+  it('never keeps a token typed for a fetch called off, or over a token saved or removed since it began', async () => {
+    const store = createFigmaTokenStore(file);
+    await store.save(TOKEN);
+    // Each save waits its turn here, after Figma has answered, as a slow disk does.
+    let release!: () => void;
+    let asked = 0;
+    const slow = (): FigmaTokenStore => {
+      const gate = new Promise<void>((r) => (release = r));
+      return { ...store, save: async (t, still) => (asked++, await gate, store.save(t, still)) };
+    };
+    const settle = async (n: number) => {
+      for (let i = 0; i < 10 && asked < n; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(asked).toBe(n);
+    };
+    // Called off once Figma had answered, while its token waited to be saved.
+    let service = createFigmaService({ store: slow(), fetch: answering([]) });
+    const cancelled = service.fetchFrame(LINK, OTHER);
+    await settle(1);
+    service.cancelFetch();
+    release();
+    expect(await cancelled).toMatchObject({ ok: true, kept: false });
+    expect(await store.token()).toBe(TOKEN);
+    // The saved token removed meanwhile stays removed.
+    service = createFigmaService({ store: slow(), fetch: answering([]) });
+    const raced = service.fetchFrame(LINK, OTHER);
+    await settle(2);
+    const removed = service.setToken(null);
+    await settle(3);
+    release();
+    expect(await raced).toMatchObject({ ok: true, kept: false });
+    expect(await removed).toEqual({ ok: true, saved: false });
+    expect(await store.token()).toBeNull();
   });
 
   it('calls off the fetch under way, keeping nothing, so another may start at once', async () => {

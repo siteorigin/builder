@@ -4171,8 +4171,13 @@ export type FigmaTokenStatus = { ok: true; saved: boolean } | { ok: false; messa
  * Figma's limit on reads, the frame's size, the connection, or a reply that couldn't be read.
  */
 export type FigmaFetchProblem = 'link' | 'token' | 'file' | 'frame' | 'busy' | 'large' | 'network' | 'reply';
-/** A frame fetched from Figma by its link (#5378): its node as Figma's API gives it, or why there is none. */
-export type FigmaFrameFetch = { ok: true; node: FigmaNode } | { ok: false; problem: FigmaFetchProblem; message: string };
+/**
+ * A frame fetched from Figma by its link (#5378): its node as Figma's API gives it, or why there is none. `kept`, for a
+ * token typed for the fetch: whether it is now the saved one.
+ */
+export type FigmaFrameFetch = ({ ok: true; node: FigmaNode } | { ok: false; problem: FigmaFetchProblem; message: string }) & {
+  kept?: boolean;
+};
 
 /**
  * What a connection check found. A hosted check sends the model one short message, so a pass also shows the account

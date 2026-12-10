@@ -195,7 +195,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     await answer('figma.fetchFrame', { ok: false, problem: 'token', message: 'Figma refused your access token for this file.' });
     await link.press('Enter');
     await expect.poll(() => dialog.getByLabel('Figma access token').getAttribute('aria-invalid')).toBe('true');
-    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.fetchFrame', LINK, TOKEN], ['figma.tokenStatus']]);
+    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.fetchFrame', LINK, TOKEN]]);
     await expect.poll(focusedId).toBe(await token.getAttribute('id'));
     expect(await roots()).toBe(before);
 
@@ -230,20 +230,21 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     expect((await calls()).some(([p]) => p === 'figma.setToken')).toBe(false);
     await dialog.getByRole('button', { name: 'Keep the saved token' }).click();
     const replace = dialog.getByRole('button', { name: 'Replace' });
-    await expect.poll(focusedId).toBe(await replace.evaluate((b) => (b.id ||= 'replace-button')));
+    await expect.poll(focusedId).toBe(await replace.evaluate((b) => ((b as HTMLElement).id ||= 'replace-button')));
     await dialog.getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => dialog.getByLabel('Figma access token').count()).toBe(1);
     expect((await calls()).at(-1)).toEqual(['figma.setToken', null]);
     await expect.poll(focusedId).toBe(await dialog.getByLabel('Figma access token').getAttribute('id'));
 
-    // Figma's limit is said under the fields; nothing is placed and the link stays.
-    await page.evaluate(() => (globalThis as unknown as Win).answer('figma.tokenStatus', { ok: true, saved: true }));
+    // Figma's limit is said under the fields; nothing is placed and the link stays. The token it took was kept, so it
+    // is no longer asked for.
     await dialog.getByLabel('Figma access token').fill(TOKEN);
     await dialog.getByRole('textbox', { name: 'Frame link' }).fill(LINK);
     await answer('figma.fetchFrame', {
       ok: false,
       problem: 'busy',
-      message: 'Figma is limiting how often your token can read files. Try again in 2 days.'
+      message: 'Figma is limiting how often your token can read files. Try again in 2 days.',
+      kept: true
     });
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => dialog.locator('.figma-import-failed').textContent()).toContain('Try again in 2 days.');

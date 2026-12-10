@@ -18,8 +18,10 @@ export interface FigmaTokenStore {
   /**
    * Keep `token` (trimmed) in place of the saved one, or with null remove it. Refuses a token that isn't one, and a file
    * that is there but locked or can't be read, which is left as it is (as API keys are): a damaged one is replaced.
+   * `still` is asked once the save's turn comes, just before it writes: false leaves the file as it is. Resolves to
+   * whether it was written.
    */
-  save(token: string | null): Promise<void>;
+  save(token: string | null, still?: () => boolean): Promise<boolean>;
   /** The saved token, for what is published to be searched for: never shown, logged or sent. */
   values(): Promise<string[]>;
 }
@@ -55,7 +57,7 @@ export function createFigmaTokenStore(file: () => string): FigmaTokenStore {
   };
   return {
     token: read,
-    save(token) {
+    save(token, still = () => true) {
       // Checked before anything is written, so a refused token leaves the saved one as it was.
       if (token !== null && (typeof token !== 'string' || figmaTokenProblem(token)))
         return Promise.reject(
@@ -65,7 +67,9 @@ export function createFigmaTokenStore(file: () => string): FigmaTokenStore {
       // one that is locked (turning protection back on unlocks it) or can't be read.
       const run = writes.then(async () => {
         await readRaw();
+        if (!still()) return false;
         await writeCredentialFile(file(), JSON.stringify(token === null ? {} : { token: token.trim() }));
+        return true;
       });
       writes = run.catch(() => undefined);
       return run;

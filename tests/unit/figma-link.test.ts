@@ -51,6 +51,12 @@ describe('parseFigmaLink', () => {
     const named = `${file}?node-id=0%3A3`;
     expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(named)}&node-id=0-3`)).toEqual({ fileKey: KEY, nodeId: '0:3' });
     expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(named)}&node_id=5-6`)).toMatch(/more than one frame/);
+    // A blank one, on either, names none.
+    expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(`${file}?node-id=`)}&node_id=0-3`)).toEqual({
+      fileKey: KEY,
+      nodeId: '0:3'
+    });
+    expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(named)}&node_id=`)).toEqual({ fileKey: KEY, nodeId: '0:3' });
   });
 
   it('reads the version a link from version history names, and refuses one that isn’t a version', () => {
