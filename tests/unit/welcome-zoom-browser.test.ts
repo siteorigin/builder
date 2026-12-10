@@ -226,7 +226,8 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
     [733, 467],
     [1100, 700]
   ])('keeps the filter whole and every project named at %i × %i', async (width, height) => {
-    const l = await measure(width, height);
+    // The whole list: past the latest few, the rest wait behind Show all while designs follow the list.
+    const l = await measure(width, height, (page) => page.locator('.recent-more').click());
     // Nothing in the projects' pane runs off the window sideways. (The rail is outside this fix: on a short window with
     // classic scrollbars its own scrollbar narrows it under its one-line tagline.)
     expect(l.pageOverflow).toBeLessThanOrEqual(0);

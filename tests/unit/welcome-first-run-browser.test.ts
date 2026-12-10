@@ -141,10 +141,10 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     return { page, close: () => context.close() };
   }
 
-  it('starts focus on the hero New project button', async () => {
+  it('starts focus on the hero’s one action, Browse designs while the catalogue is read', async () => {
     const { page, close } = await open();
     try {
-      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
+      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse designs');
     } finally {
       await close();
     }

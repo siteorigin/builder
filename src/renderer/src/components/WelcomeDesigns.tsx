@@ -13,6 +13,9 @@ import { setState } from '../store';
 import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
 import type { DesignPick } from '../lib/design-gallery-state';
+
+/** A kind of site a design is for, as its kit says. */
+type SiteKind = Design['kit']['siteTypes'][number];
 import { designMarks, DesignName, DesignPicture, ThemeLine } from './DesignGallery';
 
 /** The design a card opens on in the Themes view: opened there as its gallery would open it. */
@@ -108,7 +111,7 @@ export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: DesignP
 /** A design Welcome shows, with the kind of site its card says it is for. */
 export interface ShownDesign {
   design: Design;
-  kind: string | undefined;
+  kind: SiteKind | undefined;
 }
 
 /** Whether `a` sorts before `b`, element by element. */
@@ -130,11 +133,11 @@ export function acrossThemes(designs: readonly Design[], max: number): ShownDesi
   const queues = [...byTheme.values()];
   const picks = queues.map(() => 0);
   const out: ShownDesign[] = [];
-  const kinds = new Set<string>();
+  const kinds = new Set<SiteKind>();
   const unsaid = (d: Design) => d.kit.siteTypes.find((k) => !kinds.has(k));
   while (out.length < max && queues.some((q) => q.length > 0)) {
     // The best candidate: one saying a new kind first, then the theme with fewest cards, then Featured order.
-    let best: { q: number; i: number; kind: string | undefined; key: number[] } | null = null;
+    let best: { q: number; i: number; kind: SiteKind | undefined; key: number[] } | null = null;
     queues.forEach((queue, q) =>
       queue.forEach((d, i) => {
         const kind = unsaid(d);
@@ -142,7 +145,7 @@ export function acrossThemes(designs: readonly Design[], max: number): ShownDesi
         if (!best || earlier(key, best.key)) best = { q, i, kind, key };
       })
     );
-    const chosen = best as { q: number; i: number; kind: string | undefined } | null;
+    const chosen = best as { q: number; i: number; kind: SiteKind | undefined } | null;
     if (!chosen) break;
     if (chosen.kind === undefined && kinds.size > 0) {
       kinds.clear();
