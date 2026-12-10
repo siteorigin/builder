@@ -66,7 +66,10 @@ export function ComponentPreviewOverview({ state }: { state: ProjectState }) {
           <ul className="insp-preview-list" aria-label={`Variants of ${def.name}`}>
             {axes.map(([id, a]) => (
               <li key={id}>
-                <strong>{a.label}</strong>: {Object.values(a.options).map((o) => o.label).join(', ')}
+                <strong>{a.label}</strong>:{' '}
+                {Object.values(a.options)
+                  .map((o) => o.label)
+                  .join(', ')}
               </li>
             ))}
           </ul>
