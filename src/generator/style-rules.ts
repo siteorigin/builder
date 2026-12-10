@@ -90,6 +90,7 @@ import { listEmptyMessage } from '@shared/collection-rows';
 import { brokenCardKeys, isCarouselTrack } from '@engine/card-links';
 import { declaredState, overlayProblem, repeatFilterProblem } from '@engine/schema';
 import { derived, isTracked } from './cache';
+import { keepsDrafts } from './kept-history';
 import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
 import { SHOPIFY_MARKET_CSS } from './shopify-market';
 import { siteAppearCss, usesAppear } from './appear';
@@ -1809,9 +1810,11 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
-  // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
+  // The draft keeper's note, while the layout runs the keeper (see DRAFTS_JS and ./kept-history), and the page filling
+  // the window.
+  const draftNote = keepsDrafts(state) ? `\n${DRAFT_NOTE_CSS}` : '';
   return withScrimProperty(
-    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
+    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}${draftNote}\n${LAYOUT_FILL_CSS}\n`
   );
 }
 

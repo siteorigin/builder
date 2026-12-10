@@ -248,12 +248,14 @@ describe('unsent form drafts (issue #274)', () => {
     return found;
   };
 
-  it('ships the draft keeper with every site and runs it once from the root layout, in the export and the preview', () => {
-    for (const files of [
-      generateProject(fresh()),
-      generateProject(fresh(), { instrument: true }),
-      generateProject(createStarterState('blank', 'Blank', false))
-    ]) {
+  it('ships the draft keeper with a site that places a form and runs it once from the root layout, in the export and the preview', () => {
+    // Loaded only where a form hands it anything (#5314, tests/unit/kept-history.test.ts).
+    const withForm = () => {
+      const s = fresh();
+      addToHome(s, 'contact.form', { provider: 'netlify' });
+      return s;
+    };
+    for (const files of [generateProject(withForm()), generateProject(withForm(), { instrument: true })]) {
       expect(files.get(`${RUNTIME_DIR}/drafts.js`)).toBe(DRAFTS_JS);
       // A statement of the layout's own script, so it runs whenever the layout does.
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
@@ -283,12 +285,14 @@ describe('unsent form drafts (issue #274)', () => {
     expect([...DRAFTS_JS.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1])).toEqual(['svelte', '$app/navigation', '$app/state']);
   });
 
-  it('ships the search keeper with every site and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
-    for (const files of [
-      generateProject(fresh()),
-      generateProject(fresh(), { instrument: true }),
-      generateProject(createStarterState('blank', 'Blank', false))
-    ]) {
+  it('ships the search keeper with a site that places a search and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
+    // Loaded only where a search hands it anything (#5314, tests/unit/kept-history.test.ts).
+    const withSearch = () => {
+      const s = fresh();
+      addToHome(s, 'site.search');
+      return s;
+    };
+    for (const files of [generateProject(withSearch()), generateProject(withSearch(), { instrument: true })]) {
       expect(files.get(`${RUNTIME_DIR}/search-history.js`)).toBe(SEARCH_HISTORY_JS);
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
         type: string;
