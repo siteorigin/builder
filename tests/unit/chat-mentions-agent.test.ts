@@ -17,7 +17,7 @@ import { displayName } from '@engine/tree';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { codeMention, fileMention, MAX_CODE_CHARS, MAX_CODE_DRAFT_CHARS, mentionToken, messageMentions } from '@shared/chat-mentions';
-import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
+import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, CONVERSATION_MENTION_NOTE, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
 import { singlePageChoice } from '@agent/scope';
 import { estimateRequestTokens, estimateTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
 import { conversationDigests, type BranchSource, type ConversationMention } from '@agent/conversation-digest';
@@ -78,8 +78,11 @@ class FakeAdapter implements AgentModelAdapter {
       ...(this.window ? { contextWindowKnown: true } : {})
     } as ReturnType<AgentModelAdapter['capabilities']>;
   }
+  /** Called as each reply is written: a test sends a message into the run from here (#5174). */
+  onTurn: (() => void) | null = null;
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
+    this.onTurn?.();
     yield { type: 'done', stopReason: 'end', text: 'Noted.', toolCalls: [] };
   }
 }
@@ -458,6 +461,35 @@ describe('a conversation named with @ (#5174)', () => {
     // The same branch named again reads the same.
     expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
     expect(editorContext(env.adapter.requests.at(-1)!).mentioned).toEqual(ctx.mentioned);
+  });
+
+  it('hears a message sent into the run that names a branch with that branch’s digest, in short', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Go darker', { 'color.brand': '#1f1a17' });
+    await env.orch.openConversation(root);
+    const said = `Use the brand of ${mentionToken(named(dark, 'Editorial Dark'))} too`;
+    let steered = false;
+    env.adapter.onTurn = () => {
+      if (steered) return;
+      steered = true;
+      expect(env.orch.steer(env.orch.runId!, said)).toMatchObject({ ok: true });
+    };
+    expect(await env.send('Refresh the hero', env.base)).toMatchObject({ ok: true });
+    const heard = env.adapter.requests
+      .at(-1)!
+      .items.filter((i): i is Extract<CanonicalModelRequest['items'][number], { kind: 'user' }> => i.kind === 'user')
+      .at(-1)!.text;
+    expect(heard).toContain(said);
+    const digest = JSON.parse(heard.split('as the project has it now: ')[1].split('\n')[0]) as Array<Record<string, any>>;
+    expect(digest).toEqual([
+      expect.objectContaining({ kind: 'conversation', conversationId: dark, title: 'Editorial Dark', design: expect.any(Object) })
+    ]);
+    // In short: values without their labels, and none of its requests.
+    expect(digest[0]).not.toHaveProperty('recent');
+    expect(digest[0].design.tokens).toEqual([{ id: 'color.brand', before: '#1f5a4c', after: '#1f1a17' }]);
+    expect(heard).toContain(CONVERSATION_MENTION_NOTE);
   });
 
   it('runs on when the branch it names was deleted, and names the open conversation without reading it', async () => {

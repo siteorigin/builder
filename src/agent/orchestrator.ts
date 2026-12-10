@@ -3126,6 +3126,19 @@ export class Orchestrator extends ConversationStore {
         items.push(steerItem(s));
         nameSteer(s);
       }
+    /**
+     * The conversations the messages waiting to be heard name (#5174), read before they are heard, so the model hears
+     * each with its digest: again for any sent meanwhile, until none names one not read yet. Hearing them stays in one
+     * tick with what follows it.
+     */
+    const readSteerBranches = async () => {
+      for (;;) {
+        const waiting = turnSteers(msg).filter((s) => !s.heard && !staged.includes(s));
+        const ids = steerBranches(waiting).filter((id) => !branchSources.has(id) && id !== run.conversationId);
+        if (!ids.length) return;
+        await readBranches(ids);
+      }
+    };
     /** The messages in the request the model is answering, not yet heard: heard once it has answered it. */
     const staged: ChatSteer[] = [];
     /**
@@ -5299,8 +5312,7 @@ export class Orchestrator extends ConversationStore {
         }
         // A step that goes ahead takes the author's messages again, after hearing those sent since the last (#4540).
         run.steerable = true;
-        // The conversations they name are read first (#5174), so the model hears each with its digest.
-        await readBranches(steerBranches(turnSteers(msg).filter((s) => !s.heard && !staged.includes(s))));
+        await readSteerBranches();
         hearSteers();
         current = runTools();
         /**
@@ -5765,6 +5777,7 @@ export class Orchestrator extends ConversationStore {
         if (!done.toolCalls.length) {
           // What the author sent while this reply was written is heard before the run may end (#4540); with nothing
           // sent, the run takes no more from this tick on, so nothing is taken that no step would hear.
+          await readSteerBranches();
           if (hearSteers()) continue outer;
           run.steerable = false;
           finalText = done.text.trim();
