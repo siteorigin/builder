@@ -1131,7 +1131,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       return (await Promise.all(ids.map((id) => page.locator(`[id="${id}"]`).textContent()))).join(' ');
     };
     expect(await described('Content mode')).toBe(
-      'For a client: locks this project’s design now, even if you close Publish without exporting, and the editable project opens locked too. Words, pictures, SEO and posts stay editable.'
+      'Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable.'
     );
     expect(await described('Published content only')).not.toContain('this project');
   });
