@@ -17,7 +17,7 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { EngineError } from '@engine/tree';
 import { tokenUsageCounts } from '@engine/tokens';
-import { generateProject, generateSiteCss } from '@generator/index';
+import { STYLES_DIR, generateProject, generateSiteCss, routeCssFile } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { pageNodeClass } from '@shared/component-names';
 import { familyUses } from '@shared/fonts';
@@ -299,6 +299,16 @@ describe('the stylesheet a linked element gets', () => {
     expect(winner(generateSiteCss(s), 'n_a', 'background')).toBe('#112233');
   });
 
+  /**
+   * What the Home page loads: its route's own stylesheet, where the website writes one (#5314), with an element's preset
+   * rules beside its own, and site.css.
+   */
+  const homeCss = (s: ProjectState, files: Map<string, unknown>) =>
+    [routeCssFile({ kind: 'page', id: s.site.homePageId }), `${STYLES_DIR}/site.css`]
+      .map((path) => files.get(path))
+      .filter((body): body is string => typeof body === 'string')
+      .join('\n');
+
   it('restyles every linked element when the preset changes, with a warm generation cache too', () => {
     let s = link(link(site(), 'n_a', [CARD]), 'n_b', [CARD]);
     const cache = new GenerationCache();
@@ -310,7 +320,7 @@ describe('the stylesheet a linked element gets', () => {
     const warm = generateProject(s, {}, cache);
     expect(cache.made).toContain('site.css#clean');
     expect([...warm]).toEqual([...generateProject(s)]);
-    const css = [...warm].find(([path]) => path.endsWith('/site.css'))![1] as string;
+    const css = homeCss(s, warm);
     expect(winner(css, 'n_a', 'background')).toBe('#abcdef');
     expect(winner(css, 'n_b', 'background')).toBe('#abcdef');
     expect(css).not.toContain('#fafafa');
@@ -327,8 +337,10 @@ describe('the stylesheet a linked element gets', () => {
         expect(body, path).not.toContain('Card surface');
         expect(body, path).not.toContain('Pill badge');
       }
-      const css = [...files].find(([path]) => path.endsWith('/site.css'))![1] as string;
-      expect(winner(css, 'n_t', 'color')).toBe('#ffffff');
+      expect(winner(homeCss(s, files), 'n_t', 'color')).toBe('#ffffff');
+      // On the website the element's preset rules go with its own to its page's stylesheet, never apart in site.css,
+      // where they would come in another order.
+      if (!opts.instrument) expect(winner(String(files.get(`${STYLES_DIR}/site.css`)), 'n_t', 'color')).toBeUndefined();
     }
   });
 });
