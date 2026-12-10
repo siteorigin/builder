@@ -163,7 +163,7 @@ export interface LivePill {
 export function livePill(state: LiveHostState, at: number, waiting = waitingGuests(state).length): LivePill {
   switch (state.phase) {
     case 'idle':
-      return { kind: 'idle', text: 'Share', label: 'Share: start a live session' };
+      return { kind: 'idle', text: 'Share', label: 'Share this project' };
     case 'starting':
       return { kind: 'busy', text: 'Starting…', label: 'Share: the live session is starting' };
     case 'stopping':

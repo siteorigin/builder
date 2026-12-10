@@ -9,8 +9,10 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  FileImage,
   FileText,
   Lock,
+  PenLine,
   Radio,
   RefreshCw,
   TriangleAlert,
@@ -108,7 +110,10 @@ export function ShareControl({ compact }: { compact?: boolean }) {
   const people = hasRoom(live) ? admittedGuests(live).length : 0;
   return (
     <>
-      <Tooltip label={pill.kind === 'idle' ? 'Set up a live session' : sentence(pill.label.replace(/^Share: /, ''))}>
+      <Tooltip
+        label={pill.kind === 'idle' ? 'Share this project' : sentence(pill.label.replace(/^Share: /, ''))}
+        state={pill.kind === 'idle' ? 'A live session, client review pages or contributor links' : undefined}
+      >
         <button
           ref={trigger}
           type="button"
@@ -301,7 +306,7 @@ function SharePopover({
             ) : (
               <Radio aria-hidden="true" className="live-glyph" />
             ))}
-          {hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share a live session'}
+          {hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share'}
         </h2>
         {/* The room's way back to requests scrolled out of sight sits here, in the fixed head, over nothing. */}
         <span className="share-head-slot" />
@@ -339,7 +344,91 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
   return ok;
 }
 
+/** The three ways to share a project, peers in the idle popover (#5313): each says what it is for and starts it. */
+type ShareMode = 'live' | 'review' | 'contributors';
+
+/** The way last chosen, shown again the next time Share opens in this run of the app. */
+let lastMode: ShareMode = 'live';
+
+const SHARE_MODES: Array<{ value: ShareMode; label: string; icon: ReactNode }> = [
+  { value: 'live', label: 'Live session', icon: <Radio aria-hidden="true" /> },
+  { value: 'review', label: 'Client review', icon: <FileImage aria-hidden="true" /> },
+  { value: 'contributors', label: 'Contributors', icon: <PenLine aria-hidden="true" /> }
+];
+
 function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
+  const [mode, setMode] = useState<ShareMode>(lastMode);
+  const base = useId();
+  const choose = (m: ShareMode) => {
+    lastMode = m;
+    setMode(m);
+  };
+  // Focus goes back to Share first, so the dialog a mode opens returns there when it closes, not to a button that is gone.
+  const handOff = () => {
+    if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
+    setState({ shareOpen: false });
+  };
+  return (
+    <div className="share-body">
+      <Segmented
+        tabs
+        full
+        label="Ways to share"
+        value={mode}
+        options={SHARE_MODES.map((m) => ({ ...m, controls: `${base}-${m.value}` }))}
+        onChange={choose}
+      />
+      <div className="share-mode" role="tabpanel" id={`${base}-${mode}`} aria-labelledby={`${base}-${mode}-tab`}>
+        {mode === 'live' ? (
+          <LiveStart />
+        ) : mode === 'review' ? (
+          <>
+            <p className="share-lead">
+              Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one
+              file they open in any browser.
+            </p>
+            <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
+            <button
+              type="button"
+              className="btn btn-primary share-start"
+              data-autofocus
+              onClick={() => {
+                handOff();
+                setState({ modal: { kind: 'export', section: 'review' } });
+              }}
+            >
+              <FileImage aria-hidden="true" /> Choose review pages…
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="share-lead">
+              Give writers a personal link to draft posts and pages in their browser. You review what they send before it goes on
+              the site.
+            </p>
+            <p className="share-hint">
+              While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary share-start"
+              data-autofocus
+              onClick={() => {
+                handOff();
+                openContributors();
+              }}
+            >
+              <PenLine aria-hidden="true" /> Contributor links…
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Live session's part of the idle popover: its length, and Start. */
+function LiveStart() {
   const [duration, setDuration] = useState<SessionDuration>('2h');
   const [starting, setStarting] = useState(false);
   const failure = useStore((s) => s.shareStartFailure);
@@ -353,7 +442,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
   }, [now]);
   const ends = new Date(now + SESSION_DURATIONS[duration]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return (
-    <div className="share-body">
+    <>
       <p className="share-lead">
         Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.
       </p>
@@ -389,42 +478,13 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
       >
         <Radio aria-hidden="true" /> Start live session
       </button>
-      <p className="share-hint share-review-hint">
-        No live session needed to show a client the site: save pictures of chosen pages as one file they can open on their own.{' '}
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost share-review-link"
-          onClick={() => {
-            // Focus goes back to Share first, so the dialog it opens returns there when it closes, not to a link that is gone.
-            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
-            setState({ shareOpen: false, modal: { kind: 'export', section: 'review' } });
-          }}
-        >
-          Client review pages…
-        </button>
-      </p>
-      <p className="share-hint share-contributors-hint">
-        Writers can draft posts and pages from a personal link, and send them while Builder is closed.{' '}
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost share-review-link"
-          onClick={() => {
-            // As above: focus goes back to Share first, so the dialog returns there when it closes.
-            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
-            setState({ shareOpen: false });
-            openContributors();
-          }}
-        >
-          Contributor links…
-        </button>
-      </p>
       {failure && (
         <p className="share-error" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>{failure}</span>
         </p>
       )}
-    </div>
+    </>
   );
 }
 
