@@ -194,7 +194,8 @@ try {
   assert.equal(await styledWith(coastalId, CORAL), true);
 
   step('Escape goes back to the single canvas');
-  await stage().getByRole('radio', { name: 'Desktop' }).focus();
+  // From one of its own controls: the closed page picker.
+  await stage().getByLabel('Page').focus();
   await page().keyboard.press('Escape');
   await stage().waitFor({ state: 'detached' });
   assert.equal(await page().locator('[data-design-variations-toggle]').getAttribute('aria-pressed'), 'false');

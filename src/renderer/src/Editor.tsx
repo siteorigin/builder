@@ -1208,6 +1208,13 @@ export function Editor() {
           e.target instanceof HTMLSelectElement &&
           !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]')
         ) &&
+        // Nor in Design Variations' own controls (#5175): its switches, its width and backdrop, its closed page picker.
+        !(
+          e.key === 'Escape' &&
+          !!(e.target as Element | null)?.closest?.('[data-testid="design-variations"]') &&
+          (e.target instanceof HTMLSelectElement ||
+            (e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)))
+        ) &&
         // A closed preview picker in the component band, as its buttons and switches are (an open list takes the key
         // itself); and, while Studio's board is open, any preview field there: one holding typed text keeps Escape to
         // put it back, so one that lets it through has nothing to undo.
