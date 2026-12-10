@@ -1514,6 +1514,70 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.state.site.name).toBe('Edited in A');
   });
 
+  it('takes Undo and Redo presses sent together through one conversation’s steps at a time, as one press at a time does (#5305)', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    await rename(s, 'A one');
+    await rename(s, 'A two');
+    await fork(s, 'c_a', 'c_b');
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    await rename(s, 'B one');
+    await rename(s, 'B two');
+    const ids = s.historyInfo().entries.map((e) => e.id);
+    const cursor = () => s.historyInfo().entries.filter((e) => e.applied).length;
+    const undo = (count: number) =>
+      s.undo(undefined, undefined, { revision: s.revision, entryId: s.historyInfo().entries[cursor() - 1].id, count });
+    // B's two steps go together; A's are the next press's.
+    const at = s.revision;
+    expect(await undo(4)).toMatchObject({ ok: true, historySteps: 2, revision: at + 1 });
+    expect(s.state.site.name).toBe('A two');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('A two');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('A two');
+    // A's go together too, and A's branch with them, as it does one step at a time.
+    expect(await undo(2)).toMatchObject({ ok: true, historySteps: 2 });
+    expect(s.state.site.name).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+    // And forward again, A's first.
+    expect(await s.redo({ revision: s.revision, entryId: ids.at(-4)!, count: 4 })).toMatchObject({ ok: true, historySteps: 2 });
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('A two');
+    expect(await s.redo({ revision: s.revision, entryId: ids.at(-2)!, count: 2 })).toMatchObject({ ok: true, historySteps: 2 });
+    expect(s.state.site.name).toBe('B two');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('B two');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('A two');
+  });
+
+  it('takes a switch between conversations’ designs alone among presses sent together (#5305)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await rename(s, 'Edited in B');
+    const entries = () => s.historyInfo().entries;
+    const top = () =>
+      entries()
+        .filter((e) => e.applied)
+        .at(-1)!.id;
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: top(), count: 3 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    // The switch: alone, giving the site back to A.
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: top(), count: 2 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(s.branchNow()).toBe('c_a');
+    expect(s.state.site.name).toBe('Edited in A');
+    // Put back alone too, and B's edit after it on its own.
+    const next = () => entries().find((e) => !e.applied)!.id;
+    expect(await s.redo({ revision: s.revision, entryId: next(), count: 2 })).toMatchObject({ ok: true, historySteps: 1 });
+    expect(s.branchNow()).toBe('c_b');
+    expect(await s.redo({ revision: s.revision, entryId: next(), count: 1 })).toMatchObject({ ok: true, historySteps: 1 });
+    expect(s.state.site.name).toBe('Edited in B');
+  });
+
   it('starts a request only on the design it was sent with', async () => {
     const { s } = await diverged();
     expect((await open(s, 'c_b')).status).toBe('applied');

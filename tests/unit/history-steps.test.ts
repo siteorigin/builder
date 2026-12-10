@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import { appliedCount, guestUndo, historyStep } from '../../src/renderer/src/lib/history-steps';
+import { historyNotice } from '../../src/renderer/src/lib/history-notice';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -334,6 +335,148 @@ describe('Undo and Redo pressed while another was on its way (#4058)', () => {
     expect(unchanged(s)).toEqual(before);
     expect(s.state.site.name).toBe('By the AI');
     await s.close();
+  });
+});
+
+describe('Undo and Redo presses sent together (#5305)', () => {
+  it('takes several steps back in one change, and forward again, saying how many', async () => {
+    const { dir, s, home, about, contact, ids, start } = await fourChanges();
+    const pages = [home, about, contact];
+    const labels: string[] = [];
+    s.on('changed', (e: { label: string }) => labels.push(e.label));
+    const rev = s.revision;
+    const back = await s.undo(undefined, undefined, { revision: rev, entryId: ids[3], count: 3 });
+    expect(back).toMatchObject({ ok: true, revision: rev + 1, historySteps: 3 });
+    expect(back.label).toBeUndefined();
+    expect(shown(s, pages)).toEqual(['Renamed', ...start.slice(1)]);
+    expect(applied(s)).toEqual([true, false, false, false]);
+    expect(s.historyInfo()).toMatchObject({ undoLabel: 'Rename site', redoLabel: 'Title Home' });
+    const forward = await s.redo({ revision: s.revision, entryId: ids[1], count: 2 });
+    expect(forward).toMatchObject({ ok: true, revision: rev + 2, historySteps: 2 });
+    expect(shown(s, pages)).toEqual(['Renamed', 'Home title', 'About title', start[3]]);
+    expect(s.historyInfo()).toMatchObject({ undoLabel: 'Title About', redoLabel: 'Title Contact' });
+    // One change, and one save, for each.
+    expect(labels).toEqual(['Undo 3 changes', 'Redo 2 changes']);
+    await s.close();
+    const again = await ProjectSession.open(dir, 'test');
+    expect(applied(again)).toEqual([true, true, true, false]);
+    expect(shown(again, pages)).toEqual(['Renamed', 'Home title', 'About title', start[3]]);
+    await again.close();
+  });
+
+  it('takes no more steps than History has left, and names a single one as Undo does', async () => {
+    const { s, ids } = await fourChanges();
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 1 })).toMatchObject({
+      ok: true,
+      label: 'Title Contact',
+      historySteps: 1
+    });
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[2], count: 45 })).toMatchObject({
+      ok: true,
+      historySteps: 3
+    });
+    expect(applied(s)).toEqual([false, false, false, false]);
+    expect(await s.redo({ revision: s.revision, entryId: ids[0], count: 45 })).toMatchObject({ ok: true, historySteps: 4 });
+    expect(applied(s)).toEqual([true, true, true, true]);
+    await s.close();
+  });
+
+  it('refuses them all, changing nothing, once History is not as it was shown', async () => {
+    const { s, ids } = await fourChanges();
+    const before = unchanged(s);
+    expect(await s.undo(undefined, undefined, { revision: s.revision - 1, entryId: ids[3], count: 3 })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[2], count: 3 })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(unchanged(s)).toEqual(before);
+    await s.close();
+  });
+
+  it('stops before a live-session guest’s step on Undo, which is asked about first', async () => {
+    const { s, ids } = await fourChanges();
+    const site = { operations: [{ type: 'site.update' as const, name: 'By a guest' }] };
+    expect((await s.apply(site, { label: 'Rename site', guestName: 'Sam' })).ok).toBe(true);
+    expect((await s.apply(site, { label: 'Rename site' })).ok).toBe(true);
+    const all = s.historyInfo().entries.map((e) => e.id);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[5], count: 3 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(applied(s)).toEqual([true, true, true, true, true, false]);
+    // The next press reaches the guest's step: refused, as one sent alone is, for the editor to ask.
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[4], count: 2 })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(s.historyInfo().entries[4].guestName).toBe('Sam');
+    // Redo brings a guest's step back with the rest, as one at a time would.
+    expect((await s.undo({ entryId: all[4], revision: s.historyInfo().entries[4].revision })).ok).toBe(true);
+    expect(await s.redo({ revision: s.revision, entryId: all[4], count: 2 })).toMatchObject({ ok: true, historySteps: 2 });
+    expect(ids).toEqual(all.slice(0, 4));
+    await s.close();
+  });
+
+  it('stops before a step Content mode keeps, which a press alone is refused', async () => {
+    const { s, home, ids } = await fourChanges();
+    expect((await s.setEditingMode('content')).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Client title' }] }, { label: 'Client title' })).ok
+    ).toBe(true);
+    const client = s.historyInfo().entries.at(-1)!.id;
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: client, count: 3 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(s.state.pages[home].seo.title).toBe('Home title');
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 2 })).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH' }
+    });
+    await s.close();
+  });
+
+  it('takes the steps it can when one further back can’t be taken, and the press that reaches it is refused as on its own', async () => {
+    const { s, about, contact, ids } = await fourChanges();
+    // About's title changed since "Title About", in a change History does not hold.
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: about, seoTitle: 'Elsewhere' }] }, { history: false })).ok).toBe(
+      true
+    );
+    const back = await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 3 });
+    expect(back).toMatchObject({ ok: true, historySteps: 1, label: 'Title Contact' });
+    expect(s.state.pages[contact].seo.title).not.toBe('Contact title');
+    expect(applied(s)).toEqual([true, true, true, false]);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[2], count: 2 })).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining('Title About') }
+    });
+    expect(applied(s)).toEqual([true, true, true, false]);
+    await s.close();
+  });
+});
+
+describe('what Undo presses sent together say about pages out of sight (#5305)', () => {
+  it('says how many steps they took, and where, in place of one step’s label', () => {
+    const state = createStarterState('business', 'Notice', false);
+    const [home, about, contact] = state.site.pageOrder;
+    const place = {
+      pageId: home,
+      definitionMode: null,
+      templateMode: null,
+      workspace: null,
+      postView: 'write' as const,
+      mode: 'edit' as const,
+      post: null
+    };
+    const changed = [`siteorigin/pages/${about}.json`, `siteorigin/pages/${contact}.json`];
+    const where = `${state.pages[about].title} and ${state.pages[contact].title}`;
+    expect(historyNotice('undo', undefined, changed, place, state, state, 4)?.text).toBe(`Undid 4 changes on ${where}.`);
+    expect(historyNotice('redo', 'Title About', changed, place, state, state, 2)?.text).toBe(`Redid 2 changes on ${where}.`);
+    // One step is named by its label, as ever.
+    expect(historyNotice('undo', 'Title About', changed, place, state, state, 1)?.text).toBe(`Undid “Title About” on ${where}.`);
   });
 });
 

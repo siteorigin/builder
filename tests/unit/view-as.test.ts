@@ -68,6 +68,7 @@ const store = (await load('../../src/renderer/src/store')) as {
   api: { project: Api; ai: Api; live: Api; notes: Api; projects: Api };
   getState: () => Record<string, unknown> & { snapshot: ProjectSnapshot | null; viewAs: ViewAs | null };
   setState: (s: Record<string, unknown>) => void;
+  projectHistory: (action: 'undo' | 'redo', repeat?: boolean) => void;
 };
 const viewAs = (await load('../../src/renderer/src/lib/view-as')) as {
   setViewAs: (role: 'content' | 'copy-editor' | null) => Promise<boolean>;
@@ -342,6 +343,58 @@ describe('a preview’s calls to the project', () => {
     expect(project.redo).toHaveBeenLastCalledWith(waited);
     await api.project.undoEntry('typed', KEY);
     expect(project.undoEntry).toHaveBeenCalledWith('typed', KEY);
+  });
+
+  it('takes presses sent together only through the steps it made in a row, and stops before one it did not (#5305)', async () => {
+    await viewAs.setViewAs('content');
+    const id = getState().viewAs!.id;
+    historyNow([
+      entry('external', true),
+      entry('typed', true, id),
+      entry('mine', true, id),
+      entry('again', false, id),
+      entry('later', false)
+    ]);
+    const undo = { workspaceKey: KEY, revision: 3, entryId: 'mine', count: 5 };
+    await api.project.undo(undefined, undo);
+    expect(project.undo).toHaveBeenLastCalledWith(undefined, { ...undo, count: 2 });
+    // As the caller asked it: the editor reads how many it sent there.
+    expect(undo.count).toBe(5);
+    await api.project.redo({ workspaceKey: KEY, revision: 3, entryId: 'again', count: 3 });
+    expect(project.redo).toHaveBeenLastCalledWith({ workspaceKey: KEY, revision: 3, entryId: 'again', count: 1 });
+    // One it did not make is never the first.
+    expect(((await api.project.undo(undefined, { workspaceKey: KEY, revision: 3, entryId: 'external', count: 2 })) as ApplyResult).ok).toBe(
+      false
+    );
+    expect(project.undo).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a copy editor’s presses made while one is on its way together, by History its editor is shown none of (#5305)', async () => {
+    const site = copySite();
+    setState({ snapshot: snapshot(site.state) });
+    await viewAs.setViewAs('copy-editor');
+    const id = getState().viewAs!.id;
+    const steps = (applied: number) => ['before', 'a', 'b', 'c'].map((e, i) => entry(e, i < applied, i ? id : undefined));
+    historyNow(steps(4));
+    expect(getState().snapshot?.history.entries).toEqual([]);
+    const held = () => {
+      let answer!: (r: ApplyResult) => void;
+      const promise = new Promise<ApplyResult>((r) => (answer = r));
+      return { promise, answer: (r: ApplyResult) => answer(r) };
+    };
+    const [first, second] = [held(), held()];
+    project.undo.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    for (let i = 0; i < 3; i++) store.projectHistory('undo');
+    expect(project.undo).toHaveBeenCalledTimes(1);
+    historyNow(steps(3), 4);
+    first.answer(ok(undefined, 4));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(project.undo).toHaveBeenCalledTimes(2);
+    expect(project.undo).toHaveBeenLastCalledWith(undefined, { workspaceKey: KEY, revision: 4, entryId: 'b', count: 2 });
+    historyNow(steps(1), 5);
+    second.answer({ ok: true, revision: 5, historySteps: 2 });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(project.undo).toHaveBeenCalledTimes(2);
   });
 
   it('keeps where the author left the editor, and holds what would change the project’s setup, publish it or ask the AI', async () => {
