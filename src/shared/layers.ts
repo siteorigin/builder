@@ -16,6 +16,7 @@ import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { codePartTextProps } from '@shared/code-text';
 import { placementValue } from '@shared/prop-rules';
 import { isBinding, refKey } from '@shared/types';
+import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { sectionHeading } from '@shared/section-heading';
 import { selectedVariantStyles } from '@shared/variants';
@@ -277,8 +278,8 @@ export function layerLabel(state: ProjectState, tree: NodeTree, n: GraphNode, de
 // Visibility at each screen size
 // ---------------------------------------------------------------------------
 
-export type Size = 'phone' | 'tablet' | 'desktop';
-export const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
+export type Size = ScreenSize;
+export const SIZES: Size[] = [...SCREEN_SIZES];
 
 /**
  * One record of styles that can hide a layer, as the generated CSS applies it. `tier` is how strongly its rules

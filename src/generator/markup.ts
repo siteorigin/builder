@@ -59,6 +59,7 @@ import {
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
 import { hasConditionalDefaults, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
+import { screenBucketAppliesAt } from '@shared/responsive-scopes';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
@@ -1923,7 +1924,7 @@ function boxStyle(box: SizingBox, prop: string, range: SizeRange): unknown {
       value = styles[range]![prop];
     } else if (styles.base?.[prop] !== undefined) {
       value = styles.base[prop];
-      block = wideOnlyStyle(prop, value, tier > 0) ? (range === 'phone' ? -1 : 1) : 0;
+      block = wideOnlyStyle(prop, value, tier > 0) ? (screenBucketAppliesAt('tabletAndUp', range) ? 1 : -1) : 0;
     }
     const r = block < 0 ? -1 : (tier * 3 + block) * 1000 + order;
     if (r > rank) [rank, best] = [r, value];

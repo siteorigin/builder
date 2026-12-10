@@ -12,6 +12,7 @@ import type { ImageEdit } from './image-edit';
 import type { ArchivePreset } from './archive-presets';
 import type { PaintNode } from './section-paint';
 import type { HealthRules } from './health-rules';
+import { RESPONSIVE_SCOPES, type ResponsiveScope } from './responsive-scopes';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -19,8 +20,8 @@ export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, 
 export const SCHEMA_VERSION = 19;
 export const GENERATOR_VERSION = '0.1.0';
 
-export type ResponsiveScope = 'base' | 'phone' | 'tablet' | 'desktop';
-export const RESPONSIVE_SCOPES: ResponsiveScope[] = ['base', 'phone', 'tablet', 'desktop'];
+/** The screen sizes and where their rules apply live in `./responsive-scopes`, which every consumer follows. */
+export { RESPONSIVE_SCOPES, SCREEN_SIZES, type ResponsiveScope, type ScreenSize } from './responsive-scopes';
 
 /**
  * Width ranges of the nearest query container around an element (an ancestor whose `containerType` is `inline-size`,
@@ -34,15 +35,7 @@ export type ContainerScope = (typeof CONTAINER_SCOPES)[number];
 export const isContainerScope = (scope: unknown): scope is ContainerScope => (CONTAINER_SCOPES as readonly unknown[]).includes(scope);
 /** Where a bucket of styles applies: every size (`base`), one screen size, or one width range of the query container. */
 export type StyleScope = ResponsiveScope | ContainerScope;
-export const STYLE_SCOPES = [
-  'base',
-  'phone',
-  'tablet',
-  'desktop',
-  'cq-narrow',
-  'cq-medium',
-  'cq-wide'
-] as const satisfies readonly StyleScope[];
+export const STYLE_SCOPES: readonly [StyleScope, ...StyleScope[]] = [...RESPONSIVE_SCOPES, ...CONTAINER_SCOPES];
 
 /**
  * Interactive states a style rule can be limited to: `groupHover` (the pointer anywhere over the nearest interaction

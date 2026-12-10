@@ -1,6 +1,7 @@
-import type { ComponentDefinition, GraphNode, InstanceNode, ResponsiveScope, ResponsiveStyles } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, ResponsiveStyles } from '@shared/types';
 import { CONTAINER_SCOPES, isImageAppearPreset, parseStyleScopeKey } from '@shared/types';
 import { customDisplay, resolveVisibility } from '@shared/styles';
+import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { backgroundAssetIds } from '@shared/background-image';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
 
@@ -50,11 +51,11 @@ export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, pa
   // What the weaker rules end on in a range, in cascade order: a hide, or a display that shows the part. Hides are
   // read folded, as the stylesheet writes them (see resolveVisibility); an explicit show writes a display of its own
   // (see unhider), and so does a layout. Within one rule visibility has the last word.
-  const hiddenAt = (range: Exclude<ResponsiveScope, 'base'>) => {
+  const hiddenAt = (range: ScreenSize) => {
     let hidden = false;
     for (const raw of layers) {
       const folded = resolveVisibility(raw);
-      for (const s of ['base', range] as const) {
+      for (const s of responsiveScopesAt(range)) {
         if (folded[s]?.hidden === true) hidden = true;
         else if (raw[s]?.hidden === false || raw[s]?.layout !== undefined) hidden = false;
       }
@@ -77,7 +78,7 @@ export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, pa
   )
     return own;
   let out = own;
-  for (const range of ['phone', 'tablet', 'desktop'] as const) {
+  for (const range of SCREEN_SIZES) {
     if (!hiddenAt(range) || own.base?.hidden !== undefined || own[range]?.hidden !== undefined) continue;
     if (out === own) out = structuredClone(own);
     out[range] = { ...(out[range] ?? {}), hidden: true };

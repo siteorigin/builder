@@ -1,5 +1,6 @@
 import type { ContainerScope, ResponsiveScope, StyleScope, StyleState, StyleValue } from '@shared/types';
-import { STYLE_STATES, isContainerScope, parseStyleScopeKey } from '@shared/types';
+import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey } from '@shared/types';
+import { BUCKET_ORDER, scopeAppliesAt } from '@shared/responsive-scopes';
 import {
   SPACING_PAIRS,
   SELECTED_STATE_BOOST,
@@ -82,10 +83,16 @@ const COMPOSITES_OF = (prop: string) => Object.keys(LONGHANDS).filter((c) => LON
 /** Declarations within one rule, in the order the generator writes them (as `cascadeOf` reads it): the later one wins. */
 const inRule = (a: string, b: string) => styleDeclOrder(a) - styleDeclOrder(b) || a.localeCompare(b);
 
-/** Where a rule's bucket is written: All sizes, then tablet and up, then each size's own block, then container widths. */
-const BUCKET: Record<string, number> = { base: 0, wide: 0.5, phone: 1, tablet: 1.1, desktop: 1.2 };
-/** Container width rules, after every size, in the order the stylesheet writes them. */
-const CONTAINER_BUCKET: Record<ContainerScope, number> = { 'cq-narrow': 2, 'cq-medium': 2.1, 'cq-wide': 2.2 };
+/**
+ * Where a rule's bucket is written (see BUCKET_ORDER): All sizes, then tablet and up, then each size's own block, then
+ * the container widths, each after every size, in the order the stylesheet writes them.
+ */
+const bucketRank = (scope: StyleScope, tabletAndUp: boolean): number =>
+  isContainerScope(scope)
+    ? BUCKET_ORDER.container + CONTAINER_SCOPES.indexOf(scope)
+    : tabletAndUp
+      ? BUCKET_ORDER.tabletAndUp
+      : BUCKET_ORDER[scope];
 
 /** Whether CSS property `c` sets `atom`: the same, a shorthand of it, or a border width, style or colour for every side. */
 const setsCss = (c: string, atom: string) => {
@@ -144,11 +151,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
         if (value === undefined) continue;
         if (at.state && !isStateStyleProp(p, at.state)) continue;
         // A multi-column value for all sizes is written for tablet and up, after the rules for every size.
-        const bucket = isContainerScope(at.scope)
-          ? CONTAINER_BUCKET[at.scope]
-          : at.scope === 'base' && !at.state && wideOnlyStyle(p, value, layer.wideColumns)
-            ? BUCKET.wide
-            : BUCKET[at.scope];
+        const bucket = bucketRank(at.scope, at.scope === 'base' && !at.state && wideOnlyStyle(p, value, layer.wideColumns));
         const rank = [
           at.state === 'selected' ? SELECTED_STATE_BOOST : 0,
           layer.strength,
@@ -166,7 +169,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
         else if (at.state && at.state !== state) loss = { kind: 'state', state: at.state };
         else if (isContainerScope(at.scope)) {
           if (at.scope !== range) loss = { kind: 'range', range: at.scope };
-        } else if (at.scope !== 'base' && at.scope !== size) loss = { kind: 'size', size: at.scope };
+        } else if (at.scope !== 'base' && !scopeAppliesAt(at.scope, size)) loss = { kind: 'size', size: at.scope };
         else if (at.scope === 'base' && !allSizesReach(p, value, size, layer.wideColumns)) loss = { kind: 'phones' };
         all.push({
           key: `${index}:${key}:${p}`,
