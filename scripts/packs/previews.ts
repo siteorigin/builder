@@ -901,9 +901,9 @@ export function captureAlt(
 }
 
 /**
- * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
- * page loaded once for its pictures: with `opts.covers`, its cover in each of the kit's cover styles (#5133), and with
- * `opts.captures`, its full-length capture in the kit's own style. Each picture is found in `cacheDir` when the same page
+ * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages): with
+ * `opts.covers`, its cover in each of the kit's cover styles (#5133), and with `opts.captures`, its full-length capture
+ * in the kit's own style, at its screen's density on a page loaded for it (#5211). Each picture is found in `cacheDir` when the same page
  * was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
  * gets all its covers, in every style, or none, and all its captures or none: with `opts.require`, a picture that cannot
  * be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without that kind of
