@@ -21,6 +21,7 @@ import { boundSite } from '../lib/publish-changes';
 import {
   cellEditable,
   cellPlan,
+  cellStored,
   cellText,
   cellValue,
   nextSort,
@@ -32,7 +33,12 @@ import {
 /** What the list asks of the table: the cell keyboard focus goes to for an entry's row, put in the page first. */
 export interface EntryTableApi {
   cell(entryId: string): HTMLElement | null;
+  /** An entry's row, put in the page first, for where the table is scrolled to; focus stays where it is. */
+  row(entryId: string): HTMLElement | null;
 }
+
+/** What a save that did not go through says beside its cell, its value kept there to try again. */
+const NOT_SAVED = 'It wasn’t saved. Save again, or press Escape to put it back.';
 
 /** The header row's key among the grid's rows. */
 const HEAD = '';
@@ -52,6 +58,10 @@ interface Editing {
   entryId: string;
   column: string;
   value: string;
+  /** What the editor opened with: left as it was, nothing is saved. */
+  initial: string;
+  /** What the cell held as stored when its editing began (cellStored): changed meanwhile, the save is refused. */
+  from: unknown;
   error?: string;
   busy?: boolean;
   /** Each edit's own, so an answer to an earlier one never closes a later. */
@@ -145,6 +155,9 @@ export function EntryTable({
   useEffect(() => () => void (live.current = false), []);
   const grid = useMemo(() => [null, ...columns] as const, [columns]);
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
+  /** The rows as shown now, for what runs after a save has landed and the table has drawn again. */
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
   // The row it was on gone (a find, a filter, a delete): the one now in its place, or the headings.
   const activeRow = active.row === HEAD || ids.includes(active.row) ? active.row : (ids[0] ?? HEAD);
   const activeCol = Math.min(active.col, grid.length - 1);
@@ -175,57 +188,78 @@ export function EntryTable({
     el?.focus();
     el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
-  useImperativeHandle(api, () => ({ cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)) }));
+  useImperativeHandle(api, () => ({
+    cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)),
+    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null
+  }));
 
   /**
    * Save a cell: planned against the project as it is now, asked about first when it publishes a draft dated after
-   * today (as Publish does), and sent as one change; planned again once if the project moved on meanwhile. A value the
-   * operation would refuse comes back as `reason`, to be said beside the cell; `done` when it was saved or needed no change.
+   * today (as Publish does), and sent as one change; planned again once if the project moved on meanwhile. Refused when
+   * the cell changed since `expected` (another's change is never written over unseen), and never sent once `wanted`
+   * says the edit was put back meanwhile. `reason` is said beside the cell, its value kept; `conflict` is what the cell
+   * holds now; `done` when it was saved or needed no change.
    */
-  const save = async (entryId: string, column: string, input: string | boolean): Promise<{ done: boolean; reason?: string }> => {
+  const save = async (
+    entryId: string,
+    column: string,
+    input: string | boolean,
+    expected?: { value: unknown },
+    wanted: () => boolean = () => true
+  ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown } }> => {
+    // A draft dated after today is asked about once, before anything is planned to send.
     let asked: string | null = null;
+    if (column === 'status' && input === 'published') {
+      const s = getState().snapshot;
+      const e = s?.state.collections[collectionId]?.entries[entryId];
+      const q = e && e.draft !== false ? futurePublishQuestion(e.publishedAt, noun, language, todayDate(), boundSite(getState())) : null;
+      if (q) {
+        asked = q.subject ?? '';
+        if ((await confirmDialog(q)) !== true) return { done: false };
+      }
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!live.current || !wanted()) return { done: false };
       const s = getState().snapshot;
       if (!s || s.workspaceKey !== opening) return { done: false };
-      const plan = cellPlan(s.state, collectionId, entryId, column, input);
+      const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
       if (!plan.ok) {
         if (plan.gone) toast(plan.reason, 'error');
-        return { done: false, reason: plan.gone ? undefined : plan.reason };
+        return { done: false, reason: plan.gone ? undefined : plan.reason, conflict: plan.conflict };
       }
       if (!plan.ops.length) return { done: true };
-      if (column === 'status' && input === 'published') {
+      if (asked !== null) {
         const e = s.state.collections[collectionId]?.entries[entryId];
         const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
-        if (q && asked === null) {
-          asked = q.subject ?? '';
-          if ((await confirmDialog(q)) !== true) return { done: false };
-          continue;
-        }
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
-        if ((q?.subject ?? null) !== asked && asked !== null)
-          return (
-            toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check it.`, 'error'),
-            { done: false }
-          );
+        if ((q?.subject ?? '') !== asked)
+          return {
+            done: false,
+            reason: `The ${noun}’s date changed meanwhile, so it was not published. Choose Published again to check it.`
+          };
       }
       const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
-      if (!r) return { done: false };
+      // Refused by the project (said in its own words, in a toast): the value stays to try again.
+      if (!r) return { done: false, reason: NOT_SAVED };
       if (r.ok) return { done: true };
       // The renderer's copy of the project may trail the one that refused: planned again once it has moved on.
       for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++)
         await new Promise((res) => setTimeout(res, 100));
     }
-    return { done: false };
+    return { done: false, reason: NOT_SAVED };
   };
 
   const startEdit = (entryId: string, col: number, seed?: string) => {
     const c = grid[col];
     if (!c || !canEdit(entryId, c)) return;
     const e = entryOf(entryId)!;
-    const v = cellValue(collection, e, c);
-    const value = seed ?? (v === undefined || v === null ? '' : typeof v === 'object' ? '' : String(v));
+    const from = cellStored(collection, e, c);
+    // A choice opens on what it shows (its default when the entry has none); anything else on what the entry holds,
+    // so a field left to its default opens empty, with the default as its placeholder.
+    const v = c.editor === 'select' || c.editor === 'status' ? cellValue(collection, e, c) : from;
+    const initial = v === undefined || v === null || typeof v === 'object' ? '' : String(v);
     setActive({ row: entryId, col });
-    setEditing({ entryId, column: c.key, value, token: ++tokens.current });
+    setEditing({ entryId, column: c.key, value: seed ?? initial, initial, from, token: ++tokens.current });
   };
 
   /** Where focus goes after a cell is saved, worked out before it is: the row after it now, whatever the save moves. */
@@ -237,27 +271,45 @@ export function EntryTable({
     return { row: ids[Math.min(ids.length - 1, i + 1)] ?? entryId, col };
   };
 
-  /** Save the cell being changed, then move on: on Enter down, on Tab across; a blur stays where focus went. */
+  /** Focus on a cell after a save, or on what took its row's place when that row has gone meanwhile. */
+  const land = (row: string, col: number, fallback: string) => {
+    const now = idsRef.current;
+    const at = now.includes(row) ? row : now.includes(fallback) ? fallback : now[Math.min(Math.max(0, ids.indexOf(row)), now.length - 1)];
+    if (at) focusCell(at, col);
+  };
+
+  /**
+   * Save the cell being changed, then move on: on Enter down, on Tab across. A blur saves it where it is and leaves focus
+   * wherever it went. Left as it opened, nothing is sent.
+   */
   const commit = async (move: 'down' | 'right' | 'left' | 'stay' | 'none') => {
     const ed = editingRef.current;
     if (!ed || ed.busy) return;
     const col = grid.findIndex((c) => c?.key === ed.column);
     const to = move === 'none' ? null : after(ed.entryId, col, move);
     const c = grid[col];
-    const input = c?.editor === 'boolean' ? ed.value === 'true' : ed.value;
-    setEditing({ ...ed, busy: true, error: undefined });
-    const r = await save(ed.entryId, ed.column, input);
-    if (!live.current || editingRef.current?.token !== ed.token) return;
-    if (r.reason) return void setEditing({ ...ed, busy: false, error: r.reason });
+    const unchanged = ed.value === ed.initial && !ed.error;
+    let r: Awaited<ReturnType<typeof save>> = { done: true };
+    if (!unchanged) {
+      setEditing({ ...ed, busy: true, error: undefined });
+      r = await save(
+        ed.entryId,
+        ed.column,
+        c?.editor === 'boolean' ? ed.value === 'true' : ed.value,
+        { value: ed.from },
+        () => editingRef.current?.token === ed.token
+      );
+      if (!live.current || editingRef.current?.token !== ed.token) return;
+      // Refused, its value kept to correct; changed meanwhile, saving again replaces what it holds now.
+      if (r.reason) return void setEditing({ ...ed, busy: false, error: r.reason, from: r.conflict ? r.conflict.now : ed.from });
+    }
     setEditing(null);
-    // Focus moved on by the author meanwhile (a click elsewhere) stays there.
+    // Focus moves on only from a key pressed in the editor: never after a blur, which put it where the author wanted.
+    if (!to) return;
     requestAnimationFrame(() => {
       const now = document.activeElement;
-      const inTable = !!now && !!tableRef.current?.contains(now);
-      if (now && now !== document.body && !inTable) return;
-      const target = to ?? { row: ed.entryId, col };
-      if (!r.done && !ids.includes(target.row)) return;
-      focusCell(target.row, target.col);
+      if (now && now !== document.body && !tableRef.current?.contains(now)) return;
+      land(to.row, to.col, ed.entryId);
     });
   };
   const cancel = () => {
@@ -265,7 +317,7 @@ export function EntryTable({
     if (!ed) return;
     setEditing(null);
     const col = grid.findIndex((c) => c?.key === ed.column);
-    requestAnimationFrame(() => focusCell(ed.entryId, col));
+    requestAnimationFrame(() => land(ed.entryId, col, ed.entryId));
   };
 
   /** A yes/no is changed at once: Space, Enter or a click on its box. */
@@ -273,7 +325,9 @@ export function EntryTable({
     const c = grid[col];
     const e = entryOf(entryId);
     if (!c || !e || !canEdit(entryId, c)) return;
-    void save(entryId, c.key, cellValue(collection, e, c) !== true);
+    void save(entryId, c.key, cellValue(collection, e, c) !== true, { value: cellStored(collection, e, c) }).then(
+      (r) => r.reason && toast(r.conflict ? `${c.label} changed meanwhile, so it was left as it is.` : r.reason, 'error')
+    );
   };
 
   /** Keys over the grid's cells (not a cell being changed, whose editor has them). */
@@ -419,7 +473,15 @@ export function EntryTable({
           type="text"
           readOnly={ed.busy}
           inputMode={c.editor === 'number' ? 'decimal' : undefined}
-          placeholder={c.editor === 'date' ? 'YYYY-MM-DD' : c.editor === 'datetime' ? 'YYYY-MM-DD HH:MM' : undefined}
+          placeholder={
+            c.editor === 'date'
+              ? 'YYYY-MM-DD'
+              : c.editor === 'datetime'
+                ? 'YYYY-MM-DD HH:MM'
+                : ed.from === undefined && (typeof c.schema?.default === 'string' || typeof c.schema?.default === 'number')
+                  ? String(c.schema.default)
+                  : undefined
+          }
           spellCheck={c.editor === 'text'}
           value={ed.value}
           onChange={(e) => set(e.target.value)}

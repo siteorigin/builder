@@ -188,13 +188,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The row the list showed first when it went, drawn until it is back in its place. */
   const [hold, setHold] = useState(back?.view?.entryId ?? null);
   /** What the list shows now, for where it is when it goes. */
-  const shows = useRef({ opening, id, query, status, focused, sort });
-  shows.current = { opening, id, query, status, focused, sort };
+  const shows = useRef({ opening, id, query, status, focused, sort, tabled });
+  shows.current = { opening, id, query, status, focused, sort, tabled };
   // Covered without an entry opened from it (another workspace, the canvas): where it was is kept for when it shows
   // again. Measured while it is still laid out: the views around it hide after it is gone.
   useLayoutEffect(
     () => () => {
-      const { opening, id, query, status, focused, sort } = shows.current;
+      const { opening, id, query, status, focused, sort, tabled } = shows.current;
       if (!opening || (left && left.opening === opening && left.collectionId === id)) return;
       const s = getState();
       if (
@@ -205,12 +205,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         listedCollection(s.snapshot.state, s.contentCollection, s.post)?.settings.id !== id
       )
         return;
-      const box = scrollRef.current;
+      // The Table view scrolls in its own sheet, under its headings.
+      const box = tabled ? listRef.current : scrollRef.current;
       const list = listRef.current;
       const view = { entryId: null as string | null, top: 0, scroll: box?.scrollTop ?? 0 };
       if (box && list && box.clientHeight && box.scrollTop > 0) {
         const top = box.getBoundingClientRect().top + box.clientTop;
-        const under = toolsRef.current?.getBoundingClientRect().bottom ?? top;
+        const under = (tabled ? list?.querySelector('thead') : toolsRef.current)?.getBoundingClientRect().bottom ?? top;
         for (const row of list.querySelectorAll<HTMLElement>('[data-entry]')) {
           const r = row.getBoundingClientRect();
           if (!r.height || r.bottom <= under) continue;
@@ -341,7 +342,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   useLayoutEffect(() => {
     if (!back) return;
     const put = (row: HTMLElement | null) => {
-      const box = scrollRef.current;
+      const box = tabled ? listRef.current : scrollRef.current;
       if (!back.view) return row?.scrollIntoView({ block: 'nearest' });
       if (!box) return;
       // Its first row gone meanwhile (a sync, a collaborator), or none under the toolbar: scrolled as far as it was.
@@ -352,7 +353,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     put(first ? (listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(first)}"]`) ?? null) : null);
     const raf = requestAnimationFrame(() => {
       // Once the list has measured the rows it drew, where it was put first by guessed heights is made exact.
-      put(first ? rowAt(first) : null);
+      put(first ? (tabled && back.view ? (tableApi.current?.row(first) ?? null) : rowAt(first)) : null);
       setHold(null);
       if (!back.entryId || (document.activeElement && document.activeElement !== document.body)) return;
       (rowAt(back.entryId) ?? findInput.current ?? emptyFocus())?.focus({ preventScroll: true });

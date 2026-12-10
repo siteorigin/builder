@@ -57,6 +57,8 @@ const ENTRY = [
   '  return { ok: true, revision, results: r.results };',
   '};',
   'window.so = {',
+  // Changed elsewhere (a collaborator, an Undo): the project moves on without this table sending anything.
+  '  change: (op) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [op]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null',
   '};'
@@ -240,13 +242,56 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     const byYearsDown = by(-1);
     await sortBy.click();
     expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBe('ascending');
-    await expect.poll(async () => (await drawnRows())[0]).toBe(byYears[0]);
+    await expect.poll(async () => (await drawnRows()).slice(0, 5)).toEqual(byYears.slice(0, 5));
     await sortBy.click();
     expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBe('descending');
-    await expect.poll(async () => (await drawnRows())[0]).toBe(byYearsDown[0]);
+    await expect.poll(async () => (await drawnRows()).slice(0, 5)).toEqual(byYearsDown.slice(0, 5));
     await sortBy.click();
     expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBeNull();
-    await expect.poll(async () => (await drawnRows())[0]).toBe(ORDER[0]);
+    await expect.poll(async () => (await drawnRows()).slice(0, 5)).toEqual(ORDER.slice(0, 5));
+  });
+
+  it('saves with Tab and moves across, and refuses a cell changed meanwhile until saved again', async () => {
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    const years = await colOf('Years');
+    await cell(ORDER[2], role).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Kiln master');
+    await page.keyboard.press('Tab');
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: years, editor: false });
+    expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Kiln master');
+    // Shift+Tab saves and moves back.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('3');
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: role, editor: false });
+    expect(await so('value', { entryId: ORDER[2], field: 'years' })).toBe(3);
+    expect(await batches()).toHaveLength(2);
+    // Someone else changes the role while it is being changed here: saving says so rather than writing over it.
+    await page.keyboard.press('Enter');
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: ORDER[2], values: { role: 'Head of kilns' } });
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Thrower');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(ORDER[2], role).locator('[role="alert"]').innerText()).toMatch(/changed meanwhile to “Head of kilns”/);
+    expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
+    expect(await batches()).toHaveLength(2);
+    expect(await focused()).toEqual({ entry: ORDER[2], col: role, editor: true });
+    // Saved again, knowingly, it replaces it.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
+    // Opened and left as it was, nothing is sent, whether by Enter or by leaving it.
+    await cell(ORDER[4], role).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await cell(ORDER[5], role).dblclick();
+    await page.locator('input[aria-label^="Find "]').focus();
+    await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
+    expect(await batches()).toHaveLength(3);
   });
 
   it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {

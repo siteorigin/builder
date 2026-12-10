@@ -487,6 +487,8 @@
     background: var(--panel);
     box-shadow: var(--card-ring);
     overscroll-behavior: contain;
+    /* A cell moved to by keyboard keeps clear of the sticky headings (WCAG 2.4.11). */
+    scroll-padding-top: 40px;
   }
   .entry-table {
     border-collapse: separate;

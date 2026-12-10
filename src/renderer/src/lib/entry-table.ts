@@ -14,7 +14,10 @@ import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { richTextToPlain } from '@shared/richtext';
 import type { RichText } from '@shared/types';
+import { isEmptyPropValue } from '@shared/required';
+import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { MAX_POST_TITLE, type PostRow } from './posts';
+import { readNumberDraft } from './number-draft';
 
 /** How a collection's entries are shown: a row each with its picture and facts, or a table of their fields. */
 export type EntryView = 'list' | 'table';
@@ -132,6 +135,18 @@ export function cellValue(collection: Collection, entry: EntryDoc, column: Entry
   const v = own(entry.values, column.field!);
   return v === undefined || v === null ? column.schema?.default : v;
 }
+
+/**
+ * What a cell holds as stored, unresolved: a field the entry leaves to its default is undefined, so an explicit value
+ * equal to the default still differs from none (a number's 0 shows on the page; an unset one does not).
+ */
+export function cellStored(collection: Collection, entry: EntryDoc, column: EntryColumn): unknown {
+  if (column.kind !== 'field') return cellValue(collection, entry, column);
+  const v = own(entry.values, column.field!);
+  return v === null ? undefined : v;
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** What a cell says: the value as the entry's page shows it, a passage's text, or how many photos or rows a field holds. */
 export function cellText(state: ProjectState, collection: Collection, entry: EntryDoc, column: EntryColumn): string {
@@ -288,14 +303,24 @@ export function cellEditable(access: TableAccess, column: EntryColumn, entry: En
 }
 
 /** What changing a cell comes to: the change to send (none when the value is the same), or why none can be made. */
-export type CellPlan = { ok: true; ops: EditOperation[]; label: string } | { ok: false; reason: string; gone?: boolean };
+export type CellPlan =
+  { ok: true; ops: EditOperation[]; label: string } | { ok: false; reason: string; gone?: boolean; conflict?: { now: unknown } };
 
 /**
  * The `entry.update` that sets one cell of one entry to `input` (what its editor holds: text, a yes/no, a choice's
  * value, `draft` or `published`), checked as the operation checks it so a value it would refuse is said beside the
- * cell. An entry or collection gone, or one whose entries now come from a source, is `gone`.
+ * cell. An entry or collection gone, or one whose entries now come from a source, is `gone`. `expected` is what the cell
+ * held (cellStored) when its editing began: changed meanwhile (a collaborator, an Undo, the AI), the change is refused
+ * as a `conflict` rather than written over theirs, with what it holds `now`.
  */
-export function cellPlan(state: ProjectState, collectionId: string, entryId: string, columnKey: string, input: string | boolean): CellPlan {
+export function cellPlan(
+  state: ProjectState,
+  collectionId: string,
+  entryId: string,
+  columnKey: string,
+  input: string | boolean,
+  expected?: { value: unknown }
+): CellPlan {
   const collection = own(state.collections, collectionId);
   if (!collection) return { ok: false, gone: true, reason: 'The collection is no longer in the project, so nothing was changed.' };
   if (isReadOnlyCollection(collection))
@@ -305,7 +330,15 @@ export function cellPlan(state: ProjectState, collectionId: string, entryId: str
     return { ok: false, gone: true, reason: 'The entry was deleted meanwhile, so nothing was changed.' };
   const column = entryColumns(collection).find((c) => c.key === columnKey);
   if (!column?.editor) return { ok: false, gone: true, reason: 'That column is no longer one changed here.' };
-  const before = cellValue(collection, entry, column);
+  const before = cellStored(collection, entry, column);
+  if (expected && !sameValue(before, expected.value)) {
+    const shown = cellText(state, collection, entry, column);
+    return {
+      ok: false,
+      conflict: { now: before },
+      reason: `${column.label} changed meanwhile${shown ? ` to “${shown}”` : ''}. Save again to replace it, or press Escape to keep it.`
+    };
+  }
   const base = { type: 'entry.update' as const, collectionId, entryId };
   const done = (change: Record<string, unknown>, same: boolean): CellPlan => ({
     ok: true,
@@ -317,7 +350,8 @@ export function cellPlan(state: ProjectState, collectionId: string, entryId: str
     case 'title': {
       const t = text.trim();
       if (!t) return { ok: false, reason: 'A title can’t be empty.' };
-      if ([...t].length > MAX_POST_TITLE) return { ok: false, reason: `Keep the title to ${MAX_POST_TITLE} characters.` };
+      // Counted as the operation counts it: in UTF-16 code units, so an emoji is two.
+      if (t.length > MAX_POST_TITLE) return { ok: false, reason: `Keep the title to ${MAX_POST_TITLE} characters.` };
       return done({ title: t }, t === before);
     }
     case 'status': {
@@ -342,7 +376,12 @@ export function cellPlan(state: ProjectState, collectionId: string, entryId: str
   }
   const schema = column.schema!;
   const name = column.field!;
-  const set = (v: unknown) => done({ values: { [name]: v } }, JSON.stringify(v) === JSON.stringify(before));
+  const set = (v: unknown) => {
+    // A required field emptied is refused, as the engine refuses it (one already empty may stay so).
+    if (schema.required && isEmptyPropValue(schema, v) && !isEmptyPropValue(schema, cellValue(collection, entry, column)))
+      return { ok: false as const, reason: `${column.label} can’t be empty.` };
+    return done({ values: { [name]: v } }, before !== undefined && sameValue(v, before));
+  };
   switch (schema.type) {
     case 'string': {
       if (schema.format === 'date') {
@@ -350,20 +389,18 @@ export function cellPlan(state: ProjectState, collectionId: string, entryId: str
         if (d && !isCalendarDate(d)) return { ok: false, reason: 'Enter the date as a real day, such as 2026-12-31, or leave it empty.' };
         return set(d);
       }
-      if (typeof schema.maxLength === 'number' && [...text].length > schema.maxLength)
-        return { ok: false, reason: `Keep ${column.label} to ${schema.maxLength} characters.` };
+      const max = typeof schema.maxLength === 'number' ? schema.maxLength : DEFAULT_TEXT_MAX;
+      if (text.length > max) return { ok: false, reason: `Keep ${column.label} to ${max} characters.` };
       // One line: a line break pasted in is a space, as the entry's own field has it. A passage keeps its lines.
       return set(schema.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, ' '));
     }
     case 'number': {
-      const t = text.trim();
+      // Read as a number field reads it: "1,5" or "12px" is refused, never saved as a number not written.
+      const n = readNumberDraft(text, { min: schema.min, max: schema.max });
       // Left empty: back to the field's default, as the entry's own field has it.
-      if (!t) return done({ values: { [name]: null } }, own(entry.values, name) === undefined);
-      const n = Number(t.replace(/,/g, ''));
-      if (!Number.isFinite(n)) return { ok: false, reason: `${column.label} takes a number, such as 12 or 4.5.` };
-      if (typeof schema.min === 'number' && n < schema.min) return { ok: false, reason: `${column.label} is ${schema.min} or more.` };
-      if (typeof schema.max === 'number' && n > schema.max) return { ok: false, reason: `${column.label} is ${schema.max} or less.` };
-      return set(n);
+      if ('empty' in n) return done({ values: { [name]: null } }, before === undefined);
+      if ('problem' in n) return { ok: false, reason: n.problem };
+      return set(n.value);
     }
     case 'boolean':
       if (typeof input !== 'boolean') return { ok: false, reason: `${column.label} is yes or no.` };

@@ -11,6 +11,7 @@ import { entryListView } from '../../src/renderer/src/lib/entry-list';
 import {
   cellEditable,
   cellPlan,
+  cellStored,
   cellText,
   entryColumns,
   nextSort,
@@ -34,7 +35,7 @@ function site() {
       fields: {
         dish: { type: 'string', label: 'Dish', default: '' },
         notes: { type: 'string', label: 'Notes', default: '', multiline: true },
-        price: { type: 'number', label: 'Price', default: 0, min: 0 },
+        price: { type: 'number', label: 'Price', default: 0, min: 0, max: 100 },
         vegan: { type: 'boolean', label: 'Vegan', default: false },
         course: {
           type: 'enum',
@@ -47,6 +48,8 @@ function site() {
           ]
         },
         served: { type: 'date', label: 'Served from', default: '' },
+        sitting: { type: 'date', label: 'Sitting', default: '', time: true },
+        code: { type: 'string', label: 'Code', default: 'X', required: true },
         photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }
       }
     } as EditOperation,
@@ -64,7 +67,7 @@ function site() {
       entryId: 'en_steak',
       title: 'Steak',
       draft: false,
-      values: { price: 32, course: 'main' }
+      values: { price: 32, course: 'main', served: '2026-03-01' }
     },
     {
       type: 'entry.create',
@@ -99,6 +102,8 @@ describe('the collection table view', () => {
       ['field.vegan', 'Vegan', 'boolean'],
       ['field.course', 'Course', 'select'],
       ['field.served', 'Served from', 'date'],
+      ['field.sitting', 'Sitting', 'datetime'],
+      ['field.code', 'Code', 'text'],
       ['field.photo', 'Photo', null]
     ]);
     expect(col(s, 'field.course').options?.map((o) => o.label)).toEqual(['Starter', 'Main', 'Dessert']);
@@ -128,11 +133,11 @@ describe('the collection table view', () => {
     expect(sorted(s, 'field.price', 'asc')).toEqual(['en_bread', 'en_soup', 'en_tart', 'en_steak']);
     expect(sorted(s, 'field.price', 'desc')).toEqual(['en_steak', 'en_tart', 'en_soup', 'en_bread']);
     expect(sorted(s, 'title', 'asc')).toEqual(['en_bread', 'en_soup', 'en_steak', 'en_tart']);
-    // Only Soup has a date: the rest keep their order after it, whichever way.
+    // Steak and Soup have dates, by which they sort; the rest keep their order after them, whichever way.
     const listed = entryListView(s.collections.menu, '', 'all', s.collections).rows.map((r) => r.id);
-    const undated = listed.filter((id) => id !== 'en_soup');
-    expect(sorted(s, 'field.served', 'asc')).toEqual(['en_soup', ...undated]);
-    expect(sorted(s, 'field.served', 'desc')).toEqual(['en_soup', ...undated]);
+    const undated = listed.filter((id) => id !== 'en_soup' && id !== 'en_steak');
+    expect(sorted(s, 'field.served', 'asc')).toEqual(['en_steak', 'en_soup', ...undated]);
+    expect(sorted(s, 'field.served', 'desc')).toEqual(['en_soup', 'en_steak', ...undated]);
     // A choice in its options' order (Starter, Main, Dessert), not its labels'.
     const mains = listed.filter((id) => id === 'en_steak' || id === 'en_bread');
     expect(sorted(s, 'field.course', 'asc')).toEqual(['en_soup', ...mains, 'en_tart']);
@@ -176,6 +181,12 @@ describe('the collection table view', () => {
     // Left empty, a number goes back to its default.
     apply('en_soup', 'field.price', '');
     expect(s.collections.menu.entries.en_soup.values.price).toBeUndefined();
+    // An explicit zero is not the same as none, though the cell shows the default 0 for both.
+    expect(apply('en_soup', 'field.price', '0').ops).toEqual([
+      { type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', values: { price: 0 } }
+    ]);
+    expect(s.collections.menu.entries.en_soup.values.price).toBe(0);
+    expect(plan('en_soup', 'field.price', '0')).toMatchObject({ ok: true, ops: [] });
 
     // The same value sends nothing.
     expect(plan('en_steak', 'field.course', 'dessert')).toMatchObject({ ok: true, ops: [] });
@@ -184,6 +195,21 @@ describe('the collection table view', () => {
     expect(plan('en_steak', 'title', 'x'.repeat(201))).toMatchObject({ ok: false });
     expect(plan('en_steak', 'field.price', 'twelve')).toMatchObject({ ok: false });
     expect(plan('en_steak', 'field.price', '-1')).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.price', '101')).toMatchObject({ ok: false });
+    // Read as a number field reads it: a comma or a unit is refused, never saved as another number.
+    expect(plan('en_steak', 'field.price', '1,5')).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.price', ',')).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.price', '12px')).toMatchObject({ ok: false });
+    // Lengths counted as the operation counts them, in UTF-16 units; a field with no limit of its own has the engine's.
+    expect(plan('en_steak', 'title', '😀'.repeat(101))).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'title', '😀'.repeat(100))).toMatchObject({ ok: true });
+    expect(plan('en_steak', 'field.dish', 'x'.repeat(2001))).toMatchObject({ ok: false });
+    // A required field is never emptied.
+    expect(plan('en_steak', 'field.code', ' ')).toMatchObject({ ok: false });
+    // A date field with a time takes one written after a space, as it reads.
+    apply('en_steak', 'field.sitting', '2026-07-04 18:30');
+    expect(s.collections.menu.entries.en_steak.values.sitting).toBe('2026-07-04T18:30');
+    expect(plan('en_steak', 'field.sitting', '2026-07-04 25:30')).toMatchObject({ ok: false });
     expect(plan('en_steak', 'field.course', 'side')).toMatchObject({ ok: false });
     expect(plan('en_steak', 'field.served', '2026-02-30')).toMatchObject({ ok: false });
     // A passage keeps its lines.
@@ -193,12 +219,31 @@ describe('the collection table view', () => {
     expect(plan('en_gone', 'title', 'x')).toMatchObject({ ok: false, gone: true });
   });
 
+  it('refuses a cell changed since its editing began, rather than writing over that change', () => {
+    let s = site();
+    const from = cellStored(s.collections.menu, s.collections.menu.entries.en_steak, col(s, 'field.price'));
+    expect(from).toBe(32);
+    // Someone else changes the price meanwhile.
+    s = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_steak', values: { price: 40 } }]);
+    const refused = cellPlan(s, 'menu', 'en_steak', 'field.price', '35', { value: from });
+    expect(refused).toMatchObject({ ok: false, conflict: { now: 40 } });
+    expect(!refused.ok && refused.reason).toMatch(/changed meanwhile to “40”/);
+    // Saved again knowing what it holds now, it goes through.
+    expect(cellPlan(s, 'menu', 'en_steak', 'field.price', '35', { value: 40 })).toMatchObject({ ok: true });
+    // A field left to its default is expected as none.
+    const unset = cellStored(s.collections.menu, s.collections.menu.entries.en_bread, col(s, 'field.price'));
+    expect(unset).toBeUndefined();
+    expect(cellPlan(s, 'menu', 'en_bread', 'field.price', '3', { value: unset })).toMatchObject({ ok: true });
+  });
+
   it('lets the host change every scalar cell, a writing guest its drafts within its grant, and no one a source’s', () => {
     const s = site();
     const menu = s.collections.menu;
     const host = tableAccess({ role: null, readOnly: false, paused: false, fromSource: false });
     const collaborator = tableAccess({ role: 'collaborator', readOnly: false, paused: false, fromSource: false });
-    const copy = tableAccess({ role: 'copy-editor', readOnly: true, paused: false, fromSource: false });
+    // As EntryList asks: a copy editor's grant is not a project open read-only.
+    const copy = tableAccess({ role: 'copy-editor', readOnly: false, paused: false, fromSource: false });
+    expect(copy).toBe('copy-editor');
     expect(host).toBe('host');
     expect(tableAccess({ role: null, readOnly: true, paused: false, fromSource: false })).toBe('none');
     expect(tableAccess({ role: null, readOnly: false, paused: false, fromSource: true })).toBe('none');
@@ -207,6 +252,8 @@ describe('the collection table view', () => {
     const can = (access: ReturnType<typeof tableAccess>, id: string, key: string) => cellEditable(access, col(s, key), menu.entries[id]);
     expect(can(host, 'en_soup', 'status')).toBe(true);
     expect(can(host, 'en_soup', 'field.photo')).toBe(false);
+    expect(can('none', 'en_tart', 'title')).toBe(false);
+    expect(can('none', 'en_tart', 'field.dish')).toBe(false);
     // A published entry is the host's.
     expect(can(collaborator, 'en_soup', 'field.price')).toBe(false);
     expect(can(collaborator, 'en_tart', 'field.price')).toBe(true);
@@ -231,6 +278,8 @@ describe('the collection table view', () => {
     const cols: EntryColumn[] = entryColumns(synced.collections.menu);
     expect(cols.length).toBeGreaterThan(3);
     expect(cellPlan(synced, 'menu', 'en_soup', 'title', 'Broth')).toMatchObject({ ok: false, gone: true });
+    expect(cellPlan(synced, 'menu', 'en_soup', 'field.price', '9')).toMatchObject({ ok: false, gone: true });
+    expect(cellPlan(synced, 'menu', 'en_tart', 'status', 'published')).toMatchObject({ ok: false, gone: true });
   });
 });
 
@@ -254,6 +303,11 @@ describe('the remembered entry view', () => {
     rememberEntryView('p1', 'menu', 'list');
     expect(rememberedEntryView('p1', 'menu')).toBe('list');
     expect(rememberedEntryView(undefined, 'menu')).toBe('list');
+    // With no project to keep it for, nothing is kept.
+    rememberEntryView(undefined, 'menu', 'table');
+    rememberEntryView('', 'menu', 'table');
+    expect(rememberedEntryView('', 'menu')).toBe('list');
+    expect(rememberedEntryView('undefined', 'menu')).toBe('list');
   });
 
   it('falls back to List where storage throws', () => {
@@ -269,6 +323,7 @@ describe('the remembered entry view', () => {
       }
     });
     expect(() => rememberEntryView('p1', 'menu', 'table')).not.toThrow();
+    expect(() => rememberEntryView('p1', 'menu', 'list')).not.toThrow();
     expect(rememberedEntryView('p1', 'menu')).toBe('list');
   });
 });
