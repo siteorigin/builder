@@ -616,7 +616,7 @@ try {
   await gw.locator('.welcome').waitFor({ timeout: 15000 });
   assert.deepEqual(await remoteState(), { phase: 'idle', ended: { reason: 'ended', message: 'The host ended the live session.' } });
   await gw.getByText('The host ended the live session.').waitFor();
-  await hw.getByRole('dialog', { name: 'Share a live session' }).waitFor();
+  await hw.getByRole('dialog', { name: 'Share', exact: true }).waitFor();
   await closeShare();
   assert.equal(await hw.locator('.ov-peers [data-peer]').count(), 0, 'nothing of anyone’s shows on the host’s canvas');
 

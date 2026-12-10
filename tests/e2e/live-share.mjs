@@ -76,11 +76,11 @@ try {
   });
 
   step('Share starts a live session and copies its invite link');
-  assert.equal(await share().getAttribute('aria-label'), 'Share: start a live session');
+  assert.equal(await share().getAttribute('aria-label'), 'Share this project');
   assert.equal(await share().getAttribute('aria-haspopup'), 'dialog');
   let dialog = await openShare();
   assert.equal(await dialog.getAttribute('role'), 'dialog');
-  assert.equal(await win.getByRole('dialog', { name: 'Share a live session' }).count(), 1, 'the popover is named');
+  assert.equal(await win.getByRole('dialog', { name: 'Share', exact: true }).count(), 1, 'the popover is named');
   assert.equal(await share().getAttribute('aria-controls'), await dialog.getAttribute('id'));
   // Focus starts in the popover, which is not modal: the toolbar stays reachable.
   assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus moves into the popover');
@@ -264,8 +264,8 @@ try {
   await ann.guest.closed();
   await eventually(async () => assert.equal((await hostState()).phase, 'idle'));
   assert.equal(await win.locator('.ov-peers [data-peer]').count(), 0, 'nothing of anyone’s shows once the session ends');
-  await win.getByRole('dialog', { name: 'Share a live session' }).waitFor();
-  assert.equal(await share().getAttribute('aria-label'), 'Share: start a live session');
+  await win.getByRole('dialog', { name: 'Share', exact: true }).waitFor();
+  assert.equal(await share().getAttribute('aria-label'), 'Share this project');
   await closeShare();
 
   step('closing the project ends a running session for everyone');
@@ -285,7 +285,7 @@ try {
 
   step('the reopened project starts with no session');
   await createProject(win, { name: 'Second Site', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
-  assert.equal(await share().getAttribute('aria-label'), 'Share: start a live session');
+  assert.equal(await share().getAttribute('aria-label'), 'Share this project');
   assert.equal(await share().locator('.share-badge').count(), 0);
   assert.equal(await win.locator('.share-popover').count(), 0);
 

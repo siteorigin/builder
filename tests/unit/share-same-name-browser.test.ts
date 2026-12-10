@@ -186,16 +186,70 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy (2)']);
   });
 
-  it('points to Client review pages before a session is started, and opens them in Publish (#4210)', async () => {
+  it('offers Live session, Client review and Contributors as peer ways to share, each opening its own (#4210, #5313)', async () => {
     const p = await open([]);
     await p.evaluate(`window.__store.setState({ live: { phase: 'idle', lastError: null } })`);
-    await p.getByRole('button', { name: 'Start live session' }).waitFor();
-    expect(await p.locator('.share-review-hint').innerText()).toContain('No live session needed');
-    await p.getByRole('button', { name: 'Client review pages…' }).click();
+    const dialog = p.getByRole('dialog', { name: 'Share', exact: true });
+    await dialog.waitFor();
+    const tabs = dialog.getByRole('tablist', { name: 'Ways to share' }).getByRole('tab');
+    expect(await tabs.allInnerTexts()).toEqual(['Live session', 'Client review', 'Contributors']);
+    const selected = () => dialog.locator('[role="tab"][aria-selected="true"]').innerText();
+    // Live session first, where focus begins; Tab goes on into its panel.
+    expect(await selected()).toBe('Live session');
+    await expect.poll(() => p.evaluate('document.activeElement?.getAttribute("role")')).toBe('tab');
+    expect(await p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Live session');
+    expect(await dialog.getByRole('tabpanel').innerText()).toContain('only while SiteOrigin Builder stays open');
+    // A length chosen stays chosen while the other ways are looked at.
+    await dialog.getByRole('radio', { name: '8 hours' }).click();
+    await dialog.getByRole('tab', { name: 'Contributors' }).click();
+    await dialog.getByRole('tab', { name: 'Live session' }).click();
+    expect(await dialog.getByRole('radio', { name: '8 hours' }).getAttribute('aria-checked')).toBe('true');
+
+    // Client review: its own words and button, which opens Client review pages in Publish.
+    await dialog.getByRole('tab', { name: 'Client review' }).click();
+    expect(await selected()).toBe('Client review');
+    const review = dialog.getByRole('tabpanel', { name: 'Client review' });
+    expect(await review.innerText()).toContain('without a live session');
+    expect(await dialog.getByRole('button', { name: 'Start live session' }).count()).toBe(0);
+    await review.getByRole('button', { name: 'Choose review pages…' }).click();
     expect(await p.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', section: 'review' });
     expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
     // Focus waits on the Share button, where the dialog it opens returns it.
     expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
+
+    // Opened again, it shows the way last chosen, where the keyboard starts; the arrow keys move between them.
+    await p.evaluate(`window.__store.setState({ modal: null, shareOpen: true })`);
+    await dialog.waitFor();
+    expect(await selected()).toBe('Client review');
+    const focused = () => p.evaluate('document.activeElement?.getAttribute("role") + ":" + document.activeElement?.textContent?.trim()');
+    await expect.poll(focused).toBe('tab:Client review');
+    await p.keyboard.press('ArrowRight');
+    expect(await selected()).toBe('Contributors');
+    expect(await focused()).toBe('tab:Contributors');
+    // Every tab names a panel that is there, the chosen one alone shown.
+    expect(
+      await p.evaluate(
+        `[...document.querySelectorAll('.share-popover [role="tab"]')].map((t) => { const panel = document.getElementById(t.getAttribute('aria-controls') ?? ''); return [panel?.getAttribute('role'), panel?.hidden]; })`
+      )
+    ).toEqual([
+      ['tabpanel', true],
+      ['tabpanel', true],
+      ['tabpanel', false]
+    ]);
+    const writers = dialog.getByRole('tabpanel', { name: 'Contributors' });
+    expect(await writers.innerText()).toContain('up to 30 days');
+    await writers.getByRole('button', { name: 'Contributor links…' }).click();
+    expect(await p.evaluate('window.__store.getState().modal')).toEqual({ kind: 'contributors', opening: 'w1' });
+    expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
+    expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
+
+    // And back to Live session, where Start is again; Escape puts Share away, focus on its button.
+    await p.evaluate(`window.__store.setState({ modal: null, shareOpen: true })`);
+    await dialog.getByRole('tab', { name: 'Live session' }).click();
+    expect(await dialog.getByRole('button', { name: 'Start live session' }).count()).toBe(1);
+    await p.keyboard.press('Escape');
+    await expect.poll(() => p.evaluate('window.__store.getState().shareOpen')).toBe(false);
+    await expect.poll(() => p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
   });
 
   it('draws Copy link as tall as the invite link (#3389)', async () => {

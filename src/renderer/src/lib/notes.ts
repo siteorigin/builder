@@ -144,6 +144,11 @@ export async function addNote(text: string, wholePage: string | null = null): Pr
           ...(wholePage !== null && noteElementKey(place) === wholePage ? { target: null } : {}),
           viewportWidth: s.viewport
         };
+  return addNoteAt(opening, draft);
+}
+
+/** Leave the note `draft` describes in `opening` (a comment pin saved as one, #5313). True once it is kept. */
+export async function addNoteAt(opening: string, draft: NoteDraft): Promise<boolean> {
   return took(await api.notes.add(opening, draft).catch(failed), opening);
 }
 

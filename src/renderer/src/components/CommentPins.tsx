@@ -31,6 +31,7 @@ import {
   MessageSquarePlus,
   RotateCcw,
   Send,
+  StickyNote,
   Trash2,
   X,
   type LucideIcon
@@ -58,6 +59,7 @@ import {
   openPin,
   pagePins,
   pinKey,
+  pinNoteDraft,
   pinTally,
   removePinCrop,
   reopenPin,
@@ -71,6 +73,7 @@ import {
   withPinIncluded
 } from '../lib/comment-pins';
 import { pointPin } from '../lib/canvas-capture';
+import { savePinAsNote } from '../lib/pin-notes';
 import {
   draftOffset,
   editedDraft,
@@ -91,6 +94,7 @@ import { ImageChips } from './ChatImages';
 import { ScreenshotChips } from './ScreenshotChips';
 import { Tooltip } from './Tooltip';
 import { useMenu } from './ui';
+import { aiUnconnected } from '../lib/ai-features';
 import './CommentPins.css';
 
 /** How far the pointer goes before a press on a marker is a drag, in pixels. */
@@ -417,13 +421,21 @@ function SentPinCard({ pin, marker }: { pin: CommentPin; marker: () => HTMLEleme
   );
 }
 
-/** The editor beside the open pin: its comment (with `@` mentions), its images, its crop, Send's choice and Delete. */
+/** What Save as note says it does (#5313), beside the reason it can't when it can't. */
+const NOTE_SAYS = 'In Notes & tasks, on this element at this width. Guests in a live session can read notes.';
+
+/**
+ * The editor beside the open pin: its comment (with `@` mentions), its images, its crop, Send's choice, Delete, and Save
+ * as note.
+ */
 function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const st = useStore((s) => s.snapshot?.state);
   const cropping = useStore((s) => !!s.pinCrops[pin.id]);
+  const noProvider = useStore((s) => aiUnconnected(s.providers, s.settings?.ai.provider));
   const content = pin.draft ?? pin.saved;
+  const asNote = pinNoteDraft(pin);
   const shown = shownDraft(content.text);
   const [caret, setCaret] = useState<number | null>(null);
   const [shut, setShut] = useState<number | null>(null);
@@ -641,9 +653,25 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
             <Trash2 />
           </button>
         </Tooltip>
-        {/* Done keeps what the pin says, so it is the primary; Cancel on a pin with nothing to keep only closes it (#5245). */}
+      </div>
+      <div className="comment-pin-foot comment-pin-actions">
+        <span className="grow" />
+        {/* Saved to Notes & tasks as a note on its element (#5313): the way to keep it with no AI to send it to, where it
+            is the primary. */}
+        <Tooltip label="Save as a note" state={'error' in asNote ? asNote.error : NOTE_SAYS}>
+          <button
+            type="button"
+            className={`btn btn-sm${noProvider ? ' btn-primary' : ''}`}
+            aria-disabled={'error' in asNote || undefined}
+            onClick={() => void savePinAsNote(pin.id)}
+          >
+            <StickyNote aria-hidden="true" /> Save as note
+          </button>
+        </Tooltip>
+        {/* Done keeps what the pin says, so it is the primary (but for Save as note with no AI to send to); Cancel on a pin
+            with nothing to keep only closes it (#5245). */}
         {everKept(pin) || content.text.trim() || content.assetIds.length ? (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => closePin()}>
+          <button type="button" className={`btn btn-sm${noProvider ? '' : ' btn-primary'}`} onClick={() => closePin()}>
             Done
           </button>
         ) : (
@@ -665,6 +693,7 @@ export function CommentPinBar() {
   const pageId = useStore((s) => s.pageId);
   const here = useStore((s) => scopeForWidth(s.viewport));
   const handed = useStore((s) => !!s.chatRequest?.pins);
+  const noProvider = useStore((s) => aiUnconnected(s.providers, s.settings?.ai.provider));
   const st = useStore((s) => s.snapshot?.state);
   const menu = useMenu();
   if (!on) return null;
@@ -766,7 +795,15 @@ export function CommentPinBar() {
       )}
       <Tooltip
         label={sendable.length ? `Send ${plural(sendable.length, 'pin', 'pins')} to the AI` : 'Send pins to the AI'}
-        state={handed ? 'Waiting in the AI chat' : sendable.length ? 'As one message, with their crops' : 'Add a comment to a pin first'}
+        state={
+          handed
+            ? 'Waiting in the AI chat'
+            : noProvider
+              ? 'No AI provider is connected yet. A pin can be saved as a note instead, from its editor.'
+              : sendable.length
+                ? 'As one message, with their crops'
+                : 'Add a comment to a pin first'
+        }
         side="top"
       >
         <button type="button" aria-disabled={!sendable.length || undefined} onClick={() => sendable.length && sendPins()}>

@@ -137,7 +137,7 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await setLive(p, idle);
     await answer(p, { ok: false, message: MISMATCH });
     // Said in Share's start view, below the button that was pressed.
-    const alert = p.locator('.share-popover .share-body > .share-start ~ .share-error[role="alert"]');
+    const alert = p.locator('.share-popover .share-mode > .share-start ~ .share-error[role="alert"]');
     await expect.poll(() => alert.innerText()).toBe(MISMATCH);
     expect(await start(p).isEnabled()).toBe(true);
     expect(await toasts(p)).toEqual([]);
@@ -151,6 +151,29 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await setLive(p, idle);
     await expect.poll(() => alert.innerText()).toBe('The relay could not read a message from SiteOrigin Builder.');
     expect(await start(p).isEnabled()).toBe(true);
+    expect(await toasts(p)).toEqual([]);
+  });
+
+  it('keeps a start under way, and comes back to Live session to say it failed, when another way to share is looked at (#5313)', async () => {
+    const p = await open();
+    const tab = (name: string) => p.getByRole('tab', { name, exact: true });
+    await start(p).click();
+    await expect.poll(() => starts(p)).toBe(1);
+    // Looked away and back before main says it is starting: Start is still the start under way, not a second one.
+    await tab('Client review').click();
+    await tab('Live session').click();
+    expect(await start(p).isDisabled()).toBe(true);
+    // Looked away when it fails, focus on that way's action: Live session comes back, the failure beside Start, and the
+    // keyboard on its tab.
+    await tab('Contributors').click();
+    await p.getByRole('button', { name: 'Contributor links…' }).focus();
+    await answer(p, { ok: false, message: MISMATCH });
+    await expect.poll(() => tab('Live session').getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Live session');
+    await expect
+      .poll(() => p.locator('.share-popover [role="tabpanel"]:not([hidden]) .share-error[role="alert"]').innerText())
+      .toBe(MISMATCH);
+    await expect.poll(() => start(p).isEnabled()).toBe(true);
     expect(await toasts(p)).toEqual([]);
   });
 

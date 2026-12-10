@@ -268,7 +268,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const seen = await pick(query);
     expect(seen.modal).toBeNull();
     expect(seen.shareOpen).toBe(true);
-    await expect.poll(() => page.getByRole('heading', { name: 'Share a live session' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Share', exact: true }).isVisible()).toBe(true);
     // Still open frames later, and holding focus: closing the menu did not close it again.
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))');
     expect(((await page.evaluate('window.__store()')) as Seen).shareOpen).toBe(true);

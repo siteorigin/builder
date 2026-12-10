@@ -6,7 +6,9 @@ import type { BridgeDesc } from '@shared/model';
 import { refExists, refFromDesc, refLabel, selectionFromChain } from '@shared/model';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { ChatContext, ChatMention } from '@shared/api';
-import { MAX_MENTIONS, messageMentions, sameMention } from '@shared/chat-mentions';
+import { MAX_MENTIONS, mentionSpans, messageMentions, sameMention } from '@shared/chat-mentions';
+import { normalizeNoteText, NOTE_TEXT_MAX } from '@shared/live/notes';
+import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import type { ChatScreenshot } from '@shared/chat-screenshots';
 import {
   emptyContent,
@@ -15,6 +17,7 @@ import {
   NO_COMMENT_PINS,
   pinBatchText,
   pinBreakpoint,
+  pinContent,
   type CommentPin,
   type CommentPinsState,
   pinRunLive,
@@ -343,6 +346,52 @@ export function pinBatch(
     mode: 'edit'
   };
   return { text: pinBatchText(sentPins), context, sent: pins.map((p) => ({ id: p.id, key: sentKey(p) })) };
+}
+
+/** A pin's words as a note says them (#5313): each `@` mention as its name, as the pin's editor shows it. */
+const mentionsAsNames = (text: string): string => {
+  let out = '';
+  let at = 0;
+  for (const s of mentionSpans(text)) {
+    out += `${text.slice(at, s.start)}@${s.mention.label}`;
+    at = s.end;
+  }
+  return out + text.slice(at);
+};
+
+/** What a pin saved to Notes & tasks leaves there (#5313): a note on its element, at the width it was dropped at. */
+export interface PinNoteDraft {
+  text: string;
+  pageId: string;
+  target: ElementRef;
+  viewportWidth?: number;
+}
+
+/**
+ * The note a pin is saved as (#5313): its words (what its editor holds, as Send takes them) on one line, on its page
+ * and element, at its width. A reason instead when it can't be one: a note keeps words alone, up to NOTE_TEXT_MAX
+ * characters, so a pin with images, with nothing written, or with more to say is left to change first, never cut.
+ */
+export function pinNoteDraft(pin: CommentPin): PinNoteDraft | { error: string } {
+  if (pin.sent) return { error: 'This pin was sent to the AI. Reopen it to save it as a note.' };
+  const content = pinContent(pin);
+  if (content.assetIds.length) return { error: 'A note keeps words only. Remove the attached images first.' };
+  const words = mentionsAsNames(content.text);
+  if (!words.trim()) return { error: 'Write a comment on the pin first.' };
+  const text = normalizeNoteText(words);
+  if (text === null) {
+    const length = [...words.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
+    return length > NOTE_TEXT_MAX
+      ? { error: `A note says up to ${NOTE_TEXT_MAX} characters, and this comment has ${length}. Shorten it first.` }
+      : { error: 'This comment has characters a note can’t keep. Change it first.' };
+  }
+  const width = Math.round(pin.viewport);
+  return {
+    text,
+    pageId: pin.pageId,
+    target: structuredClone(pin.target),
+    ...(width >= MIN_VIEWPORT_WIDTH && width <= MAX_VIEWPORT_WIDTH ? { viewportWidth: width } : {})
+  };
 }
 
 /**

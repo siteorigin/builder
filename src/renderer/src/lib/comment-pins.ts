@@ -49,7 +49,8 @@ import {
   endedStatus,
   withRunStatus,
   withPinReopened,
-  withoutDonePins
+  withoutDonePins,
+  withoutPin
 } from './comment-pin-state';
 
 export * from './comment-pin-state';
@@ -69,6 +70,12 @@ export function commentModeRefusal(s: State = getState()): string | null {
     return 'Comment pins go on a page being edited on the canvas.';
   return null;
 }
+
+/**
+ * The pins being saved as notes (#5313): each holds still until main has kept its note or refused it, so nothing
+ * opens, moves or sends it meanwhile, and a second press waits for the first.
+ */
+const savingNotes = new Set<string>();
 
 /** Whether Comment pin mode is on in the open project. */
 export const commentModeOn = (s: Pick<State, 'commentMode' | 'snapshot'>): boolean =>
@@ -104,7 +111,7 @@ export const toggleCommentMode = () => (commentModeOn(getState()) ? exitCommentM
  */
 export function openPin(id: string | null) {
   const s = getState();
-  if (s.openPin === id) return;
+  if (s.openPin === id || (id && savingNotes.has(id))) return;
   const pins = withPinOpened(s.commentPins, s.openPin, id);
   setState({ openPin: id && pins.pins.some((p) => p.id === id) ? id : null, commentPins: pins });
 }
@@ -231,6 +238,7 @@ export function movePin(
   scroll: { x: number; y: number },
   nths: readonly number[] = []
 ): boolean {
+  if (savingNotes.has(id)) return false;
   const s = getState();
   const pin = s.commentPins.pins.find((p) => p.id === id);
   if (!pin || !commentModeOn(s) || !s.snapshot || pin.pageId !== s.pageId) return false;
@@ -358,7 +366,13 @@ export function sendPins(): boolean {
   // so what is sent is what the pin shows.
   const pins = withDraftsKept(s.commentPins, pageId);
   if (pins !== s.commentPins) setState({ commentPins: pins });
-  const batch = pinBatch(snap.state, pageId, sendablePins(pins, pageId), s.viewport);
+  // A pin being saved as a note is that note's.
+  const batch = pinBatch(
+    snap.state,
+    pageId,
+    sendablePins(pins, pageId).filter((p) => !savingNotes.has(p.id)),
+    s.viewport
+  );
   if ('error' in batch) return (toast(batch.error, 'info'), false);
   setState({
     chatRequest: {
@@ -386,6 +400,27 @@ export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | unde
   const open = s.openPin ? next.pins.find((p) => p.id === s.openPin) : undefined;
   setState({ commentPins: next, ...(s.openPin && (!open || open.sent) ? { openPin: null } : {}) });
   reconcileSentPins(run.conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Saved as a note (#5313, lib/pin-notes)
+// ---------------------------------------------------------------------------
+
+/** Hold a pin still while it is saved as a note (see `savingNotes`): false when it is already held. */
+export function holdPin(id: string): boolean {
+  if (savingNotes.has(id)) return false;
+  savingNotes.add(id);
+  return true;
+}
+
+/** Let a pin held by `holdPin` go. */
+export const releasePin = (id: string): void => void savingNotes.delete(id);
+
+/** Take a pin saved as a note off the page, its crop with it. */
+export function dropSavedPin(id: string) {
+  stopCrop(id);
+  const s = getState();
+  setState({ commentPins: withoutPin(s.commentPins, id), ...(s.openPin === id ? { openPin: null } : {}) });
 }
 
 // ---------------------------------------------------------------------------

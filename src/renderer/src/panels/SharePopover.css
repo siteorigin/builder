@@ -310,12 +310,14 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .share-popover .share-review-link {
-    display: inline;
-    min-height: 0;
-    padding: 0;
-    font-size: inherit;
-    text-decoration: underline;
+  /* One way to share's panel (#5313), under the switch between them: its words, then what starts it. */
+  .share-popover .share-mode {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .share-popover .share-mode[hidden] {
+    display: none;
   }
   .share-popover .segmented.full button {
     flex: 1 1 0;

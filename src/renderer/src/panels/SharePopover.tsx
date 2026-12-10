@@ -9,8 +9,10 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  FileImage,
   FileText,
   Lock,
+  PenLine,
   Radio,
   RefreshCw,
   TriangleAlert,
@@ -29,6 +31,7 @@ import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
 import { selectPage } from '../lib/actions';
+import { shareMode, type ShareMode } from '../lib/share-mode';
 import { openContributors } from './ContributorsDialog';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { presenceWhere } from '../lib/remote-view';
@@ -108,7 +111,10 @@ export function ShareControl({ compact }: { compact?: boolean }) {
   const people = hasRoom(live) ? admittedGuests(live).length : 0;
   return (
     <>
-      <Tooltip label={pill.kind === 'idle' ? 'Set up a live session' : sentence(pill.label.replace(/^Share: /, ''))}>
+      <Tooltip
+        label={pill.kind === 'idle' ? 'Share this project' : sentence(pill.label.replace(/^Share: /, ''))}
+        state={pill.kind === 'idle' ? 'A live session, client review pages or contributor links' : undefined}
+      >
         <button
           ref={trigger}
           type="button"
@@ -199,8 +205,11 @@ function SharePopover({
   // The editor's own shortcuts stay out of the way while it is open, as for a menu; focus starts on its first control.
   useEffect(() => {
     openMenus.count++;
+    // Idle, the way to share chosen (#5313), so the three ways are where the keyboard starts.
     const first =
-      box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current?.querySelector<HTMLElement>('button, input, select');
+      box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+      box.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+      box.current?.querySelector<HTMLElement>('button, input, select');
     // Where the popover puts focus, not where the person moved: its first control's tooltip has nothing new to say.
     if (first) quietFocus(first, { preventScroll: true });
     lastPress.key = false;
@@ -256,9 +265,15 @@ function SharePopover({
     if (!hadFocus.current || (active && active !== document.body)) return;
     const el = box.current;
     if (!el) return;
-    // The next guest waiting, else the roster, else the popover's first control: in that order, brought into view.
+    // The next guest waiting, else the roster, else the way to share chosen or the popover's first control: in that
+    // order, brought into view.
     const next =
-      ['.live-waiting .live-answers button:not(:disabled)', '.live-roster select:not(:disabled)', '[data-autofocus]']
+      [
+        '.live-waiting .live-answers button:not(:disabled)',
+        '.live-roster select:not(:disabled)',
+        '[role="tab"][aria-selected="true"]',
+        '[data-autofocus]'
+      ]
         .map((q) => el.querySelector<HTMLElement>(q))
         .find(Boolean) ?? el;
     next.focus({ preventScroll: true });
@@ -301,7 +316,7 @@ function SharePopover({
             ) : (
               <Radio aria-hidden="true" className="live-glyph" />
             ))}
-          {hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share a live session'}
+          {live.phase === 'idle' ? 'Share' : 'Live session'}
         </h2>
         {/* The room's way back to requests scrolled out of sight sits here, in the fixed head, over nothing. */}
         <span className="share-head-slot" />
@@ -339,9 +354,134 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
   return ok;
 }
 
+const SHARE_MODES: Array<{ value: ShareMode; label: string; icon: ReactNode }> = [
+  { value: 'live', label: 'Live session', icon: <Radio aria-hidden="true" /> },
+  { value: 'review', label: 'Client review', icon: <FileImage aria-hidden="true" /> },
+  { value: 'contributors', label: 'Contributors', icon: <PenLine aria-hidden="true" /> }
+];
+
+/** The idle popover (#5313): the three ways to share as peers, a tab each, and the chosen one's words and action. */
 function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
+  const [mode, setMode] = useState<ShareMode>(shareMode.last);
+  // Kept here, so a length chosen stays chosen, and a start under way stays under way, while another way is looked at.
   const [duration, setDuration] = useState<SessionDuration>('2h');
   const [starting, setStarting] = useState(false);
+  const failure = useStore((s) => s.shareStartFailure);
+  const base = useId();
+  const choose = (m: ShareMode) => {
+    shareMode.last = m;
+    setMode(m);
+  };
+  // A start that fails is said beside Start: Live session comes back to say it, whichever way was being looked at.
+  // Focus in a panel the failure took away (its action) goes to Live session's tab once it shows, so the popover keeps
+  // the keyboard.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!failure) return;
+    refocus.current = shareMode.last !== 'live';
+    shareMode.last = 'live';
+    setMode('live');
+  }, [failure]);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('.share-popover [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [mode]);
+  // Focus goes back to Share first, so the dialog a mode opens returns there when it closes, not to a button that is gone.
+  const handOff = () => {
+    if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
+    setState({ shareOpen: false });
+  };
+  const panel = (m: ShareMode) =>
+    m === 'live' ? (
+      <LiveStart
+        duration={duration}
+        setDuration={setDuration}
+        starting={starting}
+        start={() => {
+          setStarting(true);
+          void startLive(duration).finally(() => setStarting(false));
+        }}
+      />
+    ) : m === 'review' ? (
+      <>
+        <p className="share-lead">
+          Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one file they
+          open in any browser.
+        </p>
+        <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
+        <button
+          type="button"
+          className="btn btn-primary share-start"
+          data-autofocus
+          onClick={() => {
+            handOff();
+            setState({ modal: { kind: 'export', section: 'review' } });
+          }}
+        >
+          <FileImage aria-hidden="true" /> Choose review pages…
+        </button>
+      </>
+    ) : (
+      <>
+        <p className="share-lead">
+          Give writers a personal link to draft posts and pages in their browser. What they send comes to you to review, unless you trust
+          their link to apply it.
+        </p>
+        <p className="share-hint">While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
+        <button
+          type="button"
+          className="btn btn-primary share-start"
+          data-autofocus
+          onClick={() => {
+            handOff();
+            openContributors();
+          }}
+        >
+          <PenLine aria-hidden="true" /> Contributor links…
+        </button>
+      </>
+    );
+  return (
+    <div className="share-body">
+      <Segmented
+        tabs
+        full
+        label="Ways to share"
+        value={mode}
+        options={SHARE_MODES.map((m) => ({ ...m, controls: `${base}-${m.value}` }))}
+        onChange={choose}
+      />
+      {/* A panel for every tab, so each tab's aria-controls names one; only the chosen one shows, and holds anything. */}
+      {SHARE_MODES.map(({ value }) => (
+        <div
+          key={value}
+          className="share-mode"
+          role="tabpanel"
+          id={`${base}-${value}`}
+          aria-labelledby={`${base}-${value}-tab`}
+          hidden={value !== mode}
+        >
+          {value === mode && panel(value)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Live session's part of the idle popover: its length, and Start. */
+function LiveStart({
+  duration,
+  setDuration,
+  starting,
+  start
+}: {
+  duration: SessionDuration;
+  setDuration: (d: SessionDuration) => void;
+  starting: boolean;
+  start: () => void;
+}) {
   const failure = useStore((s) => s.shareStartFailure);
   const labelId = useId();
   const hintId = useId();
@@ -353,7 +493,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
   }, [now]);
   const ends = new Date(now + SESSION_DURATIONS[duration]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return (
-    <div className="share-body">
+    <>
       <p className="share-lead">
         Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.
       </p>
@@ -377,54 +517,16 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
             : `Ends at ${ends}. You can extend it while it runs.`}
         </span>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary share-start"
-        data-autofocus
-        disabled={starting}
-        onClick={() => {
-          setStarting(true);
-          void startLive(duration).finally(() => setStarting(false));
-        }}
-      >
+      <button type="button" className="btn btn-primary share-start" data-autofocus disabled={starting} onClick={start}>
         <Radio aria-hidden="true" /> Start live session
       </button>
-      <p className="share-hint share-review-hint">
-        No live session needed to show a client the site: save pictures of chosen pages as one file they can open on their own.{' '}
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost share-review-link"
-          onClick={() => {
-            // Focus goes back to Share first, so the dialog it opens returns there when it closes, not to a link that is gone.
-            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
-            setState({ shareOpen: false, modal: { kind: 'export', section: 'review' } });
-          }}
-        >
-          Client review pages…
-        </button>
-      </p>
-      <p className="share-hint share-contributors-hint">
-        Writers can draft posts and pages from a personal link, and send them while Builder is closed.{' '}
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost share-review-link"
-          onClick={() => {
-            // As above: focus goes back to Share first, so the dialog returns there when it closes.
-            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
-            setState({ shareOpen: false });
-            openContributors();
-          }}
-        >
-          Contributor links…
-        </button>
-      </p>
       {failure && (
         <p className="share-error" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>{failure}</span>
         </p>
       )}
-    </div>
+    </>
   );
 }
 

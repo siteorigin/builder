@@ -299,6 +299,21 @@ try {
     .getByRole('button', { name: /Send 1/ })
     .waitFor();
 
+  step('Save as note keeps the pin in Notes & tasks, on its element, and takes it off the page (#5313)');
+  await markers().first().click();
+  await editor().waitFor();
+  await editor().getByRole('button', { name: 'Save as note' }).click();
+  await editor().waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await markers().count(), 0, 'the pin left the page'));
+  await eventually(async () => assert.deepEqual(workspace().commentPins?.pins ?? [], [], 'and its project'));
+  await win.getByRole('button', { name: 'Show notes' }).click();
+  const noteRow = win.locator('.notes-row:has-text("Make the heading shorter")');
+  await noteRow.waitFor();
+  assert.match(await noteRow.locator('.notes-meta').textContent(), / on Home/);
+  assert.equal(await win.locator('.notes-btn').getAttribute('aria-label'), 'Notes & tasks, 1 note open', 'Notes & tasks counts it');
+  await win.screenshot({ path: join(SHOTS, 'comment-pins-note.png') });
+  await win.keyboard.press('Escape');
+
   step('Exit leaves the mode');
   await bar().getByRole('button', { name: 'Exit' }).click();
   await bar().waitFor({ state: 'detached' });

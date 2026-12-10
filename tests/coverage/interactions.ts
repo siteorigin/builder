@@ -4439,8 +4439,8 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'toolbar:Share',
       'command:share',
-      'dialog:Share a live session › Session length',
-      'dialog:Share a live session › Start live session',
+      'dialog:Share › Session length',
+      'dialog:Share › Start live session',
       'dialog:Live session › Copy',
       'status:Join requests › Admit as Viewer',
       'status:Join requests › Admit as Collaborator',
@@ -4992,6 +4992,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'menu:File > Export…',
       'command:client-review',
+      'dialog:Share › Client review › Choose review pages…',
       'dialog:Export › Client review pages',
       'dialog:Export › Client review › Select all published',
       'dialog:Export › Client review › Clear',
@@ -6637,7 +6638,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Give a writer a link to draft posts or pages, and copy, reissue, trust or revoke it (#4344)',
     start: 'Business site with a Stories collection, its contributor links turned on',
-    routes: ['item:Posts:Contributor links…', 'panel:Share › Contributor links…', 'dialog:Contributor links › New link'],
+    routes: ['item:Posts:Contributor links…', 'dialog:Share › Contributors › Contributor links…', 'dialog:Contributor links › New link'],
     outcome:
       'A link is made from what the owner chose and copied by the main process; each link shows whether the relay has it and whether a browser opened it, offers only the controls it allows, and takes Auto-accept and Auto-deploy only as its role and the project’s host allow',
     scenario: 'unit fixtures · none',
