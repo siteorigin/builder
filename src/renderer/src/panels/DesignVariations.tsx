@@ -404,6 +404,13 @@ export function DesignVariations() {
   useEffect(() => {
     if (adopting && adopting.into !== adoptInto) setAdopting(null);
   }, [adopting, adoptInto]);
+  /** Why nothing can be applied onto conversation `into` now: the chat, or the canvas, has moved on from it. */
+  const movedFrom = (into: string) => {
+    const s = getState();
+    if (s.conversation?.id !== into) return 'Another conversation is open in the chat now, so nothing was applied.';
+    if ((s.snapshot?.canvasBranch ?? null) !== into) return 'The canvas holds another conversation’s design now, so nothing was applied.';
+    return null;
+  };
   const applyWhole = async (b: Board) => {
     const into = adoptInto;
     if (!opening || !into || !b.conversationId) return;
@@ -423,15 +430,16 @@ export function DesignVariations() {
     });
     if (!sure || getState().snapshot?.workspaceKey !== opening) return;
     // Asked again now it is answered: the chat may have opened another conversation, or the AI started, meanwhile.
-    if (getState().conversation?.id !== into)
-      return toast('Another conversation is open in the chat now, so nothing was applied.', 'error');
-    if ((getState().snapshot?.canvasBranch ?? null) !== into)
-      return toast('The canvas holds another conversation’s design now, so nothing was applied.', 'error');
+    const moved = movedFrom(into);
+    if (moved) return toast(moved, 'error');
     const heldNow = adoptHeld(getState());
     if (heldNow) return toast(heldNow, 'error');
     try {
       const review = await api.project.reviewVariation(b.conversationId, into, opening);
       if (!review.ok) return toast(review.message, 'error');
+      // And once it is compared: the chat may have moved while it was.
+      const since = getState().snapshot?.workspaceKey === opening ? movedFrom(into) : 'That project is no longer open.';
+      if (since) return toast(since, 'error');
       const r = await api.project.adoptVariation(review.stamp, { whole: true }, b.title, opening);
       if (!r.ok) return toast(r.message ?? 'That design could not be applied.', 'error');
       if (r.unchanged) return toast('The design on the canvas is already this branch’s.');
@@ -471,15 +479,17 @@ export function DesignVariations() {
     const r = Object.values(runs).find((x) => x.conversationId === id);
     return r ? runLabel(id, r) : null;
   };
-  const branchItems = () =>
-    family.map((c) => ({
+  const branchItems = () => {
+    // Read as the menu draws, so one open as the canvas changes hands names the branch that holds it now.
+    const held = getState().snapshot?.canvasBranch ?? null;
+    return family.map((c) => ({
       id: c.id,
       label: c.title,
       checked: selected.includes(c.id),
       toggle: true,
       // On the canvas, or its request's state (Working, Queued, next), for a branch that may not be on the stage.
-      badge: c.id === onCanvas ? 'On canvas' : (runWords(c.id) ?? undefined),
-      ariaLabel: c.id === onCanvas ? `${c.title}, on canvas` : runWords(c.id) ? `${c.title}, ${runWords(c.id)}` : undefined,
+      badge: c.id === held ? 'On canvas' : (runWords(c.id) ?? undefined),
+      ariaLabel: c.id === held ? `${c.title}, on canvas` : runWords(c.id) ? `${c.title}, ${runWords(c.id)}` : undefined,
       disabled: toggledSelection(selected, c.id, family) === null,
       description: selected.includes(c.id)
         ? selected.length <= MIN_ARTBOARDS
@@ -493,6 +503,7 @@ export function DesignVariations() {
         if (next) setSelected(next);
       }
     }));
+  };
 
   const headingId = `${uid}-heading`;
   return (

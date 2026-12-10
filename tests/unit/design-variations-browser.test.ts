@@ -598,13 +598,14 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.getByRole('button', { name: /3 of 3 branches/ }).click();
     const menu = page.getByRole('menu', { name: 'Branches' });
     expect(await menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refresh', 'Coastal', 'BoldOn canvas']);
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'detached' });
 
     // The site passes to another branch with the chat left where it is (a request that waited its turn starts there):
-    // the ring follows the site.
+    // the ring follows the site, and so does the menu left open.
     await page.evaluate("window.__holds('c_root')");
     await expect.poll(() => ring().getAttribute('data-variation')).toBe('c_root');
+    await expect.poll(() => menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refreshOn canvas', 'Coastal', 'Bold']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
     expect(await use('Bold').count()).toBe(0);
 
     // Once Coastal's design is on the canvas, the others' designs can be applied onto it.
@@ -951,6 +952,29 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
       .toContain('Another conversation is open in the chat now, so nothing was applied.');
     expect(await page.evaluate('window.__adopts.length')).toBe(4);
+  });
+
+  it('applies no whole design whose comparison answers after the canvas passed to another branch (#5398)', async () => {
+    await shown();
+    const review = { ok: true, stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'c'.repeat(64), revision: 1 }, diff: {} };
+    await page.evaluate(
+      "window.__review = new Promise((r) => (window.__compared = r)); window.__adopted = { ok: true, revision: 2, entryId: 'e1' }; 0"
+    );
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__reviews.length')).toBe(1);
+    // A request that waited its turn starts in Brand refresh while the designs are compared: the canvas is its now.
+    await page.evaluate("window.__holds('c_root')");
+    await page.evaluate(`window.__compared(${JSON.stringify(review)})`);
+    await expect
+      .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('The canvas holds another conversation’s design now, so nothing was applied.');
+    expect(await page.evaluate('window.__adopts.length')).toBe(0);
   });
 
   it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {
