@@ -662,6 +662,36 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(async () => (await asked()).length).toBe(8);
     expect((await asked()).slice(6).map((a) => a.request.page)).toEqual([{ pageId: 'p_home' }, { pageId: 'p_home' }]);
   });
+  it('waits for a board put back to say what its design has before the page chosen gives way (#5404)', async () => {
+    await shown();
+    const select = page.getByLabel('Page');
+    await select.selectOption('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5, 'missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="missing"]').count()).toBe(2);
+    const toggle = async (name: string) => {
+      await page.getByRole('button', { name: /of 3 branches/ }).click();
+      await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name }).click();
+      await page.keyboard.press('Escape');
+    };
+    // Coastal taken off and put back (its branch may have the page by now), then the only board with it taken off.
+    await toggle('Coastal');
+    await expect.poll(() => cards().count()).toBe(2);
+    await toggle('Coastal');
+    await expect.poll(async () => (await asked()).length).toBe(7);
+    await toggle('Brand refresh');
+    await expect.poll(() => cards().count()).toBe(2);
+    await settled();
+    expect(await select.inputValue()).toBe('p_about');
+    // It has the page now: the page chosen stays.
+    await answer(6);
+    await expect.poll(() => page.locator('.variations-card[data-variation="c_coastal"]').getAttribute('data-state')).toBe('ready');
+    await settled();
+    expect(await select.inputValue()).toBe('p_about');
+  });
+
   it('applies what is ticked of a branch from its artboard, and its whole design once confirmed (#5177)', async () => {
     await shown();
     const review = {

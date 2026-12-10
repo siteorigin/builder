@@ -222,6 +222,13 @@ export function DesignVariations() {
   );
 
   const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
+  // A board taken off forgets what its design had: put back, it says again before the page shown can give way.
+  useEffect(() => {
+    setPagesOf((was) => {
+      const kept = Object.fromEntries(Object.entries(was).filter(([key]) => boards.some((b) => b.key === key)));
+      return Object.keys(kept).length === Object.keys(was).length ? was : kept;
+    });
+  }, [boards]);
   // The editor going to another page, or to the one it shows again (Pages, the AI showing one, a link followed in the
   // preview), shows it on every artboard (#5404), as the top bar and the chat's scope name it. Not as the stage opens.
   const went = useRef({ page: canvasPage, reveal });
