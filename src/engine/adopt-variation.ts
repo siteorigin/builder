@@ -24,6 +24,7 @@ import { codeImports } from './code-imports';
 import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
 import { settleTranslationReview } from './translation-review';
 import { placePage } from './page-place';
+import { effectiveTokens } from './effective-tokens';
 
 /** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
 export interface AdoptedPick {
@@ -68,7 +69,7 @@ export function adoptPicked(current: ProjectState, source: ProjectState, pick: V
   // Styles first, so the sections and pages picked use them, and a palette turned on is made from them.
   if (picked.size || pick.colorScheme) {
     if (source.site.themeId !== current.site.themeId) fail(otherThemeRefusal(from));
-    const known = new Set([...tokenIds(current), ...tokenIds(source)]);
+    const known = new Set([...effectiveTokens(current), ...effectiveTokens(source)].map((t) => t.id));
     for (const id of picked) {
       if (!known.has(id)) fail(`${quoted(from)} has no style ${quoted(id)}.`);
       takeToken(ctx, id);

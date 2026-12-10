@@ -1,0 +1,213 @@
+/**
+ * Adopting a design variation in a project (#5177, src/main/project/session-adopt.ts): a branch's design reviewed
+ * against the site on the canvas, then its whole design or what was picked of it applied as one History step of the
+ * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AssetRecord } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
+import { createStarterState } from '@catalogue/starters';
+import { ProjectSession } from '../../src/main/project/session';
+
+const dirs: string[] = [];
+const open: ProjectSession[] = [];
+afterEach(async () => {
+  for (const s of open.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+const heads = (dir: string) =>
+  (
+    JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+      branches?: Record<string, { base: string | null; head: string | null }>;
+    }
+  ).branches ?? {};
+const chatFile = (dir: string, id: string) => {
+  mkdirSync(join(dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
+  writeFileSync(join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`), JSON.stringify({ id, title: id, createdAt: '', messages: [] }));
+};
+async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
+  const r = await p;
+  expect(r.error?.message).toBeUndefined();
+  expect(r.ok).toBe(true);
+}
+const FILES = ['shore-1a2b3c4d.png', 'shore-1a2b3c4d-480w.png'];
+const shore: AssetRecord = {
+  id: 'a_shore',
+  name: 'shore',
+  file: `static/assets/${FILES[0]}`,
+  mime: 'image/png',
+  bytes: 1000,
+  hash: '1a2b3c4d',
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  variants: [{ width: 480, file: `static/assets/${FILES[1]}` }]
+};
+
+/**
+ * A project open on conversation c_a, with two branches forked from it: c_b, whose design has a new brand and accent
+ * colour, and c_c, whose Home has a new first section showing an imported image. The canvas is c_a's design again.
+ */
+async function variations() {
+  const dir = mkdtempSync(join(tmpdir(), 'so-adopt-'));
+  dirs.push(dir);
+  const s = await ProjectSession.create(dir, createStarterState('business', 'Coast', false));
+  open.push(s);
+  for (const id of ['c_a', 'c_b', 'c_c']) chatFile(dir, id);
+  mkdirSync(join(dir, 'static/assets'), { recursive: true });
+  for (const f of FILES) writeFileSync(join(dir, 'static/assets', f), Buffer.alloc(1000, 1));
+  const home = s.state.site.homePageId;
+  await s.ownBranch('c_a');
+  await ok(s.apply({ operations: [{ type: 'site.update', name: 'Coast' }] }, { label: 'Rename site' }));
+  for (const child of ['c_b', 'c_c']) {
+    const start = await s.forkStart('c_a');
+    await s.forkRecord(start, 'c_a', child, null, null);
+  }
+  await s.ownBranch('c_b');
+  await ok(
+    s.apply(
+      {
+        operations: [
+          { type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' },
+          { type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }
+        ]
+      },
+      { label: 'Bold colours' }
+    )
+  );
+  await s.ownBranch('c_c');
+  await ok(s.undo());
+  const owner = { kind: 'page' as const, id: home };
+  const section: EditOperation[] = [
+    { type: 'asset.add', asset: shore },
+    { type: 'node.insert', owner, parentId: null, index: 0, newNodeId: 'n_shore', componentId: 'layout.section' },
+    { type: 'node.insert', owner, parentId: 'n_shore', slot: 'content', newNodeId: 'n_shorepic', primitive: 'image' },
+    { type: 'node.setContent', owner, nodeId: 'n_shorepic', field: 'image', value: { assetId: 'a_shore', alt: 'The shore' } }
+  ];
+  await ok(s.apply({ operations: section }, { label: 'Shore section' }));
+  await s.ownBranch('c_a');
+  await ok(s.undo());
+  expect(s.state.assets.assets.a_shore).toBeUndefined();
+  return { dir, s, home };
+}
+
+/** The review of `from`'s design into c_a, which must be one. */
+async function review(s: ProjectSession, from: string) {
+  const r: VariationReview = await s.reviewVariation(from, 'c_a');
+  if (!r.ok) throw new Error(r.message);
+  return r;
+}
+
+describe('adopting a design variation (#5177)', () => {
+  it('reviews what applying a branch would change on the canvas, and changes nothing', async () => {
+    const { dir, s } = await variations();
+    const before = { revision: s.revision, heads: heads(dir) };
+    const r = await review(s, 'c_b');
+    expect(r.stamp).toEqual({ conversationId: 'c_b', into: 'c_a', head: heads(dir).c_b.head, revision: s.revision });
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(expect.arrayContaining(['color.accent', 'color.brand']));
+    expect(r.diff.pages).toEqual([]);
+    expect(r.otherTheme).toBeUndefined();
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(await s.reviewVariation('c_a', 'c_a')).toEqual({ ok: false, message: 'That design is the one on the canvas.' });
+    expect(await s.reviewVariation('c_nope', 'c_a')).toEqual({ ok: false, message: 'That design is no longer in this project.' });
+  });
+
+  it('picks a colour from one branch, then a section from another with its image, each one step that leaves both branches as they were', async () => {
+    const { dir, s, home } = await variations();
+    const { c_b, c_c } = heads(dir);
+    const accent = s.state.tokens.overrides['color.accent'];
+
+    const colours = await s.adoptVariation((await review(s, 'c_b')).stamp, { tokens: ['color.brand'] }, 'Bold');
+    expect(colours).toMatchObject({ ok: true, revision: s.revision, carried: { components: [], media: [], styles: [] } });
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    expect(s.state.tokens.overrides['color.accent']).toEqual(accent);
+    // The open conversation's branch moved to the canvas, and no other.
+    const afterColours = heads(dir);
+    expect(afterColours.c_b).toEqual(c_b);
+    expect(afterColours.c_c).toEqual(c_c);
+
+    const shoreSection = await s.adoptVariation(
+      (await review(s, 'c_c')).stamp,
+      { sections: [{ pageId: home, sectionId: 'n_shore' }] },
+      'Shore'
+    );
+    // The section's component wasn't in this design yet (the starter places none), so it came too.
+    expect(shoreSection).toMatchObject({ ok: true, carried: { media: ['shore'], components: ['Section'], styles: [] } });
+    expect(s.state.pages[home].rootIds[0]).toBe('n_shore');
+    expect(s.state.assets.assets.a_shore).toEqual(shore);
+    // The colour picked from the other branch is still there.
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    const now = heads(dir);
+    expect(now.c_b).toEqual(c_b);
+    expect(now.c_c).toEqual(c_c);
+    expect(now.c_a.head).not.toBe(afterColours.c_a.head);
+
+    // Each was one step, and one Undo takes back the section and its image, leaving the colour.
+    const labels = s.historyInfo().entries.map((e) => e.label);
+    expect(labels.slice(-2)).toEqual(['Apply changes from “Bold”', 'Apply changes from “Shore”']);
+    await ok(s.undo());
+    expect(s.state.pages[home].rootIds).not.toContain('n_shore');
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    expect(heads(dir).c_a.head).toBe(afterColours.c_a.head);
+  });
+
+  it('applies a branch’s whole design as one step that Undo takes back', async () => {
+    const { dir, s, home } = await variations();
+    const before = structuredClone(s.state);
+    const { c_c } = heads(dir);
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { whole: true }, 'Shore');
+    expect(r).toMatchObject({ ok: true });
+    expect(r.carried).toBeUndefined();
+    expect(s.state.pages[home].rootIds[0]).toBe('n_shore');
+    expect(s.state.assets.assets.a_shore).toEqual(shore);
+    expect(s.state.manifest).toEqual(before.manifest);
+    expect(s.historyInfo().entries.at(-1)?.label).toBe('Apply “Shore” design');
+    expect(heads(dir).c_c).toEqual(c_c);
+    await ok(s.undo());
+    expect(s.state.pages).toEqual(before.pages);
+    expect(s.state.assets).toEqual(before.assets);
+  });
+
+  it('says nothing changed when the site already has what was picked', async () => {
+    const { s } = await variations();
+    const r = await review(s, 'c_b');
+    const entries = s.historyInfo().entries.length;
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.text'] }, 'Bold')).toEqual({
+      ok: true,
+      unchanged: true,
+      revision: s.revision
+    });
+    expect(s.historyInfo().entries.length).toBe(entries);
+  });
+
+  it('refuses, changing nothing, a review the site, the branch or the open conversation has moved on from', async () => {
+    const { dir, s } = await variations();
+    const stale = { ok: false, stale: true, message: VARIATION_STALE };
+    const r = await review(s, 'c_b');
+    const before = { revision: s.revision, heads: heads(dir) };
+    expect(await s.adoptVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.adoptVariation({ ...r.stamp, head: '0'.repeat(64) }, { whole: true }, 'Bold')).toEqual(stale);
+    await s.ownBranch('c_c');
+    expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+  });
+
+  it('refuses a section whose image is no longer in the project folder, changing nothing', async () => {
+    const { dir, s, home } = await variations();
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    const before = { revision: s.revision, heads: heads(dir) };
+    const r = await s.adoptVariation(
+      (await review(s, 'c_c')).stamp,
+      { sections: [{ pageId: home, sectionId: 'n_shore' }] },
+      'Shore'
+    );
+    expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
+  });
+});
