@@ -939,6 +939,15 @@ describe('what only the whole design changes (#5407)', () => {
     const loading = structuredClone(plain);
     loading.tokens.fontDisplay = { inter: 'optional' };
     expect(wholeOnly(mine, loading)).toEqual([{ kind: 'globalCss' }, { kind: 'styles' }]);
+    // Nor the site's element defaults (#5386): here Heading 2 follows Mist, which the variation takes away and moves
+    // Heading 2 off, so only the whole design can bring both.
+    const linked = structuredClone(plain);
+    linked.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    linked.tokens.elementDefaults = { h2: { color: { token: 'color.mist' } } };
+    const moved = structuredClone(plain);
+    moved.tokens.elementDefaults = { h2: { color: { token: 'color.brand' } } };
+    expect(wholeOnly(linked, moved)).toEqual([{ kind: 'styles' }]);
+    expect(wholeOnly(linked, linked)).toEqual([]);
   });
 
   it('leaves out what offered pages could bring when a style beside them can’t be taken', () => {

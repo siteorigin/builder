@@ -156,8 +156,14 @@ export function wholeOnlyChanges(
   // site was set from, how fonts load), and the styles themselves when every one the list offers was taken: those that
   // couldn't be are the list's to explain.
   if (!otherTheme) {
-    const settings = (t: TokensDoc) => ({ motion: t.motion, variation: t.variation, fontDisplay: t.fontDisplay });
-    const values = ({ motion: _m, variation: _v, fontDisplay: _f, ...rest }: TokensDoc) => rest;
+    // The site's element defaults (#5386) are one of them.
+    const settings = (t: TokensDoc) => ({
+      motion: t.motion,
+      variation: t.variation,
+      fontDisplay: t.fontDisplay,
+      elementDefaults: t.elementDefaults
+    });
+    const values = ({ motion: _m, variation: _v, fontDisplay: _f, elementDefaults: _e, ...rest }: TokensDoc) => rest;
     if (
       differs(settings(picked.tokens), settings(whole.tokens)) ||
       (took === 'all' && differs(values(picked.tokens), values(whole.tokens)))

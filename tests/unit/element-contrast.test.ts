@@ -1471,6 +1471,15 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     // The Text section's rich body in a colour of its own on the section's background.
     s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#fdfdfd');
     expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+
+    // A heading in it, in a grey at 3.95:1 on white: large as the theme sizes it, small as the site's Small does (#5386).
+    s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#808080');
+    (home(s).nodes.n_sec as InstanceNode).props.body = [{ type: 'h3', spans: [{ text: 'Opening hours' }] }];
+    expect(found(s)).toEqual([]);
+    s = apply(s, [
+      { type: 'token.setElementDefault', tag: 'h3', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
+    ]);
+    expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
   });
 
   /** A section of another theme placed at the top of Home, as installing copies it. */
@@ -1825,8 +1834,8 @@ describe("the site's default colour for headings and paragraphs (#5386)", () => 
     expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
     // Its Heading 1 keeps it large.
     expect(lows(sized(grey, 'text.h1'))).toEqual([]);
-    // Paragraphs beside it in a lighter grey (3.36:1) still pass at 3:1, as rich text holding a heading did: the small
-    // heading, though darker, is the one that falls short.
+    // Paragraphs beside it in a lighter grey (3.36:1) pass at 3:1 while the heading may be large, as rich text holding a
+    // heading did; once the heading is small, so is the rest, and they need 4.5:1 too.
     const both = rich(s);
     const block = both.pages[both.site.homePageId].nodes.n_rich as unknown as { text: unknown[] };
     block.text = [{ type: 'p', spans: [{ text: 'Fresh bread every morning' }] }, ...block.text];

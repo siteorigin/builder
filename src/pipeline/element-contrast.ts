@@ -427,9 +427,12 @@ function richHeading(n: TextView): boolean {
   }
 }
 
-/** Whether text may be large enough to need only 3:1. */
-function mayBeLarge(n: TextView, p0: Paint): boolean {
-  if (richHeading(n)) return true;
+/**
+ * Whether text may be large enough to need only 3:1. Rich text holding a heading may be, unless `headsLarge` says one of
+ * its headings is sized small (by its tag's site text style).
+ */
+function mayBeLarge(n: TextView, p0: Paint, headsLarge = true): boolean {
+  if (headsLarge && richHeading(n)) return true;
   // Bold words in rich text are bold, whatever weight is set around them.
   const p = n.rich && JSON.stringify(n.text ?? null).includes('"strong":true') ? { ...p0, weight: null } : p0;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
@@ -1082,23 +1085,21 @@ function treeContrast(
     const blocks = view.rich ? richBlocks(view) : null;
     /**
      * Whether a heading of rich text may be large: at the size of its tag's site text style where it has one (the site's
-     * rule sizes rich text's headings, #5386), outside a theme's own design, whose stylesheet may size it; else as the
-     * theme's rule for it sizes it, which may be large.
+     * rule sizes rich text's headings, #5386), else as the theme's rule for it sizes it, which may be large.
      */
     const largeHead = (h: string): boolean => {
-      const m = at?.def.owner === 'theme' ? undefined : typeOf.get(h);
+      const m = typeOf.get(h);
       const px = m ? maxPx(m.size) : null;
       return !m || px === null || px >= 24 || (px >= 18.66 && m.weight >= 700);
     };
-    /**
-     * Rich text's colours, each with whether it may be large: its paragraphs' (the wrapper's), and each heading's, its
-     * tag's site default where it has one.
-     */
-    const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<{ fg: Rgba | null; large: boolean }> => [
-      ...(b.body ? [{ fg: p.fg, large: mayBeLarge(view, p) }] : []),
+    // Rich text holding headings is held to large text's measure only while every one of them may be large.
+    const headsLarge = !blocks || [...blocks.heads].every(largeHead);
+    /** Rich text's colours: its paragraphs' (the wrapper's), and each heading's, its tag's site default where it has one. */
+    const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<Rgba | null> => [
+      ...(b.body ? [p.fg] : []),
       ...[...b.heads].map((h) => {
         const ink = inks.get(scheme)?.get(h);
-        return { fg: ink === undefined || p.handed ? p.fg : p.surface === undefined ? ink : p.surface, large: largeHead(h) };
+        return ink === undefined || p.handed ? p.fg : p.surface === undefined ? ink : p.surface;
       })
     ];
     for (const [key, p] of paints) {
@@ -1108,18 +1109,17 @@ function treeContrast(
         continue;
       }
       if (!p.ground) continue;
-      // The colours its words show in, the one furthest under what its size needs counting: its own, or rich text's
-      // paragraphs' and each of its headings'.
-      let worst: { fg: Rgba; min: number; ratio: number; at: Worst } | undefined;
-      const shown = blocks ? richColours(blocks, p, key.split('|')[1] as PaletteScheme) : [{ fg: p.fg, large: mayBeLarge(view, p) }];
-      for (const { fg, large } of shown) {
+      // The colours its words show in, the lowest measure of them counting: its own, or rich text's paragraphs' and each
+      // of its headings'.
+      let worst: { fg: Rgba; ratio: number; at: Worst } | undefined;
+      for (const fg of blocks ? richColours(blocks, p, key.split('|')[1] as PaletteScheme) : [p.fg]) {
         if (!fg) continue;
-        const min = large ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
         const measured = lowest(fg, p.ground);
-        if (!worst || measured.ratio / min < worst.ratio / worst.min) worst = { fg, min, ...measured };
+        if (!worst || measured.ratio < worst.ratio) worst = { fg, ...measured };
       }
       if (!worst) continue;
-      const { fg, min, ratio, at: where } = worst;
+      const min = mayBeLarge(view, p, headsLarge) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
+      const { fg, ratio, at: where } = worst;
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
       else {
