@@ -44,6 +44,9 @@ export interface EntryTableApi {
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
 const NOT_SAVED = 'It wasn’t saved. Press Enter to try again, or Escape to put it back.';
 const KIND_CHANGED = 'Its field became another kind meanwhile.';
+/** An open cell holds something unsaved: a change, a refusal, or a value the author has been told changed meanwhile. */
+const unsaved = (ed: { value: string; initial: string; error?: string; conflicted?: boolean }) =>
+  ed.value !== ed.initial || !!ed.error || !!ed.conflicted;
 /**
  * What a cell's value is written as: its editor, and for the date column which date it is (a collection made articles
  * turns Updated into Published under the same column).
@@ -183,7 +186,7 @@ export function EntryTable({
   const setEditing = (next: Editing | null) => {
     editingRef.current = next;
     setEditingState(next);
-    const open = !!next && (next.value !== next.initial || !!next.error || !!next.conflicted);
+    const open = !!next && unsaved(next);
     markDraft(draftKey, open, open ? (next.error ?? null) : undefined);
     // A refusal kept after the cell was left (see putAside) holds only while it is still said beside the cell.
     if (!next?.error) retainRefused(draftKey, null);
@@ -215,7 +218,7 @@ export function EntryTable({
       markDraft(draftKey, false);
       retainRefused(draftKey, null);
       const ed = editingRef.current;
-      if (!ed || ed.busy || (ed.value === ed.initial && !ed.error)) return;
+      if (!ed || ed.busy || !unsaved(ed)) return;
       // The project itself gone (closed, a live session ended): its leaving asked about the cell, or offered its text back.
       if (getState().snapshot?.workspaceKey !== opening) return;
       // Gone without the author leaving the cell (leaving it saves it first): what was typed may be half done, so it is
@@ -257,7 +260,7 @@ export function EntryTable({
     if (!editing) return;
     const same = !!col && writtenAs(col) === writtenAs({ kind: col.kind, editor: editing.editor, label: editing.label });
     if (canEdit(editing.entryId, col) && same) return;
-    if (!editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing, col && !same ? KIND_CHANGED : undefined);
+    if (!editing.busy && unsaved(editing)) lost(editing, col && !same ? KIND_CHANGED : undefined);
     setEditing(null);
   });
 
@@ -434,7 +437,7 @@ export function EntryTable({
     const initial = v === undefined || v === null || typeof v === 'object' ? '' : String(v);
     // Another cell still holding a value it couldn't save (left for somewhere that takes no focus) is let go of, and said.
     const prev = editingRef.current;
-    if (prev && !prev.busy && (prev.error || prev.value !== prev.initial)) lost(prev, prev.error);
+    if (prev && !prev.busy && unsaved(prev)) lost(prev, prev.error);
     setActive({ row: entryId, col });
     setEditing({
       entryId,
@@ -488,7 +491,7 @@ export function EntryTable({
     () =>
       registerUnsent(() => {
         const ed = editingRef.current;
-        if (!ed || (ed.value === ed.initial && !ed.error)) return null;
+        if (!ed || !unsaved(ed)) return null;
         const label = latest.current.labelOf(ed.entryId, ed.column);
         return { key: unsentKey(ed.entryId, ed.column), label, text: ed.value, ...(ed.busy ? { uncertain: true } : {}) };
       }),
@@ -504,7 +507,7 @@ export function EntryTable({
     const col = grid.findIndex((c) => c?.key === ed.column);
     const to = away ? null : after(ed.entryId, col, move);
     // Told it changed meanwhile, the value saved again is the author's choice over that, even the one it first held.
-    const unchanged = ed.value === ed.initial && !ed.error && !ed.conflicted;
+    const unchanged = !unsaved(ed);
     if (!unchanged) {
       setEditing({ ...ed, busy: true, error: undefined });
       const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => !putBack.current.has(ed.token));
