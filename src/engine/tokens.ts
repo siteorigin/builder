@@ -400,9 +400,11 @@ export function tokenLoopIn(state: ProjectState, scheme: 'light' | 'dark'): { fr
   };
   for (const t of declared) {
     const path: string[] = [];
+    const at = new Map<string, number>();
     for (let cur: string | null = t.id; cur; cur = linkOf(value(cur), byId.get(cur)?.group)) {
-      const at = path.indexOf(cur);
-      if (at >= 0) return { from: t.id, loop: path.slice(at) };
+      const seen = at.get(cur);
+      if (seen !== undefined) return { from: t.id, loop: path.slice(seen) };
+      at.set(cur, path.length);
       path.push(cur);
     }
   }

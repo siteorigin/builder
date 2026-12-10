@@ -283,8 +283,8 @@ interface Entry {
   scheme?: 'dark';
   run: () => void;
   /**
-   * For a link: put it in place unchecked, so `run` checks it against the others put in beside it (the joint pass): two
-   * links each refused alone for a loop the other breaks go in together.
+   * For a link: put it in place with only the checks of what it names, so `run` checks the rest against the others put
+   * in beside it (the joint pass): two links each refused alone for a loop the other breaks go in together.
    */
   loose?: () => void;
 }
@@ -385,7 +385,14 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
         checkRefs(raw);
         tokenSet(state, { type: 'token.set', tokenId: id, value: wholeText(value) });
       },
-      ...(link ? { loose: () => void (state.tokens.overrides[id] = value) } : {})
+      ...(link
+        ? {
+            loose: () => {
+              checkRefs(raw);
+              state.tokens.overrides[id] = value;
+            }
+          }
+        : {})
     });
   }
 
@@ -446,7 +453,14 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
           own();
           tokenSetDark(state, { type: 'token.set', tokenId: id, value, scheme: 'dark' });
         },
-        ...(link ? { loose: () => void ((state.tokens.darkOverrides ??= {})[id] = value) } : {})
+        ...(link
+          ? {
+              loose: () => {
+                own();
+                (state.tokens.darkOverrides ??= {})[id] = value;
+              }
+            }
+          : {})
       });
     }
   }
@@ -502,14 +516,15 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const madeAt = made && landed.has('scheme') ? structuredClone(state.tokens.darkOverrides ?? {}) : null;
   pending = settle([...pending, ...rest]);
   // Links still refused may go in together: each put in place beside the others and checked there by its own setter.
-  // Those its setter still refuses are dropped and the rest tried again; when all are refused, those on the loop the
-  // whole makes are. Each round drops at least one, so it ends.
+  // One naming a style this project doesn't have of its kind never joins. One its setter refuses beside the others is
+  // dropped; when every one is refused, the last of those on the loop the whole makes is. The rest are tried again, so
+  // each round drops one or more, and it ends.
   const together = (group: Entry[]) => {
     const failed = new Set<Entry>();
     let loop: string[] = [];
     const why = attempt(() => {
-      for (const e of group) e.loose!();
-      for (const e of group) if (attempt(e.run) !== null) failed.add(e);
+      for (const e of group) if (attempt(e.loose!) !== null) failed.add(e);
+      for (const e of group) if (!failed.has(e) && attempt(e.run) !== null) failed.add(e);
       if (failed.size) {
         loop = (tokenLoopIn(state, 'light') ?? tokenLoopIn(state, 'dark'))?.loop ?? [];
         refuse('Not all of them fit together.');
@@ -526,7 +541,8 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       pending = pending.filter((e) => !went.includes(e));
       break;
     }
-    const drop = out.failed.size < links.length ? out.failed : new Set(links.filter((e) => out.loop.includes(e.writes!)));
+    const last = [...links].reverse().find((e) => out.loop.includes(e.writes!));
+    const drop = out.failed.size < links.length ? out.failed : new Set(last ? [last] : []);
     if (!drop.size) break;
     links = links.filter((e) => !drop.has(e));
   }

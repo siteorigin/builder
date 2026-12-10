@@ -298,6 +298,31 @@ describe('applying saved styles', () => {
     const landed = apply(twice, four).state;
     expect(landed.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
     expect(landed.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
+
+    // A link to a colour this theme lacks would send the pair to it: it never joins them.
+    const lacking: PresetStyles = {
+      ...both,
+      overrides: { 'color.border': { token: 'color.highlight' }, ...both.overrides },
+      themeTokens: {
+        ...both.themeTokens,
+        'color.border': { group: 'color', label: 'Border' },
+        'color.highlight': { group: 'color', label: 'Highlight' }
+      }
+    };
+    expect(previewStylePreset(b, lacking).skipped.map((x) => x.id)).toEqual(['color.border']);
+
+    // A dark link that loops through the pair is the one left out, not the pair's link on the same loop.
+    const darkLoop = run(
+      b,
+      { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.inverse' }, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.surface', value: { token: 'color.inverse' }, scheme: 'dark' }
+    );
+    const withDark: PresetStyles = { ...both, colorSchemeMode: 'system', darkOverrides: { 'color.inverse': { token: 'color.brand' } } };
+    const darkPlan = previewStylePreset(darkLoop, withDark);
+    expect(darkPlan.skipped.map((x) => `${x.scheme ?? 'light'}:${x.id}`)).toEqual(['dark:color.inverse']);
+    const darkAfter = apply(darkLoop, withDark).state;
+    expect(darkAfter.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
+    expect(darkAfter.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
   });
 
   it('brings a style with the same light colour but another dark one in beside the site’s own', () => {
@@ -578,6 +603,19 @@ describe('applying saved styles', () => {
     expect(after.tokens.custom).toEqual(before.custom);
     expect(after.tokens.overrides['color.brand']).toBeUndefined();
     expect(after.tokens.darkOverrides?.['color.custom-badge']).toBeUndefined();
+
+    // Left out for its light colour, its own dark colour (not a link) is not written over the site's Badge either.
+    const dark = run(
+      b,
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.custom-badge', value: '#654321', scheme: 'dark' }
+    );
+    const lightMisfit: PresetStyles = {
+      ...styles,
+      custom: [{ id: 'color.custom-badge', label: 'Badge', group: 'color', value: { token: 'color.highlight' } }],
+      darkOverrides: { 'color.custom-badge': '#123456' }
+    };
+    expect(apply(dark, lightMisfit).state.tokens.darkOverrides?.['color.custom-badge']).toBe('#654321');
   });
 
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
