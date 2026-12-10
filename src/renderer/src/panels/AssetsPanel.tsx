@@ -1272,6 +1272,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setViewKept({ projectId, view });
   }
   const viewMenu = useMenu();
+  // Stock photos and Import from URL, from the head's one button for images from the web.
+  const webMenu = useMenu();
   // Widened over the canvas (#4637): the editor lays the panel out from the left rail to the right side.
   const wide = useStore(assetsExpandedShown);
   // The grid's one Tab stop: the tile focused last, while it is still shown.
@@ -4230,20 +4232,31 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </button>
           </Tooltip>
         )}
-        {!hosted && !remoteShell && browsing && section === 'images' && (
-          <Tooltip side="right" label="Stock photos" state="Search royalty-free photos and copy one into this project">
-            <button className="icon-btn md asset-lib" onClick={openStock} disabled={importing} aria-label="Stock photos">
-              <Images />
-            </button>
-          </Tooltip>
-        )}
+        {/* Images from the web (#3283, #5205): one button, so the head keeps its one line at every width. */}
         {!hosted && browsing && section === 'images' && (
-          <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
-            <button className="icon-btn md asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
-              <Link />
+          <Tooltip side="right" label="From the web" state="Search free stock photos, or copy images by their address">
+            <button
+              className="icon-btn md asset-lib asset-web"
+              disabled={importing}
+              aria-label="Add from the web"
+              {...webMenu.triggerProps()}
+              onClick={(e) =>
+                webMenu.openAt(
+                  e.currentTarget,
+                  [
+                    // A live session's guest has no stock photo search: its downloads would be the host's computer's.
+                    ...(remoteShell ? [] : [{ label: 'Stock photos…', icon: <Images />, onSelect: openStock }]),
+                    { label: 'Import from URL…', icon: <Link />, onSelect: openUrlImport }
+                  ],
+                  'Add from the web'
+                )
+              }
+            >
+              <Globe />
             </button>
           </Tooltip>
         )}
+        {webMenu.node}
         {!hosted && browsing && (
           <Tooltip side="right" state={add.title}>
             <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing}>

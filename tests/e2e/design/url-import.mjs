@@ -112,7 +112,9 @@ if ((await rail.getAttribute('aria-pressed')) !== 'true') await rail.click();
 await pause(500);
 
 async function openDialog() {
-  await win.getByRole('button', { name: 'Import from URL' }).click();
+  // From the Images head's Add from the web menu (#5205).
+  await win.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
+  await win.getByRole('menuitem', { name: 'Import from URL…' }).click();
   await field.waitFor();
   await pause(250);
 }
