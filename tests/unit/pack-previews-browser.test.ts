@@ -498,7 +498,6 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way (a cover is drawn at COVER_SCALE, #5210).
     const top = await sharp(captures!.bytes.get(home[0].file)!)
       .extract({ left: 0, top: 0, width: 2560, height: 1600 })
-      .resize(1280, 800)
       .raw()
       .toBuffer();
     const cover = await sharp(covers!.bytes.get(covers!.siteKits![0].covers![0].file)!).raw().toBuffer();
