@@ -803,7 +803,7 @@ export function writePropsToCode(
       const indent = indentAt(at);
       const comma = tail[1] !== undefined;
       const lines = entries.map((e, i) => `${eol}${indent}${e}${comma || i < entries.length - 1 ? ',' : ''}`).join('');
-      const eolAt = at + after.length;
+      const eolAt = at + tail[0].length;
       // The last prop gets the comma it had none of, ahead of its comment.
       const code = comma
         ? source.slice(0, eolAt) + lines + source.slice(eolAt)

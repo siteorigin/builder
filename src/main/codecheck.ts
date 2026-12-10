@@ -1641,14 +1641,19 @@ function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | nu
   // A type given in a JSDoc comment just above it would need the new props too.
   const from = found.declaration?.start;
   const before = source.slice(0, typeof from === 'number' ? from : id.start).trimEnd();
-  if (before.endsWith('*/') && /^\/\*\*[^]*@(type|param)\b/.test(before.slice(before.lastIndexOf('/*')))) return null;
+  for (let rest = before; rest.endsWith('*/');) {
+    const open = rest.lastIndexOf('/*');
+    if (open < 0) break;
+    if (/^\/\*\*[^]*@(type|param)\b/.test(rest.slice(open))) return null;
+    rest = rest.slice(0, open).trimEnd();
+  }
   const props = (id.properties as Node[]) ?? [];
   const rest = props.find((p) => p.type === 'RestElement');
   const named = props.filter((p) => p.type === 'Property');
   const last = named[named.length - 1];
   // The names a new prop must not have. In the scripts, every name the code declares or reads: a new prop would clash
   // with it, take a global's place (`fetch`), or put a read that runs before $props() in its dead zone. In the markup,
-  // every name it declares and every global it reads (`location.reload()`, `map(parseFloat)`): a name it only reads
+  // every name it declares, calls or reads into, and every global it reads (`map(parseFloat)`): a name it only reads
   // that nothing declares is one a prop can give it (`{prop1}`). Anywhere, a name read as a store or rune (`$state`).
   const names = markupNames(ast.fragment);
   const property = (n: Node, parent: Node | undefined) =>
@@ -1661,8 +1666,12 @@ function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | nu
   });
   const global = (n: string) => n in globalThis || BROWSER_ONLY.has(n) || BROWSER_GLOBALS.has(n);
   walkAst(ast.fragment, (n, around) => {
-    if (n.type !== 'Identifier' || typeof n.name !== 'string' || property(n, around[around.length - 1])) return;
-    if (n.name.startsWith('$') || global(n.name)) names.add(n.name);
+    const parent = around[around.length - 1];
+    if (n.type !== 'Identifier' || typeof n.name !== 'string' || property(n, parent)) return;
+    // A name the markup calls or reads into (`open(…)`, `location.reload()`) is the code's own or a global's, never a
+    // prop of one plain value.
+    const used = (parent?.type === 'CallExpression' && parent.callee === n) || (parent?.type === 'MemberExpression' && parent.object === n);
+    if (used || n.name.startsWith('$') || global(n.name)) names.add(n.name);
   });
   for (const n of [...names]) if (n.startsWith('$') && n.length > 1) names.add(n.slice(1));
   // Code that declares its own `props` (not as one of the props taken) reads `$props()` as that store, not the rune.

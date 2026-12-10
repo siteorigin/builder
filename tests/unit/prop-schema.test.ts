@@ -753,6 +753,13 @@ describe('writing the properties the code never reads into its $props() (#5239)'
         }
       )
     ).toEqual([]);
+    // A name the markup calls or reads into, global or not.
+    expect(
+      await names(`\tlet { title } = $props();`, '<button onclick={() => open("/help")}>{title}</button>{helper.x}', {
+        open: { type: 'boolean', label: 'Open' },
+        helper: { type: 'string', label: 'Helper' }
+      })
+    ).toEqual([]);
     // An import's exported name binds nothing, so a prop may have it.
     expect(
       await names(
@@ -783,6 +790,9 @@ describe('writing the properties the code never reads into its $props() (#5239)'
       )
     ).toBeNull();
     expect(await write(page(`\t/** @type {{ title: string }} */\n\tlet { title } = $props();`), props)).toBeNull();
+    expect(
+      await write(page(`\t/**\n\t * @type {{ title: string }}\n\t */\n\t/* inputs */\n\tlet { title } = $props();`), props)
+    ).toBeNull();
     // A prop taken under the name `props` is no store, and a JSDoc type on another declaration is not this one's.
     expect((await write(page(`\tlet { title, data: props } = $props();\n\tconsole.log(props);`), props))?.names).toEqual(['lead']);
     expect(
