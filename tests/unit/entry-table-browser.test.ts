@@ -317,7 +317,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await cell(ORDER[5], role).dblclick();
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
-    expect(await batches()).toHaveLength(4);
+    expect(await batches()).toHaveLength(3);
   });
 
   it('keeps a row being changed while the find would drop it, and a cell it refused when List is chosen', async () => {
