@@ -1247,9 +1247,11 @@ describe('Sanity, Strapi and WordPress sources', () => {
       filename_download: `${id.slice(0, 4)}.png`,
       description: 'A bee',
       filesize: '10',
-      modified_on: modified
+      modified_on: modified,
+      uploaded_on: uploaded
     });
     let modified = '2026-01-01T00:00:00Z';
+    let uploaded = '2026-01-01T00:00:00Z';
     const records = [
       { id: 1, title: 'ID', cover: A, other: null, ref: C },
       { id: 2, title: 'Expanded', cover: null, other: { ...meta(B, modified), description: 'A cow' }, ref: null },
@@ -1294,7 +1296,41 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const before = byId.records[0].featuredImage?.$image.id;
     modified = '2026-02-02T00:00:00Z';
     const after = await sync('cover');
+    expect(after.ok).toBe(true);
     expect(after.ok && after.records[0].featuredImage?.$image.id).not.toBe(before);
+    // So does a new upload alone, and a lookup Directus fails stops the read rather than clearing the picture.
+    const mid = after.ok ? after.records[0].featuredImage?.$image.id : undefined;
+    uploaded = '2026-03-03T00:00:00Z';
+    const reuploaded = await sync('cover');
+    expect(reuploaded.ok && reuploaded.records[0].featuredImage?.$image.id).not.toBe(mid);
+  });
+
+  it('Directus: fails the read when what it says of its files cannot be had, and never takes a primary key for a file', async () => {
+    const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
+    let status = 200;
+    const api = await server((req, res) => {
+      if (req.url.pathname.endsWith('/files')) {
+        // The record's own key is also a file, which it still never is.
+        return send(
+          res,
+          status === 200 ? { data: [{ id: A, type: 'image/png', filename_download: 'a.png' }] } : { errors: [] },
+          {},
+          status
+        );
+      }
+      send(res, { data: [{ id: A, title: 'Self', cover: A }], meta: { filter_count: 1 } });
+    });
+    const sync = () =>
+      run({
+        adapter: 'directus',
+        config: { url: api.origin, resource: 'articles', sortField: 'id' },
+        mapping: { externalId: 'id', title: 'title', featuredImageUrl: 'cover.url' }
+      });
+    const ok = await sync();
+    expect(ok.ok && ok.records[0].externalId).toBe(A);
+    expect(ok.ok && ok.records[0].featuredImage?.$image.url).toBe(`${api.origin}/assets/${A}`);
+    status = 500;
+    expect((await sync()).ok).toBe(false);
   });
 
   it('Directus: reads a file ID through $files when files cannot be read, and leaves an object that is no file alone', async () => {
