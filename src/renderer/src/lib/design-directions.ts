@@ -1,6 +1,6 @@
 /**
  * Which conversation each design direction card (#5179) was branched into, as the chat works it out from the project's
- * conversations list: a card's Branch variation reads Open branch once there is one.
+ * conversations list: a card's Try this direction reads Open variation once there is one.
  */
 import type { ChatMessage } from '@shared/api';
 import { promptsOf } from '@shared/conversations';
@@ -12,7 +12,7 @@ export const directionKey = (messageId: string, directionId: string): string => 
  * The branch made for each card of conversation `shown`, from the project's conversations (`list`): a conversation
  * forked from one of its replies for one of that reply's cards. The first made, when there are two. One never sent its
  * direction (stopped, or turned away, as it was made) asks nothing the reply hadn't, so it is not counted: its card
- * offers Branch variation again, which sends the direction to it.
+ * offers Try this direction again, which sends the direction to it.
  */
 export function directionBranches(
   shown: { id: string; messages: ChatMessage[] } | null,

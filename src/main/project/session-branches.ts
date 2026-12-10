@@ -1281,7 +1281,7 @@ export const DIRECTIONS_NO_DESIGN =
   'The site’s design at that reply is no longer kept, and this conversation has no design of its own, so its directions can’t be branched.';
 
 /**
- * The design a reply's design directions branch from (#5179), resolved once for every branch Branch variation or
+ * The design a reply's design directions branch from (#5179), resolved once for every branch Try this direction or
  * Compare all directions makes from that reply at once, so they all start alike. A reply with a direction branched
  * before (`reply.sibling`) branches the rest from the design that one started from, while it is kept, so a change made
  * between the clicks never sets one direction apart from another. Otherwise the reply's design as Fork from here

@@ -858,7 +858,7 @@ describe('Design direction branches (#5179)', () => {
     await until(() => gate.reached, 'the question to reach its model');
     expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({
       ok: false,
-      message: 'The AI is working on a request in this conversation. Branch the direction once it finishes.'
+      message: 'The AI is working on a request in this conversation. Try the direction once it finishes.'
     });
     gate.release();
     await until(() => !env.orch.busy, 'the question to end');
@@ -866,7 +866,7 @@ describe('Design direction branches (#5179)', () => {
     await env.orch.newConversation();
     expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({
       ok: false,
-      message: 'That conversation is no longer open, so no direction was branched.'
+      message: 'That conversation is no longer open, so no direction was tried.'
     });
     expect((await env.orch.loadConversations()).list.some((c) => !!c.lineage?.directionId)).toBe(false);
   });

@@ -2829,12 +2829,22 @@ function panelShowingCanvas(s: State): State['leftTab'] {
 }
 
 /**
+ * What `/compare` says with nothing to compare (#5432): there are none yet, and, where the project can be changed, the
+ * two ways to make some (Try variations beside Send is offered in Edit mode only).
+ */
+function noVariations(s: State): string {
+  const none = 'This conversation has no variations to compare yet.';
+  if (s.snapshot?.readOnly) return none;
+  return `${none} To make some, ask the AI for design directions, or use Try variations beside Send${s.chatMode === 'ask' ? ' in Edit mode' : ''}.`;
+}
+
+/**
  * Open Design Variations (#5175) on the open conversation's family of branches, over the centre between the sidebars,
  * with the chat open beside it: from `/compare` and the chat's Design Variations button. A workspace over the canvas
  * (the SEO view, Site settings, the post writer) or Assets widened gives way to it. Says why when the family has no
- * branches to compare. `select`: the branches to show, Compare all directions' (#5179), in place of the stage's own
- * first choice; `asked`: the editor as it was when it was asked for, when that was before now. Resolves with whether
- * it opened.
+ * branches to compare, and how to make some (#5432). `select`: the branches to show, Compare all directions' (#5179),
+ * in place of the stage's own first choice; `asked`: the editor as it was when it was asked for, when that was before
+ * now. Resolves with whether it opened.
  */
 export async function openDesignVariations(opts: { select?: string[]; asked?: State } = {}): Promise<boolean> {
   // Asked for as the editor was then (a click whose branches were made first): a view opened since is never covered.
@@ -2862,7 +2872,7 @@ export async function openDesignVariations(opts: { select?: string[]; asked?: St
     return false;
   }
   if (!hasBranches(familyMembers(c, listed.list))) {
-    toast('This conversation has no branches to compare yet.', 'info');
+    toast(noVariations(s), 'info');
     return false;
   }
   const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};

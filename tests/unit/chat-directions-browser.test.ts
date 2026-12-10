@@ -1,8 +1,9 @@
 /**
  * Design direction cards (#5179) in a real browser with the real Chat.css, at the chat's narrowest column (320px): each
  * card stacks its name, rationale, swatches, fonts and layout inside the column however long they run; its button
- * branches it, opens its branch once there is one, and says when it is being branched or can't be; Compare all
- * directions branches every card of a reply with two or three, and an ordinary reply shows nothing.
+ * tries it as a variation in a branch of its own, opens that variation once there is one, and says when it is being
+ * started or can't be, in the words of Design Variations (#5432); Compare all directions branches every card of a reply
+ * with two or three, and an ordinary reply shows nothing.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -219,8 +220,15 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
 
   it('branches one card, or every card at once, and opens a card’s branch once it has one', async () => {
     await show({ cards: CARDS, actions: true, branches: { [key('dd_craft0000')]: 'c_craft' } });
-    expect(await button('Quiet Modernism').textContent()).toBe('Branch variation');
-    expect(await button('Warm Craft').textContent()).toBe('Open branch');
+    expect(await button('Quiet Modernism').textContent()).toBe('Try this direction');
+    expect(await button('Warm Craft').textContent()).toBe('Open variation');
+    // Plain words on the button (#5432), and the branch it lives in named where it is told.
+    expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
+      'Try “Quiet Modernism Kaleidoscopicallyunbrokenwording” as a variation, in its own branch of this conversation'
+    );
+    expect(await button('Warm Craft').getAttribute('aria-description')).toBe(
+      'Open the variation of “Warm Craft”, a branch of this conversation'
+    );
     await button('Quiet Modernism').click();
     await button('Warm Craft').click();
     await page.getByRole('button', { name: 'Compare all directions' }).click();
@@ -233,7 +241,7 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
 
   it('says a card is being branched, and while nothing can be branched, says why without branching', async () => {
     await show({ cards: CARDS, actions: true, busy: [key('dd_quiet0000')] });
-    expect(await button('Quiet Modernism').textContent()).toBe('Branching…');
+    expect(await button('Quiet Modernism').textContent()).toBe('Starting variation…');
     expect(await button('Quiet Modernism').getAttribute('aria-busy')).toBe('true');
     await button('Quiet Modernism').click({ force: true });
     // Every card is asked for together: one being branched holds the rest until it is.
@@ -241,21 +249,21 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     await compare.click({ force: true });
     expect(await compare.getAttribute('aria-disabled')).toBe('true');
     // Why it waits, where a screen reader hears it: not a promise to compare them later.
-    expect(await compare.getAttribute('aria-description')).toBe('A direction is being branched. Compare them once it is.');
+    expect(await compare.getAttribute('aria-description')).toBe('A direction is being started as a variation. Compare them once it is.');
     expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
-      '“Quiet Modernism Kaleidoscopicallyunbrokenwording” is being branched'
+      '“Quiet Modernism Kaleidoscopicallyunbrokenwording” is being started as a variation'
     );
     expect(await calls()).toEqual([]);
 
     await page.evaluate(
-      `window.__set({ busy: [], blocked: 'This project is open read-only here, so its directions can’t be branched.', branches: { [${JSON.stringify(key('dd_craft0000'))}]: 'c_craft' } })`
+      `window.__set({ busy: [], blocked: 'This project is open read-only here, so its directions can’t be tried.', branches: { [${JSON.stringify(key('dd_craft0000'))}]: 'c_craft' } })`
     );
     expect(await button('Quiet Modernism').getAttribute('aria-disabled')).toBe('true');
     expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
-      'This project is open read-only here, so its directions can’t be branched.'
+      'This project is open read-only here, so its directions can’t be tried.'
     );
     expect(await compare.getAttribute('aria-description')).toBe(
-      'This project is open read-only here, so its directions can’t be branched.'
+      'This project is open read-only here, so its directions can’t be tried.'
     );
     await button('Quiet Modernism').click({ force: true });
     await compare.click({ force: true });

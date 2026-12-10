@@ -418,7 +418,7 @@ describe('a design direction’s branch', () => {
       at('c_elsewhere', '2026-12-02T00:00:00.000Z', 'c_other', 'm_a', 'dd_two0000'),
       // The same card on another reply is another card's branch.
       at('c_later_reply', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_b', 'dd_one0000', [...sent('More directions?'), 'Design direction']),
-      // Made but never sent its direction: it asks nothing its reply hadn't, so its card offers Branch variation again.
+      // Made but never sent its direction: it asks nothing its reply hadn't, so its card offers Try this direction again.
       at('c_unsent', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_a', 'dd_two0000', sent())
     ];
     const found = directionBranches(shown, list);

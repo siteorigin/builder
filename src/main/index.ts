@@ -4050,7 +4050,7 @@ function registerIpc() {
   });
   // Design directions (#5179): each branch made now is a request of its own, counted as one; one made before is not.
   handle('ai:branchDirections', async (conversationId: string, key: string, messageId: string, ids: string[], recipient?: unknown) => {
-    const changed = { ok: false, message: 'The project changed, so no direction was branched.' };
+    const changed = { ok: false, message: 'The project changed, so no direction was tried.' };
     // Made only in the opening of the project the author asked in, and nothing more once it ends (as a fork is).
     const current = () => key === controller.openingKey;
     if (!current()) return changed;

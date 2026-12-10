@@ -205,4 +205,28 @@ describe('Design Variations as the canvas under it changes (#5404)', () => {
     expect(await asked(() => undefined)).toBe(true);
     expect(shown()).toBe(true);
   });
+
+  it('says how to make variations when the conversation has none to compare yet (#5432)', async () => {
+    const said = async (meanwhile: Record<string, unknown>) => {
+      store.setState({ designVariations: null, conversation: root, toasts: [], chatMode: 'edit', ...meanwhile });
+      listed = null;
+      const opened = actions.openDesignVariations();
+      await vi.waitFor(() => expect(listed).not.toBeNull());
+      listed!.resolve({ active: root, list: [root], revision: 0 });
+      expect(await opened).toBe(false);
+      expect(stage()).toBeNull();
+      return store.getState().toasts.map((t: { text: string }) => t.text);
+    };
+    expect(await said({})).toEqual([
+      'This conversation has no variations to compare yet. To make some, ask the AI for design directions, or use Try variations beside Send.'
+    ]);
+    // Try variations is offered in Edit mode only.
+    expect(await said({ chatMode: 'ask' })).toEqual([
+      'This conversation has no variations to compare yet. To make some, ask the AI for design directions, or use Try variations beside Send in Edit mode.'
+    ]);
+    // A project open read-only can't make any.
+    expect(await said({ snapshot: { ...snapshot(), readOnly: { reason: 'Open elsewhere.' } } })).toEqual([
+      'This conversation has no variations to compare yet.'
+    ]);
+  });
 });

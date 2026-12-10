@@ -1,7 +1,8 @@
 /**
  * Fork from here (#5173): a settled reply's own way to start a branch of the conversation from that point, with the
- * site's design as that reply's turn left it. The chat says which replies can (main's fork points) and does the
- * forking; each turn's foot offers it through this context, so the turns themselves stay as they were memoized.
+ * site's design as that reply's turn left it, or from the latest reply, with the design as it is now, edits made since
+ * included (#5432). The chat says which replies can (main's fork points) and does the forking; each turn's foot offers
+ * it through this context, so the turns themselves stay as they were memoized.
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { GitBranch } from 'lucide-react';
@@ -15,8 +16,17 @@ export interface TurnForks {
   points: ConversationForkPoints | null;
   /** Why no reply can be forked now (a read-only project, a fork under way), or null. */
   blocked: string | null;
+  /**
+   * The conversation's latest settled reply, as the chat has it now (shared/conversation-fork settledReplies): a fork
+   * from it starts from the design as it is now, not as that reply left it.
+   */
+  latest: string | null;
   fork: (messageId: string) => void;
 }
+
+/** What Fork from here makes, on the latest reply and on an earlier one (#5432). */
+export const FORK_HERE_LATEST = 'A new conversation from this reply, starting from the design as it is now, with any edits made since this reply';
+export const FORK_HERE_EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
 
 export const TurnForkContext = createContext<TurnForks | null>(null);
 
@@ -70,7 +80,7 @@ export function ForkFromHere({ m }: { m: ChatMessage }) {
   if (!forks || m.role !== 'assistant' || !m.result || m.guest) return null;
   const why = forkHereRefusal(forks, m.id);
   return (
-    <Tooltip label="Fork from here" state={why ?? 'A new conversation from this reply, with the site’s design as it left it'}>
+    <Tooltip label="Fork from here" state={why ?? (forks.latest === m.id ? FORK_HERE_LATEST : FORK_HERE_EARLIER)}>
       <button
         type="button"
         className="icon-btn sm turn-fork"

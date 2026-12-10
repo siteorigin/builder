@@ -7,7 +7,7 @@ export const SLASH_COMMANDS = [
   { name: 'clear', text: '/clear', description: 'Start a new conversation' },
   { name: 'find', text: '/find', description: 'Search this conversation' },
   { name: 'export', text: '/export', description: 'Copy the chat as Markdown' },
-  { name: 'compare', text: '/compare', description: 'Compare this conversation’s branches side by side' },
+  { name: 'compare', text: '/compare', description: 'Compare this conversation’s variations side by side' },
   { name: 'fork', text: '/fork', description: 'Fork this conversation from its latest reply, with an optional name', named: true }
 ] as const;
 
