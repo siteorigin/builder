@@ -212,38 +212,20 @@ export function siteGridValues(
 }
 
 /**
- * Where the grid's settings popover goes (#4895): under its anchor, kept 8px inside the window, and clear of what it
- * draws over where it can be. Beside the page when the window has room right of it (over the Inspector, never the
- * columns being tuned), or left of it; else beside the canvas's middle rather than over it: right of the middle when there is room
- * there, else left of it, else as near its anchor as the window allows.
+ * Where the grid's settings popover goes (#4895, #5197): hanging from the control that opens it, as the toolbar's other
+ * dropdowns do. Directly under its anchor with their right edges lined up (the chevron ends the grid's controls), or
+ * their left edges when that would leave the window, and kept 8px inside the window either way. It never moves off to
+ * clear the page: a popover far from its trigger reads as a stray panel.
  */
 export function placeColumnGridPopover(
   anchor: { left: number; right: number; bottom: number },
   width: number,
-  windowWidth: number,
-  canvas: { left: number; right: number } | null,
-  page: { left: number; right: number } | null = null
+  windowWidth: number
 ): { left: number; top: number } {
   const top = anchor.bottom + 6;
-  const clamp = (left: number) => Math.max(8, Math.min(left, windowWidth - width - 8));
-  const near = clamp(anchor.right - width);
-  if (page) {
-    const gap = 12;
-    if (near >= page.right + gap || near + width <= page.left - gap) return { left: near, top };
-    const right = page.right + gap;
-    if (right + width <= windowWidth - 8) return { left: right, top };
-    const left = page.left - gap - width;
-    if (left >= 8) return { left, top };
-  }
-  if (!canvas) return { left: near, top };
-  const middle = (canvas.left + canvas.right) / 2;
-  const clear = 24;
-  if (near >= middle + clear || near + width <= middle - clear) return { left: near, top };
-  const right = Math.max(near, middle + clear);
-  if (right + width <= windowWidth - 8) return { left: right, top };
-  const left = Math.min(near, middle - clear - width);
-  if (left >= 8) return { left, top };
-  return { left: near, top };
+  const end = anchor.right - width;
+  const left = end >= 8 ? end : anchor.left;
+  return { left: Math.max(8, Math.min(left, windowWidth - width - 8)), top };
 }
 
 /** What onColumnNumber reads the drawn numbers from: the document, in the editor. */

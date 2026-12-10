@@ -435,6 +435,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.evaluate(
       "localStorage.clear(); window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, columnGridOpen: false, definitionMode: null, columnGrid: { columns: null, gutter: null, margin: null, maxWidth: null, color: '#ff4d6d', opacity: 12, numbers: false, snap: false } })"
     );
+    // A canvas with the page filling it, under the bar, as the editor lays them out.
+    await page.evaluate(
+      "for (const c of ['canvas', 'frame-box']) { const d = document.createElement('div'); d.className = c; d.style.cssText = 'position:fixed;left:0;right:0;top:48px;height:600px;pointer-events:none'; document.body.append(d); }"
+    );
     // The chevron opens it, without a dialog's scrim, and says so; focus starts on its first control.
     expect(await more.getAttribute('aria-expanded')).toBe('false');
     await more.click();
@@ -446,6 +450,13 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // It hangs under the grid's controls, as the Share popover hangs under Share, once its opening animation settles.
     const moreBox = (await more.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height);
+    // Lined up with them, its right edge with the chevron's, even with a page filling the canvas under it (#5197): it
+    // never moves off beside the page, far from what opened it.
+    const splitBox = (await bar.locator('.column-grid-split').boundingBox())!;
+    await expect.poll(async () => {
+      const b = (await popover.boundingBox())!;
+      return Math.round(b.x + b.width - (splitBox.x + splitBox.width));
+    }).toBe(0);
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
     expect(await counts.getByRole('radio', { name: 'Site', exact: true }).getAttribute('aria-checked')).toBe('true');

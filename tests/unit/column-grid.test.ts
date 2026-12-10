@@ -177,43 +177,18 @@ describe('the column grid’s settings popover (#4895)', () => {
     expect(parseColumnGridSettings({ snap: false }).snap).toBe(false);
   });
 
-  it('hangs under its anchor and beside the canvas’s middle, never over it', () => {
-    const canvas = { left: 0, right: 1600 };
-    // Under a toggle right of the middle, its right edge with the toggle’s, it would cover the middle: it moves right.
-    expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 824, top: 52 });
-    // Already clear of the middle, it keeps to its anchor.
-    expect(placeColumnGridPopover({ left: 1300, right: 1344, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 1024, top: 52 });
-    // No room right of the middle: it goes left of it.
-    expect(placeColumnGridPopover({ left: 660, right: 700, bottom: 46 }, 320, 1000, { left: 300, right: 1000 })).toEqual({
-      left: 306,
-      top: 52
-    });
-    // Too narrow either side, it stays as near its anchor as the window allows.
-    expect(placeColumnGridPopover({ left: 200, right: 240, bottom: 46 }, 320, 400, { left: 0, right: 400 })).toEqual({ left: 8, top: 52 });
-    // With no canvas on screen, under its anchor.
-    expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, null)).toEqual({ left: 624, top: 52 });
-    // Clear of the middle on its left, it keeps to its anchor too.
-    expect(placeColumnGridPopover({ left: 400, right: 440, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 120, top: 52 });
-  });
-
-  it('hangs beside the page when the window has room right or left of it, so no column is covered', () => {
-    const canvas = { left: 300, right: 1300 };
-    const page = { left: 336, right: 1284 };
-    // Under a toggle over the page: right of the page, over the Inspector.
-    expect(placeColumnGridPopover({ left: 877, right: 920, bottom: 46 }, 320, 1680, canvas, page)).toEqual({ left: 1296, top: 52 });
-    // Its anchor already clear of the page: it keeps to the anchor.
-    expect(placeColumnGridPopover({ left: 1600, right: 1640, bottom: 46 }, 320, 1680, canvas, page)).toEqual({ left: 1320, top: 52 });
-    // No room right of a wide page, room left of it: left of the page.
-    expect(
-      placeColumnGridPopover({ left: 877, right: 920, bottom: 46 }, 320, 1680, { left: 300, right: 1680 }, { left: 400, right: 1600 })
-    ).toEqual({ left: 68, top: 52 });
-    // No room either side: beside the canvas's middle, as before.
-    expect(
-      placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, { left: 0, right: 1600 }, { left: 100, right: 1500 })
-    ).toEqual({
-      left: 824,
-      top: 52
-    });
+  it('hangs from its anchor like the toolbar’s other dropdowns, kept inside the window (#5197)', () => {
+    // Under the grid's controls in the middle of the bar, its right edge with theirs, however the page lies below it.
+    expect(placeColumnGridPopover({ left: 877, right: 920, bottom: 46 }, 320, 1680)).toEqual({ left: 600, top: 52 });
+    // Under Zoom's trigger near the window's right edge: still lined up with it.
+    expect(placeColumnGridPopover({ left: 1580, right: 1660, bottom: 46 }, 320, 1680)).toEqual({ left: 1340, top: 52 });
+    // Too near the left edge to line up right edges: their left edges line up instead.
+    expect(placeColumnGridPopover({ left: 100, right: 144, bottom: 46 }, 320, 1680)).toEqual({ left: 100, top: 52 });
+    // An anchor wider than it (the whole bar, with no grid controls or Zoom on it): under its right end, inside the window.
+    expect(placeColumnGridPopover({ left: 0, right: 1680, bottom: 46 }, 320, 1680)).toEqual({ left: 1352, top: 52 });
+    // A window too narrow for either edge: 8px in from its left edge.
+    expect(placeColumnGridPopover({ left: 200, right: 240, bottom: 46 }, 320, 400)).toEqual({ left: 72, top: 52 });
+    expect(placeColumnGridPopover({ left: 20, right: 60, bottom: 46 }, 320, 300)).toEqual({ left: 8, top: 52 });
   });
 
   it('reads a hex colour with or without its #, and refuses anything else', () => {
