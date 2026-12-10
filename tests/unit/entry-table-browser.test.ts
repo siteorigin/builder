@@ -281,6 +281,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('Enter');
     await expect.poll(() => cell(ORDER[1], years).locator('[role="alert"]').count()).toBe(1);
     expect(await cell(ORDER[1], years).locator('input').getAttribute('aria-invalid')).toBe('true');
+    // The caret stays in it, to correct the value.
+    expect(await focused()).toEqual({ entry: ORDER[1], col: years, editor: true });
     expect(await batches()).toHaveLength(1);
     await page.keyboard.press('Escape');
     // A yes/no changes with Space at once.
