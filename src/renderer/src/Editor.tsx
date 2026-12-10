@@ -270,6 +270,10 @@ const textSelected = () => {
  * on the key the author gave it in Settings (#750). It is looked at first, so a binding such as Cmd/Ctrl+Shift+K
  * never also opens what Cmd/Ctrl+K does. `repeat`: the key is held down, and this is its repeat (projectHistory).
  */
+/** When an Escape last stepped out of a page on Design Variations, and how long that press may take to reach the editor too. */
+let steppedOutAt = -Infinity;
+const STEP_OUT_ECHO_MS = 250;
+
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
   // While the project is being left, nothing may change it any more (the editor itself is inert then).
@@ -414,8 +418,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
       // artboard, and the next leaves the stage.
       const frame =
         document.activeElement instanceof HTMLIFrameElement ? document.activeElement.closest<HTMLElement>('.variations-frame') : null;
-      if (frame) frame.focus();
-      else closeDesignVariations();
+      if (frame) {
+        frame.focus();
+        steppedOutAt = performance.now();
+      }
+      // The same press, reaching the editor itself too once main's copy of it has moved focus out of the page.
+      else if (performance.now() - steppedOutAt > STEP_OUT_ECHO_MS) closeDesignVariations();
     } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
