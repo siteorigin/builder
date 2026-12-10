@@ -1128,8 +1128,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await showColors.click();
     expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(true);
     // A value is one line, never wrapped (#5436): its row keeps the height of a short one.
-    const value = colors.locator('[data-adopt-style="color.brand"] .adopt-clip').first();
-    expect(await value.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('[data-adopt-style="color.brand"] .adopt-clip')).whiteSpace`)).toBe(
+      'nowrap'
+    );
     await colors.getByRole('button', { name: 'Hide colors changes' }).click();
     expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
     await showColors.click();
