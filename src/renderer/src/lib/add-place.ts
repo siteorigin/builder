@@ -13,7 +13,8 @@ export type AddAt = { left: number; top: number };
  *  holds (a Row of one line, a badge) has it hung just outside its trailing lower corner, its rim touching the
  *  outline. Trailing is the left in a right-to-left box. Drawn before the spacing handles and the chip, which stay on
  *  top where a small page brings them together. An edge button never sits on the site's header (`headers`, its boxes
- *  where the page shows them now): see clearOfHeaders. */
+ *  where the page shows them now): see clearOfHeaders; nor does a container's own, which moves past it while the
+ *  container shows room for it there (see insideClear). */
 export function placeAdd(
   side: AddSide,
   b: AddBox,
@@ -35,7 +36,12 @@ export function placeAdd(
     const small = 2 * inset + 8;
     if (b.width >= small && b.height >= small) {
       const x = rtl ? b.left + inset : b.left + b.width - inset;
-      return { left: Math.max(14, Math.min(x, frameW - 14)), top: Math.max(14, Math.min(b.top + b.height - inset, h - 14)) };
+      return insideClear(
+        { left: Math.max(14, Math.min(x, frameW - 14)), top: Math.max(14, Math.min(b.top + b.height - inset, h - 14)) },
+        b,
+        h,
+        headers
+      );
     }
     const start = b.left - out >= 14 ? b.left - out : null;
     const end = b.left + b.width + out <= frameW - 14 ? b.left + b.width + out : null;
@@ -43,7 +49,7 @@ export function placeAdd(
     const yOut = b.top + b.height + out <= h - 14 ? b.top + b.height + out : b.top - out >= 14 ? b.top - out : null;
     const x = xOut ?? (rtl ? b.left + inset : b.left + b.width - inset);
     const y = yOut ?? b.top + b.height - inset;
-    return { left: Math.max(14, Math.min(x, frameW - 14)), top: Math.max(14, Math.min(y, h - 14)) };
+    return insideClear({ left: Math.max(14, Math.min(x, frameW - 14)), top: Math.max(14, Math.min(y, h - 14)) }, b, h, headers);
   }
   const y = side === 'before' ? b.top : b.top + b.height;
   if (y < -2 || y > h + 2) return null;
@@ -99,6 +105,24 @@ function clearOfHeaders(at: AddAt, edge: number, b: AddBox, h: number, headers: 
   return null;
 }
 
+/**
+ * A container's own Add button that would cover the header (#5224: the container scrolled under one that stays in view)
+ * moves just below it, or just above one at the foot of the window, keeping its place across. It moves only onto the
+ * part of its container the page still shows, with the room its target and focus ring need (CLEAR each way), and is
+ * not drawn when that part has no such room.
+ */
+function insideClear(at: AddAt, b: AddBox, h: number, headers: AddBox[]): AddAt | null {
+  if (!onHeader(at, headers).length) return at;
+  const first = Math.max(14, Math.max(0, b.top) + CLEAR);
+  const last = Math.min(h - 14, Math.min(h, b.top + b.height) - CLEAR);
+  const fits = (spot: AddAt) => spot.top >= first - SLACK && spot.top <= last + SLACK && !onHeader(spot, headers).length;
+  // Each way, from its spot or the first of that part it can take, whichever is further along.
+  const below = past({ left: at.left, top: Math.max(at.top, first) }, headers, 1);
+  if (fits(below)) return below;
+  const above = past({ left: at.left, top: Math.min(at.top, last) }, headers, -1);
+  return fits(above) ? above : null;
+}
+
 /** Whether an edge's line, at `y` across `b`, would be drawn over a header: the edge is scrolled under it. The line
  *  stays on the edge it stands for, so it is left out rather than moved. */
 export function underHeader(y: number, b: AddBox, headers: AddBox[]): boolean {
@@ -126,15 +150,16 @@ function spreadAdds<T extends { side: AddSide; at: AddAt }>(buttons: T[], width:
 }
 
 /** The buttons the canvas draws, each in its place. Of two for one gap (`key`), the first that can be drawn, so one
- *  with no place leaves the gap to the other. `held`: where the one whose list is open was drawn, which stays. */
-export function placeAdds<T extends { key: string; side: AddSide; box: AddBox; rtl?: boolean }>(
+ *  with no place leaves the gap to the other. `held`: where the one whose list is open was drawn, which stays. A button's
+ *  own `headers` stand in for the page's: none for an element of the header itself, whose own button stays on it. */
+export function placeAdds<T extends { key: string; side: AddSide; box: AddBox; rtl?: boolean; headers?: AddBox[] }>(
   buttons: T[],
   frame: { width: number; height: number },
   headers: AddBox[],
   held?: AddAt
 ): Array<T & { at: AddAt }> {
   const placed = buttons.flatMap((b) => {
-    const at = held ?? placeAdd(b.side, b.box, frame, b.rtl, headers);
+    const at = held ?? placeAdd(b.side, b.box, frame, b.rtl, b.headers ?? headers);
     return at ? [{ ...b, at }] : [];
   });
   return spreadAdds(

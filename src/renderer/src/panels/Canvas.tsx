@@ -5272,8 +5272,15 @@ export function Canvas() {
       desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header';
     const selHeaders = rects.front || headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
     const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
+    // A container's own Add button keeps off the header too (#5224), unless the container is the header's own, or one
+    // drawn in front of it, which holds its button where it shows.
     const placedAdds = placeAdds(
-      addButtons.map((b) => ({ ...b, key: b.p.key, side: b.p.side })),
+      addButtons.map((b) => ({
+        ...b,
+        key: b.p.key,
+        side: b.p.side,
+        ...(b.p.side === 'inside' ? { headers: b.own ? selHeaders : hovHeaders } : {})
+      })),
       { width: frameW, height: frameH * z },
       headerBoxes,
       adding?.at
