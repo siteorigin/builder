@@ -1,6 +1,6 @@
 import { useRef, useState, useMemo, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, ImageOff, TriangleAlert, Upload } from 'lucide-react';
+import { Plus, ImageOff, Images, TriangleAlert, Upload } from 'lucide-react';
 import type { ProjectState, AssetRecord } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { useStore } from '../../store';
@@ -33,6 +33,7 @@ export function ImageBrowser({
   value,
   importing,
   onImport,
+  onStock,
   onPick,
   onClose
 }: {
@@ -45,6 +46,7 @@ export function ImageBrowser({
   value: string | null;
   importing: boolean;
   /** Absent where nothing may be added to the library (a copy editor's field). */ onImport?: () => void;
+  /** Search stock photos for one to use (#5205); absent where nothing may be added to the library. */ onStock?: () => void;
   onPick: (a: AssetRecord) => void;
   onClose: (focus?: boolean) => void;
 }) {
@@ -261,6 +263,19 @@ export function ImageBrowser({
             >
               <Plus /> {importing ? 'Adding…' : 'Import…'}
             </button>
+          )}
+          {onStock && (
+            <Tooltip label="Stock photos" state="Search royalty-free photos to use here">
+              <button
+                type="button"
+                className="icon-btn insp-image-stock"
+                aria-label="Stock photos"
+                onClick={() => !importing && onStock()}
+                aria-disabled={importing || undefined}
+              >
+                <Images />
+              </button>
+            </Tooltip>
           )}
         </div>
         {/* Kept while a series or group is chosen, so it can always be cleared; the author's groups show however few images there are. */}

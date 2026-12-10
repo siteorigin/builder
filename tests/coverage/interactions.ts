@@ -3844,6 +3844,37 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assets.stock-photos',
+    area: 'assets',
+    intent: 'Find a free photo for the site without leaving the builder, and keep who took it',
+    start: 'A project open, Assets showing, or an image field or gallery chosen',
+    routes: ['item:Assets:Stock photos…', 'inspector:Image › Choose image › Stock photos', 'dialog:Stock photos › Add to Assets'],
+    outcome:
+      'Openverse’s CC0 and public-domain photos are searched by words and shape with no key; each shows its photographer, collection and licence before it is added; the one chosen is downloaded, reviewed and kept in the project with its credit and suggested alt text, which an export lists in STOCK-PHOTO-CREDITS.md; with Openverse out of reach the dialog says so and the rest of the editor goes on',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/unit/stock-photos.test.ts', kind: 'unit' },
+      { test: 'tests/unit/stock-photo-assets.test.ts', kind: 'unit' },
+      { test: 'tests/unit/stock-photo-dialog-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/asset-tabs-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'assets.url-import',
+    area: 'assets',
+    intent: 'Copy images from my current website into the project by their address',
+    start: 'A project open, Assets showing',
+    routes: ['item:Assets:Import from URL…', 'dialog:Import from URL › Import images'],
+    outcome:
+      'Each address is downloaded and goes through the ordinary import review; one that fails stays in the field with why, and the rest are added',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/unit/url-images.test.ts', kind: 'unit' },
+      { test: 'tests/unit/asset-tabs-browser.test.ts', kind: 'unit' },
+      { test: 'tests/e2e/design/url-import.mjs', kind: 'design' }
+    ]
+  },
+  {
     id: 'assets.view',
     area: 'assets',
     intent: 'See my library as a grid, a compact grid or a list, and keep the view each project opens in',

@@ -1,0 +1,186 @@
+@layer components {
+  /* ---------- Stock photos (Assets and image fields, #5205) ----------
+   * The search across the top; under it the photos found, a grid of thumbnails that scrolls on its own, beside the
+   * chosen photo's details: its preview, its credit and licence, which the author reads before adding it. A note in
+   * place of the grid says what is happening when nothing is shown: the search, no match, or Openverse out of reach. */
+  .stock {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 420px;
+  }
+  .stock-subtitle {
+    white-space: normal;
+  }
+  .stock-search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .stock-search .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .stock-shape {
+    width: auto;
+    flex: none;
+  }
+  .stock-note {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .stock-searching {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  /* Openverse out of reach, or a search it refused: said where the photos would be, with its one repair. */
+  .stock-failed {
+    display: flex;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-sm);
+    background: var(--hover);
+    color: var(--text);
+  }
+  .stock-failed > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .stock-failed p {
+    margin: 0 0 6px;
+  }
+  .stock-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 16px;
+    min-height: 0;
+  }
+  .stock-results {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    /* Never so short it hides the photos: in a small window the dialog's body scrolls instead. */
+    max-height: max(180px, min(460px, calc(100vh - 300px)));
+    overflow-y: auto;
+    /* Room for the chosen photo's ring, drawn outside its tile. */
+    padding: 4px;
+    scrollbar-color: var(--border-control) transparent;
+  }
+  .stock-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .stock-tile {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-3);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .stock-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .stock-tile > svg {
+    width: 22px;
+    height: 22px;
+  }
+  .stock-tile:hover {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  /* The chosen photo: a ring in the accent, outside the picture, so it never covers it. */
+  .stock-tile.chosen {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .stock-tile:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .stock-tile-wait {
+    width: 100%;
+    height: 100%;
+    background: var(--hover);
+  }
+  .stock-more {
+    align-self: center;
+  }
+  .stock-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .stock-preview {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--r-sm);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-3);
+    overflow: hidden;
+    margin-bottom: 4px;
+  }
+  .stock-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .stock-detail h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .stock-credit,
+  .stock-license {
+    margin: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .stock-credit .link-btn svg {
+    vertical-align: -1px;
+  }
+  .stock-facts {
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stock-problem {
+    margin: 4px 0 0;
+  }
+  .stock-foot {
+    margin-inline-end: auto;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .stock-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  @media (max-width: 720px) {
+    .stock-body {
+      grid-template-columns: 1fr;
+    }
+  }
+}

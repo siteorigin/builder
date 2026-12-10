@@ -129,6 +129,7 @@ describe('which files a snapshot holds', () => {
       'README.md',
       'NOTICE.md',
       'SAMPLE-PICTURES-NOTICE.md',
+      'STOCK-PHOTO-CREDITS.md',
       SNAPSHOT_SYNC_SCRIPT
     ])
       expect(snapshotPlace(p), p).toEqual({ kind: 'tree' });

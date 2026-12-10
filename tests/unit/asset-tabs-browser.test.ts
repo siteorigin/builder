@@ -151,6 +151,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     await browser?.close();
   }, 60_000);
 
+  /** Import from URL, from the Images head's Add from the web menu. */
+  const importFromUrl = async (page: Page) => {
+    await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
+    await page.getByRole('menuitem', { name: 'Import from URL…' }).click();
+  };
   async function open(width: number, narrow: boolean): Promise<{ page: Page; close(): Promise<void> }> {
     const context: BrowserContext = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
@@ -363,39 +368,56 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
-  // #3283: the Images head holds Import from URL and Add images.
+  // #3283, #5205: the Images head holds Add from the web (Stock photos and Import from URL) and Add images.
   for (const [width, narrow] of [
     [260, false],
     [232, true],
     [200, true]
   ] as const) {
-    it(`keeps Import from URL and Add images inside the ${width}px sidebar`, async () => {
+    it(`keeps Add from the web and Add images inside the ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
         const panel = (await page.locator('.side-panel').boundingBox())!;
-        const url = (await page.locator('.panel-head').getByRole('button', { name: 'Import from URL' }).boundingBox())!;
+        const url = (await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).boundingBox())!;
         const add = (await page.locator('.panel-head').getByRole('button', { name: 'Add images' }).boundingBox())!;
         expect(url.x).toBeGreaterThanOrEqual(panel.x);
         expect(apart(url, add), 'the buttons overlap').toBe(true);
         expect(add.x + add.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
-        // Only images are imported by their address.
+        // Only images are imported by their address, or found as stock photos.
         await page.locator('#asset-section-tab-videos').click();
-        expect(await page.getByRole('button', { name: 'Import from URL' }).count()).toBe(0);
+        expect(await page.getByRole('button', { name: 'Add from the web' }).count()).toBe(0);
       } finally {
         await close();
       }
     });
   }
 
+  it('offers stock photos and Import from URL from the head’s one button for images from the web (#5205)', async () => {
+    const { page, close } = await open(260, false);
+    try {
+      await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
+      const menu = page.getByRole('menu', { name: 'Add from the web' });
+      expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['Stock photos…', 'Import from URL…']);
+      await menu.getByRole('menuitem', { name: 'Stock photos…' }).click();
+      await page.getByRole('dialog', { name: 'Stock photos' }).waitFor();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(0);
+      await importFromUrl(page);
+      await page.getByRole('dialog', { name: 'Import from URL' }).waitFor();
+    } finally {
+      await close();
+    }
+  });
+
   // Linux's system font sets the head's words wider than macOS's: widened past that, both buttons stay whole and inside
   // the 200px sidebar, clear of the title.
-  it('keeps Import from URL and Add images whole in the 200px sidebar with wider type', async () => {
+  it('keeps Add from the web and Add images whole in the 200px sidebar with wider type', async () => {
     const { page, close } = await open(200, true);
     try {
       await page.addStyleTag({ content: WIDER_TYPE });
       const head = page.locator('.panel-head');
       const panel = (await page.locator('.side-panel').boundingBox())!;
-      const url = (await head.getByRole('button', { name: 'Import from URL' }).boundingBox())!;
+      const url = (await head.getByRole('button', { name: 'Add from the web' }).boundingBox())!;
       const add = head.getByRole('button', { name: 'Add images' });
       const box = (await add.boundingBox())!;
       expect(apart(url, box), 'the buttons overlap').toBe(true);
@@ -491,8 +513,15 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       );
       expect(await paste('[data-asset="img-3"]', [], 'https://example.com/slow.png')).toBe(true);
       await page.waitForFunction('window.calls["project.downloadImages"].length === 3');
-      await page.getByRole('button', { name: 'Import from URL' }).click();
+      await importFromUrl(page);
       expect(await page.getByRole('dialog', { name: 'Import from URL' }).count()).toBe(0);
+      expect((await toasts()).at(-1)).toEqual(['info', 'Pasted images are still being added. Try again once they’re in Assets.']);
+      // And so do stock photos (#5205).
+      const toasted = (await toasts()).length;
+      await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
+      await page.getByRole('menuitem', { name: 'Stock photos…' }).click();
+      expect(await page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(0);
+      expect(await toasts()).toHaveLength(toasted + 1);
       expect((await toasts()).at(-1)).toEqual(['info', 'Pasted images are still being added. Try again once they’re in Assets.']);
       await page.evaluate('window.finish()');
       await page.waitForFunction('window.calls["project.releasePastedImages"].length === 4');
@@ -512,7 +541,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         'project.importAssets': () => ({ ok: true, assetIds: ['img-1'] }),
         'project.releasePastedImages': () => undefined
       })`);
-      await page.getByRole('button', { name: 'Import from URL' }).click();
+      await importFromUrl(page);
       const dialog = page.getByRole('dialog', { name: 'Import from URL' });
       const field = dialog.getByLabel('Image addresses');
       expect(await dialog.getByRole('button', { name: 'Import image' }).isDisabled()).toBe(true);
@@ -586,7 +615,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await page.evaluate(
         `Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`
       );
-      await page.getByRole('button', { name: 'Import from URL' }).click();
+      await importFromUrl(page);
       // It opens on the addresses it was closed with.
       expect(await field.inputValue()).toBe('https://example.com/bad.png');
       await field.fill('https://example.com/big.png');
@@ -665,7 +694,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       const { page, close } = await open(width, narrow);
       try {
         const head = page.locator('.panel-head.asset-head');
-        // Images: Expand (#4637), Import from URL and Add images.
+        // Images: Expand (#4637), Add from the web and Add images.
         expect(await controlHeights(head)).toEqual([26, 26, 26]);
         await page.locator('#asset-section-tab-fonts').click();
         expect(await controlHeights(head)).toEqual([26, 26]);

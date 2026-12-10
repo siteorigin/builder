@@ -43,6 +43,7 @@ import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ConvertMime } from './picture-formats';
+import type { StockQuery, StockSearchResult } from './stock-photos';
 import type {
   AdoptPublishingRequest,
   AdoptPublishingResult,
@@ -4509,6 +4510,22 @@ export interface BuilderApi {
      * (releasePastedImages) once the import is done with the files. Null when too many batches are still being added.
      */
     downloadImages(batch: string, urls: string[]): Promise<UrlImage[] | null>;
+    /**
+     * One page of royalty-free photos on Openverse for a search (#5205), with their credits and licences, or why there
+     * are none (`offline` when Openverse couldn't be reached at all). A later search, or cancelStockPhotos, calls one
+     * still under way off.
+     */
+    searchStockPhotos(query: StockQuery): Promise<StockSearchResult>;
+    /** A photo the last searches found, as a small picture to show (a data URL), or null when it couldn't be had. */
+    stockPhotoThumbnail(id: string): Promise<string | null>;
+    /** Call off every stock photo search and thumbnail under way: the search was closed. */
+    cancelStockPhotos(): Promise<void>;
+    /**
+     * Download a photo the last searches found where importAssets can read it, as downloadImages does: its file, which
+     * the import adds with its credit and suggested alt text, or why there is none. Null when too many batches are
+     * still being added.
+     */
+    downloadStockPhoto(batch: string, id: string): Promise<UrlImage | null>;
     /**
      * Save a project component as a package file another project can import, where the author chooses. `notes` says
      * what the package leaves out. Neither `ok` nor a message: the chooser was closed.

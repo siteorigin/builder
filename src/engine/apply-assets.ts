@@ -66,7 +66,7 @@ export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
     fail(`"${op.asset.name}" has no copies to wait for.`);
   if (op.asset.animated && op.asset.kind !== 'image') fail(`"${op.asset.name}" is not an image.`);
   if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
-  if (op.asset.sampleLicense && op.asset.kind !== 'image') fail(`"${op.asset.name}" is not a picture.`);
+  if ((op.asset.sampleLicense || op.asset.stockSource) && op.asset.kind !== 'image') fail(`"${op.asset.name}" is not a picture.`);
   // Only words a picture has can be AI's and unchecked (#4263).
   if (op.asset.altSuggestionUnchecked && !uncheckable(op.asset.kind, op.asset.altSuggestion))
     fail(`"${op.asset.name}" has no suggested alt text to check.`);
@@ -377,7 +377,7 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   a.hash = op.hash;
   // Details the new file does not have are dropped, never left over from the old one: copies still being made of the
   // old file are no longer this image's, a crop and turn (#1932) was made of another picture, and a theme's sample
-  // licence (#5061) was the theme's picture's, not the new file's.
+  // licence (#5061) and a stock photo's credit (#5205) were the old picture's, not the new file's.
   for (const k of [
     'width',
     'height',
@@ -387,7 +387,8 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
     'edit',
     'duration',
     'animated',
-    'sampleLicense'
+    'sampleLicense',
+    'stockSource'
   ] as const)
     delete a[k];
   if (op.width !== undefined) a.width = op.width;

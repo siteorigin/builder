@@ -20,6 +20,7 @@ import {
   ImageIcon,
   ImageOff,
   ImagePlus,
+  Images,
   Info,
   Link,
   LayoutGrid,
@@ -70,6 +71,8 @@ import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
 import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
+import { StockPhotoDialog } from './StockPhotoDialog';
+import { stockLicenseName, stockSourceName } from '@shared/stock-photos';
 import { editsText, readAssetsPaste } from '../lib/assets-paste';
 import { newId } from '@shared/ids';
 import { inSeries, sortAssets } from '@shared/asset-order';
@@ -1232,11 +1235,24 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const beforeSearch = useRef<Partial<Record<'browse' | 'pick', GridSpot & { key: string }>>>({});
   const resumeAt = useRef<GridSpot | null>(null);
   const [importing, setImporting] = useState(false);
+  // As drawn now, for a menu opened before an import began (a file dropped on it).
+  const importingNow = useRef(importing);
+  importingNow.current = importing;
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
   const [urlImport, setUrlImport] = useState<{ opening: string; draft: UrlImportDraft } | null>(null);
   // The addresses in it when it was last closed, for this project: it opens on them again, so closing loses nothing.
   const urlKept = useRef<{ opening: string; text: string } | null>(null);
+  // Stock photos (#5205), open for the project opening it was opened in.
+  const [stock, setStock] = useState<string | null>(null);
+  const openStock = () => {
+    const snapNow = getState().snapshot;
+    const opening = snapNow?.workspaceKey;
+    // Nothing to download a photo for: the project takes no images now.
+    if (snapNow?.readOnly) return toast(`Images can’t be added: ${snapNow.readOnly.reason.replace(/\.$/, '')}.`, 'error');
+    if (pasting.current) return toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
+    if (opening) setStock(opening);
+  };
   /** The download or staging under way for a paste (#4641), released if the project goes meanwhile. */
   const pasting = useRef<{ batch: string | null; opening: string } | null>(null);
   const openUrlImport = () => {
@@ -1259,6 +1275,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setViewKept({ projectId, view });
   }
   const viewMenu = useMenu();
+  // Stock photos and Import from URL, from the head's one button for images from the web.
+  const webMenu = useMenu();
   // Widened over the canvas (#4637): the editor lays the panel out from the left rail to the right side.
   const wide = useStore(assetsExpandedShown);
   // The grid's one Tab stop: the tile focused last, while it is still shown.
@@ -2061,6 +2079,30 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         );
       }
     });
+  };
+
+  /**
+   * A stock photo downloaded from the search (#5205) goes through the ordinary import, review and all, as a picture
+   * imported by its address does; its credit comes with it from the main process. Once in, its details open, where the
+   * credit and the alt text its title suggested show, while the panel is still as it was and the project the same.
+   */
+  const importStock = async (opening: string, path: string, release: () => void) => {
+    const here = () => getState().snapshot?.workspaceKey === opening;
+    setStock(null);
+    const before = new Set(Object.keys(getState().snapshot?.state.assets.assets ?? {}));
+    const shownBefore = selectedNow.current;
+    try {
+      if (here()) await addImages([path], 'image');
+    } finally {
+      release();
+    }
+    const assetsNow = getState().snapshot?.state.assets.assets ?? {};
+    const arrived = Object.keys(assetsNow).find((id) => !before.has(id) && assetsNow[id].stockSource);
+    if (arrived && here() && selectedNow.current === shownBefore && !shownBefore) {
+      setSection('images');
+      setSelected(arrived);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
+    }
   };
 
   /**
@@ -3398,6 +3440,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               Original file: <span>{sel.originalName}</span>
             </p>
           )}
+          {sel.stockSource && (
+            // Who made it and where it came from, each a link to its page, and the licence it is under.
+            <p className="asset-meta asset-stock" data-testid="asset-stock-credit">
+              {sel.stockSource.creator ? `Photo by ${sel.stockSource.creator} on ` : 'Photo from '}
+              <button type="button" className="link-btn" onClick={() => void api.app.openExternal(sel.stockSource!.landingUrl)}>
+                {stockSourceName(sel.stockSource.source)}
+              </button>
+              ,{' '}
+              <button type="button" className="link-btn" onClick={() => void api.app.openExternal(sel.stockSource!.licenseUrl)}>
+                {stockLicenseName(sel.stockSource.license, sel.stockSource.licenseVersion)}
+              </button>
+            </p>
+          )}
           {apart && (
             <p className="asset-meta" data-testid="asset-same-name">
               Another image has this name. This one: {apart}.
@@ -3938,7 +3993,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <button className="link-btn" onClick={openUrlImport} disabled={importing}>
             import from a URL
           </button>
-          , such as an image on your current website.
+          , such as an image on your current website
+          {remoteShell ? (
+            '.'
+          ) : (
+            <>
+              , or{' '}
+              <button className="link-btn" onClick={openStock} disabled={importing}>
+                search free stock photos
+              </button>
+              .
+            </>
+          )}
         </p>
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
@@ -4135,6 +4201,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           onDownloaded={(...got) => void importDownloaded(urlImport.opening, ...got)}
         />
       )}
+      {stock && stock === snap.workspaceKey && (
+        <StockPhotoDialog onClose={() => setStock(null)} onDownloaded={(path, release) => void importStock(stock, path, release)} />
+      )}
       {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. Escape there leaves what
           the body has open first, as it does in the body, before the editor's own Escape puts widened Assets back. */}
       <div className="panel-head asset-head" {...(hosted ? {} : dropProps)} {...pasteProps} onKeyDown={hosted ? undefined : escapeKey}>
@@ -4166,13 +4235,37 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </button>
           </Tooltip>
         )}
+        {/* Images from the web (#3283, #5205): one button, so the head keeps its one line at every width. */}
         {!hosted && browsing && section === 'images' && (
-          <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
-            <button className="icon-btn md asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
-              <Link />
+          <Tooltip
+            side="right"
+            label="From the web"
+            state={remoteShell ? 'Copy images from the web by their address' : 'Search free stock photos, or copy images by their address'}
+          >
+            <button
+              className="icon-btn md asset-lib asset-web"
+              disabled={importing}
+              aria-label="Add from the web"
+              {...webMenu.triggerProps()}
+              onClick={(e) =>
+                webMenu.openAt(
+                  e.currentTarget,
+                  [
+                    // A live session's guest has no stock photo search: its downloads would be the host's computer's.
+                    ...(remoteShell
+                      ? []
+                      : [{ label: 'Stock photos…', icon: <Images />, onSelect: () => !importingNow.current && openStock() }]),
+                    { label: 'Import from URL…', icon: <Link />, onSelect: () => !importingNow.current && openUrlImport() }
+                  ],
+                  'Add from the web'
+                )
+              }
+            >
+              <Globe />
             </button>
           </Tooltip>
         )}
+        {webMenu.node}
         {!hosted && browsing && (
           <Tooltip side="right" state={add.title}>
             <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing}>

@@ -257,6 +257,7 @@ import type { MicrophoneAccess } from '@shared/dictation';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
+import { StockPhotos } from './stock-photos';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import {
   captureChatScreenshot,
@@ -437,6 +438,8 @@ controller.hostingProviders = {
 const appClipboard = new AppClipboard();
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
 const pastedImages = new PastedImages();
+/** The stock photo search (#5205): what it found, and the credits of photos downloaded and not yet imported. */
+const stockPhotos = new StockPhotos();
 // Theme releases are read and hashed on the task threads, not the main process's event loop (#4289).
 usePackThreads({ run: runThreadTask, trim: trimThreadPool });
 /**
@@ -2640,14 +2643,26 @@ function registerIpc() {
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
     const files = pathList(paths);
     // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.
-    return pastedImages.reading(files, () => controller.importAssets(files, kindOf(only), importChoices(choices)));
+    // A photo from the stock photo search keeps the credit kept for its file here (#5205), never one the editor names.
+    const stock = stockPhotos.creditsFor(files);
+    return pastedImages.reading(files, () => controller.importAssets(files, kindOf(only), importChoices(choices), undefined, stock));
   });
   // Images pasted into the AI composer with no file of their own (#1410): written where the importer reads them.
   handle('project:stagePastedImages', (files: unknown, into: unknown) => pastedImages.stage(files, into));
-  handle('project:releasePastedImages', (batch: unknown) => pastedImages.release(batch));
+  handle('project:releasePastedImages', (batch: unknown) => {
+    stockPhotos.release(batch);
+    return pastedImages.release(batch);
+  });
   // Pictures imported by their web address in Assets (#3283): downloaded where the importer reads them, until released.
   handle('project:downloadImages', (batch: unknown, urls: unknown) =>
     pastedImages.fill(batch, (dir, signal) => downloadUrlImages(urls, dir, signal))
+  );
+  // Stock photo search (#5205): Openverse's royalty-free photos, searched and downloaded here, imported as above.
+  handle('project:searchStockPhotos', (query: unknown) => stockPhotos.search(query));
+  handle('project:stockPhotoThumbnail', (id: unknown) => stockPhotos.thumbnail(id));
+  handle('project:cancelStockPhotos', () => stockPhotos.cancel());
+  handle('project:downloadStockPhoto', (batch: unknown, id: unknown) =>
+    pastedImages.fill(batch, (dir, signal) => stockPhotos.download(String(batch), id, dir, signal))
   );
   // The file is always one the author chose in the app's own chooser.
   handle('project:exportComponent', (id: unknown) =>
@@ -4420,6 +4435,7 @@ async function createWindow() {
     void controller.dropWarm();
     // Nor is anyone left to release the images it pasted (#1410).
     pastedImages.releaseAll();
+    stockPhotos.releaseAll();
     // Last, once all of that is settled: a page that ended normally (the window closing) has nothing to come back from.
     health.gone({ reason: details.reason, exitCode: details.exitCode });
   });
@@ -4491,6 +4507,7 @@ async function createWindow() {
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();
+    stockPhotos.releaseAll();
     if (committed) desktop?.windows.gone(selfId, { closed: false });
     // The recovery screen is no editor: chooser answers set while it shows are for the editor its Reload brings back.
     committed = editorPage;
@@ -4505,6 +4522,7 @@ async function createWindow() {
     controller.releaseWebsiteTools();
     // Nobody is left to release the images it pasted or was downloading.
     pastedImages.releaseAll();
+    stockPhotos.releaseAll();
     if (win === self) win = null;
     // Its page held the editor's copy of the project: the next window is sent it whole.
     controller.forgetEditorCopy();

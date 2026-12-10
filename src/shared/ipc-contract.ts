@@ -17,6 +17,7 @@
 import type { BuilderApi, BuilderTestApi } from './api';
 import { localContextWindow } from './local';
 import { EDITOR_LANGUAGES } from './i18n/locales';
+import { STOCK_ORIENTATIONS } from './stock-photos';
 
 /** One argument's check: what the argument must be, as a refusal says it, and whether a value is that. */
 export interface Arg<T, Optional extends boolean = boolean> {
@@ -584,6 +585,10 @@ export const IPC = {
   'project:stagePastedImages': ch('project.stagePastedImages', arrayOf(shape({ type: str, bytes })), opt(oneOf('chat', 'assets'))),
   'project:releasePastedImages': ch('project.releasePastedImages', str),
   'project:downloadImages': ch('project.downloadImages', str, strings),
+  'project:searchStockPhotos': ch('project.searchStockPhotos', shape({ q: str, orientation: oneOf(...STOCK_ORIENTATIONS), page: int })),
+  'project:stockPhotoThumbnail': ch('project.stockPhotoThumbnail', str),
+  'project:cancelStockPhotos': ch('project.cancelStockPhotos'),
+  'project:downloadStockPhoto': ch('project.downloadStockPhoto', str, str),
   'project:exportComponent': ch('project.exportComponent', str),
   'project:importComponent': ch('project.importComponent'),
   'project:savedComponents': ch('project.savedComponents', str),
