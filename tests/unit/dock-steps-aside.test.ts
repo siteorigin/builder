@@ -325,7 +325,10 @@ describe('dockStepsAside', () => {
       dockSteppedAside: false
     });
     // The AI column holding the right side by then keeps it.
-    expect(dockStepsAside({ ...wide, aiOpen: true }, { assetsExpanded: null }, o)).toEqual({ assetsExpanded: null, dockSteppedAside: false });
+    expect(dockStepsAside({ ...wide, aiOpen: true }, { assetsExpanded: null }, o)).toEqual({
+      assetsExpanded: null,
+      dockSteppedAside: false
+    });
   });
 
   it('owes the panel no more when Assets, back in a one-panel window’s sidebar, keeps its room (#5228)', () => {

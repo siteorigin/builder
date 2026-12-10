@@ -80,9 +80,8 @@ export const assetsExpandedShown = (s: {
  * or Assets is widened over it. Its own controls (width, zoom, Edit and Preview, comment pins), the path to what is
  * selected on it and the dock that inspects it go while it is, and come back with it.
  */
-export const pageCanvasCovered = (
-  s: Parameters<typeof activeWorkspace>[0] & Parameters<typeof assetsExpandedShown>[0]
-): boolean => canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
+export const pageCanvasCovered = (s: Parameters<typeof activeWorkspace>[0] & Parameters<typeof assetsExpandedShown>[0]): boolean =>
+  canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
 
 /** What runs as the panel is put back in the sidebar from outside it (Escape): the Assets panel keeps its picture in view. */
 const collapsing = new Set<() => void>();

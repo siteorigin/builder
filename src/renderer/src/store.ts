@@ -1799,16 +1799,7 @@ const coversCanvas = (s: Pick<State, 'workspace' | 'postView' | 'mode' | 'post'>
 
 type DockAsideState = Pick<
   State,
-  | 'workspace'
-  | 'postView'
-  | 'mode'
-  | 'post'
-  | 'leftTab'
-  | 'assetsExpanded'
-  | 'snapshot'
-  | 'dockOpen'
-  | 'dockSteppedAside'
-  | 'aiOpen'
+  'workspace' | 'postView' | 'mode' | 'post' | 'leftTab' | 'assetsExpanded' | 'snapshot' | 'dockOpen' | 'dockSteppedAside' | 'aiOpen'
 >;
 
 /**
