@@ -112,7 +112,7 @@ step('a post filed under a category and two tags in the writer, one tag added as
 await win.locator('.post-row[data-post="en_kiln"] ').click({ position: { x: 48, y: 12 } });
 await win.locator('.post-body').waitFor();
 // The post's details are in the Inspector beside the writer (#5309): shown from its rail button if the dock is away.
-if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
+if (!(await win.locator('#dock-panel-inspect').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
 const entryDetails = win.locator('#dock-panel-inspect .post-entry-details');
 await entryDetails.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const writerCategories = entryDetails.locator('.post-terms[data-taxonomy="categories"]');

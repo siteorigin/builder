@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     await inPage(`document.querySelector('#editor-dock .post-entry-details').setAttribute('data-test-kept', '');`);
     const address = details().getByRole('textbox', { name: 'Address' });
     await address.fill('spring-open-studio-2027');
-    expect(await address.evaluate((el) => el.matches(':focus'))).toBe(true);
+    expect(await address.evaluate((el) => (el as unknown as { matches(s: string): boolean }).matches(':focus'))).toBe(true);
     expect(await sentSlug('en_one', 'spring-open-studio-2027')).toBe(false);
     await noteBlur();
     // Put away by its shortcut while the field still has focus: the field is left, and its address sent, while the
@@ -243,13 +243,13 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     const excerpt = details().locator('[data-entry-field="excerpt"] textarea');
     await excerpt.fill('x'.repeat(321));
     // Left without moving focus into the dock, whose rail button would take it (and show its tooltip) as it closes.
-    await excerpt.evaluate((el) => el.blur());
+    await excerpt.evaluate((el) => (el as unknown as { blur(): void }).blur());
     await expect.poll(() => excerpt.getAttribute('aria-invalid')).toBe('true');
     await set({ dockOpen: false });
     expect(await dockShown()).toBe(false);
     await page!.locator('.post-writer-holder').getByRole('button', { name: 'Show the field' }).click();
     await expect.poll(dockShown).toBe(true);
-    await expect.poll(() => excerpt.evaluate((el) => el.matches(':focus'))).toBe(true);
+    await expect.poll(() => excerpt.evaluate((el) => (el as unknown as { matches(s: string): boolean }).matches(':focus'))).toBe(true);
     expect(await excerpt.inputValue()).toBe('x'.repeat(321));
   });
 

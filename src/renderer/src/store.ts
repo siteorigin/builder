@@ -1782,8 +1782,9 @@ function leavePostDetailsField(p: Partial<State>) {
   const typing = !!host && host.contains(document.activeElement);
   leaveField(host, '[data-draft-field]');
   // The dock put away around the field: focus goes to its rail button, as it does for any control in it, which the
-  // editor's own handoff no longer sees once the field has been left.
-  if (typing && p.dockOpen === false && !p.aiOpen && document.activeElement === document.body)
+  // editor's own handoff no longer sees once the field has been left. Not when it steps aside for a workspace, which
+  // takes focus itself.
+  if (typing && p.dockOpen === false && !p.aiOpen && !p.dockSteppedAside && document.activeElement === document.body)
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) document.querySelector<HTMLElement>('.rail-right [data-rail="inspect"]')?.focus();
     });

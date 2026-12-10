@@ -864,9 +864,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => (metaHost ? claimPostInspector() : undefined), [metaHost]);
   /** Show the dock on the Inspector, where the details are (#5309). */
   const showDetailsDock = () => setState({ rightTab: 'inspect', dockOpen: true });
+  /**
+   * The same, for a field of the details gone back to (Keep editing, Not saved), once the writer has been shown: read
+   * from the store as it is then, since showing the writer can itself take the dock's place (a one-panel window).
+   */
+  const revealDetails = () => {
+    const s = getState();
+    if (!s.dockOpen || s.rightTab !== 'inspect' || focusWritingShown(s)) showDetailsDock();
+  };
   const postOpening = useStore((s) => s.postOpening);
-  // Whether the details are out of sight: the dock away, on another view, or focus writing putting it out of sight.
-  const detailsAway = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect' || focusWritingShown(s));
   /** The editable element, kept after React lets go of it: a writer going away still saves what it held. */
   const rootEl = useRef<HTMLDivElement | null>(null);
   /** The project this writer was opened in. */
@@ -3107,7 +3113,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     createPortal(
       // A field here holding text it refused is gone back to with the writer shown, then the Inspector (Keep editing, Not
       // saved), so a closed dock is opened for it.
-      <RevealPanel hidden={detailsAway} show={showDetailsDock}>
+      <RevealPanel hidden show={revealDetails}>
         <div
           className="post-entry-details"
           ref={metaRef}
