@@ -41,6 +41,30 @@ export type FamilyMember = Pick<ConversationSummary, 'id' | 'title' | 'createdAt
 export const familyOf = (c: { id: string; lineage?: { rootId: string } | null }): string => c.lineage?.rootId ?? c.id;
 
 /**
+ * Whether Design Variations shows: opened in the opening on screen, on the family of the conversation the chat has
+ * open, with nothing else over the centre (the store lets it go as any of that changes).
+ */
+export function designVariationsShown(
+  s: Parameters<typeof activeWorkspace>[0] & {
+    designVariations: { opening: string; family: string } | null;
+    snapshot: { workspaceKey: string } | null;
+    conversation: { id: string; lineage?: { rootId: string } | null } | null;
+    assetsExpanded: string | null;
+    leftTab: string | null;
+  }
+): boolean {
+  const d = s.designVariations;
+  return (
+    !!d &&
+    d.opening === s.snapshot?.workspaceKey &&
+    !!s.conversation &&
+    familyOf(s.conversation) === d.family &&
+    !canvasCovered(activeWorkspace(s)) &&
+    !assetsExpandedShown(s)
+  );
+}
+
+/**
  * The conversations of `active`'s family, from the list main gave (`list`) with the open one counted even when the list
  * doesn't have it yet: the first conversation first, then the rest in the order they were forked.
  */
