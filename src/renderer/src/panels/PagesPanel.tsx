@@ -521,26 +521,28 @@ export function PagesPanel() {
     const note = noteRef.current;
     const port = note?.closest<HTMLElement>('.panel-body');
     if (!noteShown || !note || !port) return;
-    let first = 0;
-    let fix = 0;
-    revealNote(note);
-    // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
-    first = requestAnimationFrame(() => (first = requestAnimationFrame(() => revealNote(note))));
-    // Whether the author is still with the note: some of it in the list's view, or focus in it. Only a scroll the author
-    // set going counts (a wheel, a touch, the scrollbar, a key, within the second it takes to run): ours and a move's
-    // scroll to its row leave it as it was.
+    // Whether the author is still with the note: some of it in the list's view, or focus in it. Every scroll says, but
+    // for a smooth reveal of ours on its way there, until it ends or the author takes the list over.
     let near = true;
-    let authored = -Infinity;
-    const author = () => (authored = performance.now());
+    let flying = false;
+    const reveal = (now = false) => ((flying = revealNote(note, now)), (near = true));
     const follow = () => {
-      if (performance.now() - authored > 1000) return;
+      if (flying) return;
       const r = note.getBoundingClientRect();
       const p = port.getBoundingClientRect();
       near = note.contains(document.activeElement) || (r.bottom > p.top && r.top < p.bottom);
     };
+    const landed = () => ((flying = false), follow());
+    const author = () => (flying = false);
     const input = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
     for (const type of input) port.addEventListener(type, author, { passive: true });
     port.addEventListener('scroll', follow, { passive: true });
+    port.addEventListener('scrollend', landed, { passive: true });
+    let first = 0;
+    let fix = 0;
+    reveal();
+    // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
+    first = requestAnimationFrame(() => (first = requestAnimationFrame(() => reveal())));
     // The sizes the note and the list's view were revealed at: an observer's first report of them is not a change. A
     // narrower list counts even where the note keeps its height, since rows above it can wrap and push it down.
     const size = (el: HTMLElement) => `${el.clientWidth}x${el === port ? el.clientHeight : el.offsetHeight}`;
@@ -557,7 +559,7 @@ export function PagesPanel() {
       if (!changed) return;
       cancelAnimationFrame(fix);
       // A hidden sidebar (another view, a collapsed panel) has nothing to show.
-      fix = requestAnimationFrame(() => port.clientHeight && (near || note.contains(document.activeElement)) && revealNote(note, true));
+      fix = requestAnimationFrame(() => port.clientHeight && (near || note.contains(document.activeElement)) && reveal(true));
     });
     sized.observe(note);
     sized.observe(port);
@@ -567,6 +569,7 @@ export function PagesPanel() {
       sized.disconnect();
       for (const type of input) port.removeEventListener(type, author);
       port.removeEventListener('scroll', follow);
+      port.removeEventListener('scrollend', landed);
     };
   }, [noteShown]);
   const addInput = useRef<HTMLInputElement>(null);
@@ -2302,27 +2305,28 @@ function saveIndexOpen(dir: string, collectionId: string | null) {
 /**
  * Scrolls the list so the header menu order note at its foot shows whole (#4056), or, when it is taller than the list's
  * view, so its buttons do, at the foot of the view (#5215). `now` corrects the scroll at once, for a note the sidebar
- * reflowed rather than one just drawn.
+ * reflowed rather than one just drawn. Returns whether it set a smooth scroll going.
  */
-function revealNote(note: HTMLElement, now = false) {
+function revealNote(note: HTMLElement, now = false): boolean {
   const port = note.closest<HTMLElement>('.panel-body');
-  if (!port) return;
+  if (!port) return false;
   const top = port.getBoundingClientRect().top + port.clientTop;
   const bottom = top + port.clientHeight;
   const inside = (r: DOMRect) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
   const r = note.getBoundingClientRect();
-  if (inside(r)) return;
+  if (inside(r)) return false;
   let by: number;
   if (r.height <= bottom - top) by = r.top < top ? r.top - top : r.bottom - bottom;
   else {
     const actions = note.querySelector('.pages-order-actions')?.getBoundingClientRect() ?? r;
-    if (inside(actions)) return;
+    if (inside(actions)) return false;
     // Buttons wrapped taller than the view show from their first row.
     by = actions.top < top || actions.height > bottom - top ? actions.top - top : actions.bottom - bottom;
   }
-  if (Math.abs(by) < 0.5) return;
+  if (Math.abs(by) < 0.5) return false;
   const smooth = !now && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   port.scrollBy({ top: by, behavior: smooth ? 'smooth' : 'auto' });
+  return smooth;
 }
 
 /**

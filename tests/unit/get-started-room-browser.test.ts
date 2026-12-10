@@ -597,12 +597,16 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     await page.locator('.pages-order-note').waitFor();
   }
   const listTop = (p: Page) => p.evaluate<number>(`document.querySelector('.pages-panel .panel-body').scrollTop`);
-  /** The author's own wheel over the list, up to its top. */
+  /** The author's own wheel over the list, slowly up to its top: a gesture that runs on for well over a second. */
   async function wheelToTop(page: Page) {
     const port = (await page.locator('.pages-panel .panel-body').boundingBox())!;
     await page.mouse.move(port.x + port.width / 2, port.y + 40);
-    await page.mouse.wheel(0, -5000);
-    await expect.poll(() => listTop(page)).toBe(0);
+    const started = Date.now();
+    while ((await listTop(page)) > 0 || Date.now() - started < 1500) {
+      await page.mouse.wheel(0, -40);
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(150);
   }
 
   it('keeps the header menu order note and its buttons in view as the sidebar narrows', async () => {
