@@ -8,11 +8,12 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { EditOperation } from '@shared/ops';
+import type { PresetStyles } from '@shared/style-preset';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
 import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
-import { DARK, FILE, LIGHT, PRIMITIVES, THEME } from './helpers/figma-variables';
+import { DARK, EXTENSION, FILE, LIGHT, PRIMITIVES, THEME } from './helpers/figma-variables';
 // The dialog reaches the page through the bundle alone: imported here too, so a change to it runs this file.
 import '../../src/renderer/src/panels/TokenImport.tsx?raw';
 import '../../src/shared/figma-variables.ts?raw';
@@ -28,6 +29,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { TokenImport } from ${src('renderer/src/panels/TokenImport')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  'window.__store = useStore;',
   `import { projectWorker } from ${src('renderer/src/lib/project-worker')};`,
   'window.__worker = projectWorker;',
   `import { registerPacks } from ${src('catalogue/index')};`,
@@ -44,7 +46,7 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
-      if (path === 'dialogs.chooseTokenFile') return Promise.resolve(window.__file);
+      if (path === 'dialogs.chooseTokenFile') return Promise.resolve(window.__files?.shift() ?? window.__file);
       if (path === 'project.apply') return window.calls.push(args), new Promise(() => {});
       if (path === 'app.info') return Promise.resolve({ dev: false });
       return Promise.resolve(undefined);
@@ -86,7 +88,8 @@ async function bundle(): Promise<{ script: string; styles: string; workers: Reco
   return { script: chunk.code, styles, workers: bundledWorkers(files) };
 }
 
-type Call = [{ operations: EditOperation[]; expectedRevision?: number }, { label: string }];
+/** A call to `project.apply`, as the page made it: one `token.applyPreset` of the reviewed styles. */
+type Call = [{ operations: { type: string; styles: PresetStyles }[]; expectedRevision?: number }, { label: string }];
 
 describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (#5375)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -140,21 +143,24 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
 
   it('picks a collection, its mode and a dark palette, and applies the styles reviewed for that pick', async () => {
     await open();
-    // The first of the file's own collections, in its default mode; a library's and an extended one are said, not offered.
+    // The first of the file's own collections, in its default mode; a library's is said, not offered.
     expect(await collection().inputValue()).toBe(PRIMITIVES);
     expect(await dark().inputValue()).toBe('');
     expect(
-      await page.locator('[data-token-import-excluded]').evaluateAll((els) => els.map((e) => e.getAttribute('data-token-import-excluded')))
-    ).toEqual(['Library colors', 'Theme extension']);
+      await page.evaluate<string[]>(
+        "[...document.querySelectorAll('[data-token-import-excluded]')].map((e) => e.getAttribute('data-token-import-excluded'))"
+      )
+    ).toEqual(['Library colors']);
+    expect(
+      await page.evaluate<string[]>("[...document.querySelectorAll('[data-token-import-collection] option')].map((o) => o.value)")
+    ).toEqual([PRIMITIVES, THEME, 'VariableCollectionId:3:0', EXTENSION]);
     await page.locator('[data-preset-change="light:space.md"]').waitFor();
 
     await collection().selectOption(THEME);
     expect(await mode().inputValue()).toBe(LIGHT);
     // The dark palette can't be the mode already picked.
     expect(
-      await dark()
-        .locator('option')
-        .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+      await page.evaluate<string[]>("[...document.querySelectorAll('[data-token-import-dark-mode] option')].map((o) => o.value)")
     ).toEqual(['', DARK]);
     await dark().selectOption(DARK);
     await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
@@ -178,7 +184,7 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     expect(label).toBe('Import Figma variables from variables.json');
     expect(expectedRevision).toBe(1);
     expect(operations).toHaveLength(1);
-    const op = operations[0] as Extract<EditOperation, { type: 'token.applyPreset' }>;
+    const op = operations[0];
     expect(op.type).toBe('token.applyPreset');
     expect(op.styles.overrides['color.brand']).toBe('#0066cc');
     expect(op.styles.colorSchemeMode).toBe('system');
@@ -211,7 +217,73 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     await apply().click();
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
     const [{ operations }] = await page.evaluate<Call>('window.calls[0]');
-    expect((operations[0] as Extract<EditOperation, { type: 'token.applyPreset' }>).styles.overrides['color.brand']).toBe('#6699ff');
+    expect(operations[0].styles.overrides['color.brand']).toBe('#6699ff');
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps Apply off after only the dark palette changes, until its review arrives, and keeps a site’s Light/Dark switch', async () => {
+    await open();
+    await collection().selectOption(THEME);
+    await page.locator('[data-preset-change="light:color.brand"]').waitFor();
+    // The site gets a Light/Dark switch while the dialog is open.
+    const toggle = applyOperations(createStarterState('business', 'Test Studio', false), [
+      { type: 'token.setColorScheme', mode: 'toggle' }
+    ]).state;
+    await page.evaluate(
+      `window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(toggle).replace(/</g, '\\u003c')}, revision: 2 } })`
+    );
+    await expect.poll(() => apply().isEnabled()).toBe(true);
+
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await dark().selectOption(DARK);
+      expect(await apply().isDisabled()).toBe(true);
+      await page.evaluate('new Promise((r) => setTimeout(r, 300))');
+      expect(await apply().isDisabled()).toBe(true);
+      expect(await page.locator('[data-preset-change="dark:color.brand"]').count()).toBe(0);
+    } finally {
+      release();
+      workerHeld = null;
+    }
+    await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
+    await apply().click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [{ operations, expectedRevision }] = await page.evaluate<Call>('window.calls[0]');
+    expect(expectedRevision).toBe(2);
+    expect(operations[0].styles.darkOverrides?.['color.brand']).toBe('#6699ff');
+    expect(operations[0].styles.colorSchemeMode).toBe('toggle');
+    expect(errors).toEqual([]);
+  });
+
+  it('lets a DTCG file’s dark file go when a Figma export is chosen, and refuses an export as a dark file', async () => {
+    const dtcg = JSON.stringify({ color: { $type: 'color', brand: { $value: '#123456' } } });
+    const darkFile = JSON.stringify({ color: { $type: 'color', brand: { $value: '#abcdef' } } });
+    await page.evaluate(
+      `window.__files = ${JSON.stringify([
+        { ok: true, name: 'tokens.json', text: dtcg },
+        { ok: true, name: 'dark.json', text: darkFile }
+      ])}`
+    );
+    await open();
+    await page.locator('[data-token-import-dark]').click();
+    await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
+    // A Figma export: its dark palette is one of its modes, and the DTCG dark file goes.
+    await page.locator('[data-token-import-choose]').click();
+    await collection().waitFor();
+    // A DTCG file again: no dark file comes back with it.
+    await page.evaluate(`window.__files = ${JSON.stringify([{ ok: true, name: 'tokens.json', text: dtcg }])}`);
+    await page.locator('[data-token-import-choose]').click();
+    await page.locator('[data-preset-change="light:color.brand"]').waitFor();
+    expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
+    expect(await page.locator('[data-preset-change="dark:color.brand"]').count()).toBe(0);
+    // A Figma export offered as the dark file is refused, and says how to take its dark mode.
+    await page.locator('[data-token-import-dark]').click();
+    await expect
+      .poll(() => page.evaluate<string[]>('window.__store.getState().toasts.map((t) => t.text)'))
+      .toEqual(['variables.json is a Figma variables export: import it on its own, and pick its dark mode there.']);
+    expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
     expect(errors).toEqual([]);
   });
 

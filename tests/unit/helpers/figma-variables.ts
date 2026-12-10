@@ -1,7 +1,8 @@
 /**
  * A saved Figma `/variables/local` response for the Figma variables import's tests (#5375): primitives, a themed
  * collection with Light and Dark modes, a second themed collection it follows by mode name, a library's collection and
- * an extended one, with aliases that resolve, loop, or lead to a library variable the export doesn't include.
+ * one extending the themed one, with aliases that resolve, loop, or lead to a library variable the export doesn't
+ * include.
  */
 export const rgb = (r: number, g: number, b: number, a = 1) => ({ r, g, b, a });
 export const alias = (id: string) => ({ type: 'VARIABLE_ALIAS', id });
@@ -31,14 +32,15 @@ export const variable = (
 export const collection = (
   id: string,
   name: string,
-  modes: [string, string][],
+  /** Each mode's ID and name, and in an extended collection the parent's mode it extends. */
+  modes: ([string, string] | [string, string, string])[],
   variableIds: string[],
   extra: Record<string, unknown> = {}
 ) => ({
   id,
   name,
   key: `key-${id}`,
-  modes: modes.map(([modeId, n]) => ({ modeId, name: n })),
+  modes: modes.map(([modeId, n, parentModeId]) => ({ modeId, name: n, ...(parentModeId ? { parentModeId } : {}) })),
   defaultModeId: modes[0][0],
   remote: false,
   hiddenFromPublishing: false,
@@ -72,7 +74,7 @@ export const FILE = response(
       PRIMITIVES,
       'Primitives',
       [['1:0', 'Value']],
-      ['VariableID:1:1', 'VariableID:1:2', 'VariableID:1:3', 'VariableID:1:4', 'VariableID:1:5']
+      ['VariableID:1:1', 'VariableID:1:2', 'VariableID:1:3', 'VariableID:1:4', 'VariableID:1:5', 'VariableID:1:9']
     ),
     collection(
       THEME,
@@ -93,7 +95,22 @@ export const FILE = response(
       ['VariableID:3:1']
     ),
     collection(LIBRARY, 'Library colors', [['9:0', 'Default']], [LIBRARY_RED], { remote: true }),
-    collection(EXTENSION, 'Theme extension', [['4:0', 'Light']], [], { isExtension: true, parentVariableCollectionId: THEME })
+    // Brand B extends Theme: its own brand color in each mode, the rest inherited, and one color of its own.
+    collection(
+      EXTENSION,
+      'Brand B',
+      [
+        ['4:0', 'Light', LIGHT],
+        ['4:1', 'Dark', DARK]
+      ],
+      [...Array.from({ length: 20 }, (_, i) => `VariableID:2:${i + 1}`), 'VariableID:4:1'],
+      {
+        isExtension: true,
+        parentVariableCollectionId: THEME,
+        rootVariableCollectionId: THEME,
+        variableOverrides: { 'VariableID:2:1': { '4:0': rgb(0.8, 0, 0.4), '4:1': rgb(1, 0.6, 0.8) } }
+      }
+    )
   ],
   [
     variable('VariableID:1:1', 'blue/500', PRIMITIVES, 'COLOR', { '1:0': rgb(0, 0.4, 0.8) }),
@@ -113,7 +130,7 @@ export const FILE = response(
     variable('VariableID:2:8', 'color/from-library', THEME, 'COLOR', { [LIGHT]: alias(LIBRARY_RED), [DARK]: alias(LIBRARY_RED) }),
     variable('VariableID:2:9', 'color/old', THEME, 'COLOR', { [LIGHT]: alias('VariableID:1:9'), [DARK]: alias('VariableID:1:9') }),
     variable('VariableID:2:10', 'radius/card', THEME, 'FLOAT', { [LIGHT]: 8, [DARK]: 8 }, { scopes: ['CORNER_RADIUS'] }),
-    variable('VariableID:2:11', 'size/4', THEME, 'FLOAT', { [LIGHT]: 16, [DARK]: 16 }, { scopes: ['GAP', 'WIDTH_HEIGHT'] }),
+    variable('VariableID:2:11', 'size/4', THEME, 'FLOAT', { [LIGHT]: 16, [DARK]: 16 }, { scopes: ['GAP'] }),
     variable('VariableID:2:12', 'opacity/muted', THEME, 'FLOAT', { [LIGHT]: 0.5, [DARK]: 0.5 }, { scopes: ['OPACITY'] }),
     variable('VariableID:2:13', 'font-family/body', THEME, 'STRING', { [LIGHT]: 'Georgia', [DARK]: 'Georgia' }),
     variable(
@@ -134,6 +151,8 @@ export const FILE = response(
       [DARK]: alias('VariableID:2:19')
     }),
     variable('VariableID:3:1', 'accent', BRAND, 'COLOR', { '3:0': rgb(0.85, 0.55, 0.3), '3:1': rgb(1, 0.8, 0.6) }),
+    // Brand B's own: it follows the brand color, which Brand B gives its own value.
+    variable('VariableID:4:1', 'color/highlight', EXTENSION, 'COLOR', { '4:0': alias('VariableID:2:1'), '4:1': alias('VariableID:2:1') }),
     variable(LIBRARY_RED, 'red', LIBRARY, 'COLOR', { '9:0': rgb(1, 0, 0) }, { remote: true })
   ]
 );

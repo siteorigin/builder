@@ -78,7 +78,7 @@ export async function readTokenFile(path: string): Promise<ChosenTokenFile> {
   if (read.problem === 'large')
     return {
       ok: false,
-      message: `${name} is larger than ${TOKEN_FILE_MAX_BYTES / 1024 / 1024} MB, more than a design tokens file or Figma variables export holds.`
+      message: `${name} is larger than ${TOKEN_FILE_MAX_BYTES / 1024 / 1024} MB, more than the token import reads.`
     };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text, so it can’t be read as design tokens.` };
 }

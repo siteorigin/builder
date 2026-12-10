@@ -5,7 +5,8 @@
  *
  * The author picks one of the file's own collections and one of its modes; a second mode can give the site's dark
  * palette its colors. Each variable's value in that mode is followed through its aliases to a value: within the
- * collection in the mode picked, and in another collection in its mode of the same name, else its default mode. A
+ * collection in the mode picked, and in another collection in its mode of the same name, else its default mode. An
+ * extended collection's variables take its own values where it overrides them, else those of the mode it extends. A
  * variable from a library the export doesn't include, a loop, or a mode with no value leaves the variable out, said by
  * its name with the reason.
  *
@@ -19,6 +20,8 @@ import { dtcgColor, mapImportTokens, type DtcgImport, type DtcgSkip, type DtcgTh
 /** The most variables, and collections, a file may hold: past them it is not read, rather than read in part. */
 export const FIGMA_MAX_VARIABLES = 10_000;
 const MAX_COLLECTIONS = 500;
+/** The most modes of a collection read (Figma allows far fewer). */
+const MAX_MODES = 100;
 /** The most variables of one collection imported; the rest are left out, said once (as DTCG_MAX_TOKENS). */
 const MAX_IMPORTED = 2000;
 /** The most dark colors a saved style holds (shared/style-preset.ts). */
@@ -55,16 +58,54 @@ interface Variable {
   deleted: boolean;
 }
 
+interface Mode extends FigmaMode {
+  /** In an extended collection, the mode of the collection it extends that this one extends. */
+  parentId?: string;
+}
+
 interface Collection {
   id: string;
   name: string;
-  modes: FigmaMode[];
+  modes: Mode[];
   defaultModeId: string;
   remote: boolean;
-  extension: boolean;
   deleted: boolean;
-  /** Its variables in Figma's order. */
+  extension: boolean;
+  /** The collection an extended one extends. */
+  parentId: string | null;
+  /** An extended collection's own values for variables it inherits: by variable, then by its mode. */
+  overrides: Record<string, unknown>;
+  /** Its variables in Figma's order (an extended collection's inherited ones too). */
   variableIds: string[];
+}
+
+/** One collection a pass reads variables of in a mode: the collection picked, and each it extends. */
+interface Level {
+  id: string;
+  modeId: string;
+  collection: Collection | undefined;
+}
+
+/**
+ * The collections whose variables `c` holds in its mode `modeId`, nearest first: itself, then each it extends with the
+ * mode it extends there; or why an extended one can't be read.
+ */
+function levelsOf(byId: ReadonlyMap<string, Collection>, c: Collection, modeId: string): Level[] | string {
+  const levels: Level[] = [{ id: c.id, modeId, collection: c }];
+  const seen = new Set([c.id]);
+  for (let at: Collection | undefined = c, mode = modeId; at?.extension;) {
+    if (!at.parentId) return 'It extends a collection the file doesn’t name.';
+    if (seen.has(at.parentId)) return 'It extends itself in a loop.';
+    const m = at.modes.find((x) => x.id === mode);
+    if (!m) return 'It extends a mode the collection it extends doesn’t have.';
+    if (!m.parentId) return `Its ${m.name} mode doesn’t say which mode it extends.`;
+    seen.add(at.parentId);
+    const parent = byId.get(at.parentId);
+    levels.push({ id: at.parentId, modeId: m.parentId, collection: parent });
+    at = parent;
+    mode = m.parentId;
+  }
+  return levels;
 }
 
 /** A Figma variables export, read: the collections offered, and every variable an alias may lead to. */
@@ -96,7 +137,8 @@ function metaOf(v: Record<string, unknown>): Record<string, unknown> | null {
   const figma =
     collections.some((c) => isRecord(c) && Array.isArray(c.modes)) ||
     variables.some((x) => isRecord(x) && isRecord(x.valuesByMode) && typeof x.resolvedType === 'string');
-  return figma || (!collections.length && !variables.length && v.meta !== undefined) ? meta : null;
+  // Empty, they are Figma's only inside its response (empty DTCG groups may have these names too).
+  return figma || (!collections.length && !variables.length && isRecord(v.meta) && typeof v.status === 'number') ? meta : null;
 }
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() && v.length <= max ? v : null);
@@ -153,21 +195,33 @@ export function figmaVariablesOf(json: unknown): FigmaVariables | { error: strin
   for (const id of collectionIds) {
     const c = rawCollections[id];
     if (!isRecord(c) || !Array.isArray(c.modes)) continue;
-    const modes = c.modes.flatMap((m): FigmaMode[] =>
+    const modes = c.modes.slice(0, MAX_MODES).flatMap((m): Mode[] =>
       isRecord(m) && typeof m.modeId === 'string' && typeof m.name === 'string'
-        ? [{ id: m.modeId, name: m.name.trim().slice(0, 100) || m.modeId }]
+        ? [
+            {
+              id: m.modeId,
+              name: m.name.trim().slice(0, 100) || m.modeId.slice(0, 100),
+              ...(typeof m.parentModeId === 'string' ? { parentId: m.parentModeId } : {})
+            }
+          ]
         : []
     );
     if (!modes.length) continue;
-    const listed = Array.isArray(c.variableIds) ? c.variableIds.filter((x): x is string => typeof x === 'string') : null;
+    const extension = c.isExtension === true;
+    const ids = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : null);
+    const inherited = extension ? ids(c.inheritedVariableIds) : null;
+    const own = extension ? ids(c.localVariableIds) : null;
+    const listed = ids(c.variableIds) ?? (inherited || own ? [...(inherited ?? []), ...(own ?? [])] : null);
     collectionsById.set(id, {
       id,
       name: (typeof c.name === 'string' && c.name.trim().slice(0, 100)) || 'Untitled collection',
       modes,
       defaultModeId: modes.some((m) => m.id === c.defaultModeId) ? (c.defaultModeId as string) : modes[0].id,
       remote: c.remote === true,
-      extension: c.isExtension === true,
       deleted: c.deletedButReferenced === true,
+      extension,
+      parentId: extension && typeof c.parentVariableCollectionId === 'string' ? c.parentVariableCollectionId : null,
+      overrides: extension && isRecord(c.variableOverrides) ? c.variableOverrides : {},
       // Figma's order, each once; a collection that lists none has every variable that names it, in the file's order.
       variableIds: [...new Set(listed ?? variableIds.filter((v) => variables.get(v)?.collectionId === id))]
     });
@@ -177,19 +231,28 @@ export function figmaVariablesOf(json: unknown): FigmaVariables | { error: strin
   const excluded: FigmaVariables['excluded'] = [];
   for (const c of collectionsById.values()) {
     if (c.deleted) continue;
-    if (c.remote) excluded.push({ name: c.name, reason: 'It comes from a library: import the library file’s own variables to take it.' });
-    else if (c.extension) excluded.push({ name: c.name, reason: 'It extends another collection, which this import doesn’t read yet.' });
-    else
-      collections.push({
-        id: c.id,
-        name: c.name,
-        modes: c.modes,
-        defaultModeId: c.defaultModeId,
-        variables: c.variableIds.filter((v) => {
-          const x = variables.get(v);
-          return !x || (x.collectionId === c.id && !x.deleted);
-        }).length
-      });
+    if (c.remote) {
+      excluded.push({ name: c.name, reason: 'It comes from a library: import the library file’s own variables to take it.' });
+      continue;
+    }
+    // An extended collection is read through each collection it extends, in each of its modes.
+    let levels: Level[] | string = [];
+    for (const m of c.modes) if (typeof (levels = levelsOf(collectionsById, c, m.id)) === 'string') break;
+    if (typeof levels === 'string') {
+      excluded.push({ name: c.name, reason: levels });
+      continue;
+    }
+    const from = new Set(levels.map((l) => l.id));
+    collections.push({
+      id: c.id,
+      name: c.name,
+      modes: c.modes.map((m) => ({ id: m.id, name: m.name })),
+      defaultModeId: c.defaultModeId,
+      variables: c.variableIds.filter((v) => {
+        const x = variables.get(v);
+        return !x || (from.has(x.collectionId) && !x.deleted);
+      }).length
+    });
   }
   if (!collections.length) {
     const why = excluded.slice(0, 5).map((x) => `“${x.name}”: ${x.reason}`);
@@ -219,7 +282,11 @@ export function figmaChoice(model: FigmaVariables, want: Partial<FigmaChoice> = 
 // Aliases
 // ---------------------------------------------------------------------------
 
-type Resolved = { ok: true; value: unknown; type: string } | { ok: false; reason: string; leads: string };
+/**
+ * A variable's value in a pass, or why it has none: said of the variable itself (`reason`), and of a variable that
+ * leads to it (`at`, the variable the chain ends at: `own` when that is the next one, `far` when it is further on).
+ */
+type Resolved = { ok: true; value: unknown } | { ok: false; reason: string; at: string; own: string; far: string };
 
 /** The most steps of a loop a reason names. */
 const LOOP_SHOWN = 8;
@@ -227,40 +294,88 @@ const LOOP_SHOWN = 8;
 /** A variable's name as a reason says it: a long one cut short. */
 const named = (name: string) => `“${name.length > 80 ? `${name.slice(0, 79)}…` : name}”`;
 
+const TYPE_WORDS: Record<string, string> = { COLOR: 'a color', FLOAT: 'a number', STRING: 'text', BOOLEAN: 'true or false' };
+const typeWords = (type: string) => TYPE_WORDS[type] ?? 'another kind of variable';
+
 /** The target of a Figma alias, or null when `v` is a value. */
 const aliasOf = (v: unknown): string | null => (isRecord(v) && v.type === 'VARIABLE_ALIAS' && typeof v.id === 'string' ? v.id : null);
 
 /** A subscribed library variable's ID (`VariableID:<key>/<node>`), as an alias names one. */
 const isLibraryId = (id: string) => /^VariableID:[0-9a-f]{16,}\//i.test(id);
 
+/** Why an alias to `id`, a variable the file has no readable entry for, leads nowhere: what it follows. */
+function missing(model: FigmaVariables, id: string): string {
+  if (model.unreadable.has(id)) return 'a variable whose entry in the file this import can’t read';
+  if (isLibraryId(id)) return 'a variable from a Figma library that this export doesn’t include';
+  return 'a variable the file doesn’t have';
+}
+
+/** What a reason says of the variable after it, `next`: the variable the chain ends at, or one leading there. */
+const leadsTo = (r: Extract<Resolved, { ok: false }>, next: string) => (r.at === next ? r.own : r.far);
+
 /**
- * Follows aliases from a variable to a value in one pass: in the chosen collection its mode `modeId`; in another, its
- * mode named as that one is (when one alone is), else its default mode. Each variable is walked once in a pass, and a
- * reason names a fixed number of steps.
+ * Follows aliases from a variable to a value in one pass: in the chosen collection its mode `modeId` (an extended
+ * collection's own value, else the value in the mode it extends); in another, its mode named as that one is (when one
+ * alone is), else its default mode. Each variable is walked once in a pass, and a reason names the variable where the
+ * chain ends, and a fixed number of steps.
  */
 function resolver(model: FigmaVariables, collectionId: string, modeId: string) {
   const chosen = model.collectionsById.get(collectionId)!;
   const modeName = chosen.modes.find((m) => m.id === modeId)!.name.toLowerCase();
-  /** The mode each collection's variables are read in, or why they can't be. */
+  // Checked when the collection was offered.
+  const levels = levelsOf(model.collectionsById, chosen, modeId) as Level[];
+  const levelOf = new Map(levels.map((l, i) => [l.id, i]));
+  /** The mode each other collection's variables are read in, or why they can't be. */
   const modes = new Map<string, { mode: FigmaMode } | { reason: string }>();
-  const modeOf = (v: Variable) => {
+  const modeOf = (v: Variable): { mode: FigmaMode } | { reason: string } => {
     const c = model.collectionsById.get(v.collectionId);
     if (!c) {
       // A collection the file doesn't hold: a variable with one value still has it.
       const keys = Object.keys(v.values);
-      return keys.length === 1 ? { mode: { id: keys[0], name: keys[0] } } : { reason: 'its collection isn’t in the file' };
+      return keys.length === 1 ? { mode: { id: keys[0], name: keys[0].slice(0, 100) } } : { reason: 'its collection isn’t in the file' };
     }
     let m = modes.get(v.collectionId);
     if (!m) {
-      if (c.extension) m = { reason: 'its collection extends another, which this import doesn’t read yet' };
-      else if (c.id === collectionId) m = { mode: c.modes.find((x) => x.id === modeId)! };
-      else {
-        const same = c.modes.filter((x) => x.name.toLowerCase() === modeName);
-        m = { mode: same.length === 1 ? same[0] : c.modes.find((x) => x.id === c.defaultModeId)! };
-      }
+      const same = c.modes.filter((x) => x.name.toLowerCase() === modeName);
+      m = { mode: same.length === 1 ? same[0] : c.modes.find((x) => x.id === c.defaultModeId)! };
       modes.set(v.collectionId, m);
     }
     return m;
+  };
+  const fail = (v: Variable, reason: string, own: string, far: string): Resolved => ({
+    ok: false,
+    reason,
+    at: v.id,
+    own,
+    far: `which leads to ${named(v.name)}, ${far}`
+  });
+  const noValue = (v: Variable, mode: string) =>
+    fail(v, `It has no value in the ${mode} mode.`, `which has no value in the ${mode} mode`, `with no value in the ${mode} mode`);
+  /** A variable's own value in the pass, before its alias is followed. */
+  const valueOf = (v: Variable): { raw: unknown } | { failed: Resolved } => {
+    const at = levelOf.get(v.collectionId);
+    if (at !== undefined) {
+      // The collection picked, or one it extends: the nearest extended collection's own value, else its value in the mode
+      // extended (by mode ID, which says which collection's it is).
+      for (const l of levels) {
+        const o = l.collection?.overrides[v.id];
+        if (isRecord(o) && Object.hasOwn(o, l.modeId)) return { raw: o[l.modeId] };
+        if (Object.hasOwn(v.values, l.modeId)) return { raw: v.values[l.modeId] };
+      }
+      const l = levels[at];
+      return { failed: noValue(v, l.collection?.modes.find((m) => m.id === l.modeId)?.name ?? l.modeId.slice(0, 100)) };
+    }
+    const mode = modeOf(v);
+    if ('reason' in mode)
+      return {
+        failed: fail(
+          v,
+          `Its value can’t be read: ${mode.reason}.`,
+          `whose value can’t be read: ${mode.reason}`,
+          `whose value can’t be read: ${mode.reason}`
+        )
+      };
+    return Object.hasOwn(v.values, mode.mode.id) ? { raw: v.values[mode.mode.id] } : { failed: noValue(v, mode.mode.name) };
   };
 
   const memo = new Map<string, Resolved>();
@@ -280,59 +395,46 @@ function resolver(model: FigmaVariables, collectionId: string, modeId: string) {
             named(model.variables.get(loop[(i + k) % loop.length])!.name)
           );
           if (n > LOOP_SHOWN) shown.push('…');
-          memo.set(p, {
-            ok: false,
-            reason: `It refers to itself in a loop: ${shown.join(' → ')}.`,
-            leads: `which leads into a loop through ${named(model.variables.get(p)!.name)}`
-          });
+          memo.set(
+            p,
+            fail(
+              model.variables.get(p)!,
+              `It refers to itself in a loop: ${shown.join(' → ')}.`,
+              'which refers to itself in a loop',
+              'which refers to itself in a loop'
+            )
+          );
         });
         walk.length = seen;
         break;
       }
       const v = model.variables.get(cur)!;
-      const mode = modeOf(v);
-      if ('reason' in mode) {
-        memo.set(cur, {
-          ok: false,
-          reason: `Its value can’t be read: ${mode.reason}.`,
-          leads: `whose value can’t be read: ${mode.reason}`
-        });
+      const got = valueOf(v);
+      if ('failed' in got) {
+        memo.set(cur, got.failed);
         break;
       }
-      if (!Object.hasOwn(v.values, mode.mode.id)) {
-        memo.set(cur, {
-          ok: false,
-          reason: `It has no value in the ${mode.mode.name} mode.`,
-          leads: `which has no value in the ${mode.mode.name} mode`
-        });
-        break;
-      }
-      const raw = v.values[mode.mode.id];
-      const target = aliasOf(raw);
+      const target = aliasOf(got.raw);
       if (target === null) {
-        memo.set(cur, { ok: true, value: raw, type: v.type });
+        memo.set(cur, { ok: true, value: got.raw });
         break;
       }
-      if (!model.variables.has(target)) {
+      const t = model.variables.get(target);
+      if (!t) {
+        const what = missing(model, target);
+        memo.set(cur, fail(v, `It follows ${what}, so its value isn’t known.`, `which follows ${what}`, `which follows ${what}`));
+        break;
+      }
+      // Figma links only variables of one kind: a chain that changes kind leads to no value of this one's.
+      if (t.type !== v.type) {
         memo.set(
           cur,
-          isLibraryId(target)
-            ? {
-                ok: false,
-                reason: 'It follows a variable from a Figma library that this export doesn’t include, so its value isn’t known.',
-                leads: 'which follows a variable from a Figma library that this export doesn’t include'
-              }
-            : model.unreadable.has(target)
-              ? {
-                  ok: false,
-                  reason: 'It follows a variable whose entry in the file this import can’t read.',
-                  leads: 'which follows a variable whose entry in the file this import can’t read'
-                }
-              : {
-                  ok: false,
-                  reason: 'It follows a variable the file doesn’t have.',
-                  leads: 'which follows a variable the file doesn’t have'
-                }
+          fail(
+            v,
+            `It is ${typeWords(v.type)} but follows ${named(t.name)}, which is ${typeWords(t.type)}.`,
+            `which is ${typeWords(v.type)} but follows ${named(t.name)}, ${typeWords(t.type)}`,
+            `${typeWords(v.type)} that follows ${named(t.name)}, ${typeWords(t.type)}`
+          )
         );
         break;
       }
@@ -344,10 +446,7 @@ function resolver(model: FigmaVariables, collectionId: string, modeId: string) {
     for (let i = walk.length - 1; i >= 0; i--) {
       const p = walk[i];
       const next = memo.get(cur)!;
-      memo.set(
-        p,
-        next.ok ? next : { ok: false, reason: `It follows ${named(model.variables.get(cur)!.name)}, ${next.leads}.`, leads: next.leads }
-      );
+      memo.set(p, next.ok ? next : { ...next, reason: `It follows ${named(model.variables.get(cur)!.name)}, ${leadsTo(next, cur)}.` });
       cur = p;
     }
     return memo.get(start)!;
@@ -358,7 +457,6 @@ function resolver(model: FigmaVariables, collectionId: string, modeId: string) {
 // Values
 // ---------------------------------------------------------------------------
 
-const TYPE_WORDS: Record<string, string> = { COLOR: 'a color', FLOAT: 'a number', STRING: 'text', BOOLEAN: 'true or false' };
 /** Scopes that put a number to spacing or a corner's size. */
 const SIZE_SCOPES = new Set(['GAP', 'CORNER_RADIUS', 'WIDTH_HEIGHT']);
 /** Steps of a name that say text is a font family. */
@@ -368,43 +466,77 @@ const FONT_STEPS = /^(font|fonts|typography)$/i;
 /** Whether a variable's scopes leave it free for any use: none listed, or all of them. */
 const anyScope = (scopes: string[] | null) => !scopes || !scopes.length || scopes.includes('ALL_SCOPES');
 
+type Srgb = { colorSpace: 'srgb'; components: unknown[]; alpha: unknown };
+
 /** A Figma color (`{ r, g, b, a }` from 0 to 1) as the DTCG import reads one. */
-function colorValue(v: unknown): unknown {
+function colorValue(v: unknown): Srgb | null {
   if (!isRecord(v) || ![v.r, v.g, v.b].every((c) => typeof c === 'number')) return null;
   return { colorSpace: 'srgb', components: [v.r, v.g, v.b], alpha: v.a === undefined ? 1 : v.a };
 }
 
+/**
+ * A composed color (Figma's `{ color, opacity }`, an opacity percentage, either or both an alias), each part followed in
+ * the pass's mode, as the DTCG import reads a color: the color's own alpha scaled by the opacity.
+ */
+function composedColor(
+  v: Record<string, unknown>,
+  model: FigmaVariables,
+  resolve: (id: string) => Resolved
+): { ok: true; value: Srgb } | { ok: false; reason: string } {
+  const part = (x: unknown, type: string, what: string): { ok: true; value: unknown } | { ok: false; reason: string } => {
+    const id = aliasOf(x);
+    if (id === null) return { ok: true, value: x };
+    const t = model.variables.get(id);
+    if (!t) return { ok: false, reason: `Its ${what} follows ${missing(model, id)}, so its value isn’t known.` };
+    if (t.type !== type) return { ok: false, reason: `Its ${what} follows ${named(t.name)}, which is ${typeWords(t.type)}.` };
+    const r = resolve(id);
+    return r.ok ? r : { ok: false, reason: `Its ${what} follows ${named(t.name)}, ${leadsTo(r, id)}.` };
+  };
+  const color = part(v.color, 'COLOR', 'color');
+  if (!color.ok) return color;
+  // One composed color made from another is not read: its own color must be a color.
+  const rgb = colorValue(color.value);
+  if (!rgb) return { ok: false, reason: 'Its color isn’t one this import reads.' };
+  const opacity = part(v.opacity, 'FLOAT', 'opacity');
+  if (!opacity.ok) return opacity;
+  const pct = opacity.value;
+  if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100)
+    return { ok: false, reason: 'Its opacity must be a percentage from 0 to 100.' };
+  return { ok: true, value: { ...rgb, alpha: typeof rgb.alpha === 'number' ? (rgb.alpha * pct) / 100 : rgb.alpha } };
+}
+
 /** A variable of the collection, its value in the pass's mode, as the mapper takes it, or why it is left out. */
-function entryOf(v: Variable, resolve: (id: string) => Resolved): ImportEntry | DtcgSkip {
+function entryOf(v: Variable, model: FigmaVariables, resolve: (id: string) => Resolved): ImportEntry | DtcgSkip {
   const path = v.name;
   const r = resolve(v.id);
   if (!r.ok) return { path, reason: r.reason };
-  if (r.type !== v.type)
-    return { path, reason: `It is ${TYPE_WORDS[v.type] ?? 'a variable'} but follows ${TYPE_WORDS[r.type] ?? 'another kind of variable'}.` };
   const segments = v.name
     .split('/')
     .map((s) => s.trim())
     .filter(Boolean);
   const base = { sourceId: v.id, path, segments, ...(v.description ? { description: v.description } : {}) };
   if (v.type === 'COLOR') {
-    const value = colorValue(r.value);
-    return value === null
-      ? { path, reason: 'Its color isn’t one this import reads, such as a color made from another variable and an opacity.' }
-      : { ...base, type: 'color', value };
+    const plain = colorValue(r.value);
+    if (plain) return { ...base, type: 'color', value: plain };
+    if (isRecord(r.value) && Object.hasOwn(r.value, 'color') && Object.hasOwn(r.value, 'opacity')) {
+      const composed = composedColor(r.value, model, resolve);
+      return composed.ok ? { ...base, type: 'color', value: composed.value } : { path, reason: composed.reason };
+    }
+    return { path, reason: 'Its color isn’t one this import reads.' };
   }
   if (v.type === 'FLOAT') {
     if (typeof r.value !== 'number') return { path, reason: 'Its value is not a number.' };
     const scopes = v.scopes;
     if (!anyScope(scopes) && !scopes!.some((s) => SIZE_SCOPES.has(s)))
       return { path, reason: 'Its scopes in Figma use it for something other than spacing or corners, which are the sizes imported.' };
-    // Figma's sizes are pixels. Its scopes place it when neither the theme nor its name does: gaps, or corners.
-    const gap = !!scopes?.includes('GAP');
-    const corner = !!scopes?.includes('CORNER_RADIUS');
+    // Figma's sizes are pixels. Its scopes place it when neither the theme nor its name does, when they say one use
+    // alone: gaps, or corners (gaps and widths might as well be a size of something).
+    const only = scopes?.length === 1 ? scopes[0] : null;
     return {
       ...base,
       type: 'dimension',
       value: { value: r.value, unit: 'px' },
-      ...(gap !== corner ? { hint: gap ? 'space' : 'radius' } : {})
+      ...(only === 'GAP' ? { hint: 'space' } : only === 'CORNER_RADIUS' ? { hint: 'radius' } : {})
     };
   }
   if (v.type === 'STRING') {
@@ -449,12 +581,14 @@ export function importFigmaVariables(
 
   const entries: (ImportEntry | DtcgSkip)[] = [];
   const resolve = resolver(model, collection.id, light.id);
+  // Its own variables, and an extended collection's inherited ones.
+  const from = new Set((levelsOf(model.collectionsById, collection, light.id) as Level[]).map((l) => l.id));
   let count = 0;
   for (const id of collection.variableIds) {
     const v = model.variables.get(id);
     // Deleted in Figma, it is kept only for what still uses it: an alias may lead to it, but it isn't imported.
     if (v?.deleted) continue;
-    if (v && v.collectionId !== collection.id) continue;
+    if (v && !from.has(v.collectionId)) continue;
     count++;
     if (count > MAX_IMPORTED) {
       entries.push({
@@ -465,7 +599,7 @@ export function importFigmaVariables(
     }
     entries.push(
       v
-        ? entryOf(v, resolve)
+        ? entryOf(v, model, resolve)
         : {
             path: id.slice(0, 80),
             reason: model.unreadable.has(id)
@@ -477,7 +611,7 @@ export function importFigmaVariables(
   if (!count) return { error: `“${collection.name}” has no variables to import.` };
   const out = mapImportTokens(entries, count, theme, {
     unplaced:
-      'Only spacing and corner sizes are imported: put this variable in a group named spacing or radius, or give it the Gap or Corner radius scope in Figma.'
+      'Only spacing and corner sizes are imported: put this variable in a group named spacing or radius, or give it only the Gap or only the Corner radius scope in Figma.'
   });
   if (!dark) return out;
 
@@ -489,7 +623,7 @@ export function importFigmaVariables(
     if (m.group !== 'color') continue;
     const v = model.variables.get(m.sourceId)!;
     const path = `${v.name} (${dark.name})`;
-    const e = entryOf(v, resolveDark);
+    const e = entryOf(v, model, resolveDark);
     const value = 'reason' in e ? { ok: false as const, reason: e.reason } : dtcgColor(e.value);
     if (!value.ok) {
       out.skipped.push({ path, reason: value.reason });

@@ -3,7 +3,7 @@
  * saved Figma variables export (shared/figma-variables.ts, #5375). Its JSON is parsed once, and what kind of file it is
  * decides how it is read.
  */
-import { DTCG_MAX_TEXT } from './dtcg';
+import { DTCG_MAX_TEXT, utf8Over } from './dtcg';
 import { figmaVariablesOf, type FigmaVariables } from './figma-variables';
 
 /** The largest tokens file read, in bytes: a Figma variables export runs several times a DTCG file's size. */
@@ -13,7 +13,7 @@ export type TokenSource = { kind: 'figma'; figma: FigmaVariables } | { kind: 'dt
 
 /** The tokens file `text` as the import reads it: Figma's variables, or DTCG's groups of tokens; or why it can't be. */
 export function readTokenSource(text: string): TokenSource {
-  if (text.length > TOKEN_FILE_MAX_BYTES)
+  if (utf8Over(text, TOKEN_FILE_MAX_BYTES))
     return { error: `The file is larger than ${TOKEN_FILE_MAX_BYTES / 1024 / 1024} MB, so it was not read.` };
   let root: unknown;
   try {
@@ -23,7 +23,7 @@ export function readTokenSource(text: string): TokenSource {
   }
   const figma = figmaVariablesOf(root);
   if (figma) return 'error' in figma ? figma : { kind: 'figma', figma };
-  if (text.length > DTCG_MAX_TEXT)
+  if (utf8Over(text, DTCG_MAX_TEXT))
     return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
   return { kind: 'dtcg', root };
 }

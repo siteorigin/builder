@@ -315,6 +315,10 @@ describe('reading a DTCG file', () => {
     expect(readDtcgTokens('[1]', [])).toEqual({ error: expect.stringMatching(/not a design tokens file/) });
     expect(readDtcgTokens('{}', [])).toEqual({ error: 'The file holds no design tokens.' });
     expect(readDtcgTokens(' '.repeat(DTCG_MAX_TEXT + 1), [])).toEqual({ error: expect.stringMatching(/larger than/) });
+    // Its size as it is saved: fewer characters than the limit, more bytes.
+    const multibyte = JSON.stringify({ color: { $type: 'color', a: { $value: '#000000', $description: '界'.repeat(400_000) } } });
+    expect(multibyte.length).toBeLessThan(DTCG_MAX_TEXT);
+    expect(readDtcgTokens(multibyte, [])).toEqual({ error: expect.stringMatching(/larger than 1 MB/) });
     const many = {
       color: { $type: 'color', ...Object.fromEntries(Array.from({ length: 2005 }, (_, i) => [`c${i}`, { $value: '#000000' }])) }
     };
@@ -567,6 +571,10 @@ describe('a paired dark file (#5372)', () => {
     const bad = readDtcgTokens(JSON.stringify(FILE), themeOf(fresh()), { text: 'nope', mode: 'system' });
     expect('error' in bad ? '' : bad.dark?.error).toMatch(/not JSON/);
     expect('error' in bad ? 0 : bad.mapped.length).toBe(read(FILE).mapped.length);
+    // A dark file is held to the same size, as it is saved.
+    const wide = JSON.stringify({ color: { $type: 'color', brand: { $value: '#000000', $description: '界'.repeat(400_000) } } });
+    const big = readDtcgTokens(JSON.stringify(FILE), themeOf(fresh()), { text: wide, mode: 'system' });
+    expect('error' in big ? '' : big.dark?.error).toMatch(/larger than 1 MB/);
   });
 
   it('reports a dark alias that follows a token the dark file lacks', () => {

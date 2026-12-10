@@ -18,7 +18,7 @@ import type { TokenDef, TokenGroup, TokenValue } from './types';
 import { readPresetStyles, type PresetStyles } from './style-preset';
 import { MAX_FONT_STACK, fontStackEntry } from './fonts';
 
-/** The longest file read, in characters. */
+/** The largest DTCG file read, in bytes as it is saved (UTF-8). */
 export const DTCG_MAX_TEXT = 1_000_000;
 /** The most tokens read from one file; the rest are left out, said once. */
 export const DTCG_MAX_TOKENS = 2000;
@@ -588,9 +588,23 @@ export interface MapOptions {
   unplaced?: string;
 }
 
+/** Whether `text`, saved as UTF-8 as a tokens file is, is larger than `max` bytes. */
+export function utf8Over(text: string, max: number): boolean {
+  // Each UTF-16 unit is one to three bytes, and a surrogate pair's two are four.
+  if (text.length > max) return true;
+  if (text.length * 3 <= max) return false;
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3;
+    if (n > max) return true;
+  }
+  return false;
+}
+
 /** A DTCG file's text parsed, or why it can't be. */
 function parseDtcg(text: string): { root: unknown } | { error: string } {
-  if (text.length > DTCG_MAX_TEXT)
+  if (utf8Over(text, DTCG_MAX_TEXT))
     return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
   try {
     return { root: JSON.parse(text) };

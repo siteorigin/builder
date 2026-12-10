@@ -6,7 +6,7 @@
  * every token of the file left out and why. Applying is one change (`token.applyPreset`), so one Undo puts the site's
  * styles back.
  */
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@shared/dtcg';
@@ -37,6 +37,7 @@ function TokenImportDialog({
   onChoose,
   onChooseDark,
   onRemoveDark,
+  onDropDark,
   onClose,
   say
 }: {
@@ -46,6 +47,8 @@ function TokenImportDialog({
   onChoose: () => void;
   onChooseDark: () => void;
   onRemoveDark: () => void;
+  /** Lets a companion dark file go without reviewing afresh. */
+  onDropDark: () => void;
   onClose: () => void;
   say: (text: string) => void;
 }) {
@@ -64,6 +67,12 @@ function TokenImportDialog({
   const [picked, setPicked] = useState<(Partial<FigmaChoice> & { n: number }) | null>(null);
   const choice = figma ? figmaChoice(figma, picked?.n === file.n ? picked : {}) : null;
   const pick = (want: Partial<FigmaChoice>) => setPicked({ ...choice, ...want, n: file.n });
+  // A Figma export's dark palette is one of its modes: a dark file kept from a DTCG file chosen before is let go, so it
+  // can't pair unseen with the next DTCG file chosen.
+  const strayDark = !!figma && !!file.dark;
+  useEffect(() => {
+    if (strayDark) onDropDark();
+  }, [strayDark, onDropDark]);
   const collectionId = choice?.collectionId;
   const modeId = choice?.modeId;
   const darkModeId = choice?.darkModeId ?? null;
@@ -258,7 +267,7 @@ function FigmaPicker({
             value={choice.darkModeId ?? ''}
             disabled={disabled || collection.modes.length < 2}
             onChange={(e) => onPick({ darkModeId: e.target.value || null })}
-            data-token-import-dark
+            data-token-import-dark-mode
           >
             <option value="">None</option>
             {collection.modes
@@ -334,6 +343,12 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
       if (r.message) toast(r.message, 'error');
       return;
     }
+    // A Figma export's dark palette is one of its own modes, picked in the dialog: as a dark file it would match nothing.
+    const kind = readTokenSource(r.text);
+    if ('kind' in kind && kind.kind === 'figma') {
+      toast(`${r.name} is a Figma variables export: import it on its own, and pick its dark mode there.`, 'error');
+      return;
+    }
     setFile((f) => (f ? { ...f, n: f.n + 1, dark: { name: r.name, text: r.text } } : f));
   };
   const close = () => {
@@ -356,6 +371,7 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
           onChoose={() => void choose()}
           onChooseDark={() => void chooseDark()}
           onRemoveDark={() => setFile((f) => (f ? { name: f.name, text: f.text, n: f.n + 1 } : f))}
+          onDropDark={() => setFile((f) => (f?.dark ? { name: f.name, text: f.text, n: f.n } : f))}
           onClose={close}
         />
       )}
