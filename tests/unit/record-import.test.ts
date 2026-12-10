@@ -1856,9 +1856,9 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect(timed(`<p><a href="mailto:a@b${'.b'.repeat(50_000)}@">mail</a></p>`)).toEqual([{ type: 'p', spans: [{ text: 'mail' }] }]);
     expect(timed(`<pre>${' '.repeat(200_000)}x</pre>`).length).toBe(1);
     // Runs inside one long link, joined without writing the link out for each.
-    const long = `https://example.com/${'a'.repeat(90_000)}`;
-    expect(timed(`<p><a href="${long}">${'<b>x</b>'.repeat(10_000)}</a></p>`)).toEqual([
-      { type: 'p', spans: [{ text: 'x'.repeat(10_000), strong: true, link: { type: 'url', target: long } }] }
+    const address = `https://example.com/${'a'.repeat(90_000)}`;
+    expect(timed(`<p><a href="${address}">${'<b>x</b>'.repeat(10_000)}</a></p>`)).toEqual([
+      { type: 'p', spans: [{ text: 'x'.repeat(10_000), strong: true, link: { type: 'url', target: address } }] }
     ]);
     const lists = timed('<ul><li>a</li></ul>'.repeat(50_000));
     expect([lists.length, lists[0].items?.length]).toEqual([1, 50_000]);
