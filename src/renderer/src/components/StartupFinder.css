@@ -1,0 +1,141 @@
+@layer components {
+  /* The Welcome screen's design finder (#5339): a title row, the conversation, and the composer at the foot, laid out as
+     the editor's AI column is. Its messages, steps and composer are the editor chat's own (Chat.css). */
+  .welcome-finder > .finder-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 8px 4px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .welcome-finder .finder-head h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 30px;
+    color: var(--text);
+  }
+  .welcome-finder .finder-head h2:focus {
+    outline: none;
+  }
+  .welcome-finder .finder-head h2:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-xs);
+  }
+  .welcome-finder .finder-log {
+    flex: 1;
+  }
+  .welcome-finder .chat-empty-head {
+    padding: 0 10px;
+  }
+  .finder-connect {
+    margin-top: 12px;
+  }
+  /* Under a conversation, what sets a model up takes the composer's place. */
+  .welcome-finder > .finder-connect {
+    flex: none;
+    margin: 8px 12px 14px;
+    padding: 0;
+  }
+  .welcome-finder > :is(.finder-refused, .finder-not-ready, .finder-warming) {
+    flex: none;
+    margin: 8px 12px 0;
+  }
+  .finder-not-ready .scope-note {
+    margin: 0;
+  }
+  .finder-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  /* What a run is doing before it has written a word. */
+  .finder-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  /* Under an answer: the model that wrote it, and its steps folded beside it. */
+  .finder-turn-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 8px;
+  }
+  /* The designs an answer recommends, best first (the cards of #5340 take this list's place). */
+  .finder-designs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 12px 10px 30px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .finder-designs strong {
+    color: var(--text);
+  }
+  .finder-design-from {
+    color: var(--text-2);
+  }
+  .finder-design-why {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  /* A run that ended without an answer: why, in the quiet line a stopped turn takes. */
+  .finder-ended {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .finder-ended svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+  }
+  /* Messages answered here would go elsewhere with the next one: asked first, as a question the author answers. */
+  .finder-question {
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .finder-question p {
+    margin: 0;
+  }
+  .finder-question p svg {
+    width: 13px;
+    height: 13px;
+    vertical-align: -2px;
+    color: var(--accent-text);
+  }
+  .welcome-finder .finder-composer {
+    margin-top: 8px;
+  }
+  .finder-stop svg {
+    width: 11px;
+    height: 11px;
+  }
+}

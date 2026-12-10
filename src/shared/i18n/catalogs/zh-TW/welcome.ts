@@ -8,6 +8,7 @@ export default {
   'actions.themes': '佈景主題',
   'actions.themesNew': '新',
   'actions.themesNewHint': '有自上次查看以來的新設計',
+  'actions.findDesign': '用 AI 尋找設計',
   'actions.wordpress': '從 WordPress 網站開始…',
   'actions.wordpressHint': '將其文章和頁面匯入新專案',
   'actions.open': '開啟專案…',

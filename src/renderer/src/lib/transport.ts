@@ -52,6 +52,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'dictation:event',
   // The AI model bundled with the app (#4996), on this computer whichever project is shown.
   'ai:bundledModel',
+  // Welcome's design finder (#5339): this computer's conversation, held while no project is open.
+  'ai:startupChat',
   'remote:state',
   'remote:changed',
   'remote:reload',
