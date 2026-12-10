@@ -156,11 +156,12 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
     const at = { opening: 'w', url: PREVIEW, path: home(), error: false };
-    // The page the editor shows, loaded in full as an error page while it is not served yet: the canvas loads it again
-    // rather than stay there, and the pane keeps what it had meanwhile.
-    await send(frame, 'ready', { path: home(), title: 'Error 404', status: 404 });
-    await settle();
-    expect(await get('canvasAt')).toEqual(at);
+    // The page the editor shows, loaded in full as an error page (not served yet, or broken): the canvas stays on it
+    // while it tries again, and so do the sizes; the page working later is a new arrival.
+    await send(frame, 'ready', { path: home(), title: 'Error 500', status: 500 });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, error: true });
+    await send(frame, 'ready', { path: home(), title: 'Home' });
+    await expect.poll(() => get('canvasAt')).toEqual(at);
     // A visitor's link to a page the site doesn't have: that is where the canvas is, so the sizes show it too.
     await set({ mode: 'preview' });
     await send(frame, 'navigated', { path: '/gone/', error: true });

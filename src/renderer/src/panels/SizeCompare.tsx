@@ -50,15 +50,17 @@ export function SizeCompare({ width }: { width: number }) {
   // left again at once (an empty layout, then another page) is never loaded on the way.
   // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
   // show, and the pane opened meanwhile shows nothing yet: the page the canvas still reports is the one it is leaving.
+  // A page answering an error is shown where the canvas stays on it, ready or not. Even the first load waits for the
+  // effects of the commit that shows the pane, in which the canvas can set off for another page.
   const canvasReady = useStore((s) => s.frameReady);
-  const [shown, setShown] = useState<Target | null>(() => (canvasReady ? target : null));
+  const [shown, setShown] = useState<Target | null>(null);
   const targetKey = target?.key ?? null;
   const latest = useRef(target);
   latest.current = target;
-  const first = useRef(!shown);
+  const first = useRef(true);
   useEffect(() => {
     if (!targetKey) return setShown(null);
-    if (!canvasReady) return;
+    if (!canvasReady && !latest.current?.error) return;
     const wait = first.current ? 0 : COMPARE_SETTLE_MS;
     first.current = false;
     const timer = setTimeout(() => setShown(latest.current), wait);
@@ -242,23 +244,25 @@ function CompareFrame({
     if (!target) return;
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !view.current || !e.deltaY) return;
+      // A page's worth is the page's own height as shown; lines and pixels are the editor's, scaled up to the page's.
+      const y =
+        e.deltaMode === 2 ? e.deltaY * height.current : (e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1)) / Math.max(scale.current, 0.01);
+      if (!y) return;
       // A pane with more sizes than room scrolls itself until this size is wholly in view, then scrolls its page, and
-      // scrolls itself again once the page is at its end that way. A pane that can go no further leaves it to the page.
+      // scrolls itself too once the page said it is at its end that way: the page is still asked, so one that has grown
+      // since scrolls on and says so. A pane that can go no further leaves it to the page.
       const pane = body.current;
+      let paneToo = false;
       if (pane && pane.scrollHeight > pane.clientHeight + 1) {
         const down = e.deltaY > 0;
         const paneAtEnd = down ? pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1 : pane.scrollTop <= 0;
         const at = target.getBoundingClientRect();
         const room = pane.getBoundingClientRect();
         const whole = at.top >= room.top - 1 && at.bottom <= room.bottom + 1;
-        const pageAtEnd = down ? edges.current.bottom : edges.current.top;
-        if (!paneAtEnd && (!whole || pageAtEnd)) return;
+        if (!paneAtEnd && !whole) return;
+        paneToo = !paneAtEnd && (down ? edges.current.bottom : edges.current.top);
       }
-      // A page's worth is the page's own height as shown; lines and pixels are the editor's, scaled up to the page's.
-      const y =
-        e.deltaMode === 2 ? e.deltaY * height.current : (e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1)) / Math.max(scale.current, 0.01);
-      if (!y) return;
-      e.preventDefault();
+      if (!paneToo) e.preventDefault();
       postToFrame(el.current, origin, session, 'scrollBy', { y }, view.current);
     };
     target.addEventListener('wheel', onWheel, { passive: false });

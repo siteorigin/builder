@@ -285,6 +285,12 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await set({ frameReady: true });
     await ready(3);
     expect(loads).toEqual(Array(3).fill('/next/'));
+    // The canvas staying on its own page answering an error (not ready while it tries again): the sizes show it too,
+    // and load it again once it works.
+    await set({ frameReady: false, canvasAt: { opening: 'w1', url: PREVIEW, path: '/next/', error: true } });
+    await expect.poll(() => loads.length).toBe(6);
+    await set({ frameReady: true, canvasAt: { opening: 'w1', url: PREVIEW, path: '/next/', error: false } });
+    await expect.poll(() => loads.length).toBe(9);
   });
 
   it('loads the page at the query the canvas arrived with', async () => {
@@ -394,10 +400,10 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await page.mouse.wheel(0, 40);
     await expect.poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(1);
     expect(await scrolled()).toBe(0);
-    // Its page at its end: the pane scrolls on to the next sizes, and the page is asked for nothing more.
+    // Its page at its end: the pane scrolls on to the next sizes, and the page is still asked, in case it has grown.
     await page.mouse.wheel(0, 40);
     await expect.poll(scrolled).toBeGreaterThan(0);
-    expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(1);
+    await expect.poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(2);
     // The desktop size, partly scrolled out of view at the top: the wheel up scrolls the pane back to it first.
     await page.evaluate(`${pane}.scrollTop = 60`);
     const box = (await page.evaluate(
@@ -406,7 +412,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await page.mouse.move(box.x, box.y);
     await page.mouse.wheel(0, -20);
     await expect.poll(scrolled).toBeLessThan(60);
-    expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(1);
+    expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(2);
   });
 
   it('says when a size’s page did not load, and only that size', async () => {

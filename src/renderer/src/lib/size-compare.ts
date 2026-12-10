@@ -106,9 +106,10 @@ export function compareTarget(
   opening: string | null,
   url: string | null,
   reload = 0
-): { key: string; src: string; url: string; opening: string } | null {
+): { key: string; src: string; url: string; opening: string; error: boolean } | null {
   if (!at || !opening || !url || at.opening !== opening || at.url !== url) return null;
-  return { key: JSON.stringify([opening, url, at.path, !!at.error, reload]), src: url + at.path, url, opening };
+  const error = !!at.error;
+  return { key: JSON.stringify([opening, url, at.path, error, reload]), src: url + at.path, url, opening, error };
 }
 
 /**

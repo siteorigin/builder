@@ -115,7 +115,7 @@ describe('where the canvas is, and what the pane shows', () => {
   });
 
   it('follows the canvas’s page only in this opening, on the server running now', () => {
-    const at = { opening: 'w1', url: URL, path: '/about/' };
+    const at = { opening: 'w1', url: URL, path: '/about/', error: false };
     const target = compareTarget(at, 'w1', URL);
     expect(target).toMatchObject({ src: `${URL}/about/`, url: URL, opening: 'w1' });
     // Another project open, or the server restarted on another address: no page until the canvas arrives there.
