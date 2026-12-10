@@ -52,7 +52,8 @@ const ENTRY = [
   '  pick: (nodeId) => setState({ selection: nodeId ? ref(nodeId) : null }),',
   '  page: (pageId) => setState({ pageId }),',
   // A theme card opened from the Components tab, as the keyboard opens it: focus is left where it was.
-  "  preview: () => setState({ leftTab: 'components', componentPreview: { opening: 'w', id: 'theme.hero' } }),",
+  "  components: () => setState({ leftTab: 'components' }),",
+  "  preview: () => setState({ componentPreview: { opening: 'w', id: 'theme.hero' } }),",
   // The project changed on disk and took the selected element with it.
   "  removed: () => setState({ snapshot: { workspaceKey: 'w', state: project() }, selection: null }),",
   '  notices: () => useStore.getState().toasts.map((t) => t.text),',
@@ -199,6 +200,8 @@ describe.skipIf(!browserInstalled)('Inspector text and a pick on the canvas (#89
   });
 
   it('saves what was typed for the element it was typed for when a theme component preview covers the canvas (#5236)', async () => {
+    // The Components tab already open, so the card opening changes nothing but the preview shown.
+    await page.evaluate('so.components()');
     await type('Heading', 'Typed for the hero');
     await page.evaluate('so.preview()');
     await expect.poll(() => page.getByRole('textbox', { name: 'Heading', exact: true }).count()).toBe(0);

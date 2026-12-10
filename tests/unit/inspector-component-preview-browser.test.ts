@@ -13,6 +13,7 @@ import type { ProjectState } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { placesOf } from '@engine/tree';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-component-preview.test';
@@ -27,6 +28,7 @@ const ENTRY = [
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.packs = (list) => registerPacks(list);',
   'window.preview = () => useStore.getState().componentPreview;',
+  'window.selection = () => useStore.getState().selection;',
   "const root = createRoot(document.getElementById('root'));",
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: 'pages', mode: 'edit', componentPreview: null, ...patch }));",
@@ -119,21 +121,32 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     expect(errors).toEqual([]);
   });
 
-  type Win = { show: (a: unknown, b: unknown) => void; preview: () => unknown; sent: string[] };
+  type Win = { show: (a: unknown, b: unknown) => void; preview: () => unknown; selection: () => unknown; sent: string[] };
   const show = async (patch: Record<string, unknown>) => {
     await page.evaluate(([st, p]) => (globalThis as unknown as Win).show(st, p), [s, { selection, ...patch }] as const);
     await page.locator('#dock-panel-inspect .panel-body.insp').waitFor();
   };
   const inspector = () => page.locator('#dock-panel-inspect');
+  /** The Inspector's header: the name of what it shows, and what kind of thing that is. */
+  const head = () => inspector().locator('.insp-head').first().innerText();
   /** Every control in the Inspector that could change something: fields, switches and editable text. */
   const editors = () => inspector().locator('input, textarea, select, [contenteditable="true"], [role="switch"], [role="slider"]');
 
-  it('shows the selection’s own fields with no preview shown', async () => {
+  /** The selected section's own Inspector, as it shows with no preview: its header, and how many fields it has. */
+  const own = async () => {
     await show({});
     await expect.poll(() => editors().count()).toBeGreaterThan(0);
+    return { head: await head(), fields: await editors().count() };
+  };
+
+  it('shows the selection’s own fields with no preview shown', async () => {
+    const { head: shown } = await own();
+    // The section selected, never the page's settings.
+    expect(shown).not.toMatch(/^Page/);
   });
 
   it('shows the previewed theme component read-only, never the hidden selection’s fields, and gives them back on Back to page', async () => {
+    const before = await own();
     await show({ leftTab: 'components', componentPreview: { opening: 'w', id: catalogue.id } });
     await expect.poll(() => inspector().innerText()).toContain(catalogue.name);
     expect(await inspector().innerText()).toContain('Theme component');
@@ -143,7 +156,9 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     // Back to page puts the preview away; the selection’s fields come back, and nothing reached the project meanwhile.
     await inspector().getByRole('button', { name: 'Back to page', exact: true }).click();
     expect(await page.evaluate(() => (globalThis as unknown as Win).preview())).toBeNull();
-    await expect.poll(() => editors().count()).toBeGreaterThan(0);
+    await expect.poll(() => head()).toBe(before.head);
+    expect(await editors().count()).toBe(before.fields);
+    expect(await page.evaluate(() => (globalThis as unknown as Win).selection())).toEqual(selection);
     expect(await page.evaluate(() => (globalThis as unknown as Win).sent)).toEqual([]);
   });
 
@@ -151,14 +166,21 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     await show({ leftTab: 'components', componentPreview: { opening: 'w', id: installed.id } });
     await expect.poll(() => inspector().innerText()).toContain(installed.name);
     expect(await inspector().getByRole('heading', { name: 'Used on' }).count()).toBe(1);
-    expect(await inspector().innerText()).not.toContain('Not on this site yet');
+    // Placed by the starter on a page, which it names.
+    const placed = placesOf(s, installed.id).find((p) => p.owner.kind === 'page');
+    expect(placed).toBeDefined();
+    expect(await inspector().innerText()).toContain(placed!.label);
+    expect(await inspector().innerText()).not.toMatch(/Not on this site yet|Not used anywhere yet/);
     expect(await editors().count()).toBe(0);
   });
 
   it('keeps the selection’s fields when the preview is not shown: another tab, or another project', async () => {
+    const before = await own();
     await show({ leftTab: 'pages', componentPreview: { opening: 'w', id: catalogue.id } });
-    await expect.poll(() => editors().count()).toBeGreaterThan(0);
+    await expect.poll(() => head()).toBe(before.head);
+    expect(await editors().count()).toBe(before.fields);
     await show({ leftTab: 'components', componentPreview: { opening: 'other', id: catalogue.id } });
-    await expect.poll(() => editors().count()).toBeGreaterThan(0);
+    await expect.poll(() => head()).toBe(before.head);
+    expect(await editors().count()).toBe(before.fields);
   });
 });

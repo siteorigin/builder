@@ -295,15 +295,15 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // Design Variations over the centre (#5175) too: its artboards are other designs, never the page's.
   const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s) || designVariationsShown(s);
   // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach of every key
-  // that changes or copies it, as Component Studio's board does. What is selected there still shows in the Inspector,
-  // so Edit with AI is still about it.
+  // that changes or copies it, as Component Studio's board does. The Inspector shows the previewed component in its
+  // place (#5236), so Edit with AI is about nothing out of sight either.
   const previewing = componentPreviewShown(s);
   const covered = hidden || previewing;
   if (askAi) {
     // It shows and hides the AI column (#2895): from inside the column it hides it, from anywhere else it brings the
     // column forward about what is selected, as Edit with AI always has.
     if (s.aiOpen && document.activeElement?.closest('#editor-ai, .seam.ai')) setState({ aiOpen: false });
-    else askAiAbout(hidden ? null : s.selection, true);
+    else askAiAbout(covered ? null : s.selection, true);
     return true;
   }
   // F6 and Shift+F6 move focus between the editor's panes (lib/pane-cycle), from a field or the page too. Never from
