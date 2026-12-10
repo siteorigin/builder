@@ -7,6 +7,7 @@
  * Project options, which opens itself for a problem with where the project goes; and Create, which downloads a
  * catalogue theme first and then makes the project, once.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -200,6 +201,72 @@ const HARBOR = entry(
 const MORE = Array.from({ length: 12 }, (_, i) =>
   entry(`theme-${i}`, `Theme ${i + 1}`, [{ id: 'site', name: `Site ${i + 1}`, types: ['business'] }], i + 2)
 );
+
+/**
+ * What the catalogue lists of the installed Foundation's release, which its kits are pictured by: a release carries no
+ * pictures of its own (kit-covers.ts). Each kit's pages get a cover on a desktop and a phone in each of `styles(kit)`
+ * (`undefined` for the kit's own style), each picture's SHA-256 naming its kit, page, screen and style.
+ */
+function foundationEntry(theme: ThemePack, styles: (kit: string) => (string | undefined)[]): ThemeCatalogueEntry {
+  const kits = theme.siteKits ?? [];
+  return {
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    author: 'SiteOrigin',
+    license: 'MIT-0',
+    tags: [],
+    installed: { state: 'installed', version: theme.version, source: 'bundled' },
+    releases: [
+      {
+        version: theme.version,
+        digest: theme.digest ?? 'f'.repeat(64),
+        size: 1,
+        publishedAt: '2026-11-01T00:00:00.000Z',
+        offers: {
+          ...(theme.defaults?.siteKit ? { defaultKit: theme.defaults.siteKit } : {}),
+          fonts: [],
+          styleVariations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: [] })),
+          siteKits: kits.map((k) => ({
+            id: k.id,
+            name: k.name,
+            description: k.description ?? '',
+            siteTypes: [...(k.siteTypes ?? [])],
+            tags: [...(k.tags ?? [])],
+            pages: k.pages.map((p) => ({ key: p.key, title: p.title })),
+            home: k.pages.find((p) => p.route === '/')!.key,
+            ...(k.variation ? { variation: k.variation } : {}),
+            samplePictures: true
+          })),
+          covers: kits.flatMap((k) =>
+            styles(k.id).flatMap((variation) =>
+              k.pages.flatMap((p) =>
+                (['desktop', 'phone'] as const).map((viewport) => ({
+                  kit: k.id,
+                  page: p.key,
+                  viewport,
+                  ...(variation ? { variation } : {}),
+                  width: viewport === 'desktop' ? 2560 : 780,
+                  height: viewport === 'desktop' ? 1600 : 1688,
+                  alt: `${k.name} ${p.title} on a ${viewport}`,
+                  url: `https://example.test/foundation/${k.id}-${p.key}-${viewport}-${variation ?? 'own'}.webp`,
+                  sha256: foundationShot(k.id, p.key, viewport, variation),
+                  size: 1
+                }))
+              )
+            )
+          )
+        }
+      }
+    ]
+  };
+}
+
+/** The SHA-256 foundationEntry gives a picture of a kit's page. */
+const foundationShot = (kit: string, page: string, viewport: 'desktop' | 'phone', variation?: string) =>
+  createHash('sha256')
+    .update(`${kit}/${page}/${viewport}/${variation ?? ''}`)
+    .digest('hex');
 
 /**
  * A large catalogue (#5143): three themes of fifty site kits each, every kit with a desktop cover of its own, signed
@@ -747,56 +814,43 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => page.locator('.kit-stage-pane').count()).toBeGreaterThan(0);
   });
 
-  it('redraws an installed design’s pages in the style chosen from its release, offline, and shows a style without covers by its specimen (#5133, #5209)', async () => {
-    // Foundation as a release drawn with its kits' covers in Night too lists them; it drew none in its other styles.
+  it('redraws an installed design’s pages in the style chosen from what the catalogue lists of its release, and shows a style without covers by its specimen (#5133, #5209)', async () => {
+    // The catalogue lists the installed Foundation's kits in their own style and in Night; none in its other styles. The
+    // release carries no pictures of its own (kit-covers.ts): every one is the catalogue's.
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
-    const styled: ThemePack = {
-      ...foundation,
-      siteKits: foundation.siteKits!.map((k) => ({
-        ...k,
-        covers: [
-          ...(k.covers ?? []),
-          ...(k.covers ?? []).map((c) => ({
-            ...c,
-            variation: night.id,
-            file: c.file.replace(/^covers\/(desktop|phone)\./, 'covers/$1-style.').replace(/\.webp$/, '.night.webp')
-          }))
-        ]
-      }))
-    };
-    await open({ installed: [styled] });
-    const kit = styled.siteKits![0];
+    await open({ catalogue: view([HARBOR, foundationEntry(foundation, () => [undefined, night.id])]) });
+    const kit = foundation.siteKits![0];
+    const homeKey = kit.pages.find((p) => p.route === '/')!.key;
+    const shots = (page: string, variation?: string) =>
+      (['desktop', 'phone'] as const).map((viewport) => foundationShot(kit.id, page, viewport, variation));
     await card(kit.name).click();
     await page.getByRole('heading', { name: kit.name }).waitFor();
-    // What each picture shown says it is: the release file the bridge drew into it.
+    // What each picture shown says it is: the SHA-256 the bridge drew into it.
     const drawn = () =>
-      page.evaluate<string[]>(
-        `[...document.querySelectorAll('.kit-stage-layer:not([data-hidden]) img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0])`
-      );
+      page.evaluate<string[]>(`Promise.all([...document.querySelectorAll('.kit-stage-layer:not([data-hidden]) img')].map(async (i) => {
+        const svg = i.src.startsWith('data:') ? decodeURIComponent(i.src) : await (await fetch(i.src)).text();
+        return svg.split('<desc>')[1].split('</desc>')[0];
+      }))`);
+    const fetched = async () => (await calls('app.catalogueImage')).map((c) => c[1]);
     await device('Side by side').click();
-    const own = kit.covers!.filter((c) => !c.variation && c.page === kit.pages.find((p) => p.route === '/')!.key);
-    await expect.poll(drawn).toEqual(own.map((c) => c.file));
-    // The first screen of every page was read from the release as the stage opened, one at a time (#5147).
-    await expect
-      .poll(async () => (await calls('app.packPreview')).map((c) => c[2]))
-      .toEqual(expect.arrayContaining(kit.covers!.filter((c) => !c.variation).map((c) => c.file)));
+    await expect.poll(drawn).toEqual(shots(homeKey));
+    // The first screen of every page was fetched from the catalogue as the stage opened (#5147), and none read from the
+    // installed release.
+    await expect.poll(fetched).toEqual(expect.arrayContaining(kit.pages.flatMap((p) => shots(p.key))));
+    expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);
     await details();
     const style = page.getByRole('radiogroup', { name: 'Style' });
-    const fetched = (await calls('app.catalogueImage')).length;
     await style.getByRole('radio', { name: night.name }).click();
-    await expect.poll(drawn).toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
+    await expect.poll(drawn).toEqual(shots(homeKey, night.id));
     expect(await chosenStyle(night.name).count()).toBe(1);
-    // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
-    expect(await calls('app.catalogueImage')).toHaveLength(fetched);
     // Another page looked at in Night.
     const pages = page.getByRole('combobox', { name: 'Page' });
     const second = kit.pages.filter((p) => p.route !== '/')[0];
     await pages.selectOption(second.key);
     // That page's pictures in Night, on a desktop and a phone.
-    const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === second.key).map((c) => c.file);
-    expect(looked).toHaveLength(2);
+    const looked = shots(second.key, night.id);
     await expect.poll(drawn).toEqual(looked);
-    // A style its release drew no covers in is shown on the stage by its specimen (#5209), never pictured in another
+    // A style the catalogue lists no covers in is shown on the stage by its specimen (#5209), never pictured in another
     // style, nor by a page sketched from the theme's thumbnails stretched to the stage.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();
@@ -814,7 +868,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       'No page previews in this style. Your site’s pages are made in these colors and fonts.'
     );
     expect(await page.locator('.np-details .np-specimen').count()).toBe(0);
-    const typed = variationFonts(styled.tokens, styled.fonts, other);
+    const typed = variationFonts(foundation.tokens, foundation.fonts, other);
     expect(typed.length).toBeGreaterThan(0);
     expect(await specimen.locator('.np-specimen-font').allInnerTexts()).toEqual(
       typed.map((f) => `${{ display: 'Headings in', body: 'Text in', both: 'Headings and text in' }[f.role]} ${f.name}`)
@@ -824,18 +878,28 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await pages.inputValue()).toBe(second.key);
     await expect.poll(drawn).toEqual(looked);
     // Another of the theme's kits looked at and this one chosen again, it opens on its Home, still side by side.
-    const more = page.getByRole('group', { name: `More from ${styled.name}` });
-    await more.getByRole('button', { name: styled.siteKits![1].name, exact: true }).click();
-    await page.getByRole('heading', { name: styled.siteKits![1].name }).waitFor();
+    const more = page.getByRole('group', { name: `More from ${foundation.name}` });
+    await more.getByRole('button', { name: foundation.siteKits![1].name, exact: true }).click();
+    await page.getByRole('heading', { name: foundation.siteKits![1].name }).waitFor();
     await more.getByRole('button', { name: kit.name, exact: true }).click();
     await page.getByRole('heading', { name: kit.name }).waitFor();
-    expect(await pages.inputValue()).toBe(own[0].page);
+    expect(await pages.inputValue()).toBe(homeKey);
     expect(await device('Side by side').getAttribute('aria-checked')).toBe('true');
     // Carried to the name in Night, it is pictured by Home on a desktop in Night.
     await page.getByRole('button', { name: 'Use this design' }).click();
-    const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;
-    await expect.poll(summaryShot).toBe(home.file);
+    await expect.poll(summaryShot).toBe(foundationShot(kit.id, homeKey, 'desktop', night.id));
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
+  });
+
+  it('pictures nothing of an installed design the catalogue offers no release of: its kits carry no covers of their own', async () => {
+    await open();
+    const kit = foundation.siteKits![0];
+    // The catalogue has been read: Harbor's Café, which it offers, is pictured by its cover.
+    await expect.poll(() => card('Café').locator('.kit-cover img').count()).toBe(1);
+    // Foundation, which it doesn't offer, is drawn as its starter is, with no picture fetched or read for it.
+    expect(await card(kit.name).locator('.starter-art').count()).toBe(1);
+    expect(await card(kit.name).locator('.kit-cover-card, .kit-cover').count()).toBe(0);
+    expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);
   });
 
   it('carries the design to the name, and keeps the folder and sample images under Project options', async () => {

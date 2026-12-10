@@ -16,7 +16,8 @@ import { Spinner } from '../components/ui';
 import { formatBytes } from '../lib/storage';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
 import { catalogueInstalls } from '../lib/catalogue-install-runs';
-import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { installedReleaseOffers, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import {
   catalogueNotice,
   installedThemeNews,
@@ -64,21 +65,30 @@ const UPDATE_HELD = 'The open project uses this theme. Open another project firs
  */
 function ThemeRow({
   theme,
+  offers,
   inUse,
   news,
   held,
   onRemove
 }: {
   theme: ThemePack;
+  /** What the catalogue lists of its release (installedReleaseOffers), which its kits are pictured by. */
+  offers: CatalogueOffers | null;
   inUse: boolean;
   news: InstalledThemeNews | null;
   held: string | null;
   onRemove?: () => void;
 }) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
-  // Its default kit's Home as the release drew it (#4990), each of the kit's pages a click away.
-  const covers = defaultKitCovers(theme);
+  // Its default kit's Home as the catalogue pictures its release (#4990), each of the kit's pages a click away.
+  const covers = defaultKitCovers(theme, offers);
   const [inspecting, setInspecting] = useState(false);
+  // The catalogue's pictures can go while the pages are open (it expired, or lists a release without them): the dialog
+  // closes with them, rather than opening again by itself once they are back.
+  const pictured = !!covers;
+  useEffect(() => {
+    if (!pictured) setInspecting(false);
+  }, [pictured]);
   const store = catalogueInstalls();
   const installs = useSyncExternalStore(store.subscribe, store.get);
   // Only an update's: an install of the theme from the Themes view is that view's to show (#5148).
@@ -414,6 +424,7 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
               <ThemeRow
                 key={t.id}
                 theme={t}
+                offers={installedReleaseOffers(view, t)}
                 inUse={t.id === openTheme}
                 news={installedThemeNews(t, view)}
                 held={t.id === holds ? UPDATE_HELD : null}

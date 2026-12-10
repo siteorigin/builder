@@ -616,6 +616,25 @@ function cachedCapture(file: string, screen: { maxHeight: number; maxBytes: numb
   }
 }
 
+/**
+ * Whether the cover cached at `file` can be reused for one on `viewport`: a WebP picture exactly the size a cover is
+ * drawn at (coverPixels). One that isn't (damaged, or not the build's) is deleted, so it is drawn again and never
+ * listed beside a release under a size it doesn't have: nothing loads a cover after the build to catch it, now that
+ * covers travel beside the release rather than in it. Its weight is checked as the kit's covers are gathered.
+ */
+async function cachedCover(file: string, viewport: CoverViewport): Promise<boolean> {
+  if (!existsSync(file)) return false;
+  const { width, height } = coverPixels(viewport);
+  const good = await sharp(file)
+    .metadata()
+    .then(
+      (m) => m.format === 'webp' && m.width === width && m.height === height,
+      () => false
+    );
+  if (!good) rmSync(file, { force: true });
+  return good;
+}
+
 /** Part of every capture's cache key, so a change to how captures are drawn draws them all again. */
 const CAPTURE_RENDERER = 'capture-v2';
 /** The WebP qualities a capture is encoded at, in turn, until one is within its screen's weight. */
@@ -867,9 +886,12 @@ async function launchFor(pack: ThemePack, count: number, what: [string, string],
 }
 
 /** A pack's site kits with the covers drawn of them, and the cover files by release path. */
+/**
+ * The covers of a pack's site kits' pages, which travel beside its release rather than in it, as its captures do
+ * (writeCovers): what each shows, in kit, style, page and screen order, and their files by name (coverFile).
+ */
 export interface RenderedCovers {
-  /** The pack's site kits, each with its covers, or as it was where they could not all be drawn. */
-  siteKits: SiteKit[] | undefined;
+  list: KitCover[];
   bytes: Map<string, Buffer>;
   /** How many covers there are, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
   count: number;
@@ -890,7 +912,7 @@ export interface RenderedCaptures {
   drawn: number;
 }
 
-/** A kit as a release lists it when its covers were not drawn: covers it had before are not this build's. */
+/** A kit as a release lists it: its pictures travel beside the release (writeCovers, writeCaptures), never in it. */
 function withoutCovers({ covers: _covers, ...kit }: SiteKit): SiteKit {
   return kit;
 }
@@ -993,8 +1015,9 @@ export async function renderKitPictures(
     }
   mkdirSync(cacheDir, { recursive: true });
   // Only the pictures not found in the cache are drawn.
-  const missing = docs.flatMap((d) => {
-    const cover = d.cover && !existsSync(d.cover.cached) ? d.cover : undefined;
+  const reusable = await Promise.all(docs.map((d) => (d.cover ? cachedCover(d.cover.cached, d.viewport) : true)));
+  const missing = docs.flatMap((d, i) => {
+    const cover = d.cover && !reusable[i] ? d.cover : undefined;
     const capture = d.capture && !cachedCapture(d.capture.cached, CAPTURE_VIEWPORTS[d.viewport]) ? d.capture : undefined;
     return cover || capture ? [{ ...d, cover, capture }] : [];
   });
@@ -1029,10 +1052,10 @@ export async function renderKitPictures(
 
   let covers: RenderedCovers | null = null;
   if (opts.covers !== false) {
+    const list: KitCover[] = [];
     const bytes = new Map<string, Buffer>();
     let weight = 0;
-    let count = 0;
-    const siteKits = pack.siteKits?.map((kit) => {
+    for (const kit of pack.siteKits ?? []) {
       const problems: string[] = [];
       const made: KitCover[] = [];
       const own = new Map<string, Buffer>();
@@ -1053,6 +1076,7 @@ export async function renderKitPictures(
           continue;
         }
         made.push({
+          kit: kit.id,
           page: d.page.key,
           viewport: d.viewport,
           ...(d.variation ? { variation: d.variation } : {}),
@@ -1063,15 +1087,14 @@ export async function renderKitPictures(
         });
         own.set(shot.file, webp);
       }
-      if (kitProblems(kit, problems, 'covers')) return withoutCovers(kit);
+      if (kitProblems(kit, problems, 'covers')) continue;
+      list.push(...made);
       for (const [file, webp] of own) {
         bytes.set(file, webp);
         weight += webp.length;
       }
-      count += made.length;
-      return { ...kit, covers: made };
-    });
-    covers = { siteKits, bytes, count, weight, drawn: drawnOf('cover') };
+    }
+    covers = { list, bytes, count: list.length, weight, drawn: drawnOf('cover') };
   }
 
   let captures: RenderedCaptures | null = null;
@@ -1143,39 +1166,71 @@ export async function renderCovers(
 /** The file beside a theme's captures that lists them (writeCaptures). */
 export const CAPTURES_INDEX = 'captures.json';
 
+/** The file beside a theme's covers that lists them (writeCovers). */
+export const COVERS_INDEX = 'covers.json';
+
 /**
- * Write a release's full-length captures into `dir`, a folder of the theme's build output outside the release itself:
- * each capture at its file (`captures/…`, replacing whatever an earlier build left there), and CAPTURES_INDEX, which
+ * Write one kind of a release's kit pictures into `dir`, a folder of the theme's build output outside the release
+ * itself: each picture at its file (`<folder>/…`, replacing whatever an earlier build left there), and `index`, which
  * names the release they show (its theme, version and manifest digest, so a catalogue never pairs them with another)
- * and lists every capture, in kit, style, page and screen order, with its style (KitCapture `variation`), size and
- * SHA-256. The same captures make the same files.
+ * and lists every one under `key`, in kit, style, page and screen order, with its style (`variation`), size and
+ * SHA-256. The same pictures make the same files.
  */
-export function writeCaptures(dir: string, captures: RenderedCaptures, release: { id: string; version: string; digest: string }): void {
+function writeKitPictures<T extends { file: string }>(
+  dir: string,
+  folder: 'covers' | 'captures',
+  index: string,
+  pictures: { list: T[]; bytes: Map<string, Buffer> },
+  release: { id: string; version: string; digest: string }
+): void {
   // The list goes first and comes back last, so a write that fails never leaves one naming pictures that are not there.
-  rmSync(join(dir, CAPTURES_INDEX), { force: true });
-  rmSync(join(dir, 'captures'), { recursive: true, force: true });
-  mkdirSync(join(dir, 'captures'), { recursive: true });
-  const listed = captures.list.map((c) => {
-    const bytes = captures.bytes.get(c.file);
-    if (!bytes) throw new Error(`${release.id}: the capture ${c.file} has no picture to write.`);
+  rmSync(join(dir, index), { force: true });
+  rmSync(join(dir, folder), { recursive: true, force: true });
+  mkdirSync(join(dir, folder), { recursive: true });
+  const listed = pictures.list.map((c) => {
+    const bytes = pictures.bytes.get(c.file);
+    if (!bytes) throw new Error(`${release.id}: the ${folder === 'covers' ? 'cover' : 'capture'} ${c.file} has no picture to write.`);
     writeWhole(join(dir, c.file), bytes);
     return { ...c, size: bytes.length, sha256: sha256Of(bytes) };
   });
-  const index = { theme: release.id, version: release.version, digest: release.digest, captures: listed };
-  writeWhole(join(dir, CAPTURES_INDEX), Buffer.from(`${JSON.stringify(index, null, 2)}\n`));
+  const body = { theme: release.id, version: release.version, digest: release.digest, [folder]: listed };
+  writeWhole(join(dir, index), Buffer.from(`${JSON.stringify(body, null, 2)}\n`));
 }
 
-/** What a pack build draws: the manifest's thumbnails and its site kits with their covers, and the files they name. */
+/**
+ * Write a release's full-length captures into `dir`, beside the release (writeKitPictures): `captures/…` and
+ * CAPTURES_INDEX, listing them under `captures`.
+ */
+export function writeCaptures(dir: string, captures: RenderedCaptures, release: { id: string; version: string; digest: string }): void {
+  writeKitPictures(dir, 'captures', CAPTURES_INDEX, captures, release);
+}
+
+/**
+ * Write a release's kit covers into `dir`, beside the release as its captures are (writeKitPictures): `covers/…` and
+ * COVERS_INDEX, listing them under `covers`. A release carries none of them: the catalogue publishes them from here,
+ * and the app shows them from the catalogue, installed theme or not.
+ */
+export function writeCovers(dir: string, covers: RenderedCovers, release: { id: string; version: string; digest: string }): void {
+  writeKitPictures(dir, 'covers', COVERS_INDEX, covers, release);
+}
+
+/**
+ * What a pack build draws: the manifest's thumbnails, which go in the release, and its site kits' pictures, which go
+ * beside it (writeCovers, writeCaptures).
+ */
 export interface RenderedPreviews {
   previews: Record<string, ComponentPreviews>;
-  /** The pack's site kits, each with its covers (renderCovers). */
+  /** The pack's site kits as the release lists them: without pictures, which are not the release's. */
   siteKits: SiteKit[] | undefined;
-  /** Every thumbnail and cover file, by release path. */
+  /** Every thumbnail file, by release path. */
   bytes: Map<string, Buffer>;
   /** How many thumbnails were drawn rather than found in the cache. */
   drawn: number;
-  /** The covers: how many, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
-  covers: { count: number; bytes: number; drawn: number };
+  /**
+   * The covers of the site kits' pages (renderCovers), which go beside the release rather than in it (writeCovers):
+   * they are not in `bytes` and the manifest does not list them. Null with `opts.covers` false.
+   */
+  covers: RenderedCovers | null;
   /**
    * With `opts.captures`, the full-length captures of the site kits' pages, which go beside the release rather than in
    * it (writeCaptures): they are not in `bytes` and the manifest does not list them. Null when they were not asked for.
@@ -1188,7 +1243,8 @@ export interface RenderedPreviews {
  * (renderCovers; none with `opts.covers` false), and with `opts.captures` their full-length captures too, drawn in the
  * same pass (renderKitPictures). `files` maps each pack file (its fonts) to its source on disk, and
  * `opts.media` holds its sample pictures by release path (`media/<id>.webp`), as the build makes them. Returns the
- * previews map and the site kits for the manifest, and the image bytes by release path. With `opts.require`, anything
+ * previews map and the site kits for the manifest, the thumbnails' bytes by release path, and the kits' pictures to
+ * write beside the release. With `opts.require`, anything
  * that cannot be drawn fails the build; without it, the build goes on without it.
  */
 export async function renderPreviews(
@@ -1323,10 +1379,10 @@ export async function renderPreviews(
   const { covers, captures } = kits;
   return {
     previews,
-    siteKits: covers ? covers.siteKits : pack.siteKits?.map(withoutCovers),
-    bytes: new Map([...[...bytes].filter(([f]) => listed.has(f)), ...(covers?.bytes ?? [])]),
+    siteKits: pack.siteKits?.map(withoutCovers),
+    bytes: new Map([...bytes].filter(([f]) => listed.has(f))),
     drawn: browser ? missing.length : 0,
-    covers: { count: covers?.count ?? 0, bytes: covers?.weight ?? 0, drawn: covers?.drawn ?? 0 },
+    covers,
     captures
   };
 }

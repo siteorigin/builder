@@ -4,6 +4,7 @@
  * pictures that grow with them, the preview puts a design on a stage under its bar with what it includes folded under
  * it (#5147), and nothing of it asks for the editor's code.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -11,7 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import { PACK_FORMAT } from '@catalogue/pack';
+import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
 import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { galleryCatalogue } from './fixtures/gallery-catalogue';
 
@@ -164,6 +165,72 @@ const HARBOR: ThemeCatalogueEntry = {
     }
   ]
 };
+
+/**
+ * What the catalogue lists of the installed Foundation's release, which its kits are pictured by: a release carries no
+ * pictures of its own (kit-covers.ts). Each kit's pages get a cover on a desktop and a phone in each of `styles(kit)`
+ * (`undefined` for the kit's own style), each picture's SHA-256 naming its kit, page, screen and style.
+ */
+function foundationEntry(theme: ThemePack, styles: (kit: string) => (string | undefined)[]): ThemeCatalogueEntry {
+  const kits = theme.siteKits ?? [];
+  return {
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    author: 'SiteOrigin',
+    license: 'MIT-0',
+    tags: [],
+    installed: { state: 'installed', version: theme.version, source: 'bundled' },
+    releases: [
+      {
+        version: theme.version,
+        digest: theme.digest ?? 'f'.repeat(64),
+        size: 1,
+        publishedAt: '2026-11-01T00:00:00.000Z',
+        offers: {
+          ...(theme.defaults?.siteKit ? { defaultKit: theme.defaults.siteKit } : {}),
+          fonts: [],
+          styleVariations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: [] })),
+          siteKits: kits.map((k) => ({
+            id: k.id,
+            name: k.name,
+            description: k.description ?? '',
+            siteTypes: [...(k.siteTypes ?? [])],
+            tags: [...(k.tags ?? [])],
+            pages: k.pages.map((p) => ({ key: p.key, title: p.title })),
+            home: k.pages.find((p) => p.route === '/')!.key,
+            ...(k.variation ? { variation: k.variation } : {}),
+            samplePictures: true
+          })),
+          covers: kits.flatMap((k) =>
+            styles(k.id).flatMap((variation) =>
+              k.pages.flatMap((p) =>
+                (['desktop', 'phone'] as const).map((viewport) => ({
+                  kit: k.id,
+                  page: p.key,
+                  viewport,
+                  ...(variation ? { variation } : {}),
+                  width: viewport === 'desktop' ? 2560 : 780,
+                  height: viewport === 'desktop' ? 1600 : 1688,
+                  alt: `${k.name} ${p.title} on a ${viewport}`,
+                  url: `https://example.test/foundation/${k.id}-${p.key}-${viewport}-${variation ?? 'own'}.webp`,
+                  sha256: foundationShot(k.id, p.key, viewport, variation),
+                  size: 1
+                }))
+              )
+            )
+          )
+        }
+      }
+    ]
+  };
+}
+
+/** The SHA-256 foundationEntry gives a picture of a kit's page. */
+const foundationShot = (kit: string, page: string, viewport: 'desktop' | 'phone', variation?: string) =>
+  createHash('sha256')
+    .update(`${kit}/${page}/${viewport}/${variation ?? ''}`)
+    .digest('hex');
 
 const VIEW = {
   state: 'fresh',
@@ -555,14 +622,19 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
   });
 
   it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {
-    await open(1280, 800, VIEW, kitNames.length + 2, false, true);
+    // The catalogue pictures the installed release's Journal in its own style only.
+    const pictured = { ...VIEW, themes: [HARBOR, foundationEntry(foundation, () => [undefined])] } as ThemeCatalogueView;
+    await open(1280, 800, pictured, kitNames.length + 2, false, true);
     const journal = foundation.siteKits!.find((k) => k.id === 'journal')!;
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
-    // The installed release drew Journal in its own style only.
-    expect(journal.covers?.some((c) => c.variation === night.id)).toBe(false);
     await page.locator('.design-grid').getByRole('button', { name: journal.name, exact: true }).click();
     await page.getByRole('heading', { name: journal.name }).waitFor();
     await page.locator('.np-stage .kit-stage').waitFor();
+    // Its pictures are the catalogue's, fetched by their SHA-256: none is read from the installed release.
+    const home = journal.pages.find((p) => p.route === '/')!.key;
+    await expect
+      .poll(() => page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === 'app.catalogueImage').map((c) => c[1])`))
+      .toContain(foundationShot('journal', home, 'desktop'));
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: night.name }).click();
     // Night is shown by what it is made of, as large as the stage fits it, not by a page sketched from thumbnails.
     await page

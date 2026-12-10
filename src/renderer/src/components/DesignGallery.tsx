@@ -9,8 +9,8 @@
  * in lib/design-gallery.ts, and the state of its controls is held by useDesignGallery (lib/design-gallery-state.ts);
  * the dialog that makes a project from a design is NewProjectForm (ProjectDialogs.tsx).
  *
- * An installed kit is pictured as New project always drew it (StarterPicture); a kit the catalogue offers by its
- * covers, before its theme is downloaded.
+ * Every kit is pictured by the covers the catalogue lists, installed or not (a release carries none of its own): an
+ * installed one as New project always framed it (StarterPicture), from what the catalogue lists of its release.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
@@ -113,9 +113,18 @@ export function DesignPicture({
    */
   anyStyle?: boolean;
 }) {
-  if (!theme.download)
-    return <StarterPicture starter={starter} siteName={siteName} themeId={theme.id} variation={variation} nameStyle={nameStyle} />;
   const kit = theme.kits.find((k) => k.id === starter);
+  if (!theme.download)
+    return (
+      <StarterPicture
+        starter={starter}
+        siteName={siteName}
+        themeId={theme.id}
+        variation={variation}
+        covers={kit?.coversIn(variation) ?? []}
+        nameStyle={nameStyle}
+      />
+    );
   const none = (
     <span className="starter-art design-none" aria-hidden="true">
       <LayoutTemplate />

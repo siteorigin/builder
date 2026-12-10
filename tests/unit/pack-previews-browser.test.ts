@@ -18,6 +18,7 @@ import { generateProject, pageFile } from '@generator/index';
 import { packFileInfo } from '../../src/main/packs/files';
 import {
   CAPTURES_INDEX,
+  COVERS_INDEX,
   capturePage,
   coverCacheSettings,
   cutAt,
@@ -28,9 +29,18 @@ import {
   renderCovers,
   renderKitPictures,
   renderPreviews,
-  writeCaptures
+  writeCaptures,
+  writeCovers
 } from '../../scripts/packs/previews';
-import { CAPTURE_VIEWPORTS, COVER_SCALE, COVER_VIEWPORTS, captureFile, coverFile, type KitCapture } from '@catalogue/content';
+import {
+  CAPTURE_VIEWPORTS,
+  COVER_SCALE,
+  COVER_VIEWPORTS,
+  captureFile,
+  coverFile,
+  type KitCapture,
+  type KitCover
+} from '@catalogue/content';
 import { CATALOGUE_IMAGE_MAX_BYTES } from '../../src/main/packs/catalogue-images';
 import { CATALOGUE_PICTURE_LIMITS } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
@@ -281,8 +291,9 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     const { pack, kit, files, media } = business();
     const cache = emptyCache();
     const drawn = await renderCovers(pack, files, cache, { require: true, media });
-    const covers = drawn.siteKits![0].covers!;
-    // In the kit's own style, then again in Night (#5133).
+    const covers = drawn.list;
+    // In the kit's own style, then again in Night (#5133), each naming its kit.
+    expect(new Set(covers.map((c) => c.kit))).toEqual(new Set([kit.id]));
     expect(covers.map((c) => `${c.variation ?? 'own'} ${c.page} ${c.viewport}`)).toEqual(
       ['own', 'night'].flatMap((style) => kit.pages.flatMap((p) => [`${style} ${p.key} desktop`, `${style} ${p.key} phone`]))
     );
@@ -332,7 +343,48 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     for (const c of covers) expect(again.bytes.get(c.file)!.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
     const cached = await renderCovers(pack, files, cache, { require: true, media });
     expect(cached.drawn).toBe(0);
-    expect(cached.siteKits).toEqual(drawn.siteKits);
+    expect(cached.list).toEqual(drawn.list);
+    // A cached cover that isn't one a cover can be (here a WebP of another size) is drawn again, alone, to the same
+    // bytes, rather than listed beside the release under a size it doesn't have.
+    writeFileSync(
+      join(cache, kept[0]),
+      await sharp({ create: { width: 4, height: 4, channels: 3, background: '#000' } })
+        .webp()
+        .toBuffer()
+    );
+    const redrawn = await renderCovers(pack, files, cache, { require: true, media });
+    expect(redrawn.drawn).toBe(1);
+    expect(redrawn.list).toEqual(drawn.list);
+    for (const c of covers) expect(redrawn.bytes.get(c.file)!.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
+
+    // Written beside the release, with a list naming the release they show, as captures are (#5283): a release carries
+    // none (kit-covers.ts).
+    const out = emptyCache();
+    // What an earlier build wrote there is replaced, not added to.
+    writeCovers(
+      out,
+      {
+        ...drawn,
+        list: [{ ...covers[0], file: 'covers/desktop.gone.page.webp' }],
+        bytes: new Map([['covers/desktop.gone.page.webp', Buffer.from('old')]])
+      },
+      { id: pack.id, version: '0.0.1', digest: 'b'.repeat(64) }
+    );
+    writeCovers(out, drawn, { id: pack.id, version: pack.version, digest: 'a'.repeat(64) });
+    const index = JSON.parse(readFileSync(join(out, COVERS_INDEX), 'utf8')) as {
+      theme: string;
+      version: string;
+      digest: string;
+      covers: (KitCover & { size: number; sha256: string })[];
+    };
+    expect([index.theme, index.version, index.digest]).toEqual([pack.id, pack.version, 'a'.repeat(64)]);
+    expect(index.covers.map(({ size: _s, sha256: _h, ...c }) => c)).toEqual(covers);
+    for (const c of index.covers) {
+      const bytes = readFileSync(join(out, c.file));
+      expect(bytes.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
+      expect([c.size, c.sha256], c.file).toEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')]);
+    }
+    expect(readdirSync(join(out, 'covers')).sort()).toEqual(covers.map((c) => c.file.slice('covers/'.length)).sort());
   }, 120_000);
 
   it('give a kit no covers when a cover is heavier than its screen allows, or its pictures do not load, and fail a build that requires them', async () => {
@@ -347,7 +399,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     expect(loaded.siteKits[0].covers?.filter((c) => !c.variation).length).toBe(pack.siteKits![0].pages.length * 2);
     const cache = emptyCache();
     const drawn = await renderCovers(pack, files, cache, { require: true, media });
-    const phones = drawn.siteKits![0].covers!.filter((c) => c.viewport === 'phone');
+    const phones = drawn.list.filter((c) => c.viewport === 'phone');
     const heaviest = Math.max(...phones.map((c) => drawn.bytes.get(c.file)!.length));
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
     const allowed = phone.maxBytes;
@@ -356,7 +408,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     phone.maxBytes = heaviest - 1;
     try {
       const lighter = await renderCovers(pack, files, emptyCache(), { require: true, media });
-      expect(lighter.siteKits![0].covers).toEqual(drawn.siteKits![0].covers);
+      expect(lighter.list).toEqual(drawn.list);
       for (const c of phones) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(phone.maxBytes);
       expect(phones.some((c) => lighter.bytes.get(c.file)!.length < drawn.bytes.get(c.file)!.length)).toBe(true);
       // A phone cover allowed 1 KB weighs more at every quality. The weight it may have picks its quality, so it is
@@ -364,7 +416,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       phone.maxBytes = 1024;
       const without = await renderCovers(loaded, files, cache, { media });
       expect(without.drawn).toBeGreaterThan(0);
-      expect(without.siteKits![0].covers).toBeUndefined();
+      expect(without.list).toEqual([]);
       expect([without.bytes.size, without.count]).toEqual([0, 0]);
       await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
         /the Business site kit's Home page on a phone screen weighs \d+ KB, more than the 1 KB a phone cover may\./
@@ -413,7 +465,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     await expect(renderCovers(pack, files, bare, { require: true })).rejects.toThrow(
       /the Business site kit's Home page on a desktop screen: the release does not have \/assets\/a_[a-z0-9]+\.webp/
     );
-    expect((await renderCovers(pack, files, bare)).siteKits![0].covers).toBeUndefined();
+    expect((await renderCovers(pack, files, bare)).list).toEqual([]);
   }, 120_000);
 });
 
@@ -508,7 +560,7 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(c.height, c.file).toBeGreaterThan(CAPTURE_VIEWPORTS[c.viewport].height * CAPTURE_VIEWPORTS[c.viewport].deviceScaleFactor * 2);
     // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way (a cover is drawn at COVER_SCALE, #5210).
     const top = await sharp(captures!.bytes.get(home[0].file)!).extract({ left: 0, top: 0, width: 2560, height: 1600 }).raw().toBuffer();
-    const cover = await sharp(covers!.bytes.get(covers!.siteKits![0].covers![0].file)!).raw().toBuffer();
+    const cover = await sharp(covers!.bytes.get(covers!.list[0].file)!).raw().toBuffer();
     expect(top.length).toBe(cover.length);
     let off = 0;
     for (let i = 0; i < top.length; i++) off += Math.abs(top[i] - cover[i]);
@@ -684,12 +736,16 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     expect(captures.list.map((c) => c.file)).toEqual(
       kit.pages.flatMap((p) => [captureFile('business', p.key, 'desktop'), captureFile('business', p.key, 'phone')])
     );
-    // The release carries the kit's covers and none of its captures, and its manifest's kits name none.
-    const coverFiles = built.siteKits![0].covers!.map((c) => c.file);
-    expect(coverFiles.every((f) => built.bytes.has(f))).toBe(true);
-    expect([...built.bytes.keys()].filter((f) => f.startsWith('captures/'))).toEqual([]);
-    expect(JSON.stringify(built.siteKits)).not.toMatch(/captures\//);
-    expect(built.covers.count).toBe(coverFiles.length);
+    // The release carries none of the kit's pictures, covers or captures, and its manifest's kits name none: they go
+    // beside it, for the catalogue to publish.
+    const covers = built.covers!;
+    expect(covers.list.map((c) => c.file)).toEqual(
+      kit.pages.flatMap((p) => [coverFile('business', p.key, 'desktop'), coverFile('business', p.key, 'phone')])
+    );
+    expect([...built.bytes.keys()].filter((f) => f.startsWith('captures/') || f.startsWith('covers/'))).toEqual([]);
+    expect(built.siteKits!.map((k) => k.covers)).toEqual([undefined]);
+    expect(JSON.stringify(built.siteKits)).not.toMatch(/captures\/|covers\//);
+    expect(covers.count).toBe(covers.list.length);
     // A build that does not ask draws none, and its release is the same.
     const plain = await renderPreviews(small, files, cache, { require: true, media });
     expect(plain.captures).toBeNull();

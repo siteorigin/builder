@@ -1,6 +1,6 @@
 /**
  * What a starting point makes, pictured as New project and the design gallery show it (#4988): an installed theme's kit
- * by its release's cover of Home, and the blank site, the showcase and a kit without covers drawn as its pages in the
+ * by the catalogue's cover of its Home page, and the blank site, the showcase and a kit without covers drawn as its pages in the
  * site's own colours and type. Only an installed theme's starters are drawn here; a kit the catalogue offers before its
  * theme is downloaded is pictured by its covers (DesignPicture, DesignGallery.tsx).
  */
@@ -9,7 +9,7 @@ import { findTheme, getTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
-import { installedKitCovers } from '@catalogue/kit-covers';
+import type { KitCoverPage } from '@catalogue/kit-covers';
 import { siteLookVars } from '../lib/site-look';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
@@ -227,42 +227,35 @@ function StarterArt({
 }
 
 /**
- * A kit starter's covers in style `variation` (none: the kit's own) from the theme's installed release (#4990, #5133);
- * none for the blank site, the showcase or a kit without.
- */
-function starterCovers(themeId: string, starter: StarterId, variation: string | undefined) {
-  const theme = findTheme(themeId);
-  const kit = starter === 'blank' || starter === 'showcase' ? undefined : theme?.siteKits?.find((k) => k.id === starter);
-  return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit, variation) } : null;
-}
-
-/**
- * What a starter makes, as New project pictures it: a site kit by its release's cover of Home in the style it will be
- * made in (#4990, #5133), that style named beside it unless `nameStyle` is false (a gallery card, whose picture is
- * always in the style it is offered in); the blank site, the showcase and a kit its release drew no covers of in that
- * style by StarterArt.
+ * What a starter makes, as New project pictures it: a site kit by its cover of Home in the style it will be made in
+ * (#4990, #5133), from `covers`, the kit's pictures in that style as the catalogue lists them for the installed
+ * release (design-gallery.ts coversIn), that style named beside it unless `nameStyle` is false (a gallery card, whose
+ * picture is always in the style it is offered in); the blank site, the showcase and a kit the catalogue has no covers
+ * of in that style by StarterArt.
  */
 export function StarterPicture({
   starter,
   siteName,
   themeId,
   variation,
+  covers,
   nameStyle = true
 }: {
   starter: StarterId;
   siteName: string;
   themeId: string;
   variation?: string;
+  covers: readonly KitCoverPage[];
   nameStyle?: boolean;
 }) {
   const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
-  const covers = starterCovers(themeId, starter, variation);
-  if (!covers || !hasCovers(covers.pages)) return art;
+  const theme = findTheme(themeId);
+  if (!theme || starter === 'blank' || starter === 'showcase' || !hasCovers(covers)) return art;
   return (
     <KitCoverCard
       className="starter-art cover"
-      pages={covers.pages}
-      variation={nameStyle ? installedVariation(covers.theme, variation) : undefined}
+      pages={covers}
+      variation={nameStyle ? installedVariation(theme, variation) : undefined}
       fallback={art}
     />
   );

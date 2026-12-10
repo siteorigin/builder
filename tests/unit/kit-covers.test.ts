@@ -1,12 +1,10 @@
 /**
  * A site kit's covers as a picker lists them (#4990, catalogue/kit-covers.ts): Home first, each page with its desktop
- * and phone covers in the style chosen (#5133), from an installed release or from the catalogue before it is
- * downloaded, and nothing for a release that drew none in that style, which the picker draws instead.
+ * and phone covers in the style chosen (#5133), always from the catalogue, whether the theme is installed or not (a
+ * release carries no pictures), and nothing for a release pictured in none of that style, which the picker draws instead.
  */
 import { describe, expect, it } from 'vitest';
-import { getTheme } from '@catalogue/index';
 import type { CatalogueCover, CatalogueOffers, CatalogueRender } from '@catalogue/catalogue-index';
-import type { KitCover, SiteKit } from '@catalogue/content';
 import {
   catalogueKitCovers,
   installedKitCovers,
@@ -15,108 +13,57 @@ import {
   withFirstScreens,
   type KitCoverPage
 } from '@catalogue/kit-covers';
+import { installedReleaseOffers, type ThemeCatalogueEntry, type ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
 
-const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string): KitCover => ({
+const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({
   page,
   viewport,
   ...(variation ? { variation } : {}),
-  file: variation ? `covers/${viewport}-style.shop.${page}.${variation}.webp` : `covers/${viewport}.shop.${page}.webp`,
   width: viewport === 'desktop' ? 1280 : 390,
   height: viewport === 'desktop' ? 800 : 844,
   alt: `${page} on ${viewport}${variation ? ` in ${variation}` : ''}`
 });
 
-const kit = (covers?: KitCover[], variation?: string): Pick<SiteKit, 'pages' | 'covers' | 'variation'> => ({
-  // Home isn't the kit's first page, nor keyed `home`: the picker still leads with it, by its address.
-  pages: [
-    { key: 'about', title: 'About', route: '/about/' },
-    { key: 'welcome', title: 'Welcome', route: '/' },
-    { key: 'contact', title: 'Contact', route: '/contact/' }
-  ],
-  ...(covers ? { covers } : {}),
-  ...(variation ? { variation } : {})
-});
+describe('an installed theme’s pictures', () => {
+  const release = (version: string, digest: string): ThemeCatalogueRelease => ({
+    version,
+    digest,
+    publishedAt: '2026-12-01T00:00:00Z',
+    size: 1,
+    offers: { siteKits: [], styleVariations: [], fonts: [], covers: [], defaultKit: version }
+  });
+  const entry = (id: string, releases: ThemeCatalogueRelease[]): ThemeCatalogueEntry => ({
+    id,
+    name: id,
+    description: '',
+    author: '',
+    license: 'MIT',
+    tags: [],
+    releases,
+    installed: { state: 'not-installed' }
+  });
+  // Another theme first, listing a release with the same digest: a theme's pictures are only ever its own.
+  const view = {
+    themes: [
+      entry('other', [release('9.0.0', 'a'.repeat(64))]),
+      entry('acme', [release('1.2.0', 'b'.repeat(64)), release('1.1.0', 'a'.repeat(64))])
+    ]
+  };
 
-/** Every page of the kit on both screens, in the kit's own style (`variation` none) or another. */
-const drawn = (variation?: string) =>
-  ['welcome', 'about', 'contact'].flatMap((p) => [cover(p, 'desktop', variation), cover(p, 'phone', variation)]);
-
-describe('an installed kit’s covers', () => {
-  it('lists Home first, then the other pages in the kit’s order, each with its covers from the release', () => {
-    const pages = installedKitCovers('acme', kit(['welcome', 'about', 'contact'].flatMap((p) => [cover(p, 'desktop'), cover(p, 'phone')])));
-    expect(pages.map((p) => p.key)).toEqual(['welcome', 'about', 'contact']);
-    expect(pages[0]).toEqual({
-      key: 'welcome',
-      title: 'Welcome',
-      desktop: {
-        source: { from: 'release', packId: 'acme', file: 'covers/desktop.shop.welcome.webp' },
-        width: 1280,
-        height: 800,
-        alt: 'welcome on desktop'
-      },
-      phone: {
-        source: { from: 'release', packId: 'acme', file: 'covers/phone.shop.welcome.webp' },
-        width: 390,
-        height: 844,
-        alt: 'welcome on phone'
-      }
-    });
-    expect(leadCover(pages)?.shot.source).toEqual({ from: 'release', packId: 'acme', file: 'covers/desktop.shop.welcome.webp' });
+  it('are those the catalogue lists for that very release, by its digest', () => {
+    expect(installedReleaseOffers(view, { id: 'acme', digest: 'a'.repeat(64) })?.defaultKit).toBe('1.1.0');
+    expect(installedReleaseOffers(view, { id: 'acme', digest: 'b'.repeat(64) })?.defaultKit).toBe('1.2.0');
   });
 
-  it('has none for a release built without covers, so the picker draws the kit instead', () => {
-    expect(installedKitCovers('acme', kit())).toEqual([]);
-    expect(leadCover(installedKitCovers('acme', kit()))).toBeUndefined();
+  it('are the newest release’s when the catalogue no longer lists the one installed, or it has no digest', () => {
+    expect(installedReleaseOffers(view, { id: 'acme', digest: 'c'.repeat(64) })?.defaultKit).toBe('1.2.0');
+    expect(installedReleaseOffers(view, { id: 'acme' })?.defaultKit).toBe('1.2.0');
   });
 
-  it('leads with Home on a desktop, and with another page’s desktop cover when Home has only a phone one', () => {
-    const pages = installedKitCovers('acme', kit([cover('welcome', 'phone'), cover('contact', 'desktop')]));
-    expect(pages.map((p) => [p.key, !!p.desktop, !!p.phone])).toEqual([
-      ['welcome', false, true],
-      ['contact', true, false]
-    ]);
-    expect(leadCover(pages)?.page.key).toBe('contact');
-    expect(leadCover(installedKitCovers('acme', kit([cover('welcome', 'phone')])))).toBeUndefined();
-  });
-
-  it('lists the covers drawn in the style chosen, its own for none or its own variation, and none for a style it wasn’t drawn in (#5133)', () => {
-    // A kit made in Night, its covers drawn in Night (listed without a variation) and again in Terracotta.
-    const night = kit([...drawn(), ...drawn('terracotta')], 'night');
-    const files = (shown?: string) => installedKitCovers('acme', night, shown).map((p) => [p.desktop?.source, p.phone?.source]);
-    const own = drawn().filter((c) => c.page === 'welcome');
-    expect(files()[0]).toEqual(own.map((c) => ({ from: 'release', packId: 'acme', file: c.file })));
-    // Night chosen by name, or the picker's empty choice, is the kit's own style: the same pictures.
-    expect(files('night')).toEqual(files());
-    expect(files('')).toEqual(files());
-    // Terracotta's are its own, Home first as ever, every page on both screens.
-    expect(installedKitCovers('acme', night, 'terracotta').map((p) => p.key)).toEqual(['welcome', 'about', 'contact']);
-    expect(files('terracotta')[0]).toEqual([
-      { from: 'release', packId: 'acme', file: 'covers/desktop-style.shop.welcome.terracotta.webp' },
-      { from: 'release', packId: 'acme', file: 'covers/phone-style.shop.welcome.terracotta.webp' }
-    ]);
-    expect(installedKitCovers('acme', night, 'terracotta')[0].desktop?.alt).toBe('welcome on desktop in terracotta');
-    // A style the release drew nothing in has no pictures, never another style's under its name.
-    expect(installedKitCovers('acme', night, 'harbour')).toEqual([]);
-    expect(leadCover(installedKitCovers('acme', night, 'harbour'))).toBeUndefined();
-    // A kit with no variation of its own: its covers without one are the theme's default style's.
-    expect(installedKitCovers('acme', kit(drawn()), 'night')).toEqual([]);
-    expect(installedKitCovers('acme', kit(drawn()))).toHaveLength(3);
-  });
-
-  it('gives every Foundation kit its Home page on a desktop and a phone, from the release the app ships', () => {
-    const foundation = getTheme('foundation');
-    expect(foundation.siteKits?.length).toBeGreaterThan(0);
-    for (const k of foundation.siteKits ?? []) {
-      const pages = installedKitCovers(foundation.id, k);
-      expect(pages.map((p) => p.key)).toEqual(k.pages.map((p) => p.key));
-      expect(pages[0].key).toBe(k.pages.find((p) => p.route === '/')!.key);
-      for (const p of pages)
-        for (const viewport of ['desktop', 'phone'] as const) {
-          const own = k.covers!.find((c) => c.page === p.key && c.viewport === viewport && c.variation === undefined)!;
-          expect(p[viewport]?.source).toEqual({ from: 'release', packId: foundation.id, file: own.file });
-        }
-      expect(leadCover(pages)?.page.key).toBe(pages[0].key);
-    }
+  it('are none when the catalogue offers none of the theme, or hasn’t been read', () => {
+    expect(installedReleaseOffers(view, { id: 'missing', digest: 'a'.repeat(64) })).toBeNull();
+    expect(installedReleaseOffers({ themes: [entry('acme', [])] }, { id: 'acme' })).toBeNull();
+    expect(installedReleaseOffers(null, { id: 'acme' })).toBeNull();
   });
 });
 
@@ -171,14 +118,9 @@ describe('a catalogue kit’s covers', () => {
   it('lists Home first, then the kit’s other pages in its order, only those with a cover, each by its SHA-256', () => {
     const pages = catalogueKitCovers(offers, 'shop');
     expect(pages.map((p) => [p.key, p.title, p.desktop?.source, p.phone?.source])).toEqual([
-      [
-        'start',
-        'Start',
-        { from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 },
-        { from: 'catalog', sha256: listed('shop', 'start', 'phone').sha256 }
-      ],
-      ['products', 'Products', { from: 'catalog', sha256: listed('shop', 'products', 'desktop').sha256 }, undefined],
-      ['about', 'About', { from: 'catalog', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
+      ['start', 'Start', { sha256: listed('shop', 'start', 'desktop').sha256 }, { sha256: listed('shop', 'start', 'phone').sha256 }],
+      ['products', 'Products', { sha256: listed('shop', 'products', 'desktop').sha256 }, undefined],
+      ['about', 'About', { sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
     ]);
     expect(leadCover(pages)?.page.key).toBe('start');
   });
@@ -186,6 +128,27 @@ describe('a catalogue kit’s covers', () => {
   it('has none for a kit the release drew no covers of, or one it doesn’t offer', () => {
     expect(catalogueKitCovers(offers, 'bare')).toEqual([]);
     expect(catalogueKitCovers(offers, 'missing')).toEqual([]);
+  });
+
+  it('leads with Home on a desktop, or with another page’s desktop cover when Home has only a phone one', () => {
+    const phoneHome = { ...offers, covers: [listed('shop', 'start', 'phone'), listed('shop', 'about', 'desktop')] };
+    expect(leadCover(catalogueKitCovers(phoneHome, 'shop'))?.page.key).toBe('about');
+    expect(leadCover(catalogueKitCovers({ ...offers, covers: [listed('shop', 'start', 'phone')] }, 'shop'))).toBeUndefined();
+  });
+
+  it('holds an installed kit’s pictures to the kit installed: its pages, and only when the catalogue lists it in its style', () => {
+    const installed = { id: 'shop', pages: [{ key: 'start' }, { key: 'about' }] };
+    // The catalogue's newer release adds Products, which the installed kit doesn't have: it isn't pictured.
+    expect(installedKitCovers(offers, installed).map((p) => p.key)).toEqual(['start', 'about']);
+    expect(installedKitCovers(offers, { ...installed, pages: [...installed.pages, { key: 'products' }] }).map((p) => p.key)).toEqual([
+      'start',
+      'products',
+      'about'
+    ]);
+    // Made in another style than the catalogue's kit: its own style's pictures would be another style's under its name.
+    expect(installedKitCovers(offers, { ...installed, variation: 'night' })).toEqual([]);
+    expect(installedKitCovers(null, installed)).toEqual([]);
+    expect(installedKitCovers(offers, { ...installed, id: 'gone' })).toEqual([]);
   });
 
   it('gives each page its full-length renders beside its covers, and lists a page rendered whole that has no cover (#5147)', () => {
@@ -213,26 +176,26 @@ describe('a catalogue kit’s covers', () => {
     expect(pages.map((p) => p.key)).toEqual(['start', 'products', 'about', 'faq']);
     expect(pages[0].full).toEqual({
       desktop: {
-        source: { from: 'catalog', sha256: render('shop', 'start', 'desktop').sha256 },
+        source: { sha256: render('shop', 'start', 'desktop').sha256 },
         width: 2560,
         height: 4200,
         alt: 'All of start on desktop'
       },
       phone: {
-        source: { from: 'catalog', sha256: render('shop', 'start', 'phone').sha256 },
+        source: { sha256: render('shop', 'start', 'phone').sha256 },
         width: 780,
         height: 4200,
         alt: 'All of start on phone'
       }
     });
-    expect(pages[0].desktop?.source).toEqual({ from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(pages[0].desktop?.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256 });
     expect(pages[1].full).toBeUndefined();
     expect(pages[3]).toEqual({
       key: 'faq',
       title: 'FAQ',
       full: {
         phone: {
-          source: { from: 'catalog', sha256: render('shop', 'faq', 'phone').sha256 },
+          source: { sha256: render('shop', 'faq', 'phone').sha256 },
           width: 780,
           height: 4200,
           alt: 'All of faq on phone'
@@ -243,7 +206,7 @@ describe('a catalogue kit’s covers', () => {
     expect(catalogueKitCovers(rendered, 'shop', 'night')).toEqual(pages);
     expect(catalogueKitCovers(rendered, 'shop', 'dawn')).toEqual([]);
     // A card still leads with a desktop cover, never a render.
-    expect(leadCover(pages)?.shot.source).toEqual({ from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(leadCover(pages)?.shot.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256 });
     expect(leadCover(catalogueKitCovers({ ...rendered, covers: [] }, 'shop'))).toBeUndefined();
   });
 
@@ -266,19 +229,15 @@ describe('a catalogue kit’s covers', () => {
     expect(sources('night')).toEqual(sources());
     expect(sources()).toEqual(catalogueKitCovers(offers, 'shop').map((p) => [p.key, p.desktop?.source, p.phone?.source]));
     expect(sources('dawn')).toEqual([
-      [
-        'start',
-        { from: 'catalog', sha256: styled('shop', 'start', 'desktop', 'dawn').sha256 },
-        { from: 'catalog', sha256: styled('shop', 'start', 'phone', 'dawn').sha256 }
-      ],
-      ['about', { from: 'catalog', sha256: styled('shop', 'about', 'desktop', 'dawn').sha256 }, undefined]
+      ['start', { sha256: styled('shop', 'start', 'desktop', 'dawn').sha256 }, { sha256: styled('shop', 'start', 'phone', 'dawn').sha256 }],
+      ['about', { sha256: styled('shop', 'about', 'desktop', 'dawn').sha256 }, undefined]
     ]);
     expect(catalogueKitCovers(made, 'shop', 'dusk')).toEqual([]);
   });
 });
 
 describe('the device a design’s stage shows a page on (#5147)', () => {
-  const shot = { source: { from: 'catalog' as const, sha256: 'a'.repeat(64) }, width: 1280, height: 800, alt: '' };
+  const shot = { source: { sha256: 'a'.repeat(64) }, width: 1280, height: 800, alt: '' };
   const page = (key: string, on: { desktop?: boolean; phone?: boolean; full?: 'desktop' | 'phone' }): KitCoverPage => ({
     key,
     title: key,

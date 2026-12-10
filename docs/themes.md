@@ -570,15 +570,27 @@ nowhere, so installing one of its themes fails to download.
 
 ### Covers and renders
 
-A release draws each site kit's pages as a visitor first sees them, on a desktop and a phone, in the kit's own style and
-again in each other style variation of the theme (#5133, `renderCovers` in `scripts/packs/previews.ts`). A cover drawn in
-another style names that variation (`variation`, in the release's `covers` and the index's alike), so a picker shows a
-kit in the style chosen for it: New project's Style choice, and the variation App settings › Themes names for a theme
-the catalogue offers.
+A theme's build draws each site kit's pages as a visitor first sees them, on a desktop and a phone, in the kit's own
+style and again in each other style variation of the theme (#5133, `renderCovers` in `scripts/packs/previews.ts`). A
+cover drawn in another style names that variation (`variation`, in `covers.json` and the index's alike), so a picker
+shows a kit in the style chosen for it: New project's Style choice, and the variation App settings › Themes names.
 
-The pickers show a release's covers (`offers.covers`) before it is installed, and its full-length renders
-(`offers.renders`) are served the same way for a detail view to show; the editor gets either only from the main
-process (#5062,
+**Covers travel beside a release, never in it**, as full-length captures do (below). `renderPreviews` returns them as
+`covers`, and `writeCovers(dir, covers, { id, version, digest })` writes them into a folder of the build's output:
+`covers/<viewport>.<kit>.<page>.webp` in the kit's own style and `covers/<viewport>-style.<kit>.<page>.<variation>.webp`
+in another (`coverFile`), and `covers.json`, which names the release they show (theme, version and manifest digest) and
+lists each cover with its kit, page, screen, style, size in pixels, alt text, size in bytes and SHA-256. The catalogue
+publishes them by digest and lists them in its index (`offers.covers`), and the app shows every kit picture from there,
+**whether the theme is installed or not**. An installed theme is pictured by what the catalogue lists of its release
+(`installedReleaseOffers`, `src/catalogue/theme-catalogue.ts`): the release with its manifest digest, else, since the
+catalogue lists only a theme's current release, the newest one it offers of the theme. A theme the catalogue offers
+nothing of (one installed from a file, or any while no index has been read) has no kit pictures, and its pickers show
+its drawn starters and section thumbnails instead. A kit's `covers` in `pack.json` is what releases built before covers
+left them list (Foundation's committed 0.1.0): the loader still checks them, nothing reads them, and the field goes once
+no committed release has any.
+
+The pickers show a release's covers (`offers.covers`) and its full-length renders (`offers.renders`) for a detail view
+to show; the editor gets either only from the main process (#5062,
 `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
 address, and only a cover or render a release the catalogue offers now lists is served
 (`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
@@ -592,7 +604,7 @@ launch reads pictures from its fixture's `images/` folder, each file named by it
 
 ### Full-length captures
 
-Besides its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
+Beside its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
 gallery can show a page below its first screen. `renderPreviews(pack, files, cacheDir, { captures: true })`
 (`scripts/packs/previews.ts`) draws them in the kit's own style and again in each of the theme's other style
 variations, as it draws covers (#5283), in the same pass as the covers, each page loaded again at the capture's
@@ -605,9 +617,9 @@ text, its size in bytes and its SHA-256. A capture's cache key names its style, 
 found for another, and the catalogue index takes a render in any of the release's styles (`variation`, up to 4,096 a
 release, as covers). builder-themes needs no tooling of its own for them: through its
 `builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
-writes them with `writeCaptures` beside each archive, and its catalogue publishes them by digest once the index lists
-whole-page renders (#5139, siteorigin/builder-themes#118). The Builder's own `npm run build:packs` doesn't ask for
-them, since nothing it builds is published.
+writes them with `writeCaptures` beside each archive, as it writes the covers with `writeCovers`, and its catalogue
+publishes both by digest (#5139, siteorigin/builder-themes#118). The Builder's own `npm run build:packs` draws neither,
+since nothing it builds is published.
 
 - **Limits.** `CAPTURE_VIEWPORTS` (`src/catalogue/content.ts`) lays each page out on its cover's screen (1280 × 800 at
   desktop width, 390 × 844 on a phone, so a section as tall as the screen stays that tall) and draws it at two pixels
@@ -625,11 +637,11 @@ them, since nothing it builds is published.
   its first screen; the shorter height ends at a section too when one ends in the final quarter above it, and a page
   whose first screen is still too heavy gets no capture. A page that can't be drawn whole (a picture or font that doesn't load) gives its kit no captures,
   and fails a build that requires them, as covers do.
-- **Beside the archive, not in it.** Captures never go into the signed `.sopack`: only a person browsing themes before
-  installing one needs them, and every install downloads the archive. Foundation's would add 7.3 MB to its 6.9 MB
-  committed release folder, which holds about 0.8 MB of covers, and the weight grows with every kit. The catalogue publishes them beside
-  the archive and lists them in its index by size and SHA-256 (#5139), so they are checked like covers without being
-  signed into the release.
+- **Beside the archive, not in it.** Captures never go into the signed `.sopack`, and nor do covers: only a person
+  browsing themes needs them, every install downloads the archive, and the weight grows with every kit and style
+  (Foundation's 22 captures weigh 7.3 MB, and its 110 covers about 9 MB). The catalogue publishes them beside the
+  archive and lists them in its index by size and SHA-256 (#5139), so they are checked without being signed into the
+  release.
 - **Reproducible.** Captures are cached by their page's HTML, fonts and pictures and by how they are drawn, so a
   rebuild finds them rather than drawing them again, and the same page makes the same bytes.
 

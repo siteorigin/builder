@@ -113,10 +113,12 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string, decl
   if (disagree.length) throw new Error(`The ${pack.id} pack's code does not match its manifest. ${disagree.join(' ')}`);
   const unknown = packTokenProblems(pack);
   if (unknown.length) throw new Error(`The ${pack.id} pack's code reads CSS variables the theme contract refuses:\n${unknown.join('\n')}`);
-  // A committed release ships in every package, so it always carries its thumbnails and its kits' covers.
-  const { previews, siteKits, bytes, drawn, covers } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), {
+  // A committed release always carries its thumbnails. Its kits' covers travel beside a release, for the catalogue to
+  // publish, and a development fixture is never published: none are drawn.
+  const { previews, siteKits, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), {
     require: true,
-    media: mediaBytes
+    media: mediaBytes,
+    covers: false
   });
   // Named after the pack, as the loader requires, inside a folder the app skips.
   const staged = join(dir, STAGING, pack.id);
@@ -129,7 +131,7 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string, decl
   return {
     pack: loaded.pack,
     digest,
-    line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size - covers.count} previews (${drawn} drawn), ${covers.count} covers weighing ${(covers.bytes / 1024).toFixed(0)} KB (${covers.drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}`
+    line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}`
   };
 }
 

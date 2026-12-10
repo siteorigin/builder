@@ -195,11 +195,11 @@ export interface SiteKit extends ContentCard {
   pages: KitPage[];
   collections?: KitCollection[];
   /**
-   * Pictures of its pages as a visitor first sees them, drawn when the theme is built: each page at every one of
-   * COVER_VIEWPORTS, in the kit's page order, in the kit's own style and again in each other style variation of the
-   * theme (#5133). Absent when the build drew none.
+   * Covers a release built before they left it lists (the committed Foundation 0.1.0): the loader still checks them,
+   * and nothing reads them. A release carries no pictures of its kits now: the pack build writes them beside it
+   * (writeCovers), and the app takes them from the catalogue (kit-covers.ts). Goes once no committed release has any.
    */
-  covers?: KitCover[];
+  covers?: Omit<KitCover, 'kit'>[];
   /**
    * The collections and products the shop components show while the new site has no store (#5045), its pictures the
    * theme's (`@media:<id>`): the site's `shopSamples`.
@@ -239,9 +239,12 @@ export function coverPixels(viewport: CoverViewport, scale: number = COVER_SCALE
 
 /**
  * One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, in the style the kit is made in or in another
- * of the theme's style variations (#5133), as a WebP file in the release.
+ * of the theme's style variations (#5133), as a WebP file. Covers travel beside a release, never inside it, as captures
+ * do (writeCovers): the catalogue publishes them, and the app shows them from there, installed theme or not.
  */
 export interface KitCover {
+  /** The kit's ID. */
+  kit: string;
   /** The page's key in the kit. */
   page: string;
   viewport: CoverViewport;
@@ -250,7 +253,7 @@ export interface KitCover {
    * own `variation`. Absent for the kit's own style.
    */
   variation?: string;
-  /** Its release file (coverFile). */
+  /** Its file (coverFile), in the folder the covers are written to beside the release (writeCovers). */
   file: string;
   width: number;
   height: number;
@@ -348,10 +351,10 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
 }
 
 /**
- * The release file of a kit page's cover: `covers/<viewport>.<kit>.<page>.webp` in the kit's own style, and
+ * The file of a kit page's cover beside its release: `covers/<viewport>.<kit>.<page>.webp` in the kit's own style, and
  * `covers/<viewport>-style.<kit>.<page>.<variation>.webp` in another of the theme's style variations (#5133). No two
  * covers share one, since a kit's ID, a page's key and a variation's ID hold no dots and the two kinds start apart, and
- * none starts with a name a computer reserves (a kit named `con`). IDs too long for a release file name are shortened,
+ * none starts with a name a computer reserves (a kit named `con`). IDs too long for a file name are shortened,
  * and told apart by a hash of the whole of them.
  */
 export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {

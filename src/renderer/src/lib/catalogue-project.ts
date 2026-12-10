@@ -13,19 +13,26 @@
  */
 import { findTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
-import type {
-  ThemeCatalogueEntry,
-  ThemeCatalogueRelease,
-  ThemeCatalogueView,
-  ThemeInstallFailure,
-  ThemeInstallProgress,
-  ThemeInstallResult
+import type { CatalogueOffers } from '@catalogue/catalogue-index';
+import {
+  installedReleaseOffers,
+  type ThemeCatalogueEntry,
+  type ThemeCatalogueRelease,
+  type ThemeCatalogueView,
+  type ThemeInstallFailure,
+  type ThemeInstallProgress,
+  type ThemeInstallResult
 } from '@catalogue/theme-catalogue';
 import type { CreateProjectOptions, ProgressEvent, StarterRefusal } from '@shared/api';
 
-/** A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install. */
+/**
+ * A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install.
+ * An installed theme's `offers` are what the catalogue lists of its release (installedReleaseOffers), which its kits are
+ * pictured by, since a release carries no pictures of its own: absent when the catalogue offers none of the theme.
+ */
 export type ProjectThemeChoice =
-  { kind: 'installed'; theme: ThemePack } | { kind: 'available'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
+  | { kind: 'installed'; theme: ThemePack; offers?: CatalogueOffers }
+  | { kind: 'available'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
 
 /**
  * What a picker says about the themes it offers:
@@ -66,7 +73,10 @@ const NOT_CHECKED = 'The theme catalog has not been checked yet.';
  */
 export function projectThemeChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): ProjectThemeChoices {
   const own = installed.filter((t) => !t.devOnly);
-  const choices: ProjectThemeChoice[] = own.map((theme) => ({ kind: 'installed', theme }));
+  const choices: ProjectThemeChoice[] = own.map((theme) => {
+    const offers = installedReleaseOffers(view, theme);
+    return { kind: 'installed', theme, ...(offers ? { offers } : {}) };
+  });
   const listed = view.state === 'fresh' || view.state === 'stale';
   if (listed) {
     const have = new Set(installed.map((t) => t.id));
