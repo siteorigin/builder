@@ -15,7 +15,10 @@ export class FigmaCredentialError extends Error {}
 export interface FigmaTokenStore {
   /** The saved token, or null when there is none. Rejects (FigmaCredentialError) when it is there but can't be read. */
   token(): Promise<string | null>;
-  /** Keep `token` (trimmed) in place of the saved one, or with null remove it. Refuses a token that isn't one. */
+  /**
+   * Keep `token` (trimmed) in place of the saved one, or with null remove it. Refuses a token that isn't one, and a file
+   * that is there but locked or can't be read, which is left as it is (as API keys are): a damaged one is replaced.
+   */
   save(token: string | null): Promise<void>;
   /** The saved token, for what is published to be searched for: never shown, logged or sent. */
   values(): Promise<string[]>;
@@ -26,11 +29,13 @@ const isToken = (v: unknown): v is string => typeof v === 'string' && v.length <
 export function createFigmaTokenStore(file: () => string): FigmaTokenStore {
   // Saves go one after another, and a read waits for those before it, so what is read is what was last saved.
   let writes: Promise<unknown> = Promise.resolve();
-  const read = async (): Promise<string | null> => {
-    await writes;
-    const raw = await readCredentialFile(file()).catch((e: unknown) =>
+  const readRaw = () =>
+    readCredentialFile(file()).catch((e: unknown) =>
       Promise.reject(new FigmaCredentialError(unreadableCredentials('Your saved Figma credentials', e), { cause: e }))
     );
+  const read = async (): Promise<string | null> => {
+    await writes;
+    const raw = await readRaw();
     if (raw === null) return null;
     let parsed: unknown;
     try {
@@ -56,8 +61,12 @@ export function createFigmaTokenStore(file: () => string): FigmaTokenStore {
         return Promise.reject(
           new FigmaCredentialError(typeof token === 'string' ? figmaTokenProblem(token)! : 'Paste your Figma access token.')
         );
-      // The whole file is the one token: a new one (or none) replaces whatever was there, a damaged file included.
-      const run = writes.then(() => writeCredentialFile(file(), JSON.stringify(token === null ? {} : { token: token.trim() })));
+      // The whole file is the one token: a new one (or none) replaces what was there, a damaged file included, but never
+      // one that is locked (turning protection back on unlocks it) or can't be read.
+      const run = writes.then(async () => {
+        await readRaw();
+        await writeCredentialFile(file(), JSON.stringify(token === null ? {} : { token: token.trim() }));
+      });
       writes = run.catch(() => undefined);
       return run;
     },

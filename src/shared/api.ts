@@ -4392,8 +4392,13 @@ export interface BuilderApi {
     tokenStatus(): Promise<FigmaTokenStatus>;
     /** Save `token` in place of the saved one, or with null remove it; says whether one is saved now. */
     setToken(token: string | null): Promise<FigmaTokenStatus>;
-    /** Fetch the frame a pasted link names, with the saved token: one at a time. */
-    fetchFrame(link: string): Promise<FigmaFrameFetch>;
+    /**
+     * Fetch the frame a pasted link names, one at a time: with `token` when one was just typed (kept once Figma takes
+     * it), or the saved token when it is null.
+     */
+    fetchFrame(link: string, token: string | null): Promise<FigmaFrameFetch>;
+    /** Call off the fetch under way, if any. */
+    cancelFetch(): Promise<void>;
   };
   projects: {
     recents(): Promise<RecentProject[]>;

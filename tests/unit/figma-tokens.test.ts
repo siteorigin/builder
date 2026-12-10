@@ -9,7 +9,12 @@ import { createFigmaService } from '../../src/main/figma/service';
 import { isPrivateFileName } from '../../src/main/project/private-files';
 import type { SafeFetch } from '../../src/main/safe-fetch/types';
 
-const TOKEN = 'figd_TestToken-123_abc';
+const TOKEN = 'figd_TestToken-123_abcdefgh';
+/** Another whole token, and one for each of several saves. */
+const OTHER = 'figd_AnotherToken_0987654321';
+const nth = (n: string) => `figd_${n.padEnd(20, 'x')}`;
+/** A credential file encrypted while protection was on, read with protection off: locked. */
+const LOCKED = JSON.stringify({ encrypted: 'os-keychain', data: Buffer.from('sealed').toString('base64') });
 const LINK = 'https://www.figma.com/design/AbCdEf1234567890xyzQRS/Site?node-id=1-2';
 let dir = '';
 const file = () => join(dir, FIGMA_CREDENTIALS_FILE);
@@ -29,38 +34,51 @@ describe('the Figma token store', () => {
     expect(await store.token()).toBe(TOKEN);
     expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ token: TOKEN });
     if (process.platform !== 'win32') expect(statSync(file()).mode & 0o777).toBe(0o600);
-    await store.save('figd_another');
-    expect(await store.values()).toEqual(['figd_another']);
+    await store.save(OTHER);
+    expect(await store.values()).toEqual([OTHER]);
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ token: OTHER });
+    if (process.platform !== 'win32') expect(statSync(file()).mode & 0o777).toBe(0o600);
     await store.save(null);
     expect(await store.token()).toBeNull();
     expect(await store.values()).toEqual([]);
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({});
   });
 
   it('refuses what isn’t a token, keeping the saved one', async () => {
     const store = createFigmaTokenStore(file);
     await store.save(TOKEN);
-    for (const bad of ['', '   ', 'two words', 'line\nbreak', 'x'.repeat(513), 'tab\there'])
+    for (const bad of ['', '   ', 'figd_two words_AbCdEfGh', 'figd_line\nbreak_AbCdEfGh', 'x'.repeat(513), 'figd_tab\there_AbCdEfGh'])
       await expect(store.save(bad), JSON.stringify(bad)).rejects.toThrow(/Paste/);
+    await expect(store.save('test')).rejects.toThrow(/isn’t a whole Figma access token/);
     expect(await store.token()).toBe(TOKEN);
   });
 
   it('reads what the last save wrote, saves in order', async () => {
     const store = createFigmaTokenStore(file);
-    const saves = [store.save('figd_one'), store.save('figd_two'), store.save(null), store.save('figd_three')];
+    const saves = [store.save(nth('one')), store.save(nth('two')), store.save(null), store.save(nth('three'))];
     const read = store.token();
     await Promise.all(saves);
-    expect(await read).toBe('figd_three');
+    expect(await read).toBe(nth('three'));
   });
 
   it('says a damaged file is damaged rather than reading it as no token, and lets a new token replace it', async () => {
     const store = createFigmaTokenStore(file);
-    for (const text of ['{ nope', '[]', '{"token":5}', '{"token":"a b"}', '{"token":"figd_x","extra":1}']) {
+    for (const text of ['{ nope', '[]', '{"token":5}', '{"token":"a b"}', `{"token":"${OTHER}","extra":1}`]) {
       writeFileSync(file(), text);
       await expect(store.token(), text).rejects.toThrow(/damaged/);
       await expect(store.values()).rejects.toThrow(/damaged/);
     }
     await store.save(TOKEN);
     expect(await store.token()).toBe(TOKEN);
+  });
+
+  it('leaves a locked file as it is: no token saved or removed over it', async () => {
+    const store = createFigmaTokenStore(file);
+    writeFileSync(file(), LOCKED);
+    await expect(store.token()).rejects.toThrow(/locked/);
+    await expect(store.save(TOKEN)).rejects.toThrow(/locked/);
+    await expect(store.save(null)).rejects.toThrow(/locked/);
+    expect(readFileSync(file(), 'utf8')).toBe(LOCKED);
   });
 
   it('is one of the app’s credential files, kept out of every project', () => {
@@ -72,10 +90,13 @@ describe('the Figma token store', () => {
 describe('the Figma service', () => {
   const FRAME = { type: 'FRAME', name: 'Pricing', children: [] };
   const answering =
-    (calls: string[], wait?: Promise<void>): SafeFetch =>
+    (calls: string[], wait?: Promise<void>, status = 200, signals: AbortSignal[] = []): SafeFetch =>
     async (url, o) => {
       calls.push(`${url} ${o.headers?.['X-Figma-Token']}`);
+      if (o.signal) signals.push(o.signal);
       await wait;
+      if (status !== 200)
+        return { ok: false, code: 'http-status', status, message: 'x', host: 'api.figma.com', redirected: false } as const;
       return {
         ok: true,
         url,
@@ -99,12 +120,22 @@ describe('the Figma service', () => {
     expect(await service.setToken(null)).toEqual({ ok: true, saved: false });
     writeFileSync(file(), '{ nope');
     expect(await service.tokenStatus()).toEqual({ ok: false, message: expect.stringMatching(/damaged/) });
+    // A damaged file can be removed; a locked one is left, and says so for a removal.
+    expect(await service.setToken(null)).toEqual({ ok: true, saved: false });
+    writeFileSync(file(), LOCKED);
+    expect(await service.setToken(null)).toEqual({ ok: false, message: expect.stringMatching(/locked/) });
   });
 
   it('reads the link before anything else, and asks for a token before fetching', async () => {
     const calls: string[] = [];
-    const service = createFigmaService({ store: createFigmaTokenStore(file), fetch: answering(calls) });
+    const store = createFigmaTokenStore(file);
+    let reads = 0;
+    const counted = { ...store, token: () => (reads++, store.token()) };
+    const service = createFigmaService({ store: counted, fetch: answering(calls) });
     expect(await service.fetchFrame('https://example.com/x')).toMatchObject({ ok: false, problem: 'link' });
+    expect(await service.fetchFrame('https://example.com/x', TOKEN)).toMatchObject({ ok: false, problem: 'link' });
+    expect(reads).toBe(0);
+    expect(await service.fetchFrame(LINK, 'test')).toMatchObject({ ok: false, problem: 'token', message: expect.stringMatching(/whole/) });
     expect(await service.fetchFrame(LINK)).toEqual({
       ok: false,
       problem: 'token',
@@ -116,6 +147,54 @@ describe('the Figma service', () => {
     expect(calls).toEqual([`https://api.figma.com/v1/files/AbCdEf1234567890xyzQRS/nodes?ids=1%3A2 ${TOKEN}`]);
   });
 
+  it('fetches with a token just typed, and keeps it only once Figma has taken it', async () => {
+    const store = createFigmaTokenStore(file);
+    await store.save(TOKEN);
+    const calls: string[] = [];
+    // Refused: the working token stays.
+    const refusing = createFigmaService({ store, fetch: answering(calls, undefined, 403) });
+    expect(await refusing.fetchFrame(LINK, `  ${OTHER} `)).toMatchObject({ ok: false, problem: 'token' });
+    expect(calls).toEqual([expect.stringMatching(new RegExp(` ${OTHER}$`))]);
+    expect(await store.token()).toBe(TOKEN);
+    // Never reached Figma: not kept either.
+    const down = createFigmaService({ store, fetch: answering([], undefined, 502) });
+    expect(await down.fetchFrame(LINK, OTHER)).toMatchObject({ ok: false, problem: 'network' });
+    expect(await store.token()).toBe(TOKEN);
+    // Taken, though the frame wasn't found: kept.
+    const missing = createFigmaService({ store, fetch: answering([], undefined, 404) });
+    expect(await missing.fetchFrame(LINK, OTHER)).toMatchObject({ ok: false, problem: 'file' });
+    expect(await store.token()).toBe(OTHER);
+    // Taken with the frame: kept, and the frame comes back without it.
+    await store.save(null);
+    const ok = createFigmaService({ store, fetch: answering([]) });
+    const got = await ok.fetchFrame(LINK, TOKEN);
+    expect(got).toEqual({ ok: true, node: FRAME });
+    expect(await store.token()).toBe(TOKEN);
+    // A locked file isn't written over, but the frame still comes in.
+    writeFileSync(file(), LOCKED);
+    expect(await ok.fetchFrame(LINK, OTHER)).toEqual({ ok: true, node: FRAME });
+    expect(readFileSync(file(), 'utf8')).toBe(LOCKED);
+  });
+
+  it('calls off the fetch under way, keeping nothing, so another may start at once', async () => {
+    const store = createFigmaTokenStore(file);
+    const calls: string[] = [];
+    const signals: AbortSignal[] = [];
+    const service = createFigmaService({ store, fetch: answering(calls, new Promise<void>(() => {}), 200, signals) });
+    void service.fetchFrame(LINK, TOKEN);
+    for (let i = 0; i < 5 && !signals.length; i++) await new Promise((r) => setTimeout(r, 0));
+    service.cancelFetch();
+    expect(signals[0].aborted).toBe(true);
+    // The guard is free at once, before the first has answered.
+    void service.fetchFrame(LINK, TOKEN);
+    for (let i = 0; i < 5 && signals.length < 2; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toHaveLength(2);
+    expect(signals[1].aborted).toBe(false);
+    service.cancelFetch();
+    // A token sent with a fetch called off is never kept.
+    expect(await store.token()).toBeNull();
+  });
+
   it('fetches one frame at a time', async () => {
     const calls: string[] = [];
     let release!: () => void;
@@ -124,16 +203,26 @@ describe('the Figma service', () => {
     await store.save(TOKEN);
     const service = createFigmaService({ store, fetch: answering(calls, wait) });
     const first = service.fetchFrame(LINK);
+    for (let i = 0; i < 5 && !calls.length; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toHaveLength(1);
     expect(await service.fetchFrame(LINK)).toMatchObject({ ok: false, problem: 'busy' });
     release();
     expect(await first).toMatchObject({ ok: true });
     expect(await service.fetchFrame(LINK)).toMatchObject({ ok: true });
     expect(calls).toHaveLength(2);
+    // Released after a failure too.
+    const failing = createFigmaService({ store, fetch: answering(calls, undefined, 500) });
+    expect(await failing.fetchFrame(LINK)).toMatchObject({ ok: false, problem: 'network' });
+    expect(await failing.fetchFrame(LINK)).toMatchObject({ ok: false, problem: 'network' });
   });
 
-  it('says saved credentials it can’t read are the token’s problem', async () => {
+  it('says saved credentials it can’t read are the token’s problem, asking Figma nothing', async () => {
+    const calls: string[] = [];
+    const service = createFigmaService({ store: createFigmaTokenStore(file), fetch: answering(calls) });
     writeFileSync(file(), '{"token":"a b"}');
-    const service = createFigmaService({ store: createFigmaTokenStore(file), fetch: answering([]) });
     expect(await service.fetchFrame(LINK)).toMatchObject({ ok: false, problem: 'token', message: expect.stringMatching(/damaged/) });
+    writeFileSync(file(), LOCKED);
+    expect(await service.fetchFrame(LINK)).toMatchObject({ ok: false, problem: 'token', message: expect.stringMatching(/locked/) });
+    expect(calls).toEqual([]);
   });
 });

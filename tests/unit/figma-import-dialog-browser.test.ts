@@ -61,9 +61,12 @@ const BRIDGE = `
     'figma.tokenStatus': () => ({ ok: true, saved: false }),
     'figma.setToken': (token) => ({ ok: true, saved: token !== null }),
     'figma.fetchFrame': () => ({ ok: false, problem: 'network', message: 'Figma couldn’t be reached.' }),
+    'figma.cancelFetch': () => undefined,
     'dialogs.chooseFigmaFile': () => ({ ok: false })
   };
   window.answer = (path, value) => (window.answers[path] = () => value);
+  // Asked, and never answered: a reply still on its way.
+  window.hold = (path) => (window.answers[path] = () => new Promise(() => {}));
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -108,6 +111,7 @@ type Win = {
   show: (s: unknown) => void;
   view: () => ProjectState;
   answer: (path: string, value: unknown) => void;
+  hold: (path: string) => void;
   calls: unknown[][];
 };
 
@@ -161,12 +165,14 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     return page.getByRole('dialog', { name: 'Import from Figma' });
   };
 
-  it('asks for a token while none is saved, saves it, and places the frame once it arrives', async () => {
+  const focusedId = () => page.evaluate('document.activeElement?.id');
+
+  it('asks for a token while none is saved, sends it with the fetch, and places the frame once it arrives', async () => {
     const dialog = await open();
     const link = dialog.getByRole('textbox', { name: 'Frame link' });
     const token = dialog.getByLabel('Figma access token');
     await expect.poll(() => token.count()).toBe(1);
-    expect(await page.evaluate('document.activeElement?.id')).toBe(await link.getAttribute('id'));
+    expect(await focusedId()).toBe(await link.getAttribute('id'));
     const before = await roots();
 
     // A link that names no frame is said beside the link, and Figma isn't asked.
@@ -176,24 +182,32 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     expect(await dialog.textContent()).toContain('That link is to the whole file, not a frame.');
     expect(await calls()).toEqual([['figma.tokenStatus']]);
 
-    // A token Figma refuses is said beside the token, which is offered again.
+    // Part of a token is said beside the token, and Figma isn't asked.
     await link.fill(LINK);
+    await token.fill('figd_short');
+    await link.press('Enter');
+    await expect.poll(() => token.getAttribute('aria-invalid')).toBe('true');
+    expect(await dialog.textContent()).toContain('That isn’t a whole Figma access token.');
+    expect(await calls()).toEqual([['figma.tokenStatus']]);
+
+    // A token Figma refuses goes with the request, is said beside the token, and is offered again; nothing is saved.
     await token.fill(TOKEN);
-    await answer('figma.fetchFrame', { ok: false, problem: 'token', message: 'Figma couldn’t open this file with your saved token.' });
+    await answer('figma.fetchFrame', { ok: false, problem: 'token', message: 'Figma refused your access token for this file.' });
     await link.press('Enter');
     await expect.poll(() => dialog.getByLabel('Figma access token').getAttribute('aria-invalid')).toBe('true');
-    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.setToken', TOKEN], ['figma.fetchFrame', LINK]]);
-    expect(await dialog.getByRole('button', { name: 'Keep the saved token' }).count()).toBe(1);
+    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.fetchFrame', LINK, TOKEN], ['figma.tokenStatus']]);
+    await expect.poll(focusedId).toBe(await token.getAttribute('id'));
     expect(await roots()).toBe(before);
 
-    // Kept: the frame arrives, the dialog closes, and the frame is placed.
-    await dialog.getByRole('button', { name: 'Keep the saved token' }).click();
-    expect(await dialog.getByText('Your Figma access token is saved on this computer.').count()).toBe(1);
+    // Put right: the frame arrives, the dialog closes, and the frame is placed, with the frame's own heading.
+    await token.fill(`${TOKEN}-fixed`);
     await answer('figma.fetchFrame', { ok: true, node: FRAME });
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     await expect.poll(roots).toBe(before + 1);
-    expect((await calls()).filter(([p]) => p === 'figma.setToken')).toHaveLength(1);
+    expect((await calls()).at(-1)).toEqual(['figma.fetchFrame', LINK, `${TOKEN}-fixed`]);
+    expect((await calls()).filter(([p]) => p === 'figma.setToken')).toEqual([]);
+    expect(await page.evaluate(() => JSON.stringify((globalThis as unknown as Win).view()))).toContain('Plans');
   });
 
   it('replaces or removes a saved token, and keeps the dialog over a failure with the link as typed', async () => {
@@ -203,13 +217,24 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     await expect.poll(() => saved.count()).toBe(1);
     expect(await dialog.getByLabel('Figma access token').count()).toBe(0);
 
+    // A mistyped replacement Figma refuses leaves the saved token as it was, to keep.
     await dialog.getByRole('button', { name: 'Replace' }).click();
     const token = dialog.getByLabel('Figma access token');
     expect(await token.count()).toBe(1);
+    await expect.poll(focusedId).toBe(await token.getAttribute('id'));
+    await dialog.getByRole('textbox', { name: 'Frame link' }).fill(LINK);
+    await token.fill(`${TOKEN}-mistyped`);
+    await answer('figma.fetchFrame', { ok: false, problem: 'token', message: 'Figma refused your access token for this file.' });
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await expect.poll(() => token.getAttribute('aria-invalid')).toBe('true');
+    expect((await calls()).some(([p]) => p === 'figma.setToken')).toBe(false);
     await dialog.getByRole('button', { name: 'Keep the saved token' }).click();
+    const replace = dialog.getByRole('button', { name: 'Replace' });
+    await expect.poll(focusedId).toBe(await replace.evaluate((b) => (b.id ||= 'replace-button')));
     await dialog.getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => dialog.getByLabel('Figma access token').count()).toBe(1);
     expect((await calls()).at(-1)).toEqual(['figma.setToken', null]);
+    await expect.poll(focusedId).toBe(await dialog.getByLabel('Figma access token').getAttribute('id'));
 
     // Figma's limit is said under the fields; nothing is placed and the link stays.
     await page.evaluate(() => (globalThis as unknown as Win).answer('figma.tokenStatus', { ok: true, saved: true }));
@@ -222,6 +247,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     });
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => dialog.locator('.figma-import-failed').textContent()).toContain('Try again in 2 days.');
+    expect((await calls()).filter(([p]) => p === 'figma.fetchFrame').at(-1)).toEqual(['figma.fetchFrame', LINK, TOKEN]);
     expect(await dialog.getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(LINK);
     expect(await dialog.getByLabel('Figma access token').count()).toBe(0);
 
@@ -231,6 +257,28 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     expect(await page.getByRole('dialog', { name: 'Import from Figma' }).getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(
       LINK
     );
+  });
+
+  it('calls off a fetch when the dialog closes, so a saved export can be chosen at once', async () => {
+    await page.evaluate(() => (globalThis as unknown as Win).answer('figma.tokenStatus', { ok: true, saved: true }));
+    await page.evaluate(() => (globalThis as unknown as Win).hold('figma.fetchFrame'));
+    let dialog = await open();
+    await expect.poll(() => dialog.getByText('Your Figma access token is saved on this computer.').count()).toBe(1);
+    await dialog.getByRole('textbox', { name: 'Frame link' }).fill(LINK);
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await expect.poll(() => dialog.getByText('Fetching the frame from Figma…').count()).toBe(1);
+    // Nothing typed can change what is being fetched.
+    expect(await dialog.getByRole('textbox', { name: 'Frame link' }).getAttribute('readonly')).not.toBeNull();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+    expect((await calls()).map(([p]) => p)).toEqual(['figma.tokenStatus', 'figma.fetchFrame', 'figma.cancelFetch']);
+
+    await answer('dialogs.chooseFigmaFile', { ok: true, name: 'pricing.json', text: JSON.stringify(FRAME) });
+    const before = await roots();
+    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
+    dialog = page.getByRole('dialog', { name: 'Import from Figma' });
+    await dialog.getByRole('button', { name: 'Choose a saved JSON file…' }).click();
+    await expect.poll(roots).toBe(before + 1);
   });
 
   it('gives way to the chooser for a saved export', async () => {

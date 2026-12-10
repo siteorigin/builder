@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { serve, testNetwork, type TestServer } from './safe-fetch-harness';
-import { FIGMA_REPLY_MAX_BYTES, fetchFigmaFrame, figmaWaitWords } from '../../src/main/figma/client';
+import { FIGMA_REPLY_MAX_BYTES, FIGMA_TIMEOUT_MS, fetchFigmaFrame, figmaWaitWords } from '../../src/main/figma/client';
 import type { SafeFetch, SafeFetchResult } from '../../src/main/safe-fetch/types';
 
 const TOKEN = 'figd_TestToken-123_abc';
@@ -31,12 +31,21 @@ const json = (res: ServerResponse, status: number, body: string, headers: Record
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...headers }).end(body);
 
 describe('fetchFigmaFrame', () => {
-  it('asks api.figma.com for the one node, with the token in its header, and hands back the node', async () => {
-    const { server, net } = await figma((_q, res) => json(res, 200, reply({ '1:2': { document: FRAME, components: {}, styles: {} } })));
+  it('asks api.figma.com for the one node, with the token in its header, and hands back that node', async () => {
+    const decoy = { ...FRAME, id: '9:9', name: 'Decoy' };
+    const { server, net } = await figma((_q, res) =>
+      json(res, 200, reply({ '9:9': { document: decoy }, '1:2': { document: FRAME, components: {}, styles: {} } }))
+    );
     expect(await fetchFigmaFrame(LINK, TOKEN, net.fetch)).toEqual({ ok: true, node: FRAME });
     expect(net.asked).toEqual([`https://api.figma.com/v1/files/${LINK.fileKey}/nodes?ids=1%3A2`]);
     expect(server.requests).toHaveLength(1);
     expect(server.requests[0].headers).toMatchObject({ 'x-figma-token': TOKEN, accept: 'application/json' });
+  });
+
+  it('asks for the version a link from version history names', async () => {
+    const { net } = await figma((_q, res) => json(res, 200, reply({ '1:2': { document: FRAME } })));
+    expect(await fetchFigmaFrame({ ...LINK, version: '5662857941' }, TOKEN, net.fetch)).toMatchObject({ ok: true });
+    expect(net.asked).toEqual([`https://api.figma.com/v1/files/${LINK.fileKey}/nodes?ids=1%3A2&version=5662857941`]);
   });
 
   it('follows no redirect, so the token goes nowhere else', async () => {
@@ -47,17 +56,17 @@ describe('fetchFigmaFrame', () => {
   });
 
   it.each([
-    [403, '{"status":403,"err":"Invalid token"}', 'token', /couldn’t open this file with your saved token/],
-    [401, '{"status":401,"err":"Unauthorized"}', 'token', /saved token/],
-    [404, '{"status":404,"err":"Not found"}', 'file', /couldn’t find this file/],
-    [400, '{"status":400,"err":"Invalid ids"}', 'frame', /couldn’t read the frame in that link/],
-    [413, '{"status":413,"err":"Request too large"}', 'large', /too large to import/],
-    [500, '<html>oops</html>', 'network', /Try again later/]
+    [403, '{"status":403,"err":"Invalid token MARK-403"}', 'token', /refused your access token for this file/],
+    [401, '{"status":401,"err":"Unauthorized MARK-401"}', 'token', /refused your access token/],
+    [404, '{"status":404,"err":"Not found MARK-404"}', 'file', /couldn’t find this file/],
+    [400, '{"status":400,"err":"Invalid ids MARK-400"}', 'frame', /couldn’t read the frame in that link/],
+    [413, '{"status":413,"err":"Request too large MARK-413"}', 'large', /too large to import/],
+    [500, '<html>oops MARK-500</html>', 'network', /Try again later/]
   ])('says what a %i means, never what Figma wrote', async (status, body, problem, message) => {
     const { net } = await figma((_q, res) => json(res, status, body));
     const r = await fetchFigmaFrame(LINK, TOKEN, net.fetch);
     expect(r).toMatchObject({ ok: false, problem, message: expect.stringMatching(message) });
-    expect(JSON.stringify(r)).not.toMatch(/Invalid token|Not found|oops|Request too large/);
+    expect(JSON.stringify(r)).not.toMatch(/MARK-/);
   });
 
   it('says when Figma’s limit lets the token read again, a reply in HTML or none at all', async () => {
@@ -95,7 +104,11 @@ describe('fetchFigmaFrame', () => {
       ['application/json', '[]'],
       ['application/json', JSON.stringify({ nodes: { '1:2': { document: 'x' } } })],
       ['text/html', '<html>Sign in</html>'],
-      ['application/json', '']
+      ['application/json', ''],
+      // Figma's JSON, but not said to be JSON.
+      ['text/plain', reply({ '1:2': { document: FRAME } })],
+      ['application/json', JSON.stringify({ nodes: [] })],
+      ['application/json', JSON.stringify({ nodes: { '1:2': { document: [FRAME] } } })]
     ];
     for (const [type, body] of bodies) {
       const { net } = await figma((_q, res) => res.writeHead(200, { 'content-type': type }).end(body));
@@ -121,6 +134,24 @@ describe('fetchFigmaFrame', () => {
     }
   });
 
+  it('refuses a frame nested deeper than it can be searched, rather than pass it on unsearched', async () => {
+    const nest = (levels: number, leaf: unknown): unknown => {
+      let v = leaf;
+      for (let i = 0; i < levels; i++) v = { type: 'FRAME', name: 'F', children: [v] };
+      return v;
+    };
+    const { net } = await figma((_q, res) =>
+      json(res, 200, reply({ '1:2': { document: nest(150, { type: 'TEXT', characters: TOKEN }) } }))
+    );
+    const r = await fetchFigmaFrame(LINK, TOKEN, net.fetch);
+    expect(r).toMatchObject({ ok: false, problem: 'large', message: expect.stringMatching(/too many layers inside one another/) });
+    expect(JSON.stringify(r)).not.toContain(TOKEN);
+    const { net: shallow } = await figma((_q, res) =>
+      json(res, 200, reply({ '1:2': { document: nest(40, { type: 'TEXT', characters: 'Hi' }) } }))
+    );
+    expect(await fetchFigmaFrame(LINK, TOKEN, shallow.fetch)).toMatchObject({ ok: true });
+  });
+
   it('asks within a size and a time, and says what each failure means', async () => {
     let options: Parameters<SafeFetch>[1] | null = null;
     const failing =
@@ -133,6 +164,7 @@ describe('fetchFigmaFrame', () => {
       ({ ok: false, code, message: 'x', host: 'api.figma.com', redirected: false }) as SafeFetchResult;
     expect(await fetchFigmaFrame(LINK, TOKEN, failing(failure('too-large')))).toMatchObject({ problem: 'large' });
     expect(options).toMatchObject({ maxBytes: FIGMA_REPLY_MAX_BYTES, httpsOnly: true, redirects: 'refuse', expect: ['text'] });
+    expect([FIGMA_REPLY_MAX_BYTES, FIGMA_TIMEOUT_MS, options!.timeoutMs]).toEqual([10 * 1024 * 1024, 30_000, 30_000]);
     expect(await fetchFigmaFrame(LINK, TOKEN, failing(failure('timeout')))).toMatchObject({
       problem: 'network',
       message: expect.stringMatching(/took too long/)

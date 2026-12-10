@@ -122,6 +122,7 @@ const HOST_ONLY_METHODS = [
   'figma.tokenStatus',
   'figma.setToken',
   'figma.fetchFrame',
+  'figma.cancelFetch',
   'dialogs.chooseTokenFile',
   'projects.recents',
   'projects.open',

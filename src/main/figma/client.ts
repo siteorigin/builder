@@ -16,7 +16,7 @@ export const FIGMA_REPLY_MAX_BYTES = 10 * 1024 * 1024;
 export const FIGMA_TIMEOUT_MS = 30_000;
 
 const TOKEN_REFUSED =
-  'Figma couldn’t open this file with your saved token. Check that the token hasn’t expired, that it may read file content, and that your Figma account can open the file. If it can’t, replace the token.';
+  'Figma refused your access token for this file. Check that the token hasn’t expired and may read file content, and that your Figma account can open the file.';
 const FILE_MISSING = 'Figma couldn’t find this file. Check the link, and that your Figma account can open the file.';
 const FRAME_MISSING = 'Figma couldn’t find that frame in the file. It may have been deleted. Copy the link to the frame again.';
 const BAD_REQUEST = 'Figma couldn’t read the frame in that link. Copy the link to the frame again.';
@@ -25,6 +25,7 @@ const UNREACHABLE = 'Figma couldn’t be reached. Check your internet connection
 const FIGMA_DOWN = 'Figma couldn’t send the frame right now. Try again later.';
 const SLOW = 'Figma took too long to send the frame. Try again, or copy the link to a smaller frame.';
 const UNREADABLE = 'Figma sent a reply that couldn’t be read. Try again.';
+const TOO_DEEP = 'This frame has too many layers inside one another to import. Copy the link to a smaller frame.';
 const HOLDS_TOKEN =
   'That frame holds your Figma access token in its text, so it wasn’t imported. Take the token out of the frame in Figma, then try again.';
 
@@ -71,12 +72,20 @@ function failure(r: SafeFetchFailure): FigmaFrameFetch {
   return fail('network', UNREACHABLE);
 }
 
-/** Whether any text or name in `v` holds `token`. */
-function holds(v: unknown, token: string, depth = 0): boolean {
+/** How deep a reply is searched for the token: far deeper than the importer takes a frame (MAX_FIGMA_DEPTH). */
+const SEARCH_DEPTH = 200;
+
+/** Whether any text or name in `v` holds `token`, or 'deep' when it nests deeper than it is searched. */
+function holds(v: unknown, token: string, depth = 0): boolean | 'deep' {
   if (typeof v === 'string') return v.includes(token);
-  if (typeof v !== 'object' || v === null || depth > 200) return false;
-  if (Array.isArray(v)) return v.some((x) => holds(x, token, depth + 1));
-  return Object.entries(v).some(([k, x]) => k.includes(token) || holds(x, token, depth + 1));
+  if (typeof v !== 'object' || v === null) return false;
+  if (depth >= SEARCH_DEPTH) return 'deep';
+  for (const [k, x] of Array.isArray(v) ? v.entries() : Object.entries(v)) {
+    if (typeof k === 'string' && k.includes(token)) return true;
+    const found = holds(x, token, depth + 1);
+    if (found) return found;
+  }
+  return false;
 }
 
 /**
@@ -109,7 +118,9 @@ export async function fetchFigmaFrame(link: FigmaLink, token: string, fetch: Saf
   if (entry === null || entry === undefined) return fail('frame', FRAME_MISSING);
   const document = (entry as { document?: unknown }).document;
   if (typeof document !== 'object' || document === null || Array.isArray(document)) return fail('reply', UNREADABLE);
-  // A token typed into the frame would land in the project with it: never.
-  if (holds(document, token)) return fail('frame', HOLDS_TOKEN);
+  // A token typed into the frame would land in the project with it: never. Nor is a frame passed on unsearched.
+  const found = holds(document, token);
+  if (found === 'deep') return fail('large', TOO_DEEP);
+  if (found) return fail('frame', HOLDS_TOKEN);
   return { ok: true, node: document as FigmaNode };
 }

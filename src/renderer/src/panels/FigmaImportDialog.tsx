@@ -28,7 +28,7 @@ export function FigmaImportDialog({
   const [token, setToken] = useState<TokenState>({ state: 'asking' });
   const [replacing, setReplacing] = useState(false);
   const [tokenText, setTokenText] = useState('');
-  const [busy, setBusy] = useState<'token' | 'fetch' | null>(null);
+  const [busy, setBusy] = useState<'remove' | 'fetch' | null>(null);
   const [linkError, setLinkError] = useState('');
   const [tokenError, setTokenError] = useState('');
   const [failed, setFailed] = useState('');
@@ -36,64 +36,57 @@ export function FigmaImportDialog({
   const [said, setSaid] = useState('');
   const linkRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
-  /** The submission under way: closing the dialog, or another submission, makes its answer no one's. */
-  const submission = useRef(0);
+  const replaceRef = useRef<HTMLButtonElement>(null);
+  /** The submission under way: closing the dialog calls it off, and its answer is then no one's. */
+  const submission = useRef<AbortController | null>(null);
   const open = useRef(true);
   useEffect(
     () => () => {
       open.current = false;
-      submission.current++;
+      submission.current?.abort();
     },
     []
   );
-  useEffect(() => {
-    void api.figma
+  const readStatus = () =>
+    api.figma
       .tokenStatus()
       .catch(() => ({ ok: false as const, message: 'Your saved Figma credentials couldn’t be read.' }))
-      .then((r) => open.current && setToken(r.ok ? { state: r.saved ? 'saved' : 'none' } : { state: 'failed', message: r.message }));
-  }, []);
+      .then((r) => {
+        if (!open.current) return;
+        setToken(r.ok ? { state: r.saved ? 'saved' : 'none' } : { state: 'failed', message: r.message });
+        if (!r.ok) setSaid(r.message);
+        return r;
+      });
+  useEffect(() => void readStatus(), []);
 
   const close = () => onClose(link);
   // The token field shows when none is saved, when the saved one is being replaced, and when it can't be read.
   const askToken = token.state === 'none' || token.state === 'failed' || replacing;
-
-  const saveToken = async (): Promise<boolean> => {
-    const problem = figmaTokenProblem(tokenText);
-    if (problem) {
-      setTokenError(problem);
-      tokenRef.current?.focus();
-      return false;
-    }
-    setBusy('token');
-    const r = await api.figma
-      .setToken(tokenText)
-      .catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be saved. Try again.' }));
-    if (!open.current) return false;
-    setBusy(null);
-    if (!r.ok || !r.saved) {
-      setTokenError(r.ok ? 'The Figma token couldn’t be saved. Try again.' : r.message);
-      tokenRef.current?.focus();
-      return false;
-    }
-    setToken({ state: 'saved' });
-    setReplacing(false);
-    setTokenText('');
-    setTokenError('');
-    return true;
-  };
+  /** Put the cursor in the token field once it is shown. */
+  const toToken = () => requestAnimationFrame(() => tokenRef.current?.focus());
 
   const removeToken = async () => {
     if (busy) return;
-    setBusy('token');
+    // Off the button before it is disabled, so the keyboard isn't left nowhere.
+    linkRef.current?.focus();
+    setBusy('remove');
+    setFailed('');
     const r = await api.figma
       .setToken(null)
       .catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be removed. Try again.' }));
     if (!open.current) return;
     setBusy(null);
-    if (!r.ok) return void setFailed(r.message);
+    if (!r.ok) {
+      setFailed(r.message);
+      setSaid(r.message);
+      return;
+    }
     setToken({ state: r.saved ? 'saved' : 'none' });
     setReplacing(false);
+    setTokenText('');
+    setTokenError('');
     setSaid('The Figma token was removed from this computer.');
+    toToken();
   };
 
   const run = async () => {
@@ -107,22 +100,39 @@ export function FigmaImportDialog({
       linkRef.current?.focus();
       return;
     }
-    // A token typed is saved first, so it is there for the next import too.
-    if (askToken && !(await saveToken())) return;
-    const mine = ++submission.current;
+    // A token typed goes with the request, and is kept for next time only once Figma takes it.
+    const typed = askToken ? tokenText : null;
+    const problem = typed === null ? null : figmaTokenProblem(typed);
+    if (problem) {
+      setTokenError(problem);
+      setSaid(problem);
+      tokenRef.current?.focus();
+      return;
+    }
+    const mine = new AbortController();
+    submission.current = mine;
     setBusy('fetch');
     setSaid('Fetching the frame from Figma.');
-    const r = await importFigmaLink(link, { current: () => submission.current === mine, ready: close });
-    if (submission.current !== mine || !open.current || r.ok) return;
+    const r = await importFigmaLink(link, { token: typed, signal: mine.signal, ready: close });
+    if (mine.signal.aborted || !open.current || r.ok) return;
+    submission.current = null;
     setBusy(null);
     if (r.problem === 'gone') return;
     setSaid(r.message);
+    // Figma may have taken a token typed (the file or frame was what it refused): it is saved now.
+    const status = typed === null ? null : await readStatus();
+    if (!open.current) return;
     if (r.problem === 'token') {
       // The token is what to fix: offer its field, whatever was saved.
       setReplacing(true);
       setTokenError(r.message);
-      requestAnimationFrame(() => tokenRef.current?.focus());
+      toToken();
       return;
+    }
+    if (status?.ok && status.saved) {
+      setReplacing(false);
+      setTokenText('');
+      setTokenError('');
     }
     if (r.problem === 'link' || r.problem === 'file' || r.problem === 'frame') {
       setLinkError(r.message);
@@ -143,8 +153,8 @@ export function FigmaImportDialog({
       title="Import from Figma"
       icon={<Import />}
       onClose={close}
-      // Over a link typed, or a fetch under way: only Cancel, Escape or the close button end it.
-      dismissOnBackdrop={!link && !busy}
+      // Over a link or token typed, or a fetch under way: only Cancel, Escape or the close button end it.
+      dismissOnBackdrop={!link && !tokenText && !busy}
       footer={
         <>
           <span className="figma-import-foot">
@@ -189,7 +199,7 @@ export function FigmaImportDialog({
             autoComplete="off"
             placeholder="https://www.figma.com/design/…?node-id=…"
             value={link}
-            readOnly={busy === 'fetch'}
+            readOnly={!!busy}
             aria-invalid={linkError ? true : undefined}
             onChange={(e) => {
               setLink(e.target.value);
@@ -232,7 +242,16 @@ export function FigmaImportDialog({
             <div className="figma-import-token">
               <KeyRound aria-hidden="true" />
               <span className="figma-import-token-text">Your Figma access token is saved on this computer.</span>
-              <button type="button" className="btn btn-sm btn-ghost" disabled={!!busy} onClick={() => setReplacing(true)}>
+              <button
+                ref={replaceRef}
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!!busy}
+                onClick={() => {
+                  setReplacing(true);
+                  toToken();
+                }}
+              >
                 Replace
               </button>
               <button type="button" className="btn btn-sm btn-ghost" disabled={!!busy} onClick={() => void removeToken()}>
@@ -246,9 +265,20 @@ export function FigmaImportDialog({
             type="button"
             className="link-btn figma-import-keep"
             disabled={!!busy}
-            onClick={() => (setReplacing(false), setTokenText(''), setTokenError(''))}
+            onClick={() => {
+              setReplacing(false);
+              setTokenText('');
+              setTokenError('');
+              requestAnimationFrame(() => replaceRef.current?.focus());
+            }}
           >
             Keep the saved token
+          </button>
+        )}
+        {token.state === 'failed' && (
+          // A damaged file is replaced by the next token Figma takes, or removed here; a locked one is left as it is.
+          <button type="button" className="link-btn figma-import-keep" disabled={!!busy} onClick={() => void removeToken()}>
+            Remove the saved token
           </button>
         )}
         {failed && <p className="field-error figma-import-failed">{failed}</p>}

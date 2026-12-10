@@ -113,7 +113,13 @@ const kindWords = (type: unknown): string =>
  * export instead.
  */
 export function figmaFrameOf(json: unknown, from: FigmaSource = 'file'): { ok: true; node: FigmaNode } | { ok: false; message: string } {
-  const notFigma = { ok: false as const, message: 'That file isn’t a Figma node export. Save the JSON of one frame and choose it.' };
+  const notFigma = {
+    ok: false as const,
+    message:
+      from === 'link'
+        ? 'Figma sent a layer that couldn’t be read as a frame. Copy the link to a frame instead.'
+        : 'That file isn’t a Figma node export. Save the JSON of one frame and choose it.'
+  };
   if (!isObject(json)) return notFigma;
   if (isObject(json.nodes)) {
     const docs = Object.values(json.nodes)

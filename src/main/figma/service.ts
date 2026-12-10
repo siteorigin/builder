@@ -1,10 +1,11 @@
 /**
- * What the editor asks of Figma (#5378): whether a token is saved, saving or removing one, and fetching a frame by its
- * link with it. The token goes one way, in: no answer here ever holds it. One frame is fetched at a time, each within
- * the client's size and time, so nothing waits on another for long and none is left running.
+ * What the editor asks of Figma (#5378): whether a token is saved, removing (or saving) one, and fetching a frame by its
+ * link, with the saved token or one just typed. The token goes one way, in: no answer here ever holds it. A token typed
+ * is kept only once Figma has taken it, so a mistyped one never replaces a working one. One frame is fetched at a time,
+ * each within the client's size and time, and the editor can call off the one under way when its dialog closes.
  */
-import type { FigmaFrameFetch, FigmaTokenStatus } from '@shared/api';
-import { parseFigmaLink } from '@shared/figma-link';
+import type { FigmaFetchProblem, FigmaFrameFetch, FigmaTokenStatus } from '@shared/api';
+import { figmaTokenProblem, parseFigmaLink } from '@shared/figma-link';
 import type { SafeFetch } from '../safe-fetch';
 import { fetchFigmaFrame } from './client';
 import { FigmaCredentialError, type FigmaTokenStore } from './tokens';
@@ -12,17 +13,23 @@ import { FigmaCredentialError, type FigmaTokenStore } from './tokens';
 export interface FigmaService {
   tokenStatus(): Promise<FigmaTokenStatus>;
   setToken(token: string | null): Promise<FigmaTokenStatus>;
-  fetchFrame(link: string): Promise<FigmaFrameFetch>;
+  /** Fetch the frame `link` names with `token`, or with the saved token when it is null. */
+  fetchFrame(link: string, token?: string | null): Promise<FigmaFrameFetch>;
+  /** Call off the fetch under way, if any: it answers as unreachable, and another may start at once. */
+  cancelFetch(): void;
 }
 
 const NO_TOKEN = 'Paste your Figma access token to import from a link.';
 const RUNNING = 'A frame is still being fetched from Figma. Try again once it has arrived.';
+/** Answers that came from Figma with the token taken: what it said was about the file or frame, not the token. */
+const TOKEN_TAKEN = new Set<FigmaFetchProblem>(['file', 'frame', 'large', 'busy']);
 
 /** Why the saved token couldn't be read or saved, as the store says it, or a plain line for anything else. */
 const why = (e: unknown, fallback: string) => (e instanceof FigmaCredentialError ? e.message : fallback);
 
 export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; fetch: SafeFetch }): FigmaService {
-  let running = false;
+  /** The fetch under way, one at a time. */
+  let running: AbortController | null = null;
   const status = async (): Promise<FigmaTokenStatus> => {
     try {
       return { ok: true, saved: (await store.token()) !== null };
@@ -36,27 +43,49 @@ export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; f
       try {
         await store.save(token);
       } catch (e) {
-        return { ok: false, message: why(e, 'The Figma token couldn’t be saved. Try again.') };
+        return {
+          ok: false,
+          message: why(
+            e,
+            token === null ? 'The Figma token couldn’t be removed. Try again.' : 'The Figma token couldn’t be saved. Try again.'
+          )
+        };
       }
       return status();
     },
-    async fetchFrame(text) {
+    async fetchFrame(text, typed = null) {
       const parsed = parseFigmaLink(text);
       if (!parsed.ok) return { ok: false, problem: 'link', message: parsed.message };
+      if (typed !== null) {
+        const problem = typeof typed === 'string' ? figmaTokenProblem(typed) : NO_TOKEN;
+        if (problem) return { ok: false, problem: 'token', message: problem };
+      }
       if (running) return { ok: false, problem: 'busy', message: RUNNING };
-      running = true;
+      const mine = new AbortController();
+      running = mine;
       try {
-        let token: string | null;
-        try {
-          token = await store.token();
-        } catch (e) {
-          return { ok: false, problem: 'token', message: why(e, 'Your saved Figma credentials couldn’t be read.') };
+        let token = typed?.trim() ?? null;
+        if (token === null) {
+          try {
+            token = await store.token();
+          } catch (e) {
+            return { ok: false, problem: 'token', message: why(e, 'Your saved Figma credentials couldn’t be read.') };
+          }
         }
         if (!token) return { ok: false, problem: 'token', message: NO_TOKEN };
-        return await fetchFigmaFrame(parsed.link, token, fetch);
+        const got = await fetchFigmaFrame(parsed.link, token, fetch, mine.signal);
+        // A token typed is kept for next time once Figma has taken it; one it refused, or that never reached it, is not.
+        // The frame comes in whether or not it could be kept: the dialog asks for it again if not.
+        if (typed !== null && !mine.signal.aborted && (got.ok || TOKEN_TAKEN.has(got.problem)))
+          await store.save(token).catch(() => undefined);
+        return got;
       } finally {
-        running = false;
+        if (running === mine) running = null;
       }
+    },
+    cancelFetch() {
+      running?.abort();
+      running = null;
     }
   };
 }

@@ -6,6 +6,7 @@ import type { ElementRef, OwnerRef } from '@shared/types';
 import type { ChosenTableFile, FigmaFrameFetch, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { shownSlots } from '@shared/slot-target';
 import { ProjectSession } from '../../src/main/project/session';
 
 // Insert's Import from Figma (#5377), as the editor runs it: the author chooses a frame's saved JSON, and it lands
@@ -23,6 +24,11 @@ let gate: Promise<void> | null = null;
 /** What Figma sends for a link (#5378), the links asked for, and what runs while it is fetched. */
 let fetched: FigmaFrameFetch = { ok: false, problem: 'network', message: 'Figma couldn’t be reached.' };
 let links: string[] = [];
+/** The token each fetch was given (null: the saved one), and the fetches called off. */
+let tokens: Array<string | null> = [];
+let cancels = 0;
+/** Fetches wait on this while it is set, as a slow reply does. */
+let reply: Promise<void> | null = null;
 let whileFetching: () => void = () => {};
 const bridge = {
   project: {
@@ -45,10 +51,15 @@ const bridge = {
     }
   },
   figma: {
-    fetchFrame: async (link: string) => {
+    fetchFrame: async (link: string, token: string | null) => {
       links.push(link);
+      tokens.push(token);
       whileFetching();
+      if (reply) await reply;
       return fetched;
+    },
+    cancelFetch: async () => {
+      cancels++;
     }
   },
   ai: { stop: async () => {} }
@@ -69,11 +80,14 @@ interface EditorState {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 type LinkImport = { ok: true; entryId?: string } | { ok: false; problem: string; message?: string };
-const { importFigma, importFigmaLink, FIGMA_NO_PLACE, FIGMA_BUSY } = (await load('../../src/renderer/src/lib/figma-insert')) as {
+const { importFigma, importFigmaLink, FIGMA_NO_PLACE, FIGMA_BUSY, FIGMA_AI_BUSY } = (await load(
+  '../../src/renderer/src/lib/figma-insert'
+)) as {
   importFigma: () => Promise<string | undefined>;
-  importFigmaLink: (link: string, opts: { current: () => boolean; ready: () => void }) => Promise<LinkImport>;
+  importFigmaLink: (link: string, opts: { token: string | null; signal: AbortSignal; ready: () => void }) => Promise<LinkImport>;
   FIGMA_NO_PLACE: string;
   FIGMA_BUSY: string;
+  FIGMA_AI_BUSY: string;
 };
 const { getState, setState, shownUpdate } = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
@@ -81,13 +95,16 @@ const { getState, setState, shownUpdate } = (await load('../../src/renderer/src/
   shownUpdate: (snap: ProjectSnapshot) => Partial<EditorState>;
 };
 
+/** The AI run under way, as the snapshot names it. */
+let aiRunId: string | null = null;
 const current = () =>
   ({
     state: session.state,
     revision: session.revision,
     history: session.historyInfo(),
     workspaceKey: opening,
-    aiBusy: false
+    aiBusy: false,
+    aiRunId
   }) as unknown as ProjectSnapshot;
 function refresh<T>(r?: T): T | undefined {
   setState(shownUpdate(current()));
@@ -138,6 +155,10 @@ beforeEach(async () => {
   gate = null;
   fetched = { ok: false, problem: 'network', message: 'Figma couldn’t be reached.' };
   links = [];
+  tokens = [];
+  cancels = 0;
+  reply = null;
+  aiRunId = null;
   whileFetching = () => {};
   setState({
     mode: 'edit',
@@ -299,20 +320,23 @@ describe('Import from Figma', () => {
 describe('Import from Figma by link (#5378)', () => {
   const LINK = 'https://www.figma.com/design/AbCdEf1234567890/Site?node-id=1-2';
   const node = frame.nodes['1:2'].document as unknown as Extract<FigmaFrameFetch, { ok: true }>['node'];
-  const asked = () => {
+  const asked = (token: string | null = null) => {
     const readies: number[] = [];
     let n = 0;
-    return { opts: { current: () => true, ready: () => readies.push(++n) }, readies };
+    const dialog = new AbortController();
+    return { opts: { token, signal: dialog.signal, ready: () => readies.push(++n) }, readies, dialog };
   };
 
   it('fetches the frame and puts it where a section goes in one change, selected, with what it left out beside an Undo', async () => {
     setState({ selection: { owner, instancePath: [], nodeId: first } });
     fetched = { ok: true, node };
     const entries = session.historyInfo().entries.length;
-    const { opts, readies } = asked();
+    const { opts, readies } = asked('figd_JustTypedToken1234');
     const r = await importFigmaLink(LINK, opts);
     expect(r).toMatchObject({ ok: true, entryId: expect.any(String) });
     expect(links).toEqual([LINK]);
+    // A token just typed goes with the request, for the main process to keep once Figma takes it.
+    expect(tokens).toEqual(['figd_JustTypedToken1234']);
     // The dialog is told to close once, after the frame is planned and before it is saved.
     expect(readies).toEqual([1]);
     expect(applies).toBe(1);
@@ -355,22 +379,68 @@ describe('Import from Figma by link (#5378)', () => {
     });
     fetched = { ok: true, node: { type: 'CANVAS', name: 'Page 1', children: [] } };
     expect(await importFigmaLink(LINK, opts)).toMatchObject({ problem: 'frame', message: expect.stringMatching(/is a page, not a frame/) });
+    fetched = { ok: true, node: { name: 'Mystery' } as never };
+    expect(await importFigmaLink(LINK, opts)).toEqual({
+      ok: false,
+      problem: 'frame',
+      message: 'Figma sent a layer that couldn’t be read as a frame. Copy the link to a frame instead.'
+    });
     expect(readies).toEqual([]);
+    expect(applies).toBe(0);
+  });
+
+  it('says a locked place, or the AI at work, before Figma is asked', async () => {
+    fetched = { ok: true, node };
+    // A locked section's slot, picked in Layers: the engine refuses anything put in it.
+    const section = page().nodes[first] as { definitionId: string };
+    const slot = shownSlots(session.state, section.definitionId)[0];
+    expect(slot).toBeTruthy();
+    await session.apply(
+      { operations: [{ type: 'node.setLocked', owner, nodeId: first, locked: true }] },
+      { label: 'Lock', source: 'user' }
+    );
+    refresh();
+    setState({ slotTarget: { owner, parentId: first, slot } });
+    expect(await importFigmaLink(LINK, asked().opts)).toMatchObject({
+      ok: false,
+      problem: 'place',
+      message: expect.stringMatching(/locked/)
+    });
+    setState({ slotTarget: null });
+    aiRunId = 'run-1';
+    refresh();
+    expect(await importFigmaLink(LINK, asked().opts)).toEqual({ ok: false, problem: 'place', message: FIGMA_AI_BUSY });
+    expect(links).toEqual([]);
     expect(applies).toBe(0);
   });
 
   it('inserts nothing once the dialog that asked has closed, or another project has opened', async () => {
     fetched = { ok: true, node };
-    let open = true;
-    whileFetching = () => (open = false);
-    expect(await importFigmaLink(LINK, { current: () => open, ready: () => {} })).toEqual({ ok: false, problem: 'gone' });
+    const closed = asked();
+    whileFetching = () => closed.dialog.abort();
+    expect(await importFigmaLink(LINK, closed.opts)).toEqual({ ok: false, problem: 'gone' });
     whileFetching = () => {
       opening = 'opening#2';
       refresh();
     };
-    expect(await importFigmaLink(LINK, { current: () => true, ready: () => {} })).toEqual({ ok: false, problem: 'gone' });
+    expect(await importFigmaLink(LINK, asked().opts)).toEqual({ ok: false, problem: 'gone' });
     expect(applies).toBe(0);
     expect(page().rootIds).toEqual([first, last]);
+  });
+
+  it('calls off a fetch its dialog gave up on at once, so a file can be imported while Figma has yet to answer', async () => {
+    fetched = { ok: true, node };
+    reply = new Promise<void>(() => {});
+    const closed = asked();
+    const link = importFigmaLink(LINK, closed.opts);
+    for (let i = 0; i < 5 && !links.length; i++) await new Promise((r) => setTimeout(r, 0));
+    closed.dialog.abort();
+    expect(await link).toEqual({ ok: false, problem: 'gone' });
+    expect(cancels).toBe(1);
+    chosen = { ok: true, name: 'pricing.json', text: JSON.stringify(frame) };
+    expect(await importFigma()).toBeTruthy();
+    expect(chooses).toBe(1);
+    expect(applies).toBe(1);
   });
 
   it('plans against where a section goes once the frame arrives', async () => {

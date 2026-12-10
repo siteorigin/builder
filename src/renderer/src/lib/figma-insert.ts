@@ -3,6 +3,7 @@
  * by its link with the author's saved access token, goes in where a section goes now, as editable Stacks, Rows,
  * headings and paragraphs, in one change with one Undo. What it left out is said beside the Undo, by layer name.
  */
+import { refuseLocked } from '@engine/locks';
 import type { ElementRef } from '@shared/types';
 import type { FigmaFetchProblem } from '@shared/api';
 import { figmaFeedback, figmaImportOps, type FigmaSource } from '@shared/figma-import';
@@ -17,6 +18,8 @@ import { placedPanel } from './right-rail';
 export const FIGMA_NO_PLACE = 'There’s nowhere here for a frame to go. Select a section or a container, then import it.';
 /** Said when an import is asked for while another is still under way. */
 export const FIGMA_BUSY = 'A frame is still being imported. Try again once it’s in.';
+/** Said when the AI is changing the project, which takes no other edit until it stops. */
+export const FIGMA_AI_BUSY = 'The AI is making changes. Stop it, then import the frame.';
 
 let importing = false;
 
@@ -26,14 +29,34 @@ const placeNow = () => {
   return insertionPoint('section', s.selection, s.snapshot, undefined, s.slotTarget);
 };
 
-/** Why no frame can go in now, with how it is said (nowhere at all is news, a refusing place an error), or null. */
+/**
+ * Why no frame can go in now, with how it is said (nowhere at all is news, a refusing place an error), or null: asked
+ * before a file is chosen or Figma is asked, and again before the frame is committed.
+ */
 function placeProblem(): { message: string; kind: 'info' | 'error' } | null {
   const at = placeNow();
   if (!at) return { message: FIGMA_NO_PLACE, kind: 'info' };
   const snap = getState().snapshot;
+  if (!snap) return { message: FIGMA_NO_PLACE, kind: 'info' };
+  if (snap.aiRunId) return { message: FIGMA_AI_BUSY, kind: 'error' };
   // A place that takes no container (a slot for text, or one that is full) says why.
-  const refused = snap && placeRefusal(snap.state, at, { primitive: 'stack' });
-  return refused ? { message: refused, kind: 'error' } : null;
+  const refused = placeRefusal(snap.state, at, { primitive: 'stack' });
+  if (refused) return { message: refused, kind: 'error' };
+  // As does one that is locked, as the engine would refuse the frame's first insert there.
+  try {
+    refuseLocked(snap.state, {
+      type: 'node.insert',
+      newNodeId: 'figma-frame',
+      owner: at.owner,
+      parentId: at.parentId,
+      ...(at.slot !== undefined ? { slot: at.slot } : {}),
+      ...(at.index !== undefined ? { index: at.index } : {}),
+      primitive: 'stack'
+    });
+  } catch (e) {
+    return { message: (e as Error).message, kind: 'error' };
+  }
+  return null;
 }
 
 /**
@@ -115,27 +138,44 @@ export async function importFigma(): Promise<string | undefined> {
 export type FigmaLinkRefusal = { ok: false; problem: FigmaFetchProblem | 'place'; message: string };
 
 /**
- * Fetch the frame `link` names from Figma with the saved token, and insert it where a section goes now. Where it can't
- * go is said before Figma is asked (a read Figma may count against a monthly limit). `current` says whether the dialog
- * that asked still wants the answer: a reply to one closed, or to a project no longer open, inserts nothing. `ready`
- * runs once the frame is planned, before it is committed: the dialog closes there, and what the commit says is toasted
- * as for a file.
+ * Fetch the frame `link` names from Figma, with `token` when one was just typed or else the saved one, and insert it
+ * where a section goes now. Where it can't go (nowhere, a locked place, the AI at work) is said before Figma is asked: a
+ * read Figma may count against a monthly limit. `signal` is the dialog that asked giving up (it closed, or asked
+ * again): the fetch is called off, nothing is inserted, and another import may start at once. A reply for a project no
+ * longer open inserts nothing either. `ready` runs once the frame is planned and its place checked again, just before it
+ * is committed: the dialog closes there, and what the commit says is toasted as for a file.
  */
 export async function importFigmaLink(
   link: string,
-  { current, ready }: { current: () => boolean; ready: () => void }
+  { token, signal, ready }: { token: string | null; signal: AbortSignal; ready: () => void }
 ): Promise<{ ok: true; entryId?: string } | FigmaLinkRefusal | { ok: false; problem: 'gone' }> {
   if (importing) return { ok: false, problem: 'busy', message: FIGMA_BUSY };
   const opening = getState().snapshot?.workspaceKey;
-  if (!opening) return { ok: false, problem: 'gone' };
+  if (!opening || signal.aborted) return { ok: false, problem: 'gone' };
   const early = placeProblem();
   if (early) return { ok: false, problem: 'place', message: early.message };
   importing = true;
+  // Given up while Figma is asked: the request is called off there too, so the next may start at once.
+  let fetching = true;
+  const gone = new Promise<null>((resolve) =>
+    signal.addEventListener(
+      'abort',
+      () => {
+        if (fetching) void api.figma.cancelFetch().catch(() => undefined);
+        resolve(null);
+      },
+      { once: true }
+    )
+  );
   try {
-    const got = await api.figma
-      .fetchFrame(link)
-      .catch(() => ({ ok: false as const, problem: 'network' as const, message: 'Figma couldn’t be reached. Try again.' }));
-    if (!current() || getState().snapshot?.workspaceKey !== opening) return { ok: false, problem: 'gone' };
+    const got = await Promise.race([
+      api.figma
+        .fetchFrame(link, token)
+        .catch(() => ({ ok: false as const, problem: 'network' as const, message: 'Figma couldn’t be reached. Try again.' })),
+      gone
+    ]);
+    fetching = false;
+    if (!got || signal.aborted || getState().snapshot?.workspaceKey !== opening) return { ok: false, problem: 'gone' };
     if (!got.ok) return got;
     const done = await insertFrame(got.node, opening, 'link', ready);
     return done.ok ? done : { ok: false, problem: done.place ? 'place' : 'frame', message: done.message };
