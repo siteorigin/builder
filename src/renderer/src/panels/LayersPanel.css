@@ -622,7 +622,8 @@
     /* While a row shows its eye and options button, its quiet marks (style changes, locked, conditions) give their room
        to the name: three icons beside a deep row's indent would leave its name a letter or two (#5238). The row's
        accessible name says each of them, and they come back as soon as the row's controls go. */
-    .layers-tree .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging])
+    .layers-tree
+      .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging])
       :is(.layer-own-styles, .layer-lock, .layer-cond),
     .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside, [data-dragging]) :is(.layer-own-styles, .layer-lock, .layer-cond) {
       display: none;
