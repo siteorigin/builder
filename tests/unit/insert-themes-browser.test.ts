@@ -316,8 +316,12 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       const names = await tiles().locator('.insert-label strong').allTextContents();
       expect(names.some((n) => /\S{10,}/.test(n))).toBe(true);
       expect(await split()).toEqual([]);
+      // Narrow runs up to INSERT_NARROW_MAX (232px) itself.
+      await width(232);
+      await expect.poll(async () => (await grids()).every((g) => g.tracks === 1)).toBe(true);
+      expect(await narrow()).toBe(1);
 
-      await width(320);
+      await width(240);
       await expect.poll(narrow).toBe(0);
       for (const g of await grids()) {
         expect(g.tracks).toBe(2);
@@ -327,18 +331,28 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       expect((await grids()).some((g) => g.cells[0] === 2)).toBe(true);
     });
 
-    it('keeps focus on the tile it was on as the sidebar narrows and widens again', async () => {
+    it('keeps focus on the tile it was on, in view, as the sidebar narrows and widens again', async () => {
       await width(320);
       await show();
       await expect.poll(() => tiles().count()).toBeGreaterThan(1);
-      const second = tiles().nth(1);
+      // The last tile in a row's second column: one tile to a row moves it furthest down the list.
+      const second = panel().locator('.insert-group[data-kind="section"] [role="gridcell"]:nth-child(2) > .insert-tile.section').last();
       const key = await second.getAttribute('data-key');
       await second.focus();
       const focusedKey = () => inPage<string | null>(`document.activeElement?.getAttribute('data-key') ?? null`);
+      const inView = () =>
+        inPage<boolean>(
+          `(() => {
+            const body = document.querySelector('#dock-panel-insert .insert-body').getBoundingClientRect();
+            const tile = document.activeElement.getBoundingClientRect();
+            return tile.top >= body.top - 0.5 && tile.bottom <= body.bottom + 0.5;
+          })()`
+        );
       expect(await focusedKey()).toBe(key);
       await width(200);
       await expect.poll(narrow).toBe(1);
       await expect.poll(focusedKey).toBe(key);
+      await expect.poll(inView).toBe(true);
       await width(320);
       await expect.poll(narrow).toBe(0);
       await expect.poll(focusedKey).toBe(key);
@@ -354,7 +368,7 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
         `(() => {
           const right = document.querySelector('#dock-panel-insert').getBoundingClientRect().right;
           return [...document.querySelectorAll('#dock-panel-insert .insert-grid.banded .insert-tile, #dock-panel-insert .insert-band')]
-            .filter((el) => el.getBoundingClientRect().right > right + 0.5).length;
+            .filter((el) => el.getBoundingClientRect().right > right + 0.5 || (el.matches('.insert-band') && el.scrollWidth > el.clientWidth)).length;
         })()`
       );
       expect(over).toBe(0);

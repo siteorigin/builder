@@ -1575,6 +1575,7 @@ export function InsertPanel() {
     for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
       c.tabIndex = c === next ? 0 : -1;
     next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
   }, [narrow]);
   useEffect(() => {
     if (!added) {
