@@ -134,7 +134,7 @@ import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { runSelectionCommand, selectionRefusal, type SelectionCommand } from '../lib/selection-commands';
 import { rightRailPressed } from '../lib/right-rail';
-import { activeWorkspace, viewChoice, workspaceFor } from '../lib/workspace';
+import { activeWorkspace, entryTableTakesSidebar, viewChoice, workspaceFor } from '../lib/workspace';
 import { assetsExpandedShown, pageCanvasCovered } from '../lib/asset-view';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
@@ -594,6 +594,9 @@ export function CommandMenu() {
   const dockOpen = useStore((s) => s.dockOpen) && !focusing;
   const storeLeftTab = useStore((s) => s.leftTab);
   const leftTab = focusing ? null : storeLeftTab;
+  // Put away for a collection's Table view (#5308), the sidebar is shown by the same command.
+  const tablePutAway = useStore(entryTableTakesSidebar);
+  const sidebarShows = !!leftTab && !tablePutAway;
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
   const oneClick = useStore(publishesInOneClick);
@@ -1269,8 +1272,8 @@ export function CommandMenu() {
       {
         id: 'sidebar',
         shortcut: 'toggleSidebar',
-        label: leftTab ? 'Hide the sidebar' : 'Show the sidebar',
-        keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels',
+        label: sidebarShows ? 'Hide the sidebar' : 'Show the sidebar',
+        keywords: sidebarShows ? 'hide close left sidebar panels' : 'show open left sidebar panels',
         group: 'View',
         icon: <PanelLeft />,
         run: toggleSidebar

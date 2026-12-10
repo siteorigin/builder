@@ -32,7 +32,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { toggleSidebar, useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { settleEdits } from ${src('renderer/src/lib/leave')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
@@ -64,6 +64,12 @@ const ENTRY = [
   '  post: () => useStore.getState().post?.entryId ?? null,',
   // The opening whose table has the sidebar put away (#5308).
   '  tableShown: () => useStore.getState().entryTableShown,',
+  '  toggleSidebar: () => toggleSidebar(),',
+  // A new entry begun in the sidebar, its title typed there.
+  "  sidebarDraft: (title) => useStore.setState({ newEntry: { opening: 'w', collectionId: 'team', title, at: 'sidebar', busy: false, id: 99, seq: 1 } }),",
+  // A section's jump to its drafts in Content (#3018).
+  "  askDrafts: () => useStore.setState({ contentRequest: { opening: 'w', collectionId: 'team', kind: 'drafts', seq: 7 } }),",
+  '  request: () => useStore.getState().contentRequest,',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -585,6 +591,25 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.getByRole('radio', { name: 'List' }).click();
     await page.locator('[role="option"]').first().waitFor();
     expect(await so('tableShown')).toBeNull();
+  });
+
+  it('shows a new entry begun in the sidebar in the table’s list, takes a jump’s drafts, and gives the sidebar back when asked (#5308)', async () => {
+    await mount();
+    await so('sidebarDraft', 'Kiln notes');
+    // The sidebar shows its own form while List shares the pane with it.
+    expect(await page.locator('.entry-list-add').count()).toBe(0);
+    await toTable();
+    await expect.poll(() => page.locator('.entry-list-add input, .entry-list-add textarea').first().inputValue()).toBe('Kiln notes');
+    // A jump to the collection's drafts filters the table, the sidebar being put away.
+    await so('askDrafts');
+    await expect.poll(() => page.getByRole('radio', { name: /^Drafts/ }).getAttribute('aria-checked')).toBe('true');
+    expect(await so('request')).toBeNull();
+    await expect.poll(async () => (await drawnRows()).every((r) => Number(r!.slice(4)) % 25 === 0)).toBe(true);
+    // Asked for (the shortcut, its rail button), the sidebar shows beside the table, its draft back there.
+    await so('toggleSidebar');
+    expect(await so('tableShown')).toBeNull();
+    await expect.poll(() => page.locator('.entry-list-add').count()).toBe(0);
+    await grid().waitFor();
   });
 
   it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {

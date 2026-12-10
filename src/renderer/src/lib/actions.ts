@@ -3576,7 +3576,9 @@ export async function closeOpenEntry() {
     '.posts-panel .posts-none .btn',
     '.posts-panel .posts-empty .btn',
     EMPTY_LIST_ACTIONS,
-    '.posts-panel .posts-back'
+    '.posts-panel .posts-back',
+    // The table in the sidebar's place, its row not drawn (a long table starts at its top): its way in.
+    '.post-writer-holder:not([hidden]) .entry-table [tabindex="0"]'
   ]);
 }
 

@@ -143,6 +143,15 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const [query, setQuery] = useState(back?.query ?? '');
   const [schema, setSchema] = useState(false);
   const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
+  // What a jump from a section on the page asks of the collection's list (#3018), its drafts: shown here as in the
+  // sidebar, which may be put away for the Table view (#5308). Taken once, as the sidebar takes it.
+  const request = useStore((s) => s.contentRequest);
+  useEffect(() => {
+    if (!request || request.opening !== opening || request.collectionId !== collection.settings.id) return;
+    if (getState().contentRequest?.seq === request.seq) setState({ contentRequest: null });
+    setQuery('');
+    setStatus('drafts');
+  }, [request?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   /** List or Table (#5202), as this collection was last shown here. */
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
   const [shownAs, setShownAs] = useState<EntryView>(() => back?.shownAs ?? rememberedEntryView(projectId, collection.settings.id));

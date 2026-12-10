@@ -73,6 +73,8 @@ import {
   panelAfter,
   panelAfterSeo,
   rememberPanelBefore,
+  entryTableTakesSidebar,
+  sidebarBesideTable,
   viewChoice,
   workspaceFor,
   type CentreWorkspace,
@@ -1793,6 +1795,8 @@ export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace
  */
 export function toggleSidebar() {
   const s = getState();
+  // Put away for a collection's Table view (#5308): asked for, it shows beside the table.
+  if (entryTableTakesSidebar(s) && !focusWritingShown(s)) return setState(sidebarBesideTable);
   setState({ leftTab: s.leftTab && !focusWritingShown(s) ? null : (s.leftTab ?? sidebarList(s)) });
 }
 

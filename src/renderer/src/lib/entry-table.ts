@@ -18,8 +18,6 @@ import type { RichText } from '@shared/types';
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { MAX_POST_TITLE, type PostRow } from './posts';
 import { readNumberDraft } from './number-draft';
-import type { State } from '../store';
-import { activeWorkspace } from './workspace';
 
 /** How a collection's entries are shown: a row each with its picture and facts, or a table of their fields. */
 export type EntryView = 'list' | 'table';
@@ -42,24 +40,6 @@ export function rememberedEntryView(projectId: string | undefined, collectionId:
   } catch {
     return 'list';
   }
-}
-
-/**
- * Whether the sidebar gives its width to the Table view (#5308): while Content's main area shows a collection's entries
- * as a table, the sidebar's list of the same entries is put away, still mounted and as it was, and comes back with List,
- * an entry opened, Content's collections, another sidebar view or another workspace.
- */
-export function entryTableTakesSidebar(
-  s: Pick<State, 'entryTableShown' | 'snapshot' | 'leftTab' | 'post' | 'contentIndex' | 'workspace' | 'postView' | 'mode'>
-): boolean {
-  return (
-    !!s.snapshot &&
-    s.entryTableShown === s.snapshot.workspaceKey &&
-    s.leftTab === 'posts' &&
-    !s.post &&
-    !s.contentIndex &&
-    activeWorkspace(s) === 'write'
-  );
 }
 
 /** Keep the view a collection's entries are shown in, for the next time it is listed. */
@@ -117,8 +97,8 @@ export function fieldEditor(schema: CollectionFieldSchema | undefined): CellEdit
 }
 
 /**
- * The table's columns: the title, the status, the date (an article's publication, a record's last revision), the
- * byline (every article's, and a record's once one of its entries credits someone), one per grouping (an article's
+ * The table's columns: the title, the status, the date (an article's publication, a record's last revision), an
+ * article's byline, one per grouping (an article's
  * categories and tags) under its name, then the collection's own fields in its order, each under its label. The byline
  * and the groupings are read here and changed in the entry's editor.
  */
@@ -129,8 +109,7 @@ export function entryColumns(collection: Collection): EntryColumn[] {
     { key: 'status', label: 'Status', kind: 'status', editor: 'status' },
     { key: 'date', label: article ? 'Published' : 'Updated', kind: 'date', editor: 'date' }
   ];
-  if (article || Object.values(collection.entries ?? {}).some((e) => Array.isArray(e?.authors) && e.authors.length > 0))
-    cols.push({ key: 'author', label: 'Author', kind: 'author', editor: null });
+  if (article) cols.push({ key: 'author', label: 'Author', kind: 'author', editor: null });
   const taxonomies = collection.settings.taxonomies;
   for (const [id, t] of Object.entries(taxonomies && typeof taxonomies === 'object' ? taxonomies : {})) {
     if (!t || typeof t !== 'object') continue;

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEv
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
 import { insertDragging } from '../lib/insert-drag';
 import { keepingPages } from '../lib/small-window-pages';
-import { railPress, railSelection, viewChoice } from '../lib/workspace';
+import { entryTableTakesSidebar, railPress, railSelection, sidebarBesideTable, viewChoice } from '../lib/workspace';
 import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
 
@@ -57,6 +57,8 @@ export const RAIL_SPRING_MS = 350;
  */
 export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) {
   const leftTab = useStore((s) => s.leftTab);
+  // Content's sidebar put away for a collection's Table view (#5308): its button shows it again rather than leaving.
+  const tablePutAway = useStore(entryTableTakesSidebar);
   const selected = useStore(railSelection);
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
@@ -92,7 +94,11 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                 <Tooltip
                   key={t.id}
                   label={t.label}
-                  state={leftTab === t.id && railPress(getState(), t.id).leftTab === null ? 'Press again to hide' : undefined}
+                  state={
+                    leftTab === t.id && !(tablePutAway && t.id === 'posts') && railPress(getState(), t.id).leftTab === null
+                      ? 'Press again to hide'
+                      : undefined
+                  }
                   side="right"
                   offset={RAIL_TIP_OFFSET}
                 >
@@ -107,7 +113,11 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                     onPointerEnter={t.id === 'layers' ? springLayers : undefined}
                     onPointerLeave={t.id === 'layers' ? unspring : undefined}
                     // Asked for by name, Pages stays, in a small window too: ending a post's preview selects what was selected.
-                    onClick={() => keepingPages(() => setState(railPress(getState(), t.id)))}
+                    onClick={() => {
+                      const s = getState();
+                      if (t.id === s.leftTab && entryTableTakesSidebar(s)) return setState(sidebarBesideTable);
+                      keepingPages(() => setState(railPress(getState(), t.id)));
+                    }}
                   >
                     {t.icon}
                   </button>
