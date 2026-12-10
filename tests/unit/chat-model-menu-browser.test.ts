@@ -213,7 +213,9 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await trigger.click();
     await variations.waitFor();
     expect(await variations.getByRole('menuitem', { name: /Try \d variations/ }).count()).toBe(0);
-    await variations.getByRole('menuitem', { name: 'Send as one request instead', exact: true }).waitFor();
+    await variations.getByRole('menuitem', { name: 'Send as one request instead', exact: true }).click();
+    // Unarmed, the button is off for a command.
+    await expect.poll(() => trigger.isDisabled()).toBe(true);
     expect(await calls('ai.tryVariations')).toEqual([]);
   });
 
