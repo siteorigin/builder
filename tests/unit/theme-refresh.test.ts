@@ -662,7 +662,10 @@ describe('theme component updates', () => {
     const before = JSON.stringify(s.state.components[HERO]);
     const u = themeUpdates(s.state);
     expect(u.available.map((x) => x.id)).not.toContain(HERO);
-    expect(u.kept.find((k) => k.id === HERO)).toMatchObject({ newer: true, reason: expect.stringContaining(`${v}, newer than the ${committed.version}`) });
+    expect(u.kept.find((k) => k.id === HERO)).toMatchObject({
+      newer: true,
+      reason: expect.stringContaining(`${v}, newer than the ${committed.version}`)
+    });
     const refused = await s.apply({ operations: [{ type: 'theme.refresh', definitionIds: [HERO] }] }, { label: 'Update theme components' });
     expect(refused.ok).toBe(false);
     expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
