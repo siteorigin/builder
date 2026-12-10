@@ -660,6 +660,20 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     });
     // Alignment and columns are kept only in the layout that reads them.
     expect(webflowLook('align-items: center; grid-template-columns: 1fr 1fr', none).styles).toEqual({});
+    // Space around has no control: the children are spaced out, as space between does.
+    expect(webflowLook('display: flex; justify-content: space-around', none).styles).toEqual({ layout: 'row', justify: 'space-between' });
+    // An H Flex is a flexbox by its type: its class's alignment and wrap count without saying so.
+    expect(webflowLook('align-items: center; justify-content: center; flex-wrap: wrap', none, 'row').styles).toEqual({
+      layout: 'row',
+      align: 'center',
+      justify: 'center',
+      wrap: true
+    });
+    // A shorthand with a value CSS can't take is ignored whole, as CSS ignores it.
+    expect(webflowLook('padding-top: 12px; padding: 4px -8px; gap: 12px; gap: 4px -8px', none).styles).toEqual({
+      paddingBlockStart: '12px',
+      gap: '12px'
+    });
   });
 
   it('makes per-side borders one border when the sides agree, and each side its own when they don’t; corners alike', () => {
@@ -674,6 +688,17 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
       borderBlockEnd: '1px solid red',
       borderInlineStart: '1px solid #ddd'
     });
+    const colors = ['#111', '#222', 'red', '#444'];
+    const apart = ['top', 'right', 'bottom', 'left'].map((s, i) => `border-${s}: 1px solid ${colors[i]};`).join(' ');
+    expect(webflowLook(apart, none).styles).toEqual({
+      borderBlockStart: '1px solid #111',
+      borderInlineEnd: '1px solid #222',
+      borderBlockEnd: '1px solid red',
+      borderInlineStart: '1px solid #444'
+    });
+    // A shorthand sets what it leaves out as CSS does, for a longhand after it to finish.
+    expect(webflowLook('border: solid red; border-width: 2px', none).styles).toEqual({ border: '2px solid red' });
+    expect(webflowLook('border: 2px red', none).styles).toEqual({});
     expect(webflowLook('border: 2px dashed #000; border-left: none', none).styles).toEqual({
       borderBlockStart: '2px dashed #000',
       borderInlineEnd: '2px dashed #000',
@@ -687,8 +712,15 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
       radiusEndEnd: '8px',
       radiusEndStart: '0'
     });
-    // An elliptical corner has no control.
+    expect(webflowLook('border-radius: 1px 2px 3px 4px', none).styles).toEqual({
+      radiusStartStart: '1px',
+      radiusStartEnd: '2px',
+      radiusEndEnd: '3px',
+      radiusEndStart: '4px'
+    });
+    // An elliptical corner has no control; a division inside calc() is no ellipse.
     expect(webflowLook('border-radius: 8px / 4px', none).styles).toEqual({});
+    expect(webflowLook('border-radius: calc(24px / 2)', none).styles).toEqual({ radius: 'calc(24px / 2)' });
   });
 
   it('leaves out Webflow variables, raw text, important values and properties Builder has no control for', () => {
@@ -704,10 +736,24 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     const urls = new Map([['64f0a1b2c3d4e5f6a7b8c9d0', GARDEN]]);
     expect(
       webflowLook(
-        'background-image: @img_64f0a1b2c3d4e5f6a7b8c9d0; background-size: cover; background-repeat: no-repeat; background-position: 50% 50%',
+        'background-image: @img_64f0a1b2c3d4e5f6a7b8c9d0; background-size: cover; background-repeat: repeat-x; background-position: 20% 80%',
         (id) => urls.get(id)
       ).background
-    ).toEqual({ url: GARDEN, size: 'cover', repeat: 'no-repeat', position: '50% 50%' });
+    ).toEqual({ url: GARDEN, size: 'cover', repeat: 'repeat-x', position: '20% 80%' });
+    // Fitted with nothing more said, it starts at the top left corner and tiles, as CSS draws it.
+    expect(webflowLook("background-image: url('https://x.test/a.png'); background-size: contain", none).background).toEqual({
+      url: 'https://x.test/a.png',
+      size: 'contain',
+      repeat: 'repeat',
+      position: '0% 0%'
+    });
+    // A picture cleared and set again keeps its size; an address may say "important".
+    expect(
+      webflowLook(
+        "background-size: contain; background-image: none; background-image: url('https://x.test/offer!important.png'); background-position: 50% 50%; background-repeat: no-repeat",
+        none
+      ).background
+    ).toEqual({ url: 'https://x.test/offer!important.png', size: 'contain', repeat: 'no-repeat', position: '50% 50%' });
     // At its own size, as CSS draws a picture the class doesn't size.
     expect(webflowLook("background-image: url('https://x.test/a.png')", none).background).toEqual({
       url: 'https://x.test/a.png',
@@ -722,6 +768,10 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
       '@img_gone'
     ])
       expect(webflowLook(`background-image: ${v}`, none).background).toBeUndefined();
+    // A picture of the site's whose address the copy doesn't give is said to be lost; one from nowhere isn't a picture.
+    expect(webflowLook('background-image: @img_gone', none).lostPicture).toBe(true);
+    expect(webflowLook('background-image: @img_gone; background-image: none', none).lostPicture).toBeUndefined();
+    expect(webflowLook('background-image: url(/a.png)', none).lostPicture).toBeUndefined();
   });
 
   it('gives each kind of element only the styles it takes, each a value its control takes', () => {
@@ -733,7 +783,7 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
 
   it('styles an element by its base class, never the combo class after it', () => {
     const r = readWebflow(
-      payload([{ ...el('b', 'Block'), classes: ['base', 'combo'] }], {
+      payload([{ ...el('b', 'Block'), classes: ['combo', 'base'] }], {
         styles: [
           { _id: 'base', name: 'Card', comb: '', styleLess: 'padding-top: 8px;' },
           { _id: 'combo', name: 'is-dark', comb: '&', styleLess: 'background-color: black;' }
@@ -770,6 +820,57 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     ]);
     // One that names no picture on the web is left out and counted.
     expect(r.skipped).toEqual({ image: 1 });
+  });
+
+  it('reads a rich text figure as its picture and caption, and counts a background the copy can’t give', () => {
+    const r = readWebflow(
+      payload(
+        [
+          el('s', 'Section', ['rt', 'hero']),
+          el('rt', 'RichText', ['fig']),
+          { _id: 'fig', tag: 'figure', classes: [], children: ['d', 'cap'], data: { tag: 'figure' } },
+          { _id: 'd', tag: 'div', classes: [], children: ['img'], data: { tag: 'div' } },
+          { _id: 'img', tag: 'img', classes: [], children: [], data: { tag: 'img', attr: { src: 'https://x.test/a.jpg', alt: 'A path' } } },
+          { _id: 'cap', tag: 'figcaption', classes: [], children: ['ct'], data: { tag: 'figcaption' } },
+          text('ct', 'The path in spring'),
+          { ...el('hero', 'Block'), classes: ['hero'] }
+        ],
+        { styles: [{ _id: 'hero', name: 'Hero', comb: '', styleLess: 'background-image: @img_gone; padding-top: 8px' }] }
+      )
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        children: [
+          {
+            kind: 'container',
+            primitive: 'stack',
+            children: [
+              {
+                kind: 'container',
+                primitive: 'stack',
+                children: [
+                  { kind: 'container', primitive: 'stack', children: [{ kind: 'image', url: 'https://x.test/a.jpg', alt: 'A path' }] },
+                  { kind: 'paragraph', text: 'The path in spring' }
+                ]
+              }
+            ]
+          },
+          { kind: 'container', primitive: 'stack', name: 'Hero', styles: { paddingBlockStart: '8px' }, children: [] }
+        ]
+      }
+    ]);
+    expect(webflowImages(r.blocks)).toEqual(['https://x.test/a.jpg']);
+    expect(r.skipped).toEqual({ image: 1 });
+  });
+
+  it('refuses a copy whose pictures would take more changes than a paste makes', () => {
+    const images = (n: number) =>
+      payload(Array.from({ length: n }, (_, i) => el(`i${i}`, 'Image', [], { attr: { src: `https://x.test/${i}.jpg` } })));
+    expect(readWebflow(images(119)).ok).toBe(true);
+    expect(readWebflow(images(120)).ok).toBe(false);
   });
 });
 
@@ -826,11 +927,18 @@ describe('inserting a pasted section’s styles and pictures (#5389)', () => {
   it('leaves out a style the project would refuse rather than refusing the paste', () => {
     const { state, owner, at } = homePage();
     const blocks: WebflowBlock[] = [
-      { kind: 'container', primitive: 'stack', styles: { color: 'var(--so-color-nowhere)', paddingBlockStart: '8px' }, children: [] }
+      {
+        kind: 'container',
+        primitive: 'stack',
+        styles: { color: 'var(--so-color-nowhere)', gap: { token: 'space.nowhere' }, paddingBlockStart: '8px' },
+        children: []
+      }
     ];
+    // A spacing token is a value the gap control takes: only the project knows it has none of that name.
+    expect(stylesFor('element', { gap: { token: 'space.nowhere' } })).toEqual({ gap: { token: 'space.nowhere' } });
     const out = applyOperations(state, webflowOps(state, at, blocks, 'n_webflowroot'));
     const base = (out.state.pages[owner.id].nodes.n_webflowroot as ElementNode).styles?.base;
-    expect(base).toMatchObject({ paddingBlockStart: '8px' });
+    expect(base).toMatchObject({ paddingBlockStart: '8px', gap: { token: 'space.md' } });
     expect(base?.color).toBeUndefined();
   });
 
@@ -847,13 +955,27 @@ describe('inserting a pasted section’s styles and pictures (#5389)', () => {
           { kind: 'image', url: GARDEN, alt: '', decorative: true },
           { kind: 'image', url: 'https://x.test/gone.jpg', alt: '' },
           { kind: 'container', primitive: 'row', children: [{ kind: 'image', url: 'https://x.test/gone.jpg', alt: '' }] },
-          { kind: 'container', primitive: 'row', background: { url: 'https://x.test/gone.jpg', size: 'cover' }, children: [] }
+          { kind: 'container', primitive: 'row', background: { url: 'https://x.test/gone.jpg', size: 'cover' }, children: [] },
+          // A banner whose own picture came keeps it when the picture inside it didn't; one whose pictures both failed goes.
+          {
+            kind: 'container',
+            primitive: 'stack',
+            name: 'Banner',
+            background: { url: GARDEN, size: 'cover' },
+            children: [{ kind: 'image', url: 'https://x.test/gone.jpg', alt: '' }]
+          },
+          {
+            kind: 'container',
+            primitive: 'stack',
+            background: { url: 'https://x.test/gone.jpg', size: 'cover' },
+            children: [{ kind: 'image', url: 'https://x.test/gone.jpg', alt: '' }]
+          }
         ]
       }
     ];
     const placed = placeWebflowImages(blocks, (url) => (url === GARDEN ? 'a_garden' : undefined));
-    // The image left out twice, and the background once; the row that held only a missing image goes with it.
-    expect(placed.missing).toBe(3);
+    // The image left out four times, and the background twice; the row that held only a missing image goes with it.
+    expect(placed.missing).toBe(6);
     const out = applyOperations(state, webflowOps(state, at, placed.blocks, 'n_webflowroot'));
     expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
     const nodes = out.state.pages[owner.id].nodes;
@@ -862,8 +984,10 @@ describe('inserting a pasted section’s styles and pictures (#5389)', () => {
       background: '#eee',
       backgroundImage: { layers: [{ type: 'image', assetId: 'a_garden', size: 'contain' }] }
     });
-    const [first, second, row] = root.children.map((id) => nodes[id]);
-    expect(root.children).toHaveLength(3);
+    const [first, second, row, banner] = root.children.map((id) => nodes[id]);
+    expect(root.children).toHaveLength(4);
+    expect(banner).toMatchObject({ kind: 'element', name: 'Banner', children: [] });
+    expect((banner as ElementNode).styles?.base?.backgroundImage).toEqual({ layers: [{ type: 'image', assetId: 'a_garden' }] });
     expect(first).toMatchObject({ kind: 'image', name: 'Garden photo', image: { assetId: 'a_garden', alt: 'A walled garden' } });
     expect((first as ImageNode).styles?.base).toEqual({ radius: '8px' });
     expect(second).toMatchObject({ kind: 'image', image: { assetId: 'a_garden', alt: '', decorative: true } });
@@ -903,7 +1027,8 @@ describe('Webflow’s own flex layouts (#5389)', () => {
           text('t2', 'Two'),
           text('t3', 'Three')
         ],
-        { styles: [{ _id: 'centred', name: 'Centred', comb: '', styleLess: 'display: flex; align-items: center; flex-wrap: wrap;' }] }
+        // Said without the display an H Flex has by its type.
+        { styles: [{ _id: 'centred', name: 'Centred', comb: '', styleLess: 'align-items: center; flex-wrap: wrap;' }] }
       )
     );
     if (!r.ok) throw new Error(r.error);
@@ -913,7 +1038,10 @@ describe('Webflow’s own flex layouts (#5389)', () => {
     expect(c).toMatchObject({ primitive: 'row', styles: { layout: 'row', align: 'center', wrap: true } });
     const { state, owner, at } = homePage();
     const out = applyOperations(state, webflowOps(state, at, r.blocks, 'n_webflowroot'));
-    const row = out.state.pages[owner.id].nodes[(out.state.pages[owner.id].nodes.n_webflowroot as ElementNode).children[0]] as ElementNode;
-    expect(row.styles?.base).toMatchObject({ layout: 'row', align: 'start', wrap: false });
+    const nodes = out.state.pages[owner.id].nodes;
+    const [hn, vn, cn] = (nodes.n_webflowroot as ElementNode).children.map((id) => nodes[id] as ElementNode);
+    expect(hn.styles?.base).toMatchObject({ layout: 'row', align: 'start', wrap: false });
+    expect(vn.styles?.base).toMatchObject({ layout: 'stack', align: 'start' });
+    expect(cn.styles?.base).toMatchObject({ layout: 'row', align: 'center', wrap: true });
   });
 });

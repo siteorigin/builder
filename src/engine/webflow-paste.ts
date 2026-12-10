@@ -21,7 +21,14 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { declaredTokens } from '@engine/tokens';
 import { insertsInList } from '@engine/semantic-tags';
 import { checkedStyleValue } from '@engine/apply-nodes';
-import { stylesFor, webflowLook, type WebflowBackground, type WebflowLook, type WebflowStyleKind } from '@engine/webflow-styles';
+import {
+  stylesFor,
+  webflowLook,
+  type WebflowBackground,
+  type WebflowFlex,
+  type WebflowLook,
+  type WebflowStyleKind
+} from '@engine/webflow-styles';
 
 /** What Designer's clipboard payload names itself. */
 export const WEBFLOW_TYPE = '@webflow/XscpData';
@@ -212,16 +219,19 @@ export function readWebflow(input: unknown): WebflowReading {
       if (isObj(a) && typeof a._id === 'string' && typeof a.cdnUrl === 'string' && /^https?:\/\//i.test(a.cdnUrl.trim()))
         assetUrls.set(a._id, a.cdnUrl.trim());
   const looks = new Map<string, WebflowLook>();
-  /** The styles of `n`'s base class (the first of its classes that is one) that a node of `kind` takes. */
+  /** The styles of `n`'s base class (the first of its classes that is one), read as an element of its type has them. */
   const lookOf = (n: RawNode): WebflowLook | undefined => {
     const id = Array.isArray(n.classes) ? n.classes.find((c): c is string => typeof c === 'string' && baseStyles.has(c)) : undefined;
     if (id === undefined) return undefined;
-    if (!looks.has(id))
+    const t = typeOf(n);
+    const flex: WebflowFlex | undefined = t === 'HFlex' ? 'row' : t === 'VFlex' ? 'column' : undefined;
+    const key = `${flex ?? ''}:${id}`;
+    if (!looks.has(key))
       looks.set(
-        id,
-        webflowLook(baseStyles.get(id)!, (asset) => assetUrls.get(asset))
+        key,
+        webflowLook(baseStyles.get(id)!, (asset) => assetUrls.get(asset), flex)
       );
-    return looks.get(id);
+    return looks.get(key);
   };
   const styled = (n: RawNode, kind: WebflowStyleKind): Styled => {
     const t = typeOf(n);
@@ -260,7 +270,7 @@ export function readWebflow(input: unknown): WebflowReading {
     const t = typeOf(n);
     if (isSymbol(n)) return 'symbol';
     if (EMBEDS.has(t)) return 'embed';
-    if (IMAGES.has(t) || (!t && (tagOf(n) === 'img' || tagOf(n) === 'figure'))) return 'image';
+    if (IMAGES.has(t) || (!t && tagOf(n) === 'img')) return 'image';
     if (LINKS.has(t)) return 'link';
     if (/^Form/.test(t)) return 'form';
     return 'other';
@@ -308,10 +318,11 @@ export function readWebflow(input: unknown): WebflowReading {
     const alt = RESERVED.test(said) || said.length > TEXT_LIMITS.imageAlt ? '' : said;
     return { kind: 'image', url, alt, ...(said === DECORATIVE ? { decorative: true as const } : {}), ...named(n), ...styled(n, 'image') };
   };
-  /** A container's styles and background picture, from its class. */
+  /** A container's styles and background picture, from its class; a picture it names that the copy can't give, counted. */
   const boxed = (n: RawNode) => {
-    const background = lookOf(n)?.background;
-    return { ...styled(n, 'element'), ...(background ? { background } : {}) };
+    const look = lookOf(n);
+    if (look?.lostPicture) skip('image');
+    return { ...styled(n, 'element'), ...(look?.background ? { background: look.background } : {}) };
   };
   /** A list's items: its own list items as they are, anything else in an item of its own, as a list holds only items. */
   const items = (n: RawNode): WebflowBlock[] =>
@@ -364,7 +375,7 @@ export function readWebflow(input: unknown): WebflowReading {
     // Rich text's own elements have tags rather than Webflow types.
     const tag = t ? '' : tagOf(n);
     if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
-    if (t === 'Paragraph' || tag === 'p') return paragraph(n);
+    if (t === 'Paragraph' || tag === 'p' || tag === 'figcaption') return paragraph(n);
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
     if (IMAGES.has(t) || tag === 'img') return image(n);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
@@ -373,7 +384,8 @@ export function readWebflow(input: unknown): WebflowReading {
         ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), ...boxed(n), children: list }
         : null;
     }
-    if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
+    // Rich text's pictures are figures: the picture, in a div, and its caption.
+    if (STACKS.has(t) || ROWS.has(t) || tag === 'div' || tag === 'figure') {
       const children = blocksIn(n);
       if (!children.length && kids(n).length) return null;
       return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...boxed(n), children };
@@ -440,8 +452,9 @@ export function webflowImages(blocks: WebflowBlock[]): string[] {
 
 /**
  * `blocks` with each picture named by the asset `assetOf` says its address became, and how many pictures had none: an
- * image without one is left out, with a container that held nothing else, and a background without one is dropped
- * from its container, which keeps its colour and the rest of its styles. A container empty in Webflow stays.
+ * image without one is left out, with a container that held nothing else and has no picture of its own, and a
+ * background without one is dropped from its container, which keeps its colour and the rest of its styles. A container
+ * empty in Webflow stays.
  */
 export function placeWebflowImages(
   blocks: WebflowBlock[],
@@ -459,10 +472,11 @@ export function placeWebflowImages(
       const p = place(c);
       return p ? [p] : [];
     });
-    if (b.children.length && !children.length) return null;
     const { background, ...rest } = b;
     const assetId = background && assetOf(background.url);
     if (background && !assetId) missing++;
+    // Emptied by what was left out, it goes too, unless it still shows its own picture.
+    if (b.children.length && !children.length && !assetId) return null;
     return { ...rest, children, ...(background && assetId ? { background: { ...background, assetId } } : {}) };
   };
   const out = blocks.flatMap((b) => {

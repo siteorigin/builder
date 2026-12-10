@@ -143,7 +143,7 @@ function missingText(missing: number, why?: string): string {
  * Paste `text`, a Webflow Designer payload, where Insert puts things now, as one change, its pictures brought into
  * Assets first. Resolves to whether it was added, and if not, why, to say beside the paste target: none when the project
  * refused the change, which says why itself, or when `signal` called the paste off. `onImages` hears how many pictures
- * are being downloaded, before they are.
+ * are being downloaded, before they are, and 0 once they are in Assets and the section itself is being added.
  */
 export async function pasteWebflow(
   text: string,
@@ -167,27 +167,42 @@ export async function pasteWebflow(
     brought = await bringImages(urls, opening, signal);
   }
   if (signal.aborted || !still(opening)) return { added: false };
-  // Planned on the project as it is now, with its new pictures: the paste goes where Insert would put it now.
-  const snap = getState().snapshot!;
-  const place = webflowPlace(snap);
-  if (!place.at) return { added: false, error: place.reason };
-  const assets = snap.state.assets.assets;
-  const placed = placeWebflowImages(read.blocks, (url) => {
-    const id = brought.assets.get(url);
-    return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' ? id : undefined;
-  });
+  // The pictures are in Assets: what is left is the section's own change, which nothing calls off once it is sent.
+  if (urls.length && !remote) onImages?.(0);
   const why = remote ? 'a collaborator in a live session can’t add images to Assets' : brought.problem;
-  if (!placed.blocks.length)
-    return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
-  const root = newId('n');
-  const ops = webflowOps(snap.state, place.at, placed.blocks, root);
-  // A collaborator's change in a live session carries at most so many operations.
-  if (remote && ops.length > LIVE_BATCH_MAX_OPERATIONS)
-    return {
-      added: false,
-      error: 'As a collaborator, you can paste a smaller part of a Webflow page at a time. Copy fewer elements in Webflow.'
-    };
-  const note = [skippedText(read.skipped), missingText(placed.missing, why)].filter(Boolean).join(' ');
-  const added = await insertMade(ops, root, root, WEBFLOW_NAME, 'element', place.at, snap, { note, studio: true });
-  return added ? { added: true } : { added: false };
+  // Planned on the project as it is now, with its new pictures: the paste goes where Insert would put it now. The
+  // project may move on before it lands (the pictures' own copies arrive as a change of their own): it is planned
+  // again on the project's own copy, up to twice.
+  let snap: ProjectSnapshot | null = getState().snapshot;
+  for (let tries = 0; snap && snap.workspaceKey === opening && still(opening); tries++) {
+    const place = webflowPlace(snap);
+    if (!place.at) return { added: false, error: place.reason };
+    const assets = snap.state.assets.assets;
+    const lost = new Set((snap.missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId));
+    const placed = placeWebflowImages(read.blocks, (url) => {
+      const id = brought.assets.get(url);
+      return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' && !lost.has(id) ? id : undefined;
+    });
+    if (!placed.blocks.length)
+      return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
+    const root = newId('n');
+    const ops = webflowOps(snap.state, place.at, placed.blocks, root);
+    // A collaborator's change in a live session carries at most so many operations.
+    if (remote && ops.length > LIVE_BATCH_MAX_OPERATIONS)
+      return {
+        added: false,
+        error: 'As a collaborator, you can paste a smaller part of a Webflow page at a time. Copy fewer elements in Webflow.'
+      };
+    const note = [skippedText(read.skipped), missingText(placed.missing, why)].filter(Boolean).join(' ');
+    let stale = false;
+    const added = await insertMade(ops, root, root, WEBFLOW_NAME, 'element', place.at, snap, {
+      note,
+      studio: true,
+      ...(tries < 2 ? { onStale: () => (stale = true) } : {})
+    });
+    if (added) return { added: true };
+    if (!stale) return { added: false };
+    snap = await api.project.snapshot().catch(() => null);
+  }
+  return { added: false };
 }

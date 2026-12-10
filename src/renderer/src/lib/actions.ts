@@ -1275,7 +1275,8 @@ export async function insertHere(
  * once it lands: planned on the project as `snap` had it, selected with the arrival cue, and said where it went with an
  * Undo. `tile`: as insertHere's. `note`: said after where it went (what a paste from Webflow left out, #5385).
  * `studio`: selected in the design Component Studio edits too, while the author is still in it, as a click on an
- * Insert tile there is (a canvas drop there leaves the selection as it was).
+ * Insert tile there is (a canvas drop there leaves the selection as it was). `onStale`: heard, rather than said, when
+ * the project moved on from `snap` before the change reached it, for the caller to plan it again (#5389).
  */
 export async function insertMade(
   ops: EditOperation[],
@@ -1285,7 +1286,7 @@ export async function insertMade(
   role: InsertRole,
   at: InsertAt,
   snap: ProjectSnapshot,
-  { tile, note = '', studio = false }: { tile?: unknown; note?: string; studio?: boolean } = {}
+  { tile, note = '', studio = false, onStale }: { tile?: unknown; note?: string; studio?: boolean; onStale?: () => void } = {}
 ): Promise<boolean> {
   if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
   const w = whereFor(snap.state, at, role);
@@ -1299,7 +1300,8 @@ export async function insertMade(
   const r = await saveWithStandIns(
     snap.state,
     ops,
-    () => commitOps(ops, `Insert ${name} ${placeWords(snap.state, at.owner)}`, undefined, snap.revision),
+    () =>
+      commitOps(ops, `Insert ${name} ${placeWords(snap.state, at.owner)}`, undefined, snap.revision, onStale ? { replanStale: true } : {}),
     (shown) => {
       const d = shownDesc(shown, ref.nodeId);
       const s = getState();
@@ -1312,6 +1314,7 @@ export async function insertMade(
   );
   if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) {
     back();
+    if (r && !r.ok && r.error?.code === 'STALE_REVISION') onStale?.();
     return false;
   }
   const id = r.results?.some((x) => x?.nodeId === named) ? select : undefined;

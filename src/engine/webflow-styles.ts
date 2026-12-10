@@ -10,7 +10,7 @@
  */
 import type { BackgroundRepeat, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, splitTop, styleSetFor, validateStyleValue } from '@shared/styles';
-import { formatBorder, parseBorder } from '@shared/css-parts';
+import { BORDER_LINES, formatBorder, parseBorder } from '@shared/css-parts';
 import { parseFocus } from '@shared/focus';
 
 /** The most declarations read from one class: far past any Designer writes. */
@@ -30,7 +30,12 @@ export interface WebflowBackground {
 export interface WebflowLook {
   styles: Record<string, StyleValue>;
   background?: WebflowBackground;
+  /** The class's background is a picture of the site's that the copy doesn't say the address of: it can't come across. */
+  lostPicture?: true;
 }
+
+/** How an element lays out its children by its Webflow type, before its class says anything: an H Flex's or V Flex's. */
+export type WebflowFlex = 'row' | 'column';
 
 /** What kind of Builder node a style goes on: a container, a heading or paragraph, or an image. */
 export type WebflowStyleKind = 'element' | 'text' | 'image';
@@ -104,8 +109,29 @@ function fourWays(value: string): [string, string, string, string] | null {
   const [a, b = a, c = a, d = b] = w;
   return [a, b, c, d];
 }
-/** Flexbox's and Grid's start and end, as Builder's controls name them. */
-const placement = (v: string) => (v === 'flex-start' ? 'start' : v === 'flex-end' ? 'end' : v);
+/**
+ * Flexbox's and Grid's start and end, as Builder's controls name them. Space around and space evenly have no control:
+ * spacing the children out, as space between does, is nearer than leaving them at the start.
+ */
+const placement = (v: string) =>
+  v === 'flex-start' ? 'start' : v === 'flex-end' ? 'end' : v === 'space-around' || v === 'space-evenly' ? 'space-between' : v;
+/** Every value of a shorthand that its own control takes, or null when one isn't (CSS ignores such a declaration whole). */
+const each = (values: string[] | null, prop: string) => (values?.every((v) => validateStyleValue(prop, v) === null) ? values : null);
+const LINE_WORDS = new Set<string>([...BORDER_LINES, 'none', 'hidden']);
+/**
+ * A border shorthand's width, line and colour, each as CSS sets it when the shorthand leaves it out: no line, the
+ * text's colour, and a keyword's width (left unset, which no field shows). Checked once the sides are put together.
+ */
+function borderWords(value: string): { width?: string; style: string; color: string } {
+  const out: { width?: string; style: string; color: string } = { style: 'none', color: 'currentcolor' };
+  for (const word of words(value)) {
+    const lower = word.toLowerCase();
+    if (LINE_WORDS.has(lower)) out.style = lower;
+    else if (/^[+-]?(?:\d|\.\d)/.test(word)) out.width = word;
+    else if (!/^(?:thin|medium|thick)$/.test(lower)) out.color = word;
+  }
+  return out;
+}
 /** A picture's address: Designer's asset reference, or one url(). */
 function pictureOf(value: string, assetUrl: (id: string) => string | undefined): string | undefined {
   const s = value.trim();
@@ -119,11 +145,14 @@ function pictureOf(value: string, assetUrl: (id: string) => string | undefined):
 /**
  * A class's `styleLess` made into Builder styles: the later of two declarations for the same thing wins, as in CSS,
  * and a shorthand counts only when all of it can be read. `assetUrl` gives the address of the picture Designer names
- * by asset ID. What Builder can't take is left out; nothing here is checked against an element yet (see `stylesFor`).
+ * by asset ID; `flex`, how the element lays out by its type. What Builder can't take is left out; nothing here is
+ * checked against an element yet (see `stylesFor`).
  */
-export function webflowLook(styleLess: string, assetUrl: (id: string) => string | undefined): WebflowLook {
-  let display: string | undefined;
-  let direction: string | undefined;
+export function webflowLook(styleLess: string, assetUrl: (id: string) => string | undefined, flex?: WebflowFlex): WebflowLook {
+  // An H Flex or V Flex is a flexbox by its type: its class's alignment and wrap count without saying so again.
+  let display: string | undefined = flex ? 'flex' : undefined;
+  let direction: string | undefined = flex;
+  let lostPicture = false;
   let wrap: boolean | undefined;
   const plain: Record<string, string> = {};
   const gap: { row?: string; column?: string } = {};
@@ -134,7 +163,7 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
 
   for (const [prop, value] of parseStyleLess(styleLess)) {
     // Designer's variables and raw text name nothing Builder has; nor does a value this long or marked important.
-    if (value.length > MAX_VALUE || /@var_|@raw<\||var\(|!important/i.test(value)) continue;
+    if (value.length > MAX_VALUE || /@var_|@raw<\||var\(|!\s*important\s*$/i.test(value)) continue;
     const v = value.toLowerCase();
     const side = /^(?:padding|border)-(top|right|bottom|left)(?:-(width|style|color))?$/.exec(prop);
     const corner = /^border-(top-left|top-right|bottom-right|bottom-left)-radius$/.exec(prop);
@@ -146,12 +175,12 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
     else if (prop === 'grid-template-columns') plain.gridTemplate = value;
     else if (prop === 'grid-template-rows') plain.gridTemplateRows = value;
     else if (prop === 'gap' || prop === 'grid-gap') {
-      const w = words(value);
-      if (w.length === 1 || w.length === 2) [gap.row, gap.column] = [w[0], w[1] ?? w[0]];
+      const w = each(words(value), 'gap');
+      if (w && (w.length === 1 || w.length === 2)) [gap.row, gap.column] = [w[0], w[1] ?? w[0]];
     } else if (prop === 'row-gap' || prop === 'grid-row-gap') gap.row = value;
     else if (prop === 'column-gap' || prop === 'grid-column-gap') gap.column = value;
     else if (prop === 'padding') {
-      const four = fourWays(value);
+      const four = each(fourWays(value), PADDING.top);
       if (four) SIDES.forEach((s, i) => (padding[s] = four[i]));
     } else if (side && prop.startsWith('padding')) padding[side[1] as Side] = value;
     else if (prop === 'max-width') plain.maxWidth = value;
@@ -166,25 +195,23 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
     else if (prop === 'color') plain.color = value;
     else if (prop === 'background-color') plain.background = value;
     else if (prop === 'background-image') {
-      // One picture: several layers, or a picture with a gradient, are left out whole.
+      // One picture: several layers, or a picture with a gradient, are left out whole. Its size and place stay.
       const url = v === 'none' ? undefined : pictureOf(value, assetUrl);
-      background = url ? { ...background, url } : {};
+      background = { ...background, url };
+      lostPicture = !url && /^@img_/i.test(value.trim());
     } else if (prop === 'background-size') background.size = v;
     else if (prop === 'background-repeat') background.repeat = v;
     else if (prop === 'background-position') background.position = v;
-    else if (prop === 'border') {
-      const parts = v === 'none' || v === '0' ? null : parseBorder(value);
-      for (const s of SIDES) border[s] = parts ? { width: parts.width, style: parts.line, color: parts.color } : { style: 'none' };
-    } else if (prop === 'border-width' || prop === 'border-style' || prop === 'border-color') {
+    else if (prop === 'border') for (const s of SIDES) border[s] = borderWords(value);
+    else if (prop === 'border-width' || prop === 'border-style' || prop === 'border-color') {
       const four = fourWays(value);
       const key = prop.slice(7) as 'width' | 'style' | 'color';
       if (four) SIDES.forEach((s, i) => (border[s][key] = four[i]));
     } else if (side && side[2]) border[side[1] as Side][side[2] as 'width' | 'style' | 'color'] = value;
-    else if (side) {
-      const parts = v === 'none' || v === '0' ? null : parseBorder(value);
-      border[side[1] as Side] = parts ? { width: parts.width, style: parts.line, color: parts.color } : { style: 'none' };
-    } else if (prop === 'border-radius') {
-      const four = value.includes('/') ? null : fourWays(value);
+    else if (side) border[side[1] as Side] = borderWords(value);
+    else if (prop === 'border-radius') {
+      // Elliptical corners (a slash between their two radii) have no control.
+      const four = splitTop(value, (ch) => ch === '/').length > 1 ? null : fourWays(value);
       if (four) CORNERS.forEach((c, i) => (radius[c] = four[i]));
     } else if (corner) radius[corner[1] as Corner] = words(value).length === 1 ? value : '';
   }
@@ -224,15 +251,19 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
   if (corners.every((c) => c && c === corners[0])) styles.radius = corners[0]!;
   else CORNERS.forEach((c, i) => corners[i] && (styles[RADIUS[c]] = corners[i]!));
 
-  const look: WebflowLook = { styles };
+  const look: WebflowLook = { styles, ...(lostPicture ? { lostPicture: true as const } : {}) };
   if (background.url) {
     const size =
       background.size === 'cover' || background.size === 'contain' ? background.size : background.size === 'auto' ? 'tile' : undefined;
-    const repeat = (['repeat', 'repeat-x', 'repeat-y', 'no-repeat'] as const).find((r) => r === background.repeat);
-    const position = background.position && parseFocus(background.position) !== null ? background.position : undefined;
+    const declared = (['repeat', 'repeat-x', 'repeat-y', 'no-repeat'] as const).find((r) => r === background.repeat);
+    const placed = background.position && parseFocus(background.position) !== null ? background.position : undefined;
+    // CSS draws a picture at its own size, from the top left corner and tiled, unless the class says otherwise; a
+    // picture Builder fits to the box it centres once, so a fitted one says where CSS would have put it.
+    const fitted = size === 'cover' || size === 'contain';
+    const repeat = declared ?? (size === 'contain' ? 'repeat' : undefined);
+    const position = placed ?? (fitted && background.position === undefined ? '0% 0%' : undefined);
     look.background = {
       url: background.url,
-      // CSS draws a picture at its own size, tiled, unless the class says otherwise.
       size: size ?? 'tile',
       ...(repeat ? { repeat } : {}),
       ...(position ? { position } : {})
