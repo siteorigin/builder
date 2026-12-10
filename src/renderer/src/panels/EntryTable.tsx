@@ -13,13 +13,13 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
-import { commitOps, confirmDialog, getState, toast } from '../store';
+import { commitOps, confirmDialog, getState, markDraft, toast } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
-import { setDraft } from '../lib/pending';
+import { trackApply } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -37,6 +37,9 @@ export interface EntryTableApi {
   cell(entryId: string): HTMLElement | null;
   /** An entry's row, put in the page first, for where the table is scrolled to; focus stays where it is. */
   row(entryId: string): HTMLElement | null;
+  /** A cell keeps a value it refused or that changed meanwhile: focused, with true, so the table is not left until the
+   *  author saves or puts it back. */
+  held(): boolean;
 }
 
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
@@ -164,28 +167,58 @@ export function EntryTable({
     editingRef.current = next;
     setEditingState(next);
     const open = !!next && (next.value !== next.initial || !!next.error);
-    setDraft(draftKey, open, open ? (next.error ?? 'A table cell you changed has not been saved.') : undefined);
+    markDraft(draftKey, open, open ? (next.error ?? 'A table cell you changed has not been saved.') : undefined);
   };
-  useEffect(() => () => void setDraft(draftKey, false), [draftKey]);
+  const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   const tokens = useRef(0);
   const live = useRef(true);
-  useEffect(() => () => void (live.current = false), []);
+  /** What the author typed into a cell and the table let go of unsaved (its view changed, its list closed): said so. */
+  const lost = (ed: Editing) => {
+    const label = columns.find((c) => c.key === ed.column)?.label ?? 'A cell';
+    const title = entryOf(ed.entryId)?.title;
+    toast(title ? `Your change to ${label} for “${title}” wasn’t saved.` : `Your change to ${label} wasn’t saved.`, 'error');
+  };
+  useEffect(
+    () => () => {
+      live.current = false;
+      const ed = editingRef.current;
+      // One still saving says so itself if it fails; one refused or changed meanwhile is gone with the table.
+      if (ed && !ed.busy && (ed.error || ed.value !== ed.initial)) lost(ed);
+      markDraft(draftKey, false);
+    },
+    [draftKey]
+  );
   const grid = useMemo(() => [null, ...columns] as const, [columns]);
-  const ids = useMemo(() => rows.map((r) => r.id), [rows]);
+  /**
+   * The rows shown: the find's and filter's, with the row whose cell is being changed kept where it was while they would
+   * drop it (another's change, or this one, moved it out of the find), until the edit ends, so nothing typed goes unseen.
+   */
+  const shownRef = useRef<readonly PostRow[]>(rows);
+  const shownRows = useMemo(() => {
+    const id = editing?.entryId;
+    const e = id ? entryOf(id) : undefined;
+    if (!id || !e || rows.some((r) => r.id === id)) return rows;
+    const was = shownRef.current.findIndex((r) => r.id === id);
+    if (was < 0) return rows;
+    const at = Math.min(was, rows.length);
+    return [...rows.slice(0, at), { ...shownRef.current[was], title: e.title, draft: e.draft !== false }, ...rows.slice(at)];
+  }, [rows, editing?.entryId, collection]);
+  shownRef.current = shownRows;
+  const ids = useMemo(() => shownRows.map((r) => r.id), [shownRows]);
   /** The rows as shown now, for what runs after a save has landed and the table has drawn again. */
   const idsRef = useRef(ids);
   idsRef.current = ids;
   // The row it was on gone (a find, a filter, a delete): the one now in its place, or the headings.
   const activeRow = active.row === HEAD || ids.includes(active.row) ? active.row : (ids[0] ?? HEAD);
   const activeCol = Math.min(active.col, grid.length - 1);
-  // A cell being changed whose row has gone (deleted, filtered out, synced) is let go of: nothing is written to another.
-  // So is one no longer this author's to change (a live session paused, the collection synced, the entry published).
+  // A cell being changed whose entry has gone (deleted) is let go of: nothing is written to another. So is one no longer
+  // this author's to change (a live session paused, the collection synced, the entry published), said when it held a change.
   useEffect(() => {
-    if (editing && (!ids.includes(editing.entryId) || !canEdit(editing.entryId, columns.find((c) => c.key === editing.column) ?? null)))
-      setEditing(null);
+    if (!editing || canEdit(editing.entryId, columns.find((c) => c.key === editing.column) ?? null)) return;
+    if (entryOf(editing.entryId) && !editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing);
+    setEditing(null);
   });
 
-  const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   const canEdit = (id: string, col: EntryColumn | null) => {
     const e = entryOf(id);
     return !!col && !!e && cellEditable(access, col, e);
@@ -207,7 +240,15 @@ export function EntryTable({
   };
   useImperativeHandle(api, () => ({
     cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)),
-    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null
+    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null,
+    held: () => {
+      const ed = editingRef.current;
+      if (!ed?.error) return false;
+      const col = grid.findIndex((c) => c?.key === ed.column);
+      setActive({ row: ed.entryId, col });
+      focusCell(ed.entryId, col);
+      return true;
+    }
   }));
 
   /**
@@ -217,7 +258,22 @@ export function EntryTable({
    * says the edit was put back meanwhile. `reason` is said beside the cell, its value kept; `conflict` is what the cell
    * holds now; `done` when it was saved or needed no change.
    */
-  const save = async (
+  const save = (
+    entryId: string,
+    column: string,
+    input: string | boolean,
+    expected?: { value: unknown },
+    wanted: () => boolean = () => true
+  ) => {
+    // Followed as one change, its waits and second try too, so saving the project and leaving it wait for all of it.
+    const p = trySave(entryId, column, input, expected, wanted);
+    trackApply(
+      p.then(() => ({ ok: true })),
+      false
+    );
+    return p;
+  };
+  const trySave = async (
     entryId: string,
     column: string,
     input: string | boolean,
@@ -321,7 +377,9 @@ export function EntryTable({
         { value: ed.from },
         () => editingRef.current?.token === ed.token
       );
-      if (!live.current || editingRef.current?.token !== ed.token) return;
+      // The table gone meanwhile (its view changed, its list closed): a refusal has nowhere to keep the value, so it is said.
+      if (!live.current) return void (r.reason && lost(ed));
+      if (editingRef.current?.token !== ed.token) return;
       // Refused, its value kept to correct; changed meanwhile, saving again replaces what it holds now.
       // Once told of a change meanwhile, a blur never replaces it, whatever is refused after: only Enter or Tab does.
       if (r.reason)
@@ -666,7 +724,7 @@ export function EntryTable({
         </thead>
       )
     },
-    { key: 'rows', rows: rows.map((r, i) => ({ key: r.id, kind: 'row', r, i })), props: {} }
+    { key: 'rows', rows: shownRows.map((r, i) => ({ key: r.id, kind: 'row', r, i })), props: {} }
   ];
 
   // Back from an entry: its row's way in, in view.
@@ -683,7 +741,7 @@ export function EntryTable({
         className="entry-table"
         style={{ width: total, minWidth: '100%' }}
         aria-label={`${collection.settings.name}, a row for each ${noun}`}
-        aria-rowcount={rows.length + 1}
+        aria-rowcount={shownRows.length + 1}
         aria-colcount={grid.length}
         aria-readonly={access === 'none' ? true : undefined}
         keep={[activeRow === HEAD ? null : activeRow, editing?.entryId]}

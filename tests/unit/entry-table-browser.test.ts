@@ -34,7 +34,6 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
-  `import { draftCount } from ${src('renderer/src/lib/pending')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let root = null;',
@@ -63,7 +62,7 @@ const ENTRY = [
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null,',
   // Edits typed and not saved, as Save and Close Project count them.
-  '  drafts: () => draftCount()',
+  '  drafts: () => useStore.getState().drafting',
   '};'
 ].join('\n');
 
@@ -311,6 +310,46 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
     expect(await batches()).toHaveLength(3);
+  });
+
+  it('keeps a row being changed while the find would drop it, and a cell it refused when List is chosen', async () => {
+    await mount();
+    await toTable();
+    const years = await colOf('Years');
+    await page.locator('input[aria-label^="Find "]').fill('Potter');
+    await expect.poll(async () => (await drawnRows()).length).toBeGreaterThan(1);
+    const [first, second] = await drawnRows();
+    await cell(first, years).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('21');
+    // Someone else moves it out of the find: it stays where it was, the value typed still in it.
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: first, values: { role: 'Glazer' } });
+    await frames();
+    expect((await drawnRows()).slice(0, 2)).toEqual([first, second]);
+    expect(await cell(first, years).locator('input').inputValue()).toBe('21');
+    expect(await focused()).toEqual({ entry: first, col: years, editor: true });
+    // Saved, it goes, as the find says.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('value', { entryId: first, field: 'years' })).toBe(21);
+    await expect.poll(drawnRows).not.toContain(first);
+    // A value refused is kept: choosing List says so and goes back to it.
+    await cell(second, years).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('many');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(second, years).locator('[role="alert"]').count()).toBe(1);
+    expect(await so('drafts')).toBe(1);
+    await page.getByRole('radio', { name: 'List' }).click();
+    await expect.poll(focused).toEqual({ entry: second, col: years, editor: true });
+    expect(await grid().count()).toBe(1);
+    expect(await cell(second, years).locator('input').inputValue()).toBe('many');
+    // Put back, the table can be left.
+    await page.keyboard.press('Escape');
+    expect(await so('drafts')).toBe(0);
+    await page.getByRole('radio', { name: 'List' }).click();
+    await expect.poll(() => grid().count()).toBe(0);
   });
 
   it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {
