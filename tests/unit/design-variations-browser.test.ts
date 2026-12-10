@@ -1127,7 +1127,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Opened and closed, what is ticked stays ticked, and a long value is clipped with its whole in the tooltip.
     await showColors.click();
     expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(true);
-    expect(await colors.locator('[data-adopt-style="color.brand"] .adopt-clip').first().getAttribute('title')).toBe('#123456');
+    // A value is one line, never wrapped (#5436): its row keeps the height of a short one.
+    const value = colors.locator('[data-adopt-style="color.brand"] .adopt-clip').first();
+    expect(await value.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
     await colors.getByRole('button', { name: 'Hide colors changes' }).click();
     expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
     await showColors.click();

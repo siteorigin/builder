@@ -13,6 +13,7 @@ import type { TokenChange } from '@shared/design-diff';
 import { otherThemeRefusal, type AdoptVariationResult, type VariationReview } from '@shared/variation-adopt';
 import { api, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import {
   NO_PICKS,
   PALETTE_LABELS,
@@ -473,9 +474,11 @@ function Values({ change }: { change: TokenChange }) {
     ) : (
       <>
         {change.group === 'color' && <span className="adopt-swatch" style={{ '--chip': v } as CSSProperties} aria-hidden="true" />}
-        <span className={family ? 'adopt-clip' : 'adopt-clip mono'} title={family ?? v} tabIndex={0}>
-          {family ?? v}
-        </span>
+        <Tooltip label={family ?? v} clipped>
+          <span className={family ? 'adopt-clip' : 'adopt-clip mono'} tabIndex={0}>
+            {family ?? v}
+          </span>
+        </Tooltip>
       </>
     );
   return (
