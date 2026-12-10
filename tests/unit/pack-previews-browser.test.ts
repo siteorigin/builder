@@ -686,40 +686,43 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       .png()
       .toBuffer();
     const url = `data:image/png;base64,${noise.toString('base64')}`;
+    // Half the usual width, so at twice its CSS pixels the picture is as many pixels as a 1× capture of the usual
+    // width, and its many encodes stay quick.
+    const narrow = { ...screen, width: 640, maxHeight: 4000 };
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 2 });
+      const page = await browser.newPage({ viewport: { width: narrow.width, height: narrow.height }, deviceScaleFactor: 2 });
       await page.setContent(
         site(Array.from({ length: 6 }, () => `<section style="height:400px;background:url(${url})"></section>`).join(''))
       );
-      // Allowed all it weighs (more than 4 MB at twice its CSS pixels), it is kept whole at the first quality.
-      const whole = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: 64 * 1024 * 1024 });
+      // Allowed all it weighs, it is kept whole at the first quality.
+      const whole = await capturePage(page, { ...narrow, maxBytes: 64 * 1024 * 1024 });
       expect(whole.height).toBe(whole.pageHeight);
       // The whole page at each quality, as the capture encodes it.
       const png = await page.screenshot({
         fullPage: true,
         type: 'png',
-        clip: { x: 0, y: 0, width: screen.width, height: whole.pageHeight },
+        clip: { x: 0, y: 0, width: narrow.width, height: whole.pageHeight },
         scale: 'device'
       });
       const at = await Promise.all([80, 72, 64, 56].map((quality) => sharp(png).webp({ quality, effort: 6 }).toBuffer()));
       expect(at[0].length).toBeGreaterThan(at[1].length);
       expect(whole.webp.equals(at[0])).toBe(true);
       // Allowed what it weighs at 72, it is kept whole at 72: the first quality, in turn, within its weight.
-      const lower = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: at[1].length });
+      const lower = await capturePage(page, { ...narrow, maxBytes: at[1].length });
       expect(lower.height).toBe(whole.pageHeight);
       expect(lower.webp.equals(at[1])).toBe(true);
       // Allowed less than it weighs at any quality, it is cut a quarter shorter, at the end of a section: sections end
       // at 460, 860, 1260, 1660, 2060 and 2460, and 1660 is the last in the quarter above 1920.
       expect(whole.pageHeight).toBe(60 + 6 * 400 + 100);
       const least = Math.min(...at.map((b) => b.length)) - 1;
-      const shorter = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: least });
+      const shorter = await capturePage(page, { ...narrow, maxBytes: least });
       expect(shorter.height).toBe(1660);
       expect(shorter.webp.length).toBeLessThanOrEqual(least);
       // Cut from the whole picture in its own pixels: all of its width, and twice the CSS pixels it keeps.
       const kept = await sharp(shorter.webp).metadata();
-      expect([kept.width, kept.height]).toEqual([2560, 3320]);
-      await expect(capturePage(page, { ...screen, maxHeight: 4000, maxBytes: 1024 })).rejects.toThrow(
+      expect([kept.width, kept.height]).toEqual([1280, 3320]);
+      await expect(capturePage(page, { ...narrow, maxBytes: 1024 })).rejects.toThrow(
         /its first screen weighs more than the 1 KB a capture may, at every quality\./
       );
     } finally {
