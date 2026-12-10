@@ -107,6 +107,7 @@ import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
 
 /** How long a pointer rests on a page's row before the preview compiles that page (see warmPage). */
@@ -282,6 +283,10 @@ export function PagesPanel() {
   const canEdit = !!snap && !snap.readOnly;
   // Whether a page is published, and the site's own settings, stay with the host (shared/live/capabilities.ts).
   const hostOnly = canEdit && !guest;
+  // Content mode (#2403) keeps how the site is arranged: no page is added, copied, moved, published, made Home, put in
+  // or out of the header menu or deleted, though its title and search details still change (pipeline/content-mode.ts).
+  const locked = contentMode(snap);
+  const arrange = canEdit && !locked;
   const aiOffered = useStore(aiHandoffOffered);
   const role = useStore(shellRole);
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
@@ -377,7 +382,7 @@ export function PagesPanel() {
   const following = !!movedIn && followsPageOrder(movedIn.state);
   const orderPlan = inMenu && !following ? headerOrderPlan(movedIn!.state) : null;
   const noteRef = useRef<HTMLDivElement>(null);
-  const noteShown = !!(canEdit && orderPlan);
+  const noteShown = !!(arrange && orderPlan);
   useEffect(() => {
     if (!lastMove) return;
     if (snap?.workspaceKey !== lastMove.opening) return setLastMove(null);
@@ -407,7 +412,7 @@ export function PagesPanel() {
   // Select mode (#4654): the pages picked to delete together, in the opening they were picked in, and the row a
   // Shift+click range starts from. Null while Pages isn't selecting; only someone who can change the pages selects.
   const [picking, setPicking] = useState<{ opening: string; ids: ReadonlySet<string>; anchor: string | null } | null>(null);
-  const selecting = !!picking && !!snap && picking.opening === snap.workspaceKey && canEdit;
+  const selecting = !!picking && !!snap && picking.opening === snap.workspaceKey && arrange;
   // Another project opened, or editing paused or ended: Select mode ends with it.
   useEffect(() => {
     if (picking && !selecting) setPicking(null);
@@ -620,29 +625,31 @@ export function PagesPanel() {
   };
   useEffect(() => {
     const open = () => {
-      const held = getState().snapshot?.readOnly;
-      if (held) return toast(held.reason, 'info');
+      const now = getState().snapshot;
+      if (now?.readOnly) return toast(now.readOnly.reason, 'info');
+      if (contentMode(now)) return toast(`Adding a page changes how the site is arranged. ${CONTENT_MODE_UNLOCK}`, 'info');
       openForm();
     };
     window.addEventListener('builder-add-page', open);
     return () => window.removeEventListener('builder-add-page', open);
   }, []);
   // Editing paused or ended with the form open: an empty form goes, a typed title waits for editing to come back.
+  // Content mode turned on takes the form whatever is in it: no page is added until the design is unlocked.
   useEffect(() => {
-    if (canEdit || !adding || title.trim()) return;
+    if (arrange || !adding || (!locked && title.trim())) return;
     const focusWasIn = !!formRef.current?.contains(document.activeElement);
     closeForm();
     // Focus goes back to the list rather than to nothing.
     if (focusWasIn) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
-  }, [canEdit, adding]);
+  }, [arrange, adding]);
   // A drag under way is over: editing coming back before the drop must not bring it back to life.
   useEffect(() => {
-    if (!canEdit) endDrag();
-  }, [canEdit]);
+    if (!arrange) endDrag();
+  }, [arrange]);
   // An open row menu was built for what could be changed then.
   useEffect(() => {
     if (menu.isOpen && menuFor) menu.close();
-  }, [canEdit, hostOnly, aiOffered, role]);
+  }, [canEdit, hostOnly, locked, aiOffered, role]);
   useEffect(() => {
     if (!justAdded) return;
     const t = setTimeout(() => setJustAdded(null), 1600);
@@ -858,7 +865,7 @@ export function PagesPanel() {
   const pickable = (id: string) => id !== homeId && !context?.has(id);
   /** Start Select mode, with `first` picked when it can be. */
   const startPicking = (first?: string) => {
-    if (!canEdit) return;
+    if (!arrange) return;
     // A click waiting to open its page is let go: Select mode opens nothing.
     clicks.drop();
     window.clearTimeout(hoverTimer.current);
@@ -1031,7 +1038,7 @@ export function PagesPanel() {
     closeForm();
     if (from && order.includes(from))
       requestAnimationFrame(() => (rowEl(from)?.scrollIntoView({ block: 'nearest' }), rowEl(from)?.focus({ preventScroll: true })));
-    else refocus(canEdit ? '.pages-head-add' : `[data-page="${tabStop}"]`);
+    else refocus(arrange ? '.pages-head-add' : `[data-page="${tabStop}"]`);
   };
   const parent = parentId && st.pages[parentId] && levels(st.pages[parentId].route) < MAX_DEPTH ? st.pages[parentId] : null;
   const { route: newRoute, base: newBase, reserved: newReserved } = newPageRoute(st, title, parent?.route ?? '/');
@@ -1104,7 +1111,7 @@ export function PagesPanel() {
   };
   const add = async () => {
     const t = title.trim();
-    if (!t || creating || titleOver || !canEdit) return;
+    if (!t || creating || titleOver || !arrange) return;
     setCreating(true);
     // The layout's sample pictures are added to the library with the page, in the same step (#4055).
     const chosen = parseOfferKey(starter);
@@ -1317,13 +1324,13 @@ export function PagesPanel() {
             ]
           : []),
         // Home is the top level itself, and an address four levels down has no room for another.
-        ...(!canEdit || isHome || levels(st.pages[id].route) >= MAX_DEPTH
+        ...(!arrange || isHome || levels(st.pages[id].route) >= MAX_DEPTH
           ? []
           : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
-        ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
+        ...(arrange ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
         // The page's version in another language, copied, linked and given its address in one step (#4164). Setting a
         // page's language and linking translations are the host's.
-        ...(hostOnly && !contentMode(snap)
+        ...(hostOnly && !locked
           ? [
               {
                 label: 'Add translation…',
@@ -1333,11 +1340,11 @@ export function PagesPanel() {
             ]
           : []),
         // A working copy of a published page stays out of the website until it is published.
-        ...(!hostOnly || draft
+        ...(!hostOnly || locked || draft
           ? []
           : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
         // The Home page is always published, so a draft is published before it can be Home.
-        ...(!canEdit || isHome
+        ...(!arrange || isHome
           ? []
           : [
               {
@@ -1348,7 +1355,7 @@ export function PagesPanel() {
                 onSelect: () => setState({ modal: { kind: 'set-home', pageId: id } })
               }
             ]),
-        ...(!hostOnly || isHome
+        ...(!hostOnly || locked || isHome
           ? []
           : [
               draft
@@ -1367,7 +1374,7 @@ export function PagesPanel() {
                   }
             ]),
         // The header menu of the page's language: its link is added or taken out here, as one step.
-        ...(canEdit
+        ...(arrange
           ? [
               (() => {
                 const inMenu = pageHeaderMenu(st, st.pages[id]);
@@ -1400,7 +1407,7 @@ export function PagesPanel() {
         ...(!guest && useStore.getState().settings?.developerMode
           ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }]
           : []),
-        ...(canEdit
+        ...(arrange
           ? [
               // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
               { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
@@ -1466,7 +1473,7 @@ export function PagesPanel() {
   // section; the line's dot sits at the depth the page will have there.
   const dragBlock = dragId ? blockOf(order, place, dragId) : [];
   const dropped = (id: string, at: string, after: boolean) => moved(st, order, place, id, dropOn(order, place, folded, at, after), after);
-  const dropTarget = (id: string, after: boolean) => (canEdit && dragId && dropped(dragId, id, after) ? { id, after } : null);
+  const dropTarget = (id: string, after: boolean) => (arrange && dragId && dropped(dragId, id, after) ? { id, after } : null);
   const dropDepth = dragId ? depthOf(dragId) : 0;
 
   const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1556,7 +1563,7 @@ export function PagesPanel() {
     : [];
   // Select mode, to delete several pages together (#4654): offered while there is a page other than Home to pick.
   const selectItems: MenuItem[] =
-    canEdit && !selecting && order.some((id) => id !== homeId)
+    arrange && !selecting && order.some((id) => id !== homeId)
       ? [
           {
             id: 'select-pages',
@@ -1581,7 +1588,7 @@ export function PagesPanel() {
       <div className="panel-head">
         <h3>Pages</h3>
         {!guest && <ReviewBadge pages />}
-        {canEdit && (
+        {arrange && (
           <button
             className="btn btn-sm btn-ghost pages-head-add"
             aria-expanded={adding}
@@ -1860,7 +1867,7 @@ export function PagesPanel() {
             aria-description={
               selecting
                 ? 'Selecting pages to delete: Space selects a page, Shift+Space selects the pages up to it, Escape stops selecting.'
-                : `${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${canEdit ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`
+                : `${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${arrange ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`
             }
             ref={listRef}
             hidden={!shown.length}
@@ -1969,14 +1976,14 @@ export function PagesPanel() {
                       ? undefined
                       : !canEdit
                         ? 'Shift+F10'
-                        : finding
+                        : finding || !arrange
                           ? 'F2 Shift+F10'
                           : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
                   }
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
-                  draggable={canEdit && !renaming && !finding && !selecting}
+                  draggable={arrange && !renaming && !finding && !selecting}
                   onPointerEnter={(e) => e.pointerType !== 'touch' && hoverRow(id)}
                   onPointerLeave={() => hoverRow(null)}
                   onPointerDown={() => hoverRow(null)}
@@ -2005,7 +2012,7 @@ export function PagesPanel() {
                     e.preventDefault();
                     // Worked out again from where the page was let go, by the same rule as the line.
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    const o = canEdit && dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
+                    const o = arrange && dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
                     if (dragId && o) void moveTo(dragId, o, 'moved', false);
                     endDrag();
                   }}
@@ -2014,7 +2021,7 @@ export function PagesPanel() {
                   onClick={(e) => {
                     // Select mode picks rows instead of opening them; Cmd/Ctrl+click starts it, with this page picked.
                     if (selecting) return pickRow(id, e.shiftKey);
-                    if (canEdit && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) return startPicking(id);
+                    if (arrange && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) return startPicking(id);
                     // A page row clicked: where switching pages is timed from (scripts/perf: pageSwitch).
                     perfMark('pages.rowClicked', { clicks: e.detail });
                     // A first click starts a new gesture: a page an earlier one opened at once is no longer its to rename.
@@ -2058,7 +2065,7 @@ export function PagesPanel() {
                     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                       e.preventDefault();
                       e.stopPropagation();
-                      if (canEdit && !finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
+                      if (arrange && !finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
                     }
                     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
                       e.preventDefault();
@@ -2203,7 +2210,7 @@ export function PagesPanel() {
                   <span className="ellipsis">Return to new page “{title.trim()}”</span>
                 </button>
               ) : (
-                canEdit && (
+                arrange && (
                   <button className="btn btn-sm" onClick={() => (setQuery(''), openForm(null, query.trim()))}>
                     <Plus aria-hidden="true" />
                     <span className="ellipsis">Add page “{query.trim()}”</span>
@@ -2240,9 +2247,9 @@ export function PagesPanel() {
           )}
         </div>
         <span className="sr-only" role="status">
-          {canEdit && orderPlan ? `Moved in Pages only. The header menu still lists ${listOf(orderPlan.before)}.` : ''}
+          {arrange && orderPlan ? `Moved in Pages only. The header menu still lists ${listOf(orderPlan.before)}.` : ''}
         </span>
-        {canEdit && orderPlan && (
+        {arrange && orderPlan && (
           <div className="pages-order-note" ref={noteRef} role="group" aria-label="Header menu order">
             <p>
               <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {listOf(orderPlan.before)}.

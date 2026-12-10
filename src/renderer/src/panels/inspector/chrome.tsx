@@ -46,8 +46,11 @@ const DESIGN_SECTIONS: ReadonlySet<string> = new Set([
   'prim-advanced'
 ]);
 
+/** Whether the Inspector leaves out the section `id` for the project shown, so nothing offers to go to it. */
+export const sectionHidden = (id: string, snap: Parameters<typeof contentMode>[0]): boolean => DESIGN_SECTIONS.has(id) && contentMode(snap);
+
 export function Section(props: Parameters<typeof PanelSection>[0]) {
-  const hidden = useStore((s) => !!props.id && DESIGN_SECTIONS.has(props.id) && contentMode(s.snapshot));
+  const hidden = useStore((s) => !!props.id && sectionHidden(props.id, s.snapshot));
   return hidden ? null : <PanelSection {...props} />;
 }
 

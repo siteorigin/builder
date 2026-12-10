@@ -334,6 +334,60 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await expect.poll(() => page.locator('.pages-order-note').count()).toBe(0);
     }));
 
+  it('offers only renaming and page details in Content mode, which keeps how the site is arranged (#5243)', () =>
+    withPanel(OWNER, async (page) => {
+      // A form with a title typed goes as Content mode comes on: the page could never be added.
+      await addButton(page).click();
+      await page.getByRole('textbox', { name: 'New page title' }).fill('Journal');
+      await page.evaluate(
+        "window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }))"
+      );
+      await form(page).waitFor({ state: 'detached' });
+      expect(await addButton(page).count()).toBe(0);
+      const labels = await menuItems(page, second);
+      expect(offered(labels)).toEqual(['Edit with AI', 'Rename']);
+      expect(labels).toEqual(expect.arrayContaining(['Page settings']));
+      expect(labels.some((l) => /^(Add to|Remove from) header menu|^Add translation/.test(l))).toBe(false);
+      expect(offered(await menuItems(page, draftPage))).toEqual(['Edit with AI', 'Rename']);
+      expect(await row(page, second).getAttribute('draggable')).toBe('false');
+      expect(await row(page, second).getAttribute('aria-keyshortcuts')).toBe('F2 Shift+F10');
+      // Select mode deletes pages: neither its option nor its Command/Control+click is offered.
+      await page.getByRole('button', { name: 'Pages options' }).click();
+      await page.getByRole('menu').waitFor();
+      expect(await page.getByRole('menuitem', { name: /^Select pages…/ }).count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      await row(page, third).click({ modifiers: [MOD as 'Meta' | 'Control'] });
+      await frames(page);
+      expect(await page.locator('.pages-list[aria-multiselectable="true"]').count()).toBe(0);
+      // Moving by keyboard or by drag changes nothing.
+      await row(page, third).press(`${MOD}+Shift+ArrowUp`);
+      await startDrag(page, third).catch(() => {});
+      await drag(page, third, second);
+      await frames(page);
+      // Add page from the command menu or the toolbar says why instead of opening a form that would fail.
+      await addEvent(page);
+      await frames(page);
+      expect(await form(page).count()).toBe(0);
+      await expect
+        .poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)'))
+        .toContain(
+          'Adding a page changes how the site is arranged. Content mode protects the site’s design: unlock design editing to change it.'
+        );
+      const find = page.getByRole('textbox', { name: 'Find a page by title or address' });
+      await find.fill('zzz nothing');
+      await page.locator('.pages-empty').waitFor();
+      expect(await page.locator('.pages-empty button').count()).toBe(0);
+      await find.fill('');
+      expect(await edits(page)).toEqual([]);
+      // A page's title is content: renaming it still works.
+      await row(page, second).press('F2');
+      await renameField(page).fill('Our story');
+      await renameField(page).press('Enter');
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+      expect((await edits(page))[0]).toEqual([expect.objectContaining({ type: 'page.update', pageId: second, title: 'Our story' })]);
+    }));
+
   it.each(BROWSERS)('lets %s browse, open, find and fold, and offers no edit', (_, who) =>
     withPanel(who, async (page) => {
       expect(await addButton(page).count()).toBe(0);
