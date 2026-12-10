@@ -30,6 +30,8 @@ const updateSource = { type: 'component.updateSource', definitionId: 'cmp_hero',
  */
 const REFUSED_OPERATIONS = [
   'node.paste',
+  // Saved styles are the host's own library, applied from the host's Site styles (#5312).
+  'token.applyPreset',
   // Locking a section against changes is the host's alone (#2404).
   'node.setLocked',
   'site.update',

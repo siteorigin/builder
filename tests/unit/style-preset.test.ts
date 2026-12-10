@@ -11,6 +11,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { madeDarkPalette } from '@engine/apply-site';
 import { applyStylePreset, captureStylePreset, previewStylePreset } from '@engine/style-preset';
 import { presetIsEmpty, readPresetStyles, readSavedStyle, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
@@ -249,6 +250,27 @@ describe('applying saved styles', () => {
     const after = apply(b, both).state;
     expect(after.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
     expect(after.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
+
+    // A link its own setter refuses anywhere, or one reading a colour this theme lacks, goes in with neither: the pair
+    // still does.
+    const more: PresetStyles = {
+      overrides: {
+        ...both.overrides,
+        'space.button-secondary-edge': { token: 'space.md' },
+        'color.text': { token: 'color.only-there' }
+      },
+      themeTokens: {
+        ...both.themeTokens,
+        'space.button-secondary-edge': { group: 'space', label: 'Edge' },
+        'color.only-there': { group: 'color', label: 'Only there' }
+      },
+      custom: []
+    };
+    const plan = previewStylePreset(b, more);
+    expect(plan.skipped.map((x) => x.id).sort()).toEqual(['color.text', 'space.button-secondary-edge']);
+    const mixed = apply(b, more).state;
+    expect(mixed.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
+    expect(mixed.tokens.overrides['space.button-secondary-edge']).toEqual(b.tokens.overrides['space.button-secondary-edge']);
   });
 
   it('brings a style with the same light colour but another dark one in beside the site’s own', () => {
@@ -285,6 +307,10 @@ describe('applying saved styles', () => {
     const after = apply(b, captureStylePreset(a)).state;
     expect(custom(after, 'border.custom-rule')?.value).toBe('1px solid var(--so-color-custom-line-2, #000)');
     expect(custom(after, 'border.custom-edge')?.value).toBe('2px solid VAR(--so-color-custom-line-2)');
+    const odd = run(a, { type: 'token.set', tokenId: 'border.custom-edge', value: '2px solid VaR( --so-color-custom-line , red)' });
+    expect(custom(apply(b, captureStylePreset(odd)).state, 'border.custom-edge')?.value).toBe(
+      '2px solid VaR( --so-color-custom-line-2 , red)'
+    );
   });
 
   it('leaves out CSS that reads a style this theme lacks, has as another kind, or that was left out', () => {
@@ -327,12 +353,18 @@ describe('applying saved styles', () => {
     expect((effectiveTokens(a).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>).transform).toBeUndefined();
     const saved = run(a, { type: 'token.set', tokenId: 'text.h1', value: { size: '41px' } });
     expect((saved.tokens.overrides['text.h1'] as unknown as Record<string, unknown>).transform).toBeUndefined();
-    const b = run(fresh(), { type: 'token.set', tokenId: 'text.h1', value: { transform: 'uppercase', features: '"smcp" 1' } });
+    const b = run(fresh(), {
+      type: 'token.set',
+      tokenId: 'text.h1',
+      value: { transform: 'uppercase', features: '"smcp" 1', variations: '"wdth" 90' }
+    });
+    expect((b.tokens.overrides['text.h1'] as unknown as Record<string, unknown>).variations).toBe('"wdth" 90');
     const after = apply(b, captureStylePreset(saved)).state;
     const got = after.tokens.overrides['text.h1'] as Record<string, unknown>;
     expect(got.size).toBe('41px');
     expect(got.transform ?? 'none').not.toBe('uppercase');
     expect(got.features).toBeUndefined();
+    expect(got.variations).toBeUndefined();
   });
 
   it('keeps a metric given as a number, as token.set does', () => {
@@ -340,23 +372,91 @@ describe('applying saved styles', () => {
     const styles = roundTrip(captureStylePreset(a));
     expect(styles).not.toBeNull();
     expect((styles.overrides['text.h1'] as unknown as Record<string, unknown>).lineHeight).toBe(1.4);
+    expect((styles.overrides['text.h1'] as unknown as Record<string, unknown>).tracking).toBe(0);
   });
 
-  it('takes only the author’s own style IDs token.create could make', () => {
+  it('takes the author’s own style IDs only under their kind, as token.create and component imports name them', () => {
     const one = (id: string, group = 'container') =>
       readPresetStyles({ overrides: {}, themeTokens: {}, custom: [{ id, label: 'X', group, value: '4' }] });
     expect(one('grid.columns-phone')).toBeNull();
-    expect(one('container.columns')).toBeNull();
     expect(one('color.custom-x')).toBeNull();
+    expect(one('container')).toBeNull();
     expect(one('container.custom-x')).not.toBeNull();
+    expect(one('container.custom-x-2')).not.toBeNull();
+    expect(one('color.accent-copy', 'color')).not.toBeNull();
+    // A theme's own IDs as a pack can write them, one name long included.
+    expect(
+      readPresetStyles({ overrides: { brand: '#111111' }, themeTokens: { brand: { group: 'color', label: 'Brand' } }, custom: [] })
+    ).not.toBeNull();
+  });
+
+  it('makes a first dark palette from the light colours a late link left, not the ones before it', () => {
+    // One palette, with a dark colour a component import staged: Sea follows Brand. Brand following Sea loops through
+    // it until the palette made for Brand breaks the loop, so Brand's link goes in after the palette is made.
+    const b = run(fresh(), { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' });
+    b.tokens.darkOverrides = { 'color.custom-sea': { token: 'color.brand' } };
+    b.tokens.darkPending = true;
+    expect(() => run(b, { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.custom-sea' } })).toThrow(/loop/);
+    const styles: PresetStyles = {
+      overrides: { 'color.brand': { token: 'color.custom-sea' } },
+      themeTokens: { 'color.brand': { group: 'color', label: 'Brand' } },
+      custom: [{ id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#0a7a8f' }],
+      colorSchemeMode: 'system',
+      darkOverrides: {}
+    };
+    const after = apply(b, styles).state;
+    expect(after.tokens.overrides['color.brand']).toEqual({ token: 'color.custom-sea' });
+    expect(after.tokens.darkOverrides?.['color.custom-sea']).toEqual({ token: 'color.brand' });
+    expect(after.tokens.darkOverrides?.['color.brand']).toEqual(madeDarkPalette(after)['color.brand']);
+    const old = { ...b, tokens: { ...structuredClone(b.tokens), darkPending: undefined } } as ProjectState;
+    expect(after.tokens.darkOverrides?.['color.brand']).not.toEqual(madeDarkPalette(old)['color.brand']);
+  });
+
+  it('brings in, rather than reuses, a style whose dark link points at one of its own that moved', () => {
+    // Sea's dark colour follows Ink in both, but the Inks differ, so the saved Sea is not the site's.
+    const sea = (ink: string) =>
+      run(
+        fresh(),
+        { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+        { type: 'token.create', group: 'color', label: 'Ink', value: ink },
+        { type: 'token.setColorScheme', mode: 'system' },
+        { type: 'token.set', tokenId: 'color.custom-sea', value: { token: 'color.custom-ink' }, scheme: 'dark' }
+      );
+    const b = sea('#222222');
+    const after = apply(b, captureStylePreset(sea('#111111'))).state;
+    expect(after.tokens.darkOverrides?.['color.custom-sea']).toEqual({ token: 'color.custom-ink' });
+    expect(after.tokens.darkOverrides?.['color.custom-sea-2']).toEqual({ token: 'color.custom-ink-2' });
+    expect(custom(after, 'color.custom-ink-2')?.value).toBe('#111111');
+  });
+
+  it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
+    const caption = (size: string) =>
+      run(fresh(), {
+        type: 'token.create',
+        group: 'text',
+        label: 'Caption',
+        value: { family: 'system-ui', size, weight: 400, tracking: '0', lineHeight: 'var(--so-text-custom-caption-size, 1em)' }
+      });
+    const styles = captureStylePreset(caption('14px'));
+    const once = apply(caption('18px'), styles).state;
+    const second = custom(once, 'text.custom-caption-2')?.value as Record<string, unknown>;
+    expect(second.lineHeight).toBe('var(--so-text-custom-caption-2-size, 1em)');
+    const plan = previewStylePreset(once, styles);
+    expect(plan.reused.map((r) => r.id)).toEqual(['text.custom-caption-2']);
+    expect(plan.changed).toBe(false);
   });
 
   it('keeps a toggle palette and font loading when it saves', () => {
     const s = run(projectA(), { type: 'token.setColorScheme', mode: 'toggle' });
+    s.tokens.fontDisplay = { 'brand sans': 'optional' };
     const styles = captureStylePreset(s);
     expect(styles.colorSchemeMode).toBe('toggle');
-    expect(readPresetStyles({ ...styles, fontDisplay: { 'Brand Sans': 'optional' } })?.fontDisplay).toEqual({ 'Brand Sans': 'optional' });
+    expect(styles.fontDisplay).toEqual({ 'brand sans': 'optional' });
+    expect(roundTrip(styles).fontDisplay).toEqual({ 'brand sans': 'optional' });
     expect(readPresetStyles({ ...styles, fontDisplay: { 'Brand Sans': 'sometimes' } })).toBeNull();
+    // The theme styles its own styles read by variable are kept by kind and name, for a site on another theme to check.
+    const reads = run(fresh(), { type: 'token.create', group: 'border', label: 'Rule', value: '1px solid var(--so-color-brand)' });
+    expect(captureStylePreset(reads).themeTokens['color.brand']).toEqual({ group: 'color', label: expect.any(String) });
   });
 
   it('leaves a dark-palette site’s palettes as they are for saved styles from a site with one', () => {

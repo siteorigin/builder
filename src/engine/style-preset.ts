@@ -23,8 +23,8 @@ import { effectiveTokens } from './effective-tokens';
 import { declaredTokens } from './tokens';
 import { EngineError } from './tree';
 import {
-  assertLinksFit,
   assertNoTokenCycles,
+  madeDarkPalette,
   tokenSet,
   tokenSetColorScheme,
   tokenSetDark,
@@ -130,8 +130,11 @@ function remapValue<T>(v: T, ids: ReadonlyMap<string, string>, groups: ReadonlyM
   return walk(v) as T;
 }
 
-/** The saved style's own styles in an order where each comes after the ones it links to (a loop keeps its order). */
-function linkOrder(custom: readonly TokenDef[]): TokenDef[] {
+/**
+ * The saved style's own styles in an order where each comes after the ones it links to, in its light value or the dark
+ * one `dark` gives it (a loop keeps its order).
+ */
+function linkOrder(custom: readonly TokenDef[], dark: Readonly<Record<string, unknown>> = {}): TokenDef[] {
   const byId = new Map(custom.map((t) => [t.id, t]));
   const vars = varsOf(custom);
   const out: TokenDef[] = [];
@@ -139,7 +142,7 @@ function linkOrder(custom: readonly TokenDef[]): TokenDef[] {
   const visit = (t: TokenDef) => {
     if (seen.has(t.id)) return;
     seen.add(t.id);
-    for (const ref of refsOf(t.value, vars)) {
+    for (const ref of refsOf([t.value, Object.hasOwn(dark, t.id) ? dark[t.id] : null], vars)) {
       const dep = byId.get(ref);
       if (dep && ref !== t.id) visit(dep);
     }
@@ -166,18 +169,24 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
   const label = new Map<string, string>();
   const claimed = new Set<string>();
   const darks = styles.colorSchemeMode ? (styles.darkOverrides ?? {}) : {};
-  for (const t of linkOrder(styles.custom)) {
-    const value = remapValue(t.value, ids, groups);
-    const dark = Object.hasOwn(darks, t.id) ? remapValue(darks[t.id], ids, groups) : undefined;
+  const ownVars = varsOf(styles.custom);
+  for (const t of linkOrder(styles.custom, darks)) {
+    const raw = Object.hasOwn(darks, t.id) ? darks[t.id] : undefined;
+    // One that reads another of the saved style's own with no place yet (a loop) can't be shown to be the same.
+    const open = refsOf([t.value, raw], ownVars).some((r) => r !== t.id && !ids.has(r));
     for (let i = 1; i < 1000; i++) {
       const cand = i === 1 ? t.id : `${t.id}-${i}`;
       if (claimed.has(cand)) continue;
       const mine = state.tokens.custom.find((c) => c.id === cand);
       if (mine) {
+        // Compared as it would be written there: what it reads of itself is read from `cand`.
+        const here = new Map(ids).set(t.id, cand);
+        const value = remapValue(t.value, here, groups);
+        const dark = raw === undefined ? undefined : remapValue(raw, here, groups);
         // Its dark colour counts too: writing another over the site's own would change every dark use of it.
         const theirs =
           state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
-        if (mine.group === t.group && sameValue(mine.value, value) && (dark === undefined || sameValue(theirs, dark))) {
+        if (!open && mine.group === t.group && sameValue(mine.value, value) && (dark === undefined || sameValue(theirs, dark))) {
           ids.set(t.id, cand);
           reused.add(t.id);
           claimed.add(cand);
@@ -234,8 +243,8 @@ interface Entry {
   scheme?: 'dark';
   run: () => void;
   /**
-   * For a link: write it with only its own checks, leaving the loop and fit checks to the whole (see the joint pass), so
-   * two links each refused alone for a loop the other breaks can go in together.
+   * For a link: put it in place unchecked, so `run` checks it against the others put in beside it (the joint pass): two
+   * links each refused alone for a loop the other breaks go in together.
    */
   loose?: () => void;
 }
@@ -335,16 +344,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
         checkRefs(raw);
         tokenSet(state, { type: 'token.set', tokenId: id, value: wholeText(value) });
       },
-      ...(link && mine.group !== 'text'
-        ? {
-            loose: () => {
-              checkRefs(raw);
-              const to = effectiveTokens(state).find((t) => t.id === (value as { token: string }).token);
-              if (!to || to.group !== mine.group) refuse(`"${label}" can only follow another style of its kind.`);
-              state.tokens.overrides[id] = { token: to.id };
-            }
-          }
-        : {})
+      ...(link ? { loose: () => void (state.tokens.overrides[id] = value) } : {})
     });
   }
 
@@ -399,17 +399,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
           own();
           tokenSetDark(state, { type: 'token.set', tokenId: id, value, scheme: 'dark' });
         },
-        ...(link
-          ? {
-              loose: () => {
-                own();
-                if (!hasDarkPalette(state.tokens)) refuse('This site has one palette.');
-                const to = effectiveTokens(state, 'dark').find((t) => t.id === (value as { token: string }).token);
-                if (!to || to.group !== 'color') refuse(`"${label}" can only follow another color.`);
-                (state.tokens.darkOverrides ??= {})[id] = { token: to.id };
-              }
-            }
-          : {})
+        ...(link ? { loose: () => void ((state.tokens.darkOverrides ??= {})[id] = value) } : {})
       });
     }
   }
@@ -457,20 +447,45 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     }
   };
   let pending = settle(light);
-  if (scheme) pending.push(...settle([scheme]));
+  const early = new Set(landed);
+  // The palette as this apply made it, when it made one (tokenSetColorScheme keeps one the site had).
+  const made = scheme && (!beforeTokens.darkOverrides || beforeTokens.darkPending) ? settle([scheme]) : null;
+  if (scheme && !made) pending.push(...settle([scheme]));
+  else if (made) pending.push(...made);
+  const madeAt = made && landed.has('scheme') ? structuredClone(state.tokens.darkOverrides ?? {}) : null;
   pending = settle([...pending, ...rest]);
-  // Links still refused each loop alone may not together: tried as one, the whole checked once, all or none.
-  const links = pending.filter((e) => e.loose);
-  if (links.length > 1) {
+  // Links still refused may go in together: each put in place beside the others and checked there by its own setter.
+  // Those its setter still refuses are dropped, and the rest tried again, while two or more are left.
+  let links = pending.filter((e) => e.loose);
+  while (links.length > 1) {
+    const group = links;
+    const failed = new Set<Entry>();
     const why = attempt(() => {
-      for (const e of links) e.loose!();
-      assertNoTokenCycles(state);
-      for (const e of links) if (!e.scheme) assertLinksFit(state, e.id);
+      for (const e of group) e.loose!();
+      for (const e of group) if (attempt(e.run) !== null) failed.add(e);
+      if (failed.size) refuse('Not all of them fit together.');
     });
     if (why === null) {
-      for (const e of links) landed.add(e.key);
-      pending = pending.filter((e) => !e.loose);
+      for (const e of group) landed.add(e.key);
+      pending = pending.filter((e) => !group.includes(e));
+      break;
     }
+    links = failed.size === group.length ? [] : group.filter((e) => !failed.has(e));
+  }
+  // A light colour that went in after the palette was made: the made dark colours are made again from the light ones as
+  // they now are, all but those the saved style gave or the site had staged.
+  if (madeAt && light.some((e) => landed.has(e.key) && !early.has(e.key))) {
+    const keep = new Set([
+      ...[...darkIds].filter(([key]) => landed.has(key)).map(([, id]) => id),
+      ...(beforeTokens.darkPending ? Object.keys(beforeTokens.darkOverrides ?? {}) : [])
+    ]);
+    attempt(() => {
+      const fresh = madeDarkPalette(state);
+      const dark = state.tokens.darkOverrides ?? {};
+      for (const [id, v] of Object.entries(madeAt))
+        if (!keep.has(id) && Object.hasOwn(fresh, id) && sameValue(dark[id], v)) dark[id] = fresh[id];
+      assertNoTokenCycles(state);
+    });
   }
   for (const e of pending)
     skipped.push({ id: e.id, label: e.label, ...(e.scheme ? { scheme: e.scheme } : {}), reason: refusal.get(e.key)! });

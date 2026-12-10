@@ -200,7 +200,7 @@ export function tokenSetDark(state: ProjectState, op: Op<'token.set'>): OpResult
 }
 
 /** A dark palette made from the light one as it stands. */
-function madeDarkPalette(state: ProjectState) {
+export function madeDarkPalette(state: ProjectState) {
   const theme = getTheme(state.site.themeId);
   return deriveDarkPalette(effectiveTokens(state), theme.tokens, theme.contrastPairs ?? []);
 }
@@ -591,7 +591,7 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
  * shift beyond its limits, a size or padding below zero. The edit is refused, naming where the style is used, rather
  * than moving an element off the page. A starting style is kept for its reset and is checked when it is set again.
  */
-export function assertLinksFit(state: ProjectState, changed: string) {
+function assertLinksFit(state: ProjectState, changed: string) {
   const tokens = effectiveTokens(state);
   const byId = new Map(tokens.map((t) => [t.id, t]));
   // Only the links that reach the changed style: another already past its limits is no reason to refuse this edit.

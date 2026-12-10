@@ -300,8 +300,11 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
     const r = await api.project.saveStyleToLibrary(name, opening).catch((e: Error) => ({ ok: false, message: e.message }) as const);
     setBusy(false);
     if (!r.ok) return toast(r.message ?? 'The styles were not saved to your library.', 'error');
-    // Saved over the one under review: that copy is gone, so it can't be applied from what was shown.
-    if (r.replaced && r.id === chosen) setChosen(null);
+    // Saved over one in the list: its old copy is gone until the list comes back, so nothing applies it from there.
+    if (r.replaced) {
+      setList((l) => l && l.filter((s) => s.id !== r.id));
+      setChosen((c) => (c === r.id ? null : c));
+    }
     libraryChanged();
     const text = `${r.replaced ? 'Updated' : 'Saved'} ${r.name} in your library. Any project can apply them from Site styles.`;
     say(text);

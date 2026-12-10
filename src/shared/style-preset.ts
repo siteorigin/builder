@@ -57,7 +57,7 @@ export const isSavedStyleId = (id: unknown): id is string => typeof id === 'stri
 export const SAVED_STYLE_NAME_MAX = 60;
 
 /** A style's ID as a theme can write one (main/packs/manifest-schema.ts): dotted lowercase names. */
-const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
+const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/;
 const MAX_OVERRIDES = 400;
 const MAX_CUSTOM = 200;
 const MAX_VALUE = 2000;
@@ -65,8 +65,11 @@ const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transf
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isTokenId = (v: unknown): v is string => typeof v === 'string' && v.length <= 120 && TOKEN_ID.test(v);
-/** One of the author's own styles' IDs, as token.create makes them: never one a theme or the generator could write. */
-const isCustomId = (id: string, group: TokenGroup) => id.length <= 120 && new RegExp(`^${group}\\.custom-[a-z0-9-]+$`).test(id);
+/**
+ * One of the author's own styles' IDs, under its kind as token.create and component imports name them, so the variables
+ * it writes start with its kind's (`--so-color-…`), apart from those the generator writes for the site (`--so-grid-…`).
+ */
+const isCustomId = (id: string, group: TokenGroup) => isTokenId(id) && id.startsWith(`${group}.`);
 const isGroup = (v: unknown): v is TokenGroup => typeof v === 'string' && (TOKEN_GROUPS as string[]).includes(v);
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 /** Keys a record may have: never one that changes what an object is. */
