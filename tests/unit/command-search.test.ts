@@ -165,7 +165,9 @@ describe('the command menu’s search of the site’s content', () => {
   it('names a header or footer section in full, without the words saying where it is (#5298)', () => {
     const state = site();
     for (const part of ['header', 'footer'] as const) {
-      const shell = answer(state, { query: part, role: null }).sections.filter((s) => s.ref.owner.kind === 'shell' && s.ref.owner.id === part);
+      const shell = answer(state, { query: part, role: null }).sections.filter(
+        (s) => s.ref.owner.kind === 'shell' && s.ref.owner.id === part
+      );
       expect(shell.length).toBeGreaterThan(0);
       for (const s of shell) {
         expect(s.where).toBe(part === 'header' ? 'Header' : 'Footer');
