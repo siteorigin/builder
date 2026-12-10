@@ -139,6 +139,101 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(at('no-index'))).toEqual({ kind: 'markdown' });
   });
 
+  it('knows a plain website packed in a ZIP file, a Webflow code export, at its top or in its one folder (#5391)', async () => {
+    const page = (title: string) =>
+      Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
+    const webflow = [
+      { name: 'index.html', data: page('Bakery') },
+      { name: 'about.html', data: page('About') },
+      { name: 'css/normalize.css', data: Buffer.from('html{}') },
+      { name: 'css/bakery.webflow.css', data: Buffer.from('body{}') },
+      { name: 'js/webflow.js', data: Buffer.from('') },
+      { name: 'images/logo.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }
+    ];
+    const top = write('bakery.webflow.zip', await zipEntries(webflow));
+    const stamp = expect.any(String);
+    expect(await identifyImport(top)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
+    // Compressed as a folder, with the system's clutter beside it.
+    const wrapped = write(
+      'wrapped.zip',
+      await zipEntries([
+        ...webflow.map((f) => ({ ...f, name: `bakery/${f.name}` })),
+        { name: '__MACOSX/bakery/._index.html', data: Buffer.from('x') }
+      ])
+    );
+    expect(await identifyImport(wrapped)).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    // A site generator's source, or a home page written as a template, is no website: named by what it holds.
+    const jekyll = write(
+      'jekyll.zip',
+      await zipEntries([
+        { name: 'index.html', data: Buffer.from('---\nlayout: home\n---\n') },
+        { name: '_config.yml', data: Buffer.from('title: Blog\n') }
+      ])
+    );
+    expect(await identifyImport(jekyll)).toMatchObject({ kind: 'other', looks: expect.stringMatching(/^“jekyll\.zip” is a ZIP file of/) });
+    const template = write(
+      'template.zip',
+      await zipEntries([{ name: 'index.html', data: Buffer.from('---\ntitle: Home\n---\n<p>Hi</p>') }])
+    );
+    expect(await identifyImport(template)).toMatchObject({ kind: 'other' });
+    // Pages with no home page at the top, or deeper than the one folder, are no website either.
+    const deep = write('deep.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `a/b/${f.name}` }))));
+    expect(await identifyImport(deep)).toMatchObject({ kind: 'other' });
+    // An empty folder beside its one folder holds nothing that is extracted.
+    const beside = write('beside.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `bakery/${f.name}` }))));
+    const withEmpty = await zipEntries([
+      ...webflow.map((f) => ({ ...f, name: `bakery/${f.name}` })),
+      { name: 'empty/', data: Buffer.alloc(0) }
+    ]);
+    expect(await identifyImport(beside)).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    expect(await identifyImport(write('with-empty.zip', withEmpty))).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    // An empty home page is no website's.
+    const blank = write(
+      'blank.zip',
+      await zipEntries([
+        { name: 'index.html', data: Buffer.alloc(0) },
+        { name: 'menu.pdf', data: Buffer.from('%PDF-1.4') }
+      ])
+    );
+    expect(await identifyImport(blank)).toMatchObject({ kind: 'other' });
+    // A WordPress export beside the pages is what the ZIP file was made for, and so are several, imported one at a time.
+    const wxr = Buffer.from(
+      '<?xml version="1.0"?><rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/"><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>'
+    );
+    const oneExport = write('one-export.zip', await zipEntries([...webflow, { name: 'export.xml', data: wxr }]));
+    expect(await identifyImport(oneExport)).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp } });
+    const threeExports = write(
+      'three-exports.zip',
+      await zipEntries([...webflow, ...['a', 'b', 'c'].map((n) => ({ name: `${n}.xml`, data: wxr }))])
+    );
+    expect(await identifyImport(threeExports)).toMatchObject({ kind: 'other', looks: '“three-exports.zip” holds 3 WordPress exports.' });
+    const twoExports = write(
+      'two-exports.zip',
+      await zipEntries([...webflow, ...['a', 'b'].map((n) => ({ name: `${n}.xml`, data: wxr }))])
+    );
+    expect(await identifyImport(twoExports)).toMatchObject({ kind: 'other', looks: '“two-exports.zip” holds 2 WordPress exports.' });
+    // A folder or file named as Builder's scripts are, holding none, is a hand-made site's.
+    const appless = write('appless.zip', await zipEntries([...webflow, { name: '_app/', data: Buffer.alloc(0) }]));
+    expect(await identifyImport(appless)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
+    const appFile = write('app-file.zip', await zipEntries([...webflow, { name: '_app', data: Buffer.from('notes') }]));
+    expect(await identifyImport(appFile)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
+    // A website SiteOrigin Builder exported, in its folder with an empty one beside it, is still no hand-made one.
+    const builder = write(
+      'builder.zip',
+      await zipEntries([
+        { name: 'site/index.html', data: page('Bakery') },
+        { name: 'site/_app/immutable/start.js', data: Buffer.from('') },
+        { name: 'empty/', data: Buffer.alloc(0) }
+      ])
+    );
+    expect(await identifyImport(builder)).toMatchObject({ kind: 'other' });
+    const loose = write('loose.zip', await zipEntries([{ name: 'about.html', data: page('About') }]));
+    expect(await identifyImport(loose)).toMatchObject({
+      kind: 'other',
+      looks: '“loose.zip” is a ZIP file of 1 web page, with no WordPress export.'
+    });
+  });
+
   it('knows a spreadsheet and a JSON file of records by their contents', async () => {
     expect(await identifyImport(write('courses.csv', 'title,code\nBotany,B-1\n'))).toEqual({ kind: 'records', format: 'csv' });
     expect(await identifyImport(write('courses.txt', 'title;code\nBotany;B-1\n'))).toEqual({ kind: 'records', format: 'csv' });

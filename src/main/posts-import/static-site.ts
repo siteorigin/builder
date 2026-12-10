@@ -21,7 +21,7 @@ import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { MediaTable, segmentsWithin } from './media';
 import { readContained } from './files';
-import { folderLookup, type PictureLookup } from './pictures';
+import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
 import { linkedFileFormat, pathExtension } from './file-formats';
 import {
   MAX_EXPORT_BYTES,
@@ -34,7 +34,8 @@ import {
   type ParsedSource,
   type ReportProgress,
   type SiteFile,
-  type SourcePage
+  type SourcePage,
+  type StaticSiteFrom
 } from './source';
 import { importedPageLink, linkNotes, pageLink, reportNotes, splitHref } from './notes';
 
@@ -477,11 +478,20 @@ async function walk(
 /**
  * The plain static website in folder `root` (#4562), read for its import: its pages (the home page first), the pictures
  * and files they use, its stylesheets and what they use, and what was left out. `pages` are the project's, so a link to
- * one of them by its address stays one. Throws when the folder has no page to bring.
+ * one of them by its address stays one. Throws when the folder has no page to bring. With `from`, the folder was
+ * extracted from a ZIP file for the review (#5391): the site is that ZIP file's, known and named by it, never by where
+ * it was extracted to.
  */
-export async function readStaticSite(root: string, pages: RichPages, progress?: ReportProgress): Promise<ParsedSource> {
+export async function readStaticSite(
+  root: string,
+  pages: RichPages,
+  progress?: ReportProgress,
+  from?: StaticSiteFrom
+): Promise<ParsedSource> {
   const realRoot = await fs.realpath(root);
-  const label = basename(root);
+  const label = from?.label || basename(root);
+  /** Where the site's files are, as the review says it: a ZIP file's were extracted from it for the review. */
+  const here = from ? 'the ZIP file' : 'the folder';
   const skipped: string[] = [];
   const found = await walk(root, skipped, progress);
   if (found.links) skipped.push(`${plural(found.links, 'link', 'links')} to files or folders elsewhere: links are not followed.`);
@@ -498,7 +508,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
   const byFolder = new Map<string, string>();
   const byStem = new Map<string, string>();
   const chosen: Array<Found & { key: string }> = [];
-  const siteKey = `folder:${importedFolderId(realRoot)}`;
+  const siteKey = from?.key ?? `folder:${importedFolderId(realRoot)}`;
   // The pages an import already brought, which the import's limit leaves out: those still to come do come, later.
   let fresh = 0;
   let over = 0;
@@ -530,10 +540,15 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
     }
   }
   if (over) skipped.push(overLimit(over, ['page', 'pages'], MAX_IMPORT_PAGES, 'folder'));
-  if (!chosen.length) throw new Error(`${label} has no web pages (.html files) in it. Choose the folder that holds the site’s index.html.`);
+  if (!chosen.length)
+    throw new Error(
+      from
+        ? `${from.name} has no web pages (.html files) in it.`
+        : `${label} has no web pages (.html files) in it. Choose the folder that holds the site’s index.html.`
+    );
   const homeKey = byFolder.get('');
 
-  const lookup = folderLookup(root, realRoot);
+  const lookup = folderLookup(root, realRoot, from ? SITE_ZIP_WORDING : undefined);
   const media = new MediaTable(lookup);
   const out: SourcePage[] = [];
   const stylesheetRefsOf = new Map<string, Set<string>>();
@@ -592,7 +607,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       } else
         notes.push(
           b
-            ? 'It reads its addresses from outside the chosen folder (its base address), which the import doesn’t follow: check its links and pictures.'
+            ? `It reads its addresses from outside ${lookup.place} (its base address), which the import doesn’t follow: check its links and pictures.`
             : 'It reads its addresses from another site’s (its base address), which the import doesn’t follow: check its links and pictures.'
         );
     }
@@ -634,9 +649,9 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (own) return own;
       brokenLinks.add(t);
-      if (!segs) return lost(t, 'it leads outside the chosen folder.');
+      if (!segs) return lost(t, `it leads outside ${lookup.place}.`);
       const ext = pathExtension(path);
-      return lost(t, !ext || PAGE.test(path) ? 'the folder has no page there.' : `the import doesn’t bring .${ext} files.`);
+      return lost(t, !ext || PAGE.test(path) ? `${here} has no page there.` : `the import doesn’t bring .${ext} files.`);
     };
     const report = emptyReport();
     let body: RichText;
@@ -687,14 +702,14 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
   }
   await media.resolve(progress);
 
-  const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped);
+  const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
   if (scripts.size)
     skipped.push(
       `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
     );
   if (brokenLinks.size)
     skipped.push(
-      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file the folder doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
+      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
     );
   // What no page shows or links to, and no stylesheet uses, stays in the folder: named, so nothing is lost unseen.
   const used = new Set<string>([
@@ -705,7 +720,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
   const unused = found.others.filter((o) => !used.has(o));
   if (unused.length)
     skipped.push(
-      `${plural(unused.length, 'other file', 'other files')} that no page shows or links to (${named(unused)}): ${unused.length === 1 ? 'it stays' : 'they stay'} in the folder.`
+      `${plural(unused.length, 'other file', 'other files')} that no page shows or links to (${named(unused)}): ${unused.length === 1 ? 'it stays' : 'they stay'} in ${here}.`
     );
   return {
     kind: 'static-site',
@@ -734,7 +749,8 @@ async function readSiteFiles(
   lookup: PictureLookup,
   realRoot: string,
   linkedBy: Map<string, Set<string>>,
-  skipped: string[]
+  skipped: string[],
+  here: string
 ): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string> }> {
   const stylesheets: SiteFile[] = [];
   const fonts: SiteFile[] = [];
@@ -801,11 +817,11 @@ async function readSiteFiles(
   }
   if (missing.length)
     skipped.push(
-      `${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missing)}).`
+      `${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in ${here} (${named(missing)}).`
     );
   if (missingUses.length)
     skipped.push(
-      `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missingUses)}).`
+      `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in ${here} (${named(missingUses)}).`
     );
   if (tooLarge.length)
     skipped.push(

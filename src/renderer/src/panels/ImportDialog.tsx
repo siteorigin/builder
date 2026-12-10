@@ -87,9 +87,10 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
     };
   if (f === 'static-site')
     return {
-      name: 'A website’s folder',
+      name: 'A website’s folder or ZIP file',
       how: [
-        'Plain HTML pages (its index.html and the pages beside it), with their pictures, come in as pages of the site. Its stylesheets are kept in Assets.'
+        'Plain HTML pages (its index.html and the pages beside it), with their pictures, come in as pages of the site. Its stylesheets are kept in Assets.',
+        'A ZIP file, such as a Webflow code export, is extracted for the review and needn’t be unpacked first.'
       ]
     };
   return {
