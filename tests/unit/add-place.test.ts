@@ -83,9 +83,98 @@ describe('an edge Add button and the site header (#1141)', () => {
     expect(placeAdd('after', section(44, 15), frame, false, [header])).toBeNull();
     expect(placeAdd('before', section(-30), frame, false, [header])).toBeNull();
   });
+});
 
-  it('leaves an inside button where it is', () => {
-    expect(placeAdd('inside', section(0, 80), frame, false, [header])).toEqual({ left: 776, top: 56 });
+describe('a container’s own Add button and the site header (#5224)', () => {
+  const foot: AddBox = { left: 0, top: 540, width: 800, height: 60 };
+
+  it('stays in its corner with no header in the way', () => {
+    expect(placeAdd('inside', section(100, 300), frame, false, [header])).toEqual({ left: 776, top: 376 });
+    expect(placeAdd('inside', section(-390, 400), frame)).toEqual({ left: 776, top: 14 });
+  });
+
+  it('moves below the header while the container shows room for it there', () => {
+    // Its corner scrolled under the header, with 38px of the container showing below it.
+    const at = placeAdd('inside', section(-302, 400), frame, false, [header])!;
+    expect(at).toEqual({ left: 776, top: 79 });
+    expect(clear(at, header)).toBe(true);
+  });
+
+  it('is not drawn on the header once the container shows no room for it below', () => {
+    expect(placeAdd('inside', section(-303, 400), frame, false, [header])).toBeNull();
+    // Pinned to the page's top edge without a header: on it with one.
+    expect(placeAdd('inside', section(-390, 400), frame, false, [header])).toBeNull();
+    // A container under the header's foot.
+    expect(placeAdd('inside', section(0, 80), frame, false, [header])).toBeNull();
+  });
+
+  it('goes past a second header right under the first', () => {
+    const stacked = [
+      { ...header, height: 50 },
+      { ...header, top: 50, height: 50 }
+    ];
+    expect(placeAdd('inside', section(-262, 400), frame, false, stacked)).toEqual({ left: 776, top: 119 });
+    expect(placeAdd('inside', section(-263, 400), frame, false, stacked)).toBeNull();
+  });
+
+  it('goes above a header at the foot of the window', () => {
+    expect(placeAdd('inside', section(200, 400), frame, false, [foot])).toEqual({ left: 776, top: 521 });
+  });
+
+  it('moves a short container’s button, hung below it, off the header onto the container', () => {
+    const short = { left: 100, top: 470, width: 200, height: 54 };
+    expect(placeAdd('inside', short, frame)).toEqual({ left: 313.5, top: 537.5 });
+    expect(placeAdd('inside', short, frame, false, [foot])).toEqual({ left: 313.5, top: 505 });
+  });
+
+  it('hides a short container’s button, hung clear of the header, once the header leaves too little of it showing', () => {
+    const short = (top: number) => ({ left: 0, top, width: 800, height: 50 });
+    // 10px of it shows below the header: its button would hang from that sliver.
+    expect(placeAdd('inside', short(20), frame)).toEqual({ left: 776, top: 83.5 });
+    expect(placeAdd('inside', short(20), frame, false, [header])).toBeNull();
+    // 37px shows: still too little; 38px: room for it.
+    expect(placeAdd('inside', short(47), frame, false, [header])).toBeNull();
+    expect(placeAdd('inside', short(48), frame, false, [header])).toEqual({ left: 776, top: 111.5 });
+    // Its foot under the header.
+    expect(placeAdd('inside', short(5), frame, false, [header])).toBeNull();
+    // Under a header at the foot of the window, and under two stacked at the top.
+    expect(placeAdd('inside', short(530), frame, false, [{ ...header, top: 540 }])).toBeNull();
+    const stacked = [
+      { ...header, height: 50 },
+      { ...header, top: 50, height: 50 }
+    ];
+    expect(placeAdd('inside', short(70), frame, false, stacked)).toBeNull();
+    // The same two listed lower first, a narrow container starting under the upper: its top is taken off twice,
+    // leaving 37px, and its button hung beside it is not drawn.
+    expect(placeAdd('inside', { left: 0, top: 30, width: 40, height: 107 }, frame, false, [...stacked].reverse())).toBeNull();
+    expect(placeAdd('inside', { left: 0, top: 30, width: 40, height: 108 }, frame, false, [...stacked].reverse())).toEqual({
+      left: 53.5,
+      top: 151.5
+    });
+  });
+
+  it('keeps a short container’s button hung beside it when a header beside the container leaves it all showing', () => {
+    const row = { left: 100, top: 20, width: 200, height: 50 };
+    expect(placeAdd('inside', row, frame, false, [{ left: 301, top: 0, width: 499, height: 60 }])).toEqual({ left: 313.5, top: 83.5 });
+    expect(placeAdd('inside', row, frame, true, [{ left: 0, top: 0, width: 99, height: 60 }])).toEqual({ left: 86.5, top: 83.5 });
+    // A header over the container itself still hides it.
+    expect(placeAdd('inside', row, frame, false, [{ left: 280, top: 0, width: 520, height: 60 }])).toBeNull();
+  });
+
+  it('keeps one beside a header it does not reach', () => {
+    expect(placeAdd('inside', section(-390, 400), frame, false, [{ ...header, width: 400 }])).toEqual({ left: 776, top: 14 });
+    // Right to left, its corner is the leading one, clear of a header over the other half.
+    const right = { ...header, left: 400, width: 400 };
+    expect(placeAdd('inside', section(-390, 400), frame, true, [right])).toEqual({ left: 24, top: 14 });
+    expect(placeAdd('inside', section(-390, 400), frame, false, [right])).toBeNull();
+  });
+
+  it('stays on the header for a container of the header’s own, given no header to keep off', () => {
+    const placed = placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60), headers: [] }], frame, [header]);
+    expect(placed.map((b) => b.at)).toEqual([{ left: 776, top: 36 }]);
+    expect(placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60) }], frame, [header])).toEqual([]);
+    // A button's own headers stand in for the page's either way.
+    expect(placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60), headers: [header] }], frame, [])).toEqual([]);
   });
 });
 
