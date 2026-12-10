@@ -1333,6 +1333,28 @@ describe('asking visitors for consent', () => {
     expect(headCodeByConsent(canonical)).toEqual({ now: canonical, waits: '' });
   });
 
+  it('leaves out a <noscript> with more than <meta> in it, wherever it points, as a visitor without scripts cannot say yes (#5208)', () => {
+    const pixel = '<noscript><img height="1" width="1" src="https://www.facebook.com/tr?id=1&ev=PageView&noscript=1"/></noscript>';
+    // A pixel on the site's own server (a Matomo of its own) tracks as well as one elsewhere.
+    const own = '<noscript><img src="/matomo.php?idsite=1&amp;rec=1" alt=""></noscript>';
+    const frame = '<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC" height="0" width="0"></iframe></noscript>';
+    const outside = '<noscript><link rel="stylesheet" href="https://cdn.example.net/no-js.css"></noscript>';
+    // A stylesheet of the site's own can still @import one from elsewhere.
+    const styles = '<noscript><style>@import url(https://px.example.net/visit.css);</style></noscript>';
+    const later = '<noscript><meta name="a" content="b"><link rel="stylesheet" href="/no-js.css"></noscript>';
+    const meta = '<noscript><meta name="x" content="y"><meta name="z" content="w"></noscript>';
+    const { now, waits } = headCodeByConsent([VERIFY, GTM, pixel, own, frame, outside, styles, later, meta].join('\n'));
+    expect(now.split('\n')).toEqual([VERIFY, meta]);
+    // Not even in the template, which nothing reads it from: a visitor who accepts runs the script beside it.
+    expect(waits).toBe(GTM);
+    // A site with nothing else that waits has nothing to ask about, and nothing goes in the body.
+    const s = run(fresh(), { type: 'site.update', headCode: own, privacyConsent: true });
+    expect(publishedHeadParts(s.site)).toEqual({ now: '', waits: '', body: '' });
+    expect(showsConsent(s)).toBe(false);
+    // Not asked, it goes at the start of the body.
+    expect(publishedHeadParts(run(s, { type: 'site.update', privacyConsent: false }).site)).toEqual({ now: '', waits: '', body: own });
+  });
+
   it('asks a site whose only third-party request is a font stylesheet', () => {
     const s = run(fresh(), {
       type: 'site.update',
@@ -1431,13 +1453,14 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`,
+      body: ''
     });
   });
 
   it('asks nothing while nothing waits, and leaves the banner’s words and styles out of a site that never shows it', () => {
     const quiet = run(fresh(), { type: 'site.update', headCode: VERIFY, privacyConsent: true });
-    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: '' });
+    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: '', body: '' });
     for (const s of [quiet, fresh()]) {
       const files = generateProject(s);
       expect(files.get(LAYOUT)).not.toContain('so-consent');

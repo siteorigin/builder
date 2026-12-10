@@ -14,7 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { publishedHead } from '@generator/index';
-import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, consentStorageKey } from '@generator/privacy-consent';
+import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, consentStorageKey, publishedHeadParts } from '@generator/privacy-consent';
 import { builtInVisitorText } from '@shared/visitor-text';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -59,8 +59,9 @@ const GTAG = `(() => {
   queue.push = function (...a) { a.forEach((c) => record(plain(c))); return push.apply(this, a); };
 })();`;
 
-const page = (head: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}</head><body><a class="so-skip-link" href="#main">Skip</a>\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
+/** The page: the website's own head, the published head and then the page's own description, as SvelteKit writes them. */
+const page = (head: string, body = '') =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}\n<meta name="description" content="Riverside"></head><body><a class="so-skip-link" href="#main">Skip</a>${body}\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
 
 describe.skipIf(!browserInstalled)('the consent banner on the published website', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -79,7 +80,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   }, 60_000);
 
   const open = async (
-    options: { javaScriptEnabled?: boolean; init?: string; head?: string; routes?: (context: BrowserContext) => Promise<unknown> } = {}
+    options: {
+      javaScriptEnabled?: boolean;
+      init?: string;
+      head?: string;
+      body?: string;
+      routes?: (context: BrowserContext) => Promise<unknown>;
+    } = {}
   ) => {
     context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
     context.setDefaultTimeout(5_000);
@@ -88,7 +95,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) =>
-      route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) })
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state), options.body) })
     );
     await context.route(`${TRACKER}/**`, async (route) => {
       const url = route.request().url();
@@ -714,6 +721,41 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       expect(requests).toEqual([]);
       await context.close();
     }
+  });
+
+  it('loads a tracking snippet’s fallback without JavaScript only from the body, keeping the head whole, and never while the site asks (#5208)', async () => {
+    const snippet = `<script src="${TRACKER}/pixel.js"></script>\n<noscript><img height="1" width="1" style="display:none" src="${TRACKER}/tr?id=1&ev=PageView&noscript=1"/></noscript>\n<noscript><iframe src="${TRACKER}/ns.html?id=GTM-ABC" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
+    const asked = applyOperations(state, [{ type: 'site.update', headCode: snippet }]).state;
+    const free = applyOperations(asked, [{ type: 'site.update', privacyConsent: false }]).state;
+    const fallbacks = () => requests.filter((r) => r.includes('/tr?') || r.includes('/ns.html'));
+    const description = () => tab.locator('head > meta[name="description"]').count();
+    // Not asked: a visitor without JavaScript loads the image and the frame from the body, and the head keeps the
+    // page's own description after the head code.
+    await open({ javaScriptEnabled: false, head: publishedHead(free), body: publishedHeadParts(free.site).body });
+    await expect.poll(() => fallbacks().length).toBe(2);
+    expect(await description()).toBe(1);
+    expect(requests).not.toContain(`${TRACKER}/pixel.js`);
+    await context.close();
+    // In the head, the image would have ended it there, and the description would be the body's.
+    requests = [];
+    await open({ javaScriptEnabled: false, head: `${publishedHead(free)}\n${publishedHeadParts(free.site).body}` });
+    expect(await description()).toBe(0);
+    await context.close();
+    // Asked: a visitor without JavaScript loads neither.
+    requests = [];
+    await open({ javaScriptEnabled: false, head: publishedHead(asked) });
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await description()).toBe(1);
+    await context.close();
+    // One who accepts runs the script, and never the fallbacks, which the page does not hold.
+    requests = [];
+    await open({ head: publishedHead(asked) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => requests).toContain(`${TRACKER}/pixel.js`);
+    await settle();
+    expect(fallbacks()).toEqual([]);
+    expect(await tab.locator('head > noscript').count()).toBe(0);
   });
 
   it('works for the page it is on when the browser refuses storage, and shows nothing without JavaScript', async () => {

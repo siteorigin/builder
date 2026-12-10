@@ -805,18 +805,22 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // A site that asks visitors before analytics and marketing load shows them its banner, and a button to change their
   // choice, on the published website alone too (./privacy-consent).
   const published = opts.instrument ? '' : publishedHead(state);
+  // The head code's fallbacks for visitors without scripts that would end the head early, at the start of the body.
+  const fallbacks = opts.instrument ? '' : publishedHeadParts(state.site).body;
   const consent = !opts.instrument && showsConsent(state);
   // An integration that counts only the first page a visitor opens hears of each page after it (shared/integrations.ts,
   // Integration.pageChanges), on the published website alone, like its tags.
   const pageChanges = !opts.instrument && tellsPageChanges(state.site);
   const publishedImport =
-    published || pageChanges
+    published || fallbacks || pageChanges
       ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}`
       : '';
   const pageChangesStart = pageChanges
     ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();`
     : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
+  // After the skip link, which stays the first thing a keyboard reaches.
+  const fallbackTags = fallbacks ? `{#if !dev}{@html ${js(fallbacks)}}{/if}\n` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
   // A site selling from a Mock.shop demo store says so on every page of the website (#3218): its products are Shopify's
   // samples and nothing can be bought. Never in the editor's preview. A website of such a site is built only once the
@@ -879,7 +883,7 @@ ${editing}</script>
 </svelte:head>
 
 <a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
-${demoNote}${consentBanner}{#if showHeader}${selector ? `\n${LANGUAGE_SELECTOR_MARKUP}` : ''}
+${fallbackTags}${demoNote}${consentBanner}{#if showHeader}${selector ? `\n${LANGUAGE_SELECTOR_MARKUP}` : ''}
 ${header}
 {/if}
 <main id="main">
