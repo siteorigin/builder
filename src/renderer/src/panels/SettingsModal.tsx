@@ -35,6 +35,7 @@ import type {
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { checkRelayUrl, DEFAULT_RELAY_URL, RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
+import type { State } from '../store';
 import {
   keyKnownBroken,
   LOCAL_REASON,
@@ -364,8 +365,9 @@ export function SettingsModal() {
   // A typed key is never dropped silently: closing with one asks first. Closing never saves one either: a hosted key
   // is saved once Connect has checked it, and a server key by Save key, so a key nothing checked is never kept by
   // accident (#3387). Keep editing goes back to the key, on whichever provider it was typed for (backToKey, below).
-  // `then` is what opens in its place once it has closed: the Themes view, for Settings › Themes' Browse themes (#5148).
-  const close = (then: { themesOpen?: true; themesOpener?: HTMLElement } = {}) => {
+  // `then` is what opens in its place once it has closed: the Themes view, for Settings › Themes' Browse themes (#5148),
+  // or the Publish dialog, for Settings › Hosting's Open Publish (#5249).
+  const close = (then: { themesOpen?: true; themesOpener?: HTMLElement; modal?: State['modal'] } = {}) => {
     if (keyWrite.current) return;
     // A typed model ID counts as entered even if the field still has focus (Escape closes without a blur).
     if (custom) commitModelDraft();
@@ -2155,7 +2157,11 @@ export function SettingsModal() {
               value: 'hosting',
               label: t('tabs.hosting'),
               icon: <Cloud aria-hidden="true" />,
-              panel: () => <HostingSettings />
+              panel: () => (
+                <HostingSettings
+                  onOpenPublish={() => close({ modal: { kind: 'export', tab: 'publish', opener: openedBy.current } })}
+                />
+              )
             }
           ]}
         />

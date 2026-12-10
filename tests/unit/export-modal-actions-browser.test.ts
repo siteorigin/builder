@@ -1124,6 +1124,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('says beside the export-only switch that Content mode locks the open project now, not only the copy (#5249)', async () => {
+    await open(1480, 920, { quiet: true, bridge: SOURCE_BRIDGE });
+    const described = (name: string) =>
+      page
+        .getByRole('switch', { name })
+        .evaluate((el) =>
+          (el.getAttribute('aria-describedby') ?? '')
+            .split(' ')
+            .map((id) => document.getElementById(id)?.textContent ?? '')
+            .join(' ')
+        );
+    expect(await described('Content mode')).toBe(
+      'For a client: locks this project’s design now, even if you close Publish without exporting, and the editable project opens locked too. Words, pictures, SEO and posts stay editable.'
+    );
+    expect(await described('Published content only')).not.toContain('this project');
+  });
+
   it('holds back the published-only editable export, as the website, while a published page links to a draft (#2140)', async () => {
     await open(1480, 920, { quiet: true, state: draftLinked, bridge: SOURCE_BRIDGE });
     const card = page.locator('.export-card.secondary');

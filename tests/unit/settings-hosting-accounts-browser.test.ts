@@ -20,10 +20,13 @@ const ENTRY = [
   `import { SettingsModal } from ${src('renderer/src/panels/SettingsModal')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { transport, useStore } from ${src('renderer/src/store')};`,
-  'window.mount = (guest) => {',
+  'window.store = useStore;',
+  // `project`: the project open behind Settings, as the editor holds it, or none (Welcome).
+  'window.mount = (guest, project) => {',
   "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider: 'openai', models: { openai: 'm', anthropic: 'm', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false } };",
   // A guest in a live session: the shown project is another computer's, which answers nothing about hosting.
   '  if (guest) transport.use({});',
+  "  if (project) flushSync(() => useStore.setState({ screen: 'editor', snapshot: { revision: 1, conflicts: [], diagnostics: [], ...project, state: { manifest: {}, site: {}, pages: [] } } }));",
   "  flushSync(() => useStore.setState({ settings, providers: [], modal: { kind: 'settings', tab: 'hosting' } }));",
   "  const root = createRoot(document.getElementById('root'));",
   '  window.unmount = () => flushSync(() => root.render(h(ConfirmHost)));',
@@ -42,6 +45,7 @@ type Setup = {
   ends?: string;
   holdReach?: boolean;
   guest?: boolean;
+  project?: { workspaceKey: string; readOnly?: { reason: string } };
 };
 
 /** The preload bridge: what is connected, as main would say it, and Disconnect forgetting from it. */
@@ -151,7 +155,10 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
           })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate((g) => (globalThis as unknown as { mount(g: boolean): void }).mount(g), !!setup.guest);
+    await page.evaluate(
+      ([g, p]) => (globalThis as unknown as { mount(g: boolean, p: Setup['project'] | null): void }).mount(g, p),
+      [!!setup.guest, setup.project ?? null] as const
+    );
   };
   const calls = (path: string) =>
     page.evaluate((p) => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
@@ -232,6 +239,29 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
       'No hosting accounts are connected. To connect one, open a project and choose Publish.'
     );
   });
+
+  it('with nothing connected and a project open, hands over to that project’s Publish (#5249)', async () => {
+    await mount({ accounts: {}, project: { workspaceKey: 'w1' } });
+    expect(await page.getByTestId('settings-hosting-none').textContent()).toBe(
+      'No hosting accounts are connected. Connect one in this project’s Publish dialog.'
+    );
+    await page.getByRole('button', { name: 'Open Publish…' }).click();
+    const modal = () => page.evaluate(() => (globalThis as unknown as { store: { getState(): { modal: unknown } } }).store.getState().modal);
+    await expect.poll(modal).toMatchObject({ kind: 'export', tab: 'publish' });
+    expect(await page.getByTestId('settings-hosting').count()).toBe(0);
+  });
+
+  for (const [what, project] of [
+    ['open read-only', { workspaceKey: 'w1', readOnly: { reason: 'Open in another window.' } }],
+    ['another computer’s, shown to a guest', { workspaceKey: 'remote:j1' }]
+  ] as const)
+    it(`offers no Publish to open for a project ${what} (#5249)`, async () => {
+      await mount({ accounts: {}, project });
+      expect(await page.getByTestId('settings-hosting-none').textContent()).toBe(
+        'No hosting accounts are connected. To connect one, open a project and choose Publish.'
+      );
+      expect(await page.getByRole('button', { name: 'Open Publish…' }).count()).toBe(0);
+    });
 
   it('says why the accounts cannot be read, rather than that there are none', async () => {
     await mount({ accounts: {}, statusProblem: 'Saved sign-ins are locked.' });
