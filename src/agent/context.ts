@@ -89,7 +89,7 @@ import { seoText, siteNoindex } from '@shared/seo';
 import { holdingMode, holdingNoindex, holdingText, passwordProtected, sitePassword } from '@shared/site-visibility';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
-import { selectionTakesScrollMotion } from './selection';
+import { selectionScrollMotionPlace } from './selection';
 import type { Diagnostic } from '@pipeline/validate';
 import { directDependencies } from '@engine/definitions';
 import { showsPart, SHELL_PARTS } from '@shared/page-shell';
@@ -1927,15 +1927,18 @@ export function describeSelection(
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
     // A selected container that can move with the scroll says what it does now and how it is set (#5055): only then, so
     // nothing is added for any other selection.
-    const motion =
-      opts.operations !== false && selectionTakesScrollMotion(state, { owner: ref.owner, nodeId: ref.nodeId })
-        ? {
-            scrollMotion: {
-              current: selected?.kind === 'element' ? (selected.scrollMotion ?? null) : null,
-              note: 'Set or clear it with node.setScrollMotion (motion null clears): rise, slide-left or slide-right with a distance, or fade or scale without one. A container with an entrance (appear) takes it only once that is cleared.'
-            }
+    const place = opts.operations !== false ? selectionScrollMotionPlace(state, { owner: ref.owner, nodeId: ref.nodeId }) : undefined;
+    const motion = place
+      ? {
+          scrollMotion: {
+            current: selected?.kind === 'element' ? (selected.scrollMotion ?? null) : null,
+            note:
+              place === 'page'
+                ? 'Set or clear it with node.setScrollMotion (motion null clears): rise, slide-left or slide-right with a distance, or fade or scale without one. A container with an entrance (appear) takes it only once that is cleared.'
+                : 'Set or clear it with node.setScrollMotion (motion null clears): rise with a distance, or fade or scale without one; no slide inside a list or a slot. Every item or copy it is drawn as moves as it scrolls into view itself. A container with an entrance (appear) takes it only once that is cleared.'
           }
-        : {};
+        }
+      : {};
     return {
       owner: ref.owner,
       nodeId: ref.nodeId,

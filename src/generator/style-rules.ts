@@ -97,7 +97,7 @@ import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
 import { SHOPIFY_MARKET_CSS } from './shopify-market';
 import { siteAppearCss, usesAppear } from './appear';
 import { PARALLAX_CSS, setsParallax, whereMoving } from './parallax';
-import { pageRises, scrollMotionCss, siteRises, type Rise } from './scroll-motion';
+import { designRises, pageRises, scrollMotionCss, siteRises, type Rise } from './scroll-motion';
 import { motionHelpers, siteMotionCss } from './motion';
 import { THEME_TOGGLE_CSS, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS } from './language-selector';
@@ -1508,6 +1508,10 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
     const css = emitRules(definitionRules(state, def, false, new Map(), instrument));
     if (css) parts.push(`/* ${inComment(def.name)} (${inComment(def.id)}) */\n${css}`);
   }
+  // The scroll motion of the designs' containers (#5379): here, beside their own rules, so a design Component Studio
+  // shows alone moves as it does on a page.
+  const rises = designRises(state);
+  if (rises.length) parts.push(scrollMotionCss(rises, instrument).trimEnd());
   return withScrimProperty(parts.join('\n\n') + '\n');
 }
 
@@ -1821,7 +1825,7 @@ function siteCssText(state: ProjectState, rules: string, instrument: boolean, ri
   const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
-  // The scroll motion rules, while some page's container rises with the scroll.
+  // The scroll motion rules, while some page's container rises with the scroll (a design's are in components.css).
   const scroll = rises.length ? `\n${scrollMotionCss(rises, instrument)}` : '';
   // The cross-fade between pages, while the site's motion style asks for it (inert in the editor's preview, which
   // never starts one).

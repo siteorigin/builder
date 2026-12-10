@@ -64,7 +64,7 @@ import {
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
-import { pageContainerReached } from '@shared/scroll-motion';
+import { scrollMotionPlace, type ScrollMotionPlace } from '@shared/scroll-motion';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
 /** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
@@ -533,14 +533,21 @@ export function selectionTakesBackground(state: ProjectState, target: SelectionT
 }
 
 /**
- * Whether the selection is a container that can move with the page's scroll (#5055): an ordinary container of a page,
- * reached from its top level through containers alone, that neither it nor anything around it has locked. Only then
- * does a run take node.setScrollMotion; the engine still checks a send (an entrance it already has, say).
+ * Whether the selection is a container of a page that can move with the scroll (#5055, #5379): one drawn on the page
+ * (scrollMotionPlaces: an ordinary container, or one inside a list or a placement's slot), that neither it nor anything
+ * around it has locked. Only then does a run take node.setScrollMotion; the engine still checks a send (an entrance it
+ * already has, or a slide where only rise, fade and scale play).
  */
 export function selectionTakesScrollMotion(state: ProjectState, target: SelectionTarget | null | undefined): boolean {
-  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page') return false;
+  return selectionScrollMotionPlace(state, target) !== undefined;
+}
+
+/** Where the selected container of a page sits for scroll motion, when it can take any (see selectionTakesScrollMotion). */
+export function selectionScrollMotionPlace(state: ProjectState, target: SelectionTarget | null | undefined): ScrollMotionPlace | undefined {
+  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page') return undefined;
   const r = resolve(state, target);
-  return !!r && r.node.kind === 'element' && pageContainerReached(r.tree, r.node.id) && !lockedAt(r.tree, r.node.id);
+  if (!r || r.node.kind !== 'element' || lockedAt(r.tree, r.node.id)) return undefined;
+  return scrollMotionPlace('page', r.tree, r.node.id);
 }
 
 /**
@@ -569,7 +576,7 @@ export function scrollMotionRefusal(
   if (!sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId))
     return 'Scroll motion is set on the selected container only.';
   return sent.some((o) => o.motion !== null) && !selectionTakesScrollMotion(state, target)
-    ? 'The selection cannot move with the scroll: only an unlocked container reached from the page’s top level through containers can.'
+    ? 'The selection cannot move with the scroll: only an unlocked container drawn on the page can.'
     : null;
 }
 

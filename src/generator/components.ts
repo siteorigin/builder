@@ -14,6 +14,7 @@ import { axesOf } from '@shared/variants';
 import { repeatedPartList } from '@shared/item-styles';
 import { prepareLoops } from './collection-loops';
 import { paintPropertiesCss } from './background';
+import { designRises, scrollMotionCss } from './scroll-motion';
 import { inGenerationRun } from './structured-data';
 import { type GenerateOptions, propLocals, propKey, js, RUNTIME_DIR, HEADER_NOTE, indentBlock } from './primitives';
 import { defFile } from '@shared/component-paths';
@@ -170,8 +171,11 @@ export function generateStandaloneComponent(state: ProjectState, def: ComponentD
   // stylesheet has them only for designs.
   // The layers' variables registered here too: a copy may outlive every stylesheet that registers them.
   const own = emitRules(definitionRules(state, def, true));
+  // Its containers' scroll motion (#5379), as on its design's placements: the copy no longer has components.css's.
+  const rises = designRises(state, def);
   const css = [
     paintPropertiesCss(own) + own,
+    rises.length ? scrollMotionCss(rises, false, true).trimEnd() : '',
     repeatFilters(def).length ? filterCss(true) : '',
     drawsBand(def.tree) ? bandCss(true) : '',
     saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''

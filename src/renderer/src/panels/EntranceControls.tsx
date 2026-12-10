@@ -48,7 +48,9 @@ function named(what: string, owner: OwnerRef, nodeId: string): string {
 /** Whether an edit of the rise of `nodeId` is held for the author to save or put aside (an edit made while the AI ran). */
 export function useRiseHeld(owner: OwnerRef, nodeId: string): boolean {
   const key =
-    owner.kind === 'page' ? fieldKey([{ type: 'node.setScrollMotion', owner: { kind: 'page', id: owner.id }, nodeId, motion: null }]) : '';
+    owner.kind === 'page' || owner.kind === 'component'
+      ? fieldKey([{ type: 'node.setScrollMotion', owner: { kind: owner.kind, id: owner.id }, nodeId, motion: null }])
+      : '';
   return useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
 }
 
@@ -316,7 +318,7 @@ export function EntranceField({
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   const resolved = resolveEntrance(state, owner, node.id);
   const playable = !!replayable(state, owner, node.id);
-  // A page's container that keeps a rise (#5051) takes no entrance until its scroll motion is removed, even one edited by
+  // A container that keeps a rise (#5051, #5379) takes no entrance until its scroll motion is removed, even one edited by
   // hand to have both, where the entrance plays: the engine refuses any other entrance while the rise is there.
   const tree = node.kind === 'element' ? treeFor(state, owner) : undefined;
   const rising = !!tree && !!activeScrollMotion(owner.kind, tree, node, false);
@@ -340,7 +342,7 @@ export function EntranceField({
               disabled={riseHeld}
               onClick={() =>
                 void applyOps(
-                  [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion: null }],
+                  [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page' | 'component'; id: string }, nodeId: node.id, motion: null }],
                   named('Remove scroll motion', owner, node.id),
                   undefined,
                   // Planned on the project as shown: a rise changed elsewhere meanwhile refuses it rather than being removed.
