@@ -386,6 +386,8 @@ export class StockPhotos {
     if (!found) return { url: '', problem: 'This photo is no longer in the results. Search again, then choose it.' };
     const [got] = await downloadUrlImages([found.url], dir, signal, this.opts.download);
     if (!got || !('path' in got)) return got ?? { url: found.url, problem: 'The photo could not be downloaded.' };
+    // Released as it arrived: its folder is going, and nothing will import it.
+    if (signal.aborted) return { url: found.url, problem: 'Canceled.' };
     // Named by what it shows, so Assets lists it so.
     const named = join(dirname(got.path), stockFileName(found.photo, extname(got.path)));
     let path = got.path;
@@ -397,6 +399,7 @@ export class StockPhotos {
         // The file keeps the name its address gave it.
       }
     }
+    if (signal.aborted) return { url: found.url, problem: 'Canceled.' };
     this.credits.set(path, { batch, source: stockSourceOf(found.photo), alt: altFromTitle(found.photo.title) });
     while (this.credits.size > CREDITS_MAX) this.credits.delete(this.credits.keys().next().value!);
     return { url: found.url, path };

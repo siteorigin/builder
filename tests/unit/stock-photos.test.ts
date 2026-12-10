@@ -315,6 +315,26 @@ describe('downloading a stock photo', () => {
     expect(stock.creditsFor(['anything'])).toBeUndefined();
   });
 
+  it('keeps no credit for a photo whose batch was released as it arrived', async () => {
+    const body = await jpeg();
+    const released = new AbortController();
+    const stock = new StockPhotos({
+      fetch: network(() => json(page([result()]))).fetch,
+      download: {
+        fetchImage: async () => {
+          // Released just as the file arrives.
+          queueMicrotask(() => released.abort());
+          await new Promise((r) => setTimeout(r, 5));
+          return { bytes: body, mime: 'image/jpeg' };
+        }
+      }
+    });
+    await stock.search({ q: 'coffee', orientation: 'any', page: 1 });
+    const dir = temp();
+    expect(await stock.download('b', ID, dir, released.signal)).toMatchObject({ problem: 'Canceled.' });
+    expect(stock['credits'].size).toBe(0);
+  });
+
   it('forgets everything once the editor that searched is gone', async () => {
     const body = await jpeg();
     const stock = new StockPhotos({
