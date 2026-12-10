@@ -16,6 +16,7 @@ import { imageKey, textImages, type NormalizedRecord, type SyncReply, type SyncR
 import { recordHash } from '../../src/main/sources/hash';
 import { NOTION_VERSION } from '@shared/notion-source';
 import { withoutArticleForms } from '@shared/richtext';
+import { MAX_CAPTION } from '@engine/values';
 import type { SourceMapping } from '@shared/types';
 
 const SECRET = 'ntn_5d4c3b2a1f0e9d8c7b6a';
@@ -184,7 +185,8 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     const [long, last, lastPicture] = out.slice(-3) as Array<{ type: string; assetId?: string; caption?: string }>;
     expect(long).toMatchObject({ type: 'image', assetId: at('long.jpg') });
     // Within the longest caption a picture has, cut at a word.
-    expect(long.caption!.length).toBeLessThanOrEqual(300);
+    expect(long.caption!.length).toBeLessThanOrEqual(MAX_CAPTION);
+    expect(long.caption!.length).toBeGreaterThan(MAX_CAPTION - 10);
     expect(long.caption).toMatch(/^word( word)+…$/);
     expect(last).toEqual({ type: 'ul', items: [[{ text: 'Last' }]] });
     expect(lastPicture).toEqual({ type: 'image', assetId: at('last.jpg'), alt: '' });

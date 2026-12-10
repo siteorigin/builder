@@ -13,8 +13,6 @@ export const TEXT_LIMITS = {
   siteName: 80,
   /** A placed image's description (its alt text). */
   imageAlt: 300,
-  /** The caption under a picture in an article. */
-  imageCaption: 300,
   /** A library image's suggested description, which a newly placed copy starts from. */
   altSuggestion: 300,
   /** A library file's own notes. */

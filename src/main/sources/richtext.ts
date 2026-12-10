@@ -8,7 +8,6 @@ import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, Ric
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import { TEXT_LIMITS } from '@shared/text-limits';
 import { derivedImageId, TEXT_IMAGE, textImageAsset, unsignedText } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
@@ -650,6 +649,9 @@ function notionItemWords(
   }
 }
 
+/** The longest caption a picture in an entry's text takes (MAX_CAPTION in engine/values.ts): a longer one stops the sync. */
+const MAX_CAPTION = 300;
+
 /**
  * The web address of the file a Notion picture block shows (`block.image`): a file Notion keeps or one it links to
  * elsewhere. Undefined when it gives none a picture can be fetched from.
@@ -673,7 +675,7 @@ function notionImage(b: NotionBlock, own: Record<string, unknown>): RichImageBlo
   const url = notionPictureAddress(own);
   if (!url) return null;
   const id = own.type === 'file' && typeof b.id === 'string' ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')]) : undefined;
-  const caption = oneLine(codeOf({ rich_text: own.caption }), TEXT_LIMITS.imageCaption);
+  const caption = oneLine(codeOf({ rich_text: own.caption }), MAX_CAPTION);
   return { type: 'image', assetId: textImageAsset(url, id), alt: '', ...(caption ? { caption } : {}) };
 }
 
