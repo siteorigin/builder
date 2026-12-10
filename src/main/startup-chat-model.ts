@@ -4,7 +4,7 @@ import type { AgentModelAdapter } from '@agent/types';
 import type { AiRouting } from '@shared/ai-routing';
 import type { ProviderId } from '@shared/api';
 import type { StartupChatError, StartupChatModel, StartupChatModelChoice } from '@shared/startup-chat';
-import type { Recipient } from '@shared/turn-model';
+import { leavesComputer, type Recipient } from '@shared/turn-model';
 import type { BundledModel } from './bundled-model';
 
 /**
@@ -84,7 +84,8 @@ function openBundled(bundled: BundledModel): StartupModel | null {
       source: 'bundled',
       id: opened.model,
       label: bundled.status().model ?? opened.model,
-      vision: opened.adapter.capabilities().vision === true
+      vision: opened.adapter.capabilities().vision === true,
+      leavesComputer: false
     }
   };
 }
@@ -138,7 +139,8 @@ export async function resolveStartupModel(
       ...(opened.localServer ? { localServer: opened.localServer } : {}),
       ...(opened.auto ? { auto: true as const } : {}),
       ...(tier ? { tier } : {}),
-      vision: opened.adapter.capabilities().vision === true
+      vision: opened.adapter.capabilities().vision === true,
+      leavesComputer: leavesComputer({ provider: opened.provider, localServer: opened.localServer ?? null })
     }
   };
 }

@@ -343,11 +343,13 @@ describe('a startup chat run', () => {
     expect(() => h.chat.register(tool)).toThrow(/already/);
     expect(() => h.chat.register({ ...tool, definition: { ...tool.definition, name: 'search_designs' } })).toThrow(/already/);
     unregister();
-    // Another tool by the same name: the first registration's way out no longer reaches it.
-    const again = h.chat.register({ ...tool });
-    unregister();
-    expect(() => h.chat.register(tool)).toThrow(/already/);
-    again();
+    // Registered again, the same tool or another by its name: the first registration's way out no longer reaches it.
+    for (const next of [tool, { ...tool }]) {
+      const again = h.chat.register(next);
+      unregister();
+      expect(() => h.chat.register(tool)).toThrow(/already/);
+      again();
+    }
     expect(() => h.chat.register(tool)).not.toThrow();
   });
 
@@ -385,6 +387,11 @@ describe('a startup chat run', () => {
     expect(await setup.ended(await started(setup.chat, 'A shop'))).toMatchObject({ error: { repair: 'settings' } });
     const key = harness({ configured: new FakeAdapter([[{ type: 'error', code: 'auth', message: 'Bad key' }]]) });
     expect(await key.ended(await started(key.chat, 'A shop'))).toMatchObject({ error: { repair: 'key' } });
+    const hosted = harness({
+      routing: 'automatic',
+      configured: new FakeAdapter([[{ type: 'error', code: 'auth', message: 'Signed out' }]])
+    });
+    expect(await hosted.ended(await started(hosted.chat, 'A shop'))).toMatchObject({ error: { repair: 'settings' } });
     const plain = harness({ configured: new FakeAdapter([[{ type: 'error', code: 'overloaded', message: 'Busy' }]]) });
     expect(await plain.ended(await started(plain.chat, 'A shop'))).not.toHaveProperty('error.repair');
   });
@@ -399,6 +406,12 @@ describe('a startup chat run', () => {
     const last = await h.ended(await started(h.chat, 'A shop'));
     expect(last).toMatchObject({ type: 'failed', error: { code: 'model', message: expect.stringMatching(/cut short/) } });
     expect(h.chat.state().messages).toEqual([]);
+    // A final reply cut off mid-sentence is no answer either.
+    const half = harness({
+      configured: new FakeAdapter([[{ type: 'done', stopReason: 'max_tokens', text: 'Business fits because', toolCalls: [] }]])
+    });
+    expect(await half.ended(await started(half.chat, 'A shop'))).toMatchObject({ type: 'failed', error: { code: 'model' } });
+    expect(half.chat.state().messages).toEqual([]);
   });
 
   it('answers with the designs already recommended when it runs out of steps, rather than losing them', async () => {
@@ -411,11 +424,27 @@ describe('a startup chat run', () => {
     expect(adapter.requests).toHaveLength(MAX_MODEL_STEPS);
     expect(last.type).toBe('answer');
     expect(last.type === 'answer' && last.message.recommendations.map((d) => d.kitId)).toEqual(['business']);
+    expect(last.type === 'answer' && last.message.text).toContain('Still looking.');
     expect(h.chat.state().messages).toHaveLength(2);
+
+    // A last reply that names one call ID twice is no answer, whatever was recommended before it.
+    const twice: ToolCall[] = [
+      { id: 'same', name: 'search_designs', arguments: '{}' },
+      { id: 'same', name: 'search_designs', arguments: '{}' }
+    ];
+    const broken = new FakeAdapter([
+      calls('', ['recommend_designs', { designs: [BUSINESS] }]),
+      ...Array.from({ length: MAX_MODEL_STEPS - 2 }, () => calls('', ['search_designs', { query: 'shop' }])),
+      [{ type: 'done', stopReason: 'tool_use', text: 'Odd.', toolCalls: twice }]
+    ]);
+    const b = harness({ configured: broken });
+    expect(await b.ended(await started(b.chat, 'A shop'))).toMatchObject({ type: 'failed', error: { code: 'model' } });
+    expect(b.chat.state().messages).toEqual([]);
   });
 
   it('fails a reply that names one tool call ID twice, before running either', async () => {
     const twice: ToolCall[] = [
+      { id: 'first', name: 'search_designs', arguments: '{}' },
       { id: 'same', name: 'search_designs', arguments: '{}' },
       { id: 'same', name: 'read_design', arguments: '{}' }
     ];
@@ -515,7 +544,12 @@ describe('the model a startup chat run goes to', () => {
       const configured = new FakeAdapter([said('Hello from OpenAI.')]);
       const h = harness({ bundled: { adapter: bundled, state: 'ready' }, configured, routing });
       const last = await h.ended(await started(h.chat, 'A blog'));
-      expect(last.type === 'answer' && last.message.model).toMatchObject({ source: 'bundled', id: 'siteorigin-local', vision: false });
+      expect(last.type === 'answer' && last.message.model).toMatchObject({
+        source: 'bundled',
+        id: 'siteorigin-local',
+        vision: false,
+        leavesComputer: false
+      });
       // Chosen by name too.
       const named = await h.ended(await started(h.chat, 'A shop', 'bundled'));
       expect(named.type === 'answer' && named.message.model.source).toBe('bundled');
@@ -531,7 +565,7 @@ describe('the model a startup chat run goes to', () => {
       const configured = new FakeAdapter([said('Hello from OpenAI.')]);
       const h = harness({ bundled: { adapter: bundled, state }, configured });
       const last = await h.ended(await started(h.chat, 'A blog'));
-      expect(last.type === 'answer' && last.message.model).toMatchObject({ source: 'openai', id: 'gpt-6.2-sol' });
+      expect(last.type === 'answer' && last.message.model).toMatchObject({ source: 'openai', id: 'gpt-6.2-sol', leavesComputer: true });
       expect(bundled.requests).toEqual([]);
       expect(h.opened).toEqual([{ provider: 'openai', model: 'gpt-6.2-sol' }]);
     }
@@ -558,7 +592,15 @@ describe('the model a startup chat run goes to', () => {
     });
     const went = await offline.ended(await started(offline.chat, 'A blog'));
     expect(offline.opened).toEqual([local]);
-    expect(went.type === 'answer' && went.message.model).toMatchObject({ source: 'local', tier: 'local' });
+    expect(went.type === 'answer' && went.message.model).toMatchObject({ source: 'local', tier: 'local', leavesComputer: false });
+    // Online with both, a question goes to the hosted tier first.
+    const both = harness({
+      routing: 'automatic',
+      configured: new FakeAdapter([said('Hi.')]),
+      routes: { local, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier: null }
+    });
+    await both.ended(await started(both.chat, 'A blog'));
+    expect(both.opened).toEqual([{ provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }]);
     const nowhere = harness({ routing: 'automatic', routes: { local: null, hosted: null, frontier: null, offline: true }, offline: true });
     expect(await nowhere.ended(await started(nowhere.chat, 'A blog'))).toMatchObject({
       type: 'failed',
@@ -596,6 +638,14 @@ describe('the model a startup chat run goes to', () => {
     const last = await h.ended(await started(h.chat, 'A blog', { provider: 'local', model: 'qwen', auto: true, localServer: server }));
     expect(last).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
     expect(configured.requests).toEqual([]);
+    // Named without auto, the model the server opens must be that one too.
+    const pinned = harness({ open: async () => ({ adapter: configured, model: 'llama', provider: 'local', localServer: server }) });
+    expect(
+      await pinned.ended(await started(pinned.chat, 'A blog', { provider: 'local', model: 'qwen', localServer: server }))
+    ).toMatchObject({
+      type: 'failed',
+      error: { code: 'unavailable' }
+    });
     // The server's own model, whichever it is, when none was named.
     const any = await h.ended(await started(h.chat, 'A blog', { provider: 'local', model: null, auto: true, localServer: server }));
     expect(any.type === 'answer' && any.message.model).toMatchObject({ source: 'local', id: 'llama', localServer: server });
@@ -707,6 +757,11 @@ describe('a startup chat request', () => {
     expect(await h.chat.send({ text: '   ' })).toMatchObject({ ok: false, error: { code: 'invalid' } });
     expect(await h.chat.send({ text: 'x'.repeat(4001) })).toMatchObject({ ok: false, error: { code: 'invalid' } });
     expect(h.events).toEqual([]);
+    // Sent and kept as it reads, without the space around it.
+    const trimmed = await h.chat.send({ text: '  A blog  ' });
+    if (!trimmed.ok) throw new Error('refused');
+    await h.ended(trimmed.runId);
+    expect(h.chat.state().messages[0]).toMatchObject({ role: 'user', text: 'A blog' });
     const longest = await h.chat.send({ text: 'x'.repeat(4000) });
     expect(longest).toMatchObject({ ok: true });
     if (longest.ok) await h.ended(longest.runId);
@@ -892,6 +947,8 @@ describe('ending a startup chat run', () => {
       const h = harness({ configured: new FakeAdapter([said('never')]), aiOn: () => check.promise });
       const sent = h.chat.send({ text: 'A blog' });
       expect(h.chat.state().active).toBeNull();
+      // A second message while the first is still being admitted is refused as busy.
+      expect(await h.chat.send({ text: 'Another' })).toMatchObject({ ok: false, error: { code: 'busy' } });
       expect(h.chat.stop(undefined, reason)).toBe(true);
       check.resolve(true);
       expect(await sent).toMatchObject({ ok: false, error: { code } });
@@ -977,5 +1034,11 @@ describe('the startup chat’s IPC contract', () => {
     expect(main).toContain("controller.send('ai:startupChat', event)");
     expect(main).toContain("startupChat.stop(undefined, 'project-open')");
     expect(main).toContain("startupChat.stop(undefined, 'ai-off')");
+    // Nobody is left to stop a run once the editor crashes, navigates or closes, nor at a test's deadline.
+    for (const hook of ["on('render-process-gone'", "on('did-navigate'", "self.on('closed'", 'aiJournal?.onSpent(']) {
+      const at = main.indexOf(hook);
+      expect(at).toBeGreaterThan(-1);
+      expect(main.slice(at, main.indexOf('});', at))).toContain('startupChat.stop()');
+    }
   });
 });

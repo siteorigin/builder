@@ -4742,6 +4742,8 @@ async function createWindow() {
     recoveryScreen = null;
     // A dictation the closed editor started ends with it (#4535).
     dictationService?.release();
+    // So does the startup chat's run, which nobody is left to stop, also while macOS keeps the app open (#5337).
+    startupChat.stop();
     // So does the New project form's hold on the website tools set up while it was open (#4393).
     controller.releaseWebsiteTools();
     // Nobody is left to release the images it pasted or was downloading.

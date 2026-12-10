@@ -127,9 +127,11 @@ export function createStartupChat(deps: StartupChatDeps) {
     const name = tool.definition.name;
     if ((STARTUP_DESIGN_TOOLS as string[]).includes(name) || extra.has(name))
       throw new Error(`A startup chat tool is already called ${name}.`);
-    extra.set(name, tool);
+    // A registration of its own, so its way out never takes away a later one, of the same tool too.
+    const entry: StartupChatTool = { ...tool };
+    extra.set(name, entry);
     return () => {
-      if (extra.get(name) === tool) extra.delete(name);
+      if (extra.get(name) === entry) extra.delete(name);
     };
   }
 
@@ -299,9 +301,9 @@ export function createStartupChat(deps: StartupChatDeps) {
       // A constrained model's text beside a call is the call's status, never part of the answer.
       if (done.text.trim() && !(constrained && done.toolCalls.length)) said.push(done.text.trim());
       if (!done.toolCalls.length) return answer();
-      if (step === MAX_MODEL_STEPS) break;
-      // A reply that names one call ID twice can't be answered: each result answers its call by ID.
+      // A reply that names one call ID twice can't be answered (each result answers its call by ID), nor kept.
       if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
+      if (step === MAX_MODEL_STEPS) break;
       items.push({
         kind: 'assistant',
         text: done.text,

@@ -75,6 +75,12 @@ export interface StartupChatModel {
   tier?: AiTier;
   /** It can see the pictures a tool gives beside its result (#3273). */
   vision: boolean;
+  /**
+   * What is sent to it leaves this computer: a hosted model, or a local server on another machine. Each run sends the
+   * answered exchanges again, so a message answered on this computer goes to a model elsewhere when the next one does:
+   * the Welcome screen says so before it is sent, as the editor's composer does (#5339).
+   */
+  leavesComputer: boolean;
 }
 
 /**
