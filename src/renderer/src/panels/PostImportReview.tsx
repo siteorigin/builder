@@ -4,6 +4,7 @@ import type {
   ContentImportTarget,
   PostImportDestination,
   PostImportExisting,
+  PostImportIntoHome,
   PostImportMenu,
   PostImportPreview,
   PostImportSetting,
@@ -694,6 +695,8 @@ export function PostImportReviewModal({
       ))}
     </ul>
   );
+  // Where the old front page goes as this review has it (#2155, #5311): a page of its own, below Home's sections, or in their place.
+  const homeChoice: PostImportIntoHome = preview.frontPage?.into ? (preview.frontPage.replace ? 'replace' : true) : false;
   /**
    * Update the review with the post types ticked, and the old front page on Home or not, from what was read of the
    * export (#3699): its review takes this one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
@@ -701,14 +704,14 @@ export function PostImportReviewModal({
    */
   const reread = async ({
     download,
-    intoHome = !!preview.frontPage?.into,
+    intoHome = homeChoice,
     replaceStarter = (preview.starterPages ?? []).filter((p) => p.into).map((p) => p.key),
     settings = settingRows.filter((x) => x.chosen).map((x) => x.key),
     content = preview.content !== false,
     from = 'types'
   }: {
     download?: PostImportExisting;
-    intoHome?: boolean;
+    intoHome?: PostImportIntoHome;
     replaceStarter?: string[];
     settings?: PostImportSettingKey[];
     content?: boolean;
@@ -747,11 +750,11 @@ export function PostImportReviewModal({
           : download
             ? replacing
               ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
-              : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
+              : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [intoHome] : []))
             : replacing
               ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter)
               : intoHome
-                ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, true)
+                ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome)
                 : await api.project.refreshPostImport(preview.id, opening, asked);
     } catch {
       r = {
@@ -1385,9 +1388,11 @@ export function PostImportReviewModal({
   // The pages a choice puts the export's over: Home, and the starter's pages it replaces (#2155, #3097).
   const replaced = [
     preview.frontPage?.into && !preview.frontPage.posts
-      ? preview.frontPage.sections
-        ? `Home’s title and search settings, by those of “${preview.frontPage.title}”, whose text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}`
-        : `Home’s title, text and search settings, by those of “${preview.frontPage.title}”`
+      ? preview.frontPage.replace
+        ? `Home’s title, its ${plural(preview.frontPage.sections, 'section', 'sections')} and its search settings, by those of “${preview.frontPage.title}”`
+        : preview.frontPage.sections
+          ? `Home’s title and search settings, by those of “${preview.frontPage.title}”, whose text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}`
+          : `Home’s title, text and search settings, by those of “${preview.frontPage.title}”`
       : '',
     ...(preview.starterPages ?? [])
       .filter((sp) => sp.into)
@@ -1664,26 +1669,28 @@ export function PostImportReviewModal({
           data-testid="post-import-front-page"
           ref={frontRef}
         >
-          {[false, true].map((into) => (
+          {([false, true, ...(preview.frontPage.replaceable ? ['replace' as const] : [])] as PostImportIntoHome[]).map((into) => (
             <Fragment key={String(into)}>
               {option(
                 <input
                   type="radio"
                   name={`post-import-front-${preview.id}`}
-                  checked={preview.frontPage!.into === into}
+                  checked={homeChoice === into}
                   disabled={busy || reading}
                   onChange={() => void reread({ intoHome: into, from: 'front' })}
-                  onKeyDown={enterChooses(() => preview.frontPage!.into !== into && void reread({ intoHome: into, from: 'front' }))}
+                  onKeyDown={enterChooses(() => homeChoice !== into && void reread({ intoHome: into, from: 'front' }))}
                   aria-describedby={`post-import-front-${preview.id}-${into}`}
                 />,
-                into ? 'Add to Home (/)' : 'A page of its own',
+                into === 'replace' ? 'Replace Home (/)' : into ? 'Add to Home (/)' : 'A page of its own',
                 !into
                   ? `It becomes a new page${landsAt('/') ? ` at ${landsAt('/')}` : ''}, and Home stays as it is.`
-                  : preview.frontPage!.sections
-                    ? `Its text goes below Home’s ${plural(preview.frontPage!.sections, 'section', 'sections')}, which all stay, and its title and any search settings replace Home’s.`
-                    : 'Its text, title and any search settings replace Home’s.',
+                  : into === 'replace'
+                    ? `Its text takes the place of Home’s ${plural(preview.frontPage!.sections, 'section', 'sections')}, which go, and its title and any search settings replace Home’s.`
+                    : preview.frontPage!.sections
+                      ? `Its text goes below Home’s ${plural(preview.frontPage!.sections, 'section', 'sections')}, which all stay, and its title and any search settings replace Home’s.`
+                      : 'Its text, title and any search settings replace Home’s.',
                 `post-import-front-${preview.id}-${into}`,
-                into && preview.frontPage!.into
+                !!into && homeChoice === into
               )}
             </Fragment>
           ))}

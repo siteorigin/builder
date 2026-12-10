@@ -905,7 +905,8 @@ export function DesignPreview({
   oneRow,
   revealDetails,
   aside,
-  asideActions
+  asideActions,
+  blankAs
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -942,6 +943,8 @@ export function DesignPreview({
   aside?: boolean;
   /** The host's controls for the theme a design downloads, said with it in the panel (the Themes view's Install). */
   asideActions?: ReactNode;
+  /** What the blank site is called, and what it is said to be, where it has another name (THEME_SHELL, #5311). */
+  blankAs?: BlankName;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -955,10 +958,10 @@ export function DesignPreview({
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
   const blank = starter === 'blank';
   const showcase = starter === 'showcase';
-  const name = kit?.name ?? (blank ? 'Blank site' : 'Component showcase');
+  const name = kit?.name ?? (blank ? (blankAs?.name ?? 'Blank site') : 'Component showcase');
   const about =
     kit?.description ??
-    (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
+    (blank ? (blankAs?.about ?? 'One empty Home page with your header and footer.') : 'Every component the theme ships, on a page for each kind.');
   const shown = showcase ? undefined : shownVariation(theme, kit, variation);
   const drawnIn = variation || kit?.variation || undefined;
   // The kit's pages in the style chosen, as its release drew them in it (#5133), with the catalogue's full-length
@@ -995,7 +998,7 @@ export function DesignPreview({
   const uid = useId();
   const others: Array<{ id: StarterId; name: string }> = [
     ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
-    ...(theme.blank ? [{ id: 'blank', name: 'Blank site' }] : [])
+    ...(theme.blank ? [{ id: 'blank', name: blankAs?.name ?? 'Blank site' }] : [])
   ];
   // The design's own style first, by its name (the theme's default when it names none), then the theme's others: a kit
   // drawn in one of the theme's styles is not offered it twice.
@@ -1529,20 +1532,37 @@ function StyleSheet({
   );
 }
 
+/** What a blank site is called where it has another name, and what it is said to be. */
+export interface BlankName {
+  name: string;
+  about: string;
+}
+
+/**
+ * The blank site as a website's folder starts from it (#5311): the theme's styles and its shared header and footer,
+ * for the website's own pages, with no starter pages or sample pictures beside them.
+ */
+export const THEME_SHELL: BlankName = {
+  name: 'Theme styles only',
+  about: 'The theme’s styles and its shared header and footer, with no starter pages or sample pictures. Your website’s pages fill it.'
+};
+
 /** The design chosen, carried to the second step: its picture and names, and the way back to change it. */
 export function DesignSummary({
   theme,
   starter,
   variation,
-  onChange
+  onChange,
+  blankAs
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation: string;
   onChange: () => void;
+  blankAs?: BlankName;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
-  const name = kit?.name ?? (starter === 'blank' ? 'Blank site' : 'Component showcase');
+  const name = kit?.name ?? (starter === 'blank' ? (blankAs?.name ?? 'Blank site') : 'Component showcase');
   const style = starter === 'showcase' ? undefined : shownVariation(theme, kit, variation);
   return (
     <div className="np-summary">

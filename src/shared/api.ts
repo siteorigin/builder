@@ -3332,7 +3332,8 @@ export interface PostImportPreview {
   pages: PostImportPreviewPage[];
   /**
    * The old site's front page, when it can fill the Home page rather than be a page of its own (#2155): whether this
-   * review does, and how many sections Home has already, which stay. The author chooses with refreshPostImport.
+   * review does, and how many sections Home has already, which stay unless its text takes their place (#5311). The
+   * author chooses with refreshPostImport.
    */
   frontPage?: PostImportFrontPage;
   /**
@@ -3450,7 +3451,17 @@ export interface PostImportFrontPage {
   into: boolean;
   sections: number;
   posts?: true;
+  /** Its text can take the place of Home's `sections` rather than go below them (#5311). */
+  replaceable?: true;
+  /** With `into`: its text takes the place of Home's sections, which go. */
+  replace?: true;
 }
+
+/**
+ * Where the old site's front page goes (#2155): a page of its own (false), the Home page below its sections (true), or
+ * the Home page in place of its sections (`replace`, #5311).
+ */
+export type PostImportIntoHome = boolean | 'replace';
 
 /**
  * A WordPress export's pictures that are not in the chosen folder but are on the web (#2131): `offered` of them can be
@@ -4660,7 +4671,7 @@ export interface BuilderApi {
       opening: string,
       postTypes: string[],
       download?: PostImportExisting,
-      intoHome?: boolean,
+      intoHome?: PostImportIntoHome,
       replaceStarter?: string[],
       customFields?: string[],
       choices?: PostImportChoices

@@ -37,6 +37,30 @@
     color: var(--text);
     font-weight: 600;
   }
+  /* Theme styles only (#5311): a website's own pages in a theme's styles and shared header and footer, offered above
+     the designs whose starter pages and sample pictures it would otherwise come in beside. */
+  .np-theme-shell {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .np-theme-shell-copy {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .np-theme-shell-copy > b {
+    font-weight: 600;
+  }
+  .np-theme-shell > .btn {
+    flex: none;
+  }
   .np-path-row {
     display: flex;
     align-items: flex-start;

@@ -16,6 +16,28 @@ const NAME_BYTES = 64 * 1024;
 /** The longest site name suggested for the project. */
 const MAX_NAME = 80;
 
+/** What a home page's title calls the page itself, beside the site's name: never part of that name. */
+const HOME_WORDS = String.raw`(?:home(?:\s*page)?|front\s*page|main\s*page|index|welcome)`;
+/**
+ * What a title puts between the site's name and the page's: a bar, a colon, a dot or a chevron, or a dash of any length
+ * or a slash with a space on the name's side (a dash inside a name, as in `Smart-Home`, joins words of the name).
+ */
+const MARKS = String.raw`[|:\u00b7\u2022\u00bb\u203a]`;
+const DASHES = String.raw`[-\u2010-\u2015~/]`;
+const HOME_AFTER = new RegExp(String.raw`(?:\s*${MARKS}|\s+${DASHES})+\s*${HOME_WORDS}\s*$`, 'i');
+const HOME_BEFORE = new RegExp(String.raw`^\s*${HOME_WORDS}(?:\s*${MARKS}|\s*${DASHES}(?=\s))+\s*`, 'i');
+
+/**
+ * The site's name in a home page's title (#5311): the title without what it says of the page itself, at its end
+ * (`Northwind Plumbing - Home`, `Northwind | Home page`) or its start (`Home | Northwind`), so the name doesn't carry the
+ * page's own word into every page title. A title that is nothing but such a word stays as it is.
+ */
+export function siteNameOfTitle(title: string): string {
+  const name = title.replace(HOME_AFTER, '').trim();
+  if (name && name !== title) return name;
+  return title.replace(HOME_BEFORE, '').trim() || title;
+}
+
 /** The site's name as its home page's title gives it, or null when the start of the page names none. */
 export function htmlSiteName(head: string): string | null {
   const text = head.replace(/<!--[^]*?(?:-->|$)/g, '');
@@ -26,7 +48,7 @@ export function htmlSiteName(head: string): string | null {
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return name ? [...name].slice(0, MAX_NAME).join('').trim() : null;
+  return name ? [...siteNameOfTitle(name)].slice(0, MAX_NAME).join('').trim() : null;
 }
 
 /** Whether the folder at `path` holds a website SiteOrigin Builder exported (near-project.ts says so when it is opened). */

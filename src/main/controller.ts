@@ -23,6 +23,7 @@ import type {
   SaveToLibraryResult,
   PostImportChoices,
   PostImportExisting,
+  PostImportIntoHome,
   PostImportKind,
   PostImportResult,
   PostImportReviewResult,
@@ -1658,7 +1659,7 @@ export class Controller {
     opening: string,
     postTypes: string[],
     download?: PostImportExisting,
-    intoHome = false,
+    intoHome: PostImportIntoHome = false,
     replaceStarter: string[] = [],
     customFields?: string[],
     choices: PostImportChoices = {}

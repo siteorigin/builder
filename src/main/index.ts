@@ -2780,7 +2780,7 @@ function registerIpc() {
               String(opening ?? ''),
               [...new Set(postTypes as string[])],
               download === 'skip' || download === 'update' ? download : undefined,
-              intoHome === true,
+              intoHome === true || intoHome === 'replace' ? intoHome : false,
               // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
               // page's: the plan offers no other.
               Array.isArray(replaceStarter)
