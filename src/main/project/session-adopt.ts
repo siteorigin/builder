@@ -194,9 +194,9 @@ function missingMedium(dir: string, state: ProjectState, next: ProjectState, use
 }
 
 /**
- * Where each link to a section a state's pages render goes nowhere, counted: by the link (its node, text and target,
- * never its place in a text, which moves as links are added before it) and by each page, entry or archive it shows on
- * that lacks the section. Worked out once per state.
+ * Where each link to a section a state's pages render goes nowhere, counted: by the link (which one it is and its
+ * target, never its place in a text, which moves as links are added before it) and by each page, entry or archive it
+ * shows on that lacks the section. Worked out once per state.
  */
 const brokenLinks = new WeakMap<ProjectState, Map<string, number>>();
 function brokenLinkPlaces(state: ProjectState): {
@@ -205,7 +205,9 @@ function brokenLinkPlaces(state: ProjectState): {
 } {
   const issues: Array<{ key: string; issue: SectionLinkIssue; on?: string }> = [];
   for (const i of missingSectionLinks(state)) {
-    const link = [i.owner.kind, i.owner.id, i.nodeId, i.label, i.inText, i.fragment, i.pageId ?? ''];
+    // Its key says which rendered link it is; one in a text ends with its place there, which moves as links are added.
+    const at = i.inText ? i.key.replace(/:\d+$/, '') : i.key;
+    const link = [i.owner.kind, i.owner.id, i.nodeId, at, i.label, i.inText, i.fragment, i.pageId ?? ''];
     const places = [...(i.pages ?? []), ...(i.entries ?? []).map((e) => `entry:${e}`), ...(i.archives ?? []).map((a) => `archive:${a}`)];
     for (const on of places.length ? places : [undefined]) issues.push({ key: JSON.stringify([...link, on ?? '']), issue: i, on });
   }
@@ -245,17 +247,25 @@ export function sectionLinkBroken(state: ProjectState, next: ProjectState): stri
 }
 
 /**
- * A code component of `next` whose file is named as one of `state`'s is but for its capital letters: on a disk that
- * doesn't tell them apart (macOS, Windows) the two are one file, which a save would write as one and remove as the
- * other. Null when there is none.
+ * A code component's file that a save from `state` to `next` would write, named as another file of either is but for
+ * its capital letters: on a disk that doesn't tell them apart (macOS, Windows) the two are one file, which the save
+ * would write as one and remove or write again as the other. Files already there as they are never count. Null when
+ * there is none.
  */
 export function caseOnlyFile(state: ProjectState, next: ProjectState): string | null {
-  const here = new Map<string, string>();
-  for (const d of Object.values(state.components)) if (d.sourcePath) here.set(d.sourcePath.toLowerCase(), d.sourcePath);
+  const had = new Set(Object.values(state.components).flatMap((d) => (d.sourcePath ? [d.sourcePath] : [])));
+  const spelled = new Map<string, Set<string>>();
+  for (const d of [...Object.values(state.components), ...Object.values(next.components)])
+    if (d.sourcePath) {
+      const lower = d.sourcePath.toLowerCase();
+      if (!spelled.has(lower)) spelled.set(lower, new Set());
+      spelled.get(lower)!.add(d.sourcePath);
+    }
   for (const d of Object.values(next.components)) {
-    const was = d.sourcePath ? here.get(d.sourcePath.toLowerCase()) : undefined;
-    if (d.sourcePath && was !== undefined && was !== d.sourcePath)
-      return `the ${quoted(d.name)} component keeps its code in “${d.sourcePath}”, which differs from this site’s “${was}” only in capital letters. Rename one of them first.`;
+    if (!d.sourcePath || had.has(d.sourcePath)) continue;
+    const other = [...spelled.get(d.sourcePath.toLowerCase())!].find((p) => p !== d.sourcePath);
+    if (other !== undefined)
+      return `the ${quoted(d.name)} component keeps its code in “${d.sourcePath}”, which differs from “${other}” only in capital letters. Rename one of them first.`;
   }
   return null;
 }

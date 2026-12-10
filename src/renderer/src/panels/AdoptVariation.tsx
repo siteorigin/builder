@@ -113,7 +113,11 @@ export function AdoptVariation({
         (result) => {
           if (!live) return;
           if (result.stale) setAsked((n) => n + 1);
-          else setChecked({ for: pickKey, result });
+          else {
+            setChecked({ for: pickKey, result });
+            // Asked afresh and answered: what applying said before is behind it.
+            if (result.ok) setProblem(null);
+          }
         },
         () => live && setChecked({ for: pickKey, result: null })
       );

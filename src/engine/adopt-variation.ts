@@ -106,6 +106,7 @@ export function adoptPicked(
     removed: [],
     followed: new Set(),
     shown: new Map(shown.map((t) => [t.id, t.value])),
+    groups: new Map(shown.map((t) => [t.id, t.group])),
     vars: tokenVarIndex(shown),
     themeTokens: opts.themeTokens
   };
@@ -212,6 +213,8 @@ interface Ctx {
   followed: Set<string>;
   /** Each style's value as the variation shows it, theme defaults included. */
   shown: ReadonlyMap<string, TokenDef['value']>;
+  /** Each style's kind (a colour, a font, a text style…), in the variation. */
+  groups: ReadonlyMap<string, TokenDef['group']>;
   /** The CSS variables the variation's styles write, back to the style (`var(--so-color-brand)`). */
   vars: ReadonlyMap<string, TokenVarTarget>;
   themeTokens?: readonly TokenDef[];
@@ -349,6 +352,9 @@ const CSS_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*[,)]/gi;
  */
 function takeFonts(ctx: Ctx, id: string) {
   const { source, next } = ctx;
+  // Only a font or a text style names fonts: a colour called `red` is never the Red font.
+  const group = ctx.groups.get(id);
+  if (group !== 'font' && group !== 'text') return;
   const all: TokenDef[] = [...(Array.isArray(source.tokens.custom) ? source.tokens.custom : [])];
   const values = [tokenEntry(source.tokens, id).override, all.find((d) => d.id === id)?.value];
   const names = new Set<string>();
@@ -363,15 +369,18 @@ function takeFonts(ctx: Ctx, id: string) {
   // By face: a family the site has may lack the weight, style or characters a picked style uses.
   const faceKey = (a: AssetRecord) =>
     `${a.font?.family.toLowerCase()}|${a.font?.weight}|${a.font?.style}|${a.fontSource?.unicodeRange ?? ''}`;
-  const have = new Map(projectFontFamilies(next).flatMap((f) => f.faces.map((face) => [faceKey(face), face.id] as const)));
+  const have = new Set<string>();
+  for (const family of projectFontFamilies(next)) {
+    if (!names.has(family.family.toLowerCase())) continue;
+    // The site's own faces of it are used as they are: their files must be there all the same.
+    for (const face of family.faces) {
+      have.add(faceKey(face));
+      ctx.used.add(face.id);
+    }
+  }
   for (const family of projectFontFamilies(source)) {
     if (!names.has(family.family.toLowerCase())) continue;
-    for (const face of family.faces) {
-      const mine = have.get(faceKey(face));
-      // The site's own face of it is used as it is: its file must be there all the same.
-      if (mine !== undefined) ctx.used.add(mine);
-      else takeAsset(ctx, face.id);
-    }
+    for (const face of family.faces) if (!have.has(faceKey(face))) takeAsset(ctx, face.id);
   }
 }
 

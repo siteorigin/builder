@@ -127,13 +127,15 @@ describe('adopting picked styles (#5177)', () => {
   it('takes a colour of the site’s own away with its dark colour, the variation showing no dark palette', () => {
     const current = structuredClone(apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]));
     current.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
-    current.tokens.darkOverrides = { ...current.tokens.darkOverrides, 'color.mist': '#111111' };
+    current.tokens.darkOverrides = { ...current.tokens.darkOverrides, 'color.mist': '#111111', 'color.brand': '#000111' };
     const source = structuredClone(current);
     source.tokens.colorSchemeMode = 'single';
     source.tokens.custom = source.tokens.custom.filter((t) => t.id !== 'color.mist');
     const { state } = adoptPicked(current, source, { tokens: ['color.mist'] }, 'Day');
     expect(state.tokens.custom.some((t) => t.id === 'color.mist')).toBe(false);
     expect(Object.hasOwn(state.tokens.darkOverrides ?? {}, 'color.mist')).toBe(false);
+    // Every other dark colour stays.
+    expect(state.tokens.darkOverrides?.['color.brand']).toBe('#000111');
   });
 
   it('follows a link through a style the site has the same, to the one it has otherwise', () => {
@@ -220,8 +222,11 @@ describe('adopting picked styles (#5177)', () => {
       font: { family: 'Fraunces', weight, style }
     });
     const base = site();
-    // The same face, uploaded on each side under its own ID.
-    const current = apply(base, [{ type: 'asset.add', asset: face('a_mine400', '400') }]);
+    // The same face, uploaded on each side under its own ID; and a bold one only the site has.
+    const current = apply(base, [
+      { type: 'asset.add', asset: face('a_mine400', '400') },
+      { type: 'asset.add', asset: face('a_mine700', '700') }
+    ]);
     const source = structuredClone(
       apply(base, [
         { type: 'asset.add', asset: face('a_f400', '400') },
@@ -231,15 +236,37 @@ describe('adopting picked styles (#5177)', () => {
     );
     source.tokens.overrides['font.display'] = "'Fraunces', Georgia, serif";
     const { carried, used } = adoptPicked(current, source, { tokens: ['font.display'] }, 'Bold');
-    expect(carried.assets.sort()).toEqual(['a_f400i', 'a_f700']);
-    // The face the site has is used as it is, so its file is checked too.
-    expect(used.sort()).toEqual(['a_f400i', 'a_f700', 'a_mine400']);
+    expect(carried.assets.sort()).toEqual(['a_f400i']);
+    // The faces the site has are used as they are, so their files are checked too.
+    expect(used.sort()).toEqual(['a_f400i', 'a_mine400', 'a_mine700']);
     // So it is for a style the picked one links to that the site has the same.
     const both = structuredClone(current);
     both.tokens.custom.push({ id: 'font.brandface', label: 'Brand face', group: 'font', value: "'Fraunces', serif" });
     const linking = structuredClone(both);
     linking.tokens.overrides['font.display'] = { token: 'font.brandface' };
-    expect(adoptPicked(both, linking, { tokens: ['font.display'] }, 'Bold').used).toEqual(['a_mine400']);
+    expect(adoptPicked(both, linking, { tokens: ['font.display'] }, 'Bold').used.sort()).toEqual(['a_mine400', 'a_mine700']);
+  });
+
+  it('never takes a colour’s value for a font of the same name', () => {
+    const current = site();
+    const red: AssetRecord = {
+      id: 'a_red',
+      name: 'Red',
+      file: 'static/assets/red-400.woff2',
+      mime: 'font/woff2',
+      bytes: 10,
+      hash: 'red',
+      kind: 'font',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family: 'Red', weight: '400', style: 'normal' }
+    };
+    const source = apply(current, [
+      { type: 'asset.add', asset: red },
+      { type: 'token.set', tokenId: 'color.brand', value: 'red' }
+    ]);
+    const { carried, used } = adoptPicked(current, source, { tokens: ['color.brand'] }, 'Bold');
+    expect(carried.assets).toEqual([]);
+    expect(used).toEqual([]);
   });
 
   it('refuses styles one at a time from a variation on another theme', () => {

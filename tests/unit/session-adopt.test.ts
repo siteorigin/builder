@@ -360,15 +360,26 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     );
   });
 
-  it('finds a code component whose file differs from the site’s only in capital letters', () => {
+  it('finds a code component file a save would write that differs from another only in capital letters', () => {
     const s = structuredClone(createStarterState('blank', 'Coast', false));
-    const code = { id: 'c_badge', name: 'Badge', kind: 'code', owner: 'project', sourcePath: 'src/lib/siteorigin/custom/Badge-c1.svelte' };
-    s.components.c_badge = { ...(code as unknown as ProjectState['components'][string]) };
+    const code = (id: string, name: string, sourcePath: string) =>
+      ({ id, name, kind: 'code', owner: 'project', sourcePath }) as unknown as ProjectState['components'][string];
+    s.components.c_badge = code('c_badge', 'Badge', 'src/lib/siteorigin/custom/Badge-c1.svelte');
     const next = structuredClone(s);
     expect(caseOnlyFile(s, next)).toBeNull();
+    // Renamed but for its capitals.
     next.components.c_badge = { ...next.components.c_badge, sourcePath: 'src/lib/siteorigin/custom/badge-C1.svelte' };
     expect(caseOnlyFile(s, next)).toBe(
-      'the “Badge” component keeps its code in “src/lib/siteorigin/custom/badge-C1.svelte”, which differs from this site’s “src/lib/siteorigin/custom/Badge-c1.svelte” only in capital letters. Rename one of them first.'
+      'the “Badge” component keeps its code in “src/lib/siteorigin/custom/badge-C1.svelte”, which differs from “src/lib/siteorigin/custom/Badge-c1.svelte” only in capital letters. Rename one of them first.'
     );
+    // Two new files of one name but for its capitals.
+    const two = structuredClone(s);
+    two.components.c_one = code('c_one', 'One', 'src/lib/siteorigin/custom/Pair.svelte');
+    two.components.c_two = code('c_two', 'Two', 'src/lib/siteorigin/custom/PAIR.svelte');
+    expect(caseOnlyFile(s, two)).toMatch(
+      /^the “One” component keeps its code in “src\/lib\/siteorigin\/custom\/Pair\.svelte”, which differs from “src\/lib\/siteorigin\/custom\/PAIR\.svelte”/
+    );
+    // Two the site has already, as they are, written by nothing: not this change's to refuse.
+    expect(caseOnlyFile(two, structuredClone(two))).toBeNull();
   });
 });
