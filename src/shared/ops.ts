@@ -1,6 +1,6 @@
 import { ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_SHOWN, type ArchiveShown } from './archive-presets';
 import { z } from 'zod';
-import { SCROLL_MOTION_DISTANCE, SCROLL_MOTION_PRESETS } from './scroll-motion';
+import { SCROLL_MOTION_DISTANCE, STILL_SCROLL_MOTIONS, TRAVELLING_SCROLL_MOTIONS } from './scroll-motion';
 import { FONT_DISPLAYS, FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
@@ -1632,25 +1632,37 @@ export const OPERATION_SCHEMAS = {
         .describe('The page the container is on.'),
       nodeId: z.string(),
       motion: z
-        .object({
-          preset: z.enum(SCROLL_MOTION_PRESETS),
-          distance: z
-            .number()
-            .int()
-            .min(SCROLL_MOTION_DISTANCE.min)
-            .max(SCROLL_MOTION_DISTANCE.max)
-            .describe(`How far below its place it starts, in pixels (${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}).`),
-          start: z.number().int().min(0).max(100).describe('Where in its entry into view the rise starts, as a percentage.'),
-          end: z.number().int().min(0).max(100).describe('Where in its entry it has risen into place, as a percentage, more than start.')
-        })
-        .strict()
-        .refine((m) => m.start < m.end, { message: 'A rise starts before it ends: start must be less than end.', path: ['end'] })
+        .union([
+          z
+            .object({
+              preset: z.enum(TRAVELLING_SCROLL_MOTIONS),
+              distance: z
+                .number()
+                .int()
+                .min(SCROLL_MOTION_DISTANCE.min)
+                .max(SCROLL_MOTION_DISTANCE.max)
+                .describe(
+                  `How far from its place it starts, in pixels (${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}): below it for rise; to the right for slide-left and to the left for slide-right (mirrored on a right-to-left page).`
+                ),
+              start: z.number().int().min(0).max(100).describe('Where in its entry into view the motion starts, as a percentage.'),
+              end: z.number().int().min(0).max(100).describe('Where in its entry it has moved into place, as a percentage, more than start.')
+            })
+            .strict(),
+          z
+            .object({
+              preset: z.enum(STILL_SCROLL_MOTIONS).describe('fade: in from transparent. scale: grows from 92% of its size. Neither takes a distance.'),
+              start: z.number().int().min(0).max(100).describe('Where in its entry into view the motion starts, as a percentage.'),
+              end: z.number().int().min(0).max(100).describe('Where in its entry it has finished, as a percentage, more than start.')
+            })
+            .strict()
+        ])
+        .refine((m) => m.start < m.end, { message: 'A scroll motion starts before it ends: start must be less than end.', path: ['end'] })
         .nullable()
         .describe('null clears it.')
     })
     .strict()
     .describe(
-      "Make a page's container rise into place as it scrolls into view, following the scroll both ways, or clear it with null. Only a container reached from the page's top level through containers; never one with an entrance (appear)."
+      "Make a page's container move into place as it scrolls into view, following the scroll both ways: rise (up from below), slide-left or slide-right (sideways), fade (in from transparent) or scale (grows gently), or clear it with null. Only a container reached from the page's top level through containers; never one with an entrance (appear)."
     ),
   'node.setContent': z.object({
     type: z.literal('node.setContent'),

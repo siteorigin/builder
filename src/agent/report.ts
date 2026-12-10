@@ -707,7 +707,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'node.setHoverPreset':
         return styleEdit(op, `${inSentence(HOVER_PRESET_LABELS[op.preset])} hover (${op.on ? 'applied' : 'removed'})`);
       case 'node.setScrollMotion':
-        return styleEdit(op, `scroll motion (${op.motion ? 'rise' : 'removed'})`);
+        return styleEdit(op, `scroll motion (${op.motion ? op.motion.preset : 'removed'})`);
       case 'instance.resetProp': {
         const schema = propSchema(op.owner, op.nodeId, op.prop);
         return contentEdit(op, `${inSentence(schema?.label ?? op.prop)} (back to the component's default)`);

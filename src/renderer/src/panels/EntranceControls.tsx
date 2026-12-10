@@ -216,9 +216,9 @@ const WORDS_HINT =
   'Words: its words rise in one after another the first time it scrolls into view. Lines: its lines rise one after another, each out of its own line. A heading whose lines can’t be set apart without changing how it wraps brings its words in instead, and one that can’t be split at all fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
 const SCROLL_HINT =
-  'This container rises with the scroll. A container enters once or rises with the scroll, not both: remove its scroll motion to give it an entrance.';
+  'This container moves with the scroll. A container enters once or moves with the scroll, not both: remove its scroll motion to give it an entrance.';
 const BOTH_HINT =
-  'This container also keeps a rise, which doesn’t play while it has an entrance. A container enters once or rises with the scroll, not both: remove its scroll motion to keep the entrance, or clear the entrance to let it rise.';
+  'This container also keeps a scroll motion, which doesn’t play while it has an entrance. A container enters once or moves with the scroll, not both: remove its scroll motion to keep the entrance, or clear the entrance to let it play.';
 
 /** Why Replay is off while the canvas shows reduced motion. */
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';

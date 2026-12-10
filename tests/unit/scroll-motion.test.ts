@@ -170,13 +170,13 @@ describe('setting scroll motion', () => {
   it('refuses an explicit entrance and scroll motion together, in either order, all or nothing', () => {
     const { s, section, inner } = landing();
     const rising = applyOperations(s, [setMotion(page(LANDING), section, RISE)]).state;
-    expect(refused(rising, setAppear(page(LANDING), section, 'lift'))).toMatch(/rises with the scroll/);
+    expect(refused(rising, setAppear(page(LANDING), section, 'lift'))).toMatch(/moves with the scroll/);
     const entering = applyOperations(s, [setAppear(page(LANDING), section, 'fade')]).state;
     expect(refused(entering, setMotion(page(LANDING), section, RISE))).toMatch(/already has an entrance/);
     // A batch that would end with both is refused whole, the edit before it too.
     expect(
       refused(s, setMotion(page(LANDING), inner, RISE), setMotion(page(LANDING), section, RISE), setAppear(page(LANDING), section, 'lift'))
-    ).toMatch(/rises with the scroll/);
+    ).toMatch(/moves with the scroll/);
     expect(nodeOf(s, inner).scrollMotion).toBeUndefined();
     // Turning a site's entrance off, and clearing either, always works; so does switching, one cleared first.
     const off = nodeOf(applyOperations(rising, [setAppear(page(LANDING), section, 'none')]).state, section);
