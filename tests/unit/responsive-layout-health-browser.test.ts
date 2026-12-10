@@ -1,0 +1,221 @@
+/**
+ * Project health's on-demand checks, in a real browser (#5307): the responsive layout check runs only when Check
+ * responsive layout is pressed (never as the project changes), says what each width found with the way to the element
+ * at the width it was measured at, and is called off when Project health closes; the project's own styles nothing uses
+ * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import type { ResponsiveCheckResult } from '@shared/responsive-check';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://responsive-health.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { HealthModal } from ${renderer('panels/StatusBar')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
+  "const root = createRoot(document.getElementById('root'));",
+  'flushSync(() => root.render(h(HealthModal)));',
+  // An edit landing: the project sent again at a later revision.
+  'window.__edit = (revision) => flushSync(() => useStore.setState({ snapshot: snapshot(revision) }));',
+  // Project health closing.
+  'window.__close = () => flushSync(() => root.unmount());',
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId }; };'
+].join('\n');
+
+/**
+ * The preload bridge: every call answers nothing; each responsive check asked for (window.__checks) waits for
+ * window.__answer, each one called off is recorded (window.__cancels), and each edit applied (window.__applied) is
+ * recorded and answered as done.
+ */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__checks = [];
+  window.__cancels = [];
+  window.__applied = [];
+  const own = {
+    checkResponsiveLayout: (opening, pageId) => new Promise((resolve) => { window.__checks.push([opening, pageId]); window.__answer = resolve; }),
+    cancelResponsiveLayout: async (opening) => void window.__cancels.push(opening),
+    apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length })
+  };
+  const project = new Proxy({}, { get: (_, key) => (Object.hasOwn(own, key) ? own[key] : any('project.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'responsive-health',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Project health did not bundle');
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
+}
+
+describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const base = createStarterState('business', 'Test Studio', false);
+  const state = applyOperations(base, [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
+  const home = state.site.homePageId;
+  const hero = state.pages[home].rootIds[0];
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const open = async (diagnostics: object[] = []) => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__diagnostics = ${json(diagnostics)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.getByTestId('health-responsive').waitFor();
+  };
+  const section = () => page.getByTestId('health-responsive');
+  const rows = () => section().locator('.health-row');
+
+  it('checks a page only when asked, says what each width found, and shows its element at the width measured', async () => {
+    await open();
+    // Opened, and edited meanwhile: nothing is measured.
+    await page.evaluate('window.__edit(2)');
+    await page.evaluate('window.__edit(3)');
+    expect(await page.evaluate('window.__checks')).toEqual([]);
+    expect(await section().locator('select').inputValue()).toBe(home);
+
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    expect(await page.evaluate('window.__checks')).toEqual([['w1', home]]);
+    await expect.poll(() => section().getByRole('button', { name: 'Cancel' }).count()).toBe(1);
+    expect(await section().locator('select').isDisabled()).toBe(true);
+
+    const ref = { owner: { kind: 'page', id: home }, nodeId: hero };
+    const width = (viewport: string, px: number, findings: object[]) => ({ viewport, width: px, findings });
+    const answer: ResponsiveCheckResult = {
+      ok: true,
+      pageId: home,
+      widths: [
+        width('phone', 390, [
+          { kind: 'horizontal-overflow', message: 'The page is 420px wide in a 390px viewport.' },
+          { kind: 'element-overflow', message: 'Extends beyond the viewport (0–420px of 390px).', text: 'Book a visit', ref }
+        ]),
+        width('tablet', 834, [{ kind: 'element-overflow', message: 'Extends beyond the viewport (0–900px of 834px).', text: 'Book a visit', ref }]),
+        { ...width('desktop', 1280, []), error: 'The preview did not respond in time.' }
+      ] as never
+    };
+    await page.evaluate(`window.__answer(${json(answer)})`);
+    await expect.poll(() => rows().count()).toBe(3);
+    expect(await rows().locator('.health-text').allTextContents()).toEqual([
+      'The page scrolls sidewaysAt phone width: The page is 420px wide in a 390px viewport.',
+      'Goes past the edge of the screen “Book a visit”At phone and tablet widths: Extends beyond the viewport (0–420px of 390px).',
+      'Couldn’t measure at desktop width. The preview did not respond in time.'
+    ]);
+    expect(await section().locator('h3').textContent()).toBe('Responsive layout 2');
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page', ' Fix with AI']);
+
+    // An edit since: said, with the way to check again.
+    await page.evaluate('window.__edit(4)');
+    await expect.poll(() => section().locator('.health-note.stale').count()).toBe(1);
+    expect(await section().getByRole('button', { name: 'Check again' }).count()).toBe(1);
+
+    await rows().nth(1).getByRole('button', { name: 'Show on page' }).click();
+    expect(await page.evaluate('window.__store()')).toMatchObject({
+      modal: null,
+      viewport: 390,
+      selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero }
+    });
+  });
+
+  it('is called off when Project health closes while it measures, and when the author cancels', async () => {
+    await open();
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await section().getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.evaluate('window.__cancels')).toEqual(['w1']);
+    // The answer that comes anyway is no one's.
+    await page.evaluate(`window.__answer(${json({ ok: false, message: 'The check was stopped.', stopped: true })})`);
+    expect(await section().getByRole('button', { name: 'Check responsive layout' }).count()).toBe(1);
+    expect(await rows().count()).toBe(0);
+
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await page.evaluate('window.__close()');
+    expect(await page.evaluate('window.__cancels')).toEqual(['w1', 'w1']);
+  });
+
+  it('lists a style nothing uses, removed with nothing in its place', async () => {
+    await open();
+    const group = page.locator('[data-group="unused-styles"]');
+    await expect.poll(() => group.locator('.health-row').count()).toBe(1);
+    expect(await group.locator('.health-text').textContent()).toBe('TealA color nothing uses.');
+    await group.getByRole('button', { name: 'Remove Teal' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied'))
+      .toEqual([[{ operations: [{ type: 'token.remove', tokenId: 'color.custom-teal' }] }, 'Remove Teal']]);
+  });
+
+  it('offers Fix with AI for text too close to its background and a layout guardrail', async () => {
+    const at = { severity: 'warning', owner: { kind: 'page', id: home }, nodeId: hero };
+    await open([
+      { ...at, code: 'TEXT_CONTRAST_LOW', message: 'Home: text has a contrast of 2.1:1.' },
+      { ...at, code: 'LAYOUT_SPAN_OVERFLOW', message: 'Home: it spans 4 columns, but its grid has only 3 columns.' }
+    ]);
+    const warnings = page.locator('[data-group="warnings"] .health-row');
+    await expect.poll(() => warnings.count()).toBe(2);
+    for (const w of await warnings.all()) expect(await w.getByRole('button', { name: 'Fix with AI' }).count()).toBe(1);
+  });
+});
