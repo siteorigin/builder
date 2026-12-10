@@ -10,36 +10,49 @@ export interface ChangedPart {
   label: string;
   /** What it is, when the name alone doesn't say: a page, a post, a component. */
   kind: string;
-  change?: 'new' | 'removed';
+  /** New to the website, gone from it, or taken off it as a draft again (which can still be opened). */
+  change?: 'new' | 'removed' | 'draft';
   target: ChangedPartTarget;
 }
 
 const named = (title: string, fallback: string) => title.trim() || fallback;
 
+/** Whether the project still holds a page or post gone from the website: a draft again, rather than deleted. */
+export interface StillThere {
+  page: (id: string) => boolean;
+  entry: (id: string) => boolean;
+}
+
+const NOWHERE: StillThere = { page: () => false, entry: () => false };
+
 /**
  * What changed in the website since its last publish, a line each (#5310): its pages, then its posts, then what their
- * pages share, then its hand-written files. Something removed leads nowhere: it is gone from the website.
+ * pages share, then its hand-written files. Something deleted leads nowhere; one made a draft again still opens.
  */
-export function changedParts(changes: PublishedChanges): ChangedPart[] {
-  const change = (p: { added?: true; removed?: true }) =>
-    p.removed ? { change: 'removed' as const } : p.added ? { change: 'new' as const } : {};
+export function changedParts(changes: PublishedChanges, there: StillThere = NOWHERE): ChangedPart[] {
+  const change = (p: { added?: true; removed?: true }, kept = false) =>
+    p.removed ? { change: kept ? ('draft' as const) : ('removed' as const) } : p.added ? { change: 'new' as const } : {};
   const out: ChangedPart[] = [];
-  for (const p of changes.pages)
+  for (const p of changes.pages) {
+    const kept = !!p.removed && there.page(p.id);
     out.push({
       key: `page:${p.id}`,
       label: named(p.title, 'Untitled page'),
       kind: 'Page',
-      ...change(p),
-      target: p.removed ? null : { kind: 'page', pageId: p.id }
+      ...change(p, kept),
+      target: p.removed && !kept ? null : { kind: 'page', pageId: p.id }
     });
-  for (const e of changes.entries)
+  }
+  for (const e of changes.entries) {
+    const kept = !!e.removed && there.entry(e.id);
     out.push({
       key: `entry:${e.id}`,
       label: named(e.title, 'Untitled post'),
       kind: 'Post',
-      ...change(e),
-      target: e.removed ? null : { kind: 'entry', entryId: e.id }
+      ...change(e, kept),
+      target: e.removed && !kept ? null : { kind: 'entry', entryId: e.id }
     });
+  }
   for (const part of changes.shared) {
     switch (part.kind) {
       case 'site':

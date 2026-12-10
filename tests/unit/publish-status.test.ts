@@ -262,6 +262,9 @@ describe('publishStatus', () => {
       shared: [],
       authored: true
     });
+    // Hand-written files not known now, or then: nothing said of them.
+    expect(status(targets, { host: record({ ...host, print: now }) }, now, null)?.hostTarget).not.toHaveProperty('changes');
+    expect(status(targets, { host: record({ ...host, print: now, authored: null }) }, now, 'y')?.hostTarget).not.toHaveProperty('changes');
     // Up to date: nothing changed, and History is still marked.
     const live = status(targets, { host: record({ ...host, print: now }) }, now)?.hostTarget;
     expect(live).toMatchObject({ state: 'live', history });

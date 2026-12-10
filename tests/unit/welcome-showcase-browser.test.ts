@@ -414,12 +414,15 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const badges = page.locator(`.recent-card[data-dir="${waiting.dir}"] [data-testid="recent-badges"]`);
       expect(await badges.locator('.badge').allInnerTexts()).toEqual(['Edits waiting', '2 tasks to do', '1 note open']);
       const card = page.locator(`.recent-card[data-dir="${waiting.dir}"]`);
-      expect(await card.getAttribute('aria-describedby')).toMatch(/recent-status-/);
-      expect(await card.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent)).toBe(
-        'Edits waiting, 2 tasks to do, 1 note open'
-      );
+      const described = await card.getAttribute('aria-describedby');
+      expect(described).toMatch(/^recent-status-/);
+      expect(await page.locator(`[id="${described}"]`).textContent()).toBe('Edits waiting, 2 tasks to do, 1 note open');
+      // Said once, as the description: the badges themselves are hidden from the card's name.
+      expect(await badges.getAttribute('aria-hidden')).toBe('true');
+      expect(await card.getAttribute('aria-label')).toBeNull();
       // The name keeps its one line, the badges beside it: the card is as tall as one with none.
-      const height = (dir: string) => page.locator(`.recent-card[data-dir="${dir}"]`).evaluate((el) => el.getBoundingClientRect().height);
+      const height = (dir: string) =>
+        page.evaluate<number>(`document.querySelector('.recent-card[data-dir="${dir}"]').getBoundingClientRect().height`);
       expect(await height(waiting.dir)).toBe(await height(project(3).dir));
       expect(await page.locator(`.recent-card[data-dir="${project(3).dir}"] [data-testid="recent-badges"]`).count()).toBe(0);
       expect(errors).toEqual([]);

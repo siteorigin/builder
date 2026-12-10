@@ -128,16 +128,19 @@ export function guestUndo(
 }
 
 /**
- * Where History marks the last publish (#5310), from the change it stood at as what was published was taken: the index
- * of the newest entry (oldest first) the published website holds, -1 when it holds none of them (it was taken before
- * them all, or before the oldest History still keeps), or null when that can't be said (nothing known, or that change
- * gone from History since, its redo dropped by a newer change). A change made again after it was taken, as one keeps
- * being typed, holds edits that weren't published: it counts as newer.
+ * Where History marks the last publish (#5310), from the change it stood at as what was published was taken: `at` is the
+ * index of the newest entry (oldest first) the published website holds, -1 when it holds none of them (it was taken
+ * before them all, or before the oldest History still keeps). A change made again after it was taken, as one keeps being
+ * typed, holds edits that weren't published: it counts as newer, and `partway` says the publish fell inside it. Null when
+ * that can't be said (nothing known, or that change gone from History since, its redo dropped by a newer change).
  */
-export function publishedBoundary(entries: readonly Entry[], at: { id: string; revision: number } | null | undefined): number | null {
+export function publishedBoundary(
+  entries: readonly Entry[],
+  at: { id: string; revision: number } | null | undefined
+): { at: number; partway?: true } | null {
   if (at === undefined) return null;
-  if (at === null) return -1;
+  if (at === null) return { at: -1 };
   const i = entries.findIndex((e) => e.id === at.id);
-  if (i >= 0) return entries[i].revision > at.revision ? i - 1 : i;
-  return entries.length > 0 && at.revision < entries[0].revision ? -1 : null;
+  if (i >= 0) return entries[i].revision > at.revision ? { at: i - 1, partway: true } : { at: i };
+  return entries.length > 0 && at.revision < entries[0].revision ? { at: -1 } : null;
 }

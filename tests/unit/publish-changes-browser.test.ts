@@ -519,9 +519,9 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().count()).toBe(0);
     await expect.poll(() => page.evaluate('window.__store.getState().pageId')).toBe(about);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
-    // Up to date, there is nothing to list.
+    // Up to date, there is nothing to list, whatever an older status still carried.
     await page.evaluate(
-      `window.set({ snapshot: { ...window.__store.getState().snapshot, publishStatus: { ...window.__status, state: 'live', hostTarget: { ...window.__status.hostTarget, state: 'live', changes: undefined } } } })`
+      `window.set({ snapshot: { ...window.__store.getState().snapshot, publishStatus: { ...window.__status, state: 'live', hostTarget: { ...window.__status.hostTarget, state: 'live' } } } })`
     );
     await page.getByTestId('publish-state').click();
     await popover().waitFor();

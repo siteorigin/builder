@@ -15,8 +15,8 @@ export interface OpenWork {
   notes: number;
 }
 
-/** The most of either file a card reads: far past the most either can hold. */
-const MAX_TASKS_BYTES = 1024 * 1024;
+/** The most of either file a card reads: past the most either can hold (MAX_TASKS tasks, each note at its longest in any script). */
+const MAX_TASKS_BYTES = 8 * 1024 * 1024;
 const MAX_NOTES_FILE_BYTES = MAX_NOTES_BYTES * 2;
 
 const NOTES_FILE = z.object({ notes: z.array(NOTE_SCHEMA).max(MAX_NOTES) }).strict();

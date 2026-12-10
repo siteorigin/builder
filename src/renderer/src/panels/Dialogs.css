@@ -973,6 +973,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .history-published-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .history-published-note svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+  }
   .history-published-label svg {
     width: 13px;
     height: 13px;

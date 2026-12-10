@@ -578,7 +578,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The name, and what waits in the project beside it (#5310): the name gives way first, the badges never wrap. */
+  /* The name, and what waits in the project beside it (#5310), on one line. */
   .recent-head {
     display: flex;
     align-items: center;
@@ -588,12 +588,15 @@
   .recent-head > strong,
   .recent-head > .recent-title {
     flex: 0 1 auto;
-    min-width: 0;
+    min-width: min(8em, 50%);
   }
+  /* Short of room (a narrow window at a high zoom), the badges give way before the name does. */
   .recent-badges {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     gap: 4px;
+    min-width: 0;
+    overflow: hidden;
   }
   /* No taller than the name's line, so a card is as tall with them as without. */
   .recent-badges .badge {

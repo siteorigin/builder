@@ -3925,8 +3925,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const published = useMemo(() => {
     const target = shownPublishTarget(status);
     if (!target?.publishedAt) return null;
-    const at = publishedBoundary(all, target.history);
-    return at === null ? null : { at, label: `Published to ${target.host} ${publishedDay(target.publishedAt)}` };
+    const when = `Published to ${target.host} ${publishedDay(target.publishedAt)}`;
+    const place = publishedBoundary(all, target.history);
+    // A change typed on after the publish was taken is above the mark, which says the publish fell inside it.
+    if (place) return { at: place.at, label: place.partway ? `${when}, partway through the change above` : when };
+    // Its change has gone from History (undone, then replaced by a newer one): the publish is said, and placed nowhere.
+    return target.history !== undefined && all.length > 0
+      ? { at: null, label: `${when}. The change it was published at is no longer in History.` }
+      : null;
   }, [status, all]);
   const boundary = published?.at ?? null;
   // A change made again and again in a row is one row (a run), opened to show each change in it.
@@ -4031,7 +4037,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     });
     seen.observe(el);
     return () => seen.disconnect();
-  }, [cursor, all.length, active, opened]);
+  }, [cursor, all.length, active, opened, boundary]);
   const showNow = () => {
     const el = nowRow.current;
     el?.scrollIntoView({ block: 'center' });
@@ -4353,6 +4359,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
             onRevert={(reviewed, done) => act((at) => revertAiTurn(reviewing, reviewed, at, reviewItems), done)}
           />
         )}
+        {published && published.at === null && (
+          <p className="history-published-note" data-testid="history-published-note">
+            <Upload aria-hidden="true" />
+            <span>{published.label}</span>
+          </p>
+        )}
         {entries.length === 0 ? (
           <div className="empty-insp history-empty">
             <History />
@@ -4384,7 +4396,9 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                       `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
                     // The last publish, above the newest change it holds.
                     const mark =
-                      published && run.to === published.at ? <PublishedMark key={`published-${run.key}`} label={published.label} /> : null;
+                      published && published.at !== null && run.to === published.at ? (
+                        <PublishedMark key={`published-${run.key}`} label={published.label} />
+                      ) : null;
                     if (run.size === 1)
                       return [
                         mark,

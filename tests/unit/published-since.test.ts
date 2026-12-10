@@ -33,26 +33,28 @@ describe('History’s mark at the last publish (#5310)', () => {
   const entries = [entry('a', 1), entry('b', 2), entry('c', 3), entry('d', 4)];
 
   it('stands over the change History was at as what was published was taken', () => {
-    expect(publishedBoundary(entries, { id: 'b', revision: 2 })).toBe(1);
-    expect(publishedBoundary(entries, { id: 'd', revision: 4 })).toBe(3);
+    expect(publishedBoundary(entries, { id: 'b', revision: 2 })).toEqual({ at: 1 });
+    expect(publishedBoundary(entries, { id: 'd', revision: 4 })).toEqual({ at: 3 });
     // Whatever has been undone since: the mark stays where the publish was.
     expect(
       publishedBoundary(
         entries.map((e, i) => (i > 0 ? { ...e, applied: false } : e)),
         { id: 'c', revision: 3 }
       )
-    ).toBe(2);
+    ).toEqual({ at: 2 });
   });
 
   it('puts a change typed on after it was taken above the mark: it holds edits that weren’t published', () => {
     const typedOn = [entry('a', 1), entry('b', 6)];
-    expect(publishedBoundary(typedOn, { id: 'b', revision: 2 })).toBe(0);
-    expect(publishedBoundary([entry('b', 6)], { id: 'b', revision: 2 })).toBe(-1);
+    expect(publishedBoundary(typedOn, { id: 'b', revision: 2 })).toEqual({ at: 0, partway: true });
+    expect(publishedBoundary([entry('b', 6)], { id: 'b', revision: 2 })).toEqual({ at: -1, partway: true });
+    // Typed on is newer than it was taken; the same revision is the change as published.
+    expect(publishedBoundary(typedOn, { id: 'b', revision: 6 })).toEqual({ at: 1 });
   });
 
   it('marks it under every change when none was applied, or the change it was at is older than History keeps', () => {
-    expect(publishedBoundary(entries, null)).toBe(-1);
-    expect(publishedBoundary([entry('x', 40), entry('y', 41)], { id: 'gone', revision: 12 })).toBe(-1);
+    expect(publishedBoundary(entries, null)).toEqual({ at: -1 });
+    expect(publishedBoundary([entry('x', 40), entry('y', 41)], { id: 'gone', revision: 12 })).toEqual({ at: -1 });
   });
 
   it('marks nothing when it can’t be said: nothing known, or its change dropped since by a newer one', () => {
@@ -69,33 +71,52 @@ describe('History’s mark at the last publish (#5310)', () => {
       [2, 3]
     ]);
     expect(historyRuns(same, day, -1).map((r) => [r.from, r.to])).toEqual([[0, 3]]);
+    // Nor midnight, with a mark or without.
+    const nextDay = same.map((e, i) => (i >= 2 ? { ...e, time: '2026-12-02T10:00:00.000Z' } : e));
+    expect(historyRuns(nextDay, day, 0).map((r) => [r.from, r.to])).toEqual([
+      [0, 0],
+      [1, 1],
+      [2, 3]
+    ]);
   });
 });
 
 describe('what changed since the last publish, a line each (#5310)', () => {
   it('names each page and post with where it leads, and what their pages share', () => {
-    const parts = changedParts({
-      pages: [
-        { id: 'home', title: 'Home' },
-        { id: 'new', title: ' ', added: true },
-        { id: 'old', title: 'Old offer', removed: true }
-      ],
-      entries: [{ id: 'e1', title: 'Hello', collectionId: 'blog' }],
-      shared: [
-        { kind: 'site' },
-        { kind: 'styles' },
-        { kind: 'header' },
-        { kind: 'component', id: 'c1', name: 'Card' },
-        { kind: 'endpoint', route: '/api/order', removed: true }
-      ],
-      authored: true
-    });
+    const parts = changedParts(
+      {
+        pages: [
+          { id: 'home', title: 'Home' },
+          { id: 'new', title: ' ', added: true },
+          { id: 'old', title: 'Old offer', removed: true },
+          { id: 'drafted', title: 'Pricing', removed: true }
+        ],
+        entries: [
+          { id: 'e1', title: 'Hello', collectionId: 'blog' },
+          { id: 'e2', title: 'Deleted post', collectionId: 'blog', removed: true },
+          { id: 'e3', title: 'Back to draft', collectionId: 'blog', removed: true }
+        ],
+        shared: [
+          { kind: 'site' },
+          { kind: 'styles' },
+          { kind: 'header' },
+          { kind: 'component', id: 'c1', name: 'Card' },
+          { kind: 'endpoint', route: '/api/order', removed: true }
+        ],
+        authored: true
+      },
+      { page: (id) => id === 'drafted', entry: (id) => id === 'e3' }
+    );
     expect(parts.map((p) => [p.label, p.kind, p.change ?? null, p.target])).toEqual([
       ['Home', 'Page', null, { kind: 'page', pageId: 'home' }],
       ['Untitled page', 'Page', 'new', { kind: 'page', pageId: 'new' }],
       // Gone from the website: said, and leads nowhere.
       ['Old offer', 'Page', 'removed', null],
+      // A draft again, still in the project: said so, and it still opens.
+      ['Pricing', 'Page', 'draft', { kind: 'page', pageId: 'drafted' }],
       ['Hello', 'Post', null, { kind: 'entry', entryId: 'e1' }],
+      ['Deleted post', 'Post', 'removed', null],
+      ['Back to draft', 'Post', 'draft', { kind: 'entry', entryId: 'e3' }],
       ['Site settings', 'Settings', null, { kind: 'site' }],
       ['Site styles', 'Styles', null, { kind: 'styles' }],
       ['Header', 'Shared', null, null],
@@ -115,7 +136,14 @@ describe('what changed since the last publish, a line each (#5310)', () => {
       publishedAt: '2026-12-02T10:00:00.000Z',
       history: { id: 'h2', revision: 2 }
     };
-    expect(shownPublishTarget(git)).toMatchObject({ by: 'git', state: 'live', history: { id: 'h2', revision: 2 } });
+    expect(shownPublishTarget(git)).toEqual({
+      by: 'git',
+      state: 'live',
+      host: 'Git',
+      publishedAt: '2026-12-02T10:00:00.000Z',
+      changes: undefined,
+      history: { id: 'h2', revision: 2 }
+    });
     const changes = { pages: [{ id: 'p', title: 'Home' }], entries: [], shared: [] };
     const both: PublishStatus = {
       ...git,
@@ -182,10 +210,11 @@ describe('what waits in a project, on its Welcome card (#5310)', () => {
 
   it('counts the tasks to do and the notes open, a note made a task counted once, as the task', async () => {
     const dir = site('client', {
-      tasks: { schemaVersion: 1, items: [task('aaaa', false), task('bbbb', true), task('cccc', false, 'n2')] },
-      notes: { notes: [note('n1', false), note('n2', false), note('n3', true)] }
+      tasks: { schemaVersion: 1, items: [task('aaaa', false), task('bbbb', true, 'n4'), task('cccc', false, 'n2')] },
+      notes: { notes: [note('n1', false), note('n2', false), note('n3', true), note('n4', false)] }
     });
-    expect(await openWork(dir)).toEqual({ tasks: 2, notes: 1 });
+    // n2 is counted as its open task; n4's task is done, so it is a note open of its own.
+    expect(await openWork(dir)).toEqual({ tasks: 2, notes: 2 });
     expect(await openWork(site('empty'))).toEqual({ tasks: 0, notes: 0 });
     // Files the editor wouldn't read as the project's count nothing.
     expect(await openWork(site('broken', { tasks: { items: 'no' }, notes: { notes: [{ id: 'n1' }] } }))).toEqual({ tasks: 0, notes: 0 });
