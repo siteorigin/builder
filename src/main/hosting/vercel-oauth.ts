@@ -4,16 +4,20 @@
  * code with PKCE (S256), which Vercel requires. The browser opens Vercel's authorize page and comes back to the app's
  * loopback listener (loopback.ts) on one of the registered `http://127.0.0.1:<port>/oauth/vercel/callback` redirects;
  * the code it brings is traded, with the verifier only this process holds, for an access token (an hour) and a refresh
- * token (single use: Vercel rotates it on every renewal), kept and renewed through the credential store
- * (credentials.ts), and revoked when the author signs out.
+ * token (Vercel rotates it on every renewal, and refuses the old one once a short grace has passed), kept and renewed
+ * through the credential store (credentials.ts), and revoked when the author signs out.
  *
  * Unlike Netlify's, Vercel's exchange takes no client secret, so it never goes through the sign-in Worker (signin/).
  * What a sign-in may do at Vercel (its projects, deployments, domains, environment variables) is set on the app in
  * Vercel's dashboard, not asked for in scopes: the sign-in asks only for `openid` and for `offline_access`, without which
  * Vercel gives no refresh token.
  *
- * The client ID and the registered ports are configuration (VERCEL_OAUTH). Until a client is registered with Vercel the
- * ID is empty, and the app connects to Vercel with a pasted access token only, as before.
+ * The client ID and the registered ports are configuration (VERCEL_OAUTH). The client is registered (#5207), and its
+ * sign-in, code exchange, renewal and revocation work against Vercel, but Vercel grants a Sign in with Vercel app only
+ * identity scopes while its API permissions are in private beta: the token it gives cannot list a team, a project or a
+ * deployment, so it cannot publish. Until it can, browser sign-in is offered only where SITEORIGIN_VERCEL_OAUTH=1 asks for
+ * it (for testing it against Vercel), and the app connects to Vercel with a pasted access token. A kept sign-in is still
+ * renewed and revoked with the client alone.
  *
  * Tokens go only in a request's form body; what Vercel says of a failure is never repeated, and no request or reply is
  * logged.
@@ -49,14 +53,20 @@ export interface VercelOAuthConfig {
 }
 
 /**
- * The app's Vercel client: a public client (client authentication `none`) to be registered with Vercel with the exact
- * redirects `http://127.0.0.1:<port>/oauth/vercel/callback` on these five ports, and the API permissions publishing
- * needs (projects, deployments, domains and environment variables). Empty until it is: browser sign-in is then not
- * offered.
+ * Whether browser sign-in to Vercel is offered: only when `env` asks for it with SITEORIGIN_VERCEL_OAUTH=1, while
+ * Vercel's API permissions for Sign in with Vercel are in private beta and the token it gives cannot publish (#5207).
+ */
+export const vercelOAuthOptedIn = (env: NodeJS.ProcessEnv = process.env) => env.SITEORIGIN_VERCEL_OAUTH === '1';
+
+/**
+ * The app's Vercel client, registered under SiteOrigin's Vercel team (#5207): a public client (client authentication
+ * `none`, PKCE S256, the refresh-token grant on) with the exact redirects `http://127.0.0.1:<port>/oauth/vercel/callback`
+ * on these five ports. It still needs the API permissions publishing uses (projects, deployments, domains and
+ * environment variables), which Vercel has yet to grant it: sign-in is off until then (vercelOAuthOptedIn).
  */
 export const VERCEL_OAUTH: VercelOAuthConfig = {
-  enabled: true,
-  clientId: '',
+  enabled: vercelOAuthOptedIn(),
+  clientId: 'cl_hkhPSw831rPlEajluhLhBkZ1MTPU5gmW',
   ports: [45900, 45901, 45902, 45903, 45904]
 };
 

@@ -82,7 +82,7 @@ Click an element to select it, and double-click text to type straight onto the p
 
 ### Publish anywhere
 
-**Publish** in the toolbar builds the site and puts it online. Sign in to **Cloudflare**, **Netlify** or **Vercel** from your browser, upload to your own **web server** over SFTP or FTPS (or set it up as a cPanel Node.js app), or push to a **Git repository**. Once a host is set up, the toolbar button becomes **Publish changes** and sends each update in one click.
+**Publish** in the toolbar builds the site and puts it online. Sign in to **Cloudflare** or **Netlify** from your browser, connect **Vercel** with an access token, upload to your own **web server** over SFTP or FTPS (or set it up as a cPanel Node.js app), or push to a **Git repository**. Once a host is set up, the toolbar button becomes **Publish changes** and sends each update in one click.
 
 - **Preview first.** On Cloudflare, Netlify and Vercel, publish to a preview address before anything goes live, and keep earlier deployments to roll back to.
 - **Check it on your phone.** A QR code opens the live site on your phone.

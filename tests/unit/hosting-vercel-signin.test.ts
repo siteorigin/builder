@@ -35,6 +35,7 @@ const {
   VERCEL_OAUTH_REVOKE_URL,
   VERCEL_OAUTH_SCOPE,
   VERCEL_OAUTH_TOKEN_URL,
+  vercelOAuthOptedIn,
   vercelOAuthReady
 } = await import('../../src/main/hosting/vercel-oauth');
 const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
@@ -556,11 +557,17 @@ describe('signing in to Vercel through the browser', () => {
 });
 
 describe('Vercel browser sign-in as shipped', () => {
-  it('is not offered until a client is registered, and the token stays the way in', async () => {
-    expect(VERCEL_OAUTH.clientId).toBe('');
+  it('has its registered client but is not offered until Vercel lets its token publish, and the token stays the way in', async () => {
+    expect(process.env.SITEORIGIN_VERCEL_OAUTH).toBeUndefined();
+    expect(VERCEL_OAUTH.clientId).toBe('cl_hkhPSw831rPlEajluhLhBkZ1MTPU5gmW');
     expect(VERCEL_OAUTH.ports).toEqual([45900, 45901, 45902, 45903, 45904]);
+    expect(VERCEL_OAUTH.enabled).toBe(false);
     expect(vercelOAuthReady(VERCEL_OAUTH)).toBe(false);
-    expect(createVercelOAuth(VERCEL_OAUTH)).toEqual({});
+    // A sign-in kept from a test run is still renewed and revoked.
+    const shipped = createVercelOAuth(VERCEL_OAUTH);
+    expect(shipped.signIn).toBeUndefined();
+    expect(shipped.renew).toBeDefined();
+    expect(shipped.revoke).toBeDefined();
     const c = new Controller(() => null);
     controllers.push(c);
     const status = await c.hostingStatus();
@@ -574,6 +581,13 @@ describe('Vercel browser sign-in as shipped', () => {
       fallbackUrl: VERCEL_TOKENS_URL
     });
     expect(opened).toBe(0);
+  });
+
+  it('is offered only when SITEORIGIN_VERCEL_OAUTH=1 asks for it', () => {
+    expect(vercelOAuthOptedIn({ SITEORIGIN_VERCEL_OAUTH: '1' })).toBe(true);
+    expect(vercelOAuthOptedIn({})).toBe(false);
+    expect(vercelOAuthOptedIn({ SITEORIGIN_VERCEL_OAUTH: '0' })).toBe(false);
+    expect(vercelOAuthOptedIn({ SITEORIGIN_VERCEL_OAUTH: 'true' })).toBe(false);
   });
 
   it('is off without a client ID or a port, and renews and revokes a kept sign-in with the client alone', () => {
