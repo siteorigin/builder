@@ -426,6 +426,8 @@ export function installCommands() {
             const y = m.payload.y;
             if (!measuring || typeof y !== 'number' || !Number.isFinite(y) || leftBehind(m)) break;
             window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+            // Where it got to, a shorter page's end included: its reports from there are the follow's.
+            bridge.followedTo = window.scrollY;
             break;
           }
           case 'scrollBy': {

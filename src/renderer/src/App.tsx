@@ -382,6 +382,12 @@ export function App() {
       }),
       // While the preview frame has focus, the editor's own keydown handler cannot see keys; the main
       // process forwards the real key presses instead. In Preview the page is the visitor's.
+      // Escape let go of in a page on Design Variations steps out to its artboard (#5175). Not under an editor menu or
+      // dialog, which keeps the keyboard.
+      api.on('input:escape-up', () => {
+        const c = historyContext();
+        if (c.editor && c.focus === 'variations' && !c.overlay) editorModule()?.stepOutOfArtboard();
+      }),
       api.on('input:key', (k) => {
         // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip). Only
         // while the preview frame has focus: otherwise the editor sees this Escape too, and its tooltip takes it there.

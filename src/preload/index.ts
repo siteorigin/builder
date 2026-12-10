@@ -60,6 +60,7 @@ const ALLOWED_EVENTS = new Set([
   'menu:open',
   'deep-link:request',
   'input:key',
+  'input:escape-up',
   'lifecycle:request',
   'projects:unpacking',
   'projects:downloading',

@@ -271,15 +271,14 @@ const textSelected = () => {
  * never also opens what Cmd/Ctrl+K does. `repeat`: the key is held down, and this is its repeat (projectHistory).
  */
 /**
- * An Escape that stepped out of a page on Design Variations is still down: the editor may hear that same press too,
- * once main's copy of it has moved focus out of the page. Over as the key comes up, or soon after where the editor
- * never hears it come up.
+ * Escape let go of in a page on Design Variations (#5175), as main says: focus steps out of the page to its artboard,
+ * so the next Escape leaves the stage. On the key coming up, so the page has had its press (a lightbox it closes) and
+ * no part of that press reaches the editor after focus has moved.
  */
-let steppingOut = false;
-let steppingOutTimer: ReturnType<typeof setTimeout> | undefined;
-const STEP_OUT_MS = 500;
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
-  window.addEventListener('keyup', (e) => e.key === 'Escape' && (steppingOut = false), true);
+export function stepOutOfArtboard(): void {
+  const f = document.activeElement;
+  if (f instanceof HTMLIFrameElement) f.closest<HTMLElement>('.variations-frame')?.focus();
+}
 
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
@@ -421,18 +420,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     }
     // Design Variations goes back to the single canvas (#5175), keeping the page's selection under it.
     else if (designVariationsShown(s) && !openMenus.count && !openDialogs.length) {
-      // From inside an artboard's page, a first Escape is the page's too (a lightbox it closes): it steps out to the
-      // artboard, and the next leaves the stage.
-      const frame =
-        document.activeElement instanceof HTMLIFrameElement ? document.activeElement.closest<HTMLElement>('.variations-frame') : null;
-      if (frame) {
-        frame.focus();
-        steppingOut = true;
-        clearTimeout(steppingOutTimer);
-        steppingOutTimer = setTimeout(() => (steppingOut = false), STEP_OUT_MS);
-      }
-      // The same press, reaching the editor itself too once main's copy of it has moved focus out of the page.
-      else if (!steppingOut) closeDesignVariations();
+      // From inside an artboard's page, Escape is the page's (a lightbox it closes): letting it go steps out to the
+      // artboard (stepOutOfArtboard), and the next press leaves the stage.
+      const inPage = document.activeElement instanceof HTMLIFrameElement && !!document.activeElement.closest('.variations-frame');
+      if (!inPage) closeDesignVariations();
     } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {

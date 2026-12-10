@@ -130,9 +130,17 @@ const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><tit
     const m = e.data;
     if (!m || m.sessionId !== window.name) return;
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type);
-    if (m.type === 'syncScroll') window.scrollTo({ top: Math.max(0, m.payload.y), behavior: 'instant' });
+    if (m.type === 'syncScroll') {
+      window.scrollTo({ top: Math.max(0, m.payload.y), behavior: 'instant' });
+      followedTo = scrollY;
+    }
   });
-  addEventListener('scroll', () => say('rects', { viewport: { width: innerWidth, height: innerHeight, scrollY } }));
+  // As the bridge does: a report from where a follow put the page says so, until it is scrolled anywhere else.
+  let followedTo = null;
+  addEventListener('scroll', () => {
+    if (followedTo !== null && scrollY !== followedTo) followedTo = null;
+    say('rects', { viewport: { width: innerWidth, height: innerHeight, scrollY, ...(followedTo !== null ? { followed: true } : {}) } });
+  });
   say('ready', { preview: { key: ${JSON.stringify(key.replace(/-liar$/, '-other'))}, mounted: true } });
 </script>`;
 
@@ -304,6 +312,18 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Once it is scrolled itself, it leads.
     await frameOf('k2').evaluate('window.scrollTo({ top: 100, behavior: "instant" })');
     await expect.poll(scrollYs).toEqual([100, 100, 100]);
+  });
+
+  it('follows a scroll there and back, and then one of another artboard’s own straight after', async () => {
+    await shown();
+    const scrollYs = () => Promise.all(['k0', 'k1', 'k2'].map((k) => frameOf(k).evaluate('Math.round(scrollY)')));
+    await frameOf('k0').evaluate(
+      'window.scrollTo({ top: 300, behavior: "instant" }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }))'
+    );
+    await expect.poll(scrollYs).toEqual([0, 0, 0]);
+    // At once, no pause after the follows: its own scroll still leads.
+    await frameOf('k1').evaluate('window.scrollTo({ top: 50, behavior: "instant" })');
+    await expect.poll(scrollYs).toEqual([50, 50, 50]);
   });
 
   it('shows the page chosen on every artboard, badging one whose design lacks it', async () => {

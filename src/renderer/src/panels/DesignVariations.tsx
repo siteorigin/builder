@@ -54,11 +54,8 @@ const LABEL = 34;
 const BAR_ROOM = 52;
 /** How long a run of saves and replies settles before the branches' heads are prepared again. */
 const SETTLE_MS = 300;
-/**
- * How long an artboard's report of where it is scrolled may be the echo of a scroll it was asked to make, and how long
- * the stage settles after its pages are laid out again.
- */
-const ECHO_MS = 1000;
+/** How long the stage settles after its pages are laid out again at a new width, or Sync scroll turns on. */
+const SETTLE_LAYOUT_MS = 1000;
 
 /** The calls an artboard's loader makes, in the opening it was made for. */
 const calls = {
@@ -232,16 +229,11 @@ export function DesignVariations() {
 
   // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads
   // (where the editor hears it: a preview on another site keeps its pointer to itself), and so does one that scrolls
-  // when it wasn't just asked to (by the keyboard or the page's own link), except while the stage settles after a new
-  // width or Sync scroll turned on, when every page may move as it lays out again. What an artboard reports of being
-  // moved as it was asked (followed, or a page loaded where the others are) is no lead of its own, the leader's
-  // included, even where its page is shorter and stops short.
+  // without (by the keyboard or the page's own link), except while the stage settles after a new width or Sync scroll
+  // turned on, when every page may move as it lays out again. A page says which of its reports are of where a follow
+  // put it (its bridge marks them `followed`, a shorter page stopped short included): those never lead.
   const leader = useRef<string | null>(null);
   const followers = useRef(new Map<string, (y: number) => void>());
-  /** Until when each artboard's next report of a move is the echo of one it was asked to make. */
-  const echoes = useRef(new Map<string, number>());
-  /** Where each artboard was last asked to go. */
-  const targets = useRef(new Map<string, number>());
   /** Where the leader was last scrolled to: a page loaded later (a head prepared again) starts there. */
   const sharedY = useRef(0);
   /** Until when only the artboard the author is in can lead. */
@@ -251,42 +243,25 @@ export function DesignVariations() {
   const laidOut = useRef(false);
   useEffect(() => {
     sharedY.current = 0;
-    if (laidOut.current) settling.current = performance.now() + ECHO_MS;
+    if (laidOut.current) settling.current = performance.now() + SETTLE_LAYOUT_MS;
     laidOut.current = true;
   }, [page, width, sync]);
   /** Where each artboard last said it was scrolled: a report that moved nothing (a new width, a hover) is no scroll. */
   const lastY = useRef(new Map<string, number>());
-  const scrolled = (key: string, y: number) => {
+  const scrolled = (key: string, y: number, followed: boolean) => {
     // A page starts at its top.
     const was = lastY.current.get(key) ?? 0;
     lastY.current.set(key, y);
-    if (Math.abs(was - y) < 1) return;
-    const now = performance.now();
-    if ((echoes.current.get(key) ?? 0) > now) return void echoes.current.delete(key);
-    if (!syncRef.current) return;
+    if (followed || Math.abs(was - y) < 1 || !syncRef.current) return;
     if (leader.current !== key) {
-      if (now < settling.current) return;
+      if (performance.now() < settling.current) return;
       leader.current = key;
     }
     sharedY.current = y;
-    for (const [k, follow] of followers.current) {
-      if (k === key) continue;
-      // Where it is, or is on its way to: one still moving to where it was asked last is asked again even back to
-      // where it reported last.
-      const at = (echoes.current.get(k) ?? 0) > now ? targets.current.get(k) : lastY.current.get(k);
-      if (Math.abs((at ?? 0) - y) < 1) continue;
-      echoes.current.set(k, now + ECHO_MS);
-      targets.current.set(k, y);
-      follow(y);
-    }
+    for (const [k, follow] of followers.current) if (k !== key) follow(y);
   };
   /** Where a page that has just loaded starts: where the others are, with Sync scroll on. */
-  const startAt = (key: string) => {
-    if (!syncRef.current || !sharedY.current) return 0;
-    echoes.current.set(key, performance.now() + ECHO_MS);
-    targets.current.set(key, sharedY.current);
-    return sharedY.current;
-  };
+  const startAt = () => (syncRef.current ? sharedY.current : 0);
 
   const close = () => closeDesignVariations();
   const openChat = (id: string) => {
@@ -417,14 +392,13 @@ export function DesignVariations() {
               onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
               onLead={() => (leader.current = b.key)}
-              onScrolled={(y) => scrolled(b.key, y)}
+              onScrolled={(y, followed) => scrolled(b.key, y, followed)}
               follow={(fn) => {
                 lastY.current.delete(b.key);
-                if (!fn) echoes.current.delete(b.key);
                 if (fn) followers.current.set(b.key, fn);
                 else followers.current.delete(b.key);
               }}
-              startY={() => startAt(b.key)}
+              startY={startAt}
             />
           ))}
       </ul>
@@ -542,7 +516,8 @@ function Artboard({
   onPages: (pages: SavedVersionPageInfo[]) => void;
   onOpenChat?: () => void;
   onLead: () => void;
-  onScrolled: (y: number) => void;
+  /** Where its page says it is scrolled, and whether a follow put it there. */
+  onScrolled: (y: number, followed: boolean) => void;
   follow: (fn: ((y: number) => void) | null) => void;
   startY: () => number;
 }) {
@@ -603,8 +578,8 @@ function Artboard({
       if (!m) return;
       if (m.type === 'rects' && live) {
         view = viewAfter(m, view);
-        const y = (m.payload as { viewport?: { scrollY?: unknown } }).viewport?.scrollY;
-        if (typeof y === 'number' && Number.isFinite(y)) scrolledTo.current(y);
+        const at = (m.payload as { viewport?: { scrollY?: unknown; followed?: unknown } }).viewport;
+        if (typeof at?.scrollY === 'number' && Number.isFinite(at.scrollY)) scrolledTo.current(at.scrollY, at.followed === true);
         return;
       }
       if (m.type !== 'ready') return;

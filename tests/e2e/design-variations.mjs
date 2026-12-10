@@ -205,7 +205,8 @@ try {
   // From inside an artboard's page: the first Escape is the page's too, and steps out to the artboard.
   await card(coastalId).locator('iframe').click();
   await eventually(async () => assert.equal(await page().evaluate(() => document.activeElement?.tagName), 'IFRAME'));
-  // Pressed at the main process, as a real key press reaches its forwarder (injected page input never does).
+  // Pressed and let go of at the main process, as a real key press reaches its forwarder (injected page input never
+  // does): the page has the press, and letting it go steps out to the artboard.
   await session.app.evaluate(({ BrowserWindow }, url) => {
     const wc = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === url).webContents;
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
@@ -214,9 +215,6 @@ try {
   await eventually(async () =>
     assert.equal(await page().evaluate(() => document.activeElement?.classList.contains('variations-frame')), true)
   );
-  assert.equal(await stage().count(), 1, 'still comparing');
-  // A press of its own, apart from the first (whose copy reaching the editor too is no second press).
-  await new Promise((r) => setTimeout(r, 700));
   assert.equal(await stage().count(), 1, 'still comparing');
   await page().keyboard.press('Escape');
   await stage().waitFor({ state: 'detached' });
