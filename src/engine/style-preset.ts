@@ -270,6 +270,9 @@ function resolvedValues(state: ProjectState, scheme: 'light' | 'dark'): Map<stri
   return out;
 }
 
+/** The most rounds refused entries are tried again in (see applyStylePreset). */
+const SETTLE_ROUNDS = 8;
+
 /** The most links still refused that the joint pass tries together (see applyStylePreset). */
 const JOINT_MAX = 24;
 
@@ -492,11 +495,14 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       return err.message;
     }
   };
+  // A round goes the other way from the last, so a chain of links lets most in at once whichever way it was saved;
+  // and there are only so many rounds, so a review stays quick whatever the saved style holds.
   const settle = (entries: Entry[]): Entry[] => {
     let pending = entries;
-    for (;;) {
+    for (let round = 0; round < SETTLE_ROUNDS; round++) {
+      const back = round % 2 === 1;
       const refused: Entry[] = [];
-      for (const e of pending) {
+      for (const e of back ? [...pending].reverse() : pending) {
         const why = attempt(e.run);
         if (why === null) {
           landed.add(e.key);
@@ -506,9 +512,11 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
           refused.push(e);
         }
       }
+      if (back) refused.reverse();
       if (!refused.length || refused.length === pending.length) return refused;
       pending = refused;
     }
+    return pending;
   };
   let pending = settle(light);
   const early = new Set(landed);
@@ -562,7 +570,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     // Each on its own, kept as made when remaking it would loop; the refused tried again while a round lets any in,
     // since one remade can break the loop another would make.
     let todo = [...new Set([...Object.keys(madeAt), ...Object.keys(fresh)])].filter((id) => !keep.has(id));
-    for (;;) {
+    for (let round = 0; round < SETTLE_ROUNDS; round++) {
       const left = todo.filter(
         (id) =>
           attempt(() => {

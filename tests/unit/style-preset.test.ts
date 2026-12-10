@@ -218,6 +218,39 @@ describe('applying saved styles', () => {
     expect(after.tokens.darkOverrides?.['color.accent']).toBe('#8ab4f8');
   });
 
+  it('reverses a chain of links listed in the order that lets in one per round', () => {
+    // The site: background → surface → … → error-on-inverse. The saved style: each follows the one before it instead.
+    const chain = [
+      'color.background',
+      'color.surface',
+      'color.surface-alt',
+      'color.text',
+      'color.muted',
+      'color.brand-strong',
+      'color.on-brand',
+      'color.inverse',
+      'color.on-inverse',
+      'color.border',
+      'color.error',
+      'color.error-on-inverse'
+    ];
+    const b = run(
+      fresh(),
+      ...chain.slice(0, -1).map((id, i): EditOperation => ({ type: 'token.set', tokenId: id, value: { token: chain[i + 1] } }))
+    );
+    const overrides: PresetStyles['overrides'] = { [chain[0]]: '#123456' };
+    const themeTokens: PresetStyles['themeTokens'] = { [chain[0]]: { group: 'color', label: chain[0] } };
+    // Listed last to first, so each lets only the one before it in.
+    for (let i = chain.length - 1; i > 0; i--) {
+      overrides[chain[i]] = { token: chain[i - 1] };
+      themeTokens[chain[i]] = { group: 'color', label: chain[i] };
+    }
+    const styles: PresetStyles = { overrides, themeTokens, custom: [] };
+    expect(previewStylePreset(b, styles).skipped).toEqual([]);
+    const after = apply(b, styles).state;
+    for (let i = 1; i < chain.length; i++) expect(after.tokens.overrides[chain[i]]).toEqual({ token: chain[i - 1] });
+  });
+
   it('lets two links in together when each alone loops and together they do not', () => {
     // Light: focus → accent → surface → brand → muted. Dark (brand and accent following their light links):
     // border → brand → muted → accent → surface.
