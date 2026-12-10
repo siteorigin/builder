@@ -525,6 +525,20 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('drafts')).toBe(0);
   });
 
+  it('lets go of a date cell whose column comes to mean another date, as the collection becomes articles', async () => {
+    await mount();
+    await toTable();
+    const date = await colOf('Updated');
+    const [first] = await drawnRows();
+    await cell(first, date).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(first, date).locator('[data-editor]').count()).toBe(1);
+    await so('change', { type: 'collection.update', collectionId: 'team', kind: 'editorial' });
+    await expect.poll(() => colOf('Published')).toBe(date);
+    await expect.poll(() => cell(first, date).locator('[data-editor]').count()).toBe(0);
+    expect(await batches()).toHaveLength(0);
+  });
+
   it('changes nothing in place in a collection synced from a source, whose cells open the entry', async () => {
     const synced = team(true);
     await mount(synced);

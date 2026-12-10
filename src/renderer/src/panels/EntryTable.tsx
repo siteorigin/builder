@@ -44,6 +44,11 @@ export interface EntryTableApi {
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
 const NOT_SAVED = 'It wasn’t saved. Press Enter to try again, or Escape to put it back.';
 const KIND_CHANGED = 'Its field became another kind meanwhile.';
+/**
+ * What a cell's value is written as: its editor, and for the date column which date it is (a collection made articles
+ * turns Updated into Published under the same column).
+ */
+const writtenAs = (c: Pick<EntryColumn, 'kind' | 'editor' | 'label'>) => (c.kind === 'date' ? `${c.editor}:${c.label}` : `${c.editor}`);
 
 /**
  * The cells with a save on its way, by collection, entry and column, across every table drawn meanwhile (the view
@@ -249,9 +254,10 @@ export function EntryTable({
   // So is one whose field became another kind meanwhile (text made a yes/no): what was typed is never saved as that.
   useEffect(() => {
     const col = editing ? (columns.find((c) => c.key === editing.column) ?? null) : null;
-    if (!editing || (canEdit(editing.entryId, col) && col?.editor === editing.editor)) return;
-    if (!editing.busy && (editing.error || editing.value !== editing.initial))
-      lost(editing, col && col.editor !== editing.editor ? KIND_CHANGED : undefined);
+    if (!editing) return;
+    const same = !!col && writtenAs(col) === writtenAs({ kind: col.kind, editor: editing.editor, label: editing.label });
+    if (canEdit(editing.entryId, col) && same) return;
+    if (!editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing, col && !same ? KIND_CHANGED : undefined);
     setEditing(null);
   });
 
@@ -356,7 +362,7 @@ export function EntryTable({
     let asked: string | null = null;
     let askedAt = -1;
     // The kind of field it was typed for, as the first try finds it: a later try finding another never writes it as that.
-    let kind: CellEditor | null | undefined;
+    let kind: string | null | undefined;
     for (let tries = 0; tries < 2;) {
       // Gone with the table, a save still goes on (the author left the cell to save it); put back, it stops.
       if (!wanted()) return { done: false };
@@ -364,7 +370,8 @@ export function EntryTable({
       // The project closed or changed meanwhile (a live session ended): not saved, and said so.
       if (!s || s.workspaceKey !== opening) return { done: false, reason: NOT_SAVED };
       const into = Object.hasOwn(s.state.collections, collectionId) ? s.state.collections[collectionId] : undefined;
-      const now = into ? (entryColumns(into).find((c) => c.key === column)?.editor ?? null) : undefined;
+      const found = into ? entryColumns(into).find((c) => c.key === column) : undefined;
+      const now = into ? (found ? writtenAs(found) : null) : undefined;
       if (kind === undefined) kind = now;
       else if (now !== undefined && now !== kind) return { done: false, gone: true, reason: KIND_CHANGED };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
@@ -545,16 +552,20 @@ export function EntryTable({
     // Saved where it is; the keyboard back on its cell if the editor had it, as Enter would leave it.
     void commit('none').then(() => {
       if (!ed || !had) return;
-      // Once the page has drawn the editor away, which leaves focus on the page.
-      requestAnimationFrame(() => {
-        const now = document.activeElement;
-        if (!live.current || editingRef.current || (now && now !== document.body && !now.closest('[data-editor]'))) return;
-        land(
-          ed.entryId,
-          grid.findIndex((c) => c?.key === ed.column),
-          ed.entryId
-        );
-      });
+      // Once the page has drawn the editor away, which leaves focus on the page (a few frames at most).
+      const after = (frames: number) =>
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (!live.current || editingRef.current) return;
+          if (now?.closest('[data-editor]') && frames < 10) return after(frames + 1);
+          if (now && now !== document.body) return;
+          land(
+            ed.entryId,
+            grid.findIndex((c) => c?.key === ed.column),
+            ed.entryId
+          );
+        });
+      after(0);
     });
   };
   const flushRef = useRef(flush);
