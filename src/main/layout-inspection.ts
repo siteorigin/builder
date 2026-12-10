@@ -26,6 +26,15 @@ import {
  */
 export type LayoutRequest = { requestId: string; pageId: string; width: number } & InspectLayoutOptions;
 
+/**
+ * What a page is measured as when it is not the open project's page in the preview (#5176): a variation's draft, its
+ * site (`state`, what the page is checked against and its findings named by) and where its page is loaded (`pageUrl`).
+ */
+export interface InspectTarget {
+  state(): ProjectState | undefined;
+  pageUrl(route: string): string | null;
+}
+
 /** One load of the page to measure (main/layout-inspection-page). `attempt`: the first, or the second after it looked behind. */
 export interface LayoutLoad {
   url: string;
@@ -42,6 +51,11 @@ export interface LayoutDeps {
   state(): ProjectState | undefined;
   /** The preview's address while it is ready to serve pages, else null. */
   preview(): string | null;
+  /**
+   * Where a page at `route` is loaded, when not at that route of the preview (a variation's draft, #5176, is measured
+   * at a page of its own, InspectTarget): null when it can't be now.
+   */
+  pageUrl?(route: string): string | null;
   /** The palette a page is measured in (measuringScheme): the one asked for, else the canvas's; none with one palette. */
   scheme(requested: unknown): PaletteScheme | undefined;
   /**
@@ -187,8 +201,10 @@ function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise
     const page = measuredTree(deps.state(), req.pageId);
     if (!preview) return { answer: { error: 'The preview is not running.' } };
     if (!page) return { answer: { error: 'There is no such page on the site.' } };
+    const url = deps.pageUrl ? deps.pageUrl(page.route) : preview + page.route;
+    if (url === null) return { answer: { error: 'The preview is not running.' } };
     return {
-      url: preview + page.route,
+      url,
       width: req.width,
       // The palette the page is measured in, set on the frame before the page loads (#2001).
       scheme: deps.scheme(req.scheme),

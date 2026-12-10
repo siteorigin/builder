@@ -8,7 +8,8 @@
  */
 import type { NoteChange } from '@shared/live/notes';
 import type { ApplyResult, EditBatch, ToolError } from '@shared/ops';
-import type { Diagnostic, ProjectState } from '@shared/types';
+import type { Diagnostic } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 import type { RunSession } from '@agent/orchestrator-shared';
 import type { TurnHistory } from '@shared/turns';
 import { stateToDocs } from './documents';

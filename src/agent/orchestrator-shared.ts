@@ -238,6 +238,7 @@ export interface RunSession {
     ask: {
       title: string;
       running: RunningConversation | null | (() => RunningConversation | null);
+      drafting?: () => boolean;
       unknownOwner?: boolean;
       adopt?: boolean;
       current?: () => boolean;
@@ -273,6 +274,16 @@ export interface RunSession {
   keptTurnDesigns?(runIds: readonly string[]): Promise<Set<string>>;
   forkAbandon?(start: ForkStart, parentId: string, childId: string | null): Promise<void>;
   dropBranches?(ids: string[] | null): Promise<void>;
+  /**
+   * The design variations of conversation `parentId` start from (#5176, main/project/session-branches.ts
+   * variationSeed), as its reply `runId` that says so is added: held until let go of (unpinDesign) or given up
+   * (forkAbandon).
+   */
+  variationSeed?(parentId: string, runId: string): Promise<ForkStart>;
+  /** Let go of a design held from sweeps (a variations' seed once each variation is forked from it, #5176). */
+  unpinDesign?(pin: ForkStart): void;
+  /** The head of conversation `id`'s branch, or null when it has no design of its own (#5168). */
+  branchHead?(id: string): string | null;
   /** What conversation `id`'s row shows of its branch's design at a glance (#5171), or null when it can't be compared. */
   branchDesignSwatches?(id: string): Promise<DesignSwatches | null>;
   /** The comparison of conversation `id`'s branch, head with base (#5174), or null when it has no design state of its own. */
@@ -461,6 +472,12 @@ export interface OrchestratorDeps {
    * request away. Without it, a run's host is `session` with the tools below.
    */
   host?(session: RunSession): RunHost | null;
+  /**
+   * The host a variation's request in conversation `conversationId` of `session`'s project works on (#5176): a draft of
+   * that conversation's branch head, never the open site, with its own isolated preview, and how to let go of them both
+   * once the request has ended. Without it, no request runs on a draft.
+   */
+  variation?(session: RunSession, conversationId: string): Promise<{ host: RunHost; dispose(): Promise<void> } | { error: string }>;
   /** Without `host`: the run's project compiled. None: no build problems are found. */
   compileAll?(): Promise<Diagnostic[]>;
   /**
@@ -630,6 +647,13 @@ export interface ActiveRun {
   id: string;
   /** Where its steps reach the project and its preview (RunHost), bound when it was admitted. */
   host: RunHost;
+  /**
+   * `draft`: an edit of a draft of its conversation's branch head (#5176, a variation), never the project: it holds a
+   * variation's slot rather than the canvas (run-scheduler), and its host's session is the draft.
+   */
+  target?: 'draft';
+  /** A draft's run: let go of its draft and the pages prepared of it (OrchestratorDeps.variation), once it has ended. */
+  dispose?: () => Promise<void>;
   /**
    * Its turn's text as the editor was last sent it, so text that only grew is sent as the piece it gained (#974): each
    * run's own, so two runs' pieces never follow each other's text (#5167).

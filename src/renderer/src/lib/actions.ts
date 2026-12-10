@@ -129,6 +129,7 @@ import {
   aiChatOffered,
   aiChatUnavailable,
   aiHandoffOffered,
+  editWithAiOffered,
   guestAiWaits,
   isRemoteShell,
   seoViewOffered,
@@ -2198,6 +2199,25 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
       )?.focus(),
     50
   );
+}
+
+/**
+ * Whether Try variations… (#5176) is offered on element `ref`: the author's own AI, in a project they can change, on
+ * an element of a page or of the shared header or footer (never a component's design, which variations don't try).
+ */
+export const variationsOfferedOn = (s: State, ref: ElementRef): boolean =>
+  editWithAiOffered(s) &&
+  !isRemoteShell(s) &&
+  !s.snapshot?.readOnly &&
+  (ref.owner.kind === 'page' || ref.owner.kind === 'shell');
+
+/**
+ * Try variations… on element `ref` (#5176): Edit with AI on it (askAiAbout), the message the author then writes tried
+ * as variations, each in a conversation of its own.
+ */
+export function tryVariationsOn(ref: ElementRef, together = false) {
+  askAiAbout(ref, together);
+  if (getState().aiOpen && variationsOfferedOn(getState(), ref)) setState({ chatVariations: true });
 }
 
 /**

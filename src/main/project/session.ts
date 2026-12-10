@@ -3348,13 +3348,9 @@ export class ProjectSession extends EventEmitter {
   dropBranches(ids: string[] | null): Promise<void> {
     return conversationBranches.dropBranches(this.host, ids);
   }
-  /** The design variations of `parentId` start from, as its reply `runId` saying so is added (#5176): held until recorded. */
+  /** The design variations of `parentId` start from, as its reply `runId` saying so is added (#5176): held until let go of. */
   variationSeed(parentId: string, runId: string): Promise<ForkStart> {
     return conversationBranches.variationSeed(this.host, parentId, runId);
-  }
-  /** Record variations `childIds`, each a branch at the design `start` holds (#5176). */
-  recordVariations(start: ForkStart, childIds: readonly string[]): Promise<void> {
-    return conversationBranches.recordVariations(this.host, start, childIds);
   }
   /** The head of conversation `id`'s branch, or null when it has no design of its own (#5168). */
   branchHead(id: string): string | null {

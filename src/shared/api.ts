@@ -2796,6 +2796,11 @@ export interface RunState {
   capturing?: boolean;
   /** While `queued` (#5169): its place among the requests waiting, from 1 (the next to go in the lines it waits in). */
   position?: number;
+  /**
+   * `draft`: an edit of a variation's own draft (#5176), which never holds the project: the author goes on editing the
+   * site meanwhile, as beside a question.
+   */
+  target?: 'draft';
 }
 
 /**
@@ -2805,6 +2810,14 @@ export interface RunState {
  * app, and where to answer or stop each (#1125). All main has (#5167): one whose project closed while it ended is filed
  * in none (`conversationId` ''), and one the editor still shows that is not here has ended.
  */
+/** What Try variations made (#5176): see ai.tryVariations. */
+export interface TryVariationsResult {
+  ok: boolean;
+  message?: string;
+  conversation?: Conversation;
+  variations?: Array<{ conversationId: string; runId?: string }>;
+}
+
 export interface ConversationState {
   conversation: Conversation;
   runs: RunState[];
@@ -2864,6 +2877,8 @@ export interface AiEvent {
   capturing?: boolean;
   /** With a `queued` status (#5169): its place among the requests waiting (see RunState). */
   position?: number;
+  /** With a status: the request edits a variation's own draft (RunState.target, #5176), never the project. */
+  target?: 'draft';
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.
@@ -5494,6 +5509,19 @@ export interface BuilderApi {
       conversationId?: string,
       recipient?: Recipient
     ): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    /**
+     * Try variations (#5176): `count` variations of request `text`, each tried in a conversation of its own forked from
+     * the open one (`conversationId`), on a draft of the design it has now, while the site stays as it is. Resolves with
+     * the open conversation as it now is (the request and a reply saying where the variations are), and each variation's
+     * conversation and request; `message` says what could not be made or started.
+     */
+    tryVariations(
+      text: string,
+      context: ChatContext,
+      count: 2 | 3,
+      conversationId?: string,
+      recipient?: Recipient
+    ): Promise<TryVariationsResult>;
     /**
      * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
      * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each

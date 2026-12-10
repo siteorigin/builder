@@ -67,7 +67,7 @@ import type {
 } from '@shared/api';
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ApplyResult, EditOperation } from '@shared/ops';
-import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
+import type { AltReview, AssetRecord, ElementRef, ProjectState } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
 import type { ProjectChange } from '@shared/project-feed';
 import { sourceHash } from '@pipeline/apply';
@@ -1159,6 +1159,15 @@ export class Controller {
 
   prepareSavedVersionPage(id: string, pageId: string | null, key: string): Promise<SavedVersionPage> {
     return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
+  }
+
+  /** A page of a variation's draft prepared to be measured (#5176); released with releaseComponentPreview. */
+  prepareDraftPage(
+    state: ProjectState,
+    pageId: string,
+    key: string
+  ): Promise<{ ok: true; key: string; path: string } | { ok: false; message: string }> {
+    return this.lifecycle.prepareDraftPage(state, pageId, key);
   }
 
   prepareBranchPagePreview(request: unknown, key: string): Promise<BranchPagePreview> {

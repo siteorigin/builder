@@ -274,6 +274,11 @@ export interface CheckoutAsk {
    */
   running: RunningAsk | null | (() => RunningAsk | null);
   /**
+   * A request is working on a draft of this conversation's design (#5176, a variation): its design stays off the site
+   * until it ends, so what it keeps becomes the conversation's design rather than being lost to the site's.
+   */
+  drafting?: () => boolean;
+  /**
    * Whose design the site holds is not known (a project just opened, whose first conversation was picked without
    * being asked for): no branch is moved to the site as it is before another's design replaces it.
    */
@@ -377,6 +382,10 @@ function runsNow(session: BranchesHost, ask: CheckoutAsk): RunningAsk[] {
 const runHolds = (running: RunningAsk) =>
   `The AI is still working${running.title ? ` in “${running.title}”` : ''}, so the site keeps that conversation’s design until it finishes. Open this conversation again then to work on its design.`;
 
+/** Why a conversation whose variation is being tried is opened to be read (#5176). */
+export const VARIATION_BEING_TRIED =
+  'The AI is still trying this variation, so the site keeps the design it has until it finishes. Open this conversation again then to see the variation on the site.';
+
 /** Why a collaborator's request can't go while the site holds another design than its conversation's. */
 export const SITE_KEPT = 'The site shows another design right now, so this request was not sent. Try again in a moment.';
 
@@ -399,6 +408,7 @@ type TakenDesign = 'known' | 'unknown';
 async function checkoutPlan(session: BranchesHost, id: string, ask: CheckoutAsk): Promise<CheckoutPlan> {
   // A save that stopped after its journal puts its documents in on Retry: whose design the site holds waits for that.
   if (session.unsettled) return { blocked: UNSETTLED };
+  if (ask.drafting?.()) return { blocked: VARIATION_BEING_TRIED };
   const docs = session.committedDocs();
   const here = refOf(session, docs);
   const outgoing = ask.unknownOwner || session.ownerUnknown ? null : session.branchOwner;
@@ -1182,8 +1192,9 @@ export const VARIATION_ON_SITE =
  * The design variations of conversation `parentId` start from (#5176), as the reply `runId` that says they are being
  * tried is added to it: the site as its committed changes leave it while the site is the parent's (the parent becomes a
  * branch at it, as a fork's parent does, so a change it commits meanwhile is its own), else the parent's own head. Held
- * from any sweep until the variations are recorded (recordVariations) or given up (forkAbandon), and recorded as the
- * design state turn `runId` left, so a fork from that reply later starts from it too. Throws, saying why, when the
+ * from any sweep until every variation is forked from it (each a fork of that reply, recorded at its ref by forkRecord)
+ * and it is let go of (unpinDesign), or given up (forkAbandon), and recorded as the design state turn `runId` left, so a
+ * fork from that reply later starts from it too. Throws, saying why, when the
  * project can't be written here or the parent has no design to start from.
  */
 export function variationSeed(session: BranchesHost, parentId: string, runId: string): Promise<ForkStart> {
@@ -1207,25 +1218,6 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
     const start: ForkStart = { ref, enrolled, checkouts: session.checkouts };
     session.designPins.add(start);
     return start;
-  });
-}
-
-/**
- * Record variations `childIds` of conversation `parentId` (#5176), forked as `start` (variationSeed): each a branch whose
- * base and head are the design they start from. Recorded before their files are written; a variation whose file then
- * fails is dropped (dropBranches), and so is the parent's branch the seed made (forkAbandon).
- */
-export function recordVariations(session: BranchesHost, start: ForkStart, childIds: readonly string[]): Promise<void> {
-  return session.serialize(async () => {
-    try {
-      const why = await recordRefusal(session);
-      if (why) throw new Error(why);
-      const branches = { ...session.history.branches };
-      for (const id of childIds) branches[id] = { base: start.ref, head: start.ref };
-      await installOrUndo(session, withBranches(session.history, branches));
-    } finally {
-      session.designPins.delete(start);
-    }
   });
 }
 

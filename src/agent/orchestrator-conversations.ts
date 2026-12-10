@@ -365,7 +365,8 @@ export abstract class ConversationStore {
    */
   private runningFor(id: string) {
     return () => {
-      const going = this.openingRuns().filter((r) => r.dispatched && !r.message.result);
+      // A variation's request works on its own draft (#5176): it holds no site.
+      const going = this.openingRuns().filter((r) => r.dispatched && !r.message.result && r.target !== 'draft');
       const run = going.find((r) => r.transcript.conv.id !== id) ?? going[0];
       return run ? { id: run.transcript.conv.id, title: run.transcript.conv.title } : null;
     };
@@ -402,6 +403,11 @@ export abstract class ConversationStore {
   /** Deleted, or a delete is under way: not to be opened or named again. */
   private gone(id: string) {
     return this.deleted.has(id) || this.removing.has(id);
+  }
+
+  /** Conversation `id` was deleted in this opening, or is being (gone). */
+  protected goneNow(id: string): boolean {
+    return this.gone(id);
   }
 
   /** Rename and delete wait for nothing else, and never run beside a clear, a request or in a read-only project. */
@@ -471,6 +477,7 @@ export abstract class ConversationStore {
         session.checkoutBranch(id, {
           title: c.title,
           running: this.runningFor(id),
+          drafting: () => this.draftingIn(id),
           adopt: !!opts.adopt && this.provisional,
           current
         })
@@ -523,7 +530,15 @@ export abstract class ConversationStore {
 
   /** A request of this opening started in a conversation other than `id`, and not ended: it holds the site's design. */
   protected goingBeside(id: string): boolean {
-    return this.openingRuns().some((r) => r.dispatched && !r.message.result && r.transcript.conv.id !== id);
+    return this.openingRuns().some((r) => r.dispatched && !r.message.result && r.target !== 'draft' && r.transcript.conv.id !== id);
+  }
+
+  /**
+   * A request of this opening works on a draft of conversation `id`'s design (#5176), waiting or going: its design stays
+   * off the site until it ends, so what it keeps is kept as that conversation's.
+   */
+  private draftingIn(id: string): boolean {
+    return this.openingRuns().some((r) => r.target === 'draft' && !r.message.result && r.transcript.conv.id === id);
   }
 
   /**
@@ -627,7 +642,8 @@ export abstract class ConversationStore {
         conversationId: run.transcript.opening === this.opening ? run.transcript.conv.id : '',
         ...(this.saveable(run) ? { saveable: true } : {}),
         ...(run.capturing ? { capturing: true } : {}),
-        ...(!run.dispatched && run.position !== undefined ? { position: run.position } : {})
+        ...(!run.dispatched && run.position !== undefined ? { position: run.position } : {}),
+        ...(run.target ? { target: run.target } : {})
       }));
   }
 
@@ -756,7 +772,12 @@ export abstract class ConversationStore {
    * the history is cleared or a compaction is saved, and once the conversation is deleted. Nothing is left behind when
    * it fails.
    */
-  async forkConversation(id: unknown, options?: unknown, current: () => boolean = () => true): Promise<Conversation> {
+  async forkConversation(
+    id: unknown,
+    options?: unknown,
+    current: () => boolean = () => true,
+    seed?: ForkStart
+  ): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');
@@ -789,7 +810,9 @@ export abstract class ConversationStore {
     if (snapshot) forkPoint(snapshot.messages, throughMessageId);
     // The site's design as the fork is asked for (#5168), taken in turn with the saves asked for before it, and held
     // until the fork is recorded or fails: a change saved before the fork's turn comes is not the fork's.
-    const starting = session.forkStart?.(id) ?? null;
+    // A variation (#5176) starts from the design its siblings share (variationSeed), held by whoever took it: given up,
+    // the fork lets go only of its own branch.
+    const starting = seed ? Promise.resolve<ForkStart>({ ...seed, enrolled: null }) : (session.forkStart?.(id) ?? null);
     // Its failure is the fork's, heard when the fork's turn comes.
     starting?.catch(() => undefined);
     let start: ForkStart | null = null;
