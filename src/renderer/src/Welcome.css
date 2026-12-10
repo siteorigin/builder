@@ -298,16 +298,12 @@
     max-width: var(--measure);
     margin-inline: auto;
   }
-  /* A short list (three projects or fewer when Welcome opened) is set narrower, and one project narrower still, so the
-     card fits what it holds. It starts in the upper third of the pane: lower than a long list, so it is not a strip
-     along the top of an empty pane, and at most level with the rail's actions, so the eye goes straight across. */
-  .welcome-main.sparse {
-    --measure: 720px;
-  }
-  .welcome-main.sparse.one {
-    --measure: 640px;
-  }
-  .welcome-main.sparse .recents {
+  /* A short list (three projects or fewer when Welcome opened) keeps the column's width, since the designs to start
+     another site from follow it at every length, so the column's edges never move between one project and many. With
+     no designs after it, it starts in the upper third of the pane: lower than a long list, so it is not a strip along
+     the top of an empty pane, and at most level with the rail's actions. With them, the list and the designs fill the
+     pane from where a long list starts, so the heading is in the same place at every length. */
+  .welcome-main.sparse:not(:has(.recent-designs)) .recents {
     padding-top: clamp(0px, calc(12vh - 56px), 72px);
   }
   .welcome-main.sparse .recent-scroll {
@@ -1375,12 +1371,9 @@
       width: 18px;
       height: 18px;
     }
-    /* A short list's column and the newest project's picture grow with the monitor too. */
-    .welcome-main.sparse {
-      --measure: 800px;
-    }
-    .welcome-main.sparse.one {
-      --measure: 760px;
+    /* The projects' column and the newest project's picture grow with the monitor too, with room for four designs a row. */
+    .welcome-main {
+      --measure: 1040px;
     }
     .recent-item.latest {
       --preview-max: 256px;
@@ -1518,94 +1511,193 @@
   }
 
   /* ---------- Designs to start from (#5151) ---------- */
-  /* First run with the catalogue's designs: the promise on the left and the one action level with it on the right,
-     then the designs as wide as the panel, so two full rows of them are in sight on a laptop's window. */
-  .welcome-hero.has-showcase {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    padding: 32px 36px 36px;
+  /* First run with the catalogue's designs: no panel. The heading, its one action (the way to every design) and the
+     designs sit on the pane itself, so the designs are the only raised things on it and they take its width: two rows of
+     three on a laptop, of four on a large monitor. In light the pane is the rail's own panel, as it is with projects. */
+  :where(:root:not([data-appearance='dark'])) .welcome-main:has(> .welcome-hero.has-showcase) {
+    background: var(--panel);
   }
-  /* Held to the top of the pane, so New project stays where it is as designs fill in below it. */
+  /* Held to the top of the pane, so the action stays where it is as designs fill in below it. */
   .welcome-main:has(> .welcome-hero.has-showcase) {
-    padding-bottom: 32px;
+    padding-bottom: 24px;
   }
   .welcome-hero.has-showcase {
-    margin-block: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 28px;
+    max-width: 1180px;
+    margin-block: clamp(0px, calc(4vh - 16px), 32px) auto;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
   }
+  /* The promise, and the action beside it, level with its last line: with the words it acts on, not across the pane. */
   .welcome-hero.has-showcase .hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, auto) auto;
+    justify-content: start;
     grid-template-areas:
       'title action'
       'pitch action';
-    align-items: center;
-    gap: 8px 32px;
+    align-items: end;
+    gap: 8px 40px;
   }
   .welcome-hero.has-showcase .hero-copy > h2 {
     grid-area: title;
-    font-size: 28px;
+    font-size: 32px;
   }
   .welcome-hero.has-showcase .hero-pitch {
     grid-area: pitch;
-    max-width: 56ch;
-    font-size: 15px;
-    text-wrap: balance;
+    max-width: 52ch;
+    font-size: 16px;
+    text-wrap: pretty;
   }
   .welcome-hero.has-showcase .hero-copy > .btn {
     grid-area: action;
+    align-self: end;
     margin-top: 0;
   }
+  /* A plain blank site, said once and quietly under the designs: the designs are the way in. */
+  .welcome-blank {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin: -8px 0 0;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  /* A link in the sentence, told from it by its underline, not by colour: the accent is the one action's. */
+  .welcome-blank > .btn-ghost {
+    height: 26px;
+    padding-inline: 6px;
+    color: var(--text);
+    font-size: 13px;
+    text-decoration: underline;
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 3px;
+  }
+  .welcome-blank > .btn-ghost:hover {
+    text-decoration-color: currentColor;
+  }
+  /* The action under the words where the pane is too narrow to set it beside them (a zoomed view). */
+  @media (max-width: 1000px) {
+    .welcome-hero.has-showcase .hero-copy {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'title'
+        'pitch'
+        'action';
+      justify-items: start;
+    }
+    .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
+      grid-template-areas:
+        'title'
+        'pitch'
+        'action'
+        'finder';
+    }
+    .welcome-hero.has-showcase .hero-copy > .btn {
+      margin-top: 12px;
+    }
+  }
+  @media (max-width: 1200px) {
+    .welcome-hero.has-showcase {
+      gap: 24px;
+    }
+    .welcome-hero.has-showcase .hero-copy {
+      column-gap: 24px;
+    }
+    .welcome-hero.has-showcase .hero-copy > h2 {
+      font-size: 28px;
+    }
+    .welcome-hero.has-showcase .hero-pitch {
+      font-size: 15px;
+    }
+  }
+  /* A large monitor: the heading, its words and the designs grow together, four a row. */
+  @media (min-width: 1800px) and (min-height: 1000px) {
+    .welcome-hero.has-showcase {
+      max-width: 1560px;
+      gap: 36px;
+      margin-block-start: clamp(16px, calc(24vh - 230px), 160px);
+    }
+    .welcome-hero.has-showcase .hero-copy > h2 {
+      font-size: 40px;
+    }
+    .welcome-hero.has-showcase .hero-pitch {
+      font-size: 18px;
+    }
+  }
+
   .welcome-designs {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
   }
-  .welcome-hero .welcome-designs {
+  /* Under the projects, at every length of list: a group of its own, set apart by a rule, its heading at a section's
+     size with its way to every design beside it, a button like any other the pane offers. */
+  .recent-designs {
+    margin-top: 24px;
     padding-top: 20px;
     border-top: 1px solid var(--border);
   }
-  /* Under a short list of projects, set apart from them as a group of its own. */
-  .recent-designs {
-    margin-top: 32px;
+  /* The rest of a long list, under the few shown above the designs. */
+  .recent-more {
+    margin-block-start: 6px;
+    margin-inline-start: 7px;
+    gap: 4px;
+    color: var(--text);
+  }
+  .recent-more > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+    transition: transform 120ms ease;
+  }
+  .recent-more[aria-expanded='true'] > svg {
+    transform: rotate(180deg);
   }
   .welcome-designs-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 4px 12px;
+    gap: 8px 16px;
   }
-  .welcome-main .welcome-designs-head h3 {
+  .welcome-main .welcome-designs-head h2 {
     margin: 0;
-    font-size: 14px;
+    font-size: 18px;
+    line-height: 24px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     color: var(--text);
   }
-  /* See all designs has no face at rest: its words line up with the cards' right edge, not its own padding's. */
-  /* Its arrow's stroke, not the button's padding, meets the cards' right edge. */
-  .welcome-designs-head > .btn-ghost {
-    margin-inline-end: -12px;
-    color: var(--accent-text);
-  }
-  /* Under the projects, a group of its own on the cards' edges: its heading starts where the cards do, at the size of
-     a section's heading, so See all designs never outweighs it. */
-  .recent-designs {
-    padding-top: 24px;
-    border-top: 1px solid var(--border);
-  }
-  .recent-designs .welcome-designs-head h3 {
-    font-size: 14px;
-  }
-  /* Three a row at most, so today's three designs fill one and six fill two at any width; fewer once a third of the
-     row is narrower than a card can be. One or two designs keep a card's width rather than stretching across it. */
+  /* Three a row (four on a large monitor), so today's three designs fill one and six fill two at any width; fewer once a
+     column is narrower than a card can be. One or two designs keep a column's width rather than stretching across. */
   .welcome-design-grid {
+    --cols: 3;
+    --gap: 16px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, (100% - 32px) / 3)), 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, (100% - (var(--cols) - 1) * var(--gap)) / var(--cols))), 1fr));
+    gap: var(--gap);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .welcome-hero .welcome-design-grid {
+    --gap: 20px;
+  }
+  @media (min-width: 1800px) and (min-height: 1000px) {
+    .welcome-hero .welcome-design-grid {
+      --cols: max(3, var(--designs-4, 3));
+    }
+    .welcome-hero .welcome-design-grid {
+      --gap: 24px;
+    }
   }
   .welcome-design-grid > li {
     display: flex;
@@ -1613,6 +1705,63 @@
   }
   .welcome-design:disabled {
     cursor: default;
+  }
+  /* A card here has no description, so its words are a little larger than the gallery's, with the kind of site it is
+     for between its name and its theme. */
+  .welcome-design .design-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 12px 14px 14px;
+  }
+  .welcome-design .design-copy > * {
+    grid-column: 1 / -1;
+  }
+  .welcome-design .design-copy > .design-name {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  /* What a card does, beside its name, quiet until it is pointed at or focused. */
+  .welcome-design .design-copy > .welcome-design-go {
+    grid-column: 2;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-3);
+    transition: color 120ms ease;
+  }
+  .welcome-design-go > svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms ease;
+  }
+  .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go {
+    color: var(--accent-text);
+  }
+  .welcome-design-go > svg:dir(rtl) {
+    transform: scaleX(-1);
+  }
+  .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg {
+    transform: translateX(2px);
+  }
+  .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg:dir(rtl) {
+    transform: translateX(-2px) scaleX(-1);
+  }
+  .welcome-design .design-name > strong {
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .welcome-design-kind {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
   }
   /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing. */
   .welcome-design-place {
@@ -1630,16 +1779,21 @@
     height: auto;
     padding: 0;
   }
+  /* Its lines in the line boxes of a card's name, kind and theme, so the card that comes is the place's height exactly. */
   .welcome-design-place > .design-copy {
-    gap: 8px;
-    padding-block: 14px 16px;
+    gap: 2px;
+    padding: 12px 14px 14px;
   }
   .welcome-design-line {
     display: block;
     width: 60%;
     height: 10px;
+    margin-block: 4px;
     border-radius: 5px;
     background: var(--panel-2);
+  }
+  .welcome-design-line:first-child {
+    margin-block: 5px;
   }
   .welcome-design-line.short {
     width: 40%;
@@ -1647,6 +1801,11 @@
   @media (prefers-reduced-motion: reduce) {
     .welcome-design-place {
       animation: none;
+    }
+    .welcome-design-go,
+    .welcome-design-go > svg,
+    .recent-more > svg {
+      transition: none;
     }
   }
 

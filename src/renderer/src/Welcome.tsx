@@ -18,6 +18,7 @@ import {
   ArrowRight,
   ArrowUp,
   CircleAlert,
+  ChevronDown,
   Cpu,
   Folder,
   FolderOpen,
@@ -61,7 +62,7 @@ import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
-import { WelcomeDesigns } from './components/WelcomeDesigns';
+import { browseDesigns, browseLabel, useFirstRunRows, useKnownDesigns, useWideWelcome, WelcomeDesigns } from './components/WelcomeDesigns';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
@@ -168,6 +169,8 @@ const WORDPRESS_CHOOSER = 'wordpress-dialog';
 const WEBSITE_CHOOSER = 'website-dialog';
 /** Past three full rows at the widest window, a filter beats scanning. */
 const FILTER_FROM = 8;
+/** Projects listed after the latest (and the pinned) above the designs to start a new site from, before Show all. */
+const RECENT_BEFORE_DESIGNS = 3;
 
 /** Numbers the opens of a recent project straight from its card, so each knows whether the outline on show is its own. */
 let directOpens = 0;
@@ -225,6 +228,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const showcase = useWelcomeDesigns();
   const unseenDesigns = showcase.unseen;
   const hasShowcase = showcase.designs.length > 0 || showcase.pending;
+  // Three designs a row, four on a large monitor: on a first run two rows where the pane has room for them (one where
+  // it hasn't, so the way to a blank site stays in sight), with projects one row under them.
+  const wide = useWideWelcome();
+  const perRow = wide ? 4 : 3;
+  // Under projects, in the projects' column, three a row at any width: four there would be smaller than a laptop's.
+  const moreMax = 3;
+  const designCount = useKnownDesigns(showcase.designs.length, showcase.pending) ?? showcase.designs.length;
   const themesId = useId();
   const themesEntry = useRef<HTMLButtonElement>(null);
   // The design finder (#5339): a conversation with the AI about the site to build, which suggests designs to start from.
@@ -321,6 +331,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // A project folder or ZIP file being dragged over the window, which a drop opens (#2406).
   const [dropping, setDropping] = useState(false);
   const [filter, setFilter] = useState('');
+  const [allProjects, setAllProjects] = useState(false);
   const filterInput = useRef<HTMLInputElement>(null);
   const filterSeen = useRef(false);
   const sparse = useRef<'one' | 'few' | 'many' | null>(null);
@@ -386,6 +397,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const focusHero = useCallback((el: HTMLButtonElement | null) => {
     if (!el || heroFocused.current) return;
     heroFocused.current = true;
+    // With its ring, as any focus is: someone at the keyboard sees where Enter goes before pressing it.
     if ((!document.activeElement || document.activeElement === document.body) && openDialogs.length === 0) el.focus();
   }, []);
   // The reading a Remove or Pin's focus waits for: one started before it (when the window came back, say) shows the old
@@ -502,9 +514,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const moved = focusAfterPin.current;
     if (moved === null || recents === null || shownRead.current < focusRead.current) return;
     focusAfterPin.current = null;
-    // Its card is drawn anew in the other group: focus follows it there, unless the author has moved on meanwhile.
+    // Its card is drawn anew in the other group: focus follows it there, unless the author has moved on meanwhile. A
+    // card that went behind Show all (unpinned past the few shown above the designs) leaves focus on Show all.
     if (!document.activeElement || document.activeElement === document.body)
-      cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin')?.focus();
+      (cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin') ?? document.querySelector<HTMLElement>('.recent-more'))?.focus();
   }, [recents]);
 
   // `recent`: chosen from Open Recent (#4146), so a listed folder found to have gone is looked for with Find folder….
@@ -602,7 +615,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const latest = latestProject?.dir ?? null;
   // Then the pinned projects above the rest (#259), each once; `shown` is every card in the order on screen.
   const groups = recents ? recentGroups(latest ? recents.filter((r) => r.dir !== latest) : recents, filtering) : null;
-  const shown = groups ? [...(latestProject ? [latestProject] : []), ...groups.pinned, ...groups.recent] : null;
+  // Under the latest and the pinned, the first few others, with the rest a click away, while designs follow the list: a
+  // long list never pushes the way to start a new site out of the window. A search covers every project.
+  const designsFollow = !filtering && (showcase.designs.length > 0 || showcase.pending);
+  // Pinned first, then the rest, the few counting both, so pinning projects never pushes the designs down either.
+  const collapsible = !!groups && designsFollow && groups.pinned.length + groups.recent.length > RECENT_BEFORE_DESIGNS;
+  const collapsed = collapsible && !allProjects;
+  const pinned = groups && collapsed ? groups.pinned.slice(0, RECENT_BEFORE_DESIGNS) : groups?.pinned;
+  const others = groups && collapsed ? groups.recent.slice(0, Math.max(0, RECENT_BEFORE_DESIGNS - groups.pinned.length)) : groups?.recent;
+  const shown = groups && pinned && others ? [...(latestProject ? [latestProject] : []), ...pinned, ...others] : null;
   // A short list is set in a narrower column, in the upper third of the pane rather than along its top edge, and one
   // project narrower still. Decided on the first reading for the whole visit, so removing a project never moves the rest.
   if (recents && recents.length > 0 && sparse.current === null)
@@ -611,6 +632,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // field that has focus or leave a list filtered with no way to clear it.
   if (recents && recents.length > FILTER_FROM) filterSeen.current = true;
   const showFilter = !!recents && recents.length > 0 && (filterSeen.current || filter !== '');
+  const firstRunMax = perRow * useFirstRunRows(recents?.length === 0 && hasShowcase);
   const clearFilter = () => {
     setFilter('');
     setCleared(true);
@@ -1211,28 +1233,36 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           {openingNote}
         </div>
         {recents === null || groups === null || shown === null ? null : recents.length === 0 ? (
-          // First run leads with the catalogue's designs (#5151); the app's own sketch and steps only when there are none
-          // to show (offline with no saved catalogue).
+          // First run leads with the catalogue's designs (#5151): its one action is the way to every design, and a card
+          // opens its own design's preview. The app's own sketch and steps, with New project, only when there are none to
+          // show (offline with no saved catalogue).
           <section className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}`} aria-labelledby="welcome-hero-title">
             <div className="hero-copy">
-              <h2 id="welcome-hero-title">Make your first website</h2>
-              <p className="hero-pitch">
-                {hasShowcase
-                  ? 'Pick a design, then edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.'
-                  : 'Start with a ready-made site and edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.'}
-              </p>
+              <h2 id="welcome-hero-title">{t('hero.title')}</h2>
+              <p className="hero-pitch">{hasShowcase ? t('hero.pitchDesigns') : t('hero.pitch')}</p>
+              {/* One button either way, so the focus it starts with stays on it if the designs turn out to be none. */}
               <button
                 className="btn btn-primary btn-lg"
                 disabled={!!opening}
-                aria-keyshortcuts={keys.newProject.aria}
+                aria-keyshortcuts={hasShowcase ? undefined : keys.newProject.aria}
                 // First run: focus starts on the primary action, so Tab does not walk the sidebar and App settings first.
                 ref={focusHero}
-                onClick={() => {
+                onClick={(e) => {
+                  if (hasShowcase) return browseDesigns(e);
                   perfMark('newProject.requested', { from: 'welcome' });
                   setCreating({});
                 }}
               >
-                <Plus /> New project
+                {hasShowcase ? (
+                  <>
+                    {browseLabel(t, designCount, firstRunMax)}
+                    <ArrowRight />
+                  </>
+                ) : (
+                  <>
+                    <Plus /> {t('hero.newProject')}
+                  </>
+                )}
               </button>
               {/* With a model ready, the site can be described right away: the conversation carries on in the finder. */}
               {aiOn && finderReady && !finderOpen && (
@@ -1288,15 +1318,30 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               )}
             </div>
             {hasShowcase ? (
-              <WelcomeDesigns
-                className="hero-designs"
-                designs={showcase.designs}
-                fresh={showcase.fresh}
-                pending={showcase.pending}
-                max={6}
-                title="Start from a design"
-                disabled={!!opening}
-              />
+              <>
+                <WelcomeDesigns
+                  className="hero-designs"
+                  designs={showcase.designs}
+                  fresh={showcase.fresh}
+                  pending={showcase.pending}
+                  max={firstRunMax}
+                  marks={false}
+                  disabled={!!opening}
+                />
+                {showcase.blank && (
+                  <p className="welcome-blank">
+                    {t('hero.blankLead')}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      disabled={!!opening}
+                      onClick={(e) => browseDesigns(e, showcase.blank)}
+                    >
+                      {t('hero.blank')}
+                    </button>
+                  </p>
+                )}
+              </>
             ) : (
               <SiteSketch />
             )}
@@ -1304,19 +1349,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             {!hasShowcase && (
               <ol className="first-steps">
                 <li>
-                  <b>Pick a starter</b> Pages, sections and sample images, all in place.
+                  <b>{t('hero.step1Title')}</b> {t('hero.step1')}
                 </li>
                 <li>
-                  <b>Click to edit</b> Change any text, image or color by clicking it.
+                  <b>{t('hero.step2Title')}</b> {t('hero.step2')}
                 </li>
                 <li>
-                  <b>Export your site</b> A folder of files you own, ready for any web host.
+                  <b>{t('hero.step3Title')}</b> {t('hero.step3')}
                 </li>
               </ol>
             )}
           </section>
         ) : (
-          <section className="recents" aria-labelledby="recents-title">
+          <div className="recents">
             <header className="welcome-head">
               <div className="recent-column">
                 <div>
@@ -1397,61 +1442,78 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onBlur={focusOff}
             >
               <div className="recent-column">
-                {shown.length === 0 ? (
-                  <div className="recent-none">
-                    <p>{rich('recents.noMatches', { query: filter.trim() }, { query: (query) => <q>{query}</q> })}</p>
-                    <button className="btn btn-sm" disabled={!!opening} onClick={clearFilter}>
-                      {t('recents.clearFilter')}
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {latestProject && (
-                      <ul className="recent-grid recent-continue" aria-label={t('recents.lastOpened')}>
-                        {card(latestProject)}
-                      </ul>
-                    )}
-                    {groups.pinned.length > 0 && (
-                      <section className="recent-group" aria-labelledby="recent-pinned">
-                        <h3 id="recent-pinned" className="recent-group-title">
-                          {t('recents.pinned')}
-                        </h3>
-                        <ul className="recent-grid" aria-label={t('recents.pinnedList')}>
-                          {groups.pinned.map(card)}
+                {/* The projects are the region Recent projects names; the designs after them are a section of their own. */}
+                <section className="recent-list" aria-labelledby="recents-title">
+                  {shown.length === 0 ? (
+                    <div className="recent-none">
+                      <p>{rich('recents.noMatches', { query: filter.trim() }, { query: (query) => <q>{query}</q> })}</p>
+                      <button className="btn btn-sm" disabled={!!opening} onClick={clearFilter}>
+                        {t('recents.clearFilter')}
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {latestProject && (
+                        <ul className="recent-grid recent-continue" aria-label={t('recents.lastOpened')}>
+                          {card(latestProject)}
                         </ul>
-                      </section>
-                    )}
-                    {/* Always in the same place, titled once pinned projects are shown: a first pin or a last unpin never
-                    redraws the other cards, so focus stays wherever the author has it. */}
-                    {groups.recent.length > 0 && (
-                      <section className="recent-group" aria-labelledby={groups.pinned.length > 0 ? 'recent-others' : undefined}>
-                        {groups.pinned.length > 0 && (
-                          <h3 id="recent-others" className="recent-group-title">
-                            {t('recents.recent')}
+                      )}
+                      {groups.pinned.length > 0 && (
+                        <section className="recent-group" aria-labelledby="recent-pinned">
+                          <h3 id="recent-pinned" className="recent-group-title">
+                            {t('recents.pinned')}
                           </h3>
-                        )}
-                        <ul className="recent-grid" aria-label={t('recents.title')}>
-                          {groups.recent.map(card)}
-                        </ul>
-                      </section>
-                    )}
-                  </>
-                )}
-                {/* A short list leaves room for a row of designs to explore (#5151); a long one has the rail's Themes. */}
-                {(sparse.current === 'one' || sparse.current === 'few') && !filtering && showcase.designs.length > 0 && (
+                          <ul className="recent-grid" aria-label={t('recents.pinnedList')}>
+                            {pinned?.map(card)}
+                          </ul>
+                        </section>
+                      )}
+                      {/* Always in the same place, titled once pinned projects are shown: a first pin or a last unpin never
+                    redraws the other cards, so focus stays wherever the author has it. */}
+                      {others && others.length > 0 && (
+                        <section className="recent-group" aria-labelledby={groups.pinned.length > 0 ? 'recent-others' : undefined}>
+                          {groups.pinned.length > 0 && (
+                            <h3 id="recent-others" className="recent-group-title">
+                              {t('recents.recent')}
+                            </h3>
+                          )}
+                          <ul className="recent-grid" aria-label={t('recents.title')}>
+                            {others.map(card)}
+                          </ul>
+                        </section>
+                      )}
+                      {/* The rest of a long list, a click away while designs follow it; the button stays, so focus does. */}
+                      {collapsible && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost recent-more"
+                          aria-expanded={allProjects}
+                          disabled={!!opening}
+                          onClick={() => setAllProjects((all) => !all)}
+                        >
+                          {allProjects ? t('recents.showFewer') : t('recents.showAll', { count: recents.length })}
+                          <ChevronDown aria-hidden="true" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </section>
+                {/* Starting another site from a design follows the projects at every length of list (#5151), in the
+                    same place and the same words, so it is always where it was; a filter is a search of the projects. */}
+                {!filtering && (showcase.designs.length > 0 || showcase.pending) && (
                   <WelcomeDesigns
                     className="recent-designs"
                     designs={showcase.designs}
                     fresh={showcase.fresh}
-                    pending={false}
-                    max={3}
-                    title="Designs to explore"
+                    pending={showcase.pending}
+                    max={moreMax}
+                    title={t('designs.more')}
                     disabled={!!opening}
                   />
                 )}
               </div>
             </div>
-          </section>
+          </div>
         )}
         {/* Drawn in the window's top right, but reached after the pane's content, so Tab comes to the page first. */}
         <AppearanceToggle disabled={!!opening} />

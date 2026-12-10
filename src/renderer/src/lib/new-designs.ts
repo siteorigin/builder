@@ -9,7 +9,8 @@
  */
 import { useMemo } from 'react';
 import type { Design } from './design-gallery';
-import { designThemes, galleryDesigns } from './design-gallery';
+import { blankTheme, designThemes, galleryDesigns } from './design-gallery';
+import type { DesignPick } from './design-gallery-state';
 import { designDiscovery, hasUnseenDesigns, newDesignKeys, sortDesigns } from './design-order';
 import { useSeenDesigns } from './design-seen';
 import { useProjectThemes } from './project-themes';
@@ -27,6 +28,8 @@ export interface WelcomeDesigns {
    * it is still to answer. Once this is false with no designs, there is nothing to show (offline with no saved copy).
    */
   pending: boolean;
+  /** A blank site, opened in the Themes view as its gallery's Start from a blank site opens it; null with no theme to make one. */
+  blank: DesignPick | null;
 }
 
 const NONE: readonly Design[] = [];
@@ -37,15 +40,18 @@ export function useWelcomeDesigns(): WelcomeDesigns {
   const refused = useRefusedStarters();
   const seen = useSeenDesigns();
   return useMemo(() => {
-    if (!themes) return { designs: NONE, fresh: NO_KEYS, unseen: false, pending: true };
+    if (!themes) return { designs: NONE, fresh: NO_KEYS, unseen: false, pending: true, blank: null };
     const discovery = designDiscovery(view);
-    const designs = sortDesigns(galleryDesigns(designThemes(themes.choices, { refused })), 'featured', discovery);
+    const offered = designThemes(themes.choices, { refused });
+    const designs = sortDesigns(galleryDesigns(offered), 'featured', discovery);
+    const blankFrom = blankTheme(offered);
     const now = Date.now();
     return {
       designs,
       fresh: newDesignKeys(designs, discovery, seen, now),
       unseen: hasUnseenDesigns(designs, discovery, seen, now),
-      pending: designs.length === 0 && !!view?.unanswered
+      pending: designs.length === 0 && !!view?.unanswered,
+      blank: blankFrom ? { themeId: blankFrom.id, starter: 'blank' } : null
     };
   }, [themes, view, refused, seen]);
 }

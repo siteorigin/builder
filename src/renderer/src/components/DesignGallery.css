@@ -572,10 +572,11 @@
     border: 1px solid var(--border);
     border-radius: var(--r-md);
   }
+  /* A blank site's page is drawn, not pictured, so it takes the stage's room as a design does (the rule above). */
   /* A page drawn from the theme's thumbnails (320px across, StarterPicture.tsx) is a card's picture (#5209): on the
      stage it keeps a card's size, so on a 2x screen its widest thumbnail (Home's, 60% across inside its 16px padding)
      is never drawn past its own pixels, and stands in the middle of the room. */
-  .np-stage > .starter-art:is(.blank, .showcase, .kit) {
+  .np-stage > .starter-art:is(.showcase, .kit) {
     --sketch: min(100cqi, 160cqb, 300px);
     inline-size: var(--sketch);
     block-size: calc(var(--sketch) / 1.6);
