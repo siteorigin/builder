@@ -7,6 +7,7 @@
  * a fake: nothing is sent anywhere.
  */
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { getTheme } from '@catalogue/index';
 import { designInventory } from '@catalogue/design-inventory';
@@ -32,6 +33,10 @@ import type { Recipient } from '@shared/turn-model';
 import { createBundledModel, type BundledModelRuntime } from '../../src/main/bundled-model';
 import { createStartupChat, MAX_MODEL_STEPS, MAX_TOOL_CALLS, type StartupChatTool } from '../../src/main/startup-chat';
 import type { StartupModelDeps } from '../../src/main/startup-chat-model';
+import { readPackFile } from '../../src/main/packs/files';
+import { COVER_COPY_EDGE, COVER_COPY_MAX_BYTES } from '../../src/main/project/media-client';
+import { renderCoverCopy } from '../../src/main/project/image-variants';
+import { designCoverTool, VIEW_DESIGN_COVER } from '../../src/main/startup-cover-tool';
 
 const foundation = getTheme('foundation');
 /** No theme catalogue, so the designs on offer are the installed Foundation release's kits. */
@@ -337,6 +342,57 @@ describe('a startup chat run', () => {
     expect(text).toMatchObject({ name: 'inspect_cover' });
     expect(text).not.toHaveProperty('isError');
     expect(text).not.toHaveProperty('image');
+  });
+
+  it('offers view_design_cover only to a model that can see, which gets the cover as a small JPEG on its next request', async () => {
+    const designs = vi.fn(async () => ({ view: NO_CATALOGUE, installed: [foundation] }));
+    const coverTool = () =>
+      designCoverTool({
+        designs,
+        packFile: readPackFile,
+        cataloguePicture: async () => ({ state: 'offline', reason: 'No connection.' }),
+        coverCopy: async (bytes) => ({ ok: true, copy: await renderCoverCopy(bytes) })
+      });
+
+    // A text-only model is sent exactly what it was before: the same instructions and tools, nothing about covers.
+    const blind = new FakeAdapter([said('Business suits a firm.')]);
+    const t = harness({ bundled: { adapter: blind, state: 'ready' }, tools: [coverTool()] });
+    await t.ended(await started(t.chat, 'A site for my accounting firm'));
+    expect(blind.requests[0].tools).toEqual(startupDesignToolDefinitions());
+    expect(blind.requests[0].system).toBe(STARTUP_SYSTEM_PROMPT);
+    expect(designs).not.toHaveBeenCalled();
+
+    const seeing = new FakeAdapter(
+      [
+        calls('', [VIEW_DESIGN_COVER, { themeId: 'foundation', kitId: 'business' }]),
+        calls('', [VIEW_DESIGN_COVER, { themeId: 'foundation', kitId: 'business', page: 'pricing' }]),
+        said('It looks calm and orderly.')
+      ],
+      { vision: true }
+    );
+    const h = harness({ bundled: { adapter: seeing, state: 'ready' }, tools: [coverTool()] });
+    const runId = await started(h.chat, 'A site for my accounting firm');
+    const last = await h.ended(runId);
+    expect(seeing.requests[0].tools.map((x) => x.name)).toEqual([...STARTUP_DESIGN_TOOLS, VIEW_DESIGN_COVER]);
+    expect(seeing.requests[0].system).toBe(STARTUP_SYSTEM_PROMPT);
+    const looked = seeing.requests[1].items.find((i) => i.kind === 'tool_result');
+    if (looked?.kind !== 'tool_result' || !looked.image) throw new Error('No picture was sent.');
+    expect(looked).not.toHaveProperty('isError');
+    expect(JSON.parse(looked.content)).toMatchObject({ ok: true, page: { key: 'home' }, viewport: 'desktop' });
+    // The picture goes beside the words, never in them.
+    expect(looked.content).not.toContain(looked.image.data.slice(0, 40));
+    const jpeg = Buffer.from(looked.image.data, 'base64');
+    const meta = await sharp(jpeg).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect(looked.image).toMatchObject({ mediaType: 'image/jpeg', width: meta.width, height: meta.height, bytes: jpeg.length });
+    expect(Math.max(looked.image.width, looked.image.height)).toBeLessThanOrEqual(COVER_COPY_EDGE);
+    expect(jpeg.length).toBeLessThanOrEqual(COVER_COPY_MAX_BYTES);
+    // A cover it can't have is a short error it answers past, with no picture.
+    const missing = seeing.requests[2].items.filter((i) => i.kind === 'tool_result').at(-1);
+    expect(missing).toMatchObject({ name: VIEW_DESIGN_COVER, isError: true });
+    expect(missing).not.toHaveProperty('image');
+    expect(JSON.parse(missing?.kind === 'tool_result' ? missing.content : '{}').error.message).toMatch(/has no page "pricing"/);
+    expect(last).toMatchObject({ type: 'answer', message: { text: 'It looks calm and orderly.' } });
   });
 
   it('registers a scoped tool once, refusing a name already taken', () => {

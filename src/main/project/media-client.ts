@@ -75,19 +75,7 @@ export interface VariantRequest {
    * font's WOFF2 web font, a web font's details, or an SVG made safe.
    */
   kind?:
-    | 'variants'
-    | 'web'
-    | 'opaque'
-    | 'icons'
-    | 'library'
-    | 'edit'
-    | 'model'
-    | 'editorial'
-    | 'convert'
-    | 'cover'
-    | 'woff2'
-    | 'font'
-    | 'svg';
+    'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial' | 'convert' | 'cover' | 'woff2' | 'font' | 'svg';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -636,10 +624,9 @@ export function createVariantClient(
       ),
     coverCopy: (buf, mime, signal) =>
       // Counted at the most a cover may decode to: whatever the file says of itself is checked in the worker.
-      request({ kind: 'cover', data: bytes(buf), mime, width: 0 }, COVER_COPY_MAX_PIXELS, undefined, signal).then(
-        (r): CoverCopyResult =>
-          // A cancelled request's answer, whatever it is, is no one's.
-          !signal?.aborted && r?.ok && r.cover ? { ok: true, copy: { ...r.cover, data: toBuffer(r.cover.data) } } : { ok: false }
+      request({ kind: 'cover', data: bytes(buf), mime, width: 0 }, COVER_COPY_MAX_PIXELS, undefined, signal).then((r): CoverCopyResult =>
+        // A cancelled request's answer, whatever it is, is no one's.
+        !signal?.aborted && r?.ok && r.cover ? { ok: true, copy: { ...r.cover, data: toBuffer(r.cover.data) } } : { ok: false }
       ),
     editorial: (buf, mediaType) =>
       // Counted at the most a picture may decode to: whatever the file says of itself is checked in the worker.

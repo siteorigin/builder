@@ -507,7 +507,11 @@ export async function renderCoverCopy(buf: Buffer, tally?: Tally): Promise<Cover
         let img = open().autoOrient();
         if (size.width !== shown.width || size.height !== shown.height)
           img = img.resize({ width: size.width, height: size.height, fit: 'fill' });
-        return toSrgb(img, meta).toColourspace('srgb').flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer({ resolveWithObject: true });
+        return toSrgb(img, meta)
+          .toColourspace('srgb')
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality })
+          .toBuffer({ resolveWithObject: true });
       }
     );
     if (data.length <= COVER_COPY_MAX_BYTES) return { data, width: info.width, height: info.height };
