@@ -975,7 +975,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
 
     // Ana renamed on the first page, and the page after it will not load: nothing lands, and Cy, on that page, is never
     // taken for gone.
-    world.pages[0] = notionPage(1, 'Ana Ruiz', 'Architect');
+    world.pages[0] = notionPage(1, 'Ana Ruiz', 'Lead architect');
     world.failLater = true;
     world.asked = 0;
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'network' });
@@ -992,7 +992,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     world.failLater = false;
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, unchanged: 2 });
     expect(titles()).toEqual([
-      [pid(1), 'Ana Ruiz', false, 'Architect'],
+      [pid(1), 'Ana Ruiz', false, 'Lead architect'],
       [pid(2), 'Ben', false, 'Builder'],
       [pid(3), 'Cy', false, 'Curator']
     ]);

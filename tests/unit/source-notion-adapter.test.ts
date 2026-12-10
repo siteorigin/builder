@@ -169,10 +169,11 @@ describe('a Notion data source', () => {
   });
 
   it('keeps its pages oldest first, pages made together by their IDs, however Notion orders them', async () => {
-    const same = (n: number) => ({ ...page(n), created_time: '2026-03-01T09:00:00.000Z' });
-    const api = await notionApi([page(3), same(2), page(4), same(1)], 4);
+    const at = (n: number, day: string) => ({ ...page(n), created_time: `2026-03-${day}T09:00:00.000Z` });
+    // Post 5 was made first; Posts 2 and 1 together, after it.
+    const api = await notionApi([page(3), at(2, '01'), at(5, '00'), page(4), at(1, '01')], 5);
     const reply = await run(api.origin, { mode: 'sample' });
-    expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['Post 1', 'Post 2', 'Post 3', 'Post 4']);
+    expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['Post 5', 'Post 1', 'Post 2', 'Post 3', 'Post 4']);
   });
 
   it('reads each property by its name, as a mapping finds it', async () => {
@@ -211,6 +212,7 @@ describe('a Notion data source', () => {
         Score: { type: 'formula', formula: { type: 'number', number: 7 } },
         Due: { type: 'formula', formula: { type: 'date', date: { start: '2026-05-01', end: null, time_zone: null } } },
         Ref: { type: 'unique_id', unique_id: { prefix: 'POST', number: 12 } },
+        Seq: { type: 'unique_id', unique_id: { prefix: null, number: 7 } },
         Owners: {
           type: 'people',
           people: [
@@ -264,6 +266,7 @@ describe('a Notion data source', () => {
       Score: 7,
       Due: { start: '2026-05-01', end: null, timeZone: null },
       Ref: 'POST-12',
+      Seq: '7',
       Owners: ['Ana', 'u2'],
       Related: ['r1', 'r2'],
       Totals: [3, 'x'],
@@ -283,13 +286,15 @@ describe('a Notion data source', () => {
       Price_USD: { type: 'number', number: 2 },
       '25': { type: 'number', number: 3 },
       '%': { type: 'number', number: 4 },
-      ['__proto__']: { type: 'number', number: 5 }
+      ['__proto__']: { type: 'number', number: 5 },
+      'a[0]': { type: 'number', number: 6 },
+      a: { type: 'number', number: 7 }
     };
     const entries = Object.entries(both);
     for (const props of [entries, [...entries].reverse()]) {
       const properties = Object.fromEntries(props);
       const view = notionView({ ...page(1), properties });
-      expect(view.properties).toEqual({ 'Price%2EUSD': 1, Price_USD: 2, '%325': 3, '%25': 4, ['__proto__']: 5 });
+      expect(view.properties).toEqual({ 'Price%2EUSD': 1, Price_USD: 2, '%325': 3, '%25': 4, ['__proto__']: 5, 'a%5B0%5D': 6, a: 7 });
       expect(Object.getPrototypeOf(view.properties)).toBe(Object.prototype);
     }
     expect(notionPropertyKey('2026')).toBe('%32026');
@@ -308,34 +313,67 @@ describe('a Notion data source', () => {
   });
 
   it('reads whole a property the query cut short, from the page’s own property, page after page', async () => {
-    const api = await server((req, res) => {
-      if (req.method === 'POST')
-        return send(res, {
-          object: 'list',
-          results: [page(1, { Related: { id: 'rel%3A1', type: 'relation', relation: [{ id: 'r1' }], has_more: true } })],
-          next_cursor: null,
-          has_more: false
-        });
-      const start = req.url.searchParams.get('start_cursor');
-      send(res, {
-        object: 'list',
-        results: (start ? ['r3'] : ['r1', 'r2']).map((id) => ({ object: 'property_item', type: 'relation', relation: { id } })),
-        next_cursor: start ? null : 'more-rel',
-        has_more: !start,
-        property_item: { id: 'rel%3A1', type: 'relation' }
+    const items = (type: string, values: unknown[]) => values.map((v) => ({ object: 'property_item', type, [type]: v }));
+    const longApi = (reply: (start: string | null) => unknown) =>
+      server((req, res) => {
+        if (req.headers.authorization !== `Bearer ${SECRET}`) return send(res, { object: 'error', code: 'unauthorized' }, 401);
+        if (req.method === 'POST')
+          return send(res, {
+            object: 'list',
+            results: [page(1, { Related: { id: 'rel%3A1', type: 'relation', relation: [{ id: 'r1' }], has_more: true } })],
+            next_cursor: null,
+            has_more: false
+          });
+        // The property's ID as Notion gives it, escaped already: asked for any other way, there is nothing there.
+        if (req.url.pathname !== `/v1/pages/${pageId(1)}/properties/rel%3A1`) return send(res, { object: 'error' }, 404);
+        send(res, reply(req.url.searchParams.get('start_cursor')));
       });
-    });
+    const api = await longApi((start) => ({
+      object: 'list',
+      results: items('relation', start ? [{ id: 'r3' }] : [{ id: 'r1' }, { id: 'r2' }]),
+      next_cursor: start ? null : 'more-rel',
+      has_more: !start,
+      property_item: { id: 'rel%3A1', type: 'relation' }
+    }));
     const reply = await run(api.origin, { mode: 'sample' });
     expect(api.seen.slice(1).map((r) => [r.method, r.url.pathname, r.url.searchParams.get('start_cursor')])).toEqual([
-      ['GET', `/v1/pages/${pageId(1)}/properties/rel%253A1`, null],
-      ['GET', `/v1/pages/${pageId(1)}/properties/rel%253A1`, 'more-rel']
+      ['GET', `/v1/pages/${pageId(1)}/properties/rel%3A1`, null],
+      ['GET', `/v1/pages/${pageId(1)}/properties/rel%3A1`, 'more-rel']
     ]);
     expect(api.seen.every((r) => r.headers['notion-version'] === NOTION_VERSION)).toBe(true);
     expect(reply.ok && (reply as { raw?: unknown[] }).raw?.[0]).toMatchObject({ properties: { Related: ['r1', 'r2', 'r3'] } });
+    // A reply that is not that property, whole, fails the read: no part of it is ever kept as all of it.
+    for (const results of [items('people', [{ id: 'u1' }]), [{ object: 'property_item', type: 'relation' }], [{ id: 'r1' }]]) {
+      const odd = await longApi(() => ({ object: 'list', results, next_cursor: null, has_more: false }));
+      expect(await run(odd.origin)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'Notion sent a page’s “Related” in a shape that cannot be read'
+      });
+    }
+    const missing = await server((req, res) =>
+      req.method === 'POST'
+        ? send(res, {
+            object: 'list',
+            results: [page(1, { Related: { id: 'zz', type: 'relation', relation: [], has_more: true } })],
+            next_cursor: null,
+            has_more: false
+          })
+        : send(res, { object: 'error', status: 404, code: 'object_not_found' }, 404)
+    );
+    const r = await run(missing.origin);
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Notion stopped finding a page’s “Related” part way through the read: sync again'
+    });
   });
 
   it('leaves out pages in the trash and the data sources in a reply, and fails on a page sent without its properties', async () => {
-    const api = await notionApi([page(1), { ...page(2), in_trash: true }, { object: 'data_source', id: 'x' }, page(4)], 4);
+    const api = await notionApi(
+      [page(1), { ...page(2), in_trash: true }, { object: 'data_source', id: 'x' }, { ...page(3), archived: true }, page(4)],
+      5
+    );
     const reply = await run(api.origin, { mode: 'sample' });
     expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['Post 1', 'Post 4']);
     // Named only, as a reply may give a page: an entry is never written over with nothing.
@@ -353,6 +391,8 @@ describe('a Notion data source', () => {
     expect(unnamed).toMatchObject({ ok: false, code: 'auth' });
     const unsaved = await run(api.origin, { secrets: {} });
     expect(unsaved).toMatchObject({ ok: false, code: 'auth', detail: 'no secret called notion-token is saved on this computer' });
+    const empty = await run(api.origin, { secrets: { 'notion-token': '' } });
+    expect(empty).toMatchObject({ ok: false, code: 'auth', detail: 'the secret called notion-token is empty' });
     expect(api.seen).toHaveLength(0);
     const refused = await run(api.origin, { secrets: { 'notion-token': 'ntn_wrong_token_value' } });
     expect(refused).toMatchObject({ ok: false, code: 'auth', detail: 'the server answered 401' });
@@ -415,6 +455,13 @@ describe('a Notion data source', () => {
     await once(list({ next_cursor: null, has_more: true }), 'Notion says it has more pages but gives no cursor for the next');
     await once(list({ has_more: true }), 'Notion says it has more pages but gives no cursor for the next');
     await once(list({ next_cursor: 'again', has_more: true }), 'its pages go round in a circle', 2);
+    // A → B → A, not only the same cursor twice running.
+    const round = await server((req, res) => {
+      const from = (JSON.parse(req.body) as { start_cursor?: string }).start_cursor;
+      send(res, list({ next_cursor: from === 'A' ? 'B' : 'A', has_more: true }));
+    });
+    expect(await run(round.origin)).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
+    expect(round.seen).toHaveLength(3);
   });
 
   it('reads on past a reply Notion says is complete, and fails one it could not finish, whatever it brought', async () => {
@@ -440,6 +487,17 @@ describe('a Notion data source', () => {
     expect(cut.seen).toHaveLength(2);
     const last = await replies([undefined, undefined, { type: 'incomplete' }]);
     expect(await run(last.origin)).toMatchObject({ ok: false, code: 'failed' });
+    for (const status of [{ type: 'partial' }, 'complete', null]) {
+      const odd = await replies([status]);
+      expect(await run(odd.origin)).toMatchObject({ ok: false, code: 'failed' });
+    }
+    // Past the most one query reads: asking again would read no more.
+    const capped = await replies([{ type: 'incomplete', incomplete_reason: 'query_result_limit_reached' }]);
+    expect(await run(capped.origin)).toMatchObject({
+      ok: false,
+      code: 'too-large',
+      detail: 'it has more pages than Notion reads in one query'
+    });
   });
 });
 
@@ -460,9 +518,8 @@ describe('a Notion source’s settings', () => {
     expect(sourceDocProblem(doc({ credentials: { token: { $secret: 'n' } } }))).not.toBeNull();
     expect(sourceDocProblem(doc({ dataSourceId: 'not-an-id', credentials: { token: { $secret: 'n' } } }))).toMatch(/data source ID/);
     // Saved only as Notion's API takes it: with its hyphens, in lowercase.
-    expect(sourceDocProblem(doc({ dataSourceId: ID.replace(/-/g, ''), credentials: { token: { $secret: 'n' } } }))).toMatch(
-      /data source ID/
-    );
+    for (const written of [ID.replace(/-/g, ''), ID.toUpperCase(), `collection://${ID}`])
+      expect(sourceDocProblem(doc({ dataSourceId: written, credentials: { token: { $secret: 'n' } } })), written).toMatch(/data source ID/);
     expect(sourceDocProblem(doc({ dataSourceId: ID, url: 'https://x.example', credentials: { token: { $secret: 'n' } } }))).not.toBeNull();
     expect(sourceEndpoint({ adapter: 'notion', config: { dataSourceId: ID } })).toEqual({
       host: 'api.notion.com',
@@ -474,6 +531,7 @@ describe('a Notion source’s settings', () => {
     expect(notionDataSourceId(ID.replace(/-/g, '').toUpperCase())).toBe(ID);
     expect(notionDataSourceId(OTHER_ID.replace(/-/g, ''))).toBe(OTHER_ID);
     expect(notionDataSourceId(` collection://${ID} `)).toBe(ID);
+    expect(notionDataSourceId(`COLLECTION://${ID.toUpperCase()}`)).toBe(ID);
     expect(notionDataSourceId('https://www.notion.so/abc')).toBeNull();
     expect(notionDataSourceId(`${ID}0`)).toBeNull();
     expect(notionDataSourceId('')).toBeNull();

@@ -165,7 +165,7 @@ const NOT_FOUND =
  * What each of Notion's errors in a 400 reply means, in the author's words, by its code (a 401, 403 or 404 is said by the
  * transport): for the read's first request, and for a later one, which already found the data source.
  */
-const NOTION_ERRORS: Readonly<Record<string, readonly ['invalid' | 'too-large', string, string]>> = {
+const NOTION_ERRORS: Readonly<Record<string, readonly ['invalid', string, string]>> = {
   invalid_request: ['invalid', 'Notion could not read the request', 'Notion could not read the request for the next page'],
   invalid_json: ['invalid', 'Notion could not read the request', 'Notion could not read the request for the next page'],
   validation_error: [
@@ -177,11 +177,6 @@ const NOTION_ERRORS: Readonly<Record<string, readonly ['invalid' | 'too-large', 
     'invalid',
     'Notion did not accept the version of its API the request names',
     'Notion did not accept the version of its API the request names'
-  ],
-  query_result_limit_reached: [
-    'too-large',
-    'it has more pages than Notion reads in one query',
-    'it has more pages than Notion reads in one query'
   ]
 };
 
@@ -232,7 +227,13 @@ export const notion: SourceAdapter = {
     if (!id) throw new AdapterError('invalid', 'its data source ID is not one Notion gives');
     const headers = notionHeaders(config, secrets);
     let asked = 0;
-    const ask = async (url: string, init: { method?: 'POST'; body?: string }, later: boolean): Promise<Record<string, unknown>> => {
+    /** One request: the query's first page, a later one, or (`property`) a page's own property read whole. */
+    const ask = async (
+      url: string,
+      init: { method?: 'POST'; body?: string },
+      later: boolean,
+      property?: string
+    ): Promise<Record<string, unknown>> => {
       if (asked++) await pause(PACE_MS, signal);
       let r: JsonReply;
       try {
@@ -242,21 +243,26 @@ export const notion: SourceAdapter = {
         if (e instanceof AdapterError && (e as { status?: unknown }).status === 404)
           throw new AdapterError(
             'failed',
-            later
-              ? 'Notion stopped finding the data source part way through the read: check it is still there and the integration is still connected to it, then sync again'
-              : NOT_FOUND
+            property !== undefined
+              ? `Notion stopped finding a page’s ${property} part way through the read: sync again`
+              : later
+                ? 'Notion stopped finding the data source part way through the read: check it is still there and the integration is still connected to it, then sync again'
+                : NOT_FOUND
           );
         throw e;
       }
       const err = notionError(r.body, r.status, later);
-      if (err) throw err;
+      if (err) throw property !== undefined ? new AdapterError(err.code, `Notion would not give a page’s ${property} whole`) : err;
       if (r.status) throw new AdapterError('failed', `Notion answered ${r.status}`);
       const body = isPlain(r.body) ? r.body : {};
       if (body.object !== 'list' || !Array.isArray(body.results))
         throw new AdapterError('invalid', 'Notion’s reply has no list of pages', later ? undefined : r.body);
       // A query Notion could not finish is never the whole of the data source, whatever it brought.
       if (body.request_status !== undefined && (!isPlain(body.request_status) || body.request_status.type !== 'complete'))
-        throw new AdapterError('failed', 'Notion could not read the whole data source. Sync again');
+        // Past the most one query reads, asking again reads no more.
+        throw isPlain(body.request_status) && body.request_status.incomplete_reason === 'query_result_limit_reached'
+          ? new AdapterError('too-large', 'it has more pages than Notion reads in one query')
+          : new AdapterError('failed', 'Notion could not read the whole data source. Sync again');
       return body;
     };
     /** Every page of a list Notion gives by cursor: `first` asks for the one at a cursor (none for the first). */
@@ -280,19 +286,29 @@ export const notion: SourceAdapter = {
      * A property the query cut short, read whole from the page's own property, page after page: its list of references,
      * people or pieces of text as the query would have given them all.
      */
-    const whole = async (pageId: string, p: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const whole = async (pageId: string, p: Record<string, unknown>, name: string): Promise<Record<string, unknown>> => {
       const type = String(p.type);
+      // A property's ID is given as it goes in an address, escaped already ("rel%3A1"): sent as it is, never twice.
+      const propertyId = String(p.id);
+      if (!/^(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+$/.test(propertyId))
+        throw new AdapterError('invalid', 'Notion gave a property an ID that cannot be asked for');
+      const what = `“${name.slice(0, 60)}”`;
       const items: unknown[] = [];
       await each(
         (cursor) => {
-          const u = new URL(`${base(env)}/v1/pages/${encodeURIComponent(pageId)}/properties/${encodeURIComponent(String(p.id))}`);
+          const u = new URL(`${base(env)}/v1/pages/${encodeURIComponent(pageId)}/properties/${propertyId}`);
           u.searchParams.set('page_size', String(PAGE_SIZE));
           if (cursor !== null) u.searchParams.set('start_cursor', cursor);
-          return ask(u.href, {}, true);
+          return ask(u.href, {}, true, what);
         },
         (results) => {
-          for (const x of results) if (isPlain(x) && x.type === type) items.push(x[type]);
-          if (items.length > MAX_RECORDS) throw new AdapterError('too-large', `a page’s ${type.replace('_', ' ')} is too long to sync`);
+          // Only the property asked for, each part of it there: anything else would write a part of it over the whole.
+          for (const x of results) {
+            if (!isPlain(x) || x.object !== 'property_item' || x.type !== type || !isPlain(x[type]))
+              throw new AdapterError('invalid', `Notion sent a page’s ${what} in a shape that cannot be read`);
+            items.push(x[type]);
+          }
+          if (items.length > MAX_RECORDS) throw new AdapterError('too-large', `a page’s ${what} is too long to sync`);
         }
       );
       return { ...p, [type]: items, has_more: false };
@@ -329,10 +345,11 @@ export const notion: SourceAdapter = {
     const out: Record<string, unknown>[] = [];
     for (const page of pages) {
       // Read whole before the page is read, so no value a sync keeps is ever the first part of one.
-      if (isPlain(page.properties) && typeof page.id === 'string')
-        for (const [name, p] of Object.entries(page.properties))
+      const properties = page.properties;
+      if (isPlain(properties) && typeof page.id === 'string')
+        for (const [name, p] of Object.entries(properties))
           if (isPlain(p) && p.has_more === true && LONG_PROPERTIES.has(String(p.type)) && typeof p.id === 'string')
-            page.properties = { ...page.properties, [name]: await whole(page.id, p) };
+            properties[name] = await whole(page.id, p, name);
       out.push(notionView(page));
     }
     return out.sort(byCreation);
