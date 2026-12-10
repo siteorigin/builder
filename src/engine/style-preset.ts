@@ -217,7 +217,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     const theirs =
       state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
     return (
-      sameValue(mine.value, asKept(state, t.group, remapValue(t.value, here, groups))) &&
+      sameValue(asKept(state, t.group, mine.value), asKept(state, t.group, remapValue(t.value, here, groups))) &&
       (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
     );
   };

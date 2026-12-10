@@ -15,7 +15,16 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { previewStylePreset } from '@engine/style-preset';
 import { generateTokensCss } from '@generator/tokens';
 import { readPresetStyles } from '@shared/style-preset';
-import { DTCG_MAX_TEXT, DTCG_MAX_TOKENS, dtcgColor, dtcgDimension, dtcgFontFamily, readDtcgTokens, type DtcgImport } from '@shared/dtcg';
+import {
+  DTCG_MAX_TEXT,
+  DTCG_MAX_TOKENS,
+  dtcgColor,
+  dtcgDimension,
+  dtcgFontFamily,
+  dtcgThemeTokens,
+  readDtcgTokens,
+  type DtcgImport
+} from '@shared/dtcg';
 
 const fresh = () => createStarterState('business', 'Studio', false);
 const themeOf = (s: ProjectState) => getTheme(s.site.themeId).tokens;
@@ -90,6 +99,17 @@ describe('reading a DTCG file', () => {
     const s = read({ size: { $type: 'dimension', base: { $value: { value: 8, unit: 'px' } } }, radius: { sm: { $value: '{size.base}' } } });
     expect(s.styles.overrides['radius.sm']).toBe('8px');
     expect(reason(s, 'size.base')).toMatch(/spacing or radius/);
+    // Through every hop of a chain.
+    const chain = read({
+      color: {
+        $type: 'color',
+        a: { $value: '#123456' },
+        b: { $value: '{color.a}' },
+        c: { $value: '{color.b}' },
+        text: { $value: '{color.c}' }
+      }
+    });
+    expect(chain.styles.overrides['color.text']).toBe('#123456');
   });
 
   it('says why each token is left out, by its path, and maps none of them', () => {
@@ -147,6 +167,12 @@ describe('reading a DTCG file', () => {
       font: { $type: 'fontFamily', red: { $value: '{base.red}' } }
     });
     expect(typed.styles.custom.find((t) => t.id === 'color.custom-font-red')?.value).toBe('#ff0000');
+    // Its own $type comes before the one it follows: a dimension alias to a color is no color.
+    const own = read({
+      base: { $type: 'color', red: { $value: '#ff0000' } },
+      spacing: { odd: { $type: 'dimension', $value: '{base.red}' } }
+    });
+    expect(reason(own, 'spacing.odd')).toMatch(/not a px or rem size/);
     expect(reason(read({ thing: { $value: '#fff' } }), 'thing')).toMatch(/no \$type/);
   });
 
@@ -173,7 +199,24 @@ describe('reading a DTCG file', () => {
     expect(r.styles.overrides['color.text']).toBe('#0a7a8f');
     expect(reason(r, 'color.inside')).toMatch(/inside a value/);
     expect(reason(r, 'color.far')).toMatch(/outside the file/);
+    // Tokens left out on the way are counted with the rest.
+    expect(r.tokens).toBe(9);
     disjoint(r);
+    // A pointer may be percent-encoded; a group with a $ref beside its tokens extends another, which is not read.
+    const more = read({
+      color: { $type: 'color', 'Brand Blue': { $value: '#0000ff' }, link: { $ref: '#/color/Brand%20Blue' } },
+      kit: { $ref: '#/color', extra: { $type: 'color', $value: '#000000' } }
+    });
+    expect(more.styles.custom.find((t) => t.id === 'color.custom-link')?.value).toBe('#0000ff');
+    expect(reason(more, 'kit')).toMatch(/extends another/);
+    expect(more.mapped.map((m) => m.path)).not.toContain('kit.extra');
+  });
+
+  it('sets a theme style whatever its ID looks like', () => {
+    const r = readDtcgTokens(JSON.stringify({ brand: { $type: 'color', $value: '#000000' } }), [
+      { id: 'brand', group: 'color', label: 'Brand' }
+    ]);
+    expect('error' in r ? r.error : r.styles.overrides).toEqual({ brand: '#000000' });
   });
 
   it('gives an exact path a theme style before another word for its kind, whatever the order', () => {
@@ -228,6 +271,23 @@ describe('reading a DTCG file', () => {
     const eyebrow = themeOf(s).find((t) => t.id === 'text.eyebrow')!.value as Record<string, unknown>;
     expect(eyebrow.transform).toBe('uppercase');
     expect(r.styles.overrides['text.eyebrow']).toMatchObject({ size: '12px', weight: 600, transform: 'uppercase' });
+    // The casing and font settings the site gave its eyebrow are kept, not the theme's.
+    const own = applyOperations(s, [
+      { type: 'token.set', tokenId: 'text.eyebrow', value: { transform: 'lowercase', features: '"smcp" 1' } }
+    ]).state;
+    const mine = readDtcgTokens(
+      JSON.stringify({
+        typography: {
+          $type: 'typography',
+          eyebrow: { $value: { fontFamily: 'Georgia', fontSize: '12px', fontWeight: 600, lineHeight: 1.2, letterSpacing: '1px' } }
+        }
+      }),
+      dtcgThemeTokens(themeOf(own), own.tokens.overrides)
+    );
+    if ('error' in mine) throw new Error(mine.error);
+    expect(mine.styles.overrides['text.eyebrow']).toMatchObject({ transform: 'lowercase', features: '"smcp" 1' });
+    const kept = applyOperations(own, [{ type: 'token.applyPreset', styles: mine.styles }]).state;
+    expect(value(kept, 'text.eyebrow')).toMatchObject({ size: '12px', transform: 'lowercase', features: '"smcp" 1' });
     expect(reason(r, 'typography.broken')).toMatch(/font size: Only px and rem/);
     expect(reason(r, 'typography.heavy')).toMatch(/weight is 950: text styles take weights from 100 to 900/);
     expect(reason(r, 'typography.tiny')).toMatch(/font size must be larger than 0/);
@@ -260,6 +320,16 @@ describe('reading a DTCG file', () => {
     let fits: Record<string, unknown> = { leaf: { $type: 'color', $value: '#000000' } };
     for (let i = 0; i < 20; i++) fits = { [`g${i}`]: fits };
     expect(read(fits).mapped).toHaveLength(1);
+    // Long names are not copied into every path below them, and a file of anything is looked at only so far.
+    const longName = 'n'.repeat(150);
+    const wide = read({
+      [longName]: Object.fromEntries(Array.from({ length: 800 }, (_, i) => [`c${i}`, { $type: 'color', $value: '#000000' }]))
+    });
+    expect(wide.skipped).toHaveLength(1);
+    expect(wide.skipped[0].path.length).toBeLessThan(130);
+    const junk = read({ ...Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`x${i}`, 1])) });
+    expect(junk.skipped).toHaveLength(5001);
+    expect(junk.skipped.at(-1)?.reason).toMatch(/more than 5000 entries/);
   });
 
   it('reports names, references and groups it can’t take', () => {
@@ -268,13 +338,14 @@ describe('reading a DTCG file', () => {
       ref: { $type: 'color', $value: { $ref: '#/color/x' } },
       ext: { $extends: '{color}', x: { $type: 'color', $value: '#000000' } },
       note: 'hello',
-      color: { $type: 'color', [`${'x'.repeat(130)}`]: { $value: '#000000' } }
+      color: { $type: 'color', [`${'x'.repeat(100)}`]: { $value: '#000000' } }
     });
     expect(reason(r, 'a.b')).toMatch(/brace or a dot/);
     expect(reason(r, 'ref')).toMatch(/\$ref inside a value/);
     expect(reason(r, 'ext')).toMatch(/\$extends/);
     expect(reason(r, 'note')).toMatch(/neither a token/);
-    expect(reason(r, `color.${'x'.repeat(130)}`)).toMatch(/too long/);
+    // Room is left for the numbers two styles of the same name take.
+    expect(reason(r, `color.${'x'.repeat(100)}`)).toMatch(/too long/);
     expect(r.mapped).toEqual([]);
   });
 
@@ -285,10 +356,16 @@ describe('reading a DTCG file', () => {
     expect(dtcgColor('red').ok).toBe(false);
     // A short hex is the same color as the object form gives.
     expect(dtcgColor('#FFF')).toEqual(dtcgColor({ colorSpace: 'srgb', components: [1, 1, 1] }));
+    expect(dtcgColor('#f00f')).toEqual({ ok: true, value: '#ff0000' });
+    expect(dtcgColor('#f008')).toEqual({ ok: true, value: '#ff000088' });
     expect(dtcgColor('#ff0000ff')).toEqual({ ok: true, value: '#ff0000' });
     expect(dtcgDimension('1.50rem')).toEqual({ ok: true, value: '1.5rem' });
     expect(dtcgDimension(`${'9'.repeat(24)}px`).ok).toBe(false);
     expect(dtcgDimension({ value: 1e308, unit: 'px' }).ok).toBe(false);
+    // A long run of digits is turned away at once, never backtracked over.
+    const started = performance.now();
+    expect(dtcgDimension(`${'1'.repeat(40000)}pt`).ok).toBe(false);
+    expect(performance.now() - started).toBeLessThan(50);
     expect(dtcgDimension({ value: 3, unit: 'em' }).ok).toBe(false);
     expect(dtcgFontFamily(['Open Sans', 'Arial', 'sans-serif'])).toEqual({ ok: true, value: "'Open Sans', 'Arial', sans-serif" });
     expect(dtcgFontFamily(['Evil"; }']).ok).toBe(false);
@@ -346,6 +423,7 @@ describe('applying imported tokens', () => {
       // Nothing of it is left to undo: the step before is the project's own.
       expect((await s.redo()).ok).toBe(true);
       expect(value(s.state, 'space.md')).toBe('20px');
+      expect(value(s.state, 'color.custom-palette-blue')).toBe('#0066cc');
     } finally {
       await s.close();
     }

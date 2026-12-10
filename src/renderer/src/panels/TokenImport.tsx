@@ -7,7 +7,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { readDtcgTokens } from '@shared/dtcg';
+import { dtcgThemeTokens, readDtcgTokens } from '@shared/dtcg';
 import { getTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
@@ -46,7 +46,11 @@ function TokenImportDialog({
   const packs = shown?.packs ?? 0;
   // Read against the theme the site has now, as the catalogue has it: a path matches its styles, so another theme, or
   // the same one loaded again, reads it again.
-  const read = useMemo(() => readDtcgTokens(file.text, getTheme(themeId).tokens), [file, themeId, packs]);
+  const overrides = (shown?.state ?? state).tokens.overrides;
+  const read = useMemo(
+    () => readDtcgTokens(file.text, dtcgThemeTokens(getTheme(themeId).tokens, overrides)),
+    [file, themeId, packs, overrides]
+  );
   const parsed = 'error' in read ? null : read;
   const asked = `${file.n}@${themeId}@${packs}`;
   const [answer, retry] = useProjectAnswer(reviewStylePreset, parsed ? { styles: parsed.styles } : null, asked, shown);
@@ -76,7 +80,7 @@ function TokenImportDialog({
   };
   const footer = (
     <>
-      <button type="button" className="btn" onClick={onClose}>
+      <button type="button" className="btn" disabled={busy} onClick={onClose}>
         Close
       </button>
       <button type="button" className="btn" disabled={busy || choosing || readOnly} onClick={onChoose} data-token-import-choose>

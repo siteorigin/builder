@@ -47,10 +47,23 @@ export interface DtcgMapped {
 
 export interface DtcgImport {
   styles: PresetStyles;
-  /** Every token the file holds that was read. */
+  /** Every token found in the file, those left out included. */
   tokens: number;
   mapped: DtcgMapped[];
   skipped: DtcgSkip[];
+}
+
+/**
+ * The theme's styles as `overrides` (a project's tokens) leave them, for matching: a text style the file sets keeps the
+ * casing and font settings the site gives it.
+ */
+export function dtcgThemeTokens(theme: readonly TokenDef[], overrides: Readonly<Record<string, TokenValue>>): DtcgThemeToken[] {
+  return theme.map((t) => ({
+    id: t.id,
+    group: t.group,
+    label: t.label,
+    value: Object.hasOwn(overrides, t.id) ? overrides[t.id] : t.value
+  }));
 }
 
 /** One of the theme's styles, as the import matches a path against it. */
@@ -98,6 +111,13 @@ interface RawToken {
 
 /** A name a token or group may have: no braces or dots (which aliases use), and not empty. */
 const goodName = (name: string) => !!name.trim() && !/[{}.]/.test(name);
+/** The longest name of a token or group read, and the longest path: each child's path repeats its groups' names. */
+const MAX_NAME = 100;
+const MAX_PATH = 300;
+/** The most entries (tokens, groups and anything else) looked at in one file, so what is said about it stays bounded. */
+const MAX_ENTRIES = 5000;
+/** Keys a token has beside its value: one with any other is a group. */
+const TOKEN_KEYS = new Set(['$type', '$description', '$extensions', '$deprecated', '$ref', '$value']);
 
 /** The token path a local JSON Pointer (`#/color/sea/$value`) names, or why it names none this import reads. */
 function pointerPath(ref: string): { path: string } | { reason: string } {
@@ -105,20 +125,32 @@ function pointerPath(ref: string): { path: string } | { reason: string } {
   const steps = ref
     .slice(2)
     .split('/')
-    .map((x) => x.replace(/~1/g, '/').replace(/~0/g, '~'));
+    .map((x) => {
+      // A pointer in a URI fragment may be percent-encoded (RFC 6901 section 6).
+      let step = x;
+      try {
+        step = decodeURIComponent(x);
+      } catch {
+        // Kept as written.
+      }
+      return step.replace(/~1/g, '/').replace(/~0/g, '~');
+    });
   if (steps[steps.length - 1] === '$value') steps.pop();
   if (!steps.length || steps.some((x) => !x || (x.startsWith('$') && x !== '$root') || /[{}.]/.test(x)))
     return { reason: 'Its $ref points inside a value, or at no token: only a $ref to a whole token is imported.' };
   return { path: steps.join('.') };
 }
 
-function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[] {
+function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): { tokens: RawToken[]; count: number } {
   const out: RawToken[] = [];
   let over = false;
+  let entries = 0;
+  /** Tokens found, those left out on the way too. */
+  let count = 0;
   const walk = (group: Record<string, unknown>, segments: string[], type: string | undefined, depth: number) => {
     const here = segments.join('.');
-    if (Object.hasOwn(group, '$extends')) {
-      skipped.push({ path: here || '(the file)', reason: 'A group that extends another ($extends) is not imported.' });
+    if (Object.hasOwn(group, '$extends') || Object.hasOwn(group, '$ref')) {
+      skipped.push({ path: here || '(the file)', reason: 'A group that extends another ($extends or $ref) is not imported.' });
       return;
     }
     const inherited = typeof group.$type === 'string' ? group.$type : type;
@@ -128,6 +160,18 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
       // $root (2025.10) is the group's own token: aliases name it `{group.$root}`, and it sets the group's style.
       const root = key === '$root';
       if (key.startsWith('$') && !root) continue;
+      if (++entries > MAX_ENTRIES) {
+        over = true;
+        skipped.push({ path: here || '(the file)', reason: `The file has more than ${MAX_ENTRIES} entries: the rest were not read.` });
+        return;
+      }
+      if (!root && (key.length > MAX_NAME || here.length + key.length >= MAX_PATH)) {
+        skipped.push({
+          path: `${(here ? `${here}.` : '').slice(0, 80)}${key.slice(0, 40)}…`,
+          reason: 'Its name, or its groups’ names, are too long to read: what is inside was not read.'
+        });
+        continue;
+      }
       const path = root ? `${here}.$root` : [...segments, key].join('.');
       if (!root && !goodName(key)) {
         skipped.push({ path, reason: 'Its name has a brace or a dot in it, which token names can’t have.' });
@@ -137,13 +181,18 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
         skipped.push({ path, reason: 'It is neither a token (no $value) nor a group of tokens.' });
         continue;
       }
-      const ref = !Object.hasOwn(node, '$value') && typeof node.$ref === 'string' ? node.$ref : undefined;
+      // A whole-token $ref: a $ref beside nothing but a token's own keys (a group's has tokens beside it).
+      const ref =
+        !Object.hasOwn(node, '$value') && typeof node.$ref === 'string' && Object.keys(node).every((k) => TOKEN_KEYS.has(k))
+          ? node.$ref
+          : undefined;
       if (Object.hasOwn(node, '$value') || ref !== undefined) {
         if (out.length >= DTCG_MAX_TOKENS) {
           over = true;
           skipped.push({ path, reason: `The file has more than ${DTCG_MAX_TOKENS} tokens: this one and the rest were not read.` });
           return;
         }
+        count++;
         if (root && !segments.length) {
           skipped.push({ path: '$root', reason: 'A $root token needs a group around it to name it.' });
           continue;
@@ -170,7 +219,7 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
     }
   };
   walk(root, [], undefined, 0);
-  return out;
+  return { tokens: out, count };
 }
 
 // ---------------------------------------------------------------------------
@@ -209,8 +258,10 @@ function resolver(tokens: ReadonlyMap<string, RawToken>) {
         // A loop: each token on it says the loop from itself, and those leading into it come after.
         const loop = walk.slice(seen);
         loop.forEach((p, i) => {
-          const steps = [...loop.slice(i), ...loop.slice(0, i), p].map((x) => `{${x}}`);
-          const shown = steps.length > LOOP_SHOWN + 1 ? [...steps.slice(0, LOOP_SHOWN), '…'] : steps;
+          // The loop from `p` round to it again, or its first steps when it is long.
+          const n = loop.length + 1;
+          const shown = Array.from({ length: Math.min(n, LOOP_SHOWN) }, (_, k) => `{${loop[(i + k) % loop.length]}}`);
+          if (n > LOOP_SHOWN) shown.push('…');
           memo.set(p, {
             ok: false,
             reason: `It refers to itself in a loop: ${shown.join(' → ')}.`,
@@ -318,7 +369,9 @@ export function dtcgColor(v: unknown): Converted {
 /** A `px` or `rem` length as CSS. */
 export function dtcgDimension(v: unknown): Converted {
   if (typeof v === 'string') {
-    const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim());
+    // Short, and read without backtracking: a long run of digits is never a size.
+    const t = v.trim();
+    const m = t.length <= 40 ? /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)$/.exec(t) : null;
     if (!m) return { ok: false, reason: `"${v.trim().slice(0, 40)}" is not a px or rem size.` };
     return dtcgDimension({ value: parseFloat(m[1]), unit: m[2] });
   }
@@ -468,8 +521,12 @@ interface Candidate {
 const TEXT_EXTRAS = ['transform', 'features', 'variations'] as const;
 
 /** Whether `v` passes the saved-styles reader as a value of `group` (shared/style-preset.ts), so applying never fails whole. */
-function storable(id: string, group: TokenGroup, v: TokenValue): boolean {
-  return !!readPresetStyles({ overrides: {}, themeTokens: {}, custom: [{ id, label: 'x', group, value: v }] });
+function storable(id: string, group: TokenGroup, v: TokenValue, theme: boolean): boolean {
+  return !!readPresetStyles(
+    theme
+      ? { overrides: { [id]: v }, themeTokens: { [id]: { group, label: 'x' } }, custom: [] }
+      : { overrides: {}, themeTokens: {}, custom: [{ id, label: 'x', group, value: v }] }
+  );
 }
 
 /**
@@ -487,7 +544,7 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
   }
   if (!isRecord(root)) return { error: 'The file is not a design tokens file: it should hold groups of tokens.' };
   const skipped: DtcgSkip[] = [];
-  const raw = collect(root, skipped);
+  const { tokens: raw, count } = collect(root, skipped);
   if (!raw.length && !skipped.length) return { error: 'The file holds no design tokens.' };
   const byPath = new Map(raw.map((t) => [t.path, t]));
   const resolve = resolver(byPath);
@@ -565,9 +622,9 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
       }
     } else {
       // Under a `custom-` step, as token.create names them, so a style a later theme adds never takes the name; short
-      // enough for applying to add a number to it.
+      // enough for this file's own numbering and then applying's to fit.
       const base = `${c.group}.custom-${ownSteps(c.steps, c.group).join('-')}`;
-      if (base.length > MAX_ID - 4 || !TOKEN_ID.test(base)) {
+      if (base.length > MAX_ID - 10 || !TOKEN_ID.test(base)) {
         skipped.push({ path: c.token.path, reason: 'Its name is too long to name a style by.' });
         continue;
       }
@@ -578,7 +635,7 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
         continue;
       }
     }
-    if (!storable(id, c.group, value)) {
+    if (!storable(id, c.group, value, !!match)) {
       skipped.push({ path: c.token.path, reason: 'Its value is longer or larger than a site style holds.' });
       continue;
     }
@@ -596,7 +653,7 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
       });
     mapped.push({ path: c.token.path, id, group: c.group, theme: !!match });
   }
-  return { styles, tokens: raw.length, mapped, skipped };
+  return { styles, tokens: count, mapped, skipped };
 }
 
 /** A typography token's value as a text style. */
