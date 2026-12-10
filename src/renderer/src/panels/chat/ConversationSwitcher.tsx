@@ -96,8 +96,9 @@ function designSummary(design: DesignSwatches): { short: string; full: string } 
   // Said as what changed, since the chips beside the count show every colour, changed or not.
   const counts = total ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
   const fonts = design.fonts.length ? `${plural(design.fonts.length, 'font', 'fonts')}: ${design.fonts.join(', ')}` : '';
-  const full = [counts.join(', ') || 'No changes', fonts].filter(Boolean).join('. ');
-  const short = total ? plural(total, 'change', 'changes') : 'No changes';
+  // The counts leave out some differences (the site's stylesheet), so no count never says "no changes".
+  const short = total ? plural(total, 'change', 'changes') : design.fonts.length ? plural(design.fonts.length, 'font', 'fonts') : '';
+  const full = [counts.join(', '), fonts].filter(Boolean).join('. ') || plural(design.colors.length, 'color', 'colors');
   return { short, full };
 }
 
@@ -117,9 +118,11 @@ function DesignGlance({ design, summary }: { design: DesignSwatches; summary: { 
           ))}
         </span>
       )}
-      <span className="branch-summary" aria-hidden="true">
-        {summary.short}
-      </span>
+      {summary.short && (
+        <span className="branch-summary" aria-hidden="true">
+          {summary.short}
+        </span>
+      )}
       <span className="sr-only">{summary.full}</span>
     </span>
   );
