@@ -9,7 +9,7 @@ import type { SourceConfig, SourcePagination } from '@shared/types';
 import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
 import { MAX_DETAIL, MAX_RECORDS } from './protocol';
-import type { JsonReply, Transport } from './transport';
+import type { JsonReply } from './transport';
 import { linkBase } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
 import { storyblokOrigin } from '@shared/sources';
@@ -648,9 +648,6 @@ const SYSTEM_USERS: ReadonlySet<string> = new Set(['user_created', 'user_updated
 
 const DIRECTUS_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** What Directus says of a file, beside its ID: enough to know it was replaced under the same ID, and to describe it. */
-const DIRECTUS_FILE_FIELDS = 'id,type,filename_download,title,description,width,height,filesize,uploaded_on,modified_on';
-
 /** Whether `f` is a Directus file's own object, not any object that has an `id`. */
 function isDirectusFile(f: Record<string, unknown>): boolean {
   // Every Directus file has the names it is stored and downloaded under; an object with only an `id` and a `type` may be anyone's.
@@ -676,87 +673,27 @@ function directusFile(base: string, id: string, file: Record<string, unknown> = 
 /**
  * A Directus record as a mapping reads it. A file field holds the file's ID (`fields=*` sends only that) or, when it is
  * expanded, the file's own object; neither says where the file is. An expanded file gains its public `/assets/{id}`
- * address under the Directus address (its path prefix kept), as does an ID Directus named a file, in place, and every field of the record that holds a file ID, or a
- * file, is also given under `$files` by its name (`$files.cover`), as that picture, with what Directus said of the file
- * in `known` (by ID; null when Directus could not be asked, when every ID is taken for a file). A field the record already has under `$files` is kept. Files only a token may read are out of
- * reach: a sync fetches pictures without the source's credentials.
+ * address under the Directus address (its path prefix kept), so mapping the field reads it as a picture, its
+ * description as the alt text and its size and dates as what tells a replaced file. Every field that holds a file ID, or
+ * a file, is also given under `$files` by its name (`$files.cover`), as that picture: an ID alone says nothing of the
+ * file, so a file put in its place under the same ID is not told from the old one. A record's own key, who made it,
+ * and a `$files` it has of its own are left as they are. Files only a token may read are out of reach: a sync fetches
+ * pictures without the source's credentials.
  */
-export function directusView(
-  base: string,
-  item: unknown,
-  known: ReadonlyMap<string, Record<string, unknown>> | null = null,
-  skip: string = 'id'
-): unknown {
+export function directusView(base: string, item: unknown, key: string = 'id'): unknown {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
   const o = item as Record<string, unknown>;
   const files: Record<string, unknown> = {};
   const view: Record<string, unknown> = { ...o };
   for (const [k, v] of Object.entries(o)) {
-    // A record's own key, and who made it, are never files.
-    if (k === skip || k === 'id' || SYSTEM_USERS.has(k)) continue;
-    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) {
-      // Once Directus has said which IDs are files, an ID it did not name is no file.
-      if (!known) files[k] = directusFile(base, v);
-      else if (known.has(v.toLowerCase())) files[k] = view[k] = directusFile(base, v, known.get(v.toLowerCase()));
-    } else if (v && typeof v === 'object' && !Array.isArray(v) && isDirectusFile(v as Record<string, unknown>)) {
+    if (k === key || k === 'id' || k === '$files' || SYSTEM_USERS.has(k)) continue;
+    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) files[k] = directusFile(base, v);
+    else if (v && typeof v === 'object' && !Array.isArray(v) && isDirectusFile(v as Record<string, unknown>)) {
       const f = v as Record<string, unknown>;
       files[k] = view[k] = directusFile(base, f.id as string, f);
     }
   }
-  if (!Object.keys(files).length) return view;
-  // A `$files` the record has of its own is kept, as it is.
-  if (o.$files !== undefined) {
-    const own = o.$files;
-    return own && typeof own === 'object' && !Array.isArray(own) ? { ...view, $files: { ...files, ...own } } : view;
-  }
-  return { ...view, $files: files };
-}
-
-/**
- * What Directus says of the files whose IDs a page of records holds, by ID (lower case), added to `known`, or null when
- * Directus would not let it be read (401 or 403: the token, or the public role, may not read files, and neither could
- * their pictures be fetched). The IDs already asked, found or not, are never asked again. Any other failure fails the
- * read: with no description of a file its entry would be read as having none, and its picture cleared.
- */
-async function directusFiles(
-  config: SourceConfig,
-  items: readonly unknown[],
-  skip: string,
-  headers: Record<string, string>,
-  transport: Transport,
-  known: Map<string, Record<string, unknown>>,
-  asked: Set<string>
-): Promise<boolean> {
-  const wanted = new Set<string>();
-  for (const item of items) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    for (const [k, v] of Object.entries(item)) {
-      if (k === skip || k === 'id' || SYSTEM_USERS.has(k)) continue;
-      if (typeof v === 'string' && DIRECTUS_UUID.test(v) && !asked.has(v.toLowerCase())) wanted.add(v.toLowerCase());
-    }
-  }
-  const all = [...wanted];
-  for (let i = 0; i < all.length; i += 100) {
-    const chunk = all.slice(i, i + 100);
-    const u = under(config.url!, 'files');
-    u.searchParams.set('fields', DIRECTUS_FILE_FIELDS);
-    u.searchParams.set('filter[id][_in]', chunk.join(','));
-    u.searchParams.set('limit', String(chunk.length));
-    let r: JsonReply;
-    try {
-      r = await transport.json(u.href, { headers });
-    } catch (e) {
-      const status = e instanceof AdapterError ? (e as { status?: unknown }).status : undefined;
-      if (status === 401 || status === 403) return false;
-      throw e;
-    }
-    for (const f of listAt(r.body, 'data', 'data')) {
-      const id = f && typeof f === 'object' && !Array.isArray(f) ? (f as { id?: unknown }).id : undefined;
-      if (typeof id === 'string') known.set(id.toLowerCase(), f as Record<string, unknown>);
-    }
-    for (const id of chunk) asked.add(id);
-  }
-  return true;
+  return o.$files === undefined && Object.keys(files).length ? { ...view, $files: files } : view;
 }
 
 const directus: SourceAdapter = {
@@ -793,9 +730,6 @@ const directus: SourceAdapter = {
     let last: string | null = null;
     // A server that sends one record a page could never send one past the record asked again: it is read without.
     let overlap = true;
-    // What Directus said of the files the records hold; null once it would not say.
-    let files: Map<string, Record<string, unknown>> | null = new Map();
-    const asked = new Set<string>();
     for (let offset = 0; ;) {
       const u = under(config.url!, `items/${encodeURIComponent(collection)}`);
       const from = last === null || !overlap ? offset : offset - 1;
@@ -836,10 +770,9 @@ const directus: SourceAdapter = {
         keys.add(id);
         last = id;
       }
-      if (files && !(await directusFiles(config, fresh, sort, headers, transport, files, asked))) files = null;
       gather(
         out,
-        fresh.map((item) => directusView(config.url!, item, files, sort))
+        fresh.map((item) => directusView(config.url!, item, sort))
       );
       offset += fresh.length;
     }
