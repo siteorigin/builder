@@ -306,7 +306,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
 
   it('keeps the caret on a new, empty line of rich text through an update that renders it again (#5297)', async () => {
     const copy = frame.locator('[data-so-node="copy"]');
-    const html = await copy.evaluate((el) => (el as HTMLElement).innerHTML);
+    const html = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"]').innerHTML`);
     await editText('e-line', 'copy');
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.press('Enter');
@@ -320,7 +320,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     })()`);
     await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
     await page.keyboard.type('Z');
-    const lines = await copy.evaluate((el) => [...(el as HTMLElement).querySelectorAll('p')].map((p) => p.textContent));
+    const lines = await frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="copy"] p')].map((p) => p.textContent)`);
     expect(lines.at(-1)).toBe('Z');
     expect(lines.at(-2)).not.toMatch(/Z$/);
     expect(await ends()).toEqual([]);
@@ -346,7 +346,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await render();
     await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
     await page.keyboard.type('Y');
-    expect(await copy.evaluate((el) => [...(el as HTMLElement).querySelectorAll('p')].map((p) => p.textContent))).toEqual([
+    expect(await frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="copy"] p')].map((p) => p.textContent)`)).toEqual([
       'First line',
       'Y'
     ]);
