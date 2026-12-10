@@ -457,6 +457,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       const b = (await popover.boundingBox())!;
       return Math.round(b.x + b.width - (splitBox.x + splitBox.width));
     }).toBe(0);
+    const opened = (await popover.boundingBox())!;
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
     expect(await counts.getByRole('radio', { name: 'Site', exact: true }).getAttribute('aria-checked')).toBe('true');
@@ -482,6 +483,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await popover.getByLabel('Count', { exact: true }).fill('5');
     expect((await grid()).columns).toBe(5);
     expect(await counts.locator('[aria-checked="true"]').count()).toBe(0);
+    // It stays put while the grid changes under it.
+    const edited = (await popover.boundingBox())!;
+    expect([edited.x, edited.y]).toEqual([opened.x, opened.y]);
     await popover.getByRole('switch', { name: 'Column numbers' }).click();
     await popover.getByRole('switch', { name: 'Snap to grid' }).click();
     expect(await grid()).toMatchObject({ numbers: true, snap: true });
@@ -588,8 +592,15 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await expect.poll(() => popover.isVisible()).toBe(true);
     const zoomBox = (await zoom.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
+    // Lined up with it, its right edge with the trigger's (#5197).
+    await expect.poll(async () => {
+      const b = (await popover.boundingBox())!;
+      return Math.round(b.x + b.width - (zoomBox.x + zoomBox.width));
+    }).toBe(0);
+    // Escape puts it away, with focus back on Zoom's trigger.
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("zoom-btn")')).toBe(true);
     // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
     await page.setViewportSize({ width: 1640, height: 700 });
     await expect.poll(() => bar.getAttribute('data-tier')).toBe('full');
