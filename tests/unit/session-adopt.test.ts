@@ -497,8 +497,15 @@ describe('what a variation applied must not leave broken (#5177)', () => {
         expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.card-ab12c/component.json'])).toBe(
           'the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder’s “siteorigin/components” can’t be read to make sure no file or folder there has its name in other capitals.'
         );
+        // Listed, but not to be gone into: the entry on the way can't be looked at, so it may be a link.
+        mkdirSync(join(dir, 'siteorigin/pages/pg_inner'), { recursive: true });
+        chmodSync(join(dir, 'siteorigin/pages'), 0o644);
+        expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_inner/x.json'])).toBe(
+          'the site would save “siteorigin/pages/pg_inner/x.json”, and the project folder’s “siteorigin/pages/pg_inner” can’t be read to make sure it isn’t a link to somewhere else.'
+        );
       } finally {
         chmodSync(join(dir, 'siteorigin/components'), 0o755);
+        chmodSync(join(dir, 'siteorigin/pages'), 0o755);
       }
     }
   );
