@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { SwitchRow } from '../components/ui';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
+import { authorSnapshot } from '../lib/view-as-snapshot';
+import { viewAsRole } from '../lib/view-as';
 
 /** `disabled`: held by the caller, as Export holds it while an export copies the project, so what is copied is what the switch says. */
 export function ContentModeSetting({
@@ -20,10 +22,12 @@ export function ContentModeSetting({
   label?: string;
   id?: string;
 }) {
-  const on = useStore((s) => contentMode(s.snapshot));
+  // The project's own setting, whatever role the author views the editor as (#5206).
+  const on = useStore((s) => contentMode(authorSnapshot(s.snapshot)));
   const shown = useStore((s) => canSetContentMode(s.snapshot));
-  // A project open read-only, or held by the AI, can't be saved: the switch waits rather than failing.
-  const held = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
+  // A project open read-only, or held by the AI, can't be saved: the switch waits rather than failing. So does one the
+  // author views as another role, which changes none of its settings.
+  const held = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy || !!viewAsRole(s));
   const [busy, setBusy] = useState(false);
   if (!shown) return null;
   const change = async (next: boolean) => {

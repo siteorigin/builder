@@ -24,6 +24,7 @@ export type ShortcutId =
   | 'captureScreenshot'
   | 'findReplace'
   | 'addTask'
+  | 'backToAuthor'
   | 'toggleSidebar'
   | 'toggleRightPanel'
   | 'appMenu'
@@ -116,6 +117,8 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         named('findReplace', 'Find and replace', ['⇧⌘F']),
         // Notes & tasks, open at a new task (#2890, #4154).
         named('addTask', 'Add a project task', ['⇧⌘T']),
+        // Out of a View as preview (#5206), from wherever the preview has the author.
+        named('backToAuthor', 'Back to Author view, while viewing as another role', ['⇧⌘A']),
         row('Move to the next pane or waiting notice', ['F6']),
         row('Move to the previous pane or waiting notice', ['⇧F6']),
         named('toggleSidebar', 'Show or hide the sidebar', ['⌘\\']),

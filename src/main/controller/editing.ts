@@ -39,6 +39,10 @@ import { samplesWanted } from '@engine/theme-content';
 import { definitionHash } from '@shared/definition-hash';
 import { packComponent } from '../project/component-package';
 import { isShopifyOp } from '@shared/shopify-setup';
+import { isViewAsRole, type ViewAsRole } from '@shared/view-as';
+import { contentModeRefusal } from '@pipeline/content-mode';
+import { guestEditProblem } from '@engine/guest-edits';
+import { copyEditorBatchProblem } from '@engine/copy-editor';
 import { timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
 import { STALE_PASTE, type LandingFailure } from './support';
@@ -72,9 +76,11 @@ const historyElsewhere = (session: ProjectSession | null): ApplyResult => ({
  * that is not text names no opening, so the options are refused (null) rather than the opening dropped and the edit
  * taken as the open project's, or matched against no opening while one closes.
  */
-function editOptions(opts: unknown): { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } | null {
+function editOptions(opts: unknown): EditOptions | null {
   const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
+  // A role the edit is held to that is not one: refused, never taken as an edit held to none.
+  if (o.viewAs !== undefined && !isViewAsRole(o.viewAs)) return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
   // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
   const steps =
@@ -83,7 +89,49 @@ function editOptions(opts: unknown): { label?: string; coalesceKey?: string; ste
       : Array.isArray(o.steps) && Array.from(o.steps as unknown[], (k) => typeof k === 'string').every(Boolean)
         ? (o.steps as string[])
         : [];
-  return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(steps ? { steps } : {}), opening: o.opening };
+  return {
+    label: text(o.label),
+    coalesceKey: text(o.coalesceKey),
+    ...(steps ? { steps } : {}),
+    opening: o.opening,
+    ...(o.viewAs !== undefined ? { viewAs: o.viewAs } : {})
+  };
+}
+
+type EditOptions = { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole };
+
+/**
+ * What an edit made while the author views the editor as `role` (#5206) is held to, besides the project's own rules:
+ * Content mode's, against the project as it is when the edit's turn comes, as if the project were in it; or a live
+ * session copy editor's, against the project as the edit would leave it, as a guest's edit is (SnapshotFeed.applyGuest).
+ * Nothing of the project's own settings changes, and a refusal leaves the project, its files and History as they were.
+ */
+export function viewAsGuard(
+  session: Pick<ProjectSession, 'state'>,
+  operations: readonly EditOperation[],
+  role: ViewAsRole | undefined
+): CommitOptions['guard'] | undefined {
+  if (!role) return undefined;
+  const refusal = (message: string, operationIndex?: number): ToolError => ({
+    code: 'SCOPE_MISMATCH',
+    message,
+    recoverable: true,
+    ...(operationIndex !== undefined && operations.length > 1 ? { details: { operationIndex } } : {})
+  });
+  if (role === 'content')
+    return (next) => {
+      if (next !== null) return null;
+      const state = session.state;
+      const locked = contentModeRefusal({ ...state, manifest: { ...state.manifest, editingMode: 'content' } }, operations);
+      return locked ? refusal(locked.message, locked.operationIndex) : null;
+    };
+  return (next) => {
+    if (next === null) return null;
+    const message = guestEditProblem(session.state, next);
+    if (message) return refusal(message);
+    const problem = copyEditorBatchProblem(session.state, next, operations);
+    return problem ? refusal(problem.message, problem.operationIndex) : null;
+  };
 }
 
 /** The label a batch carries, when it is text. */
@@ -101,7 +149,7 @@ export class EditingCoordinator {
     this.peers = peers;
   }
 
-  apply(batch: unknown, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
+  apply(batch: unknown, opts: EditOptions = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.context.session));
     const checked = editOptions(opts);
     if (!checked) return Promise.resolve(otherOpening(this.context.session));
@@ -117,10 +165,7 @@ export class EditingCoordinator {
     )();
   }
 
-  private async applyNow(
-    batch: EditBatch,
-    opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }
-  ): Promise<ApplyResult> {
+  private async applyNow(batch: EditBatch, opts: EditOptions): Promise<ApplyResult> {
     const session = this.context.session;
     if (!session)
       return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
@@ -178,6 +223,9 @@ export class EditingCoordinator {
           revision: session.revision,
           error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
         };
+      // Held to the role the author views the editor as (#5206), first: the batch as it is saved, samples included.
+      const viewing = viewAsGuard(session, b.operations, opts.viewAs);
+      const held: CommitOptions['guard'] | undefined = viewing && guard ? (next) => viewing(next) ?? guard(next) : (viewing ?? guard);
       return written(
         session,
         session.apply(b, {
@@ -186,7 +234,7 @@ export class EditingCoordinator {
           ...(opts.steps ? { steps: opts.steps } : {}),
           source: 'user',
           codeAllowed,
-          ...(guard ? { guard } : {})
+          ...(held ? { guard: held } : {})
         })
       );
     };

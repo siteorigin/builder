@@ -65,6 +65,7 @@ import { VIEWPORT_PRESETS, scopeForWidth, type ViewportPreset } from '@shared/st
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { keepSeoSubject, seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
+import { viewedSnapshot, type ViewAs } from './lib/view-as-snapshot';
 import { keepViewValid, refExists, treeFor } from '@shared/model';
 import {
   activeWorkspace,
@@ -623,6 +624,12 @@ export interface State {
   /** The theme catalogue's state: loaded, what was refused, where themes are installed, and the development folders (#3781). */
   packs: { ready: boolean; refused: PackRefusal[]; userDir: string; devDirs: string[] };
   snapshot: ProjectSnapshot | null;
+  /**
+   * View as (#5206): the role the author views the editor as, for one opening of the project, on this computer only and
+   * never saved; null for the author's own editor. `snapshot` is then the project as that role's editor shows it
+   * (lib/view-as-snapshot.ts), made again from the author's own as each change lands.
+   */
+  viewAs: ViewAs | null;
   runtime: RuntimeState;
   settings: AppSettings | null;
   /** Settings changes still being saved. A message sent meanwhile would name the model from before (#954). */
@@ -1295,6 +1302,7 @@ const live = create<State>((set) => ({
   keptPageShown: false,
   packs: { ready: false, refused: [], userDir: '', devDirs: [] },
   snapshot: null,
+  viewAs: null,
   runtime: { state: 'idle' },
   settings: null,
   settingsSaving: 0,
@@ -4411,7 +4419,9 @@ function restoredSelection(
  * component edited everywhere that went ends that mode (#196). What an Undo of a deletion made here brings back is
  * selected in that same update (#4199), so a key pressed as soon as it shows acts on it.
  */
-export function shownUpdate(snap: ProjectSnapshot, s: State = getState()): Partial<State> {
+export function shownUpdate(raw: ProjectSnapshot, s: State = getState()): Partial<State> {
+  // As the role the author views the editor as shows it (#5206): their own snapshot otherwise.
+  const snap = viewedSnapshot(raw, s.viewAs);
   const view = keepViewValid(snap.state, s);
   // A new element selected as the canvas shows it, its save still on its way (lib/stand-ins): an update that does not
   // have it yet (another change landing first) keeps it, on the page it was made on.

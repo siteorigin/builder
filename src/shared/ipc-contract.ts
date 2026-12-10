@@ -18,6 +18,7 @@ import type { BuilderApi, BuilderTestApi } from './api';
 import { localContextWindow } from './local';
 import { EDITOR_LANGUAGES } from './i18n/locales';
 import { STOCK_ORIENTATIONS } from './stock-photos';
+import { VIEW_AS_ROLES } from './view-as';
 
 /** One argument's check: what the argument must be, as a refusal says it, and whether a value is that. */
 export interface Arg<T, Optional extends boolean = boolean> {
@@ -500,7 +501,15 @@ export const IPC = {
   'project:apply': ch(
     'project.apply',
     editBatch,
-    opt(shape({ label: opt(str), coalesceKey: opt(str), steps: opt(strings), opening: opt(str) }))
+    opt(
+      shape({
+        label: opt(str),
+        coalesceKey: opt(str),
+        steps: opt(strings),
+        opening: opt(str),
+        viewAs: opt(oneOf(...VIEW_AS_ROLES))
+      })
+    )
   ),
   'project:saveWhileAsking': ch(
     'project.saveWhileAsking',

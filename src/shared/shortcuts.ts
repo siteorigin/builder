@@ -174,6 +174,7 @@ const EDITOR: Record<string, string> = {
   'Mod+Shift+K': 'the command menu',
   'Mod+Shift+F': 'Find and replace',
   'Mod+Shift+T': 'Add a project task',
+  'Mod+Shift+A': 'Back to Author view',
   'Mod+S': 'Save',
   'Mod+Shift+S': 'Capture a screenshot for the AI',
   'Mod+D': 'Duplicate',

@@ -157,7 +157,8 @@ import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole, viewRole } from '../lib/remote-session';
+import { backToAuthor, viewAsRole } from '../lib/view-as';
 import { guestCanSend } from '@shared/seoHandoff';
 import { Tooltip } from '../components/Tooltip';
 import { WideMonitor } from '../components/WideMonitor';
@@ -587,8 +588,12 @@ export function CommandMenu() {
   const oneClick = useStore(publishesInOneClick);
   // Site settings hides its Deployment and API endpoints sections from a guest in the host's session.
   const admitted = useStore((s) => s.remote.phase === 'admitted');
-  // A guest in another computer's live session (#1853) is offered only what its role reaches there.
-  const role = useStore(shellRole);
+  // A guest in another computer's live session (#1853) is offered only what its role reaches there, and so is the
+  // author viewing the editor as a copy editor (#5206).
+  const role = useStore(viewRole);
+  const viewing = useStore(viewAsRole);
+  // The guest's own role, in another computer's live session: closing the project is leaving it.
+  const sessionRole = useStore(shellRole);
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
@@ -1278,9 +1283,23 @@ export function CommandMenu() {
         icon: <PanelRight />,
         run: toggleRightPanel
       },
+      // Out of a View as preview (#5206), back to the author's own editor.
+      ...(viewing
+        ? [
+            {
+              id: 'view-as:author',
+              shortcut: 'backToAuthor' as const,
+              label: 'Back to Author view',
+              keywords: 'view as preview role content mode copy editor client exit leave',
+              group: 'View',
+              icon: <Undo2 />,
+              run: () => void backToAuthor()
+            }
+          ]
+        : []),
       // Closing the host's project is leaving its live session, as the toolbar's App menu says it. Close project's key
       // is no way out of it (the menu's Close Project is this computer's own project's), so the row shows none.
-      role
+      sessionRole
         ? {
             id: 'close',
             label: 'Leave live session…',
@@ -1310,7 +1329,10 @@ export function CommandMenu() {
       return offered.map((c) =>
         c.inserts || c.acts || sections.has(c.id) || c.id.startsWith('studio:') || c.id.startsWith('details:') || DESIGN_COMMANDS.has(c.id)
           ? { ...c, locked: true }
-          : c.id === 'content-mode'
+          : c.id === 'content-mode' && viewing
+            ? // Viewing the editor as Content mode (#5206): the lock is the project's own, and the way out is Author view.
+              { ...c, locked: true }
+            : c.id === 'content-mode'
             ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
               {
                 ...c,
@@ -1336,6 +1358,8 @@ export function CommandMenu() {
     oneClick,
     admitted,
     role,
+    viewing,
+    sessionRole,
     getStartedHidden,
     selection,
     slotTarget,
@@ -2041,7 +2065,7 @@ export function CommandMenu() {
       live.snapshot?.state === held.state &&
       live.snapshot?.workspaceKey === held.key &&
       live.snapshot?.readOnly === held.readOnly &&
-      shellRole(live) === held.role
+      viewRole(live) === held.role
     )
       pick(target);
   });

@@ -101,7 +101,11 @@ import { ShareControl } from './SharePopover';
 import { ColumnGridPopover } from './ColumnGridPopover';
 import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
-import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, isRemoteShell, viewRole } from '../lib/remote-session';
+import { backToAuthor, setViewAs, viewAsRole, viewAsUnavailable } from '../lib/view-as';
+import { authorSnapshot } from '../lib/view-as-snapshot';
+import { VIEW_AS_LABELS } from '@shared/view-as';
+import { ViewAsPill } from './ViewAs';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 import { canRenameProject } from '../lib/project-name';
@@ -155,7 +159,10 @@ export function Toolbar() {
   const reviewSubject = useRoutingReviewSubject();
   // Another computer's project, as a guest in its live session (#766): its host alone exports, shares and versions it.
   const remoteShell = useStore(isRemoteShell);
-  const role = useStore(shellRole);
+  // A guest's role, or a copy editor's while the author views the editor as one (#5206): what the bar offers follows it.
+  const role = useStore(viewRole);
+  const viewing = useStore(viewAsRole);
+  const viewAsHeld = useStore(viewAsUnavailable);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
@@ -870,9 +877,10 @@ export function Toolbar() {
         ...appSettings
       ];
   // The design lock (Content mode, #2403, #2897), with what it means said where it is chosen. Turning it off asks first
-  // (setContentMode). A project open read-only, or held by the AI, can't save the change: it waits, saying why.
-  const designLocked = contentMode(snap);
-  const lockHeld = snap.readOnly ? 'Read-only' : snap.aiBusy ? 'AI working' : undefined;
+  // (setContentMode). A project open read-only, or held by the AI, can't save the change: it waits, saying why. So does
+  // one viewed as another role (#5206), whose lock is the project's own, as the author left it.
+  const designLocked = contentMode(authorSnapshot(snap));
+  const lockHeld = viewing ? 'Previewing' : snap.readOnly ? 'Read-only' : snap.aiBusy ? 'AI working' : undefined;
   const lockRows: MenuItem[] = canSetContentMode(snap)
     ? [
         { separator: true },
@@ -890,6 +898,29 @@ export function Toolbar() {
         { separator: true }
       ]
     : [];
+  // View as (#5206): the editor as a client in Content mode, or a live session's copy editor, would have it, without
+  // changing the project; Author is the author's own. A choice that can't be made now says why.
+  const viewChoice = (id: 'author' | 'content' | 'copy-editor', label: string, description: string): MenuItem => {
+    const held = id !== 'author' && viewing !== id ? viewAsHeld : null;
+    return {
+      id: `view-as:${id}`,
+      label,
+      checked: (viewing ?? 'author') === id,
+      description: held ?? description,
+      disabled: !!held,
+      ...(id === 'author' ? { shortcut: viewing ? keys('⇧⌘A') : undefined } : {}),
+      onSelect: () => void (id === 'author' ? backToAuthor() : setViewAs(id))
+    };
+  };
+  const viewRows: MenuItem[] = remoteShell
+    ? []
+    : [
+        { heading: 'View as' },
+        viewChoice('author', 'Author', 'Your own editor, with everything'),
+        viewChoice('content', VIEW_AS_LABELS.content, 'A client’s editor, with the site’s design protected'),
+        viewChoice('copy-editor', VIEW_AS_LABELS['copy-editor'], 'A live session copy editor’s, with words and pictures only'),
+        { separator: true }
+      ];
   // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313).
   projectRows.current = [
     { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
@@ -908,6 +939,7 @@ export function Toolbar() {
     { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
     { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
     ...lockRows,
+    ...viewRows,
     { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
   ];
   // The Page menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is. Add
@@ -1368,11 +1400,14 @@ export function Toolbar() {
           <RemoteSessionControl compact={tier !== 'full'} />
         ) : (
           <>
-            {/* A live session of this project (#764): who is in it, who waits, and its link. */}
-            <ShareControl compact={!roomForShare} />
+            {/* A live session of this project (#764): who is in it, who waits, and its link. While the author views the
+                editor as another role (#5206), the preview's pill takes its place, with the way back. */}
+            {viewing ? <ViewAsPill compact={!roomForShare} /> : <ShareControl compact={!roomForShare} />}
             {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
-                click (#2650), which share a popover (#2898). */}
-            <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
+                click (#2650), which share a popover (#2898). A copy editor has neither, as a live session's guest has not. */}
+            {viewing !== 'copy-editor' && (
+              <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
+            )}
           </>
         )}
       </div>

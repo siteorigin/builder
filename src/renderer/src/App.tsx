@@ -254,6 +254,7 @@ export function App() {
           frameReady: false,
           previewIssue: null,
           snapshot: null,
+          viewAs: null,
           selection: null,
           pagePlaces: {},
           previewReturn: null,
@@ -595,6 +596,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     frameReady: false,
     previewIssue: null,
     snapshot: snap,
+    // Each opening starts in the author's own editor (#5206): a preview of another role is never carried over.
+    viewAs: null,
     runtime: snap.runtime,
     // A follow-up queued in the project that was open is never sent into this one (#1998).
     chatQueue: {},

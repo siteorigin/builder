@@ -9,6 +9,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { contentModeOn } from '@shared/content-mode';
 import { api, confirmDialog, getState, toast } from '../store';
 import { isRemoteOpening } from '@shared/remote-snapshot';
+import { viewAsRefusal, viewAsRole } from './view-as';
 
 type Snap = Pick<ProjectSnapshot, 'state' | 'workspaceKey'> | null | undefined;
 
@@ -28,6 +29,12 @@ export const CONTENT_MODE_HINT = 'Words, pictures, SEO and posts stay editable; 
 export async function setContentMode(on: boolean): Promise<boolean> {
   const snap = getState().snapshot;
   if (!snap || !canSetContentMode(snap)) return false;
+  // Viewing the editor as another role (#5206) changes no setting of the project's: the author's own editor does.
+  const viewing = viewAsRole(getState());
+  if (viewing) {
+    toast(viewAsRefusal(viewing), 'info');
+    return false;
+  }
   if (!on) {
     const ok = await confirmDialog({
       title: 'Unlock design editing?',

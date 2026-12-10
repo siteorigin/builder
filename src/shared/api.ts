@@ -174,6 +174,7 @@ import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEven
 import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
 import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
+import type { ViewAsRole } from './view-as';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -4342,9 +4343,14 @@ export interface BuilderApi {
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the
-     * one before as `coalesceKey` does (#2222).
+     * one before as `coalesceKey` does (#2222). `viewAs` (#5206): made while the author views the editor as that role,
+     * so it is held to the role's rules as well as the project's own (refused with SCOPE_MISMATCH): Content mode's, or a
+     * live session copy editor's, checked as a guest's edit is. It only ever refuses more, and changes no setting.
      */
-    apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult>;
+    apply(
+      batch: EditBatch,
+      opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole }
+    ): Promise<ApplyResult>;
     /**
      * Whether the project open as `opening`, still at `revision`, would switch to installed theme `themeId` in place
      * (#4992): checked as the switch itself would be saved, saving nothing. Refused as the switch would be (CONFLICT or

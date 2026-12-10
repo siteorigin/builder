@@ -48,6 +48,7 @@ import { keptDraftsIn } from './kept-drafts';
 import { aiFeaturesOn } from './ai-features';
 import { postAt, type PostRef } from './posts';
 import type { RemoteApi } from './transport';
+import { viewAsRole } from './view-as';
 
 /** The AI features switch (#3385) every AI gate here reads; a state without settings counts as on. */
 type AiSwitch = { settings?: State['settings'] };
@@ -145,7 +146,7 @@ export const guestViewRefused = (s: { leftTab: string | null; workspace: string 
  * (shared/live/capabilities.ts).
  */
 export type GuestSeoScope = 'all' | 'sharing' | 'text' | 'none';
-export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoScope {
+export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>): GuestSeoScope {
   // A copy editor's grant is the project's own word for it, whatever the join says.
   if (copyGrant(s.snapshot)) return 'text';
   if (!isRemoteShell(s)) return 'all';
@@ -159,8 +160,10 @@ export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoSc
 export const guestHeld = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
   isRemoteShell(s) && !!s.snapshot?.readOnly && !copyEditing(s.snapshot);
 /** Whether the editor offers the SEO view: over this computer's own project, or to a guest whose role writes search text (#2187). */
-export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
-  !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
+export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>): boolean => {
+  const role = viewRole(s);
+  return !role || remoteLeftTabs(role).has('seo');
+};
 /**
  * Whether a guest holding `role` has the AI column (#769, #2895): a collaborator, for its own requests to the host's
  * AI, which says when the host has not allowed them. A viewer and a copy editor never have it.
@@ -223,19 +226,27 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>
   isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null;
 /**
+ * The live session role whose rules the editor shows (its views, commands and dialogs): the guest's own in the host's
+ * project, or a copy editor's while the author views this computer's project as one (#5206, lib/view-as.ts). Null in
+ * the author's own editor and in Content mode's, whose rules are the project's (lib/content-mode.ts). What the editor
+ * is connected to is still shellRole's and isRemoteShell's to say.
+ */
+export const viewRole = (s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>): GuestRole | null =>
+  shellRole(s) ?? (viewAsRole(s) === 'copy-editor' ? 'copy-editor' : null);
+/**
  * Whether a live session's writing guest (a collaborator or a copy editor) only reads this post (#4323): it is
  * published, so what visitors read of it is the host's to change. The guest previews it and leaves a note on it instead.
  */
-export const guestReadsPost = (s: Pick<State, 'remote' | 'snapshot'>, post: PostRef | null | undefined): boolean => {
-  const role = shellRole(s);
+export const guestReadsPost = (s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>, post: PostRef | null | undefined): boolean => {
+  const role = viewRole(s);
   return (role === 'collaborator' || role === 'copy-editor') && !!s.snapshot && postAt(s.snapshot.state, post)?.draft === false;
 };
 /**
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
  */
-export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'> & AiSwitch): boolean =>
-  aiFeaturesOn(s) && (!isRemoteShell(s) || remoteAiOffered(shellRole(s)));
+export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot' | 'viewAs'> & AiSwitch): boolean =>
+  aiFeaturesOn(s) && (!viewRole(s) || remoteAiOffered(viewRole(s)));
 /**
  * Whether the editor offers changes to the page's structure and styles (#2778): moving, dragging, duplicating,
  * wrapping, deleting, copying and pasting elements or styles. Over this computer's own project, or to a collaborator,
@@ -248,13 +259,14 @@ export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean
  * the host has allowed AI editing (aiHandoffOffered). The shortcut still opens a collaborator's AI view, which says
  * when the host hasn't allowed it.
  */
-export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'> & AiSwitch): boolean =>
-  aiFeaturesOn(s) && (!isRemoteShell(s) || aiHandoffOffered(s));
+export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi' | 'viewAs'> & AiSwitch): boolean =>
+  aiFeaturesOn(s) && (!viewRole(s) || aiHandoffOffered(s));
 /** Why Edit with AI isn't offered to the guest shown (aiChatOffered), or null when it is. */
-export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string | null {
+export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>): string | null {
   // A guest's role, only: AI features turned off on this computer hide every way here instead (#3385).
-  if (!isRemoteShell(s) || remoteAiOffered(shellRole(s))) return null;
-  return shellRole(s) === 'copy-editor'
+  const role = viewRole(s);
+  if (!role || remoteAiOffered(role)) return null;
+  return role === 'copy-editor'
     ? 'AI isn’t part of a copy editor’s role in this live session. Change the words and pictures in the Inspector, or on the page.'
     : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
 }
@@ -310,6 +322,8 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id === 'newpage' || id.startsWith('ins:') || id.startsWith('sel:')) return writable && remoteLeftTabs(role).has('insert');
   // Its own edits (#4648): a role that edits undoes and redoes them, offered while there is one to take.
   if (id === 'undo' || id === 'redo') return role !== 'viewer';
+  // Out of the author's View as preview (#5206): offered only while there is one, never to a live session's guest.
+  if (id === 'view-as:author') return true;
   return GUEST_COMMANDS.has(id);
 }
 /**
