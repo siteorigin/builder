@@ -172,7 +172,8 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       ' Fix with AI',
       'Keep as is'
     ]);
-    const opened = await items().count();
+    const homeCount = () => toggle('Home page').locator('.health-count').textContent();
+    const before = Number(await homeCount());
     await row(heading).getByRole('button', { name: 'Keep as is' }).click();
     expect(await page.evaluate('window.__saved')).toEqual([[{ keptSampleContent: [keptSampleKey(kept)] }, 'w1']]);
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(kept)]);
@@ -183,7 +184,8 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       .toBe(`Kept “Calm, considered spaces for everyday…” as it is. ${found.length - 1} sample items left.`);
     // Main sends the project again without it: its row goes, the others stay.
     await page.evaluate(`window.__send(${json(found.filter((d) => d !== kept))})`);
-    await expect.poll(() => items().count()).toBe(opened - 1);
+    // (The place lists its first items, so the next one takes the kept one's place in the list.)
+    await expect.poll(homeCount).toBe(String(before - 1));
     expect(await row(heading).count()).toBe(0);
     // Undo takes back exactly what that keep kept.
     await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
