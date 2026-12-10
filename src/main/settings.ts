@@ -902,7 +902,10 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
         const file = join(r.dir, 'siteorigin', 'theme-lock.json');
         const st = await fs.lstat(file);
         if (!st.isFile() || st.size > MAX_THEME_LOCK_BYTES) return null;
-        const lock = JSON.parse(await fs.readFile(file, 'utf8')) as { theme?: { id?: unknown; digest?: unknown }; components?: unknown } | null;
+        const lock = JSON.parse(await fs.readFile(file, 'utf8')) as {
+          theme?: { id?: unknown; digest?: unknown };
+          components?: unknown;
+        } | null;
         const theme = lock?.theme;
         if (typeof theme?.id !== 'string') return null;
         // A theme with no digest (one the app ships) pins no release; a digest that is none is a damaged lock.
@@ -913,7 +916,12 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
         if (components && typeof components === 'object')
           for (const entry of Object.values(components as Record<string, unknown>)) {
             const { theme: id, digest } = (entry && typeof entry === 'object' ? entry : {}) as { theme?: unknown; digest?: unknown };
-            if (typeof id === 'string' && typeof digest === 'string' && DIGEST.test(digest) && !pins.some((p) => p.id === id && p.digest === digest))
+            if (
+              typeof id === 'string' &&
+              typeof digest === 'string' &&
+              DIGEST.test(digest) &&
+              !pins.some((p) => p.id === id && p.digest === digest)
+            )
               pins.push({ id, digest });
           }
         return pins;

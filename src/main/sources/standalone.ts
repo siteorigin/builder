@@ -860,7 +860,9 @@ export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; 
   // A release kept for the project: of one of the file's themes, by its release version and manifest digest.
   const release = (t: unknown, ofTheme: (id: unknown) => boolean) => {
     const p = t as Partial<ThemePack> | null | undefined;
-    return !damaged(p) && ofTheme(p!.id) && typeof p!.version === 'string' && typeof p!.digest === 'string' && /^[0-9a-f]{64}$/.test(p!.digest);
+    return (
+      !damaged(p) && ofTheme(p!.id) && typeof p!.version === 'string' && typeof p!.digest === 'string' && /^[0-9a-f]{64}$/.test(p!.digest)
+    );
   };
   const kept = [...(adopted === undefined ? [] : [adopted]), ...sections] as Partial<ThemePack>[];
   if (

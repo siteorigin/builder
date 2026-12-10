@@ -317,7 +317,10 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
     update: true
   });
   if (r?.ok)
-    toast(r.already ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.` : `${r.name} is updated to ${r.version}.`, 'info');
+    toast(
+      r.already ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.` : `${r.name} is updated to ${r.version}.`,
+      'info'
+    );
 }
 
 /**

@@ -106,7 +106,14 @@ function site(): ProjectState {
   s = run(
     s,
     { type: 'node.insert', owner, parentId: null, componentId: 'hero.split', props: { heading: HEADING } } as EditOperation,
-    { type: 'node.insert', owner, parentId: null, componentId: 'hero.split', packId: 'harbour', props: { heading: MIXED_HEADING } } as EditOperation,
+    {
+      type: 'node.insert',
+      owner,
+      parentId: null,
+      componentId: 'hero.split',
+      packId: 'harbour',
+      props: { heading: MIXED_HEADING }
+    } as EditOperation,
     { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true }
   );
   return s;
@@ -119,7 +126,7 @@ const sectionsOf = (state: ProjectState, pack: string) =>
 /** Everything the site's first-party sections get from what their release declares, as each feature reads it. */
 function grants(state: ProjectState) {
   const code = Object.values(state.components).filter((d) => d.kind === 'code' && d.owner === 'theme');
-  const by = <T,>(read: (d: ComponentDefinition) => T, keep: (v: T) => boolean) =>
+  const by = <T>(read: (d: ComponentDefinition) => T, keep: (v: T) => boolean) =>
     Object.fromEntries(code.flatMap((d) => (keep(read(d)) ? [[d.id, read(d)]] : [])));
   return {
     copy: copyEditableProps(state),
@@ -216,4 +223,3 @@ describe('a site on a first-party release once a newer one installs beside it (#
     });
   });
 });
-
