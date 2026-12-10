@@ -1161,6 +1161,22 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.state.site.name).toBe('Red');
   });
 
+  it('refuses a fork asked for with its design of a conversation that never changed the site once its reply’s design is gone (#5173)', async () => {
+    const { dir, s } = await make();
+    await s.ownBranch('c_a');
+    await rename(s, 'Red');
+    // Q's latest reply left no design that is kept: asked for with its design, it is never given A's.
+    const start = await s.forkStart('c_q');
+    await expect(s.forkRecord(start, 'c_q', 'c_q_child', null, 'run_gone', true)).rejects.toThrow(/no longer kept/);
+    expect(history(dir).branches?.c_q_child).toBeUndefined();
+    expect(history(dir).branches?.c_q).toBeUndefined();
+    await s.forkAbandon(start, 'c_q', 'c_q_child');
+    // Not asked for with it, it starts from the project as it is, as before.
+    const again = await s.forkStart('c_q');
+    const loose = await s.forkRecord(again, 'c_q', 'c_q_loose', null, 'run_gone');
+    expect(siteName(dir, loose.baseStateRef!)).toBe('Red');
+  });
+
   it('opens a conversation to be read when its design can’t be put on the site, and says why', async () => {
     const { dir, s } = await diverged();
     await ok(s.setEditingMode('content'));

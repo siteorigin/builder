@@ -124,6 +124,7 @@ function liveBadge(id: string, run: RunState | undefined, unread: boolean, curre
 function SwitcherPopover({
   anchor,
   switchBlocked,
+  manageBlocked,
   open,
   opening,
   forkBlocked,
@@ -136,6 +137,7 @@ function SwitcherPopover({
 }: {
   anchor: RefObject<HTMLElement | null>;
   switchBlocked: string | null;
+  manageBlocked: string | null;
   open: Pick<Conversation, 'id' | 'title' | 'createdAt' | 'lineage'>;
   opening: string;
   forkBlocked: string | null;
@@ -165,7 +167,9 @@ function SwitcherPopover({
       .then(() => api.ai.conversations({ design: true }))
       .then(
         (r) => live && getState().snapshot?.workspaceKey === opening && setListed({ list: Array.isArray(r?.list) ? r.list : [] }),
-        (e: unknown) => live && setListed({ error: errorText(e) || 'The conversations couldn’t be listed.' })
+        // A read again that fails keeps the rows shown (and the keyboard on them); only a first one says why.
+        (e: unknown) =>
+          live && setListed((was) => (was && 'list' in was ? was : { error: errorText(e) || 'The conversations couldn’t be listed.' }))
       );
     return () => {
       live = false;
@@ -344,24 +348,27 @@ function SwitcherPopover({
   };
 
   const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string) => (
-    <Tooltip label={why ? `${label}: ${why}` : undefined}>
-      <button
-        type="button"
-        className="menu-item branch-action"
-        aria-disabled={why ? true : undefined}
-        aria-describedby={why ? `${id}-${testid}-why` : undefined}
-        data-branch-action={testid}
-        onClick={() => (why ? toast(why, 'info') : run())}
-      >
-        {icon}
-        <span>{label}</span>
-        {why && (
-          <span id={`${id}-${testid}-why`} className="sr-only">
-            {why}
-          </span>
-        )}
-      </button>
-    </Tooltip>
+    <>
+      <Tooltip label={why ? `${label}: ${why}` : undefined}>
+        <button
+          type="button"
+          className="menu-item branch-action"
+          aria-disabled={why ? true : undefined}
+          aria-describedby={why ? `${id}-${testid}-why` : undefined}
+          data-branch-action={testid}
+          onClick={() => (why ? toast(why, 'info') : run())}
+        >
+          {icon}
+          <span>{label}</span>
+        </button>
+      </Tooltip>
+      {/* Why it waits, read as its description (never part of its name). */}
+      {why && (
+        <span id={`${id}-${testid}-why`} hidden>
+          {why}
+        </span>
+      )}
+    </>
   );
 
   return createPortal(
@@ -428,7 +435,7 @@ function SwitcherPopover({
       <div className="branch-actions" role="group" aria-label="Conversation actions">
         {action('Fork this conversation', <GitBranch aria-hidden="true" />, forkBlocked, onFork, 'fork')}
         {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
-        {action('Find, rename or delete…', <Search aria-hidden="true" />, null, onManage, 'manage')}
+        {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
       </div>
     </div>,
     document.body
@@ -446,6 +453,7 @@ export function ConversationSwitcher({
   list,
   head,
   switchBlocked,
+  manageBlocked,
   renameBlocked,
   forkBlocked,
   newBlocked,
@@ -463,6 +471,8 @@ export function ConversationSwitcher({
   head: RefObject<HTMLElement | null>;
   /** Why another conversation can't be opened now (a message being sent), or null. */
   switchBlocked: string | null;
+  /** Why the conversation manager can't be opened now, or null. */
+  manageBlocked: string | null;
   renameBlocked: string | null;
   forkBlocked: string | null;
   newBlocked: string | null;
@@ -624,6 +634,7 @@ export function ConversationSwitcher({
         <SwitcherPopover
           anchor={head}
           switchBlocked={switchBlocked}
+          manageBlocked={manageBlocked}
           open={conversation}
           opening={opening}
           forkBlocked={forkBlocked}

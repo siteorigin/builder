@@ -3793,7 +3793,7 @@ export function Chat() {
       setState({ conversationsEdited: getState().conversationsEdited + 1 });
       // Moved on meanwhile, or choosing in the manager, whose opening claims the chat only once it is read: the fork
       // waits in the switcher, and the conversation the author chose stays.
-      if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current) {
+      if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current || sendingNow.current) {
         toast(`Forked into “${child.title}”. It’s in the conversation switcher.`, 'success');
         return true;
       }
@@ -4248,6 +4248,7 @@ export function Chat() {
             onPick={(id) => show(api.ai.openConversation(id))}
             onFork={() => void forkFrom({})}
             onNew={() => show(api.ai.newConversation())}
+            manageBlocked={switchBlocked}
             onManage={manageConversations}
           />
           {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear

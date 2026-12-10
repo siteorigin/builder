@@ -269,6 +269,24 @@ function familyRows(org: ConversationOrganization, list: ConversationSummary[], 
   return byFamily(rows).map((r) => ({ id: r.c.id, depth: r.depth ?? 0, pinned: r.pinned }));
 }
 
+/**
+ * `shown`, a group's listed conversations in a new order, with the ones not listed (`hidden`, archived and not shown)
+ * put back where they were: each before the listed one it came before in `before`, the group's order now (at the end,
+ * the ones after every listed one).
+ */
+function withHidden(before: string[], shown: string[], hidden: ReadonlySet<string>): string[] {
+  const ahead = new Map<string | null, string[]>();
+  let waiting: string[] = [];
+  for (const id of before) {
+    if (hidden.has(id)) waiting.push(id);
+    else if (waiting.length) {
+      ahead.set(id, waiting);
+      waiting = [];
+    }
+  }
+  return [...shown.flatMap((id) => [...(ahead.get(id) ?? []), id]), ...waiting];
+}
+
 /** Where the family of row `at` ends: the row after its last branch. */
 function familyEnd(rows: FamilyRow[], at: number): number {
   let end = at + 1;
@@ -288,19 +306,22 @@ export function placeConversation(
   list: ConversationSummary[],
   id: string,
   to: string | null,
-  before: string | null
+  before: string | null,
+  hidden: ReadonlySet<string> = new Set()
 ): ConversationOrganization | null {
   if (!list.some((c) => c.id === id)) return null;
   if (to !== null && !org.sections.some((s) => s.id === to)) return null;
   const from = sectionOf(org, id);
-  const source = familyRows(org, list, groupOrder(org, list, from));
+  // Worked out among the rows listed, families as they show (`hidden` ones put back after, where they were).
+  const listed = (group: string | null) => groupOrder(org, list, group).filter((x) => x === id || !hidden.has(x));
+  const source = familyRows(org, list, listed(from));
   const at = source.findIndex((r) => r.id === id);
   if (at < 0) return null;
   const family = source.slice(at, familyEnd(source, at)).map((r) => r.id);
   const moving = new Set(family);
   // Dropped onto itself or among its own branches: it stays where it was.
   if (before !== null && moving.has(before)) return null;
-  const now = familyRows(org, list, groupOrder(org, list, to)).map((r) => r.id);
+  const now = familyRows(org, list, listed(to)).map((r) => r.id);
   const order = now.filter((x) => !moving.has(x));
   const index = before === null ? order.length : order.indexOf(before);
   if (index < 0) return null;
@@ -316,7 +337,7 @@ export function placeConversation(
       .join() !== next.join()
   )
     return null;
-  return withGroup(org, to, next);
+  return withGroup(org, to, withHidden(groupOrder(org, list, to), next, hidden));
 }
 
 /**
@@ -337,7 +358,9 @@ export function stepConversation(
   const pinned = new Set(org.pinned);
   const isPinned = pinned.has(id);
   const from = sectionOf(org, id);
-  const rows = familyRows(org, list, groupOrder(org, list, from));
+  // Worked out among the rows listed, families as they show (`hidden` ones put back after, where they were).
+  const listed = (group: string | null) => groupOrder(org, list, group).filter((x) => x === id || !hidden.has(x));
+  const rows = familyRows(org, list, listed(from));
   const at = rows.findIndex((r) => r.id === id);
   if (at < 0) return null;
   const depth = rows[at].depth;
@@ -347,7 +370,7 @@ export function stepConversation(
   let n = -1;
   for (let i = delta < 0 ? at - 1 : end; i >= 0 && i < rows.length; i += delta) {
     if (rows[i].depth < depth) break;
-    if (rows[i].depth > depth || hidden.has(rows[i].id)) continue;
+    if (rows[i].depth > depth) continue;
     n = i;
     break;
   }
@@ -358,14 +381,14 @@ export function stepConversation(
     const anchor = delta < 0 ? ids[n] : ids[familyEnd(rows, n) - 1];
     const k = rest.indexOf(anchor);
     rest.splice(delta < 0 ? k : k + 1, 0, ...family);
-    return { org: withGroup(org, from, rest), to: from };
+    return { org: withGroup(org, from, withHidden(groupOrder(org, list, from), rest, hidden)), to: from };
   }
   if (depth > 0) return null;
   // Into the group before or after: the sections in their order, then the conversations in no section.
   const groups: Array<string | null> = [...org.sections.map((s) => s.id), null];
   const to = groups[groups.indexOf(from) + delta];
   if (to === undefined) return null;
-  const target = familyRows(org, list, groupOrder(org, list, to))
+  const target = familyRows(org, list, listed(to))
     .map((r) => r.id)
     .filter((x) => !family.includes(x));
   const pins = target.filter((x) => pinned.has(x));
@@ -374,7 +397,7 @@ export function stepConversation(
   const mine = isPinned ? pins : rest;
   if (delta < 0) mine.push(...family);
   else mine.unshift(...family);
-  return { org: withGroup(org, to, [...pins, ...rest]), to };
+  return { org: withGroup(org, to, withHidden(groupOrder(org, list, to), [...pins, ...rest], hidden)), to };
 }
 
 /** The organization with conversation `id` pinned or not. */

@@ -372,4 +372,19 @@ describe('moving a conversation with its family (#5173)', () => {
     expect(moved?.sections[0].ids).toEqual(['c_a', 'c_b1', 'c_b2']);
     expect(shown(moved, list)).toEqual(['c_a', '-c_b1', '-c_b2', 'c_c']);
   });
+
+  it('works a move out among the rows listed, an archived parent hidden, and puts it back where it was', () => {
+    // A (archived, not shown), X, B (forked from A), Y: listed X, B, Y.
+    const [ra, rx, rb, ry] = convs('a', 'x', 'b', 'y');
+    const rows = [ra, rx, forked(rb, 'c_a'), ry];
+    const kept: ConversationOrganization = { ...EMPTY_ORGANIZATION, inbox: ['c_a', 'c_x', 'c_b', 'c_y'], archived: ['c_a'] };
+    const hidden = new Set(['c_a']);
+    const listed = (o: ConversationOrganization | null | undefined) => arrange(rows, o!).flatMap((g) => g.rows.map((r) => r.c.id));
+    expect(listed(kept)).toEqual(['c_x', 'c_b', 'c_y']);
+    const dropped = placeConversation(kept, rows, 'c_y', null, 'c_x', hidden);
+    expect(listed(dropped)).toEqual(['c_y', 'c_x', 'c_b']);
+    expect(dropped?.inbox).toEqual(['c_y', 'c_a', 'c_x', 'c_b']);
+    const stepped = stepConversation(kept, rows, 'c_b', 1, hidden);
+    expect(listed(stepped?.org)).toEqual(['c_x', 'c_y', 'c_b']);
+  });
 });

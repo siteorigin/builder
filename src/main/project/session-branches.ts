@@ -56,6 +56,8 @@ export interface ForkStart extends DesignPin {
    * the site, has no head of its own, so its latest reply forks from the design that reply's run left when it can.
    */
   borrowed?: true;
+  /** `ref` was made from the site's documents as the fork started, so it reads whole: no need to read it again. */
+  fromSite?: true;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
@@ -905,6 +907,7 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
       ref: head ?? (await session.designStateOf(session.committedDocs())),
       enrolled: null,
       checkouts: session.checkouts,
+      ...(head ? {} : { fromSite: true as const }),
       ...(owns || head ? {} : { borrowed: true as const })
     };
     if (owns && !branchOf(session.history, parentId)) {
@@ -940,10 +943,11 @@ export function forkRecord(
     try {
       const why = await recordRefusal(session);
       if (why) throw new Error(why);
+      // A parent with no design of its own: its latest reply's, while kept; asked for with its design, never another's.
       const latest = async (): Promise<TurnDesign> => {
-        if (!start.borrowed || parentRunId === null) return { ref: start.ref };
-        const own = await session.turnDesign(parentRunId);
-        return 'ref' in own ? own : { ref: start.ref };
+        if (!start.borrowed) return { ref: start.ref };
+        const own: TurnDesign = parentRunId === null ? { unavailable: 'history-pruned' } : await session.turnDesign(parentRunId);
+        return 'ref' in own || requireDesign ? own : { ref: start.ref };
       };
       const at: TurnDesign =
         turn === null ? await latest() : turn.runId ? await session.turnDesign(turn.runId) : { unavailable: 'history-pruned' };
@@ -951,7 +955,7 @@ export function forkRecord(
       if (requireDesign && 'unavailable' in at) throw new Error(forkDesignRefusal(at.unavailable));
       // A state that isn't the site's as it is now (an earlier reply's, or a parent's own head beside another's design)
       // is read whole first: one whose stored documents are gone would fork a design that can never be put on the site.
-      const fromSite = turn === null && 'ref' in at && at.ref === start.ref && (session.branchOwner === parentId || !!start.borrowed);
+      const fromSite = turn === null && 'ref' in at && at.ref === start.ref && !!start.fromSite;
       if (requireDesign && 'ref' in at && !fromSite && !(await headDocs(session, at.ref)))
         throw new Error(forkDesignRefusal('state-unreadable'));
       const child: BranchState = 'ref' in at ? { base: at.ref, head: at.ref } : { base: null, head: null };

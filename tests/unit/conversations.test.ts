@@ -495,9 +495,9 @@ describe('managing conversations (#235)', () => {
     await env.orch.renameConversation(keeper, 'New conversation');
     await env.ask('One more change');
     expect(env.stored(keeper)).toMatchObject({ title: 'New conversation', named: true });
-    // Naming touched neither the site nor its undo history.
+    // Naming touched neither the site nor its undo history (the later requests' designs are kept, #5173).
     expect(env.session.revision).toBe(revision);
-    expect(env.session.historyInfo()).toEqual(history);
+    expect(env.session.historyInfo()).toEqual({ ...history, turnStates: expect.any(String) });
   });
 
   it('refuses an empty name, an unknown conversation and a name for a project open read-only', async () => {

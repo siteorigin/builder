@@ -653,7 +653,7 @@ export function ConversationsModal({
     const ok =
       last && last.at.group === at.group && last.at.before === at.before
         ? last.ok
-        : at.before === dragging || !!placeConversation(org, items, dragging, at.group, at.before);
+        : !!placeConversation(org, items, dragging, at.group, at.before, new Set(showArchived ? [] : org.archived));
     dropChecked.current = { at, ok };
     // Nowhere it would hold shows a line, nor takes the drop.
     if (!ok) return drop && setDrop(null);
@@ -676,7 +676,7 @@ export function ConversationsModal({
     const here = shown.indexOf(id);
     if (at.before === id || (here >= 0 && (shown[here + 1] ?? null) === at.before)) return;
     const what = items.find((x) => x.id === id);
-    const next = what && placeConversation(org, items, id, at.group, at.before);
+    const next = what && placeConversation(org, items, id, at.group, at.before, new Set(showArchived ? [] : org.archived));
     if (what && next) placed(next, what, at.group, 'open');
   };
 
