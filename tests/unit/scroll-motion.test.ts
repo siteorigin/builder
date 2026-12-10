@@ -372,6 +372,14 @@ describe('the site’s stylesheet', () => {
     const fading = structuredClone(around);
     nodeOf(fading, inner).scrollMotion = { preset: 'fade', start: 0, end: 80 };
     expect(siteRises(fading).map((r) => r.nodeId)).toEqual([inner]);
+    // Reset defaults are not what the page draws: a position kept only there holds nothing still.
+    const reset = structuredClone(sliding);
+    Object.assign(nodeOf(reset, section), { startStyles: { base: { position: 'absolute' } } });
+    expect(siteRises(reset).map((r) => r.nodeId)).toEqual([inner]);
+    // A tree edited by hand into a cycle (a container listed as a child of its own child) ends the walk.
+    const cycle = structuredClone(sliding);
+    nodeOf(cycle, inner).children.push(section);
+    expect(siteRises(cycle).map((r) => r.nodeId)).toEqual([inner]);
   });
 
   it('plays the entrance of a container edited by hand to have both, and nothing of a value it cannot read or reach', () => {

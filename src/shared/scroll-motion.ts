@@ -129,19 +129,25 @@ function placedOutOfFlow(styles: unknown): boolean {
 /**
  * Whether a slide of `nodeId`, one of the tree's ordinary containers, stays inside the page's `main`, whose clip keeps
  * it from giving the page a sideways scroll (generator/scroll-motion.ts): not when it, or a container it sits in, is
- * placed absolutely or fixed at any size or in any state, since such a box can be laid out against something outside
+ * placed absolutely or fixed at any size or in any state (its own styles, as drawn; never its reset defaults), since such a box can be laid out against something outside
  * `main` and escape its clip. Such a slide holds still.
  */
 export function slideStaysInPage(tree: NodeTree, nodeId: string): boolean {
   const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
+  const reached = pageContainers(tree);
+  const roots = new Set(Array.isArray(tree.rootIds) ? tree.rootIds : []);
   const parents = new Map<string, string>();
-  for (const id of pageContainers(tree)) {
+  for (const id of reached) {
     const n = nodes[id];
-    if (n?.kind === 'element' && Array.isArray(n.children)) for (const c of n.children) if (!parents.has(c)) parents.set(c, id);
+    if (n?.kind === 'element' && Array.isArray(n.children))
+      for (const c of n.children) if (!roots.has(c) && !parents.has(c)) parents.set(c, id);
   }
-  for (let id: string | undefined = nodeId; id !== undefined; id = parents.get(id)) {
+  // Each container once: a tree edited by hand into a cycle ends the walk instead of going round it.
+  const seen = new Set<string>();
+  for (let id: string | undefined = nodeId; id !== undefined && !seen.has(id); id = parents.get(id)) {
+    seen.add(id);
     const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
-    if (n?.kind === 'element' && (placedOutOfFlow(n.styles) || placedOutOfFlow((n as { startStyles?: unknown }).startStyles))) return false;
+    if (n?.kind === 'element' && placedOutOfFlow(n.styles)) return false;
   }
   return true;
 }
