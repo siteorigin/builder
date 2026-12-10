@@ -13,8 +13,8 @@ import type { ComponentDefinition, OwnerRef, ProjectState, PropSchema } from '@s
 import type { EditOperation } from '@shared/ops';
 import { partStyleControls } from '@shared/styles';
 import { axesOf } from '@shared/variants';
-import { catalogueComponent, getTheme } from '@catalogue/index';
-import { themeUpdates, type ThemeUpdates } from '@engine/theme-updates';
+import { listThemes, packsGeneration } from '@catalogue/index';
+import { themeUpdates, themeVersionOf, type ThemeUpdates } from '@engine/theme-updates';
 import { getTree, instancesOf, subtreeIds } from '@engine/tree';
 import { componentDetail } from './context';
 import type { ToolDefinition } from './types';
@@ -22,22 +22,26 @@ import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, toolError } from './result';
 
 /**
- * The project's theme updates, worked out once per project state: a committed state is never changed in place, and
- * a state no run holds any more is let go with it.
+ * The project's theme updates, worked out once per project state and loaded packs: a committed state is never changed
+ * in place, a state no run holds any more is let go with it, and a theme installed or reloaded may bring new versions.
  */
-const memo = new WeakMap<ProjectState, ThemeUpdates>();
+const memo = new WeakMap<ProjectState, { packs: number; updates: ThemeUpdates }>();
 export function themeUpdatesOf(state: ProjectState): ThemeUpdates {
-  let u = memo.get(state);
-  if (!u) memo.set(state, (u = themeUpdates(state)));
-  return u;
+  const packs = packsGeneration();
+  let m = memo.get(state);
+  if (m?.packs !== packs) memo.set(state, (m = { packs, updates: themeUpdates(state) }));
+  return m.updates;
 }
 
-/** The theme's current version of an installed theme definition, when it differs from the project's copy. */
+/**
+ * The current version of an installed theme definition, when it differs from the project's copy: from the release it
+ * came from, which may be another installed theme than the site's, as Project health finds it.
+ */
 function newerVersion(state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined {
   if (def.owner !== 'theme') return undefined;
   const u = themeUpdatesOf(state);
   if (!u.available.some((a) => a.id === def.id) && !u.kept.some((k) => k.id === def.id)) return undefined;
-  return getTheme(state.site.themeId).components.find((c) => c.id === def.id);
+  return themeVersionOf(def)?.next;
 }
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -353,7 +357,9 @@ export async function runUpdateThemeComponent(
   const def = Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
   // A theme component the project has not installed yet is placed at the theme's current version.
   if (!def) {
-    const themed = catalogueComponent(state.site.themeId, args.definitionId);
+    const themed = listThemes()
+      .flatMap((t) => t.components)
+      .find((c) => c.id === args.definitionId);
     const message = themed
       ? `"${themed.name}" is not installed yet: placing it uses the theme's current version.`
       : `No component "${args.definitionId}".`;

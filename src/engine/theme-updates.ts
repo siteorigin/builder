@@ -14,7 +14,8 @@ import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '
 import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
-import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
+import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
 import { clone } from './install';
@@ -324,23 +325,28 @@ function catalogueText(def: ComponentDefinition): string {
   return t;
 }
 
+/**
+ * The current version of an installed theme definition, from the release it came from (its provenance's pack), and
+ * that pack. A site may place components from any installed theme, and each is kept up with the theme that ships it.
+ * Undefined for a project's own definition, or when its pack is not installed or no longer ships it.
+ */
+export function themeVersionOf(def: ComponentDefinition): { pack: ThemePack; next: ComponentDefinition } | undefined {
+  if (def.owner !== 'theme' || !def.provenance?.pack) return undefined;
+  const pack = findTheme(def.provenance.pack);
+  const next = pack?.components.find((c) => c.id === def.id);
+  return pack && next ? { pack, next } : undefined;
+}
+
 export function themeUpdates(state: ProjectState): ThemeUpdates {
   const out: ThemeUpdates = { available: [], kept: [] };
-  // Every installed theme's components, by definition ID: a site may place components from any of them, and each is
-  // kept up with the theme that ships it.
-  const catalogue = new Map(
-    listThemes()
-      .flatMap((t) => t.components)
-      .map((c) => [c.id, c])
-  );
-  // The site's theme first, so its own definition is the one a shared ID names.
-  for (const c of getTheme(state.site.themeId).components) catalogue.set(c.id, c);
-  // A definition retained from a previous theme has no current version here.
-  const outdated = Object.values(state.components).filter((d) => {
-    const next = d.owner === 'theme' ? catalogue.get(d.id) : undefined;
+  // Only a definition whose pack is installed and still ships it has a current version to compare.
+  const latest = new Map<string, ComponentDefinition>();
+  for (const d of Object.values(state.components)) {
+    const next = themeVersionOf(d)?.next;
     // A definition's hash is of this text (definitionHash), so the same text is the same version, without hashing either.
-    return !!next && catalogueText(next) !== JSON.stringify(d);
-  });
+    if (next && catalogueText(next) !== JSON.stringify(d)) latest.set(d.id, next);
+  }
+  const outdated = Object.values(state.components).filter((d) => latest.has(d.id));
   if (!outdated.length) return out;
   const pinned = pinnedByProject(state);
   let broken: Set<string> | undefined;
@@ -351,7 +357,7 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       .flatMap((d) => dependenciesOf(state, d))
   );
   for (const def of outdated) {
-    const next = catalogue.get(def.id)!;
+    const next = latest.get(def.id)!;
     const keep = (reason: string) => out.kept.push({ id: def.id, name: def.name, reason });
     if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
       keep('Its stored definition was changed outside the theme.');
@@ -389,12 +395,9 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   }
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
   for (const id of targets) {
-    const owner = theme.components.some((c) => c.id === id)
-      ? theme
-      : (listThemes().find((t) => t.components.some((c) => c.id === id)) ?? theme);
-    const next = owner.components.find((c) => c.id === id)!;
+    const { pack, next } = themeVersionOf(state.components[id])!;
     state.components[id] = clone(next);
-    state.themeLock.components[id] = { componentId: next.componentId, version: owner.version, hash: definitionHash(next) };
+    state.themeLock.components[id] = { componentId: next.componentId, version: pack.version, hash: definitionHash(next) };
   }
   // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
   const left = themeUpdates(state);
