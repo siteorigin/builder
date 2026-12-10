@@ -373,7 +373,7 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     void sendInLane('style:c:top', p.save('reset'));
     expect(p.sent).toEqual(['typed', 'left 1', 'dragged']);
     // An edit made now sends what is held, in the order it was taken.
-    p.save('edit', true)();
+    void p.save('edit', true)();
     expect(p.sent).toEqual(['typed', 'left 1', 'dragged', 'left 2', 'reset', 'edit']);
     while (p.waiting().length) await answer(p);
   });
