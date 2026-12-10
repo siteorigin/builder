@@ -34,6 +34,7 @@ import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc }
 import {
   CONVERTER_FILE,
   SOURCE_ADAPTERS,
+  STORYBLOK_REGIONS,
   SOURCE_REMOVALS,
   droppedLinksText,
   effectiveMapping,
@@ -2328,7 +2329,9 @@ export function SourceDialog({
           hint={
             spec.credentials.token === 'optional'
               ? 'Leave it empty for a public source. Otherwise give the token any name, such as cms-token; its value is asked for below.'
-              : 'Any name, such as cms-token: its value is asked for below.'
+              : form.adapter === 'storyblok'
+                ? 'Any name, such as storyblok-token: its value, a Public or Preview access token from the space’s Settings, is asked for below.'
+                : 'Any name, such as cms-token: its value is asked for below.'
           }
         >
           <input
@@ -2548,6 +2551,31 @@ export function SourceDialog({
               {text('spaceId', 'Space ID', undefined, 'In Contentful under Settings → General settings.')}
               {text('environment', 'Environment', 'master')}
               {text('contentType', 'Content type ID', 'teamMember', 'Shown beside the content type’s name.')}
+            </div>
+          )}
+          {form.adapter === 'storyblok' && (
+            <div className="sd-row sd-row-3">
+              <Field label="Region" controlId={`${uid}-region`} hint="Where the space was made: its API address depends on it.">
+                <select
+                  id={`${uid}-region`}
+                  className="select"
+                  value={form.region}
+                  onChange={(e) => set({ region: e.target.value as SourceForm['region'] })}
+                >
+                  {(Object.keys(STORYBLOK_REGIONS) as SourceForm['region'][]).map((r) => (
+                    <option key={r} value={r}>
+                      {STORYBLOK_REGIONS[r].label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {text(
+                'contentType',
+                'Content type (optional)',
+                'article',
+                'The technical name of the block its stories are, such as article.'
+              )}
+              {text('startsWith', 'Folder (optional)', 'blog/', 'Only the stories in this folder, by its full slug, such as blog/.')}
             </div>
           )}
           {form.adapter === 'sanity' && (

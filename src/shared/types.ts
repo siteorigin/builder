@@ -2718,7 +2718,11 @@ export interface SecretRef {
 }
 
 /** The kinds of source the app reads, each with no package to install. */
-export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv' | 'feed' | 'notion';
+export type SourceAdapterId =
+  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
+
+/** Where a Storyblok space's Content Delivery API is (#5366): the region the space was made in. */
+export type StoryblokRegion = 'eu' | 'us' | 'ca' | 'ap' | 'cn';
 
 /**
  * How a REST source's records come in pages: all at once (`none`); by page number or by offset, until a page brings
@@ -2763,8 +2767,12 @@ export interface SourceConfig {
   spaceId?: string;
   /** Contentful. Absent: master. */
   environment?: string;
-  /** Contentful: the content type's ID. */
+  /** Contentful: the content type's ID. Storyblok (#5366): the content type (block) its stories are of; absent, every story. */
   contentType?: string;
+  /** Storyblok (#5366): the region its space is in. Absent: EU. */
+  region?: StoryblokRegion;
+  /** Storyblok (#5366): only the stories whose full slug starts with this ("blog/"). Absent: every story. */
+  startsWith?: string;
   /** Sanity. */
   projectId?: string;
   dataset?: string;

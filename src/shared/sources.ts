@@ -12,7 +12,8 @@ import {
   type SourceListMapping,
   type SourceMapping,
   type SourcePagination,
-  type SourceRemoval
+  type SourceRemoval,
+  type StoryblokRegion
 } from './types';
 import type { SourceDroppedLinks } from './api';
 import { csvLink } from './csv-source';
@@ -185,6 +186,31 @@ export const CONVERTER_FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
   'child_process'
 ]);
 
+/**
+ * The Content Delivery API of a Storyblok space in each region (#5366), by the region its space was made in, and the
+ * words the dialog names each with. The token says which space it is.
+ */
+export const STORYBLOK_REGIONS: Readonly<Record<StoryblokRegion, { origin: string; label: string }>> = Object.freeze({
+  eu: { origin: 'https://api.storyblok.com', label: 'Europe' },
+  us: { origin: 'https://api-us.storyblok.com', label: 'United States' },
+  ca: { origin: 'https://api-ca.storyblok.com', label: 'Canada' },
+  ap: { origin: 'https://api-ap.storyblok.com', label: 'Asia Pacific' },
+  cn: { origin: 'https://app.storyblokchina.cn', label: 'China' }
+});
+
+/** Whether `v` names a Storyblok region. */
+export const isStoryblokRegion = (v: unknown): v is StoryblokRegion => typeof v === 'string' && Object.hasOwn(STORYBLOK_REGIONS, v);
+
+/** The address of a Storyblok space's Content Delivery API in `region`: absent, Europe's. */
+export const storyblokOrigin = (region: StoryblokRegion | undefined): string => STORYBLOK_REGIONS[region ?? 'eu'].origin;
+
+/** What is wrong with the folder a Storyblok source reads stories from (`startsWith`), or null. */
+export function storyblokPrefixProblem(v: unknown): string | null {
+  if (typeof v !== 'string' || !v || v !== v.trim() || v.length > 200 || /[\u0000-\u001f\u007f]/.test(v) || v.startsWith('/'))
+    return 'the folder its stories are read from is not a path of up to 200 characters, such as blog/.';
+  return null;
+}
+
 /** What each kind of source takes in its settings, which it needs, and the credential slots it signs in with. */
 export interface AdapterSpec {
   label: string;
@@ -261,6 +287,15 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       body: 'content',
       bodyFormat: 'html'
     }
+  },
+  // Published stories of one Storyblok space (#5366), read with its Content Delivery token. Its rich text and nested
+  // blocks are not read yet: a story's own details and its content's plain fields and pictures are.
+  storyblok: {
+    label: 'Storyblok',
+    keys: ['region', 'contentType', 'startsWith'],
+    required: [],
+    credentials: { token: 'required' },
+    defaults: { externalId: 'uuid', title: 'name', slug: 'slug', publishedAt: 'first_published_at', updatedAt: 'published_at' }
   },
   // A sheet's records are its rows, each cell under its column's name (#4556): an ID and title column are read where
   // they are named so, and the author chooses others from the columns a Test shows. An entry's address is read only
@@ -629,6 +664,12 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     (typeof config.dataSourceId !== 'string' || notionDataSourceId(config.dataSourceId) !== config.dataSourceId)
   )
     return 'its data source ID is not one Notion gives, such as 1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9.';
+  if (config.region !== undefined && !isStoryblokRegion(config.region))
+    return `its region is not one of ${Object.keys(STORYBLOK_REGIONS).join(', ')}.`;
+  if (config.startsWith !== undefined) {
+    const p = storyblokPrefixProblem(config.startsWith);
+    if (p) return p;
+  }
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
     return 'it is asked with neither GET nor POST. A source only reads.';
   if (config.body !== undefined) {
@@ -1076,6 +1117,14 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       };
     case 'notion':
       return { host: 'api.notion.com', where: shown(`api.notion.com, data source ${c.dataSourceId ?? ''}`) };
+    case 'storyblok': {
+      const host = new URL(storyblokOrigin(isStoryblokRegion(c.region) ? c.region : undefined)).host;
+      const which = [
+        c.contentType ? `content type ${c.contentType}` : '',
+        typeof c.startsWith === 'string' && c.startsWith ? `stories under ${c.startsWith}` : ''
+      ].filter(Boolean);
+      return { host, where: shown(`${host}, published stories${which.length ? `, ${which.join(', ')}` : ''}`) };
+    }
     case 'sanity': {
       // A source that edits drafts reads the API itself, never its cache, so a document just published is read as it is.
       const host = `${c.projectId ?? ''}.${c.credentials?.token || c.editing === 'drafts' ? 'api' : 'apicdn'}.sanity.io`;
@@ -1101,6 +1150,8 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['spaceId', 'its space'],
   ['environment', 'its environment'],
   ['contentType', 'its content type'],
+  ['region', 'its region'],
+  ['startsWith', 'which folder its stories are read from'],
   ['projectId', 'its project'],
   ['dataset', 'its dataset'],
   ['groq', 'its GROQ query'],

@@ -1,6 +1,6 @@
 /**
  * The kinds of source the app reads itself (#678): a REST or GraphQL API of any make, Contentful's Delivery API,
- * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, a Google Sheet or CSV link (#4556, csv.ts), and a blog
+ * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), a Google Sheet or CSV link (#4556, csv.ts), and a blog
  * or news feed (#4557, feed.ts), and a Notion data source (#5367, notion.ts). Each API
  * asks only its own server, through the transport, with the secrets its settings name filled in where they say, and
  * reads every record before the sync goes on.
@@ -12,9 +12,10 @@ import { MAX_DETAIL, MAX_RECORDS } from './protocol';
 import type { JsonReply } from './transport';
 import { linkBase } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
+import { storyblokOrigin } from '@shared/sources';
 import { csv } from './csv';
 import { feed } from './feed';
-import { notion } from './notion';
+import { notion, pause } from './notion';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
 function filled(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -711,6 +712,129 @@ const wordpress: SourceAdapter = {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Storyblok
+// ---------------------------------------------------------------------------
+
+/** How many stories a page of Storyblok's Content Delivery API brings, its most. */
+export const STORYBLOK_PAGE = 100;
+
+const storyblokBase = (config: SourceConfig, env: AdapterEnv) => env.endpoints?.storyblok ?? storyblokOrigin(config.region);
+
+/** At most this many of a read's requests start in any second: Storyblok answers more than six of its pages a second with 429. */
+const STORYBLOK_PER_SECOND = 5;
+
+/**
+ * Whether the address a page was read at (after any redirect) asks what was asked: the same path and query, its cache
+ * version (`cv`) aside, which Storyblok may move on by a redirect. A redirect to another folder's or kind's stories is
+ * not the page asked for.
+ */
+function sameStoryblokAsk(asked: URL, read: string): boolean {
+  let got: URL;
+  try {
+    got = new URL(read);
+  } catch {
+    return false;
+  }
+  if (got.pathname !== asked.pathname) return false;
+  const keys = (u: URL) => [...u.searchParams.keys()].filter((k) => k !== 'cv').sort();
+  if (JSON.stringify(keys(got)) !== JSON.stringify(keys(asked)) || got.searchParams.getAll('cv').length > 1) return false;
+  return keys(asked).every((k) => JSON.stringify(got.searchParams.getAll(k)) === JSON.stringify(asked.searchParams.getAll(k)));
+}
+
+/**
+ * A story with each asset field that has no file chosen (`{ fieldtype: "asset", filename: "" }`) given no filename at all
+ * (null): a mapping to the asset or to its `filename` then reads no picture, as a detail with none, never a blank address.
+ */
+function storyblokAssets(v: unknown, depth = 0): unknown {
+  if (depth > 32 || !v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => storyblokAssets(x, depth + 1));
+  // Own keys whatever they are named: a "__proto__" in the reply stays one of the story's details.
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, storyblokAssets(x, depth + 1)]));
+  if (out.fieldtype === 'asset' && typeof out.filename === 'string' && !out.filename.trim()) out.filename = null;
+  return out;
+}
+
+/** A whole number a Storyblok reply gives, or null: digits and nothing else, as a header or a JSON number. */
+function storyblokCount(v: unknown): number | null {
+  const n = typeof v === 'string' ? (/^\s*\d{1,15}\s*$/.test(v) ? Number(v) : NaN) : v;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * A Storyblok space's published stories (#5366), read with its Content Delivery token (sent as the `token` query
+ * parameter, as the API asks). The space's cache version (`cv`) is asked once, and every page is read at it, so the
+ * pages are of one moment. Only a read whose pages agree is whole: each gives the same `total` header and `cv`, each
+ * but the last is full, no story comes twice, and the stories number what `total` says. Anything else stops the sync
+ * before an entry changes.
+ */
+const storyblok: SourceAdapter = {
+  origin: (config, env) => originOf(storyblokBase(config, env)),
+  async items({ config, secrets, transport, env, signal }) {
+    const token = slotSecret(config, 'token', secrets);
+    if (!token) throw new AdapterError('auth', 'it needs a Content Delivery token to read its stories');
+    // When each request started, so the read keeps under Storyblok's rate: a page past the CDN's cache counts against it.
+    const started: number[] = [];
+    const ask = async (u: URL) => {
+      const wait = started.length >= STORYBLOK_PER_SECOND ? started[started.length - STORYBLOK_PER_SECOND] + 1000 - Date.now() : 0;
+      if (wait > 0) await pause(wait, signal);
+      started.push(Date.now());
+      return transport.json(u.href);
+    };
+    const base = storyblokBase(config, env);
+    const space = under(base, 'v2/cdn/spaces/me');
+    space.searchParams.set('token', token);
+    const version = storyblokCount(readPath((await ask(space)).body, 'space.version'));
+    if (!version) throw new AdapterError('invalid', 'Storyblok did not say which version of the space it has');
+    const out: unknown[] = [];
+    const seen = new Set<string>();
+    let expected: number | null = null;
+    let pinned: number | null = null;
+    for (let page = 1; ; page++) {
+      const u = under(base, 'v2/cdn/stories');
+      for (const [k, v] of Object.entries({
+        token,
+        version: 'published',
+        // Page one may be sent on to a newer version by a redirect: the pages after it ask for the version it was read at.
+        cv: String(pinned ?? version),
+        page: String(page),
+        per_page: String(STORYBLOK_PAGE),
+        ...(config.contentType ? { content_type: config.contentType } : {}),
+        ...(config.startsWith ? { starts_with: config.startsWith } : {})
+      }))
+        u.searchParams.set(k, v);
+      const r = await ask(u);
+      if (!sameStoryblokAsk(u, r.url)) throw new AdapterError('failed', 'Storyblok sent a page other than the one asked for');
+      const stories = listAt(r.body, 'stories', 'stories', page === 1);
+      const total = storyblokCount(r.headers.get('total'));
+      if (total === null) throw new AdapterError('invalid', 'Storyblok did not say how many stories there are');
+      const cv = storyblokCount(readPath(r.body, 'cv'));
+      if (!cv) throw new AdapterError('invalid', 'Storyblok did not say which version of the space it read');
+      // Every page is of the moment the first was: a count or version that moves means stories came or went meanwhile.
+      if ((expected !== null && total !== expected) || (pinned !== null && cv !== pinned))
+        throw new AdapterError('failed', 'Storyblok’s stories changed while they were read. Sync again');
+      expected = total;
+      pinned = cv;
+      if (total > MAX_RECORDS) throw new AdapterError('too-large', `it has more than ${MAX_RECORDS} records`);
+      // Pages are asked by number, so a page short of its share before the last would leave the stories after it unread.
+      const due = Math.min(STORYBLOK_PAGE, total - out.length);
+      if (stories.length > due) throw new AdapterError('invalid', 'Storyblok sent more stories than it says it has');
+      if (stories.length < due) throw new AdapterError('failed', 'Storyblok stopped before its last story. Sync again');
+      for (const s of stories) {
+        const uuid = readPath(s, 'uuid');
+        if (typeof uuid !== 'string' || !uuid) throw new AdapterError('invalid', 'Storyblok sent a story with no uuid');
+        if (seen.has(uuid)) throw new AdapterError('failed', 'Storyblok’s stories changed while they were read. Sync again');
+        seen.add(uuid);
+      }
+      gather(
+        out,
+        stories.map((s) => storyblokAssets(s))
+      );
+      if (out.length >= total) return out;
+    }
+  }
+};
+
 export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   rest,
   graphql,
@@ -718,6 +842,7 @@ export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   sanity,
   strapi,
   wordpress,
+  storyblok,
   csv,
   feed,
   notion
