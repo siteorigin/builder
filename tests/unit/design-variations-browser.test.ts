@@ -86,10 +86,11 @@ const BRIDGE = `
     const handle = a.request.handle ?? 'h' + i;
     const pageId = a.request.page?.pageId ?? 'p_home';
     const pages = [{ id: 'p_home', title: 'Home', route: '/' }, ...(how === 'no-about' ? [] : [{ id: 'p_about', title: 'About', route: '/about/' }])];
+    const key = 'k' + i + (how === 'liar' ? '-liar' : '');
     a.resolve(
       how === 'missing'
         ? { ok: false, reason: 'page-missing', message: 'No such page.', handle, stateRef: 's' + i, pages: [pages[0]] }
-        : { ok: true, handle, key: 'k' + i, path: '/__siteorigin/isolated/k' + i + '/', stateRef: 's' + i, pageId, pages }
+        : { ok: true, handle, key, path: '/__siteorigin/isolated/' + key + '/', stateRef: 's' + i, pageId, pages }
     );
   };
   const project = new Proxy({}, {
@@ -128,11 +129,11 @@ const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><tit
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.sessionId !== window.name) return;
-    window.__got.push(m.type);
+    window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type);
     if (m.type === 'syncScroll') window.scrollTo({ top: Math.max(0, m.payload.y), behavior: 'instant' });
   });
   addEventListener('scroll', () => say('rects', { viewport: { width: innerWidth, height: innerHeight, scrollY } }));
-  say('ready', { preview: { key: ${JSON.stringify(key)}, mounted: true } });
+  say('ready', { preview: { key: ${JSON.stringify(key.replace(/-liar$/, '-other'))}, mounted: true } });
 </script>`;
 
 async function bundle(): Promise<string> {
@@ -238,7 +239,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     const sessions = await page.evaluate<string[]>(`[...document.querySelectorAll('.variations-card iframe')].map((el) => el.name)`);
     expect(new Set(sessions).size).toBe(3);
     // Shown as visitors see them.
-    for (const f of previewFrames()) expect(await f.evaluate('window.__got')).toContain('mode');
+    for (const f of previewFrames()) expect(await f.evaluate('window.__got')).toContain('mode:preview');
     // The branch the chat has open is the one on the canvas.
     const onCanvas = page.locator('.variations-card.on-canvas');
     expect(await onCanvas.count()).toBe(1);
@@ -375,7 +376,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(released).toEqual(['h0@w1', 'h1@w1', 'h2@w1']);
   });
 
-  it('takes and gives back branches from its menu, at most four', async () => {
+  it('takes and gives back branches from its menu, never below two', async () => {
     await shown();
     await page.getByRole('button', { name: /3 of 3 branches/ }).click();
     const menu = page.getByRole('menu', { name: 'Branches' });
@@ -383,5 +384,46 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await menu.getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
     await expect.poll(() => cards().count()).toBe(2);
     await expect.poll(released).toEqual(['h0@w1']);
+    // Two left: neither comes off.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /2 of 3 branches/ }).click();
+    const again = page.getByRole('menu', { name: 'Branches' });
+    await expect.poll(() => again.getByRole('menuitemcheckbox', { name: /Coastal/ }).getAttribute('aria-disabled')).toBe('true');
+    await again.getByRole('menuitemcheckbox', { name: /Coastal/ }).click({ force: true });
+    expect(await cards().count()).toBe(2);
+    // Taken back on, it is prepared afresh.
+    await again.getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
+    await expect.poll(() => cards().count()).toBe(3);
+  });
+
+  it('never takes a page as ready that another preview announces', async () => {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await answer(0);
+    await answer(1, 'liar');
+    await answer(2);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
+    await page.waitForTimeout(500);
+    expect(await page.locator('.variations-card[data-variation="c_coastal"]').getAttribute('data-state')).toBe('loading');
+    expect(await frameOf('k1-liar').evaluate('window.__got')).not.toContain('mode:preview');
+  });
+
+  it('goes back to a page every design has once the only artboard with the page chosen is taken off', async () => {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await answer(0);
+    await answer(1, 'no-about');
+    await answer(2, 'no-about');
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(3);
+    const select = page.getByLabel('Page');
+    await select.selectOption('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5, 'missing');
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
+    await expect.poll(() => select.inputValue()).toBe('p_home');
+    expect(await select.locator('option').allTextContents()).toEqual(['Home (/)']);
   });
 });

@@ -31,6 +31,10 @@ export type BranchPreviewState =
   | { kind: 'missing'; message: string; pages: SavedVersionPageInfo[] }
   | { kind: 'failed'; reason: BranchPreviewRefusal | 'error'; message: string };
 
+/** Whether two asks are for the same page. */
+const samePage = (a: BranchPreviewPage, b: BranchPreviewPage): boolean =>
+  a === b || (!!a && !!b && ('pageId' in a ? 'pageId' in b && a.pageId === b.pageId : 'route' in b && a.route === b.route));
+
 export class BranchPreviewLoader {
   private handle: string | null = null;
   private page: BranchPreviewPage = null;
@@ -41,6 +45,8 @@ export class BranchPreviewLoader {
   private era = 0;
   /** A handle main no longer knows was let go of, and asked again without one: once per run of them. */
   private renewed = false;
+  /** The page asked for when the preview shown now was prepared. */
+  private shownFor: BranchPreviewPage | undefined = undefined;
   state: BranchPreviewState = { kind: 'preparing' };
 
   constructor(
@@ -88,13 +94,14 @@ export class BranchPreviewLoader {
     this.busy = true;
     this.again = false;
     const era = this.era;
+    const page = this.page;
     const request: BranchPagePreviewRequest = { source: this.source, page: this.page, ...(this.handle ? { handle: this.handle } : {}) };
     if (this.state.kind !== 'shown') this.set({ kind: 'preparing' });
     void this.calls
       .prepare(request, this.opening)
       .then(
-        (r) => this.answered(r, era),
-        (e: unknown) => this.answered(null, era, e)
+        (r) => this.answered(r, era, page),
+        (e: unknown) => this.answered(null, era, page, e)
       )
       .finally(() => {
         this.busy = false;
@@ -102,26 +109,32 @@ export class BranchPreviewLoader {
       });
   }
 
-  private answered(r: BranchPagePreview | null, era: number, error?: unknown): void {
+  private answered(r: BranchPagePreview | null, era: number, page: BranchPreviewPage, error?: unknown): void {
     const handle = r && 'handle' in r && typeof r.handle === 'string' ? r.handle : null;
     // Gone, or prepared on a server that has stopped since: whatever it holds is let go of.
     if (this.disposed || era !== this.era) {
       if (handle && handle !== this.handle) this.let(handle);
       return;
     }
+    // Another page was chosen while this one was prepared: its handle is kept for that one, which is asked next, and
+    // nothing of this one is shown.
+    const current = samePage(page, this.page);
     if (!r) {
-      this.fail('error', `The page could not be prepared: ${error instanceof Error ? error.message : String(error)}`);
+      if (current) this.fail('error', `The page could not be prepared: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     if (r.ok) {
       this.handle = r.handle;
       this.renewed = false;
+      if (!current) return;
+      this.shownFor = page;
       this.set({ kind: 'shown', key: r.key, path: r.path, stateRef: r.stateRef, pageId: r.pageId, pages: r.pages });
       return;
     }
     if (r.reason === 'page-missing') {
       this.handle = r.handle;
       this.renewed = false;
+      if (!current) return;
       this.set({ kind: 'missing', message: r.message, pages: r.pages });
       return;
     }
@@ -133,8 +146,10 @@ export class BranchPreviewLoader {
       this.again = true;
       return;
     }
-    // A preparation that failed after one showed leaves that one shown, while main still holds it.
-    if (handle && this.state.kind === 'shown') return;
+    if (!current) return;
+    // A preparation of the page shown that failed leaves it shown, while main still holds it; one of another page
+    // says so, rather than leave the last page showing under the new one's name.
+    if (handle && this.state.kind === 'shown' && this.shownFor !== undefined && samePage(this.shownFor, page)) return;
     this.fail(r.reason, r.message);
   }
 

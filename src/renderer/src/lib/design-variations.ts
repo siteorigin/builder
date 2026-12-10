@@ -104,15 +104,20 @@ export function firstSelection(members: readonly FamilyMember[], onCanvas: strin
  */
 export function keptSelection(selected: readonly string[], members: readonly FamilyMember[], onCanvas: string | null): string[] {
   const kept = members.filter((c) => selected.includes(c.id)).map((c) => c.id);
-  return kept.length ? kept : firstSelection(members, onCanvas);
+  if (!kept.length) return firstSelection(members, onCanvas);
+  if (kept.length >= MIN_ARTBOARDS) return kept;
+  // One that went (deleted) leaves too few to compare: the first choice makes up the rest.
+  const more = firstSelection(members, onCanvas).filter((id) => !kept.includes(id));
+  const next = new Set([...kept, ...more.slice(0, MIN_ARTBOARDS - kept.length)]);
+  return members.filter((c) => next.has(c.id)).map((c) => c.id);
 }
 
 /**
- * A branch put on or taken off the stage: never past MAX_ARTBOARDS, and never down to none. Null when the change isn't
- * allowed, so the control says why.
+ * A branch put on or taken off the stage: never past MAX_ARTBOARDS, and never below MIN_ARTBOARDS. Null when the change
+ * isn't allowed, so the control says why.
  */
 export function toggledSelection(selected: readonly string[], id: string, members: readonly FamilyMember[]): string[] | null {
-  if (selected.includes(id)) return selected.length > 1 ? selected.filter((s) => s !== id) : null;
+  if (selected.includes(id)) return selected.length > MIN_ARTBOARDS ? selected.filter((s) => s !== id) : null;
   if (selected.length >= MAX_ARTBOARDS) return null;
   const next = new Set([...selected, id]);
   return members.filter((c) => next.has(c.id)).map((c) => c.id);

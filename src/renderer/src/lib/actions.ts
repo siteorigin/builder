@@ -41,6 +41,7 @@ import {
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
+import { assetsExpandedShown } from './asset-view';
 import { familyMembers, familyOf, hasBranches } from './design-variations';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -2765,8 +2766,15 @@ export async function openDesignVariations(): Promise<boolean> {
   if (!c || !opening) return false;
   const listed = await api.ai.conversations().catch(() => null);
   const s = getState();
-  // The author moved on meanwhile: to another conversation, or another project.
-  if (s.snapshot?.workspaceKey !== opening || s.conversation?.id !== c.id) return false;
+  // The author moved on meanwhile: to another conversation or project, or to a view the stage would take away.
+  if (
+    s.snapshot?.workspaceKey !== opening ||
+    s.conversation?.id !== c.id ||
+    activeWorkspace(s) !== activeWorkspace(asked) ||
+    assetsExpandedShown(s) !== assetsExpandedShown(asked) ||
+    s.componentPreview !== asked.componentPreview
+  )
+    return false;
   if (!listed) {
     toast('Could not read this project’s conversations, so their branches can’t be compared.', 'error');
     return false;
@@ -2776,7 +2784,8 @@ export async function openDesignVariations(): Promise<boolean> {
     return false;
   }
   const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};
-  setState({ ...uncover, assetsExpanded: null, aiOpen: true, designVariations: { opening, family: familyOf(c) } });
+  // A theme component shown over the canvas makes way for it, as it would for the canvas.
+  setState({ ...uncover, assetsExpanded: null, componentPreview: null, aiOpen: true, designVariations: { opening, family: familyOf(c) } });
   return true;
 }
 

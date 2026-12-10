@@ -21,7 +21,7 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
   const s = getState();
   if (s.leaving || s.screen !== 'editor' || canvasCovered(activeWorkspace(s))) return false;
   // Design Variations over the canvas (#5175) zooms its own artboards; the canvas under it takes no other command.
-  if (designVariationsShown(s)) return command.startsWith('zoom-') ? boardZoom(command as BoardZoomCommand) : false;
+  if (designVariationsShown(s)) return command.startsWith('zoom-') ? boardZoom(command as BoardZoomCommand, 'variations') : false;
   switch (command) {
     case 'zoom-in':
     case 'zoom-out': {

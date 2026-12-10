@@ -70,16 +70,34 @@ describe('a branch preview loader', () => {
 
   it('asks one at a time, and only the latest of what was asked meanwhile', async () => {
     const main = fakeMain();
-    const { l } = loader(main);
+    const { l, states } = loader(main);
     l.show(null);
     l.show({ pageId: 'about' });
     l.refresh();
     l.show({ pageId: 'home' });
     expect(main.asked).toHaveLength(1);
     await main.asked[0]!.answer(shown('h1', 'k1'));
+    // The page asked for first is no longer the one chosen: nothing of it is shown.
     expect(main.asked).toHaveLength(2);
+    expect(new Set(states.map((s) => s.kind))).toEqual(new Set(['preparing']));
     expect(main.asked[1]!.request.page).toEqual({ pageId: 'home' });
     expect(main.asked[1]!.request.handle).toBe('h1');
+    await main.asked[1]!.answer(shown('h1', 'k2'));
+    expect(states.at(-1)).toMatchObject({ kind: 'shown', key: 'k2' });
+  });
+
+  it('says another page could not be prepared, rather than leave the last one shown under its name', async () => {
+    const main = fakeMain();
+    const { l, states } = loader(main);
+    l.show({ pageId: 'home' });
+    await main.asked[0]!.answer(shown('h1', 'k1'));
+    l.show({ pageId: 'about' });
+    await main.asked[1]!.answer({ ok: false, reason: 'prepare-failed', message: 'Disk full', handle: 'h1' });
+    expect(states.at(-1)).toEqual({ kind: 'failed', reason: 'prepare-failed', message: 'Disk full' });
+    // Main still holds the handle: the next ask is under it, and nothing was let go of.
+    l.show({ pageId: 'home' });
+    expect(main.asked[2]!.request.handle).toBe('h1');
+    expect(main.released).toEqual([]);
   });
 
   it('lets go of a handle that arrives after the artboard went, in the opening it was asked in', async () => {
@@ -135,8 +153,12 @@ describe('a branch preview loader', () => {
     expect(states.at(-1)).toEqual({ kind: 'preparing' });
     l.show(null);
     // The new server's preparation waits for the one still on its way, which is no use any more.
-    await main.asked[1]!.answer(shown('h1', 'k2'));
+    await main.asked[1]!.answer(shown('stale', 'k2'));
     expect(states.at(-1)).toEqual({ kind: 'preparing' });
+    expect(main.released).toEqual([
+      ['h1', 'w1'],
+      ['stale', 'w1']
+    ]);
     expect(main.asked).toHaveLength(3);
     expect(main.asked[2]!.request.handle).toBeUndefined();
     await main.asked[2]!.answer(shown('h2', 'k3'));

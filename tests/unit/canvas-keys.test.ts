@@ -29,7 +29,8 @@ let canvasKeyFree: (e: { target: unknown; defaultPrevented: boolean; isComposing
 let shortcutReference: (platform: string, askAi: string) => Group[];
 let controlShortcut: (id: string, platform: string, askAi: string) => { keys: string[]; aria?: string } | undefined;
 let getState: () => Record<string, any>;
-let holdBoardZoom: (h: (command: string) => void) => () => void;
+let holdBoardZoom: (owner: 'studio' | 'variations', h: (command: string) => void) => () => void;
+let boardZoom: (command: string, owner?: 'studio' | 'variations') => boolean;
 let setState: (patch: Record<string, unknown>) => void;
 const saveLocalState = vi.fn(async () => undefined);
 
@@ -44,7 +45,7 @@ beforeAll(async () => {
   ({ runCanvasCommand, canvasKeyFree } = await load('../../src/renderer/src/lib/canvas-commands'));
   ({ shortcutReference, controlShortcut } = await load('../../src/renderer/src/lib/shortcut-reference'));
   ({ getState, setState } = await load('../../src/renderer/src/store'));
-  ({ holdBoardZoom } = await load('../../src/renderer/src/lib/board-zoom'));
+  ({ holdBoardZoom, boardZoom } = await load('../../src/renderer/src/lib/board-zoom'));
 });
 
 const chord = (over: Partial<ShortcutChord> = {}): ShortcutChord => ({
@@ -169,7 +170,7 @@ describe('a canvas command', () => {
 
   it('zooms Component Studio’s board, not the canvas under it, while the board holds the zoom keys (#4534)', () => {
     const board: string[] = [];
-    const release = holdBoardZoom((command) => board.push(command));
+    const release = holdBoardZoom('studio', (command) => board.push(command));
     for (const c of ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const) expect(runCanvasCommand(c)).toBe(true);
     expect(board).toEqual(['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100']);
     expect(getState().zoom).toBe('fit');
@@ -180,6 +181,22 @@ describe('a canvas command', () => {
     expect(runCanvasCommand('zoom-100')).toBe(true);
     expect(getState().zoom).toBe(1);
     expect(board).toHaveLength(4);
+  });
+
+  it('gives the zoom keys to the board that shows, not one mounted under it since (#5175)', () => {
+    const stage: string[] = [];
+    const studio: string[] = [];
+    const releaseStage = holdBoardZoom('variations', (command) => stage.push(command));
+    // Component Studio's board mounted under Design Variations, after it.
+    const releaseStudio = holdBoardZoom('studio', (command) => studio.push(command));
+    expect(boardZoom('zoom-in', 'variations')).toBe(true);
+    expect(boardZoom('zoom-fit')).toBe(true);
+    expect(stage).toEqual(['zoom-in']);
+    expect(studio).toEqual(['zoom-fit']);
+    releaseStage();
+    expect(boardZoom('zoom-out', 'variations')).toBe(false);
+    releaseStudio();
+    expect(boardZoom('zoom-out')).toBe(false);
   });
 
   it('fits the canvas to the window and shows it at 100%', () => {

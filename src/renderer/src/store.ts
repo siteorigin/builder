@@ -728,6 +728,11 @@ export interface State {
    * another workspace or Assets widened covers the canvas.
    */
   designVariations: { opening: string; family: string } | null;
+  /**
+   * Counts the changes made in the editor to the project's list of conversations (a rename, a delete): what keeps its
+   * own copy of the list (Design Variations, its toggle in the chat) reads it again as it moves.
+   */
+  conversationsEdited: number;
   componentPreview: {
     opening: string;
     id: string;
@@ -1300,6 +1305,7 @@ const live = create<State>((set) => ({
   componentPreview: null,
   assetsExpanded: null,
   designVariations: null,
+  conversationsEdited: 0,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -1929,10 +1935,11 @@ export const setState = (p: Partial<State>) => {
   )
     p = { ...p, assetsExpanded: null };
   // Design Variations goes as the project changes, as the chat moves to a conversation of another family, and as a
-  // workspace or Assets widened takes the centre (#5175).
+  // workspace, Assets widened or a theme component opened takes the centre (#5175).
   if (before.designVariations && !('designVariations' in p)) {
     const after = { ...before, ...p };
     if (
+      (!!after.componentPreview && after.componentPreview !== before.componentPreview) ||
       after.snapshot?.workspaceKey !== before.designVariations.opening ||
       !after.conversation ||
       familyOf(after.conversation) !== before.designVariations.family ||

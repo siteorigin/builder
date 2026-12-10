@@ -27,6 +27,7 @@ import { BranchPreviewLoader, type BranchPreviewState } from '../lib/branch-prev
 import {
   ARTBOARD_GAP,
   MAX_ARTBOARDS,
+  MIN_ARTBOARDS,
   VARIATION_WIDTHS,
   baselineOf,
   familyMembers,
@@ -53,8 +54,11 @@ const LABEL = 34;
 const BAR_ROOM = 52;
 /** How long a run of saves and replies settles before the branches' heads are prepared again. */
 const SETTLE_MS = 300;
-/** How long an artboard's report of where it is scrolled may be the echo of a scroll it was asked to follow. */
-const ECHO_MS = 400;
+/**
+ * How long an artboard's report of where it is scrolled may be the echo of a scroll it was asked to make, and how long
+ * the stage settles after its pages are laid out again.
+ */
+const ECHO_MS = 1000;
 
 /** The calls an artboard's loader makes, in the opening it was made for. */
 const calls = {
@@ -106,6 +110,7 @@ export function DesignVariations() {
   // The family as main lists it: read as the stage opens, as the chat moves to another of its conversations, and as a
   // reply ends (a title it gave, a branch forked meanwhile).
   const [listed, setListed] = useState(0);
+  const edited = useStore((s) => s.conversationsEdited);
   useEffect(() => {
     if (!conversation || !opening) return;
     let live = true;
@@ -113,6 +118,8 @@ export function DesignVariations() {
       (r) => {
         if (!live || getState().snapshot?.workspaceKey !== opening) return;
         const family = familyMembers(conversation, r.list);
+        // Its branches deleted but one: nothing is left to compare.
+        if (!hasBranches(family)) return closeDesignVariations();
         setMembers(family);
         setSelected((was) => (was.length ? keptSelection(was, family, onCanvas) : firstSelection(family, onCanvas)));
       },
@@ -123,7 +130,7 @@ export function DesignVariations() {
     };
     // The conversation's own changes (a message, a title) are read with the list on a reply's end, not on each.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversation?.id, opening, listed]);
+  }, [conversation?.id, opening, listed, edited]);
 
   // A reply that ended, in any of the family's branches, may have moved its head (and given it a title); a save of the
   // project moves the head of the branch on the canvas. Both are settled into one round of preparing, which main
@@ -179,10 +186,14 @@ export function DesignVariations() {
   );
 
   const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
-  // The page shown is one some design has: the canvas's page, else the first one listed, once any is.
+  // The page shown is one some design has: the canvas's page, else the first one listed, once any is. One that none of
+  // the designs shown has any more (the board that had it taken off) gives way to the first, once every board has
+  // said what it has.
+  const listedAll = boards.length > 0 && boards.every((b) => !!pagesOf[b.key]);
   useEffect(() => {
-    if (page === null && pages.length) setPage(pages[0]!.id);
-  }, [page, pages]);
+    if (!pages.length) return;
+    if (page === null || (listedAll && !pages.some((p) => p.id === page))) setPage(pages[0]!.id);
+  }, [page, pages, listedAll]);
   const asked: BranchPreviewPage = page ? { pageId: page } : null;
 
   // Laid out at the stage's width, as large as fits the room (Fit) or at the scale the author set.
@@ -207,7 +218,7 @@ export function DesignVariations() {
   const frameHeight = Math.max(120, room.h - 2 * ARTBOARD_GAP - LABEL - BAR_ROOM);
   useEffect(
     () =>
-      holdBoardZoom((command) => {
+      holdBoardZoom('variations', (command) => {
         if (command === 'zoom-fit') return setZoom('fit');
         if (command === 'zoom-100') return setZoom(1);
         const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
@@ -221,34 +232,43 @@ export function DesignVariations() {
 
   // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads
   // (where the editor hears it: a preview on another site keeps its pointer to itself), and so does one that scrolls
-  // when it wasn't just asked to follow (by the wheel, the keyboard or the page's own link). What a follower reports of
-  // being moved is no lead of its own, even where its page is shorter and stops short.
+  // when it wasn't just asked to (by the keyboard or the page's own link), except while the stage settles after a new
+  // width or Sync scroll turned on, when every page may move as it lays out again. What an artboard reports of being
+  // moved as it was asked (followed, or a page loaded where the others are) is no lead of its own, the leader's
+  // included, even where its page is shorter and stops short.
   const leader = useRef<string | null>(null);
   const followers = useRef(new Map<string, (y: number) => void>());
-  /** Until when each artboard's reports are the echo of a scroll it was asked to follow. */
+  /** Until when each artboard's next report of a move is the echo of one it was asked to make. */
   const echoes = useRef(new Map<string, number>());
   /** Where the leader was last scrolled to: a page loaded later (a head prepared again) starts there. */
   const sharedY = useRef(0);
-  useEffect(() => {
-    sharedY.current = 0;
-  }, [page, width]);
+  /** Until when only the artboard the author is in can lead. */
+  const settling = useRef(0);
   const syncRef = useRef(sync);
   syncRef.current = sync;
+  const laidOut = useRef(false);
+  useEffect(() => {
+    sharedY.current = 0;
+    if (laidOut.current) settling.current = performance.now() + ECHO_MS;
+    laidOut.current = true;
+  }, [page, width, sync]);
   /** Where each artboard last said it was scrolled: a report that moved nothing (a new width, a hover) is no scroll. */
   const lastY = useRef(new Map<string, number>());
   const scrolled = (key: string, y: number) => {
     // A page starts at its top.
     const was = lastY.current.get(key) ?? 0;
     lastY.current.set(key, y);
-    if (!syncRef.current || Math.abs(was - y) < 1) return;
+    if (Math.abs(was - y) < 1) return;
     const now = performance.now();
+    if ((echoes.current.get(key) ?? 0) > now) return void echoes.current.delete(key);
+    if (!syncRef.current) return;
     if (leader.current !== key) {
-      if ((echoes.current.get(key) ?? 0) > now) return;
+      if (now < settling.current) return;
       leader.current = key;
     }
     sharedY.current = y;
     for (const [k, follow] of followers.current) {
-      if (k === key) continue;
+      if (k === key || Math.abs((lastY.current.get(k) ?? 0) - y) < 1) continue;
       echoes.current.set(k, now + ECHO_MS);
       follow(y);
     }
@@ -263,11 +283,12 @@ export function DesignVariations() {
   const close = () => closeDesignVariations();
   const openChat = (id: string) => {
     if (!opening) return;
-    void openThread(api.ai.openConversation(id), opening).then(
+    // The chat brought forward with it, where another panel had taken its place.
+    void openThread(api.ai.openConversation(id), opening, () => ({ aiOpen: true })).then(
       (shown) => {
         if (!shown) return;
-        // The chat's message box, ready for a follow-up to this branch.
-        document.querySelector<HTMLTextAreaElement>('#editor-ai .composer-field textarea')?.focus();
+        // The chat's message box, ready for a follow-up to this branch, once the panel shows.
+        requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer-field textarea')?.focus());
       },
       (e: Error) => toast(e.message || 'Could not open that conversation.', 'error')
     );
@@ -281,9 +302,12 @@ export function DesignVariations() {
       toggle: true,
       badge: c.id === onCanvas ? 'On canvas' : undefined,
       ariaLabel: c.id === onCanvas ? `${c.title}, on canvas` : undefined,
-      disabled: !selected.includes(c.id) && selected.length >= MAX_ARTBOARDS,
-      description:
-        !selected.includes(c.id) && selected.length >= MAX_ARTBOARDS
+      disabled: toggledSelection(selected, c.id, family) === null,
+      description: selected.includes(c.id)
+        ? selected.length <= MIN_ARTBOARDS
+          ? `The stage compares ${MIN_ARTBOARDS} branches at least: put another on first.`
+          : undefined
+        : selected.length >= MAX_ARTBOARDS
           ? `The stage shows ${MAX_ARTBOARDS} branches at most: take one off first.`
           : undefined,
       onSelect: () => {
@@ -388,6 +412,7 @@ export function DesignVariations() {
               onScrolled={(y) => scrolled(b.key, y)}
               follow={(fn) => {
                 lastY.current.delete(b.key);
+                if (!fn) echoes.current.delete(b.key);
                 if (fn) followers.current.set(b.key, fn);
                 else followers.current.delete(b.key);
               }}
@@ -449,6 +474,8 @@ export function useFamilyBranches(conversation: FamilyMember | null, opening: st
   const key = conversation && opening ? `${opening}\n${conversation.id}` : null;
   const asked = useRef(conversation);
   asked.current = conversation;
+  // Read again as a conversation is renamed or deleted in the editor.
+  const edited = useStore((s) => s.conversationsEdited);
   useEffect(() => {
     const c = asked.current;
     if (!key || !c) return;
@@ -460,7 +487,7 @@ export function useFamilyBranches(conversation: FamilyMember | null, opening: st
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, edited]);
   return !!key && known?.key === key && known.yes;
 }
 
@@ -560,8 +587,8 @@ function Artboard({
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, frame.current, origin, session, view);
       if (!m) return;
-      view = viewAfter(m, view);
       if (m.type === 'rects' && live) {
+        view = viewAfter(m, view);
         const y = (m.payload as { viewport?: { scrollY?: unknown } }).viewport?.scrollY;
         if (typeof y === 'number' && Number.isFinite(y)) scrolledTo.current(y);
         return;
@@ -570,13 +597,16 @@ function Artboard({
       // Only the page prepared for this frame speaks for it.
       const p = m.payload as { preview?: { key?: unknown; mounted?: unknown; error?: unknown } };
       if (!p.preview || p.preview.key !== shownKey) return;
+      view = viewAfter(m, view);
       // Shown as visitors see it, with nothing of the editor's on it.
       postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
+      clearTimeout(deadline);
       if (p.preview.mounted === false)
-        setProblem(
+        return void setProblem(
           typeof p.preview.error === 'string' ? `The page could not be shown: ${p.preview.error}` : 'The page could not be shown.'
         );
-      clearTimeout(deadline);
+      // Loaded after all, past the time it was given.
+      setProblem(null);
       live = true;
       // Where the others are, with Sync scroll on.
       const y = start.current();
@@ -628,7 +658,14 @@ function Artboard({
           </Tooltip>
         )}
       </div>
-      <div className="variations-frame" style={{ width: cardWidth, height }} onPointerEnter={onLead} onFocus={onLead} onWheel={onLead}>
+      <div
+        className="variations-frame"
+        style={{ width: cardWidth, height }}
+        tabIndex={-1}
+        onPointerEnter={onLead}
+        onFocus={onLead}
+        onWheel={onLead}
+      >
         {framed && !missing && (
           <iframe
             key={framed.session}

@@ -43,6 +43,11 @@ describe('a conversation’s family', () => {
     expect(familyMembers(bold, list).map((c) => c.id)).toEqual(['root', 'coastal', 'bold', 'bold-dark']);
   });
 
+  it('puts its first conversation first, even a fork dated before it', () => {
+    const early = member('early', '2026-11-30', '2026-11-30', 'root');
+    expect(familyMembers(root, [early, ...list]).map((c) => c.id)).toEqual(['root', 'early', 'coastal', 'bold', 'bold-dark']);
+  });
+
   it('counts the open conversation even when the list doesn’t have it yet', () => {
     const fresh = member('fresh', '2026-12-10', '2026-12-10', 'root');
     expect(familyMembers(fresh, list).map((c) => c.id)).toEqual(['root', 'coastal', 'bold', 'bold-dark', 'fresh']);
@@ -62,20 +67,24 @@ describe('the branches the stage shows', () => {
   it('opens on the branch on the canvas and the ones continued most recently, in the family’s order', () => {
     expect(firstSelection(family, 'bold')).toEqual(['coastal', 'bold', 'bold-dark']);
     expect(firstSelection(family, 'bold')).toHaveLength(FIRST_ARTBOARDS);
+    // The least recently continued one, when it is on the canvas, is among them.
+    expect(firstSelection(family, 'root')).toEqual(['root', 'coastal', 'bold-dark']);
     // With none of the family on the canvas, the most recent ones.
     expect(firstSelection(family, null)).toEqual(['coastal', 'bold', 'bold-dark']);
   });
 
   it('keeps what the author chose as the family changes, and starts again once none of it is left', () => {
     const fewer = family.filter((c) => c.id !== 'bold');
-    expect(keptSelection(['bold', 'bold-dark'], fewer, 'root')).toEqual(['bold-dark']);
+    expect(keptSelection(['bold', 'bold-dark', 'root'], fewer, 'root')).toEqual(['root', 'bold-dark']);
+    // Down to one, the first choice makes up the two it compares at least.
+    expect(keptSelection(['bold', 'bold-dark'], fewer, 'root')).toEqual(['root', 'bold-dark']);
     expect(keptSelection(['bold'], fewer, 'root')).toEqual(firstSelection(fewer, 'root'));
   });
 
-  it('takes a branch on or off, never past the most it shows nor down to none', () => {
+  it('takes a branch on or off, never past the most it shows nor below the fewest it compares', () => {
     expect(toggledSelection(['root', 'bold'], 'coastal', family)).toEqual(['root', 'coastal', 'bold']);
-    expect(toggledSelection(['root', 'bold'], 'bold', family)).toEqual(['root']);
-    expect(toggledSelection(['root'], 'root', family)).toBeNull();
+    expect(toggledSelection(['root', 'coastal', 'bold'], 'bold', family)).toEqual(['root', 'coastal']);
+    expect(toggledSelection(['root', 'bold'], 'bold', family)).toBeNull();
     const five = [...family, member('fifth', '2026-12-09', '2026-12-09', 'root')];
     const full = five.slice(0, MAX_ARTBOARDS).map((c) => c.id);
     expect(toggledSelection(full, 'fifth', five)).toBeNull();

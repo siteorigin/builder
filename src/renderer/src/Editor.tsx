@@ -409,8 +409,14 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
       setState({ assetsExpanded: null });
     }
     // Design Variations goes back to the single canvas (#5175), keeping the page's selection under it.
-    else if (designVariationsShown(s) && !openMenus.count && !openDialogs.length) closeDesignVariations();
-    else if (covered) return true;
+    else if (designVariationsShown(s) && !openMenus.count && !openDialogs.length) {
+      // From inside an artboard's page, a first Escape is the page's too (a lightbox it closes): it steps out to the
+      // artboard, and the next leaves the stage.
+      const frame =
+        document.activeElement instanceof HTMLIFrameElement ? document.activeElement.closest<HTMLElement>('.variations-frame') : null;
+      if (frame) frame.focus();
+      else closeDesignVariations();
+    } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
       if (s.openPin) closePin(true);

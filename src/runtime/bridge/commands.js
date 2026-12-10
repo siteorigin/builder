@@ -2,7 +2,7 @@
 // Commands from the editor
 // ---------------------------------------------------------------------------
 
-import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
+import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
@@ -421,9 +421,10 @@ export function installCommands() {
             break;
           case 'syncScroll': {
             // Design Variations' artboards scrolled together (#5175): this page follows the one the author scrolls, to
-            // as far down as it goes. Asked about a page this frame has since left, it moves nothing here.
-            const y = Number(m.payload.y);
-            if (!Number.isFinite(y) || leftBehind(m)) break;
+            // as far down as it goes. Asked about a page this frame has since left, or without a number, it moves nothing
+            // here; nor does the canvas, which is never one of them.
+            const y = m.payload.y;
+            if (!measuring || typeof y !== 'number' || !Number.isFinite(y) || leftBehind(m)) break;
             window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
             break;
           }

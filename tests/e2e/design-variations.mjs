@@ -176,6 +176,8 @@ try {
   );
   await stage().getByRole('radio', { name: 'Desktop' }).click();
   await eventually(async () => assert.equal(await (await artboard(rootId)).evaluate(() => innerWidth), 1280));
+  // The page the author scrolls has their focus (a page on another site keeps its pointer to itself).
+  await card(rootId).locator('iframe').focus();
   const tallest = await (await artboard(rootId)).evaluate(() => document.documentElement.scrollHeight - innerHeight);
   const to = Math.min(400, tallest);
   assert.ok(to > 0, 'the page scrolls');
@@ -200,11 +202,27 @@ try {
   await page().screenshot({ path: `${SHOTS}/design-variations-dark.png` });
 
   step('Escape goes back to the single canvas');
-  // From one of its own controls: the closed page picker.
+  // From inside an artboard's page: the first Escape is the page's too, and steps out to the artboard.
+  await card(coastalId).locator('iframe').click();
+  await eventually(async () => assert.equal(await page().evaluate(() => document.activeElement?.tagName), 'IFRAME'));
+  await page().keyboard.press('Escape');
+  await eventually(async () =>
+    assert.equal(await page().evaluate(() => document.activeElement?.classList.contains('variations-frame')), true)
+  );
+  assert.equal(await stage().count(), 1, 'still comparing');
+  await page().keyboard.press('Escape');
+  await stage().waitFor({ state: 'detached' });
+  const toggle = page().locator('[data-design-variations-toggle]');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  // The chat's toggle opens it again, and closes it; so does Escape from one of its own controls.
+  await toggle.click();
+  await stage().waitFor();
+  await toggle.click();
+  await stage().waitFor({ state: 'detached' });
+  await toggle.click();
   await stage().getByLabel('Page').focus();
   await page().keyboard.press('Escape');
   await stage().waitFor({ state: 'detached' });
-  assert.equal(await page().locator('[data-design-variations-toggle]').getAttribute('aria-pressed'), 'false');
   await page().locator('.canvas-holder').waitFor();
   assert.equal(await page().locator('.canvas-holder').getAttribute('inert'), null, 'the canvas takes input again');
 
