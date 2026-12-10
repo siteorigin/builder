@@ -7,7 +7,16 @@ import { createStarterState, starterBaseTokens } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
-import { FIRST_STEPS, firstStepsDone, firstStepsStart, headingTarget, readFirstSteps, type FirstStepsRecord } from '@shared/first-steps';
+import {
+  FIRST_STEPS,
+  FIRST_STEPS_GROWN_BY,
+  firstStepsDone,
+  firstStepsFolded,
+  firstStepsStart,
+  headingTarget,
+  readFirstSteps,
+  type FirstStepsRecord
+} from '@shared/first-steps';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
@@ -255,6 +264,35 @@ describe('Get started', () => {
     expect(firstStepsDone(s, { ...recordOf(s), previewed: true }).publish).toBe(false);
     expect(firstStepsDone(s, { ...recordOf(s), online: true }).publish).toBe(true);
     expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), online: true })))?.online).toBe(true);
+  });
+
+  it('folds itself once the site grows past its start, until the author chooses (#5315)', () => {
+    const s = fresh();
+    const record = recordOf(s);
+    const withPages = (n: number) =>
+      applyOperations(
+        s,
+        Array.from({ length: n }, (_, i) => ({ type: 'page.create' as const, title: `Detail ${i + 1}`, route: `/services/detail-${i + 1}/` }))
+      ).state;
+    expect(firstStepsFolded(s, record)).toBe(false);
+    // The page step's one page leaves it open; several past the starter's fold it.
+    expect(firstStepsFolded(withPages(1), record)).toBe(false);
+    expect(firstStepsFolded(withPages(FIRST_STEPS_GROWN_BY - 1), record)).toBe(false);
+    expect(firstStepsFolded(withPages(FIRST_STEPS_GROWN_BY), record)).toBe(true);
+    expect(firstStepsFolded(withPages(15), record)).toBe(true);
+    // Going online folds it however few pages there are.
+    expect(firstStepsFolded(s, { ...record, online: true })).toBe(true);
+    // The author's own choice stands either way.
+    expect(firstStepsFolded(withPages(15), { ...record, online: true, folded: false })).toBe(false);
+    expect(firstStepsFolded(s, { ...record, folded: true })).toBe(true);
+  });
+
+  it('keeps a fold the author never chose unset in the workspace file (#5315)', () => {
+    const s = fresh();
+    expect(readFirstSteps(JSON.parse(JSON.stringify(recordOf(s))))?.folded).toBeUndefined();
+    expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), folded: false })))?.folded).toBe(false);
+    expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), folded: true })))?.folded).toBe(true);
+    expect(readFirstSteps({ ...recordOf(s), folded: 'yes' })?.folded).toBeUndefined();
   });
 
   it('reads a record back from the workspace file, and nothing that is not one', () => {

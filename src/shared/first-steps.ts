@@ -31,7 +31,8 @@ export interface FirstStepsRecord {
   previewed?: boolean;
   /** The site was put online: a publish to a host or a Git repository, or a website export (not the editable project). */
   online?: boolean;
-  /** Folded to its heading; the list comes back with its toggle. */
+  /** Folded to its heading by the author (true) or opened by them (false); unset, it folds itself as the site grows
+   *  (firstStepsFolded). */
   folded?: boolean;
   /** Hidden for good: the list never shows in this project again. */
   hidden?: boolean;
@@ -165,6 +166,19 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord): R
   };
 }
 
+/** How many pages past the starter's a site has before Get started folds itself (#5315). */
+export const FIRST_STEPS_GROWN_BY = 3;
+
+/**
+ * Whether the list shows folded to its heading (#5315): as the author last left it, and until they choose, once the
+ * site is past starting out (online, or several pages beyond the starter's), so a growing site's pages keep the room.
+ * One page added for the step leaves it open, and removing pages again before going online opens it again.
+ */
+export function firstStepsFolded(state: ProjectState, record: FirstStepsRecord): boolean {
+  if (record.folded !== undefined) return record.folded;
+  return !!record.online || Object.keys(state.pages).length >= record.start.pages.length + FIRST_STEPS_GROWN_BY;
+}
+
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : null);
 
 /** A record read back from the workspace file, or null for anything that is not one. */
@@ -191,7 +205,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
     start: { themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
     previewed: v.previewed === true,
     online: v.online === true,
-    folded: v.folded === true,
+    folded: typeof v.folded === 'boolean' ? v.folded : undefined,
     hidden: v.hidden === true
   };
 }
