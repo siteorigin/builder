@@ -115,12 +115,16 @@ function insideClear(at: AddAt, b: AddBox, h: number, headers: AddBox[]): AddAt 
   // The part of the container a header leaves showing in the button's column, taken off its top or its foot (one
   // header can sit right under another, so until nothing more is taken). Less of it than the button's clearance each
   // way, and it is not drawn, even where a short container's button would hang clear of the header from the sliver.
+  // The column is the button's width where it meets the container: a button hung beside a short one reaches only a
+  // little across it, and a header beside the container leaves all of it showing.
+  const from = Math.max(at.left - reach, b.left);
+  const to = Math.min(at.left + reach, b.left + b.width);
   let top = Math.max(0, b.top);
   let foot = Math.min(h, b.top + b.height);
-  for (let taken = true; taken && top < foot;) {
+  for (let taken = true; taken && top < foot && from < to;) {
     taken = false;
     for (const r of headers) {
-      if (at.left + reach <= r.left || at.left - reach >= r.left + r.width) continue;
+      if (to <= r.left || from >= r.left + r.width) continue;
       if (r.top <= top && top < r.top + r.height) [top, taken] = [r.top + r.height, true];
       if (r.top < foot && foot <= r.top + r.height) [foot, taken] = [r.top, true];
     }

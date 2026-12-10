@@ -144,6 +144,21 @@ describe('a container’s own Add button and the site header (#5224)', () => {
       { ...header, top: 50, height: 50 }
     ];
     expect(placeAdd('inside', short(70), frame, false, stacked)).toBeNull();
+    // The same two listed lower first, a narrow container starting under the upper: its top is taken off twice,
+    // leaving 37px, and its button hung beside it is not drawn.
+    expect(placeAdd('inside', { left: 0, top: 30, width: 40, height: 107 }, frame, false, [...stacked].reverse())).toBeNull();
+    expect(placeAdd('inside', { left: 0, top: 30, width: 40, height: 108 }, frame, false, [...stacked].reverse())).toEqual({
+      left: 53.5,
+      top: 151.5
+    });
+  });
+
+  it('keeps a short container’s button hung beside it when a header beside the container leaves it all showing', () => {
+    const row = { left: 100, top: 20, width: 200, height: 50 };
+    expect(placeAdd('inside', row, frame, false, [{ left: 301, top: 0, width: 499, height: 60 }])).toEqual({ left: 313.5, top: 83.5 });
+    expect(placeAdd('inside', row, frame, true, [{ left: 0, top: 0, width: 99, height: 60 }])).toEqual({ left: 86.5, top: 83.5 });
+    // A header over the container itself still hides it.
+    expect(placeAdd('inside', row, frame, false, [{ left: 280, top: 0, width: 520, height: 60 }])).toBeNull();
   });
 
   it('keeps one beside a header it does not reach', () => {
