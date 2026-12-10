@@ -473,6 +473,10 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     });
     expect(env.opened).toEqual([]);
     expect(env.orch.conversation?.messages ?? []).toEqual([]);
+    // A model on a server of the author's own may still answer: it is sent, wherever that server is.
+    const lan = { provider: 'local' as const, model: 'builder-2b', localServer: 'http://10.0.0.5:8080/v1' };
+    expect(await env.orch.send('Rewrite the hero heading', ctx, undefined, lan)).toMatchObject({ ok: true });
+    await env.settled;
   });
 
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {

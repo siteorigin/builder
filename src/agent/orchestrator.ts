@@ -1207,7 +1207,8 @@ export class Orchestrator extends ConversationStore {
     // A request bound to a model over the network is not sent while the computer is offline (#5178), routed or not:
     // refused before it is admitted, it stays where the author sent it from.
     const destination = route ? route.start.recipient : bound;
-    if (destination && laneOf(destination) === 'hosted' && this.deps.offline?.()) return { ok: false, message: OFFLINE_UNROUTED };
+    if (destination && destination.provider !== 'local' && this.deps.offline?.())
+      return { ok: false, message: route ? OFFLINE_UNROUTED : OFFLINE_REMOTE };
     // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
     // request admitted now goes in without another wait.
     if (this.closing) return { ok: false, message: 'The project is closing.' };
@@ -2246,7 +2247,8 @@ export class Orchestrator extends ConversationStore {
       });
       return;
     }
-    run.remote = laneOf(ad) === 'hosted';
+    // A model on a server of the author's own (this computer or their network) may still answer offline.
+    run.remote = ad.provider !== 'local';
     const label = modelInfo(ad.provider, ad.model).label;
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
@@ -7215,6 +7217,9 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 /** What the card says of a change a request tried after its History step and never made (#2012). */
 /** Why a request's model over the network was not asked (#5178). */
 const OFFLINE_RUN = 'This computer is offline, so the AI could not be reached. Send the request again once you are back online.';
+/** A request sent offline to the model chosen for its chat, one reached over the internet (#5178). */
+const OFFLINE_REMOTE =
+  'This computer is offline, and the AI model chosen for this chat is reached over the internet, so it was not sent. Send it again once you are back online.';
 /** A routed request sent offline with no model on this computer to take it (#5178). */
 const OFFLINE_UNROUTED =
   'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
