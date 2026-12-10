@@ -430,6 +430,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep('Its stored definition was changed outside the theme.');
       continue;
     }
+    // An update is offered only from a release known to be newer than the one it was placed from.
+    if (typeof placed !== 'string' || !PACK_VERSION_RE.test(placed)) {
+      keep('Its theme lock does not say which release of the theme it came from.');
+      continue;
+    }
     const user = pinned.get(def.id);
     if (user) {
       keep(`"${user.name}" is built on this version.`);

@@ -2,6 +2,7 @@ import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '
 import { selectedVariants } from '@shared/variants';
 import { generateTokensCss } from '@generator/index';
 import { findTheme, getTheme } from '@catalogue/index';
+import { PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import { agentProps, inheritedProps } from './context';
 
 /**
@@ -33,13 +34,21 @@ const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) =>
  * theme's own release is shown, never the bytes a project holds: an installed copy may be older than the release, or
  * changed by hand, and what a project changed is its own code, which stays behind Developer mode (read_source).
  */
-export function releasedSource(state: ProjectState, def: ComponentDefinition | undefined): { source: string; differs: boolean } | null {
+export function releasedSource(
+  state: ProjectState,
+  def: ComponentDefinition | undefined
+): { source: string; differs: boolean; newer?: boolean } | null {
   if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
   // From the theme it came with: a pattern of another installed theme places its components in this site too.
   const packs = [def.provenance?.pack ? findTheme(def.provenance.pack) : undefined, getTheme(state.site.themeId)];
-  const released = packs.map((p) => p?.components.find((c) => c.id === def.id)).find((c) => !!c);
+  const pack = packs.find((p) => p?.components.some((c) => c.id === def.id));
+  const released = pack?.components.find((c) => c.id === def.id);
   if (!released || released.kind !== 'code' || released.owner !== 'theme' || typeof released.source !== 'string') return null;
-  return { source: released.source, differs: def.source !== released.source };
+  const differs = def.source !== released.source;
+  // Placed from a later release than the one installed now (#5354): the release shown is the older of the two.
+  const placed: unknown = state.themeLock.components[def.id]?.version;
+  const newer = differs && typeof placed === 'string' && PACK_VERSION_RE.test(placed) && comparePackVersions(placed, pack!.version) > 0;
+  return { source: released.source, differs, ...(newer ? { newer } : {}) };
 }
 
 /**
@@ -238,7 +247,7 @@ export function placementChoices(
 export function themeDesignReference(
   state: ProjectState,
   def: ComponentDefinition,
-  released: { source: string; differs: boolean },
+  released: { source: string; differs: boolean; newer?: boolean },
   opts: { section?: ReferenceSection; offset?: number; placement?: { node: InstanceNode; owner: OwnerRef }; scale?: number } = {}
 ) {
   const { markup, css } = splitComponentSource(released.source);
@@ -253,9 +262,11 @@ export function themeDesignReference(
     'A read-only reference of how this theme section is built, for a design of your own like it: theme code cannot be changed here.';
   const paging =
     'A section whose next is a number goes on: read_component again with structure, section ("markup", "css" or "tokens") and offset = that next.';
-  const older = released.differs
-    ? " The copy this project has installed differs from the theme's release (an older version): this shows the release."
-    : '';
+  const older = released.newer
+    ? ' The copy this project has installed comes from a newer release of the theme than the one installed now: this shows the installed, older release.'
+    : released.differs
+      ? " The copy this project has installed differs from the theme's release (an older version): this shows the release."
+      : '';
   return {
     definitionId: def.id,
     kind: 'code',

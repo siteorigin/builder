@@ -627,6 +627,21 @@ describe('theme component updates', () => {
     expect(results[0].updated).not.toContain(hero.id);
     expect(JSON.stringify(next.components[hero.id])).toBe(before);
     expect(next.themeLock.components[hero.id].version).toBe(later());
+    // Changed by hand as well: still never described as having a newer version to take.
+    const edited = structuredClone(state);
+    edited.components[hero.id].name = 'Hand edited';
+    expect(themeUpdates(edited).kept.find((k) => k.id === hero.id)).toMatchObject({ newer: true });
+  });
+
+  it('holds an update whose lock names no release it came from (#5354)', async () => {
+    for (const version of [undefined, '', 'next', ['0.0.1']]) {
+      const state = outdated((s) => {
+        (s.themeLock.components['foundation.hero.centered'] as { version?: unknown }).version = version;
+      });
+      const u = themeUpdates(state);
+      expect(u.available.map((x) => x.id)).not.toContain('foundation.hero.centered');
+      expect(u.kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toMatch(/does not say which release/);
+    }
   });
 
   it('places a hero from a newer Foundation, then reopened where only the older one is installed, never moves it back (#5354)', async () => {
