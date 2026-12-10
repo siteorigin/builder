@@ -165,8 +165,7 @@ export function EntryTable({
   const cellAt = (row: string, col: number): HTMLElement | null => {
     const table = tableRef.current;
     if (!table) return null;
-    const tr =
-      row === HEAD ? table.querySelector<HTMLElement>('thead tr') : (rowsApi.current?.reveal(row) ?? null);
+    const tr = row === HEAD ? table.querySelector<HTMLElement>('thead tr') : (rowsApi.current?.reveal(row) ?? null);
     const cell = tr?.querySelector<HTMLElement>(`:scope > [data-col="${col}"]`);
     return cell?.querySelector<HTMLElement>('[data-cell-control]') ?? cell ?? null;
   };
@@ -204,13 +203,17 @@ export function EntryTable({
         }
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
         if ((q?.subject ?? null) !== asked && asked !== null)
-          return toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check it.`, 'error'), { done: false };
+          return (
+            toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check it.`, 'error'),
+            { done: false }
+          );
       }
       const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
       if (!r) return { done: false };
       if (r.ok) return { done: true };
       // The renderer's copy of the project may trail the one that refused: planned again once it has moved on.
-      for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++) await new Promise((res) => setTimeout(res, 100));
+      for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++)
+        await new Promise((res) => setTimeout(res, 100));
     }
     return { done: false };
   };
@@ -292,7 +295,7 @@ export function EntryTable({
         return;
       case 'ArrowUp':
         if (!plain) return;
-        if (row === HEAD) return e.preventDefault(), onUp();
+        if (row === HEAD) return (e.preventDefault(), onUp());
         return go(i === 0 ? HEAD : ids[i - 1], col);
       case 'ArrowRight':
         if (!plain) return;
@@ -311,7 +314,7 @@ export function EntryTable({
         if (e.altKey || e.shiftKey) return;
         return mod ? go(ids[ids.length - 1] ?? HEAD, col) : go(row, grid.length - 1);
       case 'Escape':
-        if (onEscape()) e.preventDefault(), e.stopPropagation();
+        if (onEscape()) (e.preventDefault(), e.stopPropagation());
         return;
     }
     if (row === HEAD || col === OPEN) return;
@@ -325,7 +328,7 @@ export function EntryTable({
       return startEdit(row, col);
     }
     if (!editable) return;
-    if (e.key === ' ' && c.editor === 'boolean') return e.preventDefault(), toggle(row, col);
+    if (e.key === ' ' && c.editor === 'boolean') return (e.preventDefault(), toggle(row, col));
     // Typing over a cell starts changing it with what is typed, as a spreadsheet does.
     if (
       e.key.length === 1 &&
@@ -533,7 +536,12 @@ export function EntryTable({
       node: (
         <thead>
           <tr aria-rowindex={1}>
-            <th data-col={OPEN} scope="col" tabIndex={activeRow === HEAD && activeCol === OPEN ? 0 : -1} onFocus={() => setActive({ row: HEAD, col: OPEN })}>
+            <th
+              data-col={OPEN}
+              scope="col"
+              tabIndex={activeRow === HEAD && activeCol === OPEN ? 0 : -1}
+              onFocus={() => setActive({ row: HEAD, col: OPEN })}
+            >
               <span className="sr-only">Open</span>
             </th>
             {columns.map((c, k) => {

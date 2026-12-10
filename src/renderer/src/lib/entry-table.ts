@@ -148,7 +148,11 @@ export function cellText(state: ProjectState, collection: Collection, entry: Ent
     case 'boolean':
       return raw === true ? 'Yes' : 'No';
     case 'richtext':
-      return Array.isArray(raw) ? richTextToPlain(raw as RichText).replace(/\s+/g, ' ').trim() : '';
+      return Array.isArray(raw)
+        ? richTextToPlain(raw as RichText)
+            .replace(/\s+/g, ' ')
+            .trim()
+        : '';
     case 'image': {
       const v = raw as { assetId?: unknown; alt?: unknown } | undefined;
       return v && typeof v.assetId === 'string' && v.assetId ? (typeof v.alt === 'string' && v.alt.trim()) || 'Picture' : '';
@@ -171,9 +175,12 @@ export function cellText(state: ProjectState, collection: Collection, entry: Ent
       const v = raw as { assetId?: unknown; url?: unknown } | undefined;
       return v && ((typeof v.assetId === 'string' && v.assetId) || (typeof v.url === 'string' && v.url.trim())) ? 'Recording' : '';
     }
+    default: {
+      // A line of text, a number, a choice, a date or the entries it names: as the entry's page shows it.
+      const shown = entryFieldValue(ctx, column.key);
+      return typeof shown === 'string' ? shown : typeof shown === 'number' ? String(shown) : '';
+    }
   }
-  const shown = entryFieldValue(ctx, column.key);
-  return typeof shown === 'string' ? shown : typeof shown === 'number' ? String(shown) : '';
 }
 
 /** The order the table is sorted in: one column, either way; null keeps the list's own order. */
@@ -288,19 +295,14 @@ export type CellPlan = { ok: true; ops: EditOperation[]; label: string } | { ok:
  * value, `draft` or `published`), checked as the operation checks it so a value it would refuse is said beside the
  * cell. An entry or collection gone, or one whose entries now come from a source, is `gone`.
  */
-export function cellPlan(
-  state: ProjectState,
-  collectionId: string,
-  entryId: string,
-  columnKey: string,
-  input: string | boolean
-): CellPlan {
+export function cellPlan(state: ProjectState, collectionId: string, entryId: string, columnKey: string, input: string | boolean): CellPlan {
   const collection = own(state.collections, collectionId);
   if (!collection) return { ok: false, gone: true, reason: 'The collection is no longer in the project, so nothing was changed.' };
   if (isReadOnlyCollection(collection))
     return { ok: false, gone: true, reason: 'Its entries come from a synced source, so nothing was changed here.' };
   const entry = own(collection.entries, entryId);
-  if (!entry || typeof entry !== 'object') return { ok: false, gone: true, reason: 'The entry was deleted meanwhile, so nothing was changed.' };
+  if (!entry || typeof entry !== 'object')
+    return { ok: false, gone: true, reason: 'The entry was deleted meanwhile, so nothing was changed.' };
   const column = entryColumns(collection).find((c) => c.key === columnKey);
   if (!column?.editor) return { ok: false, gone: true, reason: 'That column is no longer one changed here.' };
   const before = cellValue(collection, entry, column);
@@ -321,7 +323,10 @@ export function cellPlan(
     case 'status': {
       if (input !== 'draft' && input !== 'published') return { ok: false, reason: 'Choose Draft or Published.' };
       const draft = input === 'draft';
-      return { ...(done({ draft }, (entry.draft !== false) === draft) as Extract<CellPlan, { ok: true }>), label: draft ? 'Move to drafts' : 'Publish' };
+      return {
+        ...(done({ draft }, (entry.draft !== false) === draft) as Extract<CellPlan, { ok: true }>),
+        label: draft ? 'Move to drafts' : 'Publish'
+      };
     }
     case 'date': {
       const d = text.trim();
@@ -332,6 +337,8 @@ export function cellPlan(
       if (d && !isCalendarDate(d)) return { ok: false, reason: 'Enter the date as a real day, such as 2026-12-31, or leave it empty.' };
       return done({ updatedAt: d || null }, d === before);
     }
+    case 'field':
+      break;
   }
   const schema = column.schema!;
   const name = column.field!;
@@ -376,6 +383,7 @@ export function cellPlan(
         };
       return set(d);
     }
+    default:
+      return { ok: false, reason: 'That column is changed in the entry’s editor.' };
   }
-  return { ok: false, reason: 'That column is changed in the entry’s editor.' };
 }

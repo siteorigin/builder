@@ -148,7 +148,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
       name,
       arg
     ] as const) as Promise<R>;
-  const mount = (s: ProjectState = state) => page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), s as unknown);
+  const mount = (s: ProjectState = state) =>
+    page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), s as unknown);
   const batches = () => page.evaluate(() => (globalThis as unknown as { batches: unknown[][] }).batches);
   const grid = () => page.locator('table[role="grid"]');
   const cell = (entry: string, col: number) => page.locator(`tr[data-entry="${entry}"] > [data-col="${col}"]`);
@@ -161,8 +162,9 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
   /** Where keyboard focus is: the row and column of the cell holding it, and whether it is a cell's editor. */
   const focused = () =>
     page.evaluate(() => {
-      const el = (globalThis as unknown as { document: { activeElement: { closest(s: string): { dataset: Record<string, string> } | null } | null } })
-        .document.activeElement;
+      const el = (
+        globalThis as unknown as { document: { activeElement: { closest(s: string): { dataset: Record<string, string> } | null } | null } }
+      ).document.activeElement;
       return {
         entry: el?.closest('tr')?.dataset.entry ?? null,
         col: Number(el?.closest('[data-col]')?.dataset.col ?? -1),
@@ -171,7 +173,9 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     });
   /** The records of the rows drawn, in the page's order. */
   const drawnRows = () =>
-    page.locator('tr[data-entry]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.entry));
+    page
+      .locator('tr[data-entry]')
+      .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.entry));
   const toTable = async () => {
     await page.getByRole('radio', { name: 'Table' }).click();
     await grid().waitFor();

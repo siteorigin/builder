@@ -58,8 +58,22 @@ function site() {
       draft: false,
       values: { price: 8, vegan: true, course: 'starter', served: '2026-05-01' }
     },
-    { type: 'entry.create', collectionId: 'menu', entryId: 'en_steak', title: 'Steak', draft: false, values: { price: 32, course: 'main' } },
-    { type: 'entry.create', collectionId: 'menu', entryId: 'en_tart', title: 'Tart', draft: true, values: { price: 12, course: 'dessert' } },
+    {
+      type: 'entry.create',
+      collectionId: 'menu',
+      entryId: 'en_steak',
+      title: 'Steak',
+      draft: false,
+      values: { price: 32, course: 'main' }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'menu',
+      entryId: 'en_tart',
+      title: 'Tart',
+      draft: true,
+      values: { price: 12, course: 'dessert' }
+    },
     { type: 'entry.create', collectionId: 'menu', entryId: 'en_bread', title: 'Bread', draft: false, values: {} }
   ]);
 }

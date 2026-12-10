@@ -471,7 +471,6 @@
     overflow-wrap: anywhere;
   }
 
-
   /* The Table view (#5202, EntryTable.tsx): the list's toolbar over a sheet that scrolls both ways under its headings,
      filling the pane, so a wide collection's columns run on to the side while the headings and the toolbar stay. Its
      columns have fixed widths (a fixed layout), so rows drawn as they scroll in never move them. */
