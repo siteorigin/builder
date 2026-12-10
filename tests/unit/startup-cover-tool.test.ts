@@ -191,8 +191,11 @@ describe('view_design_cover', () => {
     const outcome = ok(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', variation: 'Day', page: '  ', viewport: null }));
     expect(outcome.content).toMatchObject({ page: { key: 'home' }, viewport: 'desktop' });
     expect(outcome.content.design).not.toHaveProperty('variation');
-    for (const variation of [null, '   '])
-      expect(ok(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', variation })).content.design).not.toHaveProperty('variation');
+    for (const blank of [null, '   ']) {
+      const read = ok(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', variation: blank, viewport: blank }));
+      expect(read.content.design).not.toHaveProperty('variation');
+      expect(read.content.viewport).toBe('desktop');
+    }
     expect(failed(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', viewport: 'tablet' }))).toMatchObject({
       code: 'INVALID_ARGUMENT',
       recoverable: true
@@ -303,11 +306,12 @@ describe('view_design_cover', () => {
   it('asks for a page by its key when two of a kit’s pages share the title asked for', async () => {
     const twice = edited((copy) => {
       const kit = harbor(copy).offers.siteKits.find((k) => k.id === 'restaurant')!;
-      kit.pages[2].title = kit.pages[1].title;
+      kit.pages[1].title = 'Our place';
+      kit.pages[2].title = 'Our place';
     });
     const t = tool({}, catalogueView('fresh', [foundation], twice));
     const kit = harbor(twice).offers.siteKits.find((k) => k.id === 'restaurant')!;
-    const both = failed(await call(t, { themeId: 'harbor', kitId: 'restaurant', page: kit.pages[1].title }));
+    const both = failed(await call(t, { themeId: 'harbor', kitId: 'restaurant', page: 'our PLACE' }));
     expect(both).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
     expect(both.message).toContain(`name it by its key (${kit.pages[1].key}, ${kit.pages[2].key})`);
     // Its key still names it.
@@ -362,6 +366,7 @@ describe('view_design_cover', () => {
       })
     );
     expect(own.content).not.toHaveProperty('coverRelease');
+    expect(own.content).not.toHaveProperty('note');
   });
 
   it('stops when the run does, with no picture', async () => {
@@ -461,13 +466,15 @@ describe('renderCoverCopy', () => {
 
   it('puts a wide-gamut cover’s see-through parts on white in sRGB, not in its own colours', async () => {
     // Half-transparent Display P3 green, 16 bits a channel: converted before it is flattened.
-    const wide = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 0.5 } } })
+    // Larger than a copy, so it is made smaller on the way.
+    const wide = await sharp({ create: { width: 1600, height: 1000, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 0.5 } } })
       .toColourspace('rgb16')
       .withIccProfile('p3')
       .png()
       .toBuffer();
     expect(await sharp(wide).metadata()).toMatchObject({ depth: 'ushort', space: 'rgb16', hasAlpha: true });
     const copy = await renderCoverCopy(wide);
+    expect({ width: copy.width, height: copy.height }).toEqual({ width: 1024, height: 640 });
     const [r, g, b] = await sharp(copy.data).raw().toBuffer();
     expect(Math.abs(r - 126)).toBeLessThanOrEqual(12);
     expect(g).toBeGreaterThan(245);

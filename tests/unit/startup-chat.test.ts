@@ -450,6 +450,20 @@ describe('a startup chat run', () => {
       const h = harness({ bundled: { adapter: both, state: 'ready' }, tools: [looking()] });
       await h.ended(await started(h.chat, 'Compare two'));
       expect(carried(both)).toEqual([[], ['PIC1', 'PIC2']]);
+      // In a window with less room beside them than the answer may take, it asks for no longer an answer than fits.
+      const tight = new FakeAdapter([calls('', ['inspect_cover', {}], ['inspect_cover', {}]), said('Both are bright.')], {
+        vision: true,
+        contextWindowTokens: BASE + 2 * PICTURE + 2000
+      });
+      const g = harness({ bundled: { adapter: tight, state: 'ready' }, tools: [looking()] });
+      await g.ended(await started(g.chat, 'Compare two'));
+      expect(carried(tight)).toEqual([[], ['PIC1', 'PIC2']]);
+      const sent = tight.requests[1];
+      expect(sent.maxOutputTokens).toBe(
+        BASE + 2 * PICTURE + 2000 - estimateRequestTokens(sent.system, sent.tools, sent.items, false, false)
+      );
+      expect(sent.maxOutputTokens).toBeLessThan(4096);
+      expect(tight.requests[0].maxOutputTokens).toBe(4096);
 
       // A window a picture would leave too little room to answer in: it goes without it, its result saying so.
       const tiny = new FakeAdapter([calls('', ['inspect_cover', {}]), said('I could not see it.')], {

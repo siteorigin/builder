@@ -293,7 +293,7 @@ export function createStartupChat(deps: StartupChatDeps) {
      * The pictures tools gave, fitted to `request`: each goes again with every request while the request fits its share
      * of the window (`room`), so a model comparing covers sees them side by side. Past that the ones it has already seen
      * (the first `seen` items) are left out, oldest first, but never the latest picture; and whatever still leaves no room
-     * for an answer is left out too, oldest first. Each result says why.
+     * for an answer is left out too, oldest first. Each result says why. The answer asked for fits beside what is left.
      */
     const fitPictures = (request: CanonicalModelRequest, seen: number) => {
       const size = () => estimateRequestTokens(request.system, tools, items, constrained, !!caps.sharedSchemas);
@@ -306,6 +306,10 @@ export function createStartupChat(deps: StartupChatDeps) {
         if (caps.contextWindowTokens - size() >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) break;
         dropPicture(p.item, p.seen ? PICTURE_LEFT_OUT : PICTURE_NO_ROOM);
       }
+      // A request still carrying pictures asks for no longer an answer than the window has room for beside them, as the
+      // editor's chat asks (applyContextBudget): a provider counting the two together would refuse it otherwise.
+      if (pictured.some((p) => p.item.kind === 'tool_result' && p.item.image))
+        request.maxOutputTokens = Math.max(1, Math.min(maxOutputTokens, caps.contextWindowTokens - size()));
     };
     for (let step = 1; step <= MAX_MODEL_STEPS; step++) {
       const request: CanonicalModelRequest = {
