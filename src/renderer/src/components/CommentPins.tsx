@@ -63,7 +63,6 @@ import {
   pinTally,
   removePinCrop,
   reopenPin,
-  savePinAsNote,
   sendablePins,
   sendPins,
   shownPins,
@@ -74,6 +73,7 @@ import {
   withPinIncluded
 } from '../lib/comment-pins';
 import { pointPin } from '../lib/canvas-capture';
+import { savePinAsNote } from '../lib/pin-notes';
 import {
   draftOffset,
   editedDraft,
