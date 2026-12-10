@@ -1,6 +1,6 @@
 /**
  * Connect external source (#678): where a collection's entries are synced from (a REST or GraphQL API, Contentful,
- * Sanity, Strapi or WordPress), the secrets it signs in with (kept on this computer for the project's folder, never in
+ * Sanity, Strapi, WordPress or Notion), the secrets it signs in with (kept on this computer for the project's folder, never in
  * the project), and how each record becomes an entry: by path, detail by detail, or by the author's own converter.mjs.
  * Test & Fetch Sample reads the source as a sync would and shows the first records as it sent them and as entries,
  * writing nothing. Save is offered once the settings as they are now have passed that Test, and the main process tests
@@ -1193,7 +1193,8 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
   contentType: () => 'the content type ID',
   projectId: () => 'the project ID',
   dataset: () => 'the dataset',
-  resource: (a) => (a === 'strapi' ? 'the collection’s API name' : 'the type of post')
+  resource: (a) => (a === 'strapi' ? 'the collection’s API name' : 'the type of post'),
+  dataSourceId: () => 'the data source ID'
 };
 /** Everything that decides which records a Test reads (not how they become entries), with the secrets kept, as one key. */
 const whereOf = ({ mapping: _m, bodyFormat: _b, converter: _c, shape: _s, removal: _r, name: _n, ...where }: SourceForm, secrets: number) =>
@@ -2641,6 +2642,16 @@ export function SourceDialog({
               </div>
             </>
           )}
+          {form.adapter === 'notion' &&
+            text(
+              'dataSourceId',
+              'Data source ID',
+              '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9',
+              <>
+                In Notion, open the database’s <strong>•••</strong> menu, then <strong>Manage data sources</strong>, and copy its ID. Connect
+                the integration whose token signs in to the database under <strong>••• → Connections</strong>, or Notion will not show it.
+              </>
+            )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
             <div className="sd-row">
               {text('url', 'Site address', ADDRESS_EXAMPLES[form.adapter])}

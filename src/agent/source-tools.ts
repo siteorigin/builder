@@ -7,6 +7,7 @@
  * connect, takes an address, or changes where a source is read or which of the user's secrets it signs in with.
  */
 import { FEED_ITEMS } from '@shared/feed-source';
+import { notionDataSourceId } from '@shared/notion-source';
 import { z } from 'zod';
 import {
   MAX_LIST_FIELD_CELLS,
@@ -226,7 +227,7 @@ export const WRITE_SOURCE_ARGS = z
   .strict();
 
 /** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
-const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi', 'csv', 'feed'] as const;
+const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi', 'csv', 'feed', 'notion'] as const;
 const pairs = (what: string) =>
   z
     .array(
@@ -262,7 +263,7 @@ export const CONNECT_SOURCE_ARGS = z
       .enum(KINDS)
       .optional()
       .describe(
-        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity, strapi, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), or feed (RSS or Atom). Needed for a new source; a different kind starts its settings afresh."
+        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity, strapi, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), feed (RSS or Atom), or notion (a Notion data source's pages, each property under properties by name). Needed for a new source; a different kind starts its settings afresh."
       ),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
     // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
@@ -333,7 +334,8 @@ export const CONNECT_SOURCE_ARGS = z
           .max(FEED_ITEMS.max)
           .optional()
           .describe(`feed: newest items kept. Default ${FEED_ITEMS.default}.`),
-        slugFrom: z.enum(['link', 'guid', 'title']).optional().describe('feed: what new addresses come from. Default link.')
+        slugFrom: z.enum(['link', 'guid', 'title']).optional().describe('feed: what new addresses come from. Default link.'),
+        dataSourceId: short.optional().describe("notion: the data source's ID.")
       })
       .strict()
       .optional()
@@ -341,7 +343,7 @@ export const CONNECT_SOURCE_ARGS = z
     token: secretName
       .optional()
       .describe(
-        'contentful (needed), sanity, strapi: the NAME of the saved secret its access token is, such as "contentful-token". Never the token itself.'
+        'contentful and notion (needed), sanity, strapi: the NAME of the saved secret its access token is, such as "contentful-token". Never the token itself.'
       ),
     removal: z
       .enum(['unpublish', 'remove', 'keep'])
@@ -359,7 +361,7 @@ export type SyncSourceArgs = z.infer<typeof SYNC_SOURCE_ARGS>;
 export type RemoveSourceArgs = z.infer<typeof REMOVE_SOURCE_ARGS>;
 
 export const CONNECT_SOURCE_DESCRIPTION =
-  'Connect a collection to an external source its entries are synced from (a JSON API read with GET, a GraphQL API, a WordPress site, Contentful, Sanity, Strapi, a Google Sheet or CSV link, or an RSS or Atom feed), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
+  'Connect a collection to an external source its entries are synced from (a JSON API read with GET, a GraphQL API, a WordPress site, Contentful, Sanity, Strapi, a Google Sheet or CSV link, an RSS or Atom feed, or a Notion data source), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
 export const CONNECT_SOURCE_BRIEF =
   "Connect or change a collection's source (kind, settings, token as a secret's name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.";
 export const SYNC_SOURCE_DESCRIPTION =
@@ -626,6 +628,8 @@ function pairsOf(
 function connectChange(args: ConnectSourceArgs, issues: SourceToolIssue[]): SourceConnectChange {
   const { headers, query, variables, pagination, ...rest } = args.settings ?? {};
   const config: NonNullable<SourceConnectChange['config']> = { ...rest };
+  // A Notion data source's ID as Notion's API takes it, however it was written (without hyphens, as Notion copies it).
+  if (typeof rest.dataSourceId === 'string') config.dataSourceId = notionDataSourceId(rest.dataSourceId) ?? rest.dataSourceId;
   if (headers) config.headers = pairsOf(headers, 'headers', true, issues);
   if (query) config.query = pairsOf(query, 'query', false, issues);
   if (pagination) config.pagination = pagination as SourceConfig['pagination'];

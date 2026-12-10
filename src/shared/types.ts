@@ -2683,7 +2683,7 @@ export interface SecretRef {
 }
 
 /** The kinds of source the app reads, each with no package to install. */
-export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv' | 'feed';
+export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv' | 'feed' | 'notion';
 
 /**
  * How a REST source's records come in pages: all at once (`none`); by page number or by offset, until a page brings
@@ -2746,6 +2746,8 @@ export interface SourceConfig {
   maxItems?: number;
   /** A feed (#4557): what an entry's address is made from. Absent: its post's link. */
   slugFrom?: 'link' | 'guid' | 'title';
+  /** Notion (#5367): the data source whose pages are read, by its ID. */
+  dataSourceId?: string;
 }
 
 /**

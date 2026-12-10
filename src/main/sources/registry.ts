@@ -1,6 +1,6 @@
 /**
  * The kinds of source the sync worker can read, by the name a source's settings give (`adapter`): a REST or GraphQL
- * API, Contentful, Sanity, Strapi, WordPress, and a Google Sheet or CSV link (#4556), each with the platform's own fetch
+ * API, Contentful, Sanity, Strapi, WordPress, a Google Sheet or CSV link (#4556) and a Notion data source (#5367), each with the platform's own fetch
  * and no package to install. Each reads every record its source has as the source sends it; the records are then put in
  * the shape of entries by the source's mapping over the kind's own reading of them (see mapping.ts), or by the
  * author's converter. A source of a kind not here fails its sync with `adapter-unavailable`.
@@ -26,7 +26,7 @@ export class AdapterError extends Error {
 
 /** Where the hosted services are asked, which tests point at a server of their own. */
 export interface AdapterEnv {
-  endpoints?: { contentful?: string; sanity?: string };
+  endpoints?: { contentful?: string; sanity?: string; notion?: string };
 }
 
 export interface ReadContext {
