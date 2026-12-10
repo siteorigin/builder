@@ -326,7 +326,8 @@ export function carryEdit() {
   const next = all.length === 1 ? all[0] : null;
   if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') || next.hasAttribute('contenteditable')) return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
-  const words = textNodes(next);
+  // The one text node of the page's that holds the words (Svelte marks its place with an empty one beside it).
+  const words = textNodes(next).filter((n) => n.length);
   if (!wordsOnly(next) || words.length !== 1 || next.textContent !== e.raw || editedForm(next, false) !== e.base) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;

@@ -68,7 +68,8 @@ const rerender = (words: string, { never = false, before = '' } = {}) =>
     const fresh = document.createElement('h1');
     fresh.setAttribute('data-so-node', 'title');
     fresh.setAttribute('data-so-ctx', 'page:p');
-    fresh.textContent = ${JSON.stringify(words)};
+    // As Svelte renders a line of text: its words, then the empty text node that marks its place.
+    fresh.append(${JSON.stringify(words)}, '');
     const old = document.querySelector('[data-so-node="title"]');
     if (${never}) return old.remove();
     old.replaceWith(fresh);
