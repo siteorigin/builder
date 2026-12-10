@@ -176,6 +176,11 @@ describe('the committed theme releases', () => {
       { type: 'theme.apply', themeId: 'foundation-alt' }
     ]).state;
     await (await ProjectSession.create(project, state)).close();
+    // Made with the signed committed Foundation, it records that release, which the catalogue's copy opens (#5459).
+    const signed = tmp();
+    const made = createStarterState('business', 'Signed', false);
+    expect(made.themeLock.theme.digest).toMatch(/^[0-9a-f]{64}$/);
+    await (await ProjectSession.create(signed, made)).close();
     // A packaged app's resources: no committed release, shipped theme or development fixture (electron-builder.yml).
     const resources = committedCopy();
     rmSync(join(resources, 'resources', 'packs'), { recursive: true });
@@ -186,7 +191,14 @@ describe('the committed theme releases', () => {
       expect(catalogue.packs).toEqual([]);
       const err = await ProjectSession.open(project, 'test').catch((e) => e);
       expect(err).toBeInstanceOf(ThemeUnavailableError);
-      expect((err as Error).message).toMatch(/uses the theme "foundation-alt" 0\.1\.0, which is not installed/);
+      // The unsigned fixture records no release, so installing one would not open it: it is never said to (#5459).
+      expect((err as Error).message).toMatch(
+        /uses the theme "foundation-alt" 0\.1\.0, which is not on this computer, and its theme lock does not record which copy/
+      );
+      expect((err as Error).message).not.toMatch(/install/i);
+      const pinned = await ProjectSession.open(signed, 'test').catch((e) => e);
+      expect(pinned).toBeInstanceOf(ThemeUnavailableError);
+      expect((pinned as Error).message).toMatch(/uses the theme "foundation" 0\.1\.0, which is not installed\. Install it/);
     } finally {
       await restorePacks();
     }

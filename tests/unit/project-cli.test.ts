@@ -302,8 +302,14 @@ describe('project CLI: golden envelopes and exit codes', () => {
     ],
     [
       'an installed theme with the ID of one the app ships',
-      (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId }),
+      () => ({ id: 'foundation-alt', version: '0.1.0', digest: 'b'.repeat(64), site: 'foundation-alt' }),
       'this copy of SiteOrigin Builder has its own release with that ID, which is a different design.'
+    ],
+    [
+      // Another copy of the release the app's own signed one is (#5459): neither is another design.
+      'another copy of a release the app ships signed',
+      (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId }),
+      'This project uses the theme "foundation" 0.1.0, but the release with that version this copy of SiteOrigin Builder has is a different copy.'
     ]
   ])('names the theme the CLI cannot load (%s): exit 3, for doctor and for a plan', async (_what, lockOf, wording) => {
     const { dir, state } = project();
