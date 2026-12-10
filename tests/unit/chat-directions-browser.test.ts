@@ -262,9 +262,7 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
       'This project is open read-only here, so its directions can’t be tried.'
     );
-    expect(await compare.getAttribute('aria-description')).toBe(
-      'This project is open read-only here, so its directions can’t be tried.'
-    );
+    expect(await compare.getAttribute('aria-description')).toBe('This project is open read-only here, so its directions can’t be tried.');
     await button('Quiet Modernism').click({ force: true });
     await compare.click({ force: true });
     // A branch made before still opens.

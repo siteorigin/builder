@@ -25,7 +25,8 @@ export interface TurnForks {
 }
 
 /** What Fork from here makes, on the latest reply and on an earlier one (#5432). */
-export const FORK_HERE_LATEST = 'A new conversation from this reply, starting from the design as it is now, with any edits made since this reply';
+export const FORK_HERE_LATEST =
+  'A new conversation from this reply, starting from the design as it is now, with any edits made since this reply';
 export const FORK_HERE_EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
 
 export const TurnForkContext = createContext<TurnForks | null>(null);
