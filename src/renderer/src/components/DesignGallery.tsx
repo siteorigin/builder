@@ -43,7 +43,14 @@ import { stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/
 import type { StarterId } from '@catalogue/starter-options';
 import type { ProjectThemeNotice } from '@catalogue/theme-choices';
 import { downloadBlockedText } from '../lib/catalogue-project';
-import { themeContentFacts, type Design, type DesignKit, type DesignTheme, type GalleryControls } from '../lib/design-gallery';
+import {
+  designInstalled,
+  themeContentFacts,
+  type Design,
+  type DesignKit,
+  type DesignTheme,
+  type GalleryControls
+} from '../lib/design-gallery';
 import type { DesignSort } from '../lib/design-order';
 import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
@@ -184,7 +191,7 @@ export function ThemeLine({
         {theme.name} theme
         {pages ? `, ${pages === 1 ? '1 page' : `${pages} pages`}` : ''}
       </span>
-      {mark && !theme.download && (
+      {mark && designInstalled(theme) && (
         <span className="badge design-installed">
           <span className="sr-only">, </span>
           <Check aria-hidden="true" />
@@ -203,7 +210,7 @@ export function ThemeLine({
  * installed, marks none: the rail's New on Themes says it once.
  */
 export function designMarks(designs: readonly Design[], fresh?: ReadonlySet<string>): { installed: boolean; fresh: boolean } {
-  const installed = designs.filter((d) => !d.theme.download).length;
+  const installed = designs.filter((d) => designInstalled(d.theme)).length;
   const isNew = fresh ? designs.filter((d) => fresh.has(d.key)).length : 0;
   return {
     installed: installed > 0 && installed < designs.length,
@@ -1125,8 +1132,20 @@ export function DesignPreview({
     </div>
   );
   // A theme to download says when, beside the choice to start: before the name step, not only in it.
+  // The newer release an installed theme is shown and made from: the one creating the site updates it to.
+  const updateTo = theme.update !== undefined && theme.choice.kind === 'available' ? theme.choice.release.version : null;
   const downloadNote = theme.download && !blocked && (
-    <p className="np-details-note">The {theme.name} theme downloads when you create your site.</p>
+    <p className="np-details-note">
+      {updateTo
+        ? `The ${theme.name} theme updates to ${updateTo} when you create your site.`
+        : `The ${theme.name} theme downloads when you create your site.`}
+    </p>
+  );
+  // An installed theme the project open now holds at an older release than the catalogue's: shown as installed, and why.
+  const heldNote = theme.newer && theme.choice.kind === 'installed' && (
+    <p className="np-details-note" data-theme-newer={theme.newer}>
+      {`${theme.name} ${theme.newer} is available. The open project uses ${theme.choice.theme.version}, so a site made now uses it too: close the project to start from ${theme.newer}.`}
+    </p>
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -1236,9 +1255,11 @@ export function DesignPreview({
   const downloadFacts = theme.download && !blocked && (
     <p className="np-preview-download">
       {theme.downloadSize !== undefined ? `A ${formatBytes(theme.downloadSize)} download. ` : ''}
-      {installable
-        ? 'Install it now to use its patterns and layouts in any project.'
-        : 'Once downloaded, it stays on this computer for later projects.'}
+      {updateTo
+        ? `It updates version ${theme.update} on this computer.${installable ? ' Update it now to use its newest patterns and layouts in any project.' : ''}`
+        : installable
+          ? 'Install it now to use its patterns and layouts in any project.'
+          : 'Once downloaded, it stays on this computer for later projects.'}
     </p>
   );
   const stage = (
@@ -1296,7 +1317,14 @@ export function DesignPreview({
         <section className="np-aside-section np-aside-theme">
           <h4 className="np-aside-title">{theme.name} theme</h4>
           {!theme.download && <p className="np-preview-facts">Installed on this computer</p>}
-          {theme.download && !blocked && (
+          {heldNote}
+          {updateTo && !blocked && (
+            <p className="np-preview-about">
+              Version {theme.update} is installed on this computer. Creating your site updates it to {updateTo}
+              {theme.downloadSize !== undefined ? ` (${formatBytes(theme.downloadSize)})` : ''}.
+            </p>
+          )}
+          {theme.download && !updateTo && !blocked && (
             <p className="np-preview-about">
               Not installed yet: it downloads
               {theme.downloadSize !== undefined ? ` (${formatBytes(theme.downloadSize)})` : ''} when you create your site.
@@ -1388,6 +1416,7 @@ export function DesignPreview({
             <div className="np-details-bar">
               {stylePicker || (shown && <VariationNote variation={shown} />)}
               {downloadNote}
+              {heldNote}
               <button
                 type="button"
                 className="disclosure-trigger"

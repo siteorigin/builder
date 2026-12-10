@@ -88,11 +88,13 @@ describe('the themes a picker offers for a new project', () => {
         entry('meadow', { installed: { state: 'update-available', version: '1.0.0', source: 'user' } }),
         entry('zephyr')
       ]),
-      [pack('meadow'), pack('fixture', { devOnly: true }), pack('lantern')]
+      // An unsigned release installed in the themes folder: not SiteOrigin's, so no catalogue release replaces it.
+      [pack('meadow', { version: '1.0.0', source: 'user' }), pack('fixture', { devOnly: true }), pack('lantern')]
     );
     expect(notice).toEqual({ kind: 'online' });
-    // Installed, a theme is made from as it is installed, also when the catalogue has a newer release; a development
-    // fixture makes no project, so it is never offered.
+    // Installed, a theme is made from as it is installed: one the catalogue can't update (not SiteOrigin's release in
+    // the person's themes folder) also when the catalogue has a newer release; a development fixture makes no project,
+    // so it is never offered.
     expect(choices.map((c) => [c.kind, c.theme.id])).toEqual([
       ['installed', 'meadow'],
       ['installed', 'lantern'],
@@ -114,6 +116,48 @@ describe('the themes a picker offers for a new project', () => {
     // Not listed, or with no digest: the newest release's offers, which aren't its own.
     expect(exact('f'.repeat(64))).toEqual(['studio', false]);
     expect(exact()).toEqual(['studio', false]);
+  });
+
+  it('offers an older SiteOrigin release installed as the catalogue’s newest, which updates it, so what is shown is what is made', () => {
+    const older = pack('meadow', { version: '1.0.0', source: 'user', firstParty: true, digest: 'e'.repeat(64) });
+    const meadow = entry('meadow', { installed: { state: 'update-available', version: '1.0.0', source: 'user' } });
+    // Another theme listed first, so the update is the meadow entry's own.
+    const aurora = entry('aurora');
+    const { choices } = projectThemeChoices(fresh([aurora, meadow]), [older]);
+    // One choice for the theme: the newest release (the one installed is listed too, and never offered in its place).
+    expect(choices).toEqual([
+      { kind: 'available', theme: meadow, release: meadow.releases[0], installed: older },
+      { kind: 'available', theme: aurora, release: aurora.releases[0] }
+    ]);
+    expect(meadow.releases[0]).toMatchObject({ version: '2.0.0', digest: DIGEST });
+  });
+
+  it('offers an installed theme as it is when the catalogue can’t update it, and names the newer release the open project holds back', () => {
+    const older = pack('meadow', { version: '1.0.0', source: 'user', firstParty: true });
+    const updatable = entry('meadow', { installed: { state: 'update-available', version: '1.0.0', source: 'user' } });
+    const kinds = (view: ThemeCatalogueView, installed: ThemePack[], held?: ReadonlySet<string>) =>
+      projectThemeChoices(view, installed, false, held).choices.map((c) => [c.kind, c.kind === 'installed' ? (c.newer ?? null) : null]);
+    // The open project holds the release it uses: the main process never updates it under the project, so a site made
+    // now is made from it, and the newer release is named for the preview to say so.
+    expect(kinds(fresh([updatable]), [older], new Set(['meadow']))).toEqual([['installed', '2.0.0']]);
+    // Another theme held is no hold on this one.
+    expect(kinds(fresh([updatable]), [older], new Set(['aurora']))).toEqual([['available', null]]);
+    // The catalogue's word on another release than the one loaded (installed again meanwhile) updates nothing.
+    expect(kinds(fresh([updatable]), [{ ...older, version: '1.5.0' }])).toEqual([['installed', null]]);
+    // A saved copy of the catalogue downloads nothing until a check finds it.
+    expect(kinds(stale([updatable]), [older])).toEqual([['installed', null]]);
+    // The release installed is the newest.
+    expect(
+      kinds(fresh([entry('meadow', { installed: { state: 'installed', version: '2.0.0', source: 'user' } })]), [
+        { ...older, version: '2.0.0' }
+      ])
+    ).toEqual([['installed', null]]);
+    // The app's own release, a development folder's, and someone else's under the theme's ID are never updated.
+    for (const over of [{ source: 'bundled' as const }, { source: 'dev' as const }, { firstParty: false }])
+      expect(kinds(fresh([updatable]), [{ ...older, ...over }])).toEqual([['installed', null]]);
+    // An unsigned release, which the loader leaves without the first-party mark.
+    const { firstParty: _firstParty, ...unsigned } = older;
+    expect(kinds(fresh([updatable]), [unsigned as ThemePack])).toEqual([['installed', null]]);
   });
 
   it('keeps a fresh catalogue’s themes on offer, downloadable, while it is checked again, and says nothing of the check (#5137)', () => {
@@ -486,6 +530,47 @@ describe('making a project from a theme the catalogue offers', () => {
       expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: null });
       expect(fake.calls).toEqual([`create ${request.theme.theme.id} studio`]);
     }
+  });
+
+  it('updates an older release installed before making the project from the newest, which it shows', async () => {
+    const fake = fakeApi();
+    const theme = entry('aurora');
+    const older = pack('aurora', { version: '1.0.0', source: 'user', firstParty: true });
+    const { done, steps } = run(
+      fake,
+      { theme: { kind: 'available', theme, release: theme.releases[0], installed: older }, project: PROJECT },
+      () => true
+    );
+    // Installed, it is updated all the same: never made from the older release in place of the one shown.
+    expect(fake.installs.map((i) => i.request)).toEqual([
+      { requestId: 'run-1', theme: 'aurora', version: '2.0.0', digest: DIGEST, update: true }
+    ]);
+    fake.emit('packs:installProgress', progress('downloading', 40));
+    await settle();
+    // The project waits for the update.
+    expect(fake.creates).toEqual([]);
+    fake.installs[0].reply.resolve({ ...INSTALLED, replaced: '1.0.0' });
+    await settle();
+    expect(fake.creates.map((c) => c.opts)).toEqual([{ ...PROJECT, themeId: 'aurora', attempt: 'run-1' }]);
+    expect(steps[0]).toMatchObject({ step: 'theme', progress: { phase: 'downloading' } });
+    fake.creates[0].reply.resolve({ ok: true, workspaceKey: 'w2' });
+    expect(await done).toEqual({ ok: true, workspaceKey: 'w2', installed: AURORA });
+  });
+
+  it('makes no project when the update is refused, and says why', async () => {
+    const fake = fakeApi();
+    const theme = entry('aurora');
+    const older = pack('aurora', { version: '1.0.0', source: 'user', firstParty: true });
+    const { done } = run(
+      fake,
+      { theme: { kind: 'available', theme, release: theme.releases[0], installed: older }, project: PROJECT },
+      () => true
+    );
+    expect(fake.installs[0].request).toMatchObject({ update: true });
+    const message = 'The open project uses this theme. Open another project first, then update it.';
+    fake.installs[0].reply.resolve({ ok: false, reason: 'in-use', message });
+    expect(await done).toEqual({ ok: false, step: 'theme', reason: 'in-use', message });
+    expect(fake.creates).toEqual([]);
   });
 
   it('reads the editor’s loaded themes for whether a theme is installed', async () => {

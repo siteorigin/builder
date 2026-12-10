@@ -10,7 +10,8 @@
  */
 import { useMemo } from 'react';
 import type { RevokedRelease } from '@catalogue/catalogue-index';
-import { listThemes } from '@catalogue/index';
+import { listThemes, themePinProblem } from '@catalogue/index';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { useStore } from '../store';
 import { projectThemeChoices, type ProjectThemeChoices } from '@catalogue/theme-choices';
@@ -34,6 +35,17 @@ export function useProjectThemes({ passive = false }: { passive?: boolean } = {}
   // The installed themes change with an install or a removal: the choices are worked out again.
   const packs = useStore((s) => s.packs);
   const { view, checking, retry } = useThemeCatalogue({ passive });
-  const themes = useMemo(() => (view ? projectThemeChoices(view, listThemes(), checking) : null), [view, packs, checking]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The open project holds its theme's release (the main process refuses to update it under the project), unless it is
+  // open read-only for want of it, as App settings › Themes reads it: that theme is offered as it is installed. Another
+  // computer's project, open here as a live session's guest, holds nothing of this computer's.
+  const held = useStore((s) => {
+    const snap = s.snapshot;
+    if (!snap || isRemoteOpening(snap.workspaceKey)) return undefined;
+    return snap.readOnly && themePinProblem(snap.state) ? undefined : snap.state.site.themeId;
+  });
+  const themes = useMemo(
+    () => (view ? projectThemeChoices(view, listThemes(), checking, new Set(held ? [held] : [])) : null),
+    [view, packs, checking, held] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   return { themes, view, checking, retry, revoked: view?.revoked ?? NONE };
 }

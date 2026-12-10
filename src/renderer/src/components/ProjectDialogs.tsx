@@ -46,7 +46,7 @@ import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { importOnceOpen } from '../lib/wordpress-start-pending';
 import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { formatBytes } from '../lib/storage';
-import { designKey, type Design, type DesignTheme } from '../lib/design-gallery';
+import { designDownloadsFirst, designKey, type Design, type DesignTheme } from '../lib/design-gallery';
 import {
   DesignGallery,
   DesignPicture,
@@ -1204,7 +1204,7 @@ function NewProjectForm({
   const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
   // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
   // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
-  const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
+  const download = !!pickedTheme && designDownloadsFirst(pickedTheme, (id) => !!findTheme(id));
   const downloadBlocked = download && !canDownload;
   // Why the design chosen went, said in the gallery it went back to; null while there is nothing to say.
   const [lost, setLost] = useState<string | null>(null);
@@ -1218,6 +1218,7 @@ function NewProjectForm({
   const [tools, setTools] = useState<WebsiteTools | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
+  // The theme step's words while it downloads one: installing it, or updating an older release installed.
   const [fetching, setFetching] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -1383,10 +1384,7 @@ function NewProjectForm({
     !(shown?.about === 'name' && shown.target === target) &&
     !(shown === liveProblem && liveProblem?.about === 'location');
   // The theme this attempt downloads first, named as Create was pressed: once installed it is no longer one to download.
-  const steps: Array<{ id: string; label: string }> = [
-    ...(fetching ? [{ id: 'theme', label: `Downloading the ${fetching} theme` }] : []),
-    ...STEPS
-  ];
+  const steps: Array<{ id: string; label: string }> = [...(fetching ? [{ id: 'theme', label: fetching }] : []), ...STEPS];
   const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
   const detail = stage?.step === 'theme' ? installDetail(stage.install) : stage?.progress.detail;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
@@ -1456,9 +1454,11 @@ function NewProjectForm({
     attempt.current = id;
     setProblem(null);
     setCancelling(false);
-    const first = theme.download && !findTheme(theme.id) ? 'theme' : 'files';
+    const first = designDownloadsFirst(theme, (id) => !!findTheme(id)) ? 'theme' : 'files';
     stepRef.current = first;
-    setFetching(first === 'theme' ? theme.name : null);
+    setFetching(
+      first === 'theme' ? (theme.update !== undefined ? `Updating the ${theme.name} theme` : `Downloading the ${theme.name} theme`) : null
+    );
     setStepSince(Date.now());
     setStage(
       first === 'theme'
@@ -1555,7 +1555,13 @@ function NewProjectForm({
     const told: Problem =
       r.step === 'theme'
         ? r.canceled
-          ? { about: 'canceled', text: 'Setup was canceled. The theme wasn’t installed.' }
+          ? {
+              about: 'canceled',
+              text:
+                theme.update !== undefined
+                  ? 'Setup was canceled. The theme wasn’t updated.'
+                  : 'Setup was canceled. The theme wasn’t installed.'
+            }
           : { about: 'other', text: r.message }
         : { ...problemOf(r.message ?? ''), target };
     setProblem({ ...told, text: told.text + kept });
@@ -1653,12 +1659,7 @@ function NewProjectForm({
                       <span className="progress-detail">{detail}</span>
                     ) : null}
                     {active && bytes && !cancelling && (
-                      <progress
-                        className="np-download"
-                        max={bytes.total}
-                        value={bytes.received}
-                        aria-label={`Downloading the ${fetching ?? ''} theme`}
-                      />
+                      <progress className="np-download" max={bytes.total} value={bytes.received} aria-label={fetching ?? undefined} />
                     )}
                   </li>
                 );
@@ -1892,9 +1893,9 @@ function NewProjectForm({
             <span className="tools-text">
               <span className="tools-what">
                 {themeDownload
-                  ? `Creating your project downloads the ${pickedTheme.name} theme${
+                  ? `Creating your project ${pickedTheme.update !== undefined ? 'updates' : 'downloads'} the ${pickedTheme.name} theme${
                       tools === 'download'
-                        ? ' and the website tools that build and preview your site'
+                        ? `${pickedTheme.update !== undefined ? ' and downloads' : ' and'} the website tools that build and preview your site`
                         : tools === 'unknown'
                           ? ', and may download the website tools that build and preview your site'
                           : ''
@@ -1907,7 +1908,9 @@ function NewProjectForm({
               </span>
               {themeDownload ? (
                 <span id="new-project-tools-note" className="tools-offline">
-                  It needs a connection to download the theme.
+                  {pickedTheme?.update !== undefined
+                    ? 'It needs a connection to update the theme.'
+                    : 'It needs a connection to download the theme.'}
                 </span>
               ) : (
                 showToolsNote && (

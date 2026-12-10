@@ -65,6 +65,7 @@ import {
   installedCatalogue,
   loadInstalledPacks,
   packPreview,
+  launchPackRoots,
   packRoots,
   preparePacks,
   shippedPackCode,
@@ -684,20 +685,12 @@ function devThemes(): string[] {
   return devThemeDirs;
 }
 
-/**
- * Whether this launch leaves out the releases the app was built with (#5060): a test asks for it with
- * SITEORIGIN_SKIP_BUNDLED_PACKS=1 to start as a fresh install does, with no theme. Only an automated launch honours it,
- * so a development checkout run by hand always loads the committed releases.
- */
-function skipBundledPacks(): boolean {
-  return automated && process.env.SITEORIGIN_SKIP_BUNDLED_PACKS === '1';
-}
-
-/** Where this launch reads themes from: the app's own, the development folders it names, and the person's installed ones. */
+/** Where this launch reads themes from: the development folders it names and the person's installed ones, and the
+ * releases committed to a checkout only in an automated launch (launchPackRoots). */
 function themeRoots() {
   const userData = app.getPath('userData');
   const roots = packRoots(resourcesDir(), userData, withoutInstalled(devThemes(), join(userData, 'packs')));
-  return skipBundledPacks() ? roots.filter((r) => r.source !== 'bundled') : roots;
+  return launchPackRoots(roots, { automated, skipBundled: process.env.SITEORIGIN_SKIP_BUNDLED_PACKS === '1' });
 }
 
 /**

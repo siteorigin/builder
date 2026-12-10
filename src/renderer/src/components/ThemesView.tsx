@@ -31,7 +31,16 @@ import { setState, useStore } from '../store';
 import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
-import { GALLERY_SHOWCASE_MAX, designKey, rankGallery, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
+import {
+  GALLERY_SHOWCASE_MAX,
+  designDownloadsFirst,
+  designKey,
+  designRelease,
+  rankGallery,
+  searchDesignThemes,
+  type Design,
+  type DesignTheme
+} from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign, type DesignPick } from '../lib/design-gallery-state';
 import { DESIGN_SORTS, hasDesignDates, listedDesignKeys, newDesignKeys, sortDesigns, type DesignSort } from '../lib/design-order';
 import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
@@ -223,7 +232,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   }, [filters, view]);
 
   // A theme to download that can't be now (#5137): the design stays on show and says so, with Try again.
-  const downloadBlocked = !!pickedTheme?.download && !findTheme(pickedTheme.id) && !canDownload;
+  const downloadBlocked = !!pickedTheme && designDownloadsFirst(pickedTheme, (id) => !!findTheme(id)) && !canDownload;
   // Try again pressed in a preview: once the check that found the catalogue has taken the note and its button away,
   // focus, left nowhere, goes to the design's heading.
   const retried = useRef(false);
@@ -247,13 +256,13 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
 
   const start = () => {
     if (!picked || !pickedTheme) return;
-    const choice = pickedTheme.choice;
     setStarting({
       themeId: pickedTheme.id,
       starter: picked.starter,
       ...(chosenVariation ? { variation: chosenVariation } : {}),
-      // A theme the catalogue offers is made from the release whose pages were shown (#5141).
-      ...(choice.kind === 'available' ? { release: choice.release.version } : {})
+      // Made from the release whose pages were shown (#5141): the one the catalogue offers, or the one installed, so a
+      // newer release offered by the time New project opens is never made in its place unseen.
+      release: designRelease(pickedTheme)
     });
   };
 
@@ -268,7 +277,9 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   const offer = shown?.theme.choice.kind === 'available' ? shown.theme.choice : null;
   const offerRun = offer ? installs.running.get(offer.theme.id) : undefined;
   const offerFailure = offer ? installs.failed.get(offer.theme.id) : undefined;
-  const offerFailed = offerFailure && !offerFailure.update ? offerFailure : undefined;
+  // An older release installed is updated by it rather than installed (#4997): its failures are an update's.
+  const offerUpdates = !!offer?.installed;
+  const offerFailed = offerFailure && offerFailure.update === offerUpdates ? offerFailure : undefined;
   // The footer's install action went or was disabled under the focus (Cancel pressed, or the theme installed): focus,
   // left nowhere, goes to Start, or else to the design's heading.
   useEffect(() => {
@@ -344,27 +355,27 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
                   <button
                     type="button"
                     className="btn btn-sm"
-                    aria-label={`Cancel installing ${offer.theme.name}`}
+                    aria-label={`Cancel ${offerUpdates ? 'updating' : 'installing'} ${offer.theme.name}`}
                     aria-describedby={offerStatusId}
                     // The Install it took the place of, held down: one press, not a Cancel too.
                     onKeyDown={oncePerPress}
                     disabled={offerRun.canceling}
                     onClick={() => void catalogueInstalls().cancel(offer.theme.id)}
                   >
-                    Cancel install
+                    {offerUpdates ? 'Cancel update' : 'Cancel install'}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn btn-sm"
                     // Named first by the words it shows, so it can be asked for by them, then what it installs.
-                    aria-label={`${offerFailed ? 'Try again' : 'Install theme only'}: ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
+                    aria-label={`${offerFailed ? 'Try again' : offerUpdates ? 'Update theme only' : 'Install theme only'}: ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
                     aria-describedby={offerFailed ? offerStatusId : undefined}
                     onKeyDown={oncePerPress}
-                    onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
+                    onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release, update: offerUpdates })}
                   >
                     <Download aria-hidden="true" />
-                    {offerFailed ? 'Try again' : 'Install theme only'}
+                    {offerFailed ? 'Try again' : offerUpdates ? 'Update theme only' : 'Install theme only'}
                   </button>
                 ))}
             </div>
@@ -622,7 +633,9 @@ function KitlessRow({ theme }: { theme: DesignTheme }) {
   const failed = ownInstall(now, theme.id) ? now.failed.get(theme.id) : undefined;
   const statusId = `${useId()}-status`;
   const choice = theme.choice;
-  const installed = choice.kind === 'installed';
+  // An older release installed that the catalogue's newest updates is installed all the same: its update is App
+  // settings' to offer, on its installed row.
+  const installed = choice.kind === 'installed' || !!choice.installed;
   // An install's failure has nothing left to say once the theme is installed (from a file, say), as in Settings.
   useEffect(() => {
     if (installed && failed && !failed.update) store.dismiss(theme.id);
@@ -648,7 +661,7 @@ function KitlessRow({ theme }: { theme: DesignTheme }) {
           </span>
         ) : null}
       </span>
-      {choice.kind === 'installed' ? (
+      {choice.kind === 'installed' || choice.installed ? (
         <span className="badge">Installed</span>
       ) : run ? (
         <button
