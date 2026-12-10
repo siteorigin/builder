@@ -198,7 +198,7 @@ describe('a design direction card', () => {
     expect(names({ directionsRequest: true, delegated: true })).not.toContain('propose_design_directions');
     // A variation tries one direction; it proposes none of its own.
     expect(draftTool('propose_design_directions')).toBe(false);
-    expect(activityLabel('propose_design_directions', JSON.stringify({ directions: PROPOSED }), { state })).toBe(
+    expect(activityLabel({ name: 'propose_design_directions', arguments: JSON.stringify({ directions: PROPOSED }) }, { state })).toBe(
       'Proposing 2 design directions'
     );
   });
@@ -268,9 +268,7 @@ describe('design directions on a reply (#5179)', () => {
 
   it('the tool itself makes the cards and changes nothing', async () => {
     const env = await setup([]);
-    const host = {
-      revision: () => env.session.revision
-    } as unknown as Parameters<typeof executeTool>[2];
+    const host = { state: () => env.session.state, revision: () => env.session.revision } as unknown as Parameters<typeof executeTool>[2];
     const r = await executeTool('propose_design_directions', JSON.stringify({ directions: PROPOSED }), host, 'call_1');
     expect(r.ok).toBe(true);
     expect(r.directions?.map((d) => d.title)).toEqual(['Quiet Modernism', 'Warm Craft']);

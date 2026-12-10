@@ -230,9 +230,9 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     await show({ cards: CARDS, actions: true, busy: [key('dd_quiet0000')] });
     expect(await button('Quiet Modernism').textContent()).toBe('Branching…');
     expect(await button('Quiet Modernism').getAttribute('aria-busy')).toBe('true');
-    await button('Quiet Modernism').click();
+    await button('Quiet Modernism').click({ force: true });
     // Every card is asked for together: one being branched holds the rest until it is.
-    await page.getByRole('button', { name: 'Compare all directions' }).click();
+    await page.getByRole('button', { name: 'Compare all directions' }).click({ force: true });
     expect(await page.getByRole('button', { name: 'Compare all directions' }).getAttribute('aria-disabled')).toBe('true');
     expect(await calls()).toEqual([]);
 
@@ -240,7 +240,7 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
       `window.__set({ busy: [], blocked: 'This project is open read-only here, so its directions can’t be branched.', branches: { [${JSON.stringify(key('dd_craft0000'))}]: 'c_craft' } })`
     );
     expect(await button('Quiet Modernism').getAttribute('aria-disabled')).toBe('true');
-    await button('Quiet Modernism').click();
+    await button('Quiet Modernism').click({ force: true });
     // A branch made before still opens.
     expect(await button('Warm Craft').getAttribute('aria-disabled')).toBeNull();
     await button('Warm Craft').click();
