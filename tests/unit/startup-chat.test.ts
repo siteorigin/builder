@@ -741,7 +741,8 @@ describe('the model a startup chat run goes to', () => {
       type: 'failed',
       error: {
         code: 'share',
-        message: expect.stringMatching(/http:\/\/10\.0\.0\.5:8080\/v1, they can go there too, with it or with a later message/)
+        message:
+          'Earlier messages in this chat stayed on this computer. If this one goes to qwen at http://10.0.0.5:8080/v1, they can go there too, with it or with a later message.'
       }
     });
     // An agreement to this server doesn't reach the same model on another one, nor the other way round.
@@ -1210,6 +1211,7 @@ describe('the startup chat’s IPC contract', () => {
     for (const model of [
       'automatic',
       { provider: 'openai', model: 'gpt-6.2-sol' },
+      { provider: 'anthropic', model: 'claude-sonnet-5-5' },
       { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' }
     ])
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model, shareHistory: 'run-1' }])).toEqual([
@@ -1244,7 +1246,7 @@ describe('the startup chat’s IPC contract', () => {
     expect(main).toContain('open: (want, signal) => orchestratorDeps.adapter(signal, want, true)');
     const local = main.slice(main.indexOf('const saved = await localEndpoint(s);'), main.indexOf('const opened = await openLocalAdapter('));
     expect(local).toMatch(
-      /if \(pinned && want\?\.provider === 'local' && localServerKey\(saved\.baseURL\) !== \(want\.localServer \?\? null\)\)/
+      /if \(pinned && want\?\.provider === 'local' && localServerKey\(saved\.baseURL\) !== \(want\.localServer \?\? null\)\)\s+return \{ error: STARTUP_MODEL_MOVED/
     );
     expect(main).toContain("startupChat.stop(undefined, 'project-open')");
     expect(main).toContain("startupChat.stop(undefined, 'ai-off')");
