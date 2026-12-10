@@ -676,7 +676,8 @@ export function LayersPanel() {
   if (findShut.query !== query && findShut.ids.size) setFindShut({ query: '', ids: new Set() });
   const found = useMemo(() => (snap && query.trim() ? findLayers(snap.state, lists, query, size) : null), [snap, lists, query, size]);
   const finding = !!found;
-  const layerCount = useMemo(() => countLayers(lists.flatMap((l) => (l.tree ? [{ tree: l.tree, ids: l.ids }] : []))), [lists]);
+  // The rows a find searches (#5235), parts and slots included, so the field never says fewer than a find lists.
+  const layerCount = useMemo(() => (snap ? countLayers(snap.state, lists, size) : 0), [snap, lists, size]);
   const findInput = useRef<HTMLInputElement>(null);
   const shut = findShut.query === query ? findShut.ids : null;
   const paths = useRef<PathCache>(new Map());

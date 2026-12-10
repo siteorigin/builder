@@ -12,7 +12,9 @@ import type {
   ProjectState,
   ResponsiveStyles
 } from '@shared/types';
-import { propBindingSchema } from '@shared/bindings';
+import { propBindingSchema, propBindingValue } from '@shared/bindings';
+import { codePartTextProps } from '@shared/code-text';
+import { placementValue } from '@shared/prop-rules';
 import { isBinding, refKey } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { sectionHeading } from '@shared/section-heading';
@@ -194,6 +196,46 @@ export function contentText(n: GraphNode): string | null {
   }
   if (n.kind === 'link') return isBinding(n.label) ? null : squash(String(n.label ?? ''));
   return null;
+}
+
+/** Per code component, the text properties each of its parts shows (codePartTextProps reads the whole source). */
+const codePartText = new WeakMap<ComponentDefinition, Map<string, string[]>>();
+
+/** A value as words: plain text, rich text flattened, nothing for anything else (a binding the placement keeps). */
+function wordsOf(v: unknown): string {
+  if (typeof v === 'string' || typeof v === 'number') return squash(String(v));
+  return Array.isArray(v) ? squash(richTextToPlain(toRichText(v))) : '';
+}
+
+/**
+ * The words a part of a placement shows on it (#5235): in a managed design, the part's own text or button label with
+ * the placement's settings filled in; in a code component, the text settings its source marks on the part. Empty when
+ * the part has no words of its own (a wrapper, an image, an item of a list).
+ */
+export function partWords(state: ProjectState, n: InstanceNode, pid: string): string {
+  const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  const part = def && Object.hasOwn(def.parts, pid) ? def.parts[pid] : undefined;
+  if (!def || !part) return '';
+  const setting = (name: string) => (Object.hasOwn(def.properties, name) ? placementValue(def, n, name) : undefined);
+  if (def.tree) {
+    const node = Object.hasOwn(def.tree.nodes, part.nodeId) ? def.tree.nodes[part.nodeId] : undefined;
+    const v = node?.kind === 'text' ? node.text : node?.kind === 'link' ? node.label : undefined;
+    if (!isBinding(v)) return wordsOf(v);
+    return '$prop' in v ? wordsOf(propBindingValue(setting(v.$prop), v)) : '';
+  }
+  if (!def.source) return '';
+  let byPart = codePartText.get(def);
+  if (!byPart) codePartText.set(def, (byPart = new Map()));
+  let props = byPart.get(pid);
+  if (!props) byPart.set(pid, (props = codePartTextProps(def.source, pid)));
+  return props
+    .filter((name) => {
+      const type = Object.hasOwn(def.properties, name) ? def.properties[name].type : undefined;
+      return type === 'string' || type === 'richtext';
+    })
+    .map((name) => wordsOf(setting(name)))
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** For text or a button in a component's design that shows one of its settings: that setting's name. */

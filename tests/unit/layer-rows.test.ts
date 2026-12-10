@@ -16,12 +16,14 @@ import {
   insideKeys,
   isItem,
   layerKey,
+  layerLists,
   parentKeyOf,
   partKey,
   slotKey,
   type LayerRowItem
 } from '../../src/renderer/src/lib/layer-rows';
-import { contentSection, installThemeDesigns } from './fixtures/inspector-workflows-designs';
+import { P, prop } from '@catalogue/dsl';
+import { contentSection, installThemeDesigns, placeOnHome } from './fixtures/inspector-workflows-designs';
 import type { DesignSpec } from './fixtures/packs';
 
 /** A section whose Container part holds two slots, Left and Right, and is hidden at every size. */
@@ -352,6 +354,72 @@ describe('Finding in Layers (#4168)', () => {
   it('names every layer Expand all opens, and counts every layer, closed or not', () => {
     const t = stacks(2);
     expect(expandableKeys(t.s, listOf(t.s, t.pageId), 'desktop')).toHaveLength(4);
-    expect(countLayers(listOf(t.s, t.pageId))).toBe(8);
+    expect(countLayers(t.s, listOf(t.s, t.pageId), 'desktop')).toBe(8);
+  });
+
+  /** The Business starter's home page, as Layers lists it: the shared header, the page and the shared footer. */
+  const business = () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const pageId = s.site.homePageId;
+    return { s, lists: layerLists(s, pageId, { kind: 'page', id: pageId }, null, null, null).flatMap((l) => (l.tree ? [{ ...l, tree: l.tree }] : [])) };
+  };
+
+  it('finds a part of a placement by the words the placement gives it (#5235)', () => {
+    const { s, lists } = business();
+    const header = s.site.shell.header.rootIds[0];
+    const words = (query: string) => [...findLayers(s, lists, query, 'desktop')!.matches];
+    // The header's action button reads the placement's own label, not the part's name.
+    expect(words('book a call')).toEqual([partKey({ kind: 'shell', id: 'header' }, header, 'action')]);
+    // Still found by its name, and by its name and words together.
+    expect(words('action button book')).toEqual(words('book a call'));
+  });
+
+  it('finds a part of a managed design by its setting, its default, or its words, never a setting left empty (#5235)', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const pageId = s.site.homePageId;
+    const [def] = installThemeDesigns(s, {
+      componentId: 'test.offer',
+      name: 'Offer',
+      category: 'layout',
+      properties: { heading: P.str('Heading', 'Spring sale'), label: P.str('Button label', 'Claim yours'), link: P.link('Button link') },
+      parts: {
+        root: { nodeId: 'root', label: 'Offer', styleControls: [] },
+        heading: { nodeId: 'heading', label: 'Heading', styleControls: [] },
+        note: { nodeId: 'note', label: 'Note', styleControls: [] },
+        action: { nodeId: 'action', label: 'Button', styleControls: [] }
+      },
+      build: (b) =>
+        b.el('root', 'section', { name: 'Offer' }, [
+          b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+          b.text('note', 'p', 'While stocks last', { name: 'Note' }),
+          b.link('action', prop('link'), prop('label'), 'light', { name: 'Button' })
+        ])
+    });
+    const given = placeOnHome(s, def);
+    given.props = { heading: 'Autumn clearance' };
+    const empty = placeOnHome(s, def);
+    empty.props = { label: '' };
+    const owner = { kind: 'page' as const, id: pageId };
+    // The parts found (a placement's own row is found by its heading too, as before).
+    const matches = (query: string) =>
+      [...findLayers(s, [{ owner, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [] }], query, 'desktop')!.matches].filter((k) =>
+        k.includes(':part:')
+      );
+    // The placement's own value, never the default it replaces.
+    expect(matches('autumn clearance')).toEqual([partKey(owner, given.id, 'heading')]);
+    expect(matches('spring sale')).toEqual([partKey(owner, empty.id, 'heading')]);
+    // A default the placement keeps; a setting it left empty has no words.
+    expect(matches('claim yours')).toEqual([partKey(owner, given.id, 'action')]);
+    // Words written into the design itself.
+    expect(matches('stocks last')).toEqual([partKey(owner, given.id, 'note'), partKey(owner, empty.id, 'note')]);
+  });
+
+  it('counts every row a find searches, parts and slots included (#5235)', () => {
+    const { s, lists } = business();
+    const rows = lists.flatMap((l) => flattenLayers({ state: s, ...l, isOpen: () => true, size: 'desktop' }).filter(isItem));
+    expect(rows.some((r) => r.kind === 'part')).toBe(true);
+    expect(countLayers(s, lists, 'desktop')).toBe(rows.length);
+    // A find for a word every row's text has can never list more rows than the field says there are.
+    expect(findLayers(s, lists, 'button', 'desktop')!.matches.size).toBeLessThanOrEqual(countLayers(s, lists, 'desktop'));
   });
 });

@@ -7,7 +7,7 @@
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { childLists, displayName } from '@engine/tree';
 import { layerSlots } from './layer-drop';
-import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from '@shared/layers';
+import { hiddenAncestor, layerLabel, nodesHolding, partWords, rowVisibility, type Size } from '@shared/layers';
 import { showsPart } from '@shared/page-shell';
 import { fold } from '@shared/fold';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
@@ -413,19 +413,29 @@ const findWords = (query: string) => fold(query).split(/\s+/).filter(Boolean);
 
 /**
  * What a row is found by: a layer's own name, its type and the words it shows (all of them, not only the excerpt its
- * row has room for); a part's or a slot's name.
+ * row has room for); a part's name and the words the placement gives it (#5235); a slot's name.
  */
 function rowFindText(state: ProjectState, r: ItemRow): string {
   if (r.kind === 'slot') return r.label;
   const n = r.tree.nodes[r.id];
   if (!n) return '';
-  if (r.kind === 'part') return n.kind === 'instance' ? (state.components[n.definitionId]?.parts[r.pid]?.label ?? '') : '';
+  if (r.kind === 'part')
+    return n.kind === 'instance' ? [state.components[n.definitionId]?.parts[r.pid]?.label ?? '', partWords(state, n, r.pid)].join(' ') : '';
   const ownerDef = r.owner.kind === 'component' ? state.components[r.owner.id] : undefined;
   // The component being edited is its root's name; a layer's own name. Its type and words are found either way: a
   // named layer's are what it would show unnamed (a section renamed "Intro" is still found by its component and heading).
   const own = ownerDef?.tree?.rootIds[0] === r.id ? (ownerDef.name ?? '') : (n.name ?? '');
   const shown = layerLabel(state, r.tree, n.name ? ({ ...n, name: undefined } as GraphNode) : n, ownerDef);
   return [own, shown.full].join(' ');
+}
+
+/** Every row a find searches: each layer, part and slot of the lists, closed branches included. */
+function* searchedRows(
+  state: ProjectState,
+  lists: ReadonlyArray<Pick<FlattenInput, 'owner' | 'tree' | 'ids' | 'path'>>,
+  size: Size
+): Generator<ItemRow> {
+  for (const list of lists) for (const r of flattenLayers({ state, ...list, isOpen: () => true, size })) if (isItem(r)) yield r;
 }
 
 /**
@@ -444,16 +454,14 @@ export function findLayers(
   const keep = new Set<string>();
   const holders = new Set<string>();
   let first: string | null = null;
-  for (const list of lists)
-    for (const r of flattenLayers({ state, ...list, isOpen: () => true, size })) {
-      if (!isItem(r)) continue;
-      const hay = fold(rowFindText(state, r));
-      if (!words.every((w) => hay.includes(w))) continue;
-      first ??= r.key;
-      matches.add(r.key);
-      keep.add(r.key);
-      for (const a of r.anc) (keep.add(a), holders.add(a));
-    }
+  for (const r of searchedRows(state, lists, size)) {
+    const hay = fold(rowFindText(state, r));
+    if (!words.every((w) => hay.includes(w))) continue;
+    first ??= r.key;
+    matches.add(r.key);
+    keep.add(r.key);
+    for (const a of r.anc) (keep.add(a), holders.add(a));
+  }
   return { matches, keep, holders, first };
 }
 
@@ -468,20 +476,14 @@ export function expandableKeys(
   );
 }
 
-/** How many layers the lists hold, closed branches included. */
-export function countLayers(lists: ReadonlyArray<{ tree: NodeTree; ids: readonly string[] }>): number {
+/** How many rows a find searches (#5235): every layer, part and slot of the lists, closed branches included. */
+export function countLayers(
+  state: ProjectState,
+  lists: ReadonlyArray<Pick<FlattenInput, 'owner' | 'tree' | 'ids' | 'path'>>,
+  size: Size
+): number {
   let n = 0;
-  for (const { tree, ids } of lists) {
-    const seen = new Set<string>();
-    const walk = (id: string) => {
-      const node = tree.nodes[id];
-      if (!node || seen.has(id)) return;
-      seen.add(id);
-      n++;
-      for (const l of childLists(node)) l.ids.forEach(walk);
-    };
-    ids.forEach(walk);
-  }
+  for (const _ of searchedRows(state, lists, size)) n++;
   return n;
 }
 
