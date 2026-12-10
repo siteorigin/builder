@@ -493,7 +493,14 @@ const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}\\`]+/gi;
  */
 export function withoutSignedUrls<T>(v: T): T {
   const walk = (x: unknown): unknown => {
-    if (typeof x === 'string') return x.includes('://') ? x.replace(URL_IN_TEXT, (u) => unsignedUrl(u) ?? u) : x;
+    // The punctuation that ends a sentence after an address is the sentence's, never the address's.
+    if (typeof x === 'string')
+      return x.includes('://')
+        ? x.replace(URL_IN_TEXT, (found) => {
+            const [, u, end] = /^(.*?)([.,;:!?]*)$/s.exec(found)!;
+            return `${unsignedUrl(u) ?? u}${end}`;
+          })
+        : x;
     if (Array.isArray(x)) return x.map(walk);
     if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype)
       return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
