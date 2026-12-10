@@ -378,7 +378,12 @@ function counted(opening: string, target: Call): Call {
       done();
       throw e;
     }
-    if (result instanceof Promise) return result.finally(done);
+    // Handed back as it is: a wrapper promise would settle a tick after the caller's, so a caller that waits on the
+    // call would read the editor before its result (a notice's Undo error, say) was shown.
+    if (result instanceof Promise) {
+      result.then(done, done);
+      return result;
+    }
     done();
     return result;
   };
