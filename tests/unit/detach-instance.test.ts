@@ -1133,10 +1133,13 @@ describe('flattenStyles', () => {
     for (const styles of [
       { base: { customCss: 'transition: all 1s allow-discrete' } },
       { base: { customCss: 'transition-behavior: allow-discrete' } },
-      { tablet: { customCss: 'transition: all 1s allow-discrete' } }
+      { tablet: { customCss: 'transition: all 1s allow-discrete' } },
+      { 'cq-narrow': { customCss: 'transition: all 1s allow-discrete' } }
     ]) {
       expect(flattenStyles([kept(styles), weak('transition: all 1s'), strong()], { tooMuch, beneath: 1 }).base?.customCss).toBeUndefined();
     }
+    // A code component's own stylesheet, which the layers do not show, may set one too.
+    expect(flattenStyles([weak('transition: all 1s allow-discrete'), strong()], { tooMuch, unseen: true }).base?.customCss).toBeUndefined();
     // Two transitions in one custom CSS, the later one a variable's: neither is read, and both go.
     expect(
       flattenStyles([weak('transition: all 1s allow-discrete; transition: var(--so-motion)'), strong()], { tooMuch }).base?.customCss

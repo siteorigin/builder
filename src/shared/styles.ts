@@ -4094,6 +4094,11 @@ export interface FlattenOptions {
    * generator's `unhider`).
    */
   shownDisplay?: (size: Size) => string | null;
+  /**
+   * A stylesheet the layers do not show styles the element too (a code component's own): nothing it could have set is
+   * made up in place of what goes.
+   */
+  unseen?: boolean;
   /** Called when the custom CSS of every layer together is more than one element's custom CSS can hold. */
   tooMuch?: () => never;
 }
@@ -4112,6 +4117,7 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
   const own = (d: CascadeDecl) => d.index >= beneath;
   // Whether a single transition is set in custom CSS, in any layer, at any size, state or container width.
   const loneTransition =
+    !opts.unseen &&
     layers
       .flatMap((l) => customCssIn(l.styles))
       .flatMap((css) => parseCustomCss(css).decls)

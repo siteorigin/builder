@@ -743,6 +743,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       wideColumns: true,
       link: !!innerRoot && inner?.tree?.nodes[innerRoot]?.kind === 'link',
       tooMuch,
+      // A code component's own stylesheet styles its root as well, beyond what these layers show.
+      unseen: chain.code,
       // What the stylesheet shows a placed component's root with: its own kind in this design (an instance: the browser's).
       shownDisplay: () => naturalDisplay(src)
     });
