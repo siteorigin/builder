@@ -289,5 +289,10 @@ describe('a connected source’s HTML with a picture in a table (#5300)', () => 
         '<ul><li><table><tr><td>Tue<img src="https://example.com/li.jpg"></td></tr></table></li></ul>'
     );
     expect(JSON.stringify(more)).not.toContain('$image:');
+    expect(JSON.stringify(more)).toContain('Open');
+    // Nor one in a table a figure holds, whose words stay.
+    const figure = htmlRichText('<figure><table><tr><td>Hours<img src="https://example.com/fig.jpg"></td></tr></table></figure>');
+    expect(JSON.stringify(figure)).not.toContain('$image:');
+    expect(JSON.stringify(figure)).toContain('Hours');
   });
 });

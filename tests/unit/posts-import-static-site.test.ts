@@ -587,7 +587,7 @@ describe('pictures inside a page’s tables (#5300)', () => {
     const last = page.body[7];
     expect(last.type === 'table' && last.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')))).toEqual([['Ann', 'Bob\nCat']]);
     // Each picture counted once, a nested table's too.
-    expect(page.notes).toContain('7 pictures in its tables were put after their tables: a table’s cells hold words alone.');
+    expect(page.notes).toContain('7 pictures in its tables were moved out of them: a table holds words alone.');
   });
 
   it('brings a table’s pictures into Assets and onto the page, and names the one the folder lacks', async () => {
