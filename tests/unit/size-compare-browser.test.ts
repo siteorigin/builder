@@ -14,6 +14,9 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL } from '@shared/bridge';
 
+/** Frames load after the pane's settle: polls wait longer than Vitest's 1 s default, for a loaded machine. */
+const poll = <T>(fn: () => T | Promise<T>) => expect.poll(fn, { timeout: 10_000 });
+
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://size-compare.test';
 const PREVIEW = 'http://preview.size-compare.test';
@@ -167,7 +170,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
       payload
     ] as const);
   const arrive = (path: string, url = PREVIEW, opening = 'w1') => set({ canvasAt: { opening, url, path } });
-  const ready = (n: number) => expect.poll(() => page.locator('.size-compare-page[data-state="ready"]').count()).toBe(n);
+  const ready = (n: number) => poll(() => page.locator('.size-compare-page[data-state="ready"]').count()).toBe(n);
   /** Each frame: its size, address, laid-out width and scale, and whether it is a measuring frame. */
   const frames = () =>
     page.evaluate<Array<{ size: string; src: string; width: string; transform: string; measuring: boolean; name: string }>>(
@@ -232,7 +235,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
       // Off from the pane's own button, or the toggle.
       if (i % 2) expect(await page.evaluate('window.toggle()')).toBe(true);
       else await page.getByRole('button', { name: 'Hide Compare sizes' }).click();
-      await expect.poll(() => page.locator('.size-compare iframe').count()).toBe(0);
+      await poll(() => page.locator('.size-compare iframe').count()).toBe(0);
       expect(page.frames().filter((f) => f.url().startsWith(PREVIEW))).toHaveLength(0);
       expect(await listening()).toEqual(before);
     }
@@ -242,7 +245,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
   it('gives way to Component Studio, and comes back with the canvas’s page, never asked for there', async () => {
     await open();
     await set({ definitionMode: { definitionId: 'c1', studio: { definitionId: 'c1' } } });
-    await expect.poll(() => page.locator('.size-compare').count()).toBe(0);
+    await poll(() => page.locator('.size-compare').count()).toBe(0);
     // Not turned on over it: the toggle does nothing.
     await set({ compareSizes: false });
     expect(await page.evaluate('window.toggle()')).toBe(false);
@@ -261,7 +264,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
       await page
         .frame({ name: sessions[0] })!
         .evaluate(`new BroadcastChannel('updates').postMessage({ text: 'Edit ${revision}', revision: ${revision} })`);
-      await expect.poll(async () => (await insides()).map((i) => i.text)).toEqual(Array(3).fill(`Edit ${revision}`));
+      await poll(async () => (await insides()).map((i) => i.text)).toEqual(Array(3).fill(`Edit ${revision}`));
     }
     // The same page reported again by the canvas (a reload in place) is no new page either.
     await arrive('/');
@@ -271,7 +274,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     // A page renamed: the canvas arrives at its new address, and the frames follow it.
     await arrive('/about-us/');
     await ready(3);
-    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/about-us/`));
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/about-us/`));
     expect((await frames()).some((f) => sessions.includes(f.name))).toBe(false);
   });
 
@@ -285,18 +288,22 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await set({ frameReady: true });
     await ready(3);
     expect(loads).toEqual(Array(3).fill('/next/'));
-    // The canvas staying on its own page answering an error (not ready while it tries again): the sizes show it too,
-    // and load it again once it works.
+    // The canvas staying on its own page answering an error (not ready while it tries again): the sizes load nothing,
+    // and say why, until the page works.
     await set({ frameReady: false, canvasAt: { opening: 'w1', url: PREVIEW, path: '/next/', error: true } });
-    await expect.poll(() => loads.length).toBe(6);
+    await poll(() => page.locator('.size-compare iframe').count()).toBe(0);
+    expect(await page.locator('.size-compare-note').innerText()).toMatch(/answered with an error/);
+    await page.waitForTimeout(400);
+    expect(loads).toHaveLength(3);
     await set({ frameReady: true, canvasAt: { opening: 'w1', url: PREVIEW, path: '/next/', error: false } });
-    await expect.poll(() => loads.length).toBe(9);
+    await ready(3);
+    expect(loads).toEqual(Array(6).fill('/next/'));
   });
 
   it('loads the page at the query the canvas arrived with', async () => {
     await open();
     await arrive('/search/?q=chairs');
-    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/search/?q=chairs`));
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/search/?q=chairs`));
     await ready(3);
   });
 
@@ -322,7 +329,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await open();
     const before = await listening();
     for (const path of ['/a/', '/b/', '/c/', '/d/']) await arrive(path);
-    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/d/`));
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/d/`));
     await ready(3);
     expect(loads).toEqual([...Array(3).fill('/'), ...Array(3).fill('/d/')]);
     expect(await page.locator('.size-compare iframe').count()).toBe(3);
@@ -372,7 +379,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     const scale = Number((await frames())[1].transform.match(/scale\(([\d.]+)\)/)![1]);
     await tablet.hover();
     await page.mouse.wheel(0, 100);
-    await expect.poll(async () => (await insides())[1].got).toEqual(['mode:preview', `scrollBy:${Math.round(100 / scale)}`]);
+    await poll(async () => (await insides())[1].got).toEqual(['mode:preview', `scrollBy:${Math.round(100 / scale)}`]);
     // The other sizes are not scrolled.
     expect((await insides())[0].got).toEqual(['mode:preview']);
     await page.locator('.size-compare-card[data-size="tablet"]').getByRole('button', { name: 'Show on canvas' }).click();
@@ -391,19 +398,19 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await open();
     await page.evaluate("document.getElementById('root').firstElementChild.style.height = '360px'");
     const pane = "document.querySelector('.size-compare-body')";
-    await expect.poll(() => page.evaluate(`${pane}.scrollHeight > ${pane}.clientHeight + 1`)).toBe(true);
+    await poll(() => page.evaluate(`${pane}.scrollHeight > ${pane}.clientHeight + 1`)).toBe(true);
     const scrolled = () => page.evaluate(`${pane}.scrollTop`) as Promise<number>;
     // The desktop size, wholly in view at the top: the wheel scrolls its page, not the pane.
     await page.locator('.size-compare-card[data-size="desktop"] .size-compare-page').hover();
     const [desktop] = await frames();
     await page.frame({ name: desktop.name })!.evaluate('window.__atBottom = true');
     await page.mouse.wheel(0, 40);
-    await expect.poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(1);
+    await poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(1);
     expect(await scrolled()).toBe(0);
     // Its page at its end: the pane scrolls on to the next sizes, and the page is still asked, in case it has grown.
     await page.mouse.wheel(0, 40);
-    await expect.poll(scrolled).toBeGreaterThan(0);
-    await expect.poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(2);
+    await poll(scrolled).toBeGreaterThan(0);
+    await poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(2);
     // The desktop size, partly scrolled out of view at the top: the wheel up scrolls the pane back to it first.
     await page.evaluate(`${pane}.scrollTop = 60`);
     const box = (await page.evaluate(
@@ -411,7 +418,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     )) as { x: number; y: number };
     await page.mouse.move(box.x, box.y);
     await page.mouse.wheel(0, -20);
-    await expect.poll(scrolled).toBeLessThan(60);
+    await poll(scrolled).toBeLessThan(60);
     expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(2);
   });
 
@@ -419,7 +426,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await open();
     const [, tablet] = await frames();
     await emit('preview:load-failed', { url: '', frame: tablet.name });
-    await expect.poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').count()).toBe(1);
+    await poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').count()).toBe(1);
     expect(await page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').innerText()).toMatch(/did not load/);
     expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
     // A failure of a frame that is no size's is not the pane's.

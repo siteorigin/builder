@@ -47,18 +47,17 @@ export function SizeCompare({ width }: { width: number }) {
   );
   const target = noEntry ? null : compareTarget(at, opening, url, reload);
   // The address the frames show, once a run of changes settles (the first too), so a page left again at once (an empty
-  // layout, then another page; the page behind a post about to be previewed) is never loaded on the way.
-  // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
-  // show, and the pane opened meanwhile shows nothing yet: the page the canvas still reports is the one it is leaving.
-  // A page answering an error is shown where the canvas stays on it, ready or not (the canvas forgets it as it leaves).
+  // layout, then another page; the page behind a post about to be previewed) is never loaded on the way. Only a page
+  // the canvas is ready on loads: while it is on its way to another, the sizes keep what they show, and the pane opened
+  // meanwhile shows nothing yet. A page answering an error never loads here: the pane says so instead.
   const canvasReady = useStore((s) => s.frameReady);
   const [shown, setShown] = useState<Target | null>(null);
   const targetKey = target?.key ?? null;
   const latest = useRef(target);
   latest.current = target;
   useEffect(() => {
-    if (!targetKey) return setShown(null);
-    if (!canvasReady && !latest.current?.error) return;
+    if (!targetKey || latest.current?.error) return setShown(null);
+    if (!canvasReady) return;
     const timer = setTimeout(() => setShown(latest.current), COMPARE_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [targetKey, canvasReady]);
@@ -108,6 +107,8 @@ export function SizeCompare({ width }: { width: number }) {
           </p>
         ) : noEntry ? (
           <p className="size-compare-note">This layout has no entry to show it on yet.</p>
+        ) : target?.error ? (
+          <p className="size-compare-note">The page on the canvas answered with an error. The sizes show it once it works.</p>
         ) : (
           room.w > 0 &&
           cards.map((card) => (
