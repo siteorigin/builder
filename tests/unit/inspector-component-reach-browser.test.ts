@@ -300,12 +300,37 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
   it('offers no design actions in Content mode, which keeps the design as it is', async () => {
     await show({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
     await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+    // Style is left out, and so is the header's jump to it (#5243).
+    const inspector = page.locator('#dock-panel-inspect');
+    expect(await inspector.locator('.section-head', { hasText: /^Style/ }).count()).toBe(0);
+    expect(
+      await inspector
+        .locator('.insp-head')
+        .getByRole('button', { name: /^Style/ })
+        .count()
+    ).toBe(0);
+  });
+
+  it('goes to Style from the header while the section is there', async () => {
+    await show(s);
+    const jump = page.locator('#dock-panel-inspect .insp-head').getByRole('button', { name: /^Style/ });
+    await expect.poll(() => jump.count()).toBe(1);
+    await jump.click();
+    const style = page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Style/ }) });
+    await expect.poll(() => style.locator('.section-head').first().getAttribute('aria-expanded')).toBe('true');
   });
 
   it('offers no actions in a project open read-only', async () => {
     await show(s);
     await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());
     await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+    // Style still shows, read-only, so the header still goes there (#5243).
+    expect(
+      await page
+        .locator('#dock-panel-inspect .insp-head')
+        .getByRole('button', { name: /^Style/ })
+        .count()
+    ).toBe(1);
     expect(
       await page
         .locator('#dock-panel-inspect .insp-head')

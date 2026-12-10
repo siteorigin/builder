@@ -164,6 +164,7 @@ import {
   PropDefaultState,
   redirectHint,
   Section,
+  sectionHidden,
   siteNameHint,
   type Tokens
 } from './chrome';
@@ -341,6 +342,8 @@ export function InstanceInspector({
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   // Its design can't be changed from here: read-only, in Content mode (#2403), or as a live session's guest.
   const designLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot) || isRemoteShell(s));
+  // Content mode leaves the Style section out (chrome.tsx): its jump goes with it.
+  const styleHidden = useStore((s) => sectionHidden('style', s.snapshot));
   // Its Style can't be changed: read-only, or hidden in Content mode. A live session's guest that may edit styles it.
   const styleLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot));
   const devUrl = useDevUrl();
@@ -917,7 +920,9 @@ export function InstanceInspector({
           state={state}
           reach={sharedReach(state, def, owner)}
           aside={
-            (def.kind === 'managed' || codeStyled) && (
+            // With Style left out (and Edit everywhere with it), only Parts is left to show here.
+            (def.kind === 'managed' || codeStyled) &&
+            (!styleHidden || partIds.length > 0) && (
               <span className="insp-mini-row">
                 {def.kind === 'managed' && !designLocked && sharedReach(state, def, owner) && (
                   <Tooltip state="Change this component on every page that uses it">
@@ -929,11 +934,13 @@ export function InstanceInspector({
                 {partIds.length > 0 && (
                   <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />
                 )}
-                <Tooltip state="Go to Style">
-                  <button className="insp-mini" onClick={() => openSection('style')}>
-                    Style <ArrowDown aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                {!styleHidden && (
+                  <Tooltip state="Go to Style">
+                    <button className="insp-mini" onClick={() => openSection('style')}>
+                      Style <ArrowDown aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                )}
               </span>
             )
           }
