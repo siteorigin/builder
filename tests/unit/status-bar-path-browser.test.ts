@@ -46,6 +46,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: window.__selection }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(StatusBar)));",
   'window.selected = () => useStore.getState().selection;',
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   'window.pathFit = pathFit;'
 ].join('\n');
 
@@ -197,6 +198,14 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     expect(await drawn()).toEqual(labels);
     expect(await path().locator('button.more').count()).toBe(0);
     expect(await whole()).toEqual({ others: true, path: true });
+  });
+
+  it('draws no path while Assets is widened over the page, and draws it again as Assets goes back (#5228)', async () => {
+    const set = (patch: Record<string, unknown>) => page.evaluate(`window.set(${JSON.stringify(patch)})`);
+    await set({ leftTab: 'assets', assetsExpanded: 'w1' });
+    await fold([]);
+    await set({ assetsExpanded: null });
+    await fold(labels);
   });
 
   it('folds from the top as the window narrows, keeping the first item and the selection’s end, and unfolds again', async () => {

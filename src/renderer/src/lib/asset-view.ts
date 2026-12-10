@@ -3,6 +3,8 @@
  * its size, file size and format) or Compact (smaller thumbnails, pictures only). Kept for this viewer and project, so a
  * project opens in the view it was left in; a convenience, so it may be lost.
  */
+import { activeWorkspace, canvasCovered } from './workspace';
+
 export type AssetView = 'grid' | 'list' | 'compact';
 
 export const ASSET_VIEWS: ReadonlyArray<{ value: AssetView; label: string }> = [
@@ -72,6 +74,14 @@ export const assetsExpandedShown = (s: {
   leftTab: string | null;
   snapshot: { workspaceKey: string } | null;
 }): boolean => !!s.assetsExpanded && s.leftTab === 'assets' && s.assetsExpanded === s.snapshot?.workspaceKey;
+
+/**
+ * Whether the page's canvas is out of sight (#5228): a workspace covers it (the SEO view, Site settings, the post writer)
+ * or Assets is widened over it. Its own controls (width, zoom, Edit and Preview, comment pins), the path to what is
+ * selected on it and the dock that inspects it go while it is, and come back with it.
+ */
+export const pageCanvasCovered = (s: Parameters<typeof activeWorkspace>[0] & Parameters<typeof assetsExpandedShown>[0]): boolean =>
+  canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
 
 /** What runs as the panel is put back in the sidebar from outside it (Escape): the Assets panel keeps its picture in view. */
 const collapsing = new Set<() => void>();

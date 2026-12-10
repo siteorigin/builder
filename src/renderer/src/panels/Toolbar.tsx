@@ -94,7 +94,8 @@ import { listedCollection, postShown } from '../lib/posts';
 import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
 import { historyKeyRepeat } from '../lib/history';
 import { entryNoun, isArticleCollection } from '@shared/content';
-import { activeWorkspace, canvasCovered } from '../lib/workspace';
+import { activeWorkspace } from '../lib/workspace';
+import { pageCanvasCovered } from '../lib/asset-view';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { ColumnGridPopover } from './ColumnGridPopover';
@@ -182,8 +183,9 @@ export function Toolbar() {
   // Site settings (#2894) names itself the same way.
   const siteSetting = workspace === 'site';
   const ownName = seo || siteSetting;
-  const covered = canvasCovered(workspace);
-  // The grid's settings go with the canvas's other controls when a workspace covers it, and don't come back with it.
+  // Assets widened over the canvas puts it out of sight the same way (#5228): its controls would change a page no one sees.
+  const covered = useStore(pageCanvasCovered);
+  // The grid's settings go with the canvas's other controls when it is covered, and don't come back with it.
   useEffect(() => {
     if (covered && gridSettingsOpen) setState({ columnGridOpen: false });
   }, [covered, gridSettingsOpen]);

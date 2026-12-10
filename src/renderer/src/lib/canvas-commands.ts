@@ -9,17 +9,17 @@ import { getState, setState, setZoom } from '../store';
 import { setMode } from './actions';
 import { focusedSurface } from './history';
 import { steppedZoom } from './layout';
-import { activeWorkspace, canvasCovered } from './workspace';
+import { pageCanvasCovered } from './asset-view';
 
 /**
  * Carry out a canvas command. They are the canvas's, as the toolbar's Zoom and Mode switch are: while another
- * workspace covers the canvas (#2887), or the project is being left, nothing happens and the result is false, so a
- * key goes on as it would have. A step past the last level in its direction does nothing. `repeat`: the key is held
- * down; a held zoom key steps on, but Edit and Preview switch once per press.
+ * workspace covers the canvas (#2887) or Assets is widened over it (#5228), or the project is being left, nothing
+ * happens and the result is false, so a key goes on as it would have. A step past the last level in its direction does
+ * nothing. `repeat`: the key is held down; a held zoom key steps on, but Edit and Preview switch once per press.
  */
 export function runCanvasCommand(command: CanvasCommand, repeat = false): boolean {
   const s = getState();
-  if (s.leaving || s.screen !== 'editor' || canvasCovered(activeWorkspace(s))) return false;
+  if (s.leaving || s.screen !== 'editor' || pageCanvasCovered(s)) return false;
   // Design Variations over the canvas (#5175) zooms its own artboards; the canvas under it takes no other command.
   if (designVariationsShown(s)) return command.startsWith('zoom-') ? boardZoom(command as BoardZoomCommand, 'variations') : false;
   switch (command) {

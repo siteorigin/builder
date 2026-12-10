@@ -17,6 +17,7 @@ import { canOpenInBrowser, openPreviewInBrowser } from './open-in-browser';
 import { perfMark } from './perf';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
+import { pageCanvasCovered } from './asset-view';
 
 /**
  * Whether something other than a dialog holds Cmd/Ctrl+Shift+F back from Find and replace: the project is being left,
@@ -83,6 +84,7 @@ export function editorViewMenuSnapshot(
     | 'snapshot'
     | 'remote'
     | 'leftTab'
+    | 'assetsExpanded'
     | 'workspace'
     | 'dockOpen'
     | 'rightTab'
@@ -96,7 +98,7 @@ export function editorViewMenuSnapshot(
   >
 ): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
-  const covered = canvasCovered(activeWorkspace(s));
+  const covered = pageCanvasCovered(s);
   // Focus writing mode hides every panel (#3028): none is checked, and choosing one shows it.
   const focusing = focusWritingShown(s);
   return {
@@ -239,7 +241,7 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       return true;
     case 'edit':
     case 'preview':
-      if (canvasCovered(activeWorkspace(s))) return false;
+      if (pageCanvasCovered(s)) return false;
       if (s.mode !== action) setMode(action);
       return true;
     // The canvas's zoom (#4198), as its keys and the toolbar's Zoom menu set it.

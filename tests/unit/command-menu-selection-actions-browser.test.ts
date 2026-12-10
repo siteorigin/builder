@@ -294,7 +294,10 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     for (const label of ALL) await refused(label, 'Edit mode only');
     await set({ mode: 'edit', workspace: 'seo' });
     await refused('Duplicate', 'Not in the SEO view');
-    await set({ workspace: null });
+    // Assets widened over the canvas (#5228) puts the page under it out of reach the same way.
+    await set({ workspace: null, leftTab: 'assets', assetsExpanded: 'w1' });
+    await refused('Duplicate', 'Not while Assets is expanded');
+    await set({ assetsExpanded: null, leftTab: null });
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Elsewhere' } } }))`);
     await refused('Delete', 'Read-only');
     await page.evaluate(
@@ -302,6 +305,27 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     );
     for (const label of ALL) await refused(label, 'Locked in Content mode');
     expect(errors).toEqual([]);
+  });
+
+  it('offers the page under Assets widened as the way back to it, and no canvas command (#5228)', async () => {
+    const home = page.getByRole('option').filter({ hasText: /Go to\s*Home/ });
+    const store = () =>
+      page.evaluate('(({ pageId, assetsExpanded, mode, zoom }) => ({ pageId, assetsExpanded, mode, zoom }))(window.__store.getState())');
+    await open('');
+    // The page on screen is not offered: it is already there.
+    expect(await home.count()).toBe(0);
+    expect(await row('Zoom in').count()).toBe(1);
+    await set({ modal: null });
+    await search().waitFor({ state: 'detached' });
+    await set({ leftTab: 'assets', assetsExpanded: 'w1' });
+    await open('');
+    await home.waitFor();
+    await search().fill('zoom');
+    expect(await row('Zoom in').count()).toBe(0);
+    await search().fill('');
+    const before = (await store()) as { pageId: string };
+    await home.click();
+    expect(await store()).toMatchObject({ pageId: before.pageId, assetsExpanded: null });
   });
 
   it('shows the Inspector from Site styles and from a hidden panel', async () => {
