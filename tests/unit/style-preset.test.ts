@@ -515,7 +515,7 @@ describe('applying saved styles', () => {
       ]
     };
     const after = apply(fresh(), styles).state;
-    expect((custom(after, 'text.caption-size')?.value as Record<string, unknown>).lineHeight).toBe('var(--so-text-caption-size, 1rem)');
+    expect((custom(after, 'text.caption-size')!.value as Record<string, unknown>).lineHeight).toBe('var(--so-text-caption-size, 1rem)');
   });
 
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
