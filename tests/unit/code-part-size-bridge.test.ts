@@ -251,6 +251,32 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     await send('track', { selected: null, hovered: null });
   });
 
+  it('measures no split parts where something holding them scales, rotates or zooms them, so no divider stands off its lines', async () => {
+    const track = async () => {
+      await send('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null, handleParts: ['lhs', 'rhs', 'split'] });
+      return (await lastReply('rects')).handleParts;
+    };
+    const style = (css: string) =>
+      page.evaluate(`frames[0].document.getElementById('split').parentElement.style.cssText = ${JSON.stringify(css)}`);
+    try {
+      // Moved only, it is drawn at its CSS pixels: measured as before.
+      await style('transform: translateX(12px)');
+      expect(Object.keys(await track()).sort()).toEqual(['lhs', 'rhs', 'split']);
+      for (const css of ['scale: 0.92', 'transform: scale(0.92)', 'transform: rotate(2deg)', 'rotate: 1deg', 'zoom: 0.9']) {
+        await style(css);
+        expect(await track(), css).toEqual({});
+      }
+      // On a part itself too.
+      await style('');
+      await page.evaluate(`frames[0].document.getElementById('rhs').style.scale = '0.9'`);
+      expect(await track()).toEqual({});
+    } finally {
+      await style('');
+      await page.evaluate(`frames[0].document.getElementById('rhs').style.scale = ''`);
+      await send('track', { selected: null, hovered: null });
+    }
+  });
+
   it('shows a drag on one item’s part, or on every item’s, and on none for an item the page does not show', async () => {
     const plans = (partItem?: string) => ({ ctx: 'page:p', node: 'plans', items: '', part: 'card', ...(partItem ? { partItem } : {}) });
     await send('spacingPreview', { drag: 'd', desc: plans('p%2C1'), media: null, decls: [['height', '80px']] });
