@@ -1,0 +1,229 @@
+@layer components {
+  /* ---------- Design Variations (#5175): a conversation's branches side by side, over the centre ---------- */
+  /* Between the sidebars (Editor sets its inline start and end), the chat column beside it left as it is. */
+  .variations-holder {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 4;
+    display: flex;
+    min-width: 0;
+  }
+  .variations-holder[hidden] {
+    display: none;
+  }
+  /* The stage's own surface, light or dark whatever the editor's theme: the artboards' pages read against either. */
+  .variations {
+    --variations-surface: #e4e8ed;
+    --variations-dots: rgb(28 39 66 / 0.07);
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--variations-surface);
+    background-image: radial-gradient(var(--variations-dots) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+  .variations[data-backdrop='dark'] {
+    --variations-surface: #0e1217;
+    --variations-dots: rgb(255 255 255 / 0.05);
+  }
+  /* The controls on the editor's own surface, wrapping onto a second line in a narrow centre; the close button stays
+     at the end of the first. */
+  .variations-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 10px 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+  }
+  .variations-heading {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-height: 30px;
+  }
+  .variations-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .variations-branches {
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .variations-branches svg {
+    width: 14px;
+    height: 14px;
+  }
+  .variations-pick,
+  .variations-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .variations-pick select {
+    max-width: 220px;
+  }
+  .variations-head > .segmented {
+    flex: none;
+  }
+  /* The artboards in one row, scrolling sideways when they don't fit at the scale chosen. */
+  .variations-row {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: flex-start;
+    margin: 0;
+    list-style: none;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .variations-card {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  /* Its name over its page, on the editor's raised surface so it reads on either backdrop. */
+  .variations-card-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-bottom: 6px;
+    padding: 0 4px 0 8px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .variations-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .variations-card-note {
+    margin-inline-start: 6px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .variations-badge {
+    flex: none;
+  }
+  .variations-card .icon-btn[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    cursor: default;
+  }
+  .variations-card .icon-btn[aria-disabled='true']:hover {
+    background: none;
+  }
+  .variations-frame {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: white;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.08),
+      var(--shadow-md);
+  }
+  .variations[data-backdrop='dark'] .variations-frame {
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      var(--shadow-md);
+  }
+  /* The branch on the canvas: the accent's ring, on either backdrop. */
+  .variations-card.on-canvas .variations-frame,
+  .variations[data-backdrop='dark'] .variations-card.on-canvas .variations-frame {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      var(--shadow-md);
+  }
+  .variations-card.on-canvas .variations-card-head {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  /* Laid out at the stage's width and scaled to the card; scrolled and tried as a visitor would. */
+  .variations-frame iframe {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    display: block;
+    border: 0;
+    background: white;
+    transform-origin: 0 0;
+  }
+  .variations-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    padding: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: #4b5563;
+  }
+  .variations-state svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  /* The stage's zoom bar, floating over its foot in the middle; the artboards keep room under them for it. */
+  .variations-zoom {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    z-index: 3;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-md);
+  }
+  .variations-zoom .icon-btn[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    cursor: not-allowed;
+  }
+  .variations-zoom .icon-btn[aria-disabled='true']:hover {
+    background: none;
+  }
+  .variations-zoom-level {
+    min-width: 52px;
+    height: 26px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .variations-zoom-level:hover {
+    background: var(--hover);
+  }
+  .variations-zoom-level:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+}

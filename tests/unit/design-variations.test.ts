@@ -1,0 +1,157 @@
+/**
+ * Design Variations' model (#5175): a conversation's family of branches, what the stage shows of it as it opens and as
+ * the author changes it, the baseline it offers, the pages it lists and the scale Fit draws at.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  FIRST_ARTBOARDS,
+  MAX_ARTBOARDS,
+  MIN_FIT_SCALE,
+  baselineOf,
+  designVariationsShown,
+  familyMembers,
+  familyOf,
+  firstSelection,
+  fitScale,
+  hasBranches,
+  keptSelection,
+  pageUnion,
+  toggledSelection,
+  variationWidth,
+  type FamilyMember
+} from '../../src/renderer/src/lib/design-variations';
+
+const member = (id: string, createdAt: string, updatedAt: string, parent?: string, root = 'root'): FamilyMember => ({
+  id,
+  title: id,
+  createdAt,
+  updatedAt,
+  ...(parent ? { lineage: { rootId: root, parentId: parent } } : {})
+});
+
+const root = member('root', '2026-12-01', '2026-12-02');
+const coastal = member('coastal', '2026-12-03', '2026-12-09', 'root');
+const bold = member('bold', '2026-12-04', '2026-12-05', 'root');
+const boldDark = member('bold-dark', '2026-12-06', '2026-12-08', 'bold');
+const other = member('other', '2026-12-02', '2026-12-10');
+const list = [other, boldDark, coastal, root, bold];
+
+describe('a conversation’s family', () => {
+  it('is its first conversation’s, forks of forks included, in the order they were forked', () => {
+    expect(familyOf(root)).toBe('root');
+    expect(familyOf(boldDark)).toBe('root');
+    expect(familyMembers(bold, list).map((c) => c.id)).toEqual(['root', 'coastal', 'bold', 'bold-dark']);
+  });
+
+  it('puts its first conversation first, even a fork dated before it', () => {
+    const early = member('early', '2026-11-30', '2026-11-30', 'root');
+    expect(familyMembers(root, [early, ...list]).map((c) => c.id)).toEqual(['root', 'early', 'coastal', 'bold', 'bold-dark']);
+  });
+
+  it('counts the open conversation even when the list doesn’t have it yet', () => {
+    const fresh = member('fresh', '2026-12-10', '2026-12-10', 'root');
+    expect(familyMembers(fresh, list).map((c) => c.id)).toEqual(['root', 'coastal', 'bold', 'bold-dark', 'fresh']);
+  });
+
+  it('has branches to compare only with two conversations or more, one of them forked', () => {
+    expect(hasBranches(familyMembers(root, list))).toBe(true);
+    expect(hasBranches(familyMembers(other, list))).toBe(false);
+    // A fork whose family is gone but for itself has nothing to compare it with.
+    expect(hasBranches(familyMembers(member('orphan', '2026-12-01', '2026-12-01', 'gone', 'gone'), list))).toBe(false);
+  });
+});
+
+describe('the branches the stage shows', () => {
+  const family = familyMembers(root, list);
+
+  it('opens on the branch on the canvas and the ones continued most recently, in the family’s order', () => {
+    expect(firstSelection(family, 'bold')).toEqual(['coastal', 'bold', 'bold-dark']);
+    expect(firstSelection(family, 'bold')).toHaveLength(FIRST_ARTBOARDS);
+    // The least recently continued one, when it is on the canvas, is among them.
+    expect(firstSelection(family, 'root')).toEqual(['root', 'coastal', 'bold-dark']);
+    // With none of the family on the canvas, the most recent ones.
+    expect(firstSelection(family, null)).toEqual(['coastal', 'bold', 'bold-dark']);
+  });
+
+  it('keeps what the author chose as the family changes, and starts again once none of it is left', () => {
+    const fewer = family.filter((c) => c.id !== 'bold');
+    expect(keptSelection(['bold', 'bold-dark', 'root'], fewer, 'root')).toEqual(['root', 'bold-dark']);
+    // Down to one, the first choice makes up the two it compares at least.
+    expect(keptSelection(['bold', 'bold-dark'], fewer, 'root')).toEqual(['root', 'bold-dark']);
+    expect(keptSelection(['bold'], fewer, 'root')).toEqual(firstSelection(fewer, 'root'));
+  });
+
+  it('takes a branch on or off, never past the most it shows nor below the fewest it compares', () => {
+    expect(toggledSelection(['root', 'bold'], 'coastal', family)).toEqual(['root', 'coastal', 'bold']);
+    expect(toggledSelection(['root', 'coastal', 'bold'], 'bold', family)).toEqual(['root', 'coastal']);
+    expect(toggledSelection(['root', 'bold'], 'bold', family)).toBeNull();
+    const five = [...family, member('fifth', '2026-12-09', '2026-12-09', 'root')];
+    const full = five.slice(0, MAX_ARTBOARDS).map((c) => c.id);
+    expect(toggledSelection(full, 'fifth', five)).toBeNull();
+  });
+});
+
+describe('the baseline', () => {
+  const family = familyMembers(root, list);
+
+  it('is where the first forked branch on the stage was forked', () => {
+    expect(baselineOf(['root', 'bold', 'coastal'], family)).toEqual({
+      source: { conversationId: 'coastal', at: 'base' },
+      from: family.find((c) => c.id === 'coastal')
+    });
+    expect(baselineOf(['bold-dark'], family)?.source).toEqual({ conversationId: 'bold-dark', at: 'base' });
+  });
+
+  it('is offered only with a forked branch on the stage', () => {
+    expect(baselineOf(['root'], family)).toBeNull();
+  });
+});
+
+describe('the stage’s layout', () => {
+  it('lists every page any artboard’s design has, once each', () => {
+    const home = { id: 'home', title: 'Home', route: '/' };
+    const about = { id: 'about', title: 'About', route: '/about/' };
+    const aboutRenamed = { id: 'about', title: 'Our story', route: '/story/' };
+    expect(pageUnion([[home, about], null, [aboutRenamed, { id: 'menu', title: 'Menu', route: '/menu/' }]])).toEqual([
+      home,
+      about,
+      { id: 'menu', title: 'Menu', route: '/menu/' }
+    ]);
+  });
+
+  it('fits the artboards in the room, never past their own size nor under the least scale', () => {
+    expect(variationWidth('desktop')).toBe(1280);
+    expect(variationWidth('tablet')).toBe(834);
+    expect(variationWidth('phone')).toBe(390);
+    expect(fitScale(1328, 1, 1280)).toBe(1);
+    expect(fitScale(1000, 2, 1280)).toBeCloseTo((1000 - 48) / 2 / 1280);
+    expect(fitScale(400, 4, 1280)).toBe(MIN_FIT_SCALE);
+    expect(fitScale(2000, 3, 390)).toBe(1);
+  });
+});
+
+describe('whether the stage shows', () => {
+  const s = {
+    designVariations: { opening: 'w1', family: 'root' },
+    snapshot: { workspaceKey: 'w1' },
+    conversation: { id: 'bold', lineage: { rootId: 'root' } },
+    workspace: null,
+    postView: 'write' as const,
+    mode: 'edit' as const,
+    post: null,
+    assetsExpanded: null,
+    leftTab: 'pages'
+  };
+
+  it('shows in the opening it was opened in, on the family the chat has open', () => {
+    expect(designVariationsShown(s)).toBe(true);
+    expect(designVariationsShown({ ...s, snapshot: { workspaceKey: 'w2' } })).toBe(false);
+    expect(designVariationsShown({ ...s, conversation: { id: 'other' } })).toBe(false);
+    expect(designVariationsShown({ ...s, designVariations: null })).toBe(false);
+  });
+
+  it('gives way to a workspace over the canvas and to Assets widened', () => {
+    expect(designVariationsShown({ ...s, workspace: 'seo' })).toBe(false);
+    expect(designVariationsShown({ ...s, leftTab: 'assets', assetsExpanded: 'w1' })).toBe(false);
+  });
+});

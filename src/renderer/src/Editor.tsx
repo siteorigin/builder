@@ -75,6 +75,8 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
 import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
+import { designVariationsShown } from './lib/design-variations';
+import { DesignVariations } from './panels/DesignVariations';
 import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
@@ -147,6 +149,7 @@ import {
   importIntoSite,
   askAiAbout,
   askAiAboutComponent,
+  closeDesignVariations,
   deleteLayers,
   duplicateLayers,
   leaveLayout,
@@ -267,6 +270,16 @@ const textSelected = () => {
  * on the key the author gave it in Settings (#750). It is looked at first, so a binding such as Cmd/Ctrl+Shift+K
  * never also opens what Cmd/Ctrl+K does. `repeat`: the key is held down, and this is its repeat (projectHistory).
  */
+/**
+ * Escape let go of in a page on Design Variations (#5175), as main says: focus steps out of the page to its artboard,
+ * so the next Escape leaves the stage. On the key coming up, so the page has had its press (a lightbox it closes) and
+ * no part of that press reaches the editor after focus has moved.
+ */
+export function stepOutOfArtboard(): void {
+  const f = document.activeElement;
+  if (f instanceof HTMLIFrameElement) f.closest<HTMLElement>('.variations-frame')?.focus();
+}
+
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
   // While the project is being left, nothing may change it any more (the editor itself is inert then).
@@ -274,7 +287,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // What is selected on the page under the post writer or the SEO view is out of sight: no key changes it, copies it or
   // asks the AI about it until that page shows again (#578, #700).
   // Assets widened over the canvas (#4637) puts it out of sight the same way.
-  const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
+  // Design Variations over the centre (#5175) too: its artboards are other designs, never the page's.
+  const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s) || designVariationsShown(s);
   // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach of every key
   // that changes or copies it, as Component Studio's board does. What is selected there still shows in the Inspector,
   // so Edit with AI is still about it.
@@ -403,6 +417,13 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) {
       assetsCollapsing();
       setState({ assetsExpanded: null });
+    }
+    // Design Variations goes back to the single canvas (#5175), keeping the page's selection under it.
+    else if (designVariationsShown(s) && !openMenus.count && !openDialogs.length) {
+      // From inside an artboard's page, Escape is the page's (a lightbox it closes): letting it go steps out to the
+      // artboard (stepOutOfArtboard), and the next press leaves the stage.
+      const inPage = document.activeElement instanceof HTMLIFrameElement && !!document.activeElement.closest('.variations-frame');
+      if (!inPage) closeDesignVariations();
     } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
@@ -966,7 +987,9 @@ export function Editor() {
   // Assets widened over the canvas (#4637): the sidebar keeps its room, and its Assets view reaches across to the right
   // side, over the canvas, which stays loaded underneath and out of reach as under the SEO view.
   const assetsWide = useStore(assetsExpandedShown);
-  const covered = canvasCovered(workspace) || assetsWide;
+  // Design Variations (#5175) takes the centre the same way, the chat beside it.
+  const comparing = useStore(designVariationsShown);
+  const covered = canvasCovered(workspace) || assetsWide || comparing;
   // Focus writing mode (#3028): the rails and the side panels are out of sight, still mounted and as they were, and the
   // writer takes the window's width.
   const focusing = useStore(focusWritingShown);
@@ -1198,6 +1221,13 @@ export function Editor() {
           e.key === 'Escape' &&
           e.target instanceof HTMLSelectElement &&
           !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]')
+        ) &&
+        // Nor in Design Variations' own controls (#5175): its switches, its width and backdrop, its closed page picker.
+        !(
+          e.key === 'Escape' &&
+          !!(e.target as Element | null)?.closest?.('[data-testid="design-variations"]') &&
+          (e.target instanceof HTMLSelectElement ||
+            (e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)))
         ) &&
         // A closed preview picker in the component band, as its buttons and switches are (an open list takes the key
         // itself); and, while Studio's board is open, any preview field there: one holding typed text keeps Escape to
@@ -1814,6 +1844,17 @@ export function Editor() {
           <PanelFailure name="Canvas" resetKey={opening}>
             <Canvas />
           </PanelFailure>
+        </div>
+        <div
+          className="variations-holder"
+          style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
+          hidden={!comparing}
+        >
+          {comparing && (
+            <PanelFailure name="Design Variations" resetKey={opening}>
+              <DesignVariations />
+            </PanelFailure>
+          )}
         </div>
         <div
           className="post-writer-holder"

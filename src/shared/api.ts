@@ -5679,6 +5679,8 @@ export interface BuilderApi {
   on(channel: 'menu:open', cb: () => void): () => void;
   /** A siteorigin:// link to ask the author about (#4578), offered again each time the editor says it is ready until answered. */
   on(channel: 'deep-link:request', cb: (prompt: DeepLinkPrompt) => void): () => void;
+  /** Escape let go of while a frame on the page had focus: Design Variations steps out of an artboard's page on it (#5175). */
+  on(channel: 'input:escape-up', cb: () => void): () => void;
   on(
     channel: 'input:key',
     /** `repeat`: the key is held down, and this press is its repeat. */

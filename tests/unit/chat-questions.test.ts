@@ -102,7 +102,7 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/find` and `/export` the same way, and offers a command only for the start of its name (#4542)', () => {
-    for (const name of ['find', 'export'] as const) {
+    for (const name of ['find', 'export', 'compare'] as const) {
       expect(slashCommand(` /${name}\n`)).toBe(name);
       expect(slashCommand(`/${name} these notes`)).toBeNull();
       expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
@@ -111,8 +111,9 @@ describe('the question the composer answers', () => {
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }
-    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export']);
+    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export', 'compare']);
     expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
+    expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'compare']);
     for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E']) expect(slashMatches(draft)).toEqual([]);
   });
 

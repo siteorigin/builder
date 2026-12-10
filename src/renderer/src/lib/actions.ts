@@ -41,6 +41,8 @@ import {
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
+import { assetsExpandedShown } from './asset-view';
+import { familyMembers, familyOf, hasBranches } from './design-variations';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
@@ -2749,6 +2751,48 @@ function panelShowingCanvas(s: State): State['leftTab'] {
   const after = panelAfter(s.workspace);
   const back = (s.workspace === 'site' && after === 'seo' ? panelAfter('seo') : after) as State['leftTab'];
   return canvasCovered(activeWorkspace({ ...s, workspace: workspaceFor(back) })) ? 'pages' : back;
+}
+
+/**
+ * Open Design Variations (#5175) on the open conversation's family of branches, over the centre between the sidebars,
+ * with the chat open beside it: from `/compare` and the chat's Design Variations button. A workspace over the canvas
+ * (the SEO view, Site settings, the post writer) or Assets widened gives way to it. Says why when the family has no
+ * branches to compare. Resolves with whether it opened.
+ */
+export async function openDesignVariations(): Promise<boolean> {
+  const asked = getState();
+  const c = asked.conversation;
+  const opening = asked.snapshot?.workspaceKey;
+  if (!c || !opening) return false;
+  const listed = await api.ai.conversations().catch(() => null);
+  const s = getState();
+  // The author moved on meanwhile: to another conversation or project, or to a view the stage would take away.
+  if (
+    s.snapshot?.workspaceKey !== opening ||
+    s.conversation?.id !== c.id ||
+    activeWorkspace(s) !== activeWorkspace(asked) ||
+    assetsExpandedShown(s) !== assetsExpandedShown(asked) ||
+    s.componentPreview !== asked.componentPreview ||
+    s.seoSubject !== asked.seoSubject
+  )
+    return false;
+  if (!listed) {
+    toast('Could not read this project’s conversations, so their branches can’t be compared.', 'error');
+    return false;
+  }
+  if (!hasBranches(familyMembers(c, listed.list))) {
+    toast('This conversation has no branches to compare yet.', 'info');
+    return false;
+  }
+  const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};
+  // A theme component shown over the canvas makes way for it, as it would for the canvas.
+  setState({ ...uncover, assetsExpanded: null, componentPreview: null, aiOpen: true, designVariations: { opening, family: familyOf(c) } });
+  return true;
+}
+
+/** Leave Design Variations, back to the single canvas (#5175). */
+export function closeDesignVariations() {
+  if (getState().designVariations) setState({ designVariations: null });
 }
 
 /** Whether the SEO view's open button leads to a collection's own index layout on the canvas. */

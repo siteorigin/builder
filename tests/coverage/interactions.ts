@@ -5577,6 +5577,34 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.design-variations',
+    area: 'assistant',
+    intent: 'Compare the designs of a conversation’s branches side by side, and carry on with one of them',
+    start: 'A conversation with branches forked from it, each with a design of its own',
+    routes: ['chat:Design Variations', 'chat:Message', 'item:DesignVariations:<data>'],
+    outcome:
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; Escape goes back to the single canvas',
+    scenario: 'Business starter · scripted model server',
+    proof: [
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: '/compare opens the branches side by side, between the sidebars, the chat beside them'
+      },
+      { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'every artboard laid out at the width chosen, and scrolled together' },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a follow-up sent from a branch’s artboard updates that artboard live'
+      },
+      { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'Escape goes back to the single canvas' },
+      { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/design-variations.test.ts', kind: 'unit' },
+      { test: 'tests/unit/branch-preview-loader.test.ts', kind: 'unit' },
+      { test: 'tests/unit/sync-scroll-bridge.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'assistant.conversations',
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',

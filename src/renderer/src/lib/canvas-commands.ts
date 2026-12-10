@@ -3,7 +3,8 @@
  * their keys, the View menu, the Command menu and the toolbar's Zoom menu alike.
  */
 import type { CanvasCommand } from '@shared/shortcuts';
-import { boardZoom } from './board-zoom';
+import { boardZoom, type BoardZoomCommand } from './board-zoom';
+import { designVariationsShown } from './design-variations';
 import { getState, setState, setZoom } from '../store';
 import { setMode } from './actions';
 import { focusedSurface } from './history';
@@ -19,6 +20,8 @@ import { activeWorkspace, canvasCovered } from './workspace';
 export function runCanvasCommand(command: CanvasCommand, repeat = false): boolean {
   const s = getState();
   if (s.leaving || s.screen !== 'editor' || canvasCovered(activeWorkspace(s))) return false;
+  // Design Variations over the canvas (#5175) zooms its own artboards; the canvas under it takes no other command.
+  if (designVariationsShown(s)) return command.startsWith('zoom-') ? boardZoom(command as BoardZoomCommand, 'variations') : false;
   switch (command) {
     case 'zoom-in':
     case 'zoom-out': {

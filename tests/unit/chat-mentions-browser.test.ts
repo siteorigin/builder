@@ -777,8 +777,10 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
         expect.stringMatching(/^Warm Grid\s*Sibling branch, 2 colors changed$/),
         expect.stringMatching(/^Warm newsletter\s*Conversation$/)
       ]);
-    // Listed with each branch's design, once for this @.
-    expect(await calls('ai.conversations')).toEqual([[{ design: true }]]);
+    // Listed with each branch's design, once for this @ (the chat's own check for branches to compare, #5175, lists them
+    // without their designs).
+    const atLists = async () => (await calls('ai.conversations')).filter(([o]) => (o as { design?: boolean } | undefined)?.design);
+    expect(await atLists()).toEqual([[{ design: true }]]);
     await rows.first().click();
     const token = mentionToken({ kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' });
     await expect.poll(draft).toBe(`Take the palette from ${token} `);
@@ -795,7 +797,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await box().pressSequentially('Take the palette from @warm');
     await menu().waitFor();
     await expect.poll(() => rows.allInnerTexts()).toEqual([expect.stringMatching(/^Warm newsletter\s*Conversation$/)]);
-    expect(await calls('ai.conversations')).toHaveLength(2);
+    expect(await atLists()).toHaveLength(2);
     await box().fill('');
 
     // A sent message's chip opens the conversation it names.

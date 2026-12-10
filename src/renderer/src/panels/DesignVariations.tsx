@@ -1,0 +1,692 @@
+/**
+ * Design Variations (#5175): the branches of a conversation's family (#5166) side by side, each a live page of its
+ * branch's design (#5172) on the preview server running now, over the centre of the editor between the sidebars. The
+ * chat stays open beside it: an artboard's Open in chat shows that branch's conversation there, and what is sent from
+ * it updates the artboard as its branch's head moves.
+ *
+ * Each artboard prepares a preview of its own (lib/branch-preview-loader) in a measuring frame (MEASURING_SESSION_PREFIX)
+ * with a session of its own, so none of them speaks for the canvas, which stays loaded under the stage. Every artboard
+ * is laid out at one width (Desktop, Tablet or Phone) and drawn at one scale (Fit, or a step of the zoom bar), shows one
+ * page (badged where a branch's design lacks it), and, with Sync scroll, follows the one the author scrolls. The branch
+ * the chat has open is the one on the canvas, ringed and badged. An optional Baseline shows the design the first forked
+ * branch on the stage started from.
+ *
+ * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
+ */
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, CircleAlert, GitBranch, MessageSquare, Minus, Plus, X } from 'lucide-react';
+import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } from '@shared/api';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { presetForWidth } from '@shared/styles';
+import { api, getState, openThread, toast, useStore } from '../store';
+import { Segmented, Spinner, useMenu } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
+import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
+import { BranchPreviewLoader, type BranchPreviewState } from '../lib/branch-preview-loader';
+import {
+  ARTBOARD_GAP,
+  MAX_ARTBOARDS,
+  MIN_ARTBOARDS,
+  VARIATION_WIDTHS,
+  baselineOf,
+  familyMembers,
+  firstSelection,
+  fitScale,
+  hasBranches,
+  keptSelection,
+  pageUnion,
+  toggledSelection,
+  variationWidth,
+  type FamilyMember,
+  type VariationBackdrop,
+  type VariationWidth
+} from '../lib/design-variations';
+import { closeDesignVariations } from '../lib/actions';
+import { useEditorDirection } from '../lib/i18n';
+import './DesignVariations.css';
+
+/** How long a page gets to load once prepared, before its artboard says it did not. */
+const LOAD_MS = 15_000;
+/** An artboard's name over its page, and the room under it. */
+const LABEL = 34;
+/** The room kept free under the artboards for the zoom bar floating over the stage's foot. */
+const BAR_ROOM = 52;
+/** How long a run of saves and replies settles before the branches' heads are prepared again. */
+const SETTLE_MS = 300;
+/** How long the stage settles after its pages are laid out again at a new width, or Sync scroll turns on. */
+const SETTLE_LAYOUT_MS = 1000;
+
+/** The calls an artboard's loader makes, in the opening it was made for. */
+const calls = {
+  prepare: (request: Parameters<typeof api.project.prepareBranchPagePreview>[0], opening: string) =>
+    api.project.prepareBranchPagePreview(request, opening),
+  release: (handle: string, opening: string) => api.project.releaseBranchPagePreview(handle, opening)
+};
+
+/** One artboard the stage shows: a branch at its head, or the baseline at the first forked branch's fork point. */
+interface Board {
+  key: string;
+  source: BranchPreviewSource;
+  title: string;
+  /** What the baseline is the design of, said under its name. */
+  note?: string;
+  conversationId: string | null;
+}
+
+export function DesignVariations() {
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const conversation = useStore((s) => s.conversation);
+  const onCanvas = conversation?.id ?? null;
+  const runtime = useStore((s) => s.runtime);
+  const url = runtime.state === 'ready' ? runtime.url : null;
+  const revision = useStore((s) => s.snapshot?.revision);
+  const canvasWidth = useStore((s) => s.viewport);
+  const canvasPage = useStore((s) => s.pageId);
+  const editorDir = useEditorDirection();
+  const uid = useId();
+  const menu = useMenu();
+
+  const [members, setMembers] = useState<FamilyMember[] | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [baseline, setBaseline] = useState(false);
+  const [width, setWidth] = useState<VariationWidth>(() => {
+    const p = presetForWidth(canvasWidth);
+    return p === 'tablet' || p === 'phone' ? p : 'desktop';
+  });
+  const [zoom, setZoom] = useState<BoardZoom>('fit');
+  const [backdrop, setBackdrop] = useState<VariationBackdrop>('light');
+  const [sync, setSync] = useState(true);
+  /** The page every artboard shows, by ID: the canvas's as the stage opens. */
+  const [page, setPage] = useState<string | null>(canvasPage);
+  /** Each artboard's design's pages, as its last preparation gave them. */
+  const [pagesOf, setPagesOf] = useState<Record<string, SavedVersionPageInfo[]>>({});
+  /** Counts the moments the branches' heads may have moved: each prepares them again. */
+  const [tick, setTick] = useState(0);
+
+  // The family as main lists it: read as the stage opens, as the chat moves to another of its conversations, and as a
+  // reply ends (a title it gave, a branch forked meanwhile).
+  const [listed, setListed] = useState(0);
+  const edited = useStore((s) => s.conversationsEdited);
+  useEffect(() => {
+    if (!conversation || !opening) return;
+    let live = true;
+    void api.ai.conversations().then(
+      (r) => {
+        if (!live || getState().snapshot?.workspaceKey !== opening) return;
+        const family = familyMembers(conversation, listOf(r));
+        // Its branches deleted but one: nothing is left to compare.
+        if (!hasBranches(family)) return closeDesignVariations();
+        setMembers(family);
+        setSelected((was) => (was.length ? keptSelection(was, family, onCanvas) : firstSelection(family, onCanvas)));
+      },
+      () => live && setMembers((was) => was ?? [conversation])
+    );
+    return () => {
+      live = false;
+    };
+    // The conversation's own changes (a message, a title) are read with the list on a reply's end, not on each.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation?.id, opening, listed, edited]);
+
+  // A reply that ended, in any of the family's branches, may have moved its head (and given it a title); a save of the
+  // project moves the head of the branch on the canvas. Both are settled into one round of preparing, which main
+  // answers at once for a head that hasn't moved.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (list = false) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setTick((n) => n + 1);
+        if (list) setListed((n) => n + 1);
+      }, SETTLE_MS);
+    };
+    const off = api.on('ai:event', (e) => {
+      if (e.kind === 'message' && e.message?.role === 'assistant' && e.message.result) settle(true);
+    });
+    settleRef.current = settle;
+    return () => {
+      clearTimeout(timer);
+      off();
+      settleRef.current = null;
+    };
+  }, []);
+  const settleRef = useRef<((list?: boolean) => void) | null>(null);
+  const firstRevision = useRef(true);
+  useEffect(() => {
+    if (firstRevision.current) return void (firstRevision.current = false);
+    settleRef.current?.();
+  }, [revision]);
+
+  const family = members ?? (conversation ? [conversation] : []);
+  const base = baselineOf(selected, family);
+  const boards: Board[] = useMemo(
+    () => [
+      ...(baseline && base
+        ? [
+            {
+              key: `base:${base.from.id}`,
+              source: base.source,
+              title: 'Baseline',
+              note: `Where “${base.from.title}” was forked`,
+              conversationId: null
+            }
+          ]
+        : []),
+      ...selected.flatMap((id) => {
+        const m = family.find((c) => c.id === id);
+        return m ? [{ key: id, source: { conversationId: id, at: 'head' as const }, title: m.title, conversationId: id }] : [];
+      })
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseline, base?.from.id, base?.from.title, selected, members]
+  );
+
+  const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
+  // The page shown is one some design has: the canvas's page, else the first one listed, once any is. One that none of
+  // the designs shown has any more (the board that had it taken off) gives way to the first, once every board has
+  // said what it has.
+  const listedAll = boards.length > 0 && boards.every((b) => !!pagesOf[b.key]);
+  useEffect(() => {
+    if (!pages.length) return;
+    if (page === null || (listedAll && !pages.some((p) => p.id === page))) setPage(pages[0]!.id);
+  }, [page, pages, listedAll]);
+  const asked: BranchPreviewPage = page ? { pageId: page } : null;
+
+  // Laid out at the stage's width, as large as fits the room (Fit) or at the scale the author set.
+  const row = useRef<HTMLUListElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) setRoom({ w: el.clientWidth, h: el.clientHeight });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pageWidth = variationWidth(width);
+  const scale = zoom === 'fit' ? fitScale(room.w, boards.length, pageWidth) : zoom;
+  const drawn = useRef(scale);
+  drawn.current = scale;
+  // Its frames' height on screen: the room the row has, less their names and the zoom bar's room.
+  const frameHeight = Math.max(120, room.h - 2 * ARTBOARD_GAP - LABEL - BAR_ROOM);
+  useEffect(
+    () =>
+      holdBoardZoom('variations', (command) => {
+        if (command === 'zoom-fit') return setZoom('fit');
+        if (command === 'zoom-100') return setZoom(1);
+        const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
+        if (next !== null) setZoom(next);
+      }),
+    []
+  );
+  const zoomIn = boardZoomStep(scale, 1);
+  const zoomOut = boardZoomStep(scale, -1);
+  const percent = Math.round(scale * 100);
+
+  // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads
+  // (where the editor hears it: a preview on another site keeps its pointer to itself), and so does one that scrolls
+  // without (by the keyboard or the page's own link), except while the stage settles after a new width or Sync scroll
+  // turned on, when every page may move as it lays out again. A page says which of its reports are of where a follow
+  // put it (its bridge marks them `followed`, a shorter page stopped short included): those never lead.
+  const leader = useRef<string | null>(null);
+  const followers = useRef(new Map<string, (y: number) => void>());
+  /** Where the leader was last scrolled to: a page loaded later (a head prepared again) starts there. */
+  const sharedY = useRef(0);
+  /** Until when only the artboard the author is in can lead. */
+  const settling = useRef(0);
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+  const laidOut = useRef(false);
+  useEffect(() => {
+    sharedY.current = 0;
+    if (laidOut.current) settling.current = performance.now() + SETTLE_LAYOUT_MS;
+    laidOut.current = true;
+  }, [page, width, sync]);
+  /** Where each artboard last said it was scrolled: a report that moved nothing (a new width, a hover) is no scroll. */
+  const lastY = useRef(new Map<string, number>());
+  const scrolled = (key: string, y: number, followed: boolean) => {
+    // A page starts at its top.
+    const was = lastY.current.get(key) ?? 0;
+    lastY.current.set(key, y);
+    if (followed || Math.abs(was - y) < 1 || !syncRef.current) return;
+    if (leader.current !== key) {
+      if (performance.now() < settling.current) return;
+      leader.current = key;
+    }
+    sharedY.current = y;
+    for (const [k, follow] of followers.current) if (k !== key) follow(y);
+  };
+  /** Where a page that has just loaded starts: where the others are, with Sync scroll on. */
+  const startAt = () => (syncRef.current ? sharedY.current : 0);
+
+  const close = () => closeDesignVariations();
+  const openChat = (id: string) => {
+    if (!opening) return;
+    // The chat brought forward with it, where another panel had taken its place.
+    void openThread(api.ai.openConversation(id), opening, () => ({ aiOpen: true })).then(
+      (shown) => {
+        if (!shown) return;
+        // The chat's message box, ready for a follow-up to this branch, once the panel shows.
+        requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer-field textarea')?.focus());
+      },
+      (e: Error) => toast(e.message || 'Could not open that conversation.', 'error')
+    );
+  };
+
+  const branchItems = () =>
+    family.map((c) => ({
+      id: c.id,
+      label: c.title,
+      checked: selected.includes(c.id),
+      toggle: true,
+      badge: c.id === onCanvas ? 'On canvas' : undefined,
+      ariaLabel: c.id === onCanvas ? `${c.title}, on canvas` : undefined,
+      disabled: toggledSelection(selected, c.id, family) === null,
+      description: selected.includes(c.id)
+        ? selected.length <= MIN_ARTBOARDS
+          ? `The stage compares ${MIN_ARTBOARDS} branches at least: put another on first.`
+          : undefined
+        : selected.length >= MAX_ARTBOARDS
+          ? `The stage shows ${MAX_ARTBOARDS} branches at most: take one off first.`
+          : undefined,
+      onSelect: () => {
+        const next = toggledSelection(selected, c.id, family);
+        if (next) setSelected(next);
+      }
+    }));
+
+  const headingId = `${uid}-heading`;
+  return (
+    <div className="variations" role="region" aria-labelledby={headingId} data-testid="design-variations" data-backdrop={backdrop}>
+      <div className="variations-head" dir={editorDir}>
+        <div className="variations-heading">
+          <h2 id={headingId} className="variations-title">
+            Design Variations
+          </h2>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost variations-branches"
+            {...menu.triggerProps('branches')}
+            data-variations-branches
+            onClick={(e) => menu.openAt(e.currentTarget, branchItems, 'Branches')}
+          >
+            <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />
+          </button>
+          <label className="variations-toggle">
+            <input
+              type="checkbox"
+              checked={baseline}
+              disabled={!base}
+              onChange={(e) => setBaseline(e.target.checked)}
+              data-variations-baseline
+            />
+            Baseline
+          </label>
+          <div className="variations-pick">
+            <label htmlFor={`${uid}-page`}>Page</label>
+            <select
+              id={`${uid}-page`}
+              className="select sm"
+              value={page ?? ''}
+              disabled={!pages.length}
+              onChange={(e) => setPage(e.target.value)}
+              data-variations-page
+            >
+              {!pages.length && <option value="">Loading pages…</option>}
+              {pages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title} ({p.route})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <Segmented
+          label="Width"
+          value={width}
+          options={VARIATION_WIDTHS.map((w) => ({ value: w.value, label: w.label, tip: `Every artboard ${w.width} px wide` }))}
+          onChange={setWidth}
+        />
+        <label className="variations-toggle">
+          <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} data-variations-sync />
+          Sync scroll
+        </label>
+        <Segmented
+          label="Backdrop"
+          value={backdrop}
+          options={[
+            { value: 'light', label: 'Light', tip: 'Artboards on a light stage' },
+            { value: 'dark', label: 'Dark', tip: 'Artboards on a dark stage' }
+          ]}
+          onChange={setBackdrop}
+        />
+        <Tooltip label="Back to the canvas" state="Esc also closes Design Variations">
+          <button type="button" className="icon-btn" aria-label="Close Design Variations" aria-keyshortcuts="Escape" onClick={close}>
+            <X aria-hidden="true" />
+          </button>
+        </Tooltip>
+      </div>
+      <ul
+        className="variations-row"
+        ref={row}
+        data-zoomed={zoom === 'fit' ? undefined : ''}
+        style={{ gap: ARTBOARD_GAP, padding: `${ARTBOARD_GAP}px ${ARTBOARD_GAP}px ${ARTBOARD_GAP + BAR_ROOM}px` }}
+      >
+        {opening &&
+          boards.map((b) => (
+            <Artboard
+              key={`${opening}:${b.key}`}
+              board={b}
+              opening={opening}
+              url={url}
+              page={asked}
+              pageWidth={pageWidth}
+              scale={scale}
+              height={frameHeight}
+              tick={b.conversationId ? tick : 0}
+              onCanvas={!!b.conversationId && b.conversationId === onCanvas}
+              onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
+              onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
+              onLead={() => (leader.current = b.key)}
+              onScrolled={(y, followed) => scrolled(b.key, y, followed)}
+              follow={(fn) => {
+                lastY.current.delete(b.key);
+                if (fn) followers.current.set(b.key, fn);
+                else followers.current.delete(b.key);
+              }}
+              startY={startAt}
+            />
+          ))}
+      </ul>
+      {/* The stage's zoom, floating over its foot: a step out, the scale (back to 100% from anywhere), a step in, and
+          every artboard fitted to the stage. */}
+      <div className="variations-zoom" role="toolbar" aria-label="Stage zoom" dir={editorDir}>
+        <Tooltip label="Zoom out">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Zoom out"
+            aria-disabled={zoomOut === null || undefined}
+            onClick={() => zoomOut !== null && setZoom(zoomOut)}
+          >
+            <Minus aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Reset to 100%">
+          <button type="button" className="variations-zoom-level" aria-label={`${percent}%, reset to 100%`} onClick={() => setZoom(1)}>
+            {percent}%
+          </button>
+        </Tooltip>
+        <Tooltip label="Zoom in">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Zoom in"
+            aria-disabled={zoomIn === null || undefined}
+            onClick={() => zoomIn !== null && setZoom(zoomIn)}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-pressed={zoom === 'fit'}
+          data-variations-fit
+          onClick={() => setZoom('fit')}
+        >
+          Fit
+        </button>
+      </div>
+      {menu.node}
+    </div>
+  );
+}
+
+/** The conversations a reply of `api.ai.conversations` lists: none, where it lists nothing readable. */
+const listOf = (r: { list?: unknown } | null | undefined): FamilyMember[] => (Array.isArray(r?.list) ? (r.list as FamilyMember[]) : []);
+
+/**
+ * Whether the family of the conversation the chat has open has branches to compare (#5175), as main lists the
+ * project's conversations: asked again as the chat moves to another conversation, or one is renamed or deleted. False
+ * until it is known.
+ */
+export function useFamilyBranches(conversation: FamilyMember | null, opening: string | null): boolean {
+  const [known, setKnown] = useState<{ key: string; yes: boolean } | null>(null);
+  const key = conversation && opening ? `${opening}\n${conversation.id}` : null;
+  const asked = useRef(conversation);
+  asked.current = conversation;
+  // Read again as a conversation is renamed or deleted in the editor.
+  const edited = useStore((s) => s.conversationsEdited);
+  useEffect(() => {
+    const c = asked.current;
+    if (!key || !c) return;
+    let live = true;
+    void Promise.resolve()
+      .then(() => api.ai.conversations())
+      .then(
+        (r) => live && setKnown({ key, yes: hasBranches(familyMembers(c, listOf(r))) }),
+        () => undefined
+      );
+    return () => {
+      live = false;
+    };
+  }, [key, edited]);
+  return !!key && known?.key === key && known.yes;
+}
+
+/** What the frame holds: the preview prepared (its key), its address on the preview server, and the frame's session. */
+interface Framed {
+  key: string;
+  src: string;
+  session: string;
+}
+
+/** One artboard: a branch's page, live in a frame of its own, under its name and its badges. */
+function Artboard({
+  board,
+  opening,
+  url,
+  page,
+  pageWidth,
+  scale,
+  height,
+  tick,
+  onCanvas,
+  onPages,
+  onOpenChat,
+  onLead,
+  onScrolled,
+  follow,
+  startY
+}: {
+  board: Board;
+  opening: string;
+  url: string | null;
+  page: BranchPreviewPage;
+  pageWidth: number;
+  scale: number;
+  height: number;
+  tick: number;
+  onCanvas: boolean;
+  onPages: (pages: SavedVersionPageInfo[]) => void;
+  onOpenChat?: () => void;
+  onLead: () => void;
+  /** Where its page says it is scrolled, and whether a follow put it there. */
+  onScrolled: (y: number, followed: boolean) => void;
+  follow: (fn: ((y: number) => void) | null) => void;
+  startY: () => number;
+}) {
+  const [state, setPreview] = useState<BranchPreviewState>({ kind: 'preparing' });
+  // One loader for the artboard's life: its source and opening are its key's.
+  const [loader] = useState(() => new BranchPreviewLoader(board.source, opening, calls, setPreview));
+  useEffect(() => () => loader.dispose(), [loader]);
+  const told = useRef(onPages);
+  told.current = onPages;
+  useEffect(() => {
+    if (state.kind === 'shown' || state.kind === 'missing') told.current(state.pages);
+  }, [state]);
+
+  // The preview server it prepares on: none (stopped, starting again) lets go of what it held, and its next start
+  // prepares the page afresh.
+  const pageKey = JSON.stringify(page);
+  useEffect(() => {
+    if (!url) return void loader.reset();
+    loader.show(JSON.parse(pageKey) as BranchPreviewPage);
+  }, [loader, url, pageKey]);
+  useEffect(() => {
+    if (tick && url) loader.refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+
+  // A new key is a new page in a new frame; the same key keeps the frame (and where it is scrolled) as it is.
+  const [framed, setFramed] = useState<Framed | null>(null);
+  const [ready, setReady] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const framedKey = framed?.key ?? null;
+  useEffect(() => {
+    // Preparing again keeps the page shown until the next replaces it; anything else that isn't a page takes it away.
+    if (state.kind !== 'shown' || !url) {
+      if (state.kind !== 'preparing' || !url) setFramed(null);
+      return;
+    }
+    if (framedKey === state.key) return;
+    setReady(false);
+    setProblem(null);
+    setFramed({ key: state.key, src: url + state.path, session: MEASURING_SESSION_PREFIX + newSessionId() });
+  }, [state, url, framedKey]);
+
+  const frame = useRef<HTMLIFrameElement>(null);
+  const origin = url ? new URL(url).origin : null;
+  const session = framed?.session ?? null;
+  const shownKey = framed?.key ?? null;
+  const scrolledTo = useRef(onScrolled);
+  scrolledTo.current = onScrolled;
+  const start = useRef(startY);
+  start.current = startY;
+  useEffect(() => {
+    if (!session) return;
+    let view: FrameView | null = null;
+    let live = false;
+    const deadline = setTimeout(() => setProblem((was) => was ?? 'The page did not load.'), LOAD_MS);
+    const onMsg = (e: MessageEvent) => {
+      const m = acceptMessage(e, frame.current, origin, session, view);
+      if (!m) return;
+      if (m.type === 'rects' && live) {
+        view = viewAfter(m, view);
+        const at = (m.payload as { viewport?: { scrollY?: unknown; followed?: unknown } }).viewport;
+        if (typeof at?.scrollY === 'number' && Number.isFinite(at.scrollY)) scrolledTo.current(at.scrollY, at.followed === true);
+        return;
+      }
+      if (m.type !== 'ready') return;
+      // Only the page prepared for this frame speaks for it.
+      const p = m.payload as { preview?: { key?: unknown; mounted?: unknown; error?: unknown } };
+      if (!p.preview || p.preview.key !== shownKey) return;
+      view = viewAfter(m, view);
+      // Shown as visitors see it, with nothing of the editor's on it.
+      postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
+      clearTimeout(deadline);
+      if (p.preview.mounted === false)
+        return void setProblem(
+          typeof p.preview.error === 'string' ? `The page could not be shown: ${p.preview.error}` : 'The page could not be shown.'
+        );
+      // Loaded after all, past the time it was given.
+      setProblem(null);
+      live = true;
+      // Where the others are, with Sync scroll on.
+      const y = start.current();
+      if (y > 0) postToFrame(frame.current, origin, session, 'syncScroll', { y }, view);
+      follow((to) => postToFrame(frame.current, origin, session, 'syncScroll', { y: to }, view));
+      setReady(true);
+    };
+    window.addEventListener('message', onMsg);
+    const off = api.on('preview:load-failed', (f) => f && f.frame === session && setProblem('The page did not load.'));
+    return () => {
+      clearTimeout(deadline);
+      window.removeEventListener('message', onMsg);
+      off();
+      follow(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, origin, shownKey]);
+
+  const missing = state.kind === 'missing';
+  const alert = state.kind === 'failed' ? state.message : (problem ?? (!url ? 'Waiting for the preview to run…' : null));
+  const showing = !!framed && ready && !problem && state.kind === 'shown';
+  const cardWidth = Math.round(pageWidth * scale);
+  return (
+    <li
+      className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
+      style={{ width: cardWidth }}
+      data-variation={board.key}
+      data-state={missing ? 'missing' : alert ? 'problem' : showing ? 'ready' : 'loading'}
+    >
+      <div className="variations-card-head" style={{ height: LABEL }}>
+        {onCanvas && <span className="badge variations-badge">On canvas</span>}
+        {missing && <span className="badge amber variations-badge">Page missing</span>}
+        <span className="variations-card-title">
+          {board.title}
+          {board.note && <span className="variations-card-note">{board.note}</span>}
+        </span>
+        {onOpenChat && (
+          <Tooltip label={onCanvas ? 'Its chat is open' : 'Open in chat'}>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`Open “${board.title}” in chat`}
+              aria-disabled={onCanvas || undefined}
+              data-variations-chat
+              onClick={() => !onCanvas && onOpenChat()}
+            >
+              <MessageSquare aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      <div
+        className="variations-frame"
+        style={{ width: cardWidth, height }}
+        tabIndex={-1}
+        onPointerEnter={onLead}
+        onFocus={onLead}
+        onWheel={onLead}
+      >
+        {framed && !missing && (
+          <iframe
+            key={framed.session}
+            ref={frame}
+            name={framed.session}
+            title={`“${board.title}” at ${pageWidth} px`}
+            src={framed.src}
+            sandbox="allow-scripts allow-same-origin"
+            style={{
+              width: pageWidth,
+              height: Math.max(1, Math.round(height / scale)),
+              transform: `scale(${scale})`,
+              visibility: showing ? undefined : 'hidden'
+            }}
+          />
+        )}
+        {missing ? (
+          <p className="variations-state" role="status">
+            <CircleAlert aria-hidden="true" /> This branch’s design has no such page.
+          </p>
+        ) : alert ? (
+          <p className="variations-state" role="alert">
+            <CircleAlert aria-hidden="true" /> {alert}
+          </p>
+        ) : (
+          !showing && (
+            <p className="variations-state" role="status">
+              <Spinner decorative /> Preparing…
+            </p>
+          )
+        )}
+      </div>
+    </li>
+  );
+}

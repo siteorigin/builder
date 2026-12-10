@@ -447,7 +447,10 @@ export function ConversationsModal({
     setRenaming(null);
     // The conversation on screen shows its new name at once, with whatever messages it has now.
     const shown = getState().conversation;
-    if (shown?.id === id) setState({ conversation: { ...shown, title: r.title, named: true } });
+    setState({
+      conversationsEdited: getState().conversationsEdited + 1,
+      ...(shown?.id === id ? { conversation: { ...shown, title: r.title, named: true } } : {})
+    });
     focusRename(id);
   };
 
@@ -513,6 +516,7 @@ export function ConversationsModal({
       chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
       chatQueue: withQueue(now.chatQueue, c.id, null),
       chatUnread: stillUnread,
+      conversationsEdited: now.conversationsEdited + 1,
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
     toast(`Deleted “${shownTitle(c)}”.`, 'info');

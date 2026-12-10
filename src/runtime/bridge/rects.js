@@ -228,9 +228,18 @@ export function sendRects() {
     headers,
     ...(first >= 0 && inFront(selEls[first], headers) ? { front: true } : {}),
     // Whether a placement's note shows: the editor keeps no place of a page it has shortened (#4511).
-    viewport: { width: innerWidth, height: innerHeight, scrollY, ...(bridge.renderBroken ? { broken: true } : {}) },
+    viewport: {
+      width: innerWidth,
+      height: innerHeight,
+      scrollY,
+      ...(bridge.renderBroken ? { broken: true } : {}),
+      // Where Design Variations put it to follow another artboard (#5175), not scrolled by the author here.
+      ...(bridge.followedTo !== null && scrollY === bridge.followedTo ? { followed: true } : {})
+    },
     ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {})
   };
+  // Scrolled anywhere else since, the page is the author's to scroll again.
+  if (bridge.followedTo !== null && scrollY !== bridge.followedTo) bridge.followedTo = null;
   const seen = JSON.stringify([bridge.navigationId, bridge.revision, report]);
   if (bridge.timeRects) measuringMs += performance.now() - t0;
   if (seen === bridge.rectsPosted) return;

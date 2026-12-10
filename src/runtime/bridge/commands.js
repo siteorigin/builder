@@ -2,7 +2,7 @@
 // Commands from the editor
 // ---------------------------------------------------------------------------
 
-import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
+import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
@@ -419,6 +419,19 @@ export function installCommands() {
             }
             commitEdit();
             break;
+          case 'syncScroll': {
+            // Design Variations' artboards scrolled together (#5175): this page follows the one the author scrolls, to
+            // as far down as it goes. Asked about a page this frame has since left, or without a number, it moves nothing
+            // here; nor does the canvas, which is never one of them.
+            const y = m.payload.y;
+            if (!measuring || typeof y !== 'number' || !Number.isFinite(y) || leftBehind(m)) break;
+            window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+            // Where it got to, a shorter page's end included: its reports from there are the follow's. Said at once, so
+            // the editor knows where the follow left it before any scroll of its own after (one back to where it was).
+            bridge.followedTo = window.scrollY;
+            sendRects();
+            break;
+          }
           case 'scrollBy': {
             // A drag from the editor's Insert panel turns the wheel over the page into a scroll of the page, which counts as
             // the author's own scrolling (see the wheel listener): nothing waiting scrolls the page back afterwards.

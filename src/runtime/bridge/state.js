@@ -123,6 +123,11 @@ export const bridge = {
   /** Whether a code placement on the page shows its note that it threw (#1526): where the page is scrolled meanwhile is
    *  not where the author had it (#4511). See noteRenderBroken. */
   renderBroken: false,
+  /**
+   * Where Design Variations last scrolled this page to follow another artboard (#5175; commands.js syncScroll), until
+   * the page is scrolled anywhere else: a report made there is the follow's, never a scroll of its own to lead with.
+   */
+  followedTo: null,
 
   // rects.js
   /**

@@ -229,6 +229,8 @@ const PRELOAD = `
     'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null },
     'ai.localModels': { ok: true, models: ['bench-model'] },
     'ai.bundledModel': { state: 'unavailable' },
+    // The chat asks whether its conversation has branches to compare (#5175): none here.
+    'ai.conversations': { active: null, list: [], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 },
     'project.previewRouteReady': true,
     'project.draftCopies': { token: 'bench', copies: [] },
     'project.keepDraftCopies': true,

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { focusedSurface, forwardedKeyRuns, historyOwner, menuHistoryOwner, type HistoryContext } from '../../src/renderer/src/lib/history';
+import {
+  focusedSurface,
+  forwardedCanvasCommandRuns,
+  forwardedKeyRuns,
+  historyOwner,
+  menuHistoryOwner,
+  type HistoryContext
+} from '../../src/renderer/src/lib/history';
 import { COMMAND_MENU_ECHO_MS, commandMenuKeyCopy, historyExpectation, isCommandMenuKey, menuKeyCopy } from '../../src/main/history-keys';
 import { keyboardLeavesPage } from '../../src/renderer/src/lib/clip-keys';
 
@@ -36,6 +43,20 @@ describe('undo and redo routing', () => {
       expect(forwardedKeyRuns({ ...shown, overlay: true }, 'F6', false)).toBe(false);
     }
     expect(forwardedKeyRuns(ctx({ editor: false, focus: 'component' }), 'Escape', false)).toBe(false);
+  });
+
+  it('lets Escape, F6 and the zoom keys through from a page on Design Variations, and nothing that edits (#5175)', () => {
+    const frame = (inside: string) => ({ tagName: 'IFRAME', closest: (sel: string) => (sel === inside ? {} : null) });
+    expect(focusedSurface(frame('.variations-frame'))).toBe('variations');
+    const shown = ctx({ focus: 'variations' });
+    for (const key of ['Escape', 'F6']) expect(forwardedKeyRuns(shown, key, false)).toBe(true);
+    for (const key of ['z', 'y', 'c', 'v', 'd']) expect(forwardedKeyRuns(shown, key, true)).toBe(false);
+    for (const key of ['Delete', 'Backspace']) expect(forwardedKeyRuns(shown, key, false)).toBe(false);
+    expect(historyOwner(shown)).toBe('text');
+    // The stage's zoom, from the page; a dialog or menu over it keeps the keyboard.
+    expect(forwardedCanvasCommandRuns(shown)).toBe(true);
+    expect(forwardedCanvasCommandRuns({ ...shown, overlay: true })).toBe(false);
+    expect(forwardedKeyRuns({ ...shown, overlay: true }, 'Escape', false)).toBe(false);
   });
 
   it('leaves a visitor’s typing in Preview to the page, from the forwarded key and from the Edit menu', () => {

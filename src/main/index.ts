@@ -4064,6 +4064,17 @@ async function createWindow() {
   // Editor shortcuts come from real keyboard input (including while the preview frame has focus),
   // so content inside the previewed site cannot fake them.
   win.webContents.on('before-input-event', (e, input) => {
+    // Escape let go of in a frame on the page: Design Variations steps out of an artboard's page on it (#5175), once the
+    // page has had the press.
+    if (
+      input.type === 'keyUp' &&
+      input.key === 'Escape' &&
+      !input.meta &&
+      !input.control &&
+      !input.alt &&
+      !!editorContents.focusedFrame?.parent
+    )
+      controller.send('input:escape-up');
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
     // Cmd/Ctrl+K is the editor's to hear (#4195): View > Command Menu run for it soon after is that press, not a choice.

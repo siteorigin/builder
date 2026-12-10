@@ -5,7 +5,8 @@
 export const SLASH_COMMANDS = [
   { name: 'clear', text: '/clear', description: 'Start a new conversation' },
   { name: 'find', text: '/find', description: 'Search this conversation' },
-  { name: 'export', text: '/export', description: 'Copy the chat as Markdown' }
+  { name: 'export', text: '/export', description: 'Copy the chat as Markdown' },
+  { name: 'compare', text: '/compare', description: 'Compare this conversation’s branches side by side' }
 ] as const;
 
 export type SlashCommand = (typeof SLASH_COMMANDS)[number];

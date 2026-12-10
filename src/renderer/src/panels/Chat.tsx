@@ -8,6 +8,7 @@ import {
   CircleAlert,
   CircleHelp,
   Clock,
+  Columns3,
   Component,
   Copy,
   Cpu,
@@ -175,7 +176,9 @@ import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToo
 import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
-import { groupName, liveGroup } from '../lib/actions';
+import { closeDesignVariations, groupName, liveGroup, openDesignVariations } from '../lib/actions';
+import { useFamilyBranches } from './DesignVariations';
+import { designVariationsShown } from '../lib/design-variations';
 import { listedCollection, postShown } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
 import { activeWorkspace } from '../lib/workspace';
@@ -1296,6 +1299,9 @@ export function Chat() {
   // Project health reports.
   const seoReport = useSeoReport(aiOpen && fresh);
   const seoFindings = seoReport?.report.audit.ok ? seoReport.report.audit.findings : [];
+  // Whether the conversation's family has branches, for the Design Variations button (#5175).
+  const branched = useFamilyBranches(conversation, snap?.workspaceKey ?? null);
+  const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
@@ -3956,8 +3962,6 @@ export function Chat() {
     if (name === 'clear') return void clearCommand();
     const shown = getState().conversation;
     if (!shown) return;
-    if (!shown.messages.length)
-      return void toast(`This conversation is empty: there is nothing to ${name === 'find' ? 'search' : 'copy'} yet.`, 'info');
     const from = shown.id;
     const question = askingKey;
     const ran = question ? getState().chatAnswer.text : draftFor(getState().chatDrafts, from);
@@ -3966,6 +3970,10 @@ export function Chat() {
       if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
       else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
     };
+    // Design Variations (#5175) opens on the conversation's branches, and says why when it has none to compare.
+    if (name === 'compare') return void openDesignVariations().then((opened) => opened && spent());
+    if (!shown.messages.length)
+      return void toast(`This conversation is empty: there is nothing to ${name === 'find' ? 'search' : 'copy'} yet.`, 'info');
     // From the Send button too, which an emptied box disables: Find gives focus back to the message when it closes.
     taRef.current?.focus();
     if (name === 'export') return void copyChat().then((copied) => copied && spent());
@@ -4140,6 +4148,23 @@ export function Chat() {
               <History />
             </button>
           </Tooltip>
+          {/* Design Variations (#5175), once the conversation's family has branches to compare: pressed while it shows. */}
+          {(branched || comparing) && (
+            <Tooltip
+              label={comparing ? 'Back to the canvas' : 'Compare branches'}
+              state={comparing ? 'Esc also closes Design Variations' : 'Side by side, or type /compare'}
+            >
+              <button
+                className="icon-btn sm"
+                aria-label="Design Variations"
+                aria-pressed={comparing}
+                data-design-variations-toggle
+                onClick={() => (comparing ? closeDesignVariations() : void openDesignVariations())}
+              >
+                <Columns3 />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip label="New conversation">
             <button
               className="icon-btn sm"
