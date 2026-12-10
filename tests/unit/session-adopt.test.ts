@@ -405,7 +405,7 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     // Two the site has already, as they are, written by nothing: not this change's to refuse, nor a change elsewhere.
     expect(caseOnlyFile(two, structuredClone(two))).toBeNull();
     const elsewhere = structuredClone(two);
-    elsewhere.site.title = 'Elsewhere';
+    elsewhere.site.name = 'Elsewhere';
     expect(caseOnlyFile(two, elsewhere)).toBeNull();
     // But writing one of them again writes the other, and removing one removes the other's file with it.
     const rewritten = structuredClone(two);

@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import type { EditOperation } from '@shared/ops';
-import type { AssetRecord, OwnerRef, ProjectState } from '@shared/types';
+import type { AssetRecord, OwnerRef, ProjectState, TextStyleValue } from '@shared/types';
 import { adoptPicked, adoptWhole } from '@engine/adopt-variation';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { otherThemeRefusal } from '@shared/variation-adopt';
@@ -244,7 +244,7 @@ describe('adopting picked styles (#5177)', () => {
       { type: 'asset.add', asset: { ...face('a_upper', '400'), font: { family: 'Uppercase', weight: '400', style: 'normal' } } }
     ]);
     const titled = structuredClone(shouty);
-    const h1 = effectiveTokens(titled).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>;
+    const h1 = effectiveTokens(titled).find((t) => t.id === 'text.h1')!.value as TextStyleValue;
     titled.tokens.overrides['text.h1'] = { ...h1, family: "'Fraunces', serif", transform: 'uppercase' };
     expect(adoptPicked(shouty, titled, { tokens: ['text.h1'] }, 'Bold').used.sort()).toEqual(['a_mine400', 'a_mine700']);
     // A font left at its theme's value as the variation's release of the theme had it.
