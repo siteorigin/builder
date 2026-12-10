@@ -1223,6 +1223,16 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await coastal.locator('.branch-about .sr-only').textContent()).toBe('2 colors changed, 1 type change. 1 font: Georgia');
       expect(await coastal.getAttribute('aria-describedby')).toContain('-row-c_a-a');
       expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
+      // The pointer's tooltip comes back after the hand-off button's, without leaving the row.
+      const tipOf = page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' });
+      await coastal.locator('.branch-design').hover();
+      await tipOf.waitFor();
+      await coastal.locator('[data-branch-handoff]').hover();
+      await page.locator('.tip').filter({ hasText: 'Hand' }).waitFor();
+      await tipOf.waitFor({ state: 'detached' });
+      await coastal.locator('.branch-design').hover();
+      await tipOf.waitFor();
+      await page.mouse.move(0, 0);
       // The keyboard starts on the open conversation.
       await page.waitForFunction(
         () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
@@ -1231,15 +1241,6 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.waitForFunction(
         () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_a'
       );
-      // The pointer's tooltip comes back after the hand-off button's, without leaving the row.
-      const tipOf = page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' });
-      await coastal.locator('.branch-design').hover();
-      await tipOf.waitFor();
-      await coastal.locator('[data-branch-handoff]').hover();
-      await tipOf.waitFor({ state: 'detached' });
-      await coastal.locator('.branch-design').hover();
-      await tipOf.waitFor();
-      await page.mouse.move(0, 0);
       // Focus on the row opens its breakdown, the same words the pointer's tooltip says.
       await page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' }).waitFor();
       await page.keyboard.press('ArrowRight');

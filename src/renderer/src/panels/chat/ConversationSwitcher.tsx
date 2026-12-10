@@ -343,7 +343,7 @@ function SwitcherPopover({
     return (
       // The design's breakdown opens for the keyboard's focus on the row (the pointer's is the design line's own, so
       // moving on to the hand-off button and back brings it again).
-      <Tooltip key={c.id} label={glance?.full} side="right" skip={(el) => !el.matches(':focus-visible')}>
+      <Tooltip key={c.id} label={glance?.full} side="right" skip={(el) => !el.matches(':focus-visible') || el.matches(':hover')}>
         <div
           role="treeitem"
           aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
