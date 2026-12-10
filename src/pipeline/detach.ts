@@ -503,6 +503,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     // Its styles here are the design's flattened, not what the design's element started with (#4172).
     delete n.startStyles;
     delete n.anchor;
+    // Its conditions go, and with them the UI state that would bring it into view.
+    delete n.stateEnter;
     switch (n.kind) {
       case 'element': {
         const tagBound = isBinding(n.tag);

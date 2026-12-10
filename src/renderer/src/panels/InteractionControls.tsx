@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ButtonClickAction, ComponentDefinition, ElementNode, GraphNode, OverlayMode, OwnerRef, StateEnter, TextNode, UiStateSchema } from '@shared/types';
-import { OVERLAY_MODES, STATE_ENTERS, conditionRef, isBinding, isStateRef } from '@shared/types';
+import { OVERLAY_MODES, STATE_ENTERS, isBinding } from '@shared/types';
 import { apiActionRoutes, clickActionWords, MAX_COPY_TEXT } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
 import { getTree } from '@engine/tree';
@@ -42,6 +42,7 @@ import {
   removeStateOp,
   renameOptionOp,
   renameStateOp,
+  stateEnterOffered,
   stateEnterOp,
   stateEnterRefusal,
   stateUseWords
@@ -779,21 +780,6 @@ export function OverlaySection({ def, node, level }: { def: ComponentDefinition;
   );
 }
 
-/**
- * Whether to offer the Entrance control for a node: a container or text below the top whose own condition reads one of
- * the design's UI states (a tab's panel, a disclosure's content), or one that already has an entrance.
- */
-export function stateEnterOffered(def: ComponentDefinition, node: GraphNode): node is ElementNode | TextNode {
-  if (node.kind !== 'element' && node.kind !== 'text') return false;
-  // One set already (a hand edit's, or one whose condition was removed since) can always be cleared.
-  if (node.stateEnter !== undefined) return true;
-  if (def.tree?.rootIds.includes(node.id) || (node.kind === 'element' && node.overlay !== undefined)) return false;
-  return [node.when, node.unless].some((c) => {
-    const ref = conditionRef(c);
-    return isStateRef(ref) && !!declaredState(def, ref.$state);
-  });
-}
-
 /** Bring content into view with a short fade or lift each time a visitor's click shows it, or show it at once. */
 export function StateEnterSection({ def, node, level }: { def: ComponentDefinition; node: ElementNode | TextNode; level: number }) {
   const id = useId();
@@ -804,7 +790,7 @@ export function StateEnterSection({ def, node, level }: { def: ComponentDefiniti
   const what = node.kind === 'text' ? 'text' : 'container';
   return (
     <Section
-      title="Entrance"
+      title="Entrance when shown"
       id="def-state-enter"
       level={level}
       defaultOpen={!!preset}
@@ -845,3 +831,5 @@ export function StateEnterSection({ def, node, level }: { def: ComponentDefiniti
     </Section>
   );
 }
+
+export { stateEnterOffered };

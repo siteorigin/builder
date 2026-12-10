@@ -13,16 +13,23 @@ import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
 import { stateEnterProblem } from '@engine/schema';
 import { applyOperations } from '@pipeline/apply';
-import { validateState } from '@pipeline/validate';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
-import { STATE_ENTER_CLASS, STATE_ENTER_MS, STATE_ENTER_ON_CLASS, stateEnterCss } from '@generator/style-rules';
+import {
+  STATE_ENTER_ARMED_MS,
+  STATE_ENTER_CLASS,
+  STATE_ENTER_MS,
+  STATE_ENTER_ON_CLASS,
+  STATE_ENTER_SETTLE_MS,
+  stateEnterCss
+} from '@generator/style-rules';
 import { defFile } from '@shared/component-paths';
 import { nodeClass } from '@shared/component-names';
 import { eq, prop, uiState } from '@catalogue/dsl';
-import { stateEnterOffered } from '../../src/renderer/src/panels/InteractionControls';
-import { stateEnterOp, stateEnterRefusal } from '@shared/ui-state';
+import { stateEnterClearOps, stateEnterOffered, stateEnterOp, stateEnterRefusal } from '@shared/ui-state';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { removeRendered, serverHtml } from './generated-site';
+import { entranceFields, entranceValue } from '@agent/placement-fields';
 
 afterAll(removeRendered);
 
@@ -48,7 +55,7 @@ function project(): { s: ProjectState; def: ComponentDefinition } {
       tags: [],
       icon: 'sparkles',
       description: '',
-      properties: { note: { type: 'text', label: 'Note', default: 'A note' } },
+      properties: { note: { type: 'string', label: 'Note', default: 'A note' } },
       parts: {},
       state: { plan: PLAN, open: { type: 'boolean', label: 'Open', initial: false } },
       build: (b) =>
@@ -86,7 +93,7 @@ const set = (def: ComponentDefinition, nodeId: string, value: unknown): EditOper
 });
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const nodeOf = (s: ProjectState, def: ComponentDefinition, id: string) => s.components[def.id].tree!.nodes[id] as GraphNode;
-const enterWarnings = (s: ProjectState) => validateState(s).filter((d) => d.code === 'STATE_ENTER_INVALID');
+const enterProblems = (s: ProjectState) => validateState(s).filter((d) => d.code === 'STATE_ENTER_INVALID');
 
 /** The opted-in project: Team's panel lifts, the disclosure's text fades. */
 function optedIn() {
@@ -104,9 +111,10 @@ describe('which content comes into view as its UI state shows it', () => {
     const { s, def } = optedIn();
     expect(nodeOf(s, def, 'panel-b')).toMatchObject({ stateEnter: 'lift' });
     expect(nodeOf(s, def, 'details')).toMatchObject({ stateEnter: 'fade' });
-    expect(enterWarnings(s)).toEqual([]);
-    const cleared = apply(s, [set(def, 'panel-b', null)]);
+    expect(enterProblems(s)).toEqual([]);
+    const cleared = apply(s, [set(def, 'panel-b', null), set(def, 'details', '')]);
     expect(nodeOf(cleared, def, 'panel-b')).not.toHaveProperty('stateEnter');
+    expect(nodeOf(cleared, def, 'details')).not.toHaveProperty('stateEnter');
     expect(() => apply(s, [set(def, 'panel-a', 'slide')])).toThrow(/fade or lift/);
     expect(() => apply(s, [set(def, 'more', 'fade')])).toThrow(/Only a container or text/);
     // A page's own content has no UI state to show it.
@@ -129,6 +137,8 @@ describe('which content comes into view as its UI state shows it', () => {
     expect(stateEnterProblem(d, node('panel-b', { overlay: 'dialog' }))).toMatch(/dialog or drawer/);
     expect(stateEnterProblem(d, node('panel-b', { appear: 'fade' }))).toMatch(/one entrance or the other/);
     expect(stateEnterProblem(d, node('panel-b', { appear: 'none' }))).toBeNull();
+    // A heading that reveals its words as it scrolls in takes that entrance alone.
+    expect(stateEnterProblem(d, node('details', { tag: 'h2', appear: 'words' }))).toMatch(/one entrance or the other/);
     expect(stateEnterProblem(d, node('panel-b', { stateEnter: 'spin' }))).toMatch(/not "fade", "lift"/);
     expect(stateEnterProblem(undefined, node('panel-b'))).toMatch(/component’s design/);
     // The Inspector offers it where it works, and on content that already has one so it can be cleared.
@@ -140,38 +150,73 @@ describe('which content comes into view as its UI state shows it', () => {
     expect(stateEnterRefusal(d, node('noted') as never)).toMatch(/reads no UI state/);
     expect(stateEnterRefusal(d, node('panel-a') as never)).toBeNull();
     expect(stateEnterOp(d, node('panel-a'), 'fade')).toEqual(set(def, 'panel-a', 'fade'));
+    // The focused design tool offers it as content where it works, and "" shows the content at once again.
+    expect(entranceFields(s, d, node('panel-a')).stateEnter).toMatchObject({
+      type: 'enum',
+      options: [{ value: 'fade' }, { value: 'lift' }]
+    });
+    expect(entranceFields(s, d, node('details')).stateEnter).toBeDefined();
+    expect(entranceFields(s, d, node('noted')).stateEnter).toBeUndefined();
+    expect(entranceValue('stateEnter', '')).toBeNull();
+    expect(entranceValue('stateEnter', 'lift')).toBe('lift');
   });
 
   it('takes an entrance in a whole design from the managed design tool, and refuses one that cannot work', () => {
     const s = createStarterState('blank', 'Blank', false);
     const upsert = (nodes: unknown[]): EditOperation =>
       ({ type: 'component.upsert', name: 'Faq', properties: {}, state: { open: { type: 'boolean' } }, nodes }) as unknown as EditOperation;
-    const root = { kind: 'element', id: 'root', tag: 'section', children: ['toggle', 'answer'] };
+    const root = { kind: 'element', id: 'root', tag: 'section', children: ['toggle', 'answer', 'more'] };
     const toggle = { kind: 'link', id: 'toggle', link: '', label: 'Show', stateAction: { op: 'toggle', state: 'open' } };
+    const more = { kind: 'element', id: 'more', tag: 'div', children: [], when: { $state: 'open' }, stateEnter: 'fade' };
     const next = apply(s, [
-      upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', when: { $state: 'open' }, stateEnter: 'lift' }])
+      upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', when: { $state: 'open' }, stateEnter: 'lift' }, more])
     ]);
-    expect(Object.values(next.components).find((d) => d.name === 'Faq')!.tree!.nodes.answer).toMatchObject({ stateEnter: 'lift' });
-    expect(() => apply(s, [upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', stateEnter: 'fade' }])])).toThrow(
-      /reads no UI state/
-    );
+    const made = Object.values(next.components).find((d) => d.name === 'Faq')!.tree!.nodes;
+    expect(made.answer).toMatchObject({ stateEnter: 'lift' });
+    expect(made.more).toMatchObject({ stateEnter: 'fade' });
+    expect(() =>
+      apply(s, [upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', stateEnter: 'fade' }, { ...more, when: undefined }])])
+    ).toThrow(/reads no UI state/);
   });
 
-  it('reports an entrance its content cannot take, which then simply shows, without blocking a save', () => {
+  it('refuses an entrance its content cannot take, sets it with its condition in either order, and clears it with that condition', () => {
     const { s, def } = optedIn();
+    const condition = (nodeId: string, binding: unknown) =>
+      ({ type: 'node.setBinding', owner: owner(def), nodeId, field: 'when', binding }) as EditOperation;
     // The condition and the entrance can be set in one batch, in either order.
-    const both = apply(s, [
-      set(def, 'noted', 'fade'),
-      { type: 'node.setBinding', owner: owner(def), nodeId: 'noted', field: 'when', binding: uiState('open') } as EditOperation
-    ]);
-    expect(enterWarnings(both)).toEqual([]);
-    const stale = apply(s, [set(def, 'noted', 'fade')]);
-    const warnings = enterWarnings(stale);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ severity: 'warning', nodeId: 'noted' });
-    expect(warnings[0].message).toMatch(/reads no UI state/);
-    const out = generateProject(stale);
-    expect(openTagOf(file(out, defFile(s.components[def.id])), nodeClass(def, 'noted'))).not.toContain(STATE_ENTER_CLASS);
+    for (const ops of [
+      [set(def, 'noted', 'fade'), condition('noted', uiState('open'))],
+      [condition('noted', uiState('open')), set(def, 'noted', 'fade')]
+    ])
+      expect(nodeOf(apply(s, ops), def, 'noted')).toMatchObject({ stateEnter: 'fade', when: uiState('open') });
+    // Alone, content a property shows cannot take one; nor can a condition go while an entrance needs it: each brings
+    // in a problem that blocks the save, which the editor refuses the edit for.
+    const introduced = (ops: EditOperation[]) => {
+      const blocking = (x: ProjectState) => validateState(x).filter(blocksSaving);
+      return introducedDiagnostics(blocking(s), blocking(apply(s, ops))).map((d) => [d.code, d.message]);
+    };
+    expect(introduced([set(def, 'noted', 'fade')])).toEqual([['STATE_ENTER_INVALID', expect.stringMatching(/reads no UI state/)]]);
+    expect(introduced([condition('details', null)])).toEqual([['STATE_ENTER_INVALID', expect.stringMatching(/reads no UI state/)]]);
+    expect(introduced([condition('noted', uiState('open')), set(def, 'noted', 'lift')])).toEqual([]);
+    // The Inspector's Conditions clear the entrance with the condition that kept it, in the same edit.
+    const d = s.components[def.id];
+    const clears = stateEnterClearOps(d, nodeOf(s, def, 'details'), 'when', null);
+    expect(clears).toEqual([set(def, 'details', null)]);
+    expect(nodeOf(apply(s, [condition('details', null), ...clears]), def, 'details')).not.toHaveProperty('stateEnter');
+    // Another state, or a guard that still reads one, keeps it; content without one has nothing to clear.
+    expect(stateEnterClearOps(d, nodeOf(s, def, 'details'), 'when', uiState('plan'))).toEqual([]);
+    expect(stateEnterClearOps(d, nodeOf(s, def, 'details'), 'unless', null)).toEqual([]);
+    expect(stateEnterClearOps(d, nodeOf(s, def, 'panel-a'), 'when', null)).toEqual([]);
+    // A document edited by hand to have one that cannot work is reported, and its content simply shows.
+    const stale = structuredClone(s);
+    (stale.components[def.id].tree!.nodes.noted as { stateEnter?: string }).stateEnter = 'fade';
+    const problems = enterProblems(stale);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ severity: 'error', nodeId: 'noted' });
+    expect(problems[0].message).toMatch(/reads no UI state/);
+    const svelte = file(generateProject(stale), defFile(s.components[def.id]));
+    expect(openTagOf(svelte, nodeClass(def, 'noted'))).toMatch(/^<p class=/);
+    expect(openTagOf(svelte, nodeClass(def, 'noted'))).not.toContain(STATE_ENTER_CLASS);
   });
 });
 
@@ -191,8 +236,9 @@ describe('the generated site and the editor’s preview', () => {
     expect(lines[promo]).toContain(fades);
     // Content without one has none.
     expect(openTagOf(svelte, nodeClass(def, 'panel-a'))).not.toContain(STATE_ENTER_CLASS);
-    expect(svelte).toMatch(
-      /let so_enter = \$state\(false\);\n\tlet so_enter_seen = false;\n\t\$effect\.pre\(\(\) => \{\n\t\tvoid \[[^\]]+\];/
+    // Each placement notes when it mounts, and arms itself for a moment on each change once its first draw has settled.
+    expect(svelte).toContain(
+      `\tlet so_enter = $state(false);\n\tlet so_enter_from;\n\t$effect.pre(() => {\n\t\tvoid [so_state_open, so_state_plan];\n\t\tif (so_enter_from === undefined) return void (so_enter_from = performance.now());\n\t\tif (performance.now() - so_enter_from < ${STATE_ENTER_SETTLE_MS}) return;\n\t\tso_enter = true;\n\t\tconst so_enter_end = setTimeout(() => (so_enter = false), ${STATE_ENTER_ARMED_MS});\n\t\treturn () => clearTimeout(so_enter_end);\n\t});`
     );
     // It compiles cleanly for the server and the browser, in the site and in the editor.
     for (const instrument of [false, true]) {
@@ -213,12 +259,15 @@ describe('the generated site and the editor’s preview', () => {
   it('plays only on screens, for visitors who have not asked for reduced motion, at the site’s speed', () => {
     const { s } = optedIn();
     const css = componentsCss(generateProject(s));
-    const motion = css.indexOf('@media screen and (prefers-reduced-motion: no-preference) {\n\t.so-js .so-enter {');
-    expect(motion).toBeGreaterThan(-1);
-    // Every rule that animates sits inside that block; keyframes alone draw nothing.
-    for (const rule of ['.so-js .so-enter {', '.so-js .so-enter--lift {', '.so-js .so-enter.so-enter-on {'])
-      expect(css.indexOf(rule)).toBeGreaterThan(motion);
-    expect(css).toContain(`.so-js .so-enter.so-enter-on { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
+    const start = css.indexOf('@media screen and (prefers-reduced-motion: no-preference) {\n\t.so-js .so-enter {');
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start, css.indexOf('\n}', start) + 2);
+    // Every rule that animates sits inside that one block, and nowhere else; keyframes alone draw nothing.
+    for (const rule of ['.so-js .so-enter {', '.so-js .so-enter--lift {', '.so-js .so-enter.so-enter-on:not(:focus-within) {']) {
+      expect(block).toContain(rule);
+      expect(css.split(rule)).toHaveLength(2);
+    }
+    expect(block).toContain(`.so-js .so-enter.so-enter-on:not(:focus-within) { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
     expect(css).toContain('animation: so-enter-fade 0s');
     expect(css).not.toMatch(/prefers-reduced-motion: reduce[^}]*so-enter/);
     expect(stateEnterCss('brisk', false)).toContain(`animation-duration: ${STATE_ENTER_MS.brisk}ms`);
@@ -228,7 +277,11 @@ describe('the generated site and the editor’s preview', () => {
   it('never plays in the editor’s Edit mode, so content the selection reveals simply shows', () => {
     const { s } = optedIn();
     const dev = componentsCss(generateProject(s, { instrument: true }));
-    expect(dev).toContain(`html.so-js:not([data-so-editing]) .so-enter.so-enter-on { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
+    expect(dev).toContain(
+      `html.so-js:not([data-so-editing]) .so-enter.so-enter-on:not(:focus-within) { animation-duration: ${STATE_ENTER_MS.standard}ms; }`
+    );
+    // That is the only rule that gives the entrance a duration.
+    expect(dev.match(/animation-duration/g)).toHaveLength(1);
     expect(componentsCss(generateProject(s))).not.toContain('data-so-editing');
   });
 });

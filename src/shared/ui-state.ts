@@ -6,6 +6,7 @@
  * refuses a change that would leave a button or a condition reading a value the state no longer has.
  */
 import type {
+  BindingRef,
   ComponentDefinition,
   ElementNode,
   GraphNode,
@@ -361,6 +362,30 @@ export const STATE_ENTER_LABEL: Record<StateEnter, string> = {
  */
 export function stateEnterRefusal(def: ComponentDefinition, node: ElementNode | TextNode): string | null {
   return stateEnterProblem(def, { ...node, stateEnter: node.stateEnter ?? STATE_ENTERS[0] });
+}
+
+/**
+ * Whether to offer the Entrance when shown control for a node: a container or text that can take one (see
+ * stateEnterProblem), or one that already has an entrance, which can always be cleared.
+ */
+export function stateEnterOffered(def: ComponentDefinition, node: GraphNode): node is ElementNode | TextNode {
+  if (node.kind !== 'element' && node.kind !== 'text') return false;
+  return Object.hasOwn(node, 'stateEnter') || !stateEnterRefusal(def, node);
+}
+
+/**
+ * The edit that clears a node's entrance when a change to one of its conditions (`binding`, null to remove it) would
+ * leave none reading UI state, so the condition changes rather than being refused; none otherwise.
+ */
+export function stateEnterClearOps(
+  def: ComponentDefinition,
+  node: GraphNode,
+  field: 'when' | 'unless',
+  binding: BindingRef | null
+): EditOperation[] {
+  if ((node.kind !== 'element' && node.kind !== 'text') || node.stateEnter === undefined || stateEnterProblem(def, node)) return [];
+  const after = { ...node, [field]: binding ?? undefined } as GraphNode;
+  return stateEnterProblem(def, after) ? [stateEnterOp(def, node, null)] : [];
 }
 
 /** Bring content into view in one of the ways as its state shows it, or show it at once again (null). */

@@ -1071,11 +1071,11 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
           nodeId: id,
           site: `${id}|overlay`
         });
-      // Content that cannot come into view as its state shows it simply shows, so it is reported, never blocking.
+      // Content that cannot come into view as its state shows it would simply show, so the choice is refused.
       const enter = stateEnterProblem(def, n);
       if (enter)
         out.push({
-          severity: 'warning',
+          severity: 'error',
           code: 'STATE_ENTER_INVALID',
           message: `${def.name}: ${nodeLabel(n)} ${enter}`,
           owner,
@@ -3478,7 +3478,7 @@ function nodeStructure(
     // A page or the shared header and footer has no UI state for content to come into view by.
     if (!def && (n as { stateEnter?: unknown }).stateEnter !== undefined)
       out.push({
-        severity: 'warning',
+        severity: 'error',
         code: 'STATE_ENTER_INVALID',
         message: `${label}: ${nodeLabel(n)} ${stateEnterProblem(undefined, n)}`,
         owner,

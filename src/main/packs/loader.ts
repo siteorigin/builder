@@ -44,6 +44,7 @@ import {
   MAX_UI_STATES,
   dividerProblem,
   overlayProblem,
+  stateEnterProblem,
   repeatFilterProblem,
   stateActionProblem,
   stateRefProblem,
@@ -309,6 +310,8 @@ function checkTree(def: ComponentDefinition) {
     }
     const overlay = overlayProblem(def, n);
     if (overlay) refuse(`${where}: node "${id}" ${overlay}`);
+    const enter = stateEnterProblem(def, n);
+    if (enter) refuse(`${where}: node "${id}" ${enter}`);
   }
   for (const id of def.tree!.rootIds) if (!nodes[id]) refuse(`${where}: its root "${id}" does not exist.`);
   // Every element is reached once from the roots: no element inside itself, and none in two places.

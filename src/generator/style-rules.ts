@@ -1346,22 +1346,32 @@ export const STATE_ENTER_CLASS = 'so-enter';
 export const STATE_ENTER_ON_CLASS = 'so-enter-on';
 /** How long content takes to come into view as its state shows it, at each of the site's motion speeds. */
 export const STATE_ENTER_MS: Readonly<Record<MotionSpeed, number>> = { brisk: 150, standard: 200, leisurely: 260 };
+/** How long a placement stays armed after each change to its state: longer than any entrance plays. */
+export const STATE_ENTER_ARMED_MS = 1000;
+/**
+ * How long after a placement mounts it waits before a change to its state can arm it: longer than any entrance plays,
+ * so the still entrances of what it first drew have played out and a duration given to them now changes nothing.
+ */
+export const STATE_ENTER_SETTLE_MS = 400;
 
 /**
  * The rules that bring content a UI state shows into view, at the site's speed: only on a screen, while scripts run,
  * for a visitor who has not asked for reduced motion, so print, a page without scripts and reduced motion simply show
  * it. Each such element plays its entrance whenever it is drawn (as `{#if}` puts it in the page or its hiding class
- * comes off), but in no time at all until its placement is armed (STATE_ENTER_ON_CLASS, set by the first change to its
- * state): a change to an animation's duration never starts it again, so content already showing then stays still,
- * while what the visitor's click shows next fades in. Hiding is at once, as the existing hiding rules have it. Lift
+ * comes off), but in no time at all unless its placement is armed (STATE_ENTER_ON_CLASS, set for a moment by each
+ * change to its state, never by the first draw): a change to an animation's duration never starts it again, so content
+ * already showing as a placement arms or disarms stays still, while what the visitor's click shows fades in, and what
+ * shows later for another reason (back from print) simply shows. Focus inside the content takes the duration away
+ * again, which finishes the entrance at once, so a keyboard user never reaches a faded control. Hiding is at once, as
+ * the existing hiding rules have it. Lift
  * adds its travel to the element's own transform, ending on nothing added, as the scroll entrances do (appear.ts).
  * Nothing changes visibility, focus or the accessibility tree: the content is there and focusable throughout. In the
  * editor's preview (`instrument`), Edit draws it at once, so content the selection reveals there never plays.
  */
 export function stateEnterCss(speed: MotionSpeed, instrument: boolean): string {
   const on = instrument
-    ? `html.${SCRIPTS_CLASS}:not([data-so-editing]) .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`
-    : `.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`;
+    ? `html.${SCRIPTS_CLASS}:not([data-so-editing]) .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}:not(:focus-within)`
+    : `.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}:not(:focus-within)`;
   return `/* Content a component's UI state shows, coming into view as a visitor's click shows it: on screens, without reduced motion. */
 @keyframes so-enter-fade { from { opacity: 0; } }
 @keyframes so-enter-lift { from { transform: translateY(0.5rem); } to { transform: translateY(0); } }

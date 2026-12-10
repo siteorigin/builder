@@ -14,7 +14,7 @@ import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
-import { STATE_ENTER_MS } from '@generator/style-rules';
+import { STATE_ENTER_ARMED_MS, STATE_ENTER_MS, STATE_ENTER_SETTLE_MS } from '@generator/style-rules';
 import { eq, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
@@ -116,7 +116,11 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
   }
 
   /** The hydrated export (`clean`), or the editor's variant in a frame of a stand-in editor with the bridge (`dev`, in Edit). */
-  async function open(variant: 'clean' | 'dev', reducedMotion: 'reduce' | 'no-preference' = 'no-preference'): Promise<Opened> {
+  async function open(
+    variant: 'clean' | 'dev',
+    reducedMotion: 'reduce' | 'no-preference' = 'no-preference',
+    settle = true
+  ): Promise<Opened> {
     const page = await browser.newPage();
     await page.emulateMedia({ reducedMotion });
     const problems: string[] = [];
@@ -153,6 +157,8 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       await frame.waitForFunction('window.__siteoriginBridge === true && document.documentElement.hasAttribute("data-so-editing")');
     }
     await frame.waitForFunction('document.querySelectorAll("[role=tab]").length === 2');
+    // A visitor's first click comes after the first draw has settled (see STATE_ENTER_SETTLE_MS).
+    if (settle) await page.waitForTimeout(STATE_ENTER_SETTLE_MS + 50);
     return { page, site: frame, problems };
   }
 
@@ -179,6 +185,12 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       };
     })()`) as Promise<{ present: boolean; shown: boolean; playing: Array<[string, number]> }>;
 
+  /** The rendered opacity of the element holding `text`. */
+  const opacity = (site: Frame, text: string) =>
+    site.evaluate(
+      `getComputedStyle([...document.querySelectorAll('.so-enter')].find((e) => e.textContent.trim() === ${JSON.stringify(text)})).opacity`
+    ) as Promise<string>;
+
   /** Seeks the element's entrance to `ms` and reads its opacity and vertical offset there. */
   const sample = (site: Frame, text: string, ms: number) =>
     site.evaluate(`(() => {
@@ -199,6 +211,16 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       expect(await entering(site, 'Team details')).toEqual({ present: true, shown: true, playing: [] });
       expect(await entering(site, 'Ask us anything')).toEqual({ present: true, shown: true, playing: [] });
       expect(await entering(site, 'Cancel any time')).toMatchObject({ present: true, shown: false });
+
+      // The disclosure first, which only its own state shows: its text, kept in the page, fades in as it opens; the note
+      // {#if} removes goes at once, and comes back fading in as it closes. Team's panel, showing all along, never plays.
+      await site.getByRole('button', { name: 'More' }).click();
+      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [['so-enter-fade', ms]] });
+      expect(await entering(site, 'Ask us anything')).toMatchObject({ present: false });
+      expect(await entering(site, 'Team details')).toMatchObject({ shown: true, playing: [] });
+      await site.getByRole('button', { name: 'More' }).click();
+      expect(await entering(site, 'Ask us anything')).toEqual({ present: true, shown: true, playing: [['so-enter-fade', ms]] });
+      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: false, playing: [] });
 
       await site.getByRole('tab', { name: 'Starter' }).click();
       // Starter fades in; Team is hidden at once, playing nothing on its way out.
@@ -222,23 +244,44 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       expect(lift.y).toBeLessThan(8);
       expect(await sample(site, 'Team details', ms)).toEqual({ opacity: 1, y: 0 });
 
-      // The disclosure's text, kept in the page, fades in as it opens; the note {#if} removes goes at once, and comes
-      // back fading in as it closes. The tabs, showing all along, never play again.
-      await site.getByRole('button', { name: 'More' }).click();
-      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [['so-enter-fade', ms]] });
-      expect(await entering(site, 'Ask us anything')).toMatchObject({ present: false });
-      expect(await entering(site, 'Team details')).toMatchObject({ shown: true, playing: [] });
-      await site.getByRole('button', { name: 'More' }).click();
-      expect(await entering(site, 'Ask us anything')).toEqual({ present: true, shown: true, playing: [['so-enter-fade', ms]] });
-      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: false, playing: [] });
-
       // Keyboard: the arrow keys still move between tabs, and the panel they show takes focus while it plays.
       await site.getByRole('tab', { name: 'Team' }).focus();
       await page.keyboard.press('ArrowLeft');
       expect(await site.evaluate(`document.activeElement.textContent.trim()`)).toBe('Starter');
       expect((await entering(site, 'Starter details')).playing).toEqual([['so-enter-fade', ms]]);
+      // Focus reaching the panel while it plays finishes its entrance at once, so nothing focused is faded.
       await site.evaluate(`document.querySelector('[role="tabpanel"]:not(.so-state-off)').focus()`);
       expect(await site.evaluate(`document.activeElement.getAttribute('role')`)).toBe('tabpanel');
+      expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await opacity(site, 'Starter details')).toBe('1');
+      // Once the click's moment has passed, what shows again for another reason (back from print) simply shows.
+      await page.waitForTimeout(STATE_ENTER_ARMED_MS + 100);
+      await site.evaluate(`document.activeElement.blur()`);
+      await page.emulateMedia({ media: 'print' });
+      await page.emulateMedia({ media: 'screen' });
+      expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await entering(site, 'Ask us anything')).toEqual({ present: true, shown: true, playing: [] });
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('plays nothing for a click before the first draw has settled, which leaves what showed then still', async () => {
+    const { page, site, problems } = await open('clean', 'no-preference', false);
+    try {
+      await site.getByRole('tab', { name: 'Starter' }).click();
+      await site.getByRole('button', { name: 'More' }).click();
+      expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [] });
+      // Back to Team, which showed as the page first drew, once the draw has settled: it fades in and lifts as shown.
+      await page.waitForTimeout(STATE_ENTER_SETTLE_MS + 50);
+      await site.getByRole('tab', { name: 'Team' }).click();
+      expect((await entering(site, 'Team details')).playing).toEqual([
+        ['so-enter-fade', ms],
+        ['so-enter-lift', ms]
+      ]);
+      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [] });
       expect(problems).toEqual([]);
     } finally {
       await page.close();
@@ -250,13 +293,16 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
     try {
       await site.getByRole('tab', { name: 'Starter' }).click();
       expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await opacity(site, 'Starter details')).toBe('1');
       await site.getByRole('button', { name: 'More' }).click();
       expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await opacity(site, 'Cancel any time')).toBe('1');
       // Printing, with motion allowed: every panel shows, none of them playing.
       await page.emulateMedia({ media: 'print', reducedMotion: 'no-preference' });
       await site.getByRole('button', { name: 'More' }).click();
       expect(await entering(site, 'Ask us anything')).toEqual({ present: true, shown: true, playing: [] });
       expect(await entering(site, 'Team details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await opacity(site, 'Ask us anything')).toBe('1');
       expect(problems).toEqual([]);
     } finally {
       await page.close();
@@ -286,6 +332,15 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       })()`)) as string;
       expect(mid).not.toBe('rgb(0, 0, 0)');
       expect(mid).not.toBe('rgb(255, 0, 0)');
+      // Each ends on its own style: the chosen tab's red, the other's resting black.
+      const ends = await site.evaluate(`[...document.querySelectorAll('[role="tab"]')].map((t) => {
+        t.getAnimations().forEach((a) => a.finish());
+        return [t.getAttribute('aria-selected'), getComputedStyle(t).color];
+      })`);
+      expect(ends).toEqual([
+        ['true', 'rgb(255, 0, 0)'],
+        ['false', 'rgb(0, 0, 0)']
+      ]);
     } finally {
       await page.close();
     }

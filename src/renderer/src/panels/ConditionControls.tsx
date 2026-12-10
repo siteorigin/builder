@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ComponentDefinition, ConditionValue, GraphNode, OwnerRef } from '@shared/types';
 import { applyOps } from '../store';
+import { stateEnterClearOps } from '@shared/ui-state';
 import { DraftInput, Section, SwitchRow } from '../components/ui';
 import {
   bindingName,
@@ -86,7 +87,9 @@ function ConditionRow({
   const save = (next: { binding: ConditionRule['binding']; test: ConditionTest; value?: ConditionValue } | null) => {
     typed.current = next && next.value !== undefined ? { key: sourceKey(next.binding), value: next.value } : null;
     inFlight.current++;
-    void applyOps([ruleOp(owner, node.id, field, next)], `${next ? 'Set' : 'Clear'} ${UNDO_LABEL[field]}`).then((r) => {
+    // A condition that would leave its entrance with no UI state to show it takes the entrance with it (one Undo).
+    const ops = [ruleOp(owner, node.id, field, next), ...stateEnterClearOps(def, node, field, next?.binding ?? null)];
+    void applyOps(ops, `${next ? 'Set' : 'Clear'} ${UNDO_LABEL[field]}`).then((r) => {
       inFlight.current--;
       if (!r) typed.current = null;
     });

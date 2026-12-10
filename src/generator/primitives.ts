@@ -139,7 +139,7 @@ const INTERNAL_LOCALS = new Set([
   'so_pages',
   'so_editing',
   'so_enter',
-  'so_enter_seen',
+  'so_enter_from',
   'globalThis',
   '__so',
   '__so_at',

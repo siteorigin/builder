@@ -30,7 +30,9 @@ import {
   drawsBand,
   bandCss,
   saysWhenEmpty,
-  listEmptyCss
+  listEmptyCss,
+  STATE_ENTER_ARMED_MS,
+  STATE_ENTER_SETTLE_MS
 } from './style-rules';
 import { variantProp } from '@shared/component-names';
 import {
@@ -149,10 +151,13 @@ function managedComponent(
       return `\tlet ${s.local} = $state(${js(s.schema.initial)});\n${shown}`;
     })
     .join('');
-  // Content that comes into view as its state shows it plays only once a visitor has changed some state of this
-  // placement (see stateEnterCss): the first run, as the placement mounts, only notes the states it starts at.
+  // Content that comes into view as its state shows it plays only just after a visitor changes some state of this
+  // placement (see stateEnterCss): the first run, as the placement mounts, notes when it did; a change before the first
+  // draw's still entrances could have played out arms nothing (a duration given to one of those would play what was
+  // already showing), and each change after that arms the placement for a moment longer than any entrance plays, so
+  // what shows later for another reason (back from print, an element drawn afresh) simply shows.
   const enter = ctx.usesEnter
-    ? `\tlet so_enter = $state(false);\n\tlet so_enter_seen = false;\n\t$effect.pre(() => {\n\t\tvoid [${[...ctx.states!.values()].map((s) => s.local).join(', ')}];\n\t\tif (so_enter_seen) so_enter = true;\n\t\tso_enter_seen = true;\n\t});\n`
+    ? `\tlet so_enter = $state(false);\n\tlet so_enter_from;\n\t$effect.pre(() => {\n\t\tvoid [${[...ctx.states!.values()].map((s) => s.local).join(', ')}];\n\t\tif (so_enter_from === undefined) return void (so_enter_from = performance.now());\n\t\tif (performance.now() - so_enter_from < ${STATE_ENTER_SETTLE_MS}) return;\n\t\tso_enter = true;\n\t\tconst so_enter_end = setTimeout(() => (so_enter = false), ${STATE_ENTER_ARMED_MS});\n\t\treturn () => clearTimeout(so_enter_end);\n\t});\n`
     : '';
   // A design's own pictures: a converted copy's <style> block holds every rule already.
   const pictures = standalone ? '' : designFileCss(state, def);
