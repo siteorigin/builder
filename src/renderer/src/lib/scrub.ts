@@ -108,7 +108,8 @@ export function lengthScrub(
   if (!Number.isFinite(seed)) return null;
   const takes = (t: string) => validateStyleValue(def.id, t) === null;
   let unit = read[2].toLowerCase();
-  if (!unit && !takes(`${seed}`)) {
+  // A bare number the property takes only as zero (a padding of 0) is dragged in pixels.
+  if (!unit && !takes(`${seed || 1}`)) {
     if (seed !== 0) return null;
     unit = 'px';
   }

@@ -424,6 +424,31 @@ describe('style preview: the box’s layout, spacing, size and resting transform
     expect(written).toEqual(expect.arrayContaining([...shown.decls, ['--_so-translate-y', '4px']]));
   });
 
+  it('shows an offset of a placed box exactly as the stylesheet writes it, and waits for the save under Normal position', () => {
+    const { state, owner } = withBox();
+    const own = (st: ProjectState, property: string, value: StyleValue) =>
+      stylePreview({ ...pick(st, owner, 'box'), partId: undefined, property, value });
+    const placed = setOwn(state, owner, 'box', 'position', 'relative');
+    for (const [property, value] of [
+      ['top', '12px'],
+      ['left', '-4%'],
+      ['bottom', 'auto']
+    ] as const) {
+      const show = own(placed, property, value);
+      expect(show, property).not.toBeNull();
+      const saved = setOwn(placed, owner, 'box', property, value);
+      const selector = `.${show!.cls}`.repeat(show!.times);
+      const before = ruleDecls(placed, selector, null);
+      const written = ruleDecls(saved, selector, null).filter(([k, v]) => !before.some(([l, w]) => l === k && w === v));
+      expect(
+        written.map(([k, v]) => [k, v]),
+        property
+      ).toEqual(show!.decls);
+    }
+    // A box at Normal position set here may be positioned with its offsets set to auto (a moving picture): left to the save.
+    expect(own(setOwn(state, owner, 'box', 'position', 'static'), 'top', '12px')).toBeNull();
+  });
+
   it('waits for the save where the stylesheet writes more, or another of the same styles could win', () => {
     const { state, owner } = withBox();
     const own = (st: ProjectState, property: string, value: StyleValue, nodeId = 'box') =>
