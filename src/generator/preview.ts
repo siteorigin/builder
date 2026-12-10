@@ -268,24 +268,33 @@ function importedLibrary(
   return files;
 }
 
-/** A page of a saved version as its view shows it (#4062), with the title it had; or why it can't be shown. */
-export type SavedPagePreview = { files: FileMap; title: string } | { error: string };
-
 /**
- * Every file the view of page `pageId` of a saved version's site needs (#4062), by its path inside the preview's folder,
- * which mirrors the project's: the view's module (generateSavedPageView), which places the page's own module, made at
- * the page's own path so its imports resolve as on the site; a copy of what they import of the generated library; and
- * every stylesheet of the site made from `state` (its tokens, base styles, component styles, page styles and Custom
- * CSS), with their addresses made from the project's root, so nothing the project holds now changes how the page
- * looks. `state` is never changed.
+ * A page of a site other than the one open, as a saved version's view (#4062) or a conversation branch's live preview
+ * (#5172) shows it, with the title it has; or why it can't be shown.
  */
-export function generateSavedPagePreview(state: ProjectState, pageId: string): SavedPagePreview {
-  return inGenerationRun(() => savedPagePreview(state, pageId));
+export type PagePreview = { files: FileMap; title: string } | { error: string };
+
+/** generatePagePreview for a saved version's view (#4062), which says so of a page the version lacks. */
+export function generateSavedPagePreview(state: ProjectState, pageId: string): PagePreview {
+  return generatePagePreview(state, pageId, 'That page isn’t in this saved version.');
 }
 
-function savedPagePreview(state: ProjectState, pageId: string): SavedPagePreview {
+/**
+ * Every file a view of page `pageId` of the site `state` holds needs (a saved version's, #4062, or a conversation
+ * branch's design, #5172), by its path inside the preview's folder, which mirrors the project's: the view's module
+ * (generateSavedPageView), which places the page's own module, made at the page's own path so its imports resolve as on
+ * the site; a copy of what they import of the generated library; and every stylesheet of the site made from `state`
+ * (its tokens, base styles, component styles, page styles and Custom CSS), with their addresses made from the project's
+ * root, so nothing the project holds now, nor any other such view, changes how the page looks. `missing` is said of a
+ * page `state` lacks. `state` is never changed.
+ */
+export function generatePagePreview(state: ProjectState, pageId: string, missing = 'That page isn’t in this design.'): PagePreview {
+  return inGenerationRun(() => pagePreview(state, pageId, missing));
+}
+
+function pagePreview(state: ProjectState, pageId: string, missing: string): PagePreview {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  if (!page) return { error: 'That page isn’t in this saved version.' };
+  if (!page) return { error: missing };
   const opts = { instrument: true };
   const pagePath = pageFile(page);
   const pageModule = generatePage(state, page, opts);

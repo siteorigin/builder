@@ -16,6 +16,7 @@ import {
   type ComponentPreviewSpec,
   type PreviewPlacement
 } from '@shared/component-preview';
+import type { BranchPagePreviewRequest, BranchPreviewPage, BranchPreviewSource } from '@shared/api';
 import type { FileMap } from '@generator/index';
 import { renameReplacing, safeJoin } from '../project/fsutil';
 
@@ -63,6 +64,35 @@ export function previewSpec(v: unknown): ComponentPreviewSpec | null {
   const around = previewSurround(surround);
   if (around) spec.surround = around;
   return spec;
+}
+
+/** A branch preview's handle (#5172), as the editor makes them: never a key, so neither can be taken for the other. */
+export const BRANCH_PREVIEW_HANDLE = /^b_[a-f0-9]{24}$/;
+
+/** A live branch preview request (#5172) as the editor sent it, kept only when it is well formed. */
+export function branchPreviewRequest(v: unknown): BranchPagePreviewRequest | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const { source, page, handle } = v as Record<string, unknown>;
+  const text = (x: unknown, max: number): x is string => typeof x === 'string' && x.length > 0 && x.length <= max;
+  if (handle !== undefined && !(typeof handle === 'string' && BRANCH_PREVIEW_HANDLE.test(handle))) return null;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const s = source as Record<string, unknown>;
+  let from: BranchPreviewSource;
+  if (s.stateRef === undefined && text(s.conversationId, 200) && (s.at === 'head' || s.at === 'base'))
+    from = { conversationId: s.conversationId, at: s.at };
+  else if (s.conversationId === undefined && s.at === undefined && text(s.stateRef, 64)) from = { stateRef: s.stateRef };
+  else return null;
+  let shown: BranchPreviewPage;
+  if (page === null) shown = null;
+  else if (!page || typeof page !== 'object' || Array.isArray(page)) return null;
+  else {
+    const p = page as Record<string, unknown>;
+    // A page's ID has no length of its own; this only keeps a request small.
+    if (p.route === undefined && text(p.pageId, 1000)) shown = { pageId: p.pageId };
+    else if (p.pageId === undefined && text(p.route, 2000)) shown = { route: p.route };
+    else return null;
+  }
+  return { source: from, page: shown, ...(handle === undefined ? {} : { handle }) };
 }
 
 /** Whether `v` names a placement: a kind of tree, its ID and a node's. */

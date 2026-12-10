@@ -17,6 +17,7 @@ import type {
   AiTurnReview,
   CloudCopy,
   ConflictChoice,
+  BranchPreviewSource,
   ConversationDesignState,
   FileText,
   MissingAssetFiles,
@@ -163,7 +164,7 @@ import { CLEAN_HASHES } from './session-writes';
 import * as sessionCommands from './session-commands';
 import * as undoHistory from './session-history';
 import * as conversationBranches from './session-branches';
-import type { BranchesHost, ForkStart, TurnDesign } from './session-branches';
+import type { BranchesHost, BranchSite, DesignPin, ForkStart, TurnDesign } from './session-branches';
 import * as designDiffs from './session-design-diff';
 import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
 import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
@@ -528,8 +529,8 @@ export class ProjectSession extends EventEmitter {
   private branchWanted: string | null = null;
   /** Design states' hashes, stored blobs and manifests held between saves (design-state.ts). */
   private readonly designCache = new DesignCache();
-  /** Forks started and not yet recorded or given up: the design states they hold are kept from any sweep meanwhile. */
-  private readonly designPins = new Set<ForkStart>();
+  /** Forks started and not yet recorded or given up, and states live previews show: kept from any sweep meanwhile. */
+  private readonly designPins = new Set<DesignPin>();
   private generated: GeneratedManifest = { generator: GENERATOR_VERSION, files: {} };
   /** The files the app writes for each state an import check has asked about (writtenFiles). */
   private written = new WeakMap<ProjectState, Set<string> | null>();
@@ -3245,6 +3246,14 @@ export class ProjectSession extends EventEmitter {
   /** What conversation `id`'s row shows of its branch's design at a glance (#5171): null when it can't be compared. */
   branchDesignSwatches(id: string): Promise<DesignSwatches | null> {
     return designDiffs.branchDesignSwatches(this.host, id);
+  }
+  /** The site a branch's design state holds (#5172), for a live preview of it, or why it can't be shown. */
+  branchSite(source: BranchPreviewSource): Promise<BranchSite> {
+    return conversationBranches.branchSite(this.host, source);
+  }
+  /** A preview no longer shows the design state `pin` holds (branchSite). */
+  unpinDesign(pin: DesignPin, sweep = true): void {
+    return conversationBranches.unpinDesign(this.host, pin, sweep);
   }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);

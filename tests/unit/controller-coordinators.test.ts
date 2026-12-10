@@ -150,6 +150,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'prepareComponentPreview',
       'releaseComponentPreview',
       'prepareSavedVersionPage',
+      'prepareBranchPagePreview',
+      'releaseBranchPagePreview',
       'repairDependencies',
       'ensureHostTools',
       'projectPackages',

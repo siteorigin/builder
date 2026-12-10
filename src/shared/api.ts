@@ -880,6 +880,52 @@ export type SavedVersionPage =
   /** With the version's pages (and the one asked for) when it was read and only that page couldn't be shown. */
   | { ok: false; message: string; pages?: SavedVersionPageInfo[]; pageId?: string };
 
+/**
+ * The design a live branch preview shows (#5172): a conversation branch's design state, at its head (where its
+ * committed changes have reached) or its base (where it was forked), or a state ref (ConversationDesignState) while some
+ * branch's head or base is still that state.
+ */
+export type BranchPreviewSource = { conversationId: string; at: 'head' | 'base' } | { stateRef: string };
+
+/** Which page of a design a branch preview shows: by its ID, by its address, or (null) its Home, else its first page. */
+export type BranchPreviewPage = { pageId: string } | { route: string } | null;
+
+/**
+ * A live page preview of a conversation branch's design (#5172) asked of the preview server running now. `handle`, as a
+ * result gave it, prepares that preview again in its place (its branch's head moved, or another page is wanted); none
+ * starts a new one.
+ */
+export interface BranchPagePreviewRequest {
+  source: BranchPreviewSource;
+  page: BranchPreviewPage;
+  handle?: string;
+}
+
+/**
+ * Why a branch preview was not prepared (#5172), for the editor to act on: `page-missing`, the design has no such page
+ * (choose another of its pages); `not-running`, the preview server isn't running now (ask again once it is);
+ * `state-unavailable`, no branch holds that design now, or what it stored can't be read; `preview-gone`, the handle was
+ * released, or let go as the preview stopped (prepare a new one); `project-closed`, the opening is no longer the open
+ * project; `invalid-request`, the request is not one; `prepare-failed`, the page couldn't be made or written.
+ */
+export type BranchPreviewRefusal =
+  'page-missing' | 'not-running' | 'state-unavailable' | 'preview-gone' | 'project-closed' | 'invalid-request' | 'prepare-failed';
+
+/**
+ * A branch preview prepared (#5172): the address the preview server shows it at and the key of its files, the design
+ * state and page it shows, and every page that design has. Prepared again under the same handle, it gets a new key and
+ * address, and the one before goes. Released with `releaseBranchPagePreview(handle)`.
+ */
+export type BranchPagePreview =
+  | { ok: true; handle: string; key: string; path: string; stateRef: string; pageId: string; pages: SavedVersionPageInfo[] }
+  /**
+   * The design has no such page: its pages are given to choose from, and the handle shows nothing until it is prepared
+   * again.
+   */
+  | { ok: false; reason: 'page-missing'; message: string; handle: string; stateRef: string; pages: SavedVersionPageInfo[] }
+  /** Anything else: the handle, when one is given back, keeps what it showed; none given back is no use any more. */
+  | { ok: false; reason: Exclude<BranchPreviewRefusal, 'page-missing'>; message: string; handle?: string };
+
 export interface RestoreVersionResult {
   ok: boolean;
   message?: string;
@@ -4804,6 +4850,15 @@ export interface BuilderApi {
      * releaseComponentPreview once it is no longer shown.
      */
     prepareSavedVersionPage(id: string, pageId: string | null, workspaceKey: string): Promise<SavedVersionPage>;
+    /**
+     * A live page preview of a conversation branch's design (#5172), from its design state alone, for the preview server
+     * running now, in the opening `workspaceKey` only: nothing of the project is changed, and no saved version is made.
+     * Several can be shown at once, each with its own stylesheets. Release each with releaseBranchPagePreview once it is no
+     * longer shown.
+     */
+    prepareBranchPagePreview(request: BranchPagePreviewRequest, workspaceKey: string): Promise<BranchPagePreview>;
+    /** Remove a branch preview's files (#5172): its handle is no use after. */
+    releaseBranchPagePreview(handle: string, workspaceKey: string): Promise<void>;
     /**
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.

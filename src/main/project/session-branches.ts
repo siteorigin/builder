@@ -6,7 +6,13 @@
  * function of the same name here, handing itself over as the host.
  */
 import { promises as fs } from 'node:fs';
-import type { ConversationDesignState } from '@shared/api';
+import type { BranchPreviewSource, ConversationDesignState } from '@shared/api';
+import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
+import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
+import { PUBLISHED_FILE } from '@shared/published';
+import { TASKS_FILE } from '@shared/tasks';
+import { validateState } from '@pipeline/validate';
 import {
   branchOf,
   CONVERSATION_ID,
@@ -15,31 +21,43 @@ import {
   type Manifest,
   manifestText,
   readManifest,
+  STATE_REF,
+  usableDesignStates,
   withBranches,
   withTheme,
   withTurnState
 } from './design-state';
 import { getTheme } from '@catalogue/index';
+import { readProject } from './documents';
 import { sha } from './fsutil';
+import { readFileAt } from './stable-read';
 import type { ActiveRunInfo, BranchState, HistoryFile, ReadOnlyInfo } from './session-types';
-import { LOCK_UNCHECKED, UNSETTLED } from './session-shared';
+import { FATAL_CODES, LOCK_UNCHECKED, UNSETTLED } from './session-shared';
 
 /**
  * What a fork's start holds (forkStart): the project's design as it was asked for, and the head the fork made its
  * parent a branch at, if it did. The session holds it, from any sweep, until the fork is recorded or given up.
  */
-export interface ForkStart {
-  ref: string;
+export interface ForkStart extends DesignPin {
   enrolled: string | null;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
+
+/**
+ * A design state held from every sweep, and from Free up space, while something uses it: a fork being made (ForkStart),
+ * or a live preview showing it (#5172, branchSite), so the media it names stay until it is let go.
+ */
+export interface DesignPin {
+  readonly ref: string;
+}
 
 /** The design state a turn left (turnDesignState), or why it can't be had. */
 export type TurnDesign = { ref: string } | { unavailable: 'history-pruned' | 'state-unreadable' };
 
 /** What branches need of the project session: ProjectSession itself, as its delegates hand it over. */
 export interface BranchesHost {
+  readonly dir: string;
   activeRun: ActiveRunInfo | null;
   docs: Map<string, string>;
   history: HistoryFile;
@@ -50,8 +68,11 @@ export interface BranchesHost {
   /** The conversation the editor has open now, which branchOwner becomes in its turn. */
   branchWanted: string | null;
   readonly designCache: DesignCache;
-  /** Forks started and not yet recorded or given up (forkStart): the states they hold are never swept meanwhile. */
-  readonly designPins: Set<ForkStart>;
+  /**
+   * Forks started and not yet recorded or given up (forkStart), and states live previews show (branchSite): the states
+   * they hold are never swept meanwhile.
+   */
+  readonly designPins: Set<DesignPin>;
   local: (...parts: string[]) => string;
   putBlob: (content: string) => Promise<string>;
   getBlob: (h: string) => Promise<string>;
@@ -413,4 +434,110 @@ export async function reconcileBranches(session: BranchesHost): Promise<void> {
   const branches = { ...all };
   for (const id of gone) delete branches[id];
   await session.installHistory(withBranches(session.history, branches));
+}
+
+/**
+ * A design state read as a site (branchSite): its ref, the site its documents hold, and the pin that holds it until
+ * the preview showing it lets go of it (unpinDesign); or why it can't be shown.
+ */
+export type BranchSite = { ok: true; ref: string; state: ProjectState; pin: DesignPin } | { ok: false; message: string };
+
+/** Said of a state no branch holds now: the conversation was deleted, or its head has moved on. */
+export const BRANCH_STATE_GONE = 'That design is no longer in this project.';
+/** Said of a state a branch holds whose stored documents can't be read. */
+export const BRANCH_STATE_DAMAGED = 'Part of that design is missing or damaged, so it can’t be shown.';
+
+/**
+ * The ref `source` names in `h` (#5172): a conversation's branch at its head or its base, or a ref given as it is while
+ * some branch's head or base is that state. Null when none does: never a state only a turn, a fork under way or a
+ * preview holds, so nothing else of History's blob store can be read through it.
+ */
+function branchRef(h: HistoryFile, source: BranchPreviewSource): string | null {
+  if ('conversationId' in source) return branchOf(h, source.conversationId)?.[source.at] ?? null;
+  if (!STATE_REF.test(source.stateRef)) return null;
+  const held = Object.values(h.branches ?? {}).some((b) => b.head === source.stateRef || b.base === source.stateRef);
+  return held ? source.stateRef : null;
+}
+
+/**
+ * The branches as the project's History has them now: this session's own, or, in a project only looked at here (whose
+ * History the session read as it opened, while its owner's saves have moved the heads on since), its owner's on disk.
+ * None when that can't be read.
+ */
+async function branchesNow(session: BranchesHost): Promise<HistoryFile> {
+  if (!session.readOnly) return session.history;
+  const none = withBranches(session.history, {});
+  // Read without waiting, and only as a regular file: whatever is at the path never holds the session's queue up. Read
+  // again when the owner replaced it while it was read.
+  let read: Awaited<ReturnType<typeof readFileAt>> = 'changed';
+  for (let i = 0; i < 3 && read === 'changed'; i++) read = await readFileAt(session.local('history', 'history.json'), () => undefined);
+  if (typeof read === 'string') return none;
+  try {
+    const file = JSON.parse(read.bytes.toString('utf8')) as HistoryFile | null;
+    return file && file.schemaVersion === SCHEMA_VERSION ? usableDesignStates(file) : none;
+  } catch {
+    return none;
+  }
+}
+
+/**
+ * Documents a state holds that no page shows (the brief, the record of what was exported, the to-do list and the
+ * handover note): never read for a preview, so one lost from the store never keeps a design from being shown.
+ */
+const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE, TASKS_FILE, HANDOVER_FILE]);
+
+/**
+ * The site a conversation branch's design state holds (#5172), for a live preview of it: every document of the state
+ * that the site shows, read from History's blob store, in turn with the saves and sweeps queued before it, and read as
+ * the project reads its folder with nothing taken from the folder or the open site, so it is the branch's design and
+ * nothing else. The state is pinned as it is read (DesignPin), so a branch whose head moves on, or is deleted, while the
+ * preview still shows it keeps the media it names until the preview lets go of it. Never writes, so a project open
+ * read-only, or one the AI is at work on, can be looked at.
+ */
+export function branchSite(session: BranchesHost, source: BranchPreviewSource): Promise<BranchSite> {
+  return session.serialize(async (): Promise<BranchSite> => {
+    const ref = branchRef(await branchesNow(session), source);
+    if (!ref) return { ok: false, message: BRANCH_STATE_GONE };
+    const stored = new Map<string, string>();
+    try {
+      const manifest = await session.designManifest(ref);
+      if (!manifest) return { ok: false, message: BRANCH_STATE_DAMAGED };
+      for (const [path, hash] of manifest) if (!UNSHOWN.has(path)) stored.set(path, await session.getBlob(hash));
+    } catch {
+      return { ok: false, message: BRANCH_STATE_DAMAGED };
+    }
+    let state: ProjectState;
+    try {
+      state = (await readProject(session.dir, { only: stored })).state;
+    } catch (e) {
+      return { ok: false, message: `That design can’t be shown: ${(e as Error).message}` };
+    }
+    // Reading fills a component's missing code with nothing: a state without it is damaged, not empty.
+    for (const def of Object.values(state.components))
+      if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
+    let fatal: { message: string } | undefined;
+    try {
+      fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+    } catch {
+      // A document that reads but holds what no check expects.
+      return { ok: false, message: BRANCH_STATE_DAMAGED };
+    }
+    if (fatal) return { ok: false, message: `That design can’t be shown: ${fatal.message}` };
+    const pin: DesignPin = { ref };
+    session.designPins.add(pin);
+    return { ok: true, ref, state, pin };
+  }, false);
+}
+
+/**
+ * A preview no longer shows the state `pin` holds (branchSite). Once nothing holds that state, a sweep soon lets go of
+ * what only it kept, unless `sweep` is false (every preview let go of as the preview stops or the project closes: the
+ * next sweep is soon enough, and a close never waits for one).
+ */
+export function unpinDesign(session: BranchesHost, pin: DesignPin, sweep = true): void {
+  if (!session.designPins.delete(pin) || !sweep) return;
+  const held = (ref: string) =>
+    [...session.designPins].some((p) => p.ref === ref) ||
+    Object.values(session.history.branches ?? {}).some((b) => b.head === ref || b.base === ref);
+  if (!held(pin.ref) && !session.readOnly) session.sweepSoon();
 }
