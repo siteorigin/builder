@@ -324,13 +324,18 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
     expect(await batches()).toHaveLength(3);
-    // Removed elsewhere while its cell is being changed: the words typed are offered back to copy.
-    await cell(ORDER[6], role).focus();
+    // The only row found, removed elsewhere while its cell is being changed (the table gives way to no matches): the
+    // words typed are offered back to copy, once.
+    await page.locator('input[aria-label^="Find "]').fill('Member 300');
+    await expect.poll(drawnRows).toHaveLength(1);
+    const [only] = await drawnRows();
+    await cell(only, role).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('Glaze lead');
-    await so('change', { type: 'entry.remove', collectionId: 'team', entryId: ORDER[6] });
-    await expect.poll(() => so<string[]>('copies')).toContain('Glaze lead');
+    await so('change', { type: 'entry.remove', collectionId: 'team', entryId: only });
+    await expect.poll(() => grid().count()).toBe(0);
+    await expect.poll(() => so<string[]>('copies')).toEqual(['Glaze lead']);
     expect(await so('drafts')).toBe(0);
   });
 
@@ -373,6 +378,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await so('keepEditing');
     await expect.poll(focused).toEqual({ entry: second, col: years, editor: true });
     await page.keyboard.press('Escape');
+    await expect.poll(focused).toEqual({ entry: second, col: years, editor: false });
     // Refused again, then left for List: put back, and said so.
     await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+A');

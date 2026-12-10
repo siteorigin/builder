@@ -529,9 +529,13 @@ export function EntryTable({
     const c = grid[col];
     const e = entryOf(entryId);
     if (!c || !e || !canEdit(entryId, c)) return;
-    void save(entryId, c.key, cellValue(collection, e, c) !== true, { value: cellStored(collection, e, c) }).then(
-      (r) => r.reason && toast(r.conflict ? `${c.label} changed meanwhile, so it was left as it is.` : r.reason, 'error')
-    );
+    void save(entryId, c.key, cellValue(collection, e, c) !== true, { value: cellStored(collection, e, c) }).then((r) => {
+      if (!r.reason) return;
+      const said = r.conflict ? `${c.label} changed meanwhile, so it was left as it is.` : r.reason;
+      toast(said, 'error');
+      // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved.
+      if (isSettling()) reportRefused(said);
+    });
   };
 
   /** Keys over the grid's cells (not a cell being changed, whose editor has them). */
