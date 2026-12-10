@@ -33,6 +33,8 @@ import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { stateToDocs } from './documents';
 import { safeJoinLooking, sha } from './fsutil';
 
@@ -252,9 +254,11 @@ export function sectionLinkBroken(state: ProjectState, next: ProjectState): stri
  * removing one writes or removes the other. Every document counts, a code component's source and a page's alike; a pair
  * the site already has that the save leaves as it is never does. Null when there is none.
  */
-export function caseOnlyFile(state: ProjectState, next: ProjectState): string | null {
-  const before = stateToDocs(state);
-  const after = stateToDocs(next);
+export function caseOnlyFile(
+  state: ProjectState,
+  next: ProjectState,
+  { before, after }: Docs = { before: stateToDocs(state), after: stateToDocs(next) }
+): string | null {
   const spelled = new Map<string, string[]>();
   for (const path of new Set([...before.keys(), ...after.keys()]))
     spelled.set(path.toLowerCase(), [...(spelled.get(path.toLowerCase()) ?? []), path]);
@@ -270,10 +274,46 @@ export function caseOnlyFile(state: ProjectState, next: ProjectState): string | 
   return null;
 }
 
-/** Whether `a` and `b` are the same site, document for document. */
-function sameDocs(a: ProjectState, b: ProjectState): boolean {
-  const da = stateToDocs(a);
-  const db = stateToDocs(b);
+/** The documents of a site before a save and after it, each serialized once for every check that reads them. */
+type Docs = { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, string> };
+
+/**
+ * A document a save would write anew in the project folder `dir`, where the folder holds a file or folder on its way
+ * named the same but for its capital letters (a component's folder left with no component in it, say): a disk that
+ * doesn't tell them apart (macOS, Windows) would write it into what is there, under the other name, and the project
+ * would not open again. Null when there is none.
+ */
+export function caseOnlyOnDisk(dir: string, written: Iterable<string>): string | null {
+  const listed = new Map<string, string[] | null>();
+  const names = (folder: string) => {
+    if (!listed.has(folder))
+      try {
+        listed.set(folder, readdirSync(join(dir, folder)));
+      } catch {
+        listed.set(folder, null);
+      }
+    return listed.get(folder)!;
+  };
+  for (const path of written) {
+    let at = '';
+    for (const part of path.split('/')) {
+      const there = names(at);
+      // A folder that isn't there yet: nothing below it is either.
+      if (!there) break;
+      const other = there.find((n) => n !== part && n.toLowerCase() === part.toLowerCase());
+      if (other !== undefined) {
+        const found = at ? `${at}/${other}` : other;
+        return `the site would save “${path}”, and the project folder has “${found}”, which differs from it only in capital letters: a disk that doesn’t tell capitals apart would save it there instead. Rename or remove “${found}” first.`;
+      }
+      if (!there.includes(part)) break;
+      at = at ? `${at}/${part}` : part;
+    }
+  }
+  return null;
+}
+
+/** Whether two sites are the same, document for document. */
+function sameDocs({ before: da, after: db }: Docs): boolean {
   if (da.size !== db.size) return false;
   for (const [path, text] of da) if (db.get(path) !== text) return false;
   return true;
@@ -349,11 +389,17 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
     if (e instanceof EngineError) return refuse(e.message);
     throw e;
   }
-  if (sameDocs(state, next)) return { ok: true, unchanged: true, revision: session.revision };
+  const docs: Docs = { before: stateToDocs(state), after: stateToDocs(next) };
+  if (sameDocs(docs)) return { ok: true, unchanged: true, revision: session.revision };
   const what = selection.whole ? `${quoted(name)}’s design` : `What was picked from ${quoted(name)}`;
   const pin = themePinProblem(next);
   if (pin) return refuse(pin);
-  const casing = caseOnlyFile(state, next);
+  const casing =
+    caseOnlyFile(state, next, docs) ??
+    caseOnlyOnDisk(
+      session.dir,
+      [...docs.after.keys()].filter((p) => !docs.before.has(p))
+    );
   if (casing) return refuse(`${what} can’t be applied: ${casing}`);
   // A post crediting an author the directory doesn't have: refused, as an edit is.
   const unnamed = newAuthorReferencesProblem(state, next);

@@ -12,7 +12,14 @@ import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { CANVAS_ELSEWHERE, CHAT_MOVED, caseOnlyFile, sectionLinkBroken, variationStamp } from '../../src/main/project/session-adopt';
+import {
+  CANVAS_ELSEWHERE,
+  CHAT_MOVED,
+  caseOnlyFile,
+  caseOnlyOnDisk,
+  sectionLinkBroken,
+  variationStamp
+} from '../../src/main/project/session-adopt';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -297,6 +304,45 @@ describe('adopting a design variation (#5177)', () => {
     expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toEqual(gone);
   });
 
+  it('refuses a component whose folder would land in one the project folder has under other capitals', async () => {
+    const { dir, s, home } = await variations();
+    // In c_c, the shore section places a component of the project's own.
+    await checkout(s, 'c_c');
+    const owner = { kind: 'page' as const, id: home };
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'component.create', definitionId: 'proj.card-ab12c', name: 'Card' },
+            { type: 'node.insert', owner, parentId: 'n_shore', slot: 'content', newNodeId: 'n_cardhere', definitionId: 'proj.card-ab12c' }
+          ]
+        },
+        { label: 'Card' }
+      )
+    );
+    await checkout(s, 'c_a');
+    // A folder left in the project folder, named as the component's but for its capitals, with no component in it.
+    const components = join(dir, 'siteorigin/components');
+    rmSync(join(components, 'proj.card-ab12c'), { recursive: true, force: true });
+    mkdirSync(join(components, 'PROJ.CARD-AB12C'), { recursive: true });
+    writeFileSync(join(components, 'PROJ.CARD-AB12C/notes.txt'), 'Old notes');
+    const pick = { sections: [{ pageId: home, sectionId: 'n_shore' }] };
+    const before = { revision: s.revision, heads: heads(dir) };
+    const refusal = {
+      ok: false,
+      message:
+        'What was picked from “Shore” can’t be applied: the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder has “siteorigin/components/PROJ.CARD-AB12C”, which differs from it only in capital letters: a disk that doesn’t tell capitals apart would save it there instead. Rename or remove “siteorigin/components/PROJ.CARD-AB12C” first.'
+    };
+    const r = await review(s, 'c_c');
+    expect(await s.checkVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
+    expect(await s.adoptVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    // Once it is gone, the component comes with the section.
+    rmSync(join(components, 'PROJ.CARD-AB12C'), { recursive: true });
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toMatchObject({ ok: true });
+    expect(s.state.components['proj.card-ab12c']?.name).toBe('Card');
+  });
+
   it('refuses a pick that leaves a link going to a section the page no longer has, as the pages render', async () => {
     const { dir, s, home } = await variations();
     const about = s.state.site.pageOrder.find((id) => id !== home)!;
@@ -381,6 +427,28 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     expect(sectionLinkBroken(s, next)).toMatch(
       /link in the header would go to “#team” on the “.+” page, which would have no section with that ID\./
     );
+  });
+
+  it('finds a file a save would write anew where the project folder has one on its way under other capitals', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'siteorigin/components/C_CARD'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin/components/C_CARD/notes.txt'), 'Old notes');
+    mkdirSync(join(dir, 'siteorigin/pages'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin/pages/PG_HOME.json'), '{}');
+    expect(caseOnlyOnDisk(dir, ['siteorigin/components/c_card/component.json'])).toMatch(
+      /^the site would save “siteorigin\/components\/c_card\/component\.json”, and the project folder has “siteorigin\/components\/C_CARD”/
+    );
+    // A file at the end of the path counts as a folder on its way does.
+    expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_home.json'])).toMatch(/has “siteorigin\/pages\/PG_HOME\.json”/);
+    // Folders and files spelled as they are, or not there yet, are fine.
+    expect(
+      caseOnlyOnDisk(dir, [
+        'siteorigin/components/C_CARD/component.json',
+        'siteorigin/components/c_new/component.json',
+        'siteorigin/pages/pg_new.json'
+      ])
+    ).toBeNull();
   });
 
   it('finds a file a save would write or remove that differs from another only in capital letters', () => {
