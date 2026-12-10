@@ -626,6 +626,8 @@ export interface PublishChecks {
   search: boolean;
   /** Code component properties using a local address no visitor can reach (#3042). */
   localUrls?: number;
+  /** Buttons that call the site's API on a site built without its server (#5392). */
+  apiActions?: number;
   /** Header notices past their end date. */
   notices: number;
   /** Collections whose source's last sync failed (#2812). */
@@ -666,6 +668,9 @@ export function publishChecksText(c: PublishChecks): {
     c.search ? 'site search doesn’t work yet' : '',
     c.localUrls
       ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach`
+      : '',
+    c.apiActions
+      ? `${c.apiActions === 1 ? '1 button calls' : `${c.apiActions} buttons call`} the site’s API, which needs a site with its server`
       : ''
   ].filter(Boolean);
   const rest = [

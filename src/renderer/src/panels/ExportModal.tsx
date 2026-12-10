@@ -66,7 +66,7 @@ import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pendin
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSampleValues } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { LOCAL_URL_CODE, websiteFormNotes, websiteFormProblems, websiteTrees } from '@pipeline/validate';
+import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, websiteFormNotes, websiteFormProblems, websiteTrees } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
@@ -153,6 +153,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   forms: '[data-testid="export-form-note"]',
   search: '[data-testid="export-search-note"]',
   'local-urls': '[data-testid="export-local-url-review"]',
+  'api-actions': '[data-testid="export-api-action-review"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
@@ -172,10 +173,11 @@ const EMPTY_READINESS: ReadinessContent = {
   samples: NO_SAMPLES,
   noticeNotes: NO_NOTES,
   localUrlNotes: NO_NOTES,
+  apiActionNotes: NO_NOTES,
   sourceSyncs: NO_SYNCS
 };
 /** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
-const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'local-urls', 'samples', 'notices', 'source-sync']);
+const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'local-urls', 'api-actions', 'samples', 'notices', 'source-sync']);
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -1250,6 +1252,9 @@ export function ExportModal() {
   // Code component properties that use a local address (#3042), each leading to its field: none while the holding
   // page is all the website shows.
   const localUrlNotes = (!readiness?.held && readiness?.localUrlNotes) || NO_NOTES;
+  // Buttons that call the site's API while it is built as a static site (#5392), each leading to its button: none while
+  // the holding page is all the website shows.
+  const apiActionNotes = (!readiness?.held && readiness?.apiActionNotes) || NO_NOTES;
   // What the website files will leave out with no usable Public URL (#4214), said before they are exported: the same
   // words as the note after the export, leading to the Public URL field. Not while the holding page is all there is.
   const publicUrlBefore = useMemo(() => (state && !readiness?.held ? publicUrlNote(state, true) : null), [state, readiness?.held]);
@@ -1266,7 +1271,7 @@ export function ExportModal() {
       state
         ? healthNotesOf(
             state,
-            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE),
+            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE),
             unpublished,
             seoReport
           )
@@ -1836,6 +1841,7 @@ export function ExportModal() {
     sampleContacts: samplesToReview.length,
     search: !!searchNote,
     localUrls: localUrlNotes.length,
+    apiActions: apiActionNotes.length,
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
     publicUrl: tab === 'files' && !!publicUrlBefore,
@@ -2870,6 +2876,16 @@ export function ExportModal() {
               heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
               testId="export-local-url-review"
               noteTestId="export-local-url-note"
+              disabled={locked}
+              flat
+            />
+            <ReviewNotes
+              notes={apiActionNotes}
+              heading={
+                apiActionNotes.length === 1 ? 'A button calls the site’s API, which needs its server' : 'Buttons call the site’s API, which needs its server'
+              }
+              testId="export-api-action-review"
+              noteTestId="export-api-action-note"
               disabled={locked}
               flat
             />

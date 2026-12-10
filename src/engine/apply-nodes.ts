@@ -50,8 +50,10 @@ import {
   APPEAR_DELAYS,
   OVERLAY_MODES,
   type OverlayMode,
-  type FilterValue
+  type FilterValue,
+  type ButtonClickAction
 } from '@shared/types';
+import { clickActionConflict, clickActionProblem } from '@shared/button-actions';
 import type { Op } from '@shared/ops';
 import { activeScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
 import { normalizeColorText } from '@shared/color-names';
@@ -1896,6 +1898,11 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
           ? (propBindingSchema(def.properties, node.link) as { default?: unknown } | undefined)?.default
           : node.link;
       const val = normalizeLink(v, state, label, { was });
+      // A button that copies or calls an endpoint goes nowhere: one click does one thing (shared/button-actions.ts).
+      if (node.kind === 'link' && node.clickAction !== undefined && val.type !== 'none')
+        fail(
+          `The button ${node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked. Clear that (clickAction null) before giving it a link.`
+        );
       if (setBound(node.link, () => val)) return {};
       // A container with no destination is no longer a card, and text with none is plain words.
       if ((node.kind === 'element' || node.kind === 'text') && val.type === 'none') delete node.link;
@@ -2019,6 +2026,23 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       if (typeof v !== 'boolean') fail('interactionGroup is true or false.');
       if (v) node.interactionGroup = true;
       else delete node.interactionGroup;
+      return {};
+    }
+    case 'clickAction': {
+      if (node.kind !== 'link') fail('Only buttons do something when clicked.');
+      if (v === null || v === undefined) {
+        delete node.clickAction;
+        return {};
+      }
+      const problem = clickActionProblem(v);
+      if (problem) fail(`The button ${problem}`);
+      const conflict = clickActionConflict(node);
+      if (conflict)
+        fail(
+          `The button ${conflict} Set its link to none${node.stateAction !== undefined ? ' and clear its UI state action' : ''} in the same change.`
+        );
+      const action = v as ButtonClickAction;
+      node.clickAction = action.kind === 'copy' ? { kind: 'copy', text: action.text } : { kind: 'api', route: action.route };
       return {};
     }
     case 'carousel': {

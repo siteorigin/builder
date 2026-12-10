@@ -6,6 +6,7 @@
  * code the single-step edits use, and refuses (leaving everything as it was) where a placement holds what the new
  * contract can no longer take.
  */
+import { clickActionConflict, clickActionProblem } from '@shared/button-actions';
 import { framed, settleZoomFrame } from './hover-presets';
 import { isBackgroundImageValue } from '@shared/background-image';
 import { isFilterValue } from '@shared/filters';
@@ -34,6 +35,7 @@ import type {
   PropSchema,
   SlotDef,
   StateAction,
+  ButtonClickAction,
   StyleValue,
   TextAppear,
   TextNode,
@@ -167,6 +169,7 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
     const problem =
       repeatFilterProblem(candidate, n) ??
       (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
+      (n.kind === 'link' && n.clickAction !== undefined ? (clickActionProblem(n.clickAction) ?? clickActionConflict(n)) : null) ??
       overlayProblem(candidate, n) ??
       (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n)
         ? 'reveals its words or lines, which only a heading can: its choice of tags must all be headings (h1 to h6).'
@@ -761,6 +764,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.ariaLabel !== undefined && text(s.ariaLabel)) n.ariaLabel = text(s.ariaLabel) as LinkNode['ariaLabel'];
       // Checked against the finished component (stateActionProblem), which declares the state it changes.
       if (s.stateAction !== undefined) n.stateAction = clone(s.stateAction) as StateAction;
+      // Checked with the finished tree below (clickActionConflict): a button that copies or calls goes nowhere.
+      if (s.clickAction !== undefined) n.clickAction = clone(s.clickAction) as ButtonClickAction;
       return n;
     }
     case 'icon': {

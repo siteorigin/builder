@@ -1059,6 +1059,8 @@ export function nodeSetStateAction(state: ProjectState, op: Op<'node.setStateAct
     delete node.stateAction;
     return {};
   }
+  if (node.clickAction !== undefined)
+    fail(`${describeNode(node)} does something else when clicked. Clear that (clickAction null) before it changes UI state.`);
   const action = clone(op.action) as StateAction;
   if (damagedState(def, action.state))
     fail(`The UI state "${action.state}" of "${def.name}" is damaged. Declare it again with component.setState first.`);
@@ -1308,6 +1310,17 @@ function entrySetBinding(
 }
 
 export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResult {
+  // A button that copies or calls an endpoint goes nowhere: a bound link could give it somewhere to go.
+  if (op.field === 'link' && op.binding !== null) {
+    let n: GraphNode | undefined;
+    try {
+      n = getTree(state, op.owner).nodes[op.nodeId];
+    } catch {
+      // A missing owner is refused below, as ever.
+    }
+    if (n?.kind === 'link' && n.clickAction !== undefined)
+      fail(`${describeNode(n)} does something else when clicked. Clear that (clickAction null) before binding its link.`);
+  }
   // Inside a collection loop an element reads each row's entry, in any tree.
   const looped = loopSetBinding(state, op);
   if (looped) return looped;

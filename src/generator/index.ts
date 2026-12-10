@@ -6,6 +6,7 @@
  * ever served in memory to the editor's development server and never written into the
  * portable project source.
  */
+import { BUTTON_ACTION_FILE, buttonActionSvelte } from './button-action';
 import type { ProjectState } from '@shared/types';
 import { tellsPageChanges } from '@shared/integrations';
 import { GENERATOR_VERSION } from '@shared/types';
@@ -349,6 +350,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // What the site says on its own, ahead of every helper and component that imports it.
   put(`${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`, () => file('visitor-text.js', generateVisitorTextJs));
   put(`${RUNTIME_DIR}/Link.svelte`, () => linkSvelte(!!opts.instrument));
+  put(`${RUNTIME_DIR}/${BUTTON_ACTION_FILE}`, () => buttonActionSvelte(!!opts.instrument));
   // A site with entrances gets the picture that frames an image settling in; any other, the plain one.
   put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state), parallaxNodes(state).size > 0, hasZoomFrames(state)));
   put(`${RUNTIME_DIR}/Action.svelte`, () => ACTION_SVELTE);

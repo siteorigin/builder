@@ -386,6 +386,23 @@ export const LAYOUT_BINDING = z
   .describe(
     '{"$entry": field} shows the entry the page is for: "title", "slug", "externalId" (a synced entry\'s record ID in its source, empty for a local one), "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). A placed section\'s list showing a list field\'s rows may add "fields": { itemField: cell } naming the cell that fills each item field (left out: the cell of the same name). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.'
   );
+/** What a button does when clicked in place of going somewhere (see `ButtonClickAction` in shared/types, #5392). */
+export const CLICK_ACTION = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('copy'), text: z.string().max(2000).describe('The text it copies to the visitor’s clipboard, as written.') }).strict(),
+    z
+      .object({
+        kind: z.literal('api'),
+        route: z
+          .string()
+          .max(400)
+          .describe('One of the site’s own API endpoints it calls with a GET: a path under /api/ with no parameters, whose file exports GET, such as "/api/status".')
+      })
+      .strict()
+  ])
+  .describe(
+    'What clicking the button does in place of going somewhere: copy text, or call one of the site’s API endpoints (which needs the site built with its server). The button must have no link and no stateAction.'
+  );
 /** What a button does to its component's UI state (see `StateAction` in shared/types). */
 const stateAction = z.discriminatedUnion('op', [
   z
@@ -584,7 +601,8 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       ariaLabel: bindable(z.string()).optional(),
       stateAction: stateAction
         .optional()
-        .describe("What clicking it does to the component's UI state; with no link it is a button that only does that.")
+        .describe("What clicking it does to the component's UI state; with no link it is a button that only does that."),
+      clickAction: CLICK_ACTION.optional()
     })
     .strict(),
   z
@@ -1718,10 +1736,11 @@ export const OPERATION_SCHEMAS = {
         'webmcpToolDescription',
         'shape',
         'interactionGroup',
-        'carousel'
+        'carousel',
+        'clickAction'
       ])
       .describe(
-        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
+        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
       ),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),

@@ -3,6 +3,8 @@
  * tree, its interactive controls (tabs, disclosures, pressed buttons, items and dialogs), and the editor's
  * instrumentation, which only the instrumented variant carries.
  */
+import { workingClickAction } from '@shared/button-actions';
+import { BUTTON_ACTION_FILE } from './button-action';
 import { parseRatioPair } from '@shared/ratio';
 import type {
   AppearDelay,
@@ -2376,6 +2378,14 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : own}${fallback}${frame}${zoom} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
     }
     case 'link': {
+      // A button that copies text or calls one of the site's endpoints when clicked (#5392): its helper holds what it
+      // says of each click, so every placement and repeated item has its own.
+      const clickAction = workingClickAction(node);
+      if (clickAction) {
+        useImport(ctx, 'SoButtonAction', `${RUNTIME_DIR}/${BUTTON_ACTION_FILE}`);
+        const name = nameAttr(ctx, 'aria-label', node.ariaLabel);
+        return `${p}<SoButtonAction action={${js(clickAction)}} appearance={${bindExpr(ctx, node.appearance)}} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${name}${ids}>${linkContent(ctx, node, bindExpr(ctx, node.label))}</SoButtonAction>`;
+      }
       useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);
       const link = isBinding(node.link) ? bindExpr(ctx, node.link) : js(resolveLink(node.link as LinkValue, ctx.rctx));
       // A button choosing an option may fall back to the option's label: a conditional, so it is wrapped.

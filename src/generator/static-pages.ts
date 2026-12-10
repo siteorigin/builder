@@ -227,6 +227,8 @@ export type StaticHtmlBlocker =
   /** The checked Logo strip as a ticker: only its script moves it and gives visitors its pause button. */
   | 'ticker'
   | 'image-viewer'
+  /** A button that copies text or calls one of the site's endpoints when clicked (LinkNode.clickAction). */
+  | 'button-action'
   | 'appear'
   /** Content that names a node or component the project no longer has. */
   | 'missing'
@@ -384,7 +386,9 @@ class Checker {
         case 'divider':
           return null;
         case 'link':
-          return n.stateAction !== undefined && n.stateAction !== null ? no('state') : null;
+          if (n.stateAction !== undefined && n.stateAction !== null) return no('state');
+          // Copying text or calling the site's endpoint runs in the button's script (#5392).
+          return n.clickAction !== undefined && n.clickAction !== null ? no('button-action') : null;
         case 'repeat':
           if (n.filter !== undefined && n.filter !== null) return no('filter');
           // A collection's entries that visitors search, filter and sort get the browse controls, which run in its script.
@@ -569,6 +573,8 @@ export function staticHtmlReason(v: Blocked): string {
       return `${who} needs JavaScript to move as a ticker.`;
     case 'image-viewer':
       return `${who} needs JavaScript to open its images.`;
+    case 'button-action':
+      return `${who} needs JavaScript for a button that copies text or calls the site’s API.`;
     case 'appear':
       return `${who} needs JavaScript for its entrance.`;
     case 'missing':

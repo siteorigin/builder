@@ -1084,6 +1084,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.appearance = n.appearance;
       // A button that changes the component's UI state works without a destination.
       if (n.stateAction) base.stateAction = n.stateAction;
+      // So does one that copies text or calls one of the site's endpoints (#5392).
+      if (n.clickAction) base.clickAction = n.clickAction;
       break;
     default:
       base.kind = n.kind;
