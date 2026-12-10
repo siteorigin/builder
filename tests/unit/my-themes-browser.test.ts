@@ -29,9 +29,11 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   'useStore.setState({ packs: packs() });',
   // What `packs:changed` does in main.tsx: the editor's themes registered again, then the store told.
-  'window.__load = (next) => { registerPacks(next); useStore.setState({ packs: packs() }); };',
-  // A project open with a theme (#4997), read-only or not, or none.
-  'window.__project = (themeId, readOnly) => flushSync(() => useStore.setState({ snapshot: themeId ? { state: { site: { themeId } }, readOnly } : null }));',
+  'window.__load = (next, kept) => { registerPacks(next, kept ?? []); useStore.setState({ packs: packs() }); };',
+  // An AI request running in that mode, or none.
+  "window.__run = (mode) => flushSync(() => useStore.setState(mode ? { runStatus: { phase: 'thinking' }, runMode: mode } : { runStatus: null, runMode: null }));",
+  // A project open with a theme (#4997), read-only or not, or none. With `theme`, the release its theme lock records (#5350).
+  'window.__project = (themeId, readOnly, theme) => flushSync(() => useStore.setState({ snapshot: themeId ? { state: { site: { themeId }, ...(theme ? { themeLock: { theme } } : {}) }, readOnly } : null }));',
   "const root = createRoot(document.getElementById('root'));",
   // Settings opened and closed.
   // Browse themes: App settings closes for the Themes view (SettingsModal), counted here.
@@ -422,6 +424,45 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       // Another project's theme: Harbor's project holds nothing of Aurora's.
       await page.evaluate(`window.__project('harbor', false)`);
       expect(await updateButton().isDisabled()).toBe(false);
+    });
+
+    it('lets the open project’s theme update when the release it adopted is kept for it, withdrawn or not, but not under an AI edit (#5350)', async () => {
+      const lock = JSON.stringify({ id: 'aurora', version: '2.0.0', digest: sha('aurora-old') });
+      const why = 'The open project uses this theme. Open another project first, then update it.';
+      await open(view(), view(), [foundation, installedAurora()]);
+      await updateButton().waitFor();
+      // The release an update replaces is kept for the project that adopted it.
+      await page.evaluate(`window.__project('aurora', false, ${lock})`);
+      expect(await updateButton().isDisabled()).toBe(false);
+      expect(await installedRow('Aurora').getByText(why).count()).toBe(0);
+      // Kept beside a newer release already, it is listed with the theme, once.
+      await page.evaluate(
+        `window.__load(${JSON.stringify([foundation, installedAurora('2.0.5', sha('aurora-mid'))])}, ${JSON.stringify([installedAurora()])})`
+      );
+      await installedRow('Aurora')
+        .getByText('Release 2.0.0 is kept too, for the projects made with it. It goes once no project needs it.')
+        .waitFor();
+      expect(await installedRow('Aurora').count()).toBe(1);
+      expect(await updateButton().isDisabled()).toBe(false);
+      await context.close();
+
+      // Withdrawn, the release the open project uses is still kept while it does: updating is how it is replaced.
+      const withdrawn = { theme: 'aurora', version: '2.0.0', digest: sha('aurora-old'), reason: 'It leaks.' };
+      await open(view({ revoked: [withdrawn] }), view({ revoked: [withdrawn] }), [foundation, installedAurora()]);
+      await updateButton().waitFor();
+      await page.evaluate(`window.__project('aurora', false, ${lock})`);
+      expect(await updateButton().isDisabled()).toBe(false);
+      expect(await installedRow('Aurora').getByText(why).count()).toBe(0);
+      // An AI edit holds the theme as before: its checkpoint is the project as it was. A question holds nothing.
+      await page.evaluate(`window.__run('edit')`);
+      await installedRow('Aurora').getByText(why).waitFor();
+      expect(await updateButton().isDisabled()).toBe(true);
+      await page.evaluate(`window.__run('ask')`);
+      await expect.poll(() => updateButton().isDisabled()).toBe(false);
+      await page.evaluate(`window.__run(null)`);
+      // A release the project's lock records but that isn't on this computer holds it: its pin can't be met here.
+      await page.evaluate(`window.__project('aurora', false, ${JSON.stringify({ id: 'aurora', version: '1.9.0', digest: sha('gone') })})`);
+      await installedRow('Aurora').getByText(why).waitFor();
     });
 
     it('keeps why an update failed on the installed theme, with Try again, until it is dismissed', async () => {

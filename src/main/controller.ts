@@ -1,4 +1,6 @@
 import type { HostingDestinationsResult } from '@shared/hosting-destinations';
+import type { ReleasePin } from './packs/kept-releases';
+import type { ThemeAdoption } from './packs/missing-theme';
 import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
@@ -976,8 +978,8 @@ export class Controller {
   }
 
   /** Reopen the project open read-only for want of its theme, now that it is installed (#4993). */
-  reopenWithTheme(opening: string): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
-    return this.lifecycle.reopenWithTheme(opening);
+  reopenWithTheme(opening: string, adopt?: ThemeAdoption): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    return this.lifecycle.reopenWithTheme(opening, adopt);
   }
 
   setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
@@ -1521,6 +1523,14 @@ export class Controller {
 
   themeIdsInstallsKeep(): string[] {
     return this.library.themeIdsInstallsKeep();
+  }
+
+  adoptedReleaseFor(id: string): string | null {
+    return this.library.adoptedReleaseFor(id);
+  }
+
+  themeReleasesInUse(): ReleasePin[] {
+    return this.library.themeReleasesInUse();
   }
 
   themesReloaded(): Promise<void> {

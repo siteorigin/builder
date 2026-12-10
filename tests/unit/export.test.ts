@@ -1876,11 +1876,13 @@ describe('source export helpers', () => {
       expect(readme).toContain(
         '## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which SiteOrigin Builder needs to edit the project.'
       );
-      expect(readme).toContain('the same copy of 1.2.0 the project was made with, or a newer release, then open the project.');
-      expect(readme).toContain('Without it, SiteOrigin Builder opens the project read-only.');
+      expect(readme).toContain('the same copy of 1.2.0 the project was made with, then open the project.');
+      expect(readme).toContain(
+        'Without it, SiteOrigin Builder opens the project read-only, and offers to download 1.2.0 or to update the project to a newer release that is installed.'
+      );
       expect(readme.indexOf('## Editing in SiteOrigin Builder')).toBeLessThan(readme.indexOf('## Notices'));
       expect(isGeneratedReadme(readme)).toBe(true);
-      // The release the lock records, not the installed copy's: a newer copy installed since still opens it.
+      // The release the lock records, not the installed copy's.
       const locked = { ...state, themeLock: { ...state.themeLock, theme: { ...state.themeLock.theme, version: '1.1.0' } } };
       expect(installedThemeRequirement(locked)?.version).toBe('1.1.0');
       // Without a lock for it, the installed copy's own release.

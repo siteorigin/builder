@@ -12,7 +12,7 @@ import type { PackCatalogue } from '@shared/api';
 import { clearPackFiles, packFileInfo, readPackFile, registerPackFiles } from './files';
 import { packCode, resolvePacks, scanPacks, type FoundPack, type LoadedPack, type PackRoot } from './loader';
 
-let catalogue: PackCatalogue = { packs: [], refused: [], userDir: '', devDirs: [] };
+let catalogue: PackCatalogue = { packs: [], kept: [], refused: [], userDir: '', devDirs: [] };
 /** The code the first-party releases bring, which an unsigned installed pack may reuse unchanged (loader.ts loadPacks). */
 let shipped: ReadonlySet<string> = new Set();
 /** The IDs of the app's own releases that loaded, which an installed release never takes (loader.ts ResolvedPacks). */
@@ -69,17 +69,28 @@ export function bundledPackRoots(resources: string): PackRoot[] {
   ];
 }
 
-/** Make these the packs every lookup reads, with their files. */
-function register(packs: LoadedPack[]): void {
+/**
+ * Make these the packs every lookup reads, with their files, and `kept` the earlier releases kept for the projects that
+ * adopted them (#5350), found only by their exact release (themeRelease), files and all.
+ */
+function register(packs: LoadedPack[], kept: LoadedPack[] = []): void {
   clearPackFiles();
-  registerPacks(packs.map((p) => p.pack));
-  for (const p of packs) registerPackFiles(p.pack.id, p.files);
+  registerPacks(
+    packs.map((p) => p.pack),
+    kept.map((p) => p.pack)
+  );
+  for (const p of packs) registerPackFiles(p.pack.id, p.files, p.pack.digest);
+  // A kept copy of the release loaded under its ID is that release: its files are the loaded one's.
+  for (const p of kept)
+    if (!packs.some((c) => c.pack.id === p.pack.id && c.pack.digest === p.pack.digest))
+      registerPackFiles(p.pack.id, p.files, p.pack.digest, false);
 }
 
 /** Packs loaded and checked, not yet the ones every lookup reads: `commitPacks` makes them so. */
 export interface PreparedPacks {
   catalogue: PackCatalogue;
   packs: LoadedPack[];
+  kept: LoadedPack[];
   shipped: ReadonlySet<string>;
   committed: ReadonlySet<string>;
   reviewers: readonly Reviewer[];
@@ -97,19 +108,22 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
   // A folder read last time is not read again; one left out since (linked elsewhere) is dropped, and one not read yet is.
   const last = opts.rescanDev === false ? devScan : null;
   const read = await scanPacks(roots.filter((r) => r.source !== 'dev' || !last?.dirs.includes(r.dir)));
-  const kept = last ? last.found.filter((f) => devDirs.includes(f.root.dir)) : [];
+  const devKept = last ? last.found.filter((f) => devDirs.includes(f.root.dir)) : [];
   const order = (f: FoundPack) => (f.root.source === 'dev' ? devDirs.indexOf(f.root.dir) : -1);
   const found = [
     ...read.filter((f) => f.root.source !== 'dev'),
-    ...[...read.filter((f) => f.root.source === 'dev'), ...kept].sort((a, b) => order(a) - order(b))
+    ...[...read.filter((f) => f.root.source === 'dev'), ...devKept].sort((a, b) => order(a) - order(b))
   ];
-  const { packs, refused, shipped: code, committed: own } = resolvePacks(found);
+  const { packs, kept, keptRefused, refused, shipped: code, committed: own } = resolvePacks(found);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
   // No theme is needed to run the app (#5060): a fresh install has none, so a theme that is not there is never damage.
   for (const r of refused) console.warn(`Theme pack refused (${r.dir}): ${r.reason}`);
+  // A kept release that doesn't load is no theme of its own: collection lets it go (keptReleasesToDrop).
+  for (const r of keptRefused) console.warn(`Kept theme release refused (${r.dir}): ${r.reason}`);
   return {
-    catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs },
+    catalogue: { packs: packs.map((p) => p.pack), kept: kept.map((p) => p.pack), refused, userDir, devDirs },
     packs,
+    kept,
     shipped: code,
     committed: own,
     reviewers: reviewersOf(found),
@@ -119,7 +133,7 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
 
 /** Make prepared packs the ones every lookup reads. */
 export function commitPacks(prepared: PreparedPacks): PackCatalogue {
-  register(prepared.packs);
+  register(prepared.packs, prepared.kept);
   shipped = prepared.shipped;
   committed = prepared.committed;
   reviewers = prepared.reviewers;
@@ -150,7 +164,7 @@ export async function loadBundledPacks(resources: string): Promise<ThemePack[]> 
   committed = own;
   reviewers = reviewersOf(found);
   devScan = null;
-  catalogue = { packs: packs.map((p) => p.pack), refused: [], userDir: '', devDirs: [] };
+  catalogue = { packs: packs.map((p) => p.pack), kept: [], refused: [], userDir: '', devDirs: [] };
   return packs.map((p) => p.pack);
 }
 

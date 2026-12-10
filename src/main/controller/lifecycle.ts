@@ -71,7 +71,8 @@ import {
   starterTakesSamples
 } from '@catalogue/starters';
 import { findTheme, listThemes, packsGeneration, releasesKey, themePinProblem } from '@catalogue/index';
-import { downloadablePin } from '../packs/missing-theme';
+import { adoptionProblem, downloadablePin, type ThemeAdoption } from '../packs/missing-theme';
+import { lockPin } from '../packs/kept-releases';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -183,6 +184,7 @@ import {
   rememberProjectParent,
   removeRecent,
   renameRecent,
+  setRecentThemeRelease,
   trust,
   untrust,
   recentUnavailable
@@ -1738,7 +1740,9 @@ export class ProjectLifecycle {
         }
         // A recent-projects list that cannot be saved must not undo it. Under the name it has by now: the editor shows it
         // from the moment it is attached, and may have renamed it.
-        await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId).catch(() => undefined);
+        await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId, undefined, lockPin(staged.state)).catch(
+          () => undefined
+        );
         progress({ step: 'done', message: 'Ready' });
       } catch (e) {
         trace('open', `the new project is open, but finishing its creation failed: ${traced(e)}`);
@@ -2277,7 +2281,14 @@ export class ProjectLifecycle {
    */
   private async openTrusted(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; expect?: ProjectSession } = {}
+    opts: {
+      force?: boolean | string;
+      replaces?: string;
+      warm?: WarmRuntime | null;
+      page?: string;
+      expect?: ProjectSession;
+      adopt?: ThemeAdoption;
+    } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const releaseThemes = await themeHolds.hold();
     try {
@@ -2289,7 +2300,14 @@ export class ProjectLifecycle {
 
   private async openTrustedHeld(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; expect?: ProjectSession }
+    opts: {
+      force?: boolean | string;
+      replaces?: string;
+      warm?: WarmRuntime | null;
+      page?: string;
+      expect?: ProjectSession;
+      adopt?: ThemeAdoption;
+    }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // A reopening asked for one session (reopenWithTheme) replaces only that one: another project opened, or this one
     // closed, while it waited for the themes, the read or leaving, stays as it is.
@@ -2297,8 +2315,9 @@ export class ProjectLifecycle {
     const GONE = { ok: false, message: 'The project was closed, so it was not reopened.' };
     if (opts.expect) {
       if (gone()) return GONE;
-      // Checked again with the themes held, and its settings with them: the opening reads and checks its pin again.
-      const pin = themePinProblem(opts.expect.state);
+      // Checked again with the themes held, and its settings with them: the opening reads and checks its pin again. An
+      // update the author asked for (#5350) is checked as the release it moves the project to instead.
+      const pin = opts.adopt ? adoptionProblem(opts.expect.state, opts.adopt) : themePinProblem(opts.expect.state);
       if (pin) return { ok: false, message: pin };
       if (!(await isTrusted(dir, await configHash(dir))))
         return { ok: false, message: 'The project’s settings changed since it was trusted. Open it again to review them, then edit it.' };
@@ -2362,6 +2381,7 @@ export class ProjectLifecycle {
       force: opts.force,
       preview,
       sweepLater: true,
+      ...(opts.adopt ? { adoptTheme: opts.adopt } : {}),
       // The texts its format scan read go with its lease, once: the open reads again whatever changed since.
       ...(warm?.lease ? { lease: warm.lease, scanned: warm.scan?.take() ?? null } : {}),
       ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {})
@@ -2487,7 +2507,13 @@ export class ProjectLifecycle {
     }
     // Only an opening that is listed takes over a missing entry: one open read-only leaves the list as it was.
     if (!session.readOnly)
-      await addRecent(dir, projectDisplayName(session.state), session.state.manifest.projectId, opts.replaces).catch(() => undefined);
+      await addRecent(
+        dir,
+        projectDisplayName(session.state),
+        session.state.manifest.projectId,
+        opts.replaces,
+        lockPin(session.state)
+      ).catch(() => undefined);
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
     if (opts.expect && session.readOnly) return { ok: false, message: session.readOnly.reason };
@@ -2518,12 +2544,13 @@ export class ProjectLifecycle {
    * (#4993). Only that opening is reopened, and only while its pin is met by the themes registered now; the opening
    * reads the project and checks its pin again.
    */
-  async reopenWithTheme(opening: string): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+  async reopenWithTheme(opening: string, adopt?: ThemeAdoption): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const s = this.context.session;
     if (!s || opening !== this.workspaceKey || this.closing || !s.readOnly?.themeMissing)
       return { ok: false, message: 'The project was closed, so it was not reopened.' };
     // Its trust (its settings are part of what was trusted) and its pin are checked in the opening, with the themes held.
-    return this.openTrusted(s.dir, { expect: s });
+    // An update to the release installed (#5350) is recorded in its theme lock there, under the project's lock.
+    return this.openTrusted(s.dir, { expect: s, ...(adopt ? { adopt } : {}) });
   }
 
   /** Take over a project another app holds (the user confirmed it is not running) and reopen it for editing. */
@@ -2878,6 +2905,30 @@ export class ProjectLifecycle {
     // The Recent projects entry follows a rename as soon as it is made, and an undo of one, or one made outside. A
     // working copy keeps its own name through them (#176).
     let listedName = projectDisplayName(session.state);
+    // The release of its theme the recent list records for it, kept as the project's lock changes (#5350).
+    const pinKey = () => {
+      const pin = lockPin(session.state);
+      return pin ? `${pin.id}\n${pin.digest}` : '';
+    };
+    let listedPin = pinKey();
+    // One write of it at a time, each of the lock as it is when the write starts, until the list records the lock as it
+    // is now: a change made while a write is under way (an undo straight after) is written after it. Counted as
+    // recorded only once on disk; after a write that failed, what the list records is unknown, so the next change writes
+    // it again, and so does closing the project.
+    let pinQueue: Promise<void> = Promise.resolve();
+    const recordPin = () => {
+      pinQueue = pinQueue
+        .then(async () => {
+          while (pinKey() !== listedPin) {
+            const recorded = pinKey();
+            await setRecentThemeRelease(session.dir, lockPin(session.state));
+            listedPin = recorded;
+          }
+        })
+        .catch(() => {
+          listedPin = '\u0000';
+        });
+    };
     this.peers.snapshots.settled.set(session, { state: session.state, revision: session.revision });
     session.on('changed', (ev) => {
       const was = this.peers.snapshots.settled.get(session)?.state;
@@ -2904,6 +2955,7 @@ export class ProjectLifecycle {
         listedName = projectDisplayName(session.state);
         void renameRecent(session.dir, listedName).catch(() => undefined);
       }
+      if (!session.readOnly && pinKey() !== listedPin) recordPin();
       this.filesChangedAt = Date.now();
       if (this.stage) this.syncStage(session);
       else this.notifyPreview(ev.revision);
@@ -6310,6 +6362,8 @@ export class ProjectLifecycle {
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
       if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state)).catch(() => undefined);
+      // And with the release of its theme it uses now (#5350), whatever a write while it was open left recorded.
+      if (!s.readOnly) await setRecentThemeRelease(s.dir, lockPin(s.state)).catch(() => undefined);
     } finally {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
@@ -6432,6 +6486,8 @@ export class ProjectLifecycle {
     // The claim is this attempt's to remove until the move begins: Windows lets go of it then, and a folder made in
     // its place meanwhile is someone else's.
     let claimed = true;
+    // The release of its theme the copy records, as the project held it when copied (#5350).
+    let copiedPin: ReturnType<typeof lockPin> = null;
     // The copy is its own project, under its own ID.
     const projectId = newId('p', 12);
     try {
@@ -6451,6 +6507,7 @@ export class ProjectLifecycle {
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
         const freshSite = opts.mode === 'fresh';
         await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
+        copiedPin = lockPin(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });
         let kept = s.state;
         if (freshSite) {
@@ -6505,7 +6562,8 @@ export class ProjectLifecycle {
         if (await isTrusted(s.dir, hash)) await trust(dir, hash);
       })
       .catch(() => undefined);
-    await addRecent(dir, name, projectId).catch(() => undefined);
+    // With the release of its theme the copy uses, as the original did, for while the copy's folder can't be read.
+    await addRecent(dir, name, projectId, undefined, copiedPin).catch(() => undefined);
     return { ok: true, dir, name };
   }
 

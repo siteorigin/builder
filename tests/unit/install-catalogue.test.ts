@@ -8,7 +8,7 @@
  * was. Then the holds that keep project openings and theme changes apart.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -21,7 +21,15 @@ import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { installCatalogueRelease, updateTurn, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
 import { INSTALL_ORIGIN_FILE, loadPackDir, scanPacks, type PackRoot } from '../../src/main/packs/loader';
-import { installMissingTheme, missingThemeOffer } from '../../src/main/packs/missing-theme';
+import {
+  adoptionProblem,
+  installMissingTheme,
+  missingThemeOffer,
+  writeAdoptedThemeLock,
+  type ThemeAdoption
+} from '../../src/main/packs/missing-theme';
+import { findTheme, listThemes, registerPacks, type ThemePack } from '@catalogue/index';
+import { restorePacks } from './fixtures/packs';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { createThemeCatalogue, type ThemeCatalogue } from '../../src/main/packs/theme-catalogue';
 import { memoryCatalogueStore } from '../../src/main/packs/theme-catalogue-cache';
@@ -643,6 +651,7 @@ describe('downloading a project’s missing theme (#4993)', () => {
   ) {
     const themes = tmp();
     const reopened: string[] = [];
+    const adopted: Array<ThemeAdoption | undefined> = [];
     const offer = () => missingThemeOffer(project(), catalogue, new Set());
     const shown = offer();
     const chosen = shown?.state === 'download' ? (pick ?? ((o) => o as { version: string; digest: string }))(shown) : null;
@@ -652,16 +661,18 @@ describe('downloading a project’s missing theme (#4993)', () => {
         current: project,
         offer,
         install: (request) => installCatalogueRelease(request, { catalogue, fetch: net.fetch, userDir: themes, reviewed: new Set() }),
-        reopen: async (opening) => (reopened.push(opening), { ok: true })
+        reopen: async (opening, adopt) => (reopened.push(opening), adopted.push(adopt), { ok: true })
       }
     );
-    return { shown, result, reopened, themes };
+    return { shown, result, reopened, adopted, themes };
   }
 
   it('fetches the exact release the project pins, archived or not, and reopens the project', async () => {
     const { service } = await catalogueOf(index([record(signed, '1.0.0', { status: 'archived' }), record(newer, '1.1.0')]));
     const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes, '/studio/1.1.0.sopack': newer.bytes });
-    const { shown, result, reopened, themes } = await repair(service, net);
+    const { shown, result, reopened, adopted, themes } = await repair(service, net);
+    // The release it records: reopened as it is, its theme lock unchanged.
+    expect(adopted).toEqual([undefined]);
     expect(shown).toEqual({
       state: 'download',
       theme: 'studio',
@@ -682,7 +693,11 @@ describe('downloading a project’s missing theme (#4993)', () => {
   it('falls back to the newest release the pin accepts once the exact one is gone, and says why', async () => {
     const { service } = await catalogueOf(index([record(newer, '1.1.0')]));
     const { net, server } = await archives({ '/studio/1.1.0.sopack': newer.bytes });
-    const { shown, result, reopened } = await repair(service, net);
+    const { shown, result, reopened, adopted } = await repair(service, net);
+    // A newer release in its place is an update the author chose (#5350): the project reopens moved to it.
+    expect(adopted).toEqual([
+      { theme: 'studio', from: { version: '1.0.0', digest: signed.digest }, to: { version: '1.1.0', digest: newer.digest } }
+    ]);
     expect(shown).toMatchObject({
       state: 'download',
       version: '1.1.0',
@@ -819,5 +834,240 @@ describe('downloading a project’s missing theme (#4993)', () => {
       installed: true,
       message: 'Studio 1.0.0 is installed, but the project was not reopened to edit: Another app is editing it.'
     });
+  });
+});
+
+describe('a project whose adopted release is missing beside a newer one installed (#5350)', () => {
+  let newer: Archive;
+  beforeAll(async () => {
+    newer = await archiveOf(writeSignedRelease(tmp(), 'studio', '1.1.0').dir);
+  }, 120_000);
+  afterEach(async () => {
+    await restorePacks();
+  });
+
+  const OPENING = 'opening-2';
+  const project = () => ({
+    opening: OPENING,
+    state: { site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: signed.digest } } },
+    readOnly: { themeMissing: true as const }
+  });
+  /** Studio `version` (`digest`) as the release installed in the person's themes folder, loaded under its ID. */
+  function installedStudio(version: string, digest: string, kept: ThemePack[] = []): ThemePack {
+    const pack: ThemePack = { ...findTheme('foundation')!, id: 'studio', name: 'Studio', version, digest, source: 'user', signed: true };
+    registerPacks([...listThemes().filter((t) => t.id !== 'studio'), pack], kept);
+    return pack;
+  }
+
+  it('downloads the release the project adopted beside the newer one installed, which stays the theme’s', async () => {
+    const { service } = await catalogueOf(index([record(signed, '1.0.0', { status: 'archived' }), record(newer, '1.1.0')]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const themes = tmp();
+    expect(
+      await installCatalogueRelease(
+        { theme: 'studio', version: '1.1.0', digest: newer.digest },
+        {
+          catalogue: service,
+          fetch: (await archives({ '/studio/1.1.0.sopack': newer.bytes })).net.fetch,
+          userDir: themes,
+          reviewed: new Set()
+        }
+      )
+    ).toMatchObject({ ok: true });
+    installedStudio('1.1.0', newer.digest);
+    const offer = missingThemeOffer(project(), service, new Set());
+    expect(offer).toMatchObject({ state: 'download', version: '1.0.0', digest: signed.digest, exact: true });
+    const asked: unknown[] = [];
+    const reopened: string[] = [];
+    const result = await installMissingTheme(
+      { opening: OPENING, requestId: 'r1', version: '1.0.0', digest: signed.digest },
+      {
+        current: project,
+        offer: () => missingThemeOffer(project(), service, new Set()),
+        install: (request, how) => {
+          asked.push(how);
+          return installCatalogueRelease(request, {
+            catalogue: service,
+            fetch: net.fetch,
+            userDir: themes,
+            reviewed: new Set(),
+            install: { installedVersion: () => '1.1.0', ...(how ?? {}) }
+          });
+        },
+        reopen: async (opening, adopt) => (reopened.push(opening), expect(adopt).toBeUndefined(), { ok: true })
+      }
+    );
+    expect(result).toEqual({ ok: true });
+    expect(asked).toEqual([{ beside: true }]);
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.0.0.sopack']);
+    expect(reopened).toEqual([OPENING]);
+    expect((await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' })).pack.version).toBe('1.1.0');
+    const kept = join(themes, '.releases', 'studio', signed.digest);
+    expect((await loadPackDir(join(kept, 'studio'), { dir: kept, source: 'user' })).pack).toMatchObject({
+      version: '1.0.0',
+      digest: signed.digest
+    });
+    // An older release installed is replaced as before (kept for its own projects by the app), never stood beside.
+    installedStudio('0.9.0', 'f'.repeat(64));
+    asked.length = 0;
+    await installMissingTheme(
+      { opening: OPENING, requestId: 'r2', version: '1.0.0', digest: signed.digest },
+      {
+        current: project,
+        offer: () => missingThemeOffer(project(), service, new Set()),
+        install: async (_request, how) => (asked.push(how), { ok: false, reason: 'failed', message: 'Not this time.' }),
+        reopen: async () => ({ ok: true })
+      }
+    );
+    expect(asked).toEqual([undefined]);
+  });
+
+  it('offers the newer release installed as an explicit update once the catalogue can’t bring the adopted one, and never a withdrawn one', async () => {
+    // The catalogue lists only a newer release still: the one installed is offered before another is downloaded.
+    const { service } = await catalogueOf(index([record(newer, '1.1.0')]));
+    installedStudio('1.1.0', newer.digest);
+    const offer = missingThemeOffer(project(), service, new Set());
+    expect(offer).toEqual({
+      state: 'update',
+      theme: 'studio',
+      name: 'Studio',
+      pinned: '1.0.0',
+      version: '1.1.0',
+      digest: newer.digest,
+      reason: 'The theme catalog has no release 1.0.0 of "studio".'
+    });
+    // Withdrawn, the installed release is no update to offer: the catalogue's newest is downloaded as before.
+    expect(missingThemeOffer(project(), service, new Set(), (d) => d === newer.digest)).toMatchObject({ state: 'download', exact: false });
+    // Offline, the installed release is still offered, saying the adopted one can be downloaded once online.
+    const offline = createThemeCatalogue({
+      source: { kind: 'remote', url: INDEX_URL },
+      fetch: async (url) => ({
+        ok: false,
+        code: 'network',
+        message: 'The network is unreachable.',
+        host: new URL(url).hostname,
+        redirected: false
+      }),
+      store: memoryCatalogueStore(),
+      app: APP,
+      loaded: () => ({ packs: [], committed: new Set() }),
+      keys: () => ({ [CATALOGUE_KEY_ID]: catalogueKeys.publicKey }),
+      now: () => NOW,
+      setTimeout: () => null,
+      clearTimeout: () => undefined
+    });
+    await offline.check();
+    expect(missingThemeOffer(project(), offline, new Set())).toMatchObject({
+      state: 'update',
+      version: '1.1.0',
+      reason: expect.stringMatching(
+        /The release it was made with can be downloaded from the theme catalog once SiteOrigin Builder is online\.$/
+      )
+    });
+    // An older or equal release installed is no update.
+    installedStudio('1.0.0', 'e'.repeat(64));
+    expect(missingThemeOffer(project(), offline, new Set())).toMatchObject({ state: 'offline' });
+    installedStudio('0.9.0', 'e'.repeat(64));
+    expect(missingThemeOffer(project(), offline, new Set())).toMatchObject({ state: 'offline' });
+    // Taking it reopens the project with the update to the very release shown, downloading nothing; one shown
+    // differently is asked again.
+    installedStudio('1.1.0', newer.digest);
+    const reopened: Array<[string, ThemeAdoption | undefined]> = [];
+    const opts = {
+      current: project,
+      offer: () => missingThemeOffer(project(), service, new Set()),
+      install: () => Promise.reject(new Error('Nothing is downloaded.')),
+      reopen: async (opening: string, adopt?: ThemeAdoption) => (reopened.push([opening, adopt]), { ok: true })
+    };
+    expect(
+      await installMissingTheme({ opening: OPENING, requestId: 'u0', version: '1.2.0', digest: newer.digest, update: true }, opts)
+    ).toMatchObject({
+      ok: false,
+      changed: true
+    });
+    // A download asked for while the offer is the update: asked again too.
+    expect(await installMissingTheme({ opening: OPENING, requestId: 'u1', version: '1.1.0', digest: newer.digest }, opts)).toMatchObject({
+      ok: false,
+      changed: true
+    });
+    expect(reopened).toEqual([]);
+    expect(
+      await installMissingTheme({ opening: OPENING, requestId: 'u2', version: '1.1.0', digest: newer.digest, update: true }, opts)
+    ).toEqual({
+      ok: true
+    });
+    expect(reopened).toEqual([
+      [OPENING, { theme: 'studio', from: { version: '1.0.0', digest: signed.digest }, to: { version: '1.1.0', digest: newer.digest } }]
+    ]);
+  });
+
+  it('records the update in the project’s theme lock only while it records the release shown, keeping the rest of it', async () => {
+    installedStudio('1.1.0', newer.digest);
+    const adopt: ThemeAdoption = {
+      theme: 'studio',
+      from: { version: '1.0.0', digest: signed.digest },
+      to: { version: '1.1.0', digest: newer.digest }
+    };
+    const dir = tmp();
+    mkdirSync(join(dir, 'siteorigin'));
+    const lockFile = join(dir, 'siteorigin', 'theme-lock.json');
+    const siteFile = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(siteFile, JSON.stringify({ schemaVersion: SCHEMA_VERSION, themeId: 'studio' }));
+    const components = { 'studio-hero': { componentId: 'hero.split', version: '1.0.0', hash: 'h1' } };
+    const write = (theme: object) => writeFileSync(lockFile, JSON.stringify({ schemaVersion: SCHEMA_VERSION, theme, components }));
+    // Changed since it was shown: left as it is.
+    write({ id: 'studio', version: '1.0.0', digest: 'c'.repeat(64) });
+    const before = readFileSync(lockFile, 'utf8');
+    expect(await writeAdoptedThemeLock(dir, adopt)).toMatch(/theme lock changed since the update was shown/);
+    expect(readFileSync(lockFile, 'utf8')).toBe(before);
+    write({ id: 'studio', version: '1.0.0', digest: signed.digest });
+    // The site switched to another theme outside the app since: left as it is too.
+    writeFileSync(siteFile, JSON.stringify({ schemaVersion: SCHEMA_VERSION, themeId: 'other' }));
+    expect(await writeAdoptedThemeLock(dir, adopt)).toMatch(/theme changed since the update was shown/);
+    writeFileSync(siteFile, JSON.stringify({ schemaVersion: SCHEMA_VERSION, themeId: 'studio' }));
+    // A lock linked to another project's is never written through.
+    const elsewhere = join(tmp(), 'theme-lock.json');
+    renameSync(lockFile, elsewhere);
+    symlinkSync(elsewhere, lockFile);
+    const outside = readFileSync(elsewhere, 'utf8');
+    await expect(writeAdoptedThemeLock(dir, adopt)).rejects.toThrow();
+    expect(readFileSync(elsewhere, 'utf8')).toBe(outside);
+    rmSync(lockFile);
+    write({ id: 'studio', version: '1.0.0', digest: signed.digest });
+    // Nor through a project folder linked to another project's.
+    const other = tmp();
+    renameSync(join(dir, 'siteorigin'), join(other, 'siteorigin'));
+    symlinkSync(join(other, 'siteorigin'), join(dir, 'siteorigin'));
+    const theirs = readFileSync(join(other, 'siteorigin', 'theme-lock.json'), 'utf8');
+    await expect(writeAdoptedThemeLock(dir, adopt)).rejects.toThrow(/escapes the project/);
+    expect(readFileSync(join(other, 'siteorigin', 'theme-lock.json'), 'utf8')).toBe(theirs);
+    rmSync(join(dir, 'siteorigin'));
+    renameSync(join(other, 'siteorigin'), join(dir, 'siteorigin'));
+    expect(await writeAdoptedThemeLock(dir, adopt)).toBeNull();
+    expect(JSON.parse(readFileSync(lockFile, 'utf8'))).toEqual({
+      schemaVersion: SCHEMA_VERSION,
+      theme: { id: 'studio', version: '1.1.0', digest: newer.digest },
+      components
+    });
+    // Another release installed by now, or the adopted one back on this computer: no update.
+    const state = { site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: signed.digest } } };
+    expect(adoptionProblem(state, adopt)).toBeNull();
+    installedStudio('1.2.0', 'b'.repeat(64));
+    expect(adoptionProblem(state, adopt)).toMatch(/1\.1\.0 is no longer the release installed/);
+    // Another copy of the same version is no update.
+    installedStudio('1.0.0', newer.digest);
+    expect(adoptionProblem(state, { ...adopt, to: { version: '1.0.0', digest: newer.digest } })).toMatch(/is not newer than the release/);
+    const back: ThemePack = {
+      ...findTheme('foundation')!,
+      id: 'studio',
+      name: 'Studio',
+      version: '1.0.0',
+      digest: signed.digest,
+      source: 'user'
+    };
+    installedStudio('1.1.0', newer.digest, [back]);
+    expect(adoptionProblem(state, adopt)).toMatch(/is on this computer now/);
+    rmSync(lockFile);
+    expect(await writeAdoptedThemeLock(dir, adopt)).toMatch(/could not be read/);
   });
 });

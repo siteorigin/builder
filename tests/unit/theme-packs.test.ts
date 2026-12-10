@@ -19,8 +19,11 @@ import {
   listThemes,
   registerPacks,
   releasesKeyOf,
+  adoptedRelease,
+  keptReleases,
   themeLockEntry,
-  themePinProblem
+  themePinProblem,
+  themeRelease
 } from '@catalogue/index';
 import { createStarterState, starterProblem } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
@@ -371,10 +374,15 @@ describe('starting a project on a theme', () => {
 });
 
 /** Register the built-in packs plus an installed pack with this digest. */
-function withInstalled(digest: string, over: Partial<AuthoredPack> = {}): ThemePack {
+function withInstalled(digest: string, over: Partial<AuthoredPack> = {}, kept: ThemePack[] = []): ThemePack {
   const pack: ThemePack = { ...buildPack(studio(over)).pack, ...releaseAs('unsigned'), digest };
-  registerPacks([...listThemes().filter((t) => t.source === 'bundled'), pack]);
+  registerPacks([...listThemes().filter((t) => t.source === 'bundled'), pack], kept);
   return pack;
+}
+
+/** A release of Studio kept for the projects that adopted it (#5350), not loaded under its ID. */
+function studioRelease(digest: string, over: Partial<AuthoredPack> = {}): ThemePack {
+  return { ...buildPack(studio(over)).pack, ...releaseAs('unsigned'), digest };
 }
 
 describe('pinning an installed pack', () => {
@@ -416,7 +424,7 @@ describe('pinning an installed pack', () => {
     expect(themeLockEntry(devCopy, { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version });
   });
 
-  it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {
+  it('notices a missing pack, another copy of the same version, or a newer release in place of the one recorded', async () => {
     const state = (digest?: string) => ({
       site: { themeId: 'studio' },
       themeLock: { theme: { id: 'studio', version: '1.0.0', ...(digest ? { digest } : {}) } }
@@ -429,10 +437,70 @@ describe('pinning an installed pack', () => {
       /does not record which copy/
     );
     expect(themePinProblem(state('d0'))).toMatch(/the installed pack with that version is a different copy/);
+    // A newer release alone is the project's to take explicitly (#5350), never one it opens with: the command line and the
+    // sync script, which can't offer it, take it as before.
     withInstalled('d2', { version: '1.1.0' });
+    expect(themePinProblem(state('d0'))).toMatch(/"studio" 1\.0\.0, which is not on this computer: the newer 1\.1\.0 is installed/);
+    expect(themePinProblem(state('d0'), { newer: true })).toBeNull();
+    // Kept beside it, the release recorded is the one the project has.
+    withInstalled('d2', { version: '1.1.0' }, [studioRelease('d0')]);
     expect(themePinProblem(state('d0'))).toBeNull();
     await restorePacks();
     expect(themePinProblem(state('d1'))).toMatch(/theme "studio" 1\.0\.0, which is not installed/);
+  });
+
+  it('resolves the release a project adopted by its digest, older or newer than the one loaded under its ID (#5350)', async () => {
+    const lock = (version: string, digest: string) => ({
+      site: { themeId: 'studio' },
+      themeLock: { theme: { id: 'studio', version, digest } }
+    });
+    // 1.0.0 kept beside the 1.1.0 loaded under the ID, which has another base stylesheet, token default and font.
+    const older = studioRelease('d0', { baseCss: 'body { color: teal; }' });
+    const newer = withInstalled('d1', { version: '1.1.0', ...onlyInter(), baseCss: 'body { color: red; }' }, [older]);
+    // Found by ID, listed and offered: the one loaded.
+    expect(findTheme('studio')).toBe(newer);
+    expect(listThemes()).not.toContain(older);
+    expect(keptReleases()).toEqual([older]);
+    expect(keptReleases('studio')).toEqual([older]);
+    expect(keptReleases('foundation')).toEqual([]);
+    // Found by its exact release: each one, with all it brings.
+    expect(themeRelease('studio', 'd0')).toBe(older);
+    expect(themeRelease('studio', 'd1')).toBe(newer);
+    expect(themeRelease('studio', 'd2')).toBeUndefined();
+    expect(themeRelease('foundation', 'd0')).toBeUndefined();
+    const adopted = adoptedRelease(lock('1.0.0', 'd0'))!;
+    expect(adopted).toBe(older);
+    expect(adopted.baseCss).toBe('body { color: teal; }');
+    expect(adopted.fonts).toEqual(older.fonts);
+    expect(adopted.fonts).not.toEqual(newer.fonts);
+    expect(adopted.tokens).toEqual(older.tokens);
+    expect(adopted.components.map((c) => c.id)).toEqual(older.components.map((c) => c.id));
+    expect(adoptedRelease(lock('1.1.0', 'd1'))).toBe(newer);
+    expect(themePinProblem(lock('1.0.0', 'd0'))).toBeNull();
+    // A lock whose version and digest don't name one release, or names one that isn't here, has none.
+    expect(adoptedRelease(lock('1.1.0', 'd0'))).toBeUndefined();
+    expect(themePinProblem(lock('1.1.0', 'd0'))).toMatch(/different copy/);
+    expect(adoptedRelease(lock('1.0.5', 'd9'))).toBeUndefined();
+    expect(themePinProblem(lock('1.0.5', 'd9'))).toMatch(/1\.0\.5, which is not on this computer: the newer 1\.1\.0 is installed/);
+    // A newer release adopted, with only the older one loaded: never stood in for, kept or not.
+    withInstalled('d0', {}, [studioRelease('d1', { version: '1.1.0' })]);
+    expect(adoptedRelease(lock('1.1.0', 'd1'))?.version).toBe('1.1.0');
+    expect(adoptedRelease(lock('1.2.0', 'd2'))).toBeUndefined();
+    expect(themePinProblem(lock('1.2.0', 'd2'))).toMatch(/needs "studio" 1\.2\.0 or newer/);
+    // A kept release of a theme with none loaded under its ID is no theme to make the site with: the project needs one.
+    registerPacks(
+      listThemes().filter((t) => t.source === 'bundled'),
+      [older]
+    );
+    expect(themeRelease('studio', 'd0')).toBe(older);
+    expect(adoptedRelease(lock('1.0.0', 'd0'))).toBeUndefined();
+    expect(themePinProblem(lock('1.0.0', 'd0'))).toMatch(/which is not installed/);
+    // A kept copy of the release loaded under the ID is that release, listed once.
+    withInstalled('d0', {}, [studioRelease('d0')]);
+    expect(keptReleases()).toEqual([]);
+    expect(themeRelease('studio', 'd0')).toBe(findTheme('studio'));
+    expect(() => registerPacks(listThemes(), [{ ...older, digest: undefined }])).toThrow(/has no digest/);
+    await restorePacks();
   });
 
   it('never pins a development release, which is rebuilt under its version, and never lets one stand in for an installed copy (#3781)', () => {
@@ -467,12 +535,17 @@ describe('pinning an installed pack', () => {
       expect(themePinProblem(state(recorded)), recorded).toMatch(
         new RegExp(`needs "studio" ${recorded.replace(/\./g, '\\.')} or newer, but the installed copy is 1\\.1\\.0`)
       );
-    // A newer installed release is fine, and so is the release of a prerelease the project recorded.
-    for (const recorded of ['1.0.9', '1.1.0-beta.2', '0.9.0']) expect(themePinProblem(state(recorded)), recorded).toBeNull();
+    // A newer installed release, or the release of a prerelease the project recorded, is newer: one the project may take
+    // explicitly (#5350), and one the command line takes.
+    for (const recorded of ['1.0.9', '1.1.0-beta.2', '0.9.0']) {
+      expect(themePinProblem(state(recorded)), recorded).toMatch(/is not on this computer: the newer 1\.1\.0 is installed/);
+      expect(themePinProblem(state(recorded), { newer: true }), recorded).toBeNull();
+    }
     // An installed prerelease is older than its release.
     withInstalled('d1', { version: '1.2.0-rc.1' });
     expect(themePinProblem(state('1.2.0'))).toMatch(/needs "studio" 1\.2\.0 or newer, but the installed copy is 1\.2\.0-rc\.1/);
-    expect(themePinProblem(state('1.2.0-rc.0'))).toBeNull();
+    expect(themePinProblem(state('1.2.0'), { newer: true })).toMatch(/or newer/);
+    expect(themePinProblem(state('1.2.0-rc.0'), { newer: true })).toBeNull();
     expect(themePinProblem(state('1.2.0-rc.2'))).toMatch(/or newer/);
     await restorePacks();
   });
@@ -612,8 +685,12 @@ describe('pinning an installed pack', () => {
     expect(err).toBeInstanceOf(ThemeUnavailableError);
     expect((err as Error).message).toMatch(/needs "studio" 1\.2\.0 or newer, but the installed copy is 1\.1\.0/);
     expect(readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8')).toBe(theme);
-    // A newer release opens it.
+    // A newer release alone doesn't (#5350): the project is updated to it only when its author asks.
     withInstalled('d3', { version: '1.2.1' });
+    expect(await ProjectSession.open(d, 'test').catch((e) => e)).toBeInstanceOf(ThemeUnavailableError);
+    expect(readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8')).toBe(theme);
+    // With the release it adopted kept beside the newer one, it opens to edit.
+    withInstalled('d3', { version: '1.2.1' }, [studioRelease('d1', { version: '1.2.0' })]);
     await (await ProjectSession.open(d, 'test')).close();
   });
 });

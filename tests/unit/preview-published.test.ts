@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => undefined,
+  setRecentThemeRelease: async () => undefined,
   renameRecent: async () => undefined,
   isTrusted: async () => true,
   trust: async () => undefined,

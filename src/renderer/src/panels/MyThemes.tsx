@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, LayoutTemplate, RefreshCw, Wrench } from 'lucide-react';
-import { listThemes, themePinProblem } from '@catalogue/index';
+import { adoptedRelease, keptReleases, listThemes, themePinProblem } from '@catalogue/index';
 import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { usePackPreview } from '../components/PackPreview';
@@ -57,6 +57,15 @@ function KitThumb({ theme, file }: { theme: ThemePack; file: string | undefined 
 /** Why an update of the open project's theme waits, as the main process says it when it refuses one (#4997). */
 const UPDATE_HELD = 'The open project uses this theme. Open another project first, then update it.';
 
+/** What a theme's row says of the earlier releases kept for the projects made with them (#5350). */
+export function keptText(kept: readonly ThemePack[]): string {
+  const versions = kept.map((k) => k.version);
+  const list = versions.length === 1 ? versions[0] : `${versions.slice(0, -1).join(', ')} and ${versions[versions.length - 1]}`;
+  return versions.length === 1
+    ? `Release ${list} is kept too, for the projects made with it. It goes once no project needs it.`
+    : `Releases ${list} are kept too, for the projects made with them. Each goes once no project needs it.`;
+}
+
 /**
  * An installed theme: what it is and brings, where it came from, and what the theme catalog says of it (#4997): that
  * SiteOrigin withdrew the release installed, and why, and the newer release Update installs, with its size. Update asks
@@ -98,6 +107,8 @@ function ThemeRow({
   const failed = failure?.update ? failure : undefined;
   const update = news?.update ?? null;
   const thumb = <KitThumb theme={theme} file={kit?.preview} />;
+  // The earlier releases kept for the projects made with them (#5350), which Remove takes too.
+  const kept = theme.source === 'user' ? keptReleases(theme.id) : [];
   const statusId = `my-theme-update-${theme.id}`;
   const heldId = `my-theme-held-${theme.id}`;
   return (
@@ -118,6 +129,7 @@ function ThemeRow({
         </span>
         <span className="field-hint">{theme.description}</span>
         <span className="field-hint">{themeContents(theme)}</span>
+        {kept.length > 0 && <span className="field-hint my-theme-kept">{keptText(kept)}</span>}
         {news?.revoked && (
           <span className="field-error my-theme-revoked">
             SiteOrigin withdrew {theme.name} {theme.version}. <span className="muted">{news.revoked.reason}</span>{' '}
@@ -364,10 +376,16 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
   // it needs is how it is repaired (#4993): the main process refuses an update it holds, and says so here first.
   const openState = useStore((s) => s.snapshot?.state);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
-  const holds = useMemo(
-    () => (openState && !(readOnly && themePinProblem(openState)) ? openState.site.themeId : undefined),
-    [openState, readOnly, packs] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  // A project that keeps the release it adopted doesn't hold its theme (#5350): the release an update replaces is kept for
+  // it, or the project's release is kept already. An AI edit run holds it still: its checkpoint is not that project.
+  const editRun = useStore((s) => !!s.runStatus && s.runMode !== 'ask');
+  const holds = useMemo(() => {
+    if (!openState || (readOnly && themePinProblem(openState))) return undefined;
+    const id = openState.site.themeId;
+    const digest = openState.themeLock?.theme?.id === id ? openState.themeLock.theme.digest : undefined;
+    const stays = !editRun && !!digest && adoptedRelease(openState)?.digest === digest;
+    return stays ? undefined : id;
+  }, [openState, readOnly, editRun, packs]); // eslint-disable-line react-hooks/exhaustive-deps
   const store = catalogueInstalls();
   const installing = useSyncExternalStore(store.subscribe, store.get);
   // A failure with nothing left to say: an install's once the theme is installed (from a file, say), and an update's once
@@ -397,7 +415,13 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
     if (
       !(await confirmDialog({
         title: `Remove ${t.name}?`,
-        body: `Projects made with ${t.name} open read-only until it is installed again. ${
+        body: `Projects made with ${t.name} open read-only until it is installed again.${
+          keptReleases(t.id).length
+            ? ` The earlier releases kept for them (${keptReleases(t.id)
+                .map((k) => k.version)
+                .join(', ')}) are removed too.`
+            : ''
+        } ${
           t.installOrigin === 'catalog'
             ? 'It can be installed again from the theme catalog any time.'
             : t.installOrigin === 'file'

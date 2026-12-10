@@ -21,7 +21,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContent
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, homedir, release } from 'node:os';
-import { lstat, mkdir, open as fsOpen, realpath, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open as fsOpen, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -44,7 +44,9 @@ import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import { variationSelection, variationStamp } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
-import { findTheme } from '@catalogue/index';
+import { findTheme, keptReleases, listThemes, themeRelease } from '@catalogue/index';
+import { dropUnneededKept, keptReleaseFolders } from './packs/install-recovery';
+import { KEPT_GRACE_MS, keptReleasesToDrop } from './packs/kept-releases';
 import {
   PREVIEW_NODE_ID,
   previewCtx,
@@ -161,6 +163,7 @@ import {
   providerStatuses,
   recentChoices,
   recents,
+  recentThemeReleases,
   recordKeyCheck,
   recordSiteOriginCheck,
   removeRecent,
@@ -459,6 +462,8 @@ const packs = createPacksGate(async () => {
   } finally {
     end();
   }
+  // Once they are loaded, the earlier releases kept that no project needs now go (#5350), in turn with the theme changes.
+  void collectKeptReleases();
 });
 /** Installs and removals of themes, one at a time, each with the reload that follows it. */
 let themeQueue: Promise<unknown> = Promise.resolve();
@@ -470,10 +475,13 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * Whether a theme the open project needs (`needed`: its own, and an AI run's checkpoint's) reuses code that `reviewed`
- * does not hold, so it would stop loading once a theme it borrows from is replaced or removed.
+ * does not hold, so it would stop loading once a theme it borrows from is replaced or removed: the release under its ID,
+ * and, for a removal (`pinned`), the exact release each of them pins, a kept earlier one included (#5350). An update
+ * keeps the release it replaces, whose code then stays.
  */
-function neededThemeReusesBeyond(reviewed: ReadonlySet<string>, needed = controller.themeIdsInUse()): boolean {
-  return needed.some((id) => reusesBeyond(findTheme(id), reviewed));
+function neededThemeReusesBeyond(reviewed: ReadonlySet<string>, needed = controller.themeIdsInUse(), pinned = false): boolean {
+  const exact = pinned ? controller.themeReleasesInUse().map((r) => themeRelease(r.id, r.digest)) : [];
+  return [...needed.map((id) => findTheme(id)), ...exact].some((theme) => reusesBeyond(theme, reviewed));
 }
 
 /**
@@ -502,17 +510,75 @@ async function afterThemesRegistered(): Promise<void> {
 }
 
 /**
+ * The digests of the releases SiteOrigin withdrew, as the newest catalogue index verified says (docs/themes.md,
+ * Revocation): a release replaced by a newer one is not kept for projects once it is among them (#5350), and one kept
+ * already goes at the next collection. Revocations only ever accumulate.
+ */
+const revokedDigests = new Set<string>();
+
+/**
+ * Let go of the earlier releases kept for projects that no project needs now (packs/kept-releases.ts), with the themes
+ * as registered and no opening or edit under way. True when any went: the themes are registered again then.
+ */
+async function dropUnneededKeptReleases(): Promise<boolean> {
+  const { userDir } = installedCatalogue();
+  if (!userDir) return false;
+  // Nothing kept, nothing to collect: the recent projects' locks aren't read while openings wait.
+  const folders = await keptReleaseFolders(userDir);
+  if (!folders.length) return false;
+  // The themes installed, by their folders: a release that failed to load this time is still installed. A themes folder
+  // that can't be read collects nothing.
+  const installedFolders = await readdir(userDir, { withFileTypes: true }).then(
+    (entries) => entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name),
+    () => null
+  );
+  if (!installedFolders) return false;
+  // A recent project whose lock didn't answer in time, or a recent list that can't be read: every kept release counts as
+  // one a recent project records, so only those unneeded whatever the projects record (withdrawn, or of a theme no longer
+  // installed) are counted unneeded this time.
+  const recent = await recentThemeReleases().catch(() => null);
+  const unneeded = keptReleasesToDrop({
+    folders,
+    kept: keptReleases(),
+    current: listThemes(),
+    installedFolders,
+    inUse: controller.themeReleasesInUse(),
+    recent: recent?.settled ? recent.pins : folders,
+    revoked: (digest) => revokedDigests.has(digest)
+  });
+  // A withdrawn one nothing open uses goes now; any other once no project has needed it for KEPT_GRACE_MS.
+  return dropUnneededKept(userDir, {
+    folders,
+    unneeded,
+    revoked: (digest) => revokedDigests.has(digest),
+    now: Date.now(),
+    graceMs: KEPT_GRACE_MS
+  });
+}
+
+/** Collect the kept releases no project needs (dropUnneededKeptReleases) in turn with the theme changes. */
+function collectKeptReleases(): Promise<void> {
+  return themeChanges(() => changeThemesQuietly(dropUnneededKeptReleases, (dropped) => dropped)).then(
+    () => undefined,
+    (e: unknown) => console.warn(`The kept theme releases could not be collected: ${(e as Error).message}`)
+  );
+}
+
+/**
  * Change the installed themes (`change`, then registering them) with no project opening meanwhile (theme-holds.ts) and
  * no edit of the open project under way (whileProjectQuiet), so the guard sees every theme a project holds and nothing
- * generates from the themes between the change and their registration. The open project follows afterwards, since that
- * takes its own turn.
+ * generates from the themes between the change and their registration. A change also lets go of the earlier releases
+ * kept that no project needs now (#5350). The open project follows afterwards, since that takes its own turn.
  */
 async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result: T) => boolean, signal?: AbortSignal): Promise<T> {
   const result = await themeHolds.change(
     () =>
       controller.whileProjectQuiet(async () => {
         const r = await change();
-        if (changed(r)) await registerThemes();
+        if (changed(r)) {
+          await registerThemes();
+          if (change !== dropUnneededKeptReleases && (await dropUnneededKeptReleases().catch(() => false))) await registerThemes();
+        }
         return r;
       }),
     signal
@@ -532,18 +598,26 @@ async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result
 function installGuards(
   signal?: AbortSignal,
   verb: 'install' | 'update' = 'install'
-): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>> {
+): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet' | 'keep'>> {
   const cat = installedCatalogue();
+  // The release replaced is kept for the projects that adopted it (#5350), unless SiteOrigin withdrew it; one the open
+  // project or an AI run's checkpoint uses is kept whatever else holds, as collection keeps it, so a revocation arriving
+  // while the install runs never takes it from under them.
+  const keep = (id: string, digest: string) =>
+    !revokedDigests.has(digest) || controller.themeReleasesInUse().some((r) => r.id === id && r.digest === digest);
   return {
     committed: committedPackIds(),
     reviewedWithout,
     installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
+    keep,
     // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under the
-    // project would stop it saving, and so would replacing the release whose code its theme reuses. A project open
-    // read-only for want of its theme is not held to it (#4993): installing the release it needs repairs it.
+    // project would stop it saving, unless the project keeps the release it adopted (#5350), which `keep` always keeps.
+    // So would replacing the release whose code its theme reuses. A project open read-only for want of its theme is not
+    // held to it (#4993): installing the release it needs repairs it.
     inUse: (id, reviewed) => {
       const kept = controller.themeIdsInstallsKeep();
-      if (kept.includes(id)) return `The open project uses this theme. Open another project first, then ${verb} it.`;
+      if (kept.includes(id) && controller.adoptedReleaseFor(id) === null)
+        return `The open project uses this theme. Open another project first, then ${verb} it.`;
       if (reviewed && neededThemeReusesBeyond(reviewed, kept))
         return `The open project’s theme reuses code from this theme. Open another project first, then ${verb} it.`;
       return null;
@@ -585,7 +659,7 @@ function checkReleaseNamed({ theme, version, digest }: { theme: unknown; version
  * Install a theme release from the catalogue (#4987), in turn with the other theme changes: downloaded, checked, put in
  * place and registered, telling the editor how far it has got.
  */
-async function installFromCatalogue(request: ThemeInstallRequest): Promise<ThemeInstallResult> {
+async function installFromCatalogue(request: ThemeInstallRequest, how?: { beside: true }): Promise<ThemeInstallResult> {
   const { requestId, theme, version } = request;
   if (catalogueInstalls.has(requestId)) return { ok: false, reason: 'busy', message: 'That install is already under way.' };
   // The quit waits for the downloads under way, not for one begun after it.
@@ -633,7 +707,12 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
         // The first-party releases' code, also while a development release stands in for its theme (#3781).
         reviewed: shippedPackCode(),
         // A guest's install never replaces what is in the theme's folder unless it is the release loaded from there.
-        install: { ...installGuards(abort.signal, request.update ? 'update' : 'install'), keepUnloaded: request.guest === true },
+        install: {
+          ...installGuards(abort.signal, request.update ? 'update' : 'install'),
+          keepUnloaded: request.guest === true,
+          // A missing theme's repair puts the release a project adopted beside the newer one installed (#5350).
+          ...(how?.beside ? { beside: true } : {})
+        },
         signal: abort.signal,
         onProgress: tell,
         // A project made from the catalogue (#4991): a release of the theme loaded by this turn is the one it uses.
@@ -667,7 +746,7 @@ const checkedForOpening = new Set<string>();
 /** What the project open now can do about its missing theme (#4993), from the catalogue as this launch has it. */
 function currentMissingThemeOffer(): MissingThemeOffer | null {
   const project = controller.missingThemeProject();
-  return project ? missingThemeOffer(project, themeCatalogueService(), committedPackIds()) : null;
+  return project ? missingThemeOffer(project, themeCatalogueService(), committedPackIds(), (digest) => revokedDigests.has(digest)) : null;
 }
 
 /**
@@ -2139,21 +2218,25 @@ function registerIpc() {
     }
     return offer;
   });
-  handle('project:installMissingTheme', (opening: string, request: { requestId: string; version: string; digest: string }) => {
-    const { requestId, version, digest } = request;
-    if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
-    if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
-    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
-    return installMissingTheme(
-      { opening, requestId, version, digest },
-      {
-        current: () => controller.missingThemeProject(),
-        offer: currentMissingThemeOffer,
-        install: installFromCatalogue,
-        reopen: (key) => controller.reopenWithTheme(key)
-      }
-    );
-  });
+  handle(
+    'project:installMissingTheme',
+    (opening: string, request: { requestId: string; version: string; digest: string; update?: boolean }) => {
+      const { requestId, version, digest, update } = request;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
+      if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
+      if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
+      if (update !== undefined && typeof update !== 'boolean') throw new Error('Whether it is an update');
+      return installMissingTheme(
+        { opening, requestId, version, digest, ...(update ? { update: true } : {}) },
+        {
+          current: () => controller.missingThemeProject(),
+          offer: currentMissingThemeOffer,
+          install: installFromCatalogue,
+          reopen: (key, adopt) => controller.reopenWithTheme(key, adopt)
+        }
+      );
+    }
+  );
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
     return themeChanges(() =>
@@ -2164,7 +2247,7 @@ function registerIpc() {
           // unsigned one of them reuses.
           if (controller.themeIdsInUse().includes(id))
             return { ok: false, message: 'The open project uses this theme. Open another project first.' };
-          if (neededThemeReusesBeyond(reviewedWithout(id)))
+          if (neededThemeReusesBeyond(reviewedWithout(id), undefined, true))
             return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
           return removeInstalledPack(id, installedCatalogue().userDir);
         },
@@ -4962,6 +5045,10 @@ function themeCatalogueService(): ThemeCatalogue {
     onChange: (view) => {
       // Until the themes are verified the editor has asked for nothing of them, and asks once they are.
       if (packs.verified && win && !win.isDestroyed()) win.webContents.send('theme-catalog:changed', view);
+      // A release withdrawn since is kept no longer (#5350): collected once the themes are loaded.
+      const before = revokedDigests.size;
+      for (const r of view.revoked) revokedDigests.add(r.digest);
+      if (revokedDigests.size > before && packs.verified) void collectKeptReleases();
     },
     log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
   });

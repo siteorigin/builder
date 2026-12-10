@@ -306,6 +306,12 @@ export type MissingThemeOffer =
     }
   /** `pinned` and `digest` are the lock's, which a reopening names. */
   | { state: 'installed'; theme: string; pinned: string; digest: string }
+  /**
+   * The release the project adopted can't be downloaded (`reason` says why), and a newer release of its theme is
+   * installed (#5350): the project may be updated to it, explicitly, which records it in its theme lock and reopens it
+   * to edit. `version` and `digest` are the installed release's.
+   */
+  | { state: 'update'; theme: string; name: string; pinned: string; version: string; digest: string; reason: string }
   | { state: 'offline'; theme: string; pinned: string; reason: string }
   | { state: 'unavailable'; theme: string; pinned: string; reason: string };
 

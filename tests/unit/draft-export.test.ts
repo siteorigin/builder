@@ -496,12 +496,16 @@ describe('exporting a project with a draft', () => {
       await (
         await ProjectSession.create(dir, applyOperations(cleanSite(), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)
       ).close();
-      // A newer release installed since opens it, and its name, on one line, is the one shown; the release is the recorded one.
-      registerPacks([...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.3.0', 'Harbour\nStudio')]);
+      // A newer release installed since, with the one the project adopted kept beside it (#5350), opens it, and the newer
+      // one's name, on one line, is the one shown; the release is the recorded one.
+      registerPacks(
+        [...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.3.0', 'Harbour\nStudio')],
+        [harbour('1.2.0', 'Harbour')]
+      );
       const c = await open(dir);
       expect(c.snapshot()!.state.themeLock.theme).toMatchObject({ id: 'foundation-alt', version: '1.2.0' });
       const note =
-        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0 or a newer release, or the project opens read-only: send them a copy of the theme pack with it.';
+        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.';
       const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
       expect(r.ok).toBe(true);
       expect(r.warnings).toContain(note);

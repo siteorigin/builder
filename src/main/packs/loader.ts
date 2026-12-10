@@ -11,6 +11,7 @@ import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types
 import { LIST_FEEDS, SCHEMA_VERSION, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
+import { keptReleaseFolders } from './install-recovery';
 import { PACK_SIGNATURE, trustedPackKeys } from './signing';
 import { sha256Hex } from '@shared/sha256';
 import {
@@ -1025,6 +1026,8 @@ export interface FoundPack {
   root: PackRoot;
   loaded?: LoadedPack;
   refusal?: string;
+  /** An earlier release kept for the projects that adopted it (#5350): the ID and digest its folder names. */
+  kept?: { id: string; digest: string };
 }
 
 /** The code a release's components bring. */
@@ -1064,26 +1067,30 @@ async function scanOne(dir: string, root: PackRoot, reviewed: Set<string>): Prom
 export async function scanPacks(roots: PackRoot[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): Promise<FoundPack[]> {
   const reviewed = new Set<string>();
   const order: PackRoot['source'][] = ['bundled', 'dev', 'user'];
-  const folders: { dir: string; root: PackRoot; first: boolean }[] = [];
+  const folders: { dir: string; root: PackRoot; first: boolean; kept?: FoundPack['kept'] }[] = [];
   try {
+    const signedRelease = (dir: string) =>
+      fs.lstat(join(dir, PACK_SIGNATURE)).then(
+        () => true,
+        () => false
+      );
     for (const root of order.flatMap((source) => roots.filter((r) => r.source === source))) {
       const names = await fs.readdir(root.dir).catch(() => [] as string[]);
       for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
         if (name.startsWith('.')) continue;
         const dir = join(root.dir, name);
-        const first =
-          root.source === 'bundled' ||
-          (root.source === 'user' &&
-            (await fs.lstat(join(dir, PACK_SIGNATURE)).then(
-              () => true,
-              () => false
-            )));
+        const first = root.source === 'bundled' || (root.source === 'user' && (await signedRelease(dir)));
         folders.push({ dir, root, first });
       }
+      // The earlier releases kept for projects (#5350), after the installed ones, checked as any installed release is.
+      if (root.source === 'user')
+        for (const k of await keptReleaseFolders(root.dir))
+          folders.push({ dir: k.dir, root, first: await signedRelease(k.dir), kept: { id: k.id, digest: k.digest } });
     }
     const found: FoundPack[] = new Array(folders.length);
     for (const pass of [true, false])
-      for (const [i, f] of folders.entries()) if (f.first === pass) found[i] = await scanOne(f.dir, f.root, reviewed);
+      for (const [i, f] of folders.entries())
+        if (f.first === pass) found[i] = { ...(await scanOne(f.dir, f.root, reviewed)), ...(f.kept ? { kept: f.kept } : {}) };
     return found;
   } finally {
     threads?.trim();
@@ -1111,6 +1118,13 @@ export async function loadPacks(roots: PackRoot[], bundledIds: readonly string[]
  */
 export interface ResolvedPacks {
   packs: LoadedPack[];
+  /**
+   * The earlier releases kept for the projects that adopted them (#5350) that load, each the release its folder names,
+   * of a theme an installed release may have: never listed or found by ID, only by the exact release a lock records.
+   */
+  kept: LoadedPack[];
+  /** Why the kept releases that do not load don't, apart from the themes that could not be loaded. */
+  keptRefused: PackRefusal[];
   refused: PackRefusal[];
   shipped: ReadonlySet<string>;
   shadowed: ThemePack[];
@@ -1132,15 +1146,32 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
   // Two installed releases that could load claim one ID; an unsigned one refused for a reserved ID claims none.
   const userCount = new Map<string, number>();
   for (const f of found)
-    if (f.loaded && f.root.source === 'user' && (f.loaded.pack.signed || !reserved.has(f.loaded.pack.id)))
+    if (f.loaded && f.root.source === 'user' && !f.kept && (f.loaded.pack.signed || !reserved.has(f.loaded.pack.id)))
       userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
   // A release is in a folder named for its ID, so a development folder claims the ID it is named for, loaded or not: a
   // twin that failed its checks part way through a rebuild never lets the other one load in its place.
   const devClaims = new Map<string, number>();
   for (const f of found) if (f.root.source === 'dev') devClaims.set(basename(f.dir), (devClaims.get(basename(f.dir)) ?? 0) + 1);
+  // The earlier releases kept for projects, each the very release its folder names, under the rules an installed one
+  // keeps: never an unsigned one with an ID SiteOrigin publishes, nor one of a theme the app has a release of its own of.
+  const kept: LoadedPack[] = [];
+  const keptRefused: PackRefusal[] = [];
+  for (const f of found) {
+    if (!f.kept) continue;
+    const refuseKept = (reason: string) => keptRefused.push({ dir: f.dir, packId: f.kept!.id, reason });
+    const pack = f.loaded?.pack;
+    if (!pack) refuseKept(f.refusal ?? 'It could not be read.');
+    else if (pack.id !== f.kept.id || pack.digest !== f.kept.digest)
+      refuseKept(`It is not the release its folder names: "${pack.id}" with the digest ${pack.digest ?? 'none'}.`);
+    else if (!pack.signed && reserved.has(pack.id))
+      refuseKept(`"${pack.id}" is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed is kept with it.`);
+    else if (committed.has(pack.id))
+      refuseKept(`The release of "${pack.id}" committed to this copy of SiteOrigin Builder is used in its place.`);
+    else kept.push(f.loaded!);
+  }
   // The app's own packs and the installed ones first, as a launch without development folders loads them.
   for (const f of found) {
-    if (f.root.source === 'dev') continue;
+    if (f.root.source === 'dev' || f.kept) continue;
     if (f.refusal) {
       refused.push({ dir: f.dir, reason: f.refusal });
       continue;
@@ -1198,5 +1229,5 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
   added.sort((a, b) => rank(a.pack.id) - rank(b.pack.id));
   const firstUser = packs.findIndex((p) => p.pack.source === 'user');
   packs.splice(firstUser < 0 ? packs.length : firstUser, 0, ...added);
-  return { packs, refused, shipped, shadowed, committed };
+  return { packs, kept, keptRefused, refused, shipped, shadowed, committed };
 }

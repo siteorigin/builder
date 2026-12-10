@@ -11,23 +11,77 @@ export type { ThemePack } from './pack';
  */
 let registry: ThemePack[] = [];
 let byId = new Map<string, ThemePack>();
+/**
+ * Earlier releases of installed themes, kept for the projects that adopted them (#5350): never listed, offered or found
+ * by ID, only by the exact release a theme lock records (themeRelease).
+ */
+let retained: ThemePack[] = [];
+/** Every release with a digest, current or retained, by ID and digest. */
+let byRelease = new Map<string, ThemePack>();
 let generation = 0;
+
+const releaseKey = (id: string, digest: string) => `${id}\n${digest}`;
 
 /** How many times the packs have been replaced: what anything worked out from them was worked out under. */
 export function packsGeneration(): number {
   return generation;
 }
 
-/** Replace the loaded packs. The first pack that is not a development fixture is the default theme. */
-export function registerPacks(packs: ThemePack[]): void {
+/**
+ * Replace the loaded packs. The first pack that is not a development fixture is the default theme. `kept`: earlier
+ * releases of installed themes, kept for the projects that adopted them, each with a digest.
+ */
+export function registerPacks(packs: ThemePack[], kept: ThemePack[] = []): void {
   const ids = new Set<string>();
   for (const p of packs) {
     if (ids.has(p.id)) throw new Error(`Two packs have the ID "${p.id}".`);
     ids.add(p.id);
   }
+  const releases = new Map<string, ThemePack>();
+  for (const p of packs) if (p.digest) releases.set(releaseKey(p.id, p.digest), p);
+  for (const p of kept) {
+    if (!p.digest) throw new Error(`A kept release of "${p.id}" has no digest.`);
+    // The release that is current stands for itself: a kept copy of it is the same release.
+    if (!releases.has(releaseKey(p.id, p.digest))) releases.set(releaseKey(p.id, p.digest), p);
+  }
   registry = [...packs];
   byId = new Map(registry.map((p) => [p.id, p]));
+  retained = kept.filter((p) => releases.get(releaseKey(p.id, p.digest!)) === p);
+  byRelease = releases;
   generation++;
+}
+
+/**
+ * The release of `id` whose `pack.json` has this digest, if it is on this computer: the one loaded under the ID, or an
+ * earlier one kept for the projects that adopted it.
+ */
+export function themeRelease(id: string, digest: string): ThemePack | undefined {
+  return byRelease.get(releaseKey(id, digest));
+}
+
+/** The earlier releases kept for projects (#5350), newest first by theme: all of them, or `id`'s. */
+export function keptReleases(id?: string): ThemePack[] {
+  return retained
+    .filter((p) => id === undefined || p.id === id)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : comparePackVersions(b.version, a.version)));
+}
+
+/**
+ * The exact release a project's theme lock records, when it is on this computer (#5350): for a lock that records a
+ * digest, the release with that ID, version and digest, whatever newer release of the theme is loaded under its ID;
+ * for one that records none (the app's own release, or a development release), the release loaded under the ID, which
+ * no digest pins. Undefined otherwise: themePinProblem says why.
+ */
+export function adoptedRelease(state: {
+  site: { themeId: string };
+  themeLock?: { theme?: { id: string; version: string; digest?: string } };
+}): ThemePack | undefined {
+  const id = state.site.themeId;
+  const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
+  if (themePinProblem(state)) return undefined;
+  if (!lock?.digest) return findTheme(id);
+  const exact = themeRelease(id, lock.digest);
+  return exact?.version === lock.version ? exact : undefined;
 }
 
 /**
@@ -124,13 +178,22 @@ export function themeLockEntry(theme: ThemePack, was?: { id: string; digest?: st
 
 /**
  * Why a project cannot be edited with the packs loaded here: its theme is not installed, or (for an installed
- * pack, which the lock pins) the installed copy is an older release, or another copy with the same version.
- * Generating it would restyle the site from the wrong pack before anyone edited anything.
+ * pack, which the lock pins) the release it adopted is not on this computer, kept or loaded (#5350): only an older
+ * release, another copy with the same version, or a newer release is. A newer release is the project's to take
+ * explicitly (Project health offers it, missing-theme.ts), never one it is switched to by opening it. Generating it
+ * would restyle the site from the wrong pack before anyone edited anything.
+ *
+ * `newer`: a strictly newer installed release stands in for the one the lock records when that one is not here, as it
+ * did before releases were kept. Only for the command line and an exported site's sync script, which have no way to
+ * offer the update, never move the lock, and generate from the release loaded under the ID as the app does.
  */
-export function themePinProblem(state: {
-  site: { themeId: string };
-  themeLock?: { theme?: { id: string; version: string; digest?: string } };
-}): string | null {
+export function themePinProblem(
+  state: {
+    site: { themeId: string };
+    themeLock?: { theme?: { id: string; version: string; digest?: string } };
+  },
+  opts: { newer?: boolean } = {}
+): string | null {
   const id = state.site.themeId;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
   const pack = findTheme(id);
@@ -150,13 +213,16 @@ export function themePinProblem(state: {
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
     return `This project uses the theme "${id}", but its theme lock records "${lock.version}", which is not a release version. Restore siteorigin/theme-lock.json from the copy the site was made with to edit it here.`;
+  // The very release it adopted, loaded under its ID or kept beside a newer one.
+  if (themeRelease(id, lock.digest)?.version === lock.version) return null;
   const order = comparePackVersions(pack.version, lock.version);
   if (order === 0 && pack.digest !== lock.digest)
     return `This project uses the theme "${id}" ${lock.version}, but the installed pack with that version is a different copy. Reinstall the copy the site was made with, or a newer version, then open the project again to edit it.`;
   // An earlier release would restyle the site with an older design than the one it was made with (#1493).
   if (order < 0)
     return `This project needs "${id}" ${lock.version} or newer, but the installed copy is ${pack.version}, an older release. Install ${lock.version} or a newer release, then open the project again to edit it.`;
-  return null;
+  if (opts.newer) return null;
+  return `This project uses the theme "${id}" ${lock.version}, which is not on this computer: the newer ${pack.version} is installed. Download ${lock.version}, or update the project to ${pack.version}, to edit it.`;
 }
 
 /**
@@ -179,7 +245,7 @@ export function installedThemeRequirement(state: {
 
 /** What the author is told about the installed theme an editable export needs, once it is exported. */
 export function installedThemeNote(theme: { id: string; name: string; version: string }): string {
-  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version} or a newer release, or the project opens read-only: send them a copy of the theme pack with it.`;
+  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version}, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.`;
 }
 
 export function catalogueComponent(themeId: string, componentId: string): ComponentDefinition | undefined {

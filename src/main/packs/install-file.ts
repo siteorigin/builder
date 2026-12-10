@@ -2,7 +2,9 @@
  * Installing a theme from a file: a `.sopack` is a ZIP of one release folder (`<id>/pack.json`, its files, and
  * `pack.sig` when SiteOrigin signed it). The archive is untrusted: it is unpacked into a staging folder inside the
  * themes folder, loaded exactly as the app loads an installed theme (loader.ts, signing.ts), and only then put in
- * place, replacing an older release of the same theme in one rename. Removing a theme takes its folder away.
+ * place, replacing an older release of the same theme in one rename. The release it replaces is kept for the projects
+ * that adopted it when the caller says so (`keep`, #5350), and a release a project adopted can be put beside a newer
+ * one (`beside`). Removing a theme takes its folder away, with every release of it kept.
  */
 import { promises as fs } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -12,7 +14,7 @@ import type { ThemeInstallFailure } from '@catalogue/theme-catalogue';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
 import { INSTALL_ORIGIN_FILE, LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
-import { asideName } from './install-recovery';
+import { asideName, dropAsidesOf, dropKeptReleasesOf, keepRelease, releaseDigest } from './install-recovery';
 import { readRegularBytes } from '../regular-file';
 
 export interface InstallOptions {
@@ -61,6 +63,17 @@ export interface InstallOptions {
    * open project meanwhile, so a change to the themes it uses lands before the guard looks or after the swap.
    */
   whileQuiet?: (swap: () => Promise<InstallResult>) => Promise<InstallResult>;
+  /**
+   * Whether the release this one replaces (its ID and digest) is kept for the projects that adopted it (#5350), in the
+   * themes folder's kept releases (install-recovery.ts), rather than deleted. Not given: it is deleted.
+   */
+  keep?: (id: string, digest: string) => boolean;
+  /**
+   * Put the release beside another installed release of its theme instead of in its place (#5350): kept for the project
+   * that adopted it, while the release installed now stays the theme's. With no release of the theme installed, it is
+   * installed as usual. A missing theme's repair downloads so (missing-theme.ts).
+   */
+  beside?: boolean;
 }
 
 /** Every file under `dir`, as paths relative to it with forward slashes. */
@@ -75,7 +88,16 @@ async function filesUnder(dir: string): Promise<string[]> {
 export const PACK_FILE_EXTENSION = '.sopack';
 
 export type InstallResult =
-  | { ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null }
+  | {
+      ok: true;
+      id: string;
+      name: string;
+      version: string;
+      signed: boolean;
+      replaced: string | null;
+      /** Put beside the release installed (InstallOptions.beside), which stays the theme's. */
+      beside?: true;
+    }
   | { ok: false; message: string; reason?: ThemeInstallFailure; canceled?: true };
 
 const refuse = (reason: ThemeInstallFailure, message: string) => ({ ok: false as const, reason, message });
@@ -123,7 +145,7 @@ export async function installPackFile(
 ): Promise<InstallResult> {
   const { committed, reviewedWithout, installedVersion, allowDowngrade = false, inUse, expected, requireSigned = false, signal } = opts;
   const { origin = 'file' } = opts;
-  const { recheck, keepUnloaded = false, whileQuiet = (swap) => swap() } = opts;
+  const { recheck, keepUnloaded = false, whileQuiet = (swap) => swap(), keep, beside = false } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -159,6 +181,24 @@ export async function installPackFile(
   let swapping = false;
   /** The release, once it is in place: what a failure after that (registering the themes) says was installed. */
   let landed: { name: string; version: string } | null = null;
+  /**
+   * Put the staged release beside the one installed at `dest` (InstallOptions.beside), as a kept release, once the last
+   * checks pass: nothing is moved when it is the release installed, or one kept already.
+   */
+  const putBeside = async (pack: ThemePack, dest: string): Promise<InstallResult> => {
+    const late = recheck?.(pack);
+    if (signal?.aborted) return CANCELED;
+    if (late) return refuse(late.reason, late.message);
+    const result = { ok: true as const, id: pack.id, name: pack.name, version: pack.version, signed: !!pack.signed, replaced: null };
+    if (!pack.digest || (await releaseDigest(dest)) === pack.digest) return result;
+    swapping = true;
+    // Verified whole just now, it takes the place of whatever is kept there: a copy whose manifest matches may have
+    // damaged files, which is why the project couldn't use it.
+    if (!(await keepRelease(userDir, pack.id, staged, pack.digest)))
+      return refuse('failed', 'The theme could not be installed: its release could not be kept beside the one installed.');
+    landed = { name: pack.name, version: pack.version };
+    return { ...result, beside: true };
+  };
   try {
     await fs.mkdir(staged, { recursive: true });
     await extractEntries(file, entries, `${top}/`, staged, signal);
@@ -214,7 +254,8 @@ export async function installPackFile(
         `The theme was not installed: it reuses code that only the installed release of "${pack.id}" brings, which it would replace.`
       );
     const before = installedVersion?.(pack.id);
-    if (before && !allowDowngrade && comparePackVersions(pack.version, before) < 0)
+    // Beside another release, it replaces nothing, so it may be older than the one installed.
+    if (before && !allowDowngrade && !beside && comparePackVersions(pack.version, before) < 0)
       return refuse(
         'downgrade',
         `${pack.name} ${before} is installed, which is newer than this ${expected ? 'release' : "file's"} ${pack.version}.`
@@ -231,6 +272,7 @@ export async function installPackFile(
           'clash',
           `The theme was not installed: a copy of ${pack.name} that didn’t load is in its place. It was left as it is.`
         );
+      if (had && beside) return putBeside(pack, dest);
       // The installed release is moved aside first, so nothing is awaited between the last checks and the rename that
       // puts this one in place; refused there, it is put back.
       swapping = true;
@@ -250,8 +292,51 @@ export async function installPackFile(
         throw e;
       }
       landed = { name: pack.name, version: pack.version };
-      // In place now: a release moved aside that can't be deleted is cleared at the next load (recoverInstalls).
-      if (had) await fs.rm(old, { recursive: true, force: true }).catch(() => undefined);
+      // In place now: the release it replaced is kept for the projects that adopted it (#5350), unless it is this very
+      // release or the caller lets it go. One whose manifest can't be read now is left aside for the next load
+      // (recoverInstalls), unless it loaded a moment ago and the caller keeps releases: which projects use it can't be
+      // told then, so the install is undone, as below.
+      if (had) {
+        const outgoing = await releaseDigest(old);
+        const wanted = !!outgoing && outgoing !== pack.digest && !!keep?.(pack.id, outgoing);
+        // The same version installed again is a repair of the copy in place: left aside, never undone.
+        const problem = !outgoing
+          ? before && keep && before !== pack.version
+            ? new Error('its manifest could not be read')
+            : null
+          : wanted
+            ? await keepRelease(userDir, pack.id, old, outgoing).then(
+                (kept) => (kept ? null : false),
+                (e: Error) => e
+              )
+            : false;
+        if (problem === false) await fs.rm(old, { recursive: true, force: true }).catch(() => undefined);
+        // Not kept (the store couldn't be written), the release the projects use would be gone from under them, the open
+        // one's included: the install is undone, the release it replaced put back in its place.
+        // If even that can't be done, the update stands, and the release it replaced stays aside for the next load to keep.
+        if (problem instanceof Error) {
+          const gone = join(userDir, `.gone-${randomBytes(6).toString('hex')}`);
+          const undone = await fs.rename(dest, gone).then(
+            () =>
+              fs.rename(old, dest).then(
+                () => true,
+                async () => {
+                  await fs.rename(gone, dest);
+                  return false;
+                }
+              ),
+            () => false
+          );
+          if (undone) {
+            landed = null;
+            await fs.rm(gone, { recursive: true, force: true }).catch(() => undefined);
+            return refuse(
+              'failed',
+              `${pack.name} ${pack.version} was not installed: the release it replaces could not be kept for the projects that use it (${problem.message}).`
+            );
+          }
+        }
+      }
       return {
         ok: true,
         id: pack.id,
@@ -277,16 +362,24 @@ export async function installPackFile(
 }
 
 /**
- * Remove an installed theme's folder from `userDir`, Foundation's as any other's. The app's own releases are not there
- * to remove.
+ * Remove an installed theme's folder from `userDir`, Foundation's as any other's, with every release of it kept for
+ * projects (#5350): its releases moved aside to be kept go first, so none is put back in its place, then its own folder,
+ * then its kept releases, which a removal stopped in the middle leaves for the next collection to let go, their theme no
+ * longer installed (kept-releases.ts). The app's own releases are not there to remove.
  */
 export async function removeInstalledPack(id: string, userDir: string): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!PACK_ID_RE.test(id)) return { ok: false, message: 'That theme is not installed.' };
   const dir = join(userDir, id);
   const st = await fs.lstat(dir).catch(() => null);
   if (!st?.isDirectory()) return { ok: false, message: 'That theme is not installed.' };
-  const gone = join(userDir, `.gone-${randomBytes(6).toString('hex')}`);
-  await fs.rename(dir, gone);
-  await fs.rm(gone, { recursive: true, force: true });
+  const away = async (path: string) => {
+    const gone = join(userDir, `.gone-${randomBytes(6).toString('hex')}`);
+    await fs.rename(path, gone);
+    await fs.rm(gone, { recursive: true, force: true });
+  };
+  // Its releases moved aside first, so a removal stopped after its folder went never has one put back in its place.
+  await dropAsidesOf(userDir, id);
+  await away(dir);
+  await dropKeptReleasesOf(userDir, id).catch(() => undefined);
   return { ok: true };
 }

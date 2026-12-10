@@ -283,6 +283,9 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('project:installMissingTheme', ['w1', missing])).toEqual(['w1', missing]);
     expect(refusal('project:installMissingTheme', [missing])).toMatchObject({ issues: [{ index: 0 }, { index: 1, got: 'left out' }] });
     expect(refusal('project:installMissingTheme', ['w1', { ...missing, digest: 1 }])).toMatchObject({ issues: [{ index: 1 }] });
+    // Or the newer release installed, taken as an update of the project (#5350).
+    expect(checkIpcArgs('project:installMissingTheme', ['w1', { ...missing, update: true }])).toEqual(['w1', { ...missing, update: true }]);
+    expect(refusal('project:installMissingTheme', ['w1', { ...missing, update: 'yes' }])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('project:missingTheme', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     expect(checkIpcArgs('project:missingTheme', ['w1', true])).toEqual(['w1', true]);
     expect(refusal('project:missingTheme', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });

@@ -399,6 +399,23 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in an
   automated launch from a checkout, the committed one; a launch a person makes loads none), that release is used, an installed one with its ID is listed among the themes that
   could not be loaded, and installing one from a file is refused.
+- **Releases kept for projects (#5350).** A project records the exact release it adopted (`themeLock.theme`, its
+  version and manifest digest), and reads that release's content, whatever newer one is installed under its ID. When a
+  newer release replaces an installed one, the installer moves the one it replaced to
+  `<themes>/.releases/<id>/<digest>/<id>/` instead of deleting it (an update whose replaced release can't be kept
+  there is undone, the earlier release put back in its place), and the loader reads every release kept there
+  beside the current ones: never listed or offered as a theme, but found by its exact release (`themeRelease`,
+  `adoptedRelease` in `src/catalogue/index.ts`) and its files by digest (`readPackFile` in `src/main/packs/files.ts`).
+  A kept folder whose `pack.json` isn't the digest its name says, or that holds another theme, is refused. A newer
+  release on its own doesn't stand in for the one a project adopted: the project opens read-only, and Project health
+  downloads the exact release when the catalogue still offers it, put beside the newer one installed
+  (`installPackFile`'s `beside`), or else offers to update the project to the newer release, which rewrites its theme
+  lock to that release and reopens it (`missingThemeOffer` and `writeAdoptedThemeLock` in
+  `src/main/packs/missing-theme.ts`), never silently. A newer release the catalogue offers in place of
+  a missing one updates the project the same way once it is downloaded. The command line and the sync script take the newest installed
+  release, as before (`themePinProblem`'s `newer`), and a project's export carries the release it adopted for its sync
+  script when that is not the current one.
+- **Collecting kept releases.** After each load, and whenever the revocations grow, the app works out which kept releases no project needs (`keptReleasesToDrop` in `src/main/packs/kept-releases.ts`). One is needed while the open project or an AI run's checkpoint uses it, or while a project in the recent list records it and its theme is installed (its folder is there, whether or not it loaded this time), unless SiteOrigin withdrew it. A recent project's release is read from its theme lock, or, when its folder can't be read (a drive that isn't connected), from the pin the recent list records for it, kept current while it is open. When a lock doesn't answer within two seconds, or the settings couldn't be read, every kept release counts as recorded that round. A first-party release is also needed while an unsigned theme reuses code that only it brings. A withdrawn release nothing open uses goes at once; any other goes only once it has stayed unneeded for 30 days (`dropUnneededKept` in `src/main/packs/install-recovery.ts`, which records when each was first found unneeded beside it), so a lock that couldn't be read, a load that failed once or a project put right after a crash never costs a project its only copy. Settings → Themes lists each theme once, says which releases it keeps for projects, and Remove deletes the theme with every release kept for it. A theme whose release the open project adopted can still be updated, since that release is kept, unless an AI edit is under way.
 
 ## The theme catalogue index
 
@@ -512,6 +529,9 @@ revocations of the newest index it has verified, the app applies them to:
   (`packRevocation`, `installedThemeNews` in `src/renderer/src/lib/settings-themes.ts`), and for SiteOrigin's own
   release in the themes folder offers the newer one a current catalogue lists for this app, when there is one. The copy
   still loads, and a project that pins it still opens with it: the loader doesn't read revocations.
+- **Releases kept for projects.** A withdrawn release is kept only while the open project or an AI run's checkpoint
+  uses it: an install that replaces it then keeps it for them, and collection lets it go once neither does. A project
+  whose withdrawn release has gone is offered its replacement, never the withdrawn release, as above.
 - **`.sopack` files installed by hand.** The file install doesn't read revocations either: a theme file of a revoked
   release installs, subject to the file install's usual checks, and Settings then marks it as withdrawn like any
   installed copy. An unsigned release with another digest is another release, and data only as before.

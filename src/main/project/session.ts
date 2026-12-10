@@ -39,7 +39,9 @@ import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
-import { listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
+import { adoptedRelease, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
+import { lockPin, type ReleasePin } from '../packs/kept-releases';
+import { writeAdoptedThemeLock, type ThemeAdoption } from '../packs/missing-theme';
 import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
 import { type SourceSyncGrant, sourceSyncRefusal } from '@engine/sources';
@@ -254,6 +256,12 @@ export interface OpenOptions {
    * other document, and one changed, added or removed since, is read from the folder as it is now.
    */
   scanned?: Map<string, ScannedDoc> | null;
+  /**
+   * The update to the installed release of its theme the author asked for (#5350, missing-theme.ts): recorded in the
+   * project's theme lock once the open holds the project's lock and has recovered what a crash left, before the
+   * documents are read, while the lock records the release the author was shown. Otherwise it opens as it is.
+   */
+  adoptTheme?: ThemeAdoption;
 }
 /** Which property each variant axis of a definition arrives in, comparable between two versions of it. */
 const axisPropsKey = (def: ComponentDefinition) =>
@@ -863,7 +871,7 @@ export class ProjectSession extends EventEmitter {
         }
         await s.ensureLocalDirs();
         preparing();
-        await s.openLocked(opts.preview, opts.shown, opts.sweepLater);
+        await s.openLocked(opts.preview, opts.shown, opts.sweepLater, opts.adoptTheme);
       });
       // Queued now, so it runs ahead of every command asked for once the open is done.
       if (opts.sweepLater) void s.collectGarbage().catch(() => undefined);
@@ -1029,7 +1037,12 @@ export class ProjectSession extends EventEmitter {
     return projectLocking.stillScanned(this.host);
   }
 
-  private async openLocked(preview?: OpenOptions['preview'], shown?: (s: ProjectSession) => Promise<void>, sweepLater = false) {
+  private async openLocked(
+    preview?: OpenOptions['preview'],
+    shown?: (s: ProjectSession) => Promise<void>,
+    sweepLater = false,
+    adoptTheme?: ThemeAdoption
+  ) {
     // oxlint-disable-next-line typescript/no-this-alias -- the long open sequence reads the session as `s` throughout
     const s = this;
     const dir = this.dir;
@@ -1042,6 +1055,12 @@ export class ProjectSession extends EventEmitter {
     await s.recoverJournal();
     await s.recoverInterruptedRun();
     recovering();
+    // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is
+    // left as it is, and the project opens read-only again, saying why.
+    if (adoptTheme) {
+      const refused = await writeAdoptedThemeLock(dir, adoptTheme);
+      if (refused) throw new ThemeUnavailableError(refused);
+    }
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
@@ -1942,6 +1961,23 @@ export class ProjectSession extends EventEmitter {
     if (!this.readOnly || !themePinProblem(this.state)) ids.add(this.state.site.themeId);
     if (this.activeRun) ids.add(this.activeRun.beforeState.site.themeId);
     return [...ids];
+  }
+
+  /**
+   * The digest of the release of `id` the project adopted, when an install may replace the theme's installed release
+   * under it (#5350): its theme lock records the release by digest, that release is on this computer, loaded or kept,
+   * and no AI run's checkpoint holds the theme. The install keeps the release it replaces, so the project keeps its own;
+   * main checks that it will (a release SiteOrigin withdrew is not kept). Null otherwise.
+   */
+  adoptedReleaseFor(id: string): string | null {
+    if (this.state.site.themeId !== id || this.activeRun?.beforeState.site.themeId === id) return null;
+    const pin = lockPin(this.state);
+    return pin && adoptedRelease(this.state)?.digest === pin.digest ? pin.digest : null;
+  }
+
+  /** The releases the open project and an AI run's checkpoint record by digest (#5350): kept whatever else holds. */
+  themeReleasesInUse(): ReleasePin[] {
+    return [lockPin(this.state), this.activeRun ? lockPin(this.activeRun.beforeState) : null].filter((p): p is ReleasePin => !!p);
   }
 
   recordPublished(live: ProjectState, day?: string): Promise<string | null> {

@@ -219,10 +219,12 @@ function writesCode(before: ProjectState, next: ProjectState): string | null {
 /**
  * Why the CLI cannot read or change a project with its theme (`themePinProblem`), said for the CLI. A theme it has no
  * release of is said with where the CLI looked and how to give it one (themes.ts); a release it has that the pin does
- * not take (an older one, another copy) is said as the app says it.
+ * not take (an older one, another copy) is said as the app says it. A newer release stands in for the one the lock
+ * records when that one is not here (#5350): the CLI has no way to offer the update, never moves the lock, and makes
+ * the site with the release loaded under the theme's ID, as the app does.
  */
 export function cliThemeProblem(state: ProjectState): string | null {
-  const pin = themePinProblem(state);
+  const pin = themePinProblem(state, { newer: true });
   if (!pin) return null;
   const id = state.site.themeId;
   if (findTheme(id)) return pin;

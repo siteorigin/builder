@@ -4,6 +4,7 @@
  * thumbnails.
  */
 import { app, dialog } from 'electron';
+import type { ReleasePin } from '../packs/kept-releases';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -338,6 +339,16 @@ export class LibraryCoordinator {
    */
   themeIdsInstallsKeep(): string[] {
     return this.context.session?.themeIdsInstallsKeep() ?? [];
+  }
+
+  /** The release of `id` the open project adopted, when an install may replace it (ProjectSession.adoptedReleaseFor). */
+  adoptedReleaseFor(id: string): string | null {
+    return this.context.session?.adoptedReleaseFor(id) ?? null;
+  }
+
+  /** The releases the open project and an AI run's checkpoint record (ProjectSession.themeReleasesInUse): none when none is open. */
+  themeReleasesInUse(): ReleasePin[] {
+    return this.context.session?.themeReleasesInUse() ?? [];
   }
 
   /**
