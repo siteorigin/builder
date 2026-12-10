@@ -261,8 +261,10 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   return out;
 }
 
-// One CSS comment, as a pattern with one way to match it: its opener, then anything up to the first closer.
-const CSS_COMMENT = String.raw`\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/`;
+// One CSS comment, as a pattern with one way to match it: its opener, then anything up to the first closer. Bounded,
+// so each `var(` the search starts from costs the same however long the text runs: a comment of a few words, as one
+// beside a variable's name is, and never thousands of characters.
+const CSS_COMMENT = String.raw`\/\*[^*]{0,400}\*{1,40}(?:[^/*][^*]{0,400}\*{1,40}){0,8}\/`;
 
 /** Places CSS text names a token's variable. Pass `texts` from `cssVarTexts` when looking for several styles at once. */
 export function literalTokenUses(state: ProjectState, tokenId: string, texts: readonly CssVarText[] = cssVarTexts(state)): string[] {
@@ -272,7 +274,8 @@ export function literalTokenUses(state: ProjectState, tokenId: string, texts: re
   // A CSS comment may sit on either side of the name, as whitespace may (`var(/* accent */ --so-…)`). Read from the text
   // as written (a `/*` in a string opens no comment), with a comment pattern that matches one way only, so a run of
   // them is read in linear time.
-  const gap = `(?:\\s|${CSS_COMMENT})*`;
+  // Whitespace, then comments each followed by whitespace: one way to read any gap, so nothing is tried twice.
+  const gap = `\\s*(?:${CSS_COMMENT}\\s*){0,8}`;
   const re = new RegExp(`[vV][aA][rR]\\(${gap}${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}${gap}[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);

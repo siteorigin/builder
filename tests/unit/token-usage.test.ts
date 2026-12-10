@@ -398,6 +398,9 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
     s.site.headCode = `<style>.promo { color: var(${'/**/'.repeat(5000)} --so-color-brand); }</style>`;
     const started = performance.now();
     expect(unused(s)).toEqual([TEAL]);
+    // Nor many places a search could start from inside one long comment, nor a long run of spaces.
+    s.site.headCode = `<style>/* ${'var(/* '.repeat(8000)} */ .a { padding: var(${' '.repeat(100_000)}x); }</style>`;
+    expect(unused(s)).toEqual([TEAL]);
     expect(performance.now() - started).toBeLessThan(1000);
     s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal); }</style>';
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: 'color.custom-teal', replacementTokenId: 'color.brand' }])).toThrow(
