@@ -43,7 +43,7 @@ import {
   Trash2
 } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
-import { codeLanguage, codePathProblem } from '@shared/code-workspace';
+import { MAX_CODE_FILE_BYTES, codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
 import { codeIntelFile, type CodeIntelQuestion } from '@shared/code-intel';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
@@ -125,6 +125,11 @@ export function CodeWorkspace({
   // shows: the project's own files, the preview, the checks and the hand-off to an editor are Developer mode's.
   const dev = useStore((s) => !!s.settings?.developerMode);
   const [open, setOpen] = useState<WorkspaceFile | null>(start ?? null);
+  // Opened with nothing named (the Project menu, the command menu), the workspace opens the first file in its list once
+  // that is read, rather than an empty editor beside a preview of the page (#5242). Only once, and never after the
+  // developer has chosen a file or begun a new one: a later listing (a refresh on focus, a file moved to the Trash) never
+  // opens one in their place.
+  const pickFirst = useRef(!start);
   const [files, setFiles] = useState<CodeFileList | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
   // What the developer has turned on, and the side pane they last asked for; what shows also depends on the room.
@@ -221,12 +226,20 @@ export function CodeWorkspace({
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [refresh, dev]);
+  // The first listing read (or refused: the code components are still there to open) settles what opens first.
+  useEffect(() => {
+    if (!pickFirst.current || !files) return;
+    pickFirst.current = false;
+    const first = firstListed(code, files);
+    if (first && !open) setOpen(first);
+  }, [files]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The form for a new file, open in the file list; `form` counts each one opened or let go of, so a file made after
   // its form was let go of (or the project closed) is listed but not opened.
   const [creating, setCreating] = useState(false);
   const form = useRef(0);
   const showForm = (on: boolean) => {
+    if (on) pickFirst.current = false;
     form.current++;
     setCreating(on);
   };
@@ -258,6 +271,7 @@ export function CodeWorkspace({
 
   /** Open `next`, once the open editor has let go of its file (asking about unsaved work first), at `line` if given. */
   const choose = (next: WorkspaceFile, line?: number) => {
+    pickFirst.current = false;
     const goTo = () => line && setReveal({ file: next, ...jumpTo({ line }) });
     if (sameFile(open, next)) return void goTo();
     const go = () => {
@@ -762,6 +776,23 @@ const folderOf = (path: string) => {
   return at < 0 ? '' : `${rel.slice(0, at)}/`;
 };
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+/** The project's own files by folder, as the list shows them: the folders in order, each file in the listing's. */
+const groupFiles = (files: CodeFileList | null): Array<[string, CodeFileEntry[]]> => {
+  const by = new Map<string, CodeFileEntry[]>();
+  if (files?.ok) for (const f of files.files) by.set(folderOf(f.path), [...(by.get(folderOf(f.path)) ?? []), f]);
+  return [...by].sort(([a], [b]) => a.localeCompare(b));
+};
+/**
+ * The first file the list shows: its first code component, else the first of the project's own files the editor can
+ * read (one too large to open is passed over), else none.
+ */
+const firstListed = (code: Array<{ id: string }>, files: CodeFileList | null): WorkspaceFile | null => {
+  if (code.length) return { kind: 'component', definitionId: code[0].id };
+  const path = groupFiles(files)
+    .flatMap(([, entries]) => entries)
+    .find((f) => f.size <= MAX_CODE_FILE_BYTES)?.path;
+  return path ? { kind: 'file', path } : null;
+};
 /** A file's name as its title gives it: a SvelteKit route file (`+server.ts`) with its route's folder, which is what tells it apart. */
 const titleOf = (path: string) => {
   const name = nameOf(path);
@@ -796,11 +827,7 @@ function FileList({
   newForm: ReactElement | null;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const groups = useMemo(() => {
-    const by = new Map<string, CodeFileEntry[]>();
-    if (files?.ok) for (const f of files.files) by.set(folderOf(f.path), [...(by.get(folderOf(f.path)) ?? []), f]);
-    return [...by].sort(([a], [b]) => a.localeCompare(b));
-  }, [files]);
+  const groups = useMemo(() => groupFiles(files), [files]);
   // The rows are one tab stop: the open file's, and with nothing open the first, where the dialog starts.
   const rows = useRoving(list, '.cw-file', 'vertical', "[aria-current='true']", true);
   // The dialog takes its first focus before the list is read: once it is, the open file's row (else the first) takes
@@ -1501,6 +1528,9 @@ function ProjectFileEditor({
             saveHint={dirty && !newer ? 'saves' : null}
             language={language}
             checked={false}
+            // An endpoint wraps as it does in the Endpoints panel, sharing its choice: its starter's lines run past the
+            // editor's room on a laptop-sized window (#5242).
+            wrapScope={isEndpointFile(path) ? 'endpoint' : undefined}
             intel={!readOnly && codeIntelFile(path) ? intel : undefined}
             completeFor={path}
             handle={editor}

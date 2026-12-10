@@ -5,10 +5,11 @@
 /** The side panes the workspace can show beside the editor. */
 export type SidePane = 'files' | 'preview';
 /**
- * The least room the editor keeps beside the side panes, about 64 columns of code past its gutter, and the gap between
- * panes (CodeWorkspace.css).
+ * The least room the editor keeps beside the side panes, about 80 columns of code past its gutter, and the gap between
+ * panes (CodeWorkspace.css). Code reads at that width without scrolling sideways (#5242): on a laptop-sized window the
+ * preview is put away first, one click away in the header, rather than squeezing the editor.
  */
-const EDITOR_ROOM = 520;
+const EDITOR_ROOM = 640;
 const GAP = 12;
 /** The side panes' widths in a row `row` wide, as CodeWorkspace.css draws them (narrower in a row up to 1000px). */
 const sideWidth = (pane: SidePane, row: number) => {

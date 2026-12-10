@@ -631,6 +631,11 @@
     padding-top: 0;
     border-top: 0;
   }
+  /* The endpoint's request on one line in the side pane down to its 300px width, less its padding (#5242): the address
+     still reads a short route there, and narrower it goes under the method with Send, as elsewhere. */
+  .cw-side-panel .ep-target {
+    flex-basis: 160px;
+  }
   /* The request tester fills its tab: an answer's body takes the height left under the request, scrolled within it,
      so a long answer never pushes the request out of view (and the pane scrolls only once even its floor won't fit). */
   .cw-side-panel > .ep-tester {
