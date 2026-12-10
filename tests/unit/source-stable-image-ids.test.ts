@@ -18,10 +18,14 @@ import { mapRecord, shapeConverted } from '../../src/main/sources/mapping';
 import { AdapterError } from '../../src/main/sources/registry';
 import { planSourceSync, syncOperations } from '../../src/main/sources/reconcile';
 import {
+  imageAddressProblem,
   imageKey,
   isImageRef,
+  textImageAsset,
+  textImages,
   unsignedUrl,
   withoutSignedUrls,
+  withoutTextSignatures,
   type FieldKinds,
   type NormalizedRecord,
   type SyncRequest
@@ -445,6 +449,119 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
       0
     );
     expect(r.featuredImage).toEqual({ $image: { url: 'https://cdn.example.test/a.png?w=800' } });
+  });
+});
+
+describe('a picture in text that says who it is (#5369)', () => {
+  it('is fetched from its address and known by who it is, however that is spelled', () => {
+    const url = 'https://cdn.example.test/a.png?w=800';
+    // At most 512 characters as it is, however long escaping makes it.
+    for (const id of ['notion:abc', 'a:b%c/d e', 'café/日本', 'x'.repeat(512), ':'.repeat(512)])
+      expect(textImages([{ type: 'image', assetId: textImageAsset(url, id), alt: 'A' }])).toEqual([{ url, id, alt: 'A' }]);
+    // One that says nothing of who it is is written and read as before.
+    expect(textImageAsset(url)).toBe(`$image:${url}`);
+    expect(textImages([{ type: 'image', assetId: textImageAsset(url), alt: '' }])).toEqual([{ url }]);
+    // Saying who it is in a way no picture is (nothing, too long, unreadable) gives no address a picture is at.
+    for (const assetId of [
+      `$image:id::${url}`,
+      `$image:id:${'x'.repeat(513)}:${url}`,
+      textImageAsset(url, ':'.repeat(513)),
+      `$image:id:%E0%A4%A:${url}`
+    ]) {
+      const [img] = textImages([{ type: 'image', assetId, alt: '' }]);
+      expect(img.id).toBeUndefined();
+      expect(imageAddressProblem(img.url)).toBe('a picture is not at a web address');
+    }
+  });
+
+  it('is the same in a record at a rotated address, and shows a Test no signature', () => {
+    const block = (read: number, id = 'notion:abc', caption?: string) => ({
+      type: 'image',
+      assetId: textImageAsset(notionFile('file-t', read).file.url, id),
+      alt: '',
+      ...(caption ? { caption } : {})
+    });
+    const record = (read: number, id?: string, caption?: string): NormalizedRecord => ({
+      externalId: 'p1',
+      title: 'A',
+      body: [block(read, id, caption)] as never
+    });
+    expect(recordHash(record(2))).toBe(recordHash(record(1)));
+    expect(recordHash(record(1, 'notion:def'))).not.toBe(recordHash(record(1)));
+    // What is said of it is part of the record: only its address is not.
+    expect(recordHash(record(2, undefined, 'Ours'))).toBe(recordHash(record(1, undefined, 'Ours')));
+    expect(recordHash(record(1, undefined, 'Ours'))).not.toBe(recordHash(record(1)));
+    expect(recordHash(record(1, undefined, 'Theirs'))).not.toBe(recordHash(record(1, undefined, 'Ours')));
+    // Kept as given in what is written (it is where the picture is fetched from), and without its signature in what is shown.
+    expect(withoutTextSignatures(record(1)).body).toEqual([block(1)]);
+    const shown = withoutSignedUrls(record(1));
+    expect(JSON.stringify(shown)).not.toMatch(/X-Amz-(Signature|Credential|Security-Token)|deadbeef/);
+    expect((shown.body![0] as { assetId: string }).assetId).toBe(
+      '$image:id:notion%3Aabc:https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t.png?x-id=GetObject'
+    );
+    // A file named with brackets in its address too, where it is fetched from: an address alone, or a picture's asset.
+    const bracketed = notionFile('file-t', 1).file.url.replace('file-t.png', 'file-t (1)[2].png'.replace(' ', '%20'));
+    const unsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t%20(1)[2].png?x-id=GetObject';
+    expect(
+      withoutSignedUrls({ assetId: textImageAsset(bracketed, 'notion:abc'), url: bracketed, plain: textImageAsset(bracketed) })
+    ).toEqual({
+      assetId: `$image:id:notion%3Aabc:${unsigned}`,
+      url: unsigned,
+      plain: `$image:${unsigned}`
+    });
+    // An address inside one, or beside it in text, still loses its own.
+    const inner = notionFile('file-i', 1).file.url;
+    const innerUnsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-i/file-i.png?x-id=GetObject';
+    expect(withoutSignedUrls(`https://docs.example/#photos(${inner})`)).toBe(`https://docs.example/#photos(${innerUnsigned})`);
+    expect(withoutSignedUrls(`See (${inner}) and ${inner}.`)).toBe(`See (${innerUnsigned}) and ${innerUnsigned}.`);
+  });
+});
+
+describe('a Notion page’s pictures in a Test (#5369)', () => {
+  it('are shown without their signatures, in the records and as the source sent them', async () => {
+    const picture = {
+      object: 'block',
+      id: 'blk-1',
+      type: 'image',
+      has_children: false,
+      image: { type: 'file', file: { url: notionFile('file-p', 1).file.url, expiry_time: '2026-12-10T01:00:00.000Z' }, caption: [] }
+    };
+    const items = [{ ...item(1), page: [picture] }];
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: { fixture: adapterOf(() => structuredClone(items)) },
+            fetchImage: async () => expect.unreachable('a Test fetches no picture')
+          }).then((reply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      runner: createSyncRunner(spawn),
+      secrets: { resolve: async () => ({}), values: async () => [] } as unknown as SecretStore,
+      approvals: { approved: async () => true }
+    };
+    const s = project();
+    const source = { ...(s.sources!.people as SourceDoc), mapping: { ...MAPPING, body: 'page' } };
+    const tested = await sampleSource(deps, s, source, { offline: true });
+    expect(tested).toMatchObject({ ok: true, total: 1 });
+    const inspected = await inspectSource(deps, s, source);
+    expect(inspected).toMatchObject({ ok: true, total: 1 });
+    // The record as it would be written names the picture by its block and file, and where it is without its signature;
+    // so does the page as Notion sent it.
+    const unsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-p/file-p.png?x-id=GetObject';
+    const shownRecords = (tested as { records: NormalizedRecord[] }).records;
+    expect((shownRecords[0].body![0] as { assetId: string }).assetId).toMatch(
+      new RegExp(`^\\$image:id:notion%3A[0-9a-f]{64}:${unsigned.replace(/[.?]/g, '\\$&')}$`)
+    );
+    expect((tested as { raw: Array<{ page: Array<{ image: { file: { url: string } } }> }> }).raw[0].page[0].image.file.url).toBe(unsigned);
+    for (const shown of [JSON.stringify(tested), JSON.stringify(inspected)]) {
+      expect(shown).not.toMatch(/X-Amz-(Signature|Credential|Security-Token)|deadbeef/);
+      expect(shown).toContain('https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-p/file-p.png?x-id=GetObject');
+    }
   });
 });
 
