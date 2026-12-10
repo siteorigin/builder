@@ -2356,7 +2356,13 @@ export function PagesPanel() {
                             </span>
                           </Tooltip>
                         )}
-                        <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
+                        <RouteText
+                          route={p.route}
+                          words={words}
+                          within={
+                            section ? (isFolder(section) ? folderLabel(st, order, place, section) : st.pages[section].route) : undefined
+                          }
+                        />
                       </span>
                     )}
                   </span>
