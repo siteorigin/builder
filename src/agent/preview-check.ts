@@ -143,6 +143,7 @@ const LOOK: Record<OperationType, Look> = {
   'token.rename': 'none',
   'token.remove': 'shared',
   'token.replace': 'shared',
+  'token.applyPreset': 'shared',
   'site.update': 'fields',
   'brief.update': 'none',
   'handover.update': 'none',

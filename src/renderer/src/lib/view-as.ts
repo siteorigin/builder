@@ -207,6 +207,7 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'releasePastedImages',
   'downloadImages',
   'savedComponents',
+  'savedStyles',
   'savedComponentThumb',
   'fontFile',
   'themeFontFace',

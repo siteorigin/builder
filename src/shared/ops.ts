@@ -2047,6 +2047,14 @@ export const OPERATION_SCHEMAS = {
     detach: z.boolean().optional().describe('Uses keep the current value as a literal.')
   }),
   'token.replace': z.object({ type: z.literal('token.replace'), tokenId: z.string(), withTokenId: z.string() }),
+  'token.applyPreset': z
+    .object({
+      type: z.literal('token.applyPreset'),
+      styles: z.unknown().describe('Site styles saved to the personal library (shared/style-preset.ts PresetStyles).')
+    })
+    .describe(
+      "Lay site styles saved to the author's personal library over the site's in one step: theme styles this theme has take their saved values, the author's own styles are added (under a new ID where the site already uses theirs for another style), and a dark palette, motion style and font loading come with them. Entries the site can't take are left out."
+    ),
   'site.update': z.object({
     type: z.literal('site.update'),
     name: z.string().min(1).max(80).optional(),

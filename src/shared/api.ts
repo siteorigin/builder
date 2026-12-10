@@ -6,6 +6,7 @@ import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, Screen
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { ConversationOrganization } from './conversation-organization';
 import type { DesignSwatches } from './design-diff';
+import type { SavedStyle } from './style-preset';
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from './variation-adopt';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
@@ -3103,6 +3104,23 @@ export interface SavedComponent {
   source?: string;
 }
 
+/** Site styles saved to the personal style library (#5312; see saveStyleToLibrary). */
+export interface SaveStyleResult {
+  ok: boolean;
+  id?: string;
+  name?: string;
+  /** A saved style of that name was there, and these replaced it. */
+  replaced?: boolean;
+  message?: string;
+}
+
+/** A saved style renamed in the library (see renameSavedStyle). */
+export interface SavedStyleRenameResult {
+  ok: boolean;
+  name?: string;
+  message?: string;
+}
+
 /** A saved component renamed in the library (see renameSavedComponent). */
 export interface SavedRenameResult {
   ok: boolean;
@@ -4616,6 +4634,17 @@ export interface BuilderApi {
       opening: string,
       revision: number
     ): Promise<SavedInsertResult>;
+    /** The personal style library (#5312): Site styles saved on this computer for every project, by name. */
+    savedStyles(): Promise<SavedStyle[]>;
+    /**
+     * Save the Site styles of the project open as `opening` to the personal style library as `name`, replacing a saved
+     * style of the same name.
+     */
+    saveStyleToLibrary(name: string, opening: string): Promise<SaveStyleResult>;
+    /** Rename a saved style. A name another saved style has is refused. */
+    renameSavedStyle(id: string, name: string): Promise<SavedStyleRenameResult>;
+    /** Take a saved style out of the personal style library. */
+    removeSavedStyle(id: string): Promise<'removed' | 'gone'>;
     /**
      * Import (#3695): read the file or folder at `source` (dropped, or chosen in the chooser for one) for the project
      * open as `opening`, telling what it is from what it holds, writing nothing. A WordPress export or a folder of
