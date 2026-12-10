@@ -156,6 +156,13 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
     expect(themePinProblem(damaged)).toMatch(/does not record a release it can be matched to\. Restore siteorigin\/theme-lock\.json/);
     expect(themePinProblem(damaged)).not.toMatch(/install it/i);
     expect(themeRepairable(damaged)).toBe(false);
+    // Nor one whose release digest comes with something that is not a release version.
+    const unversioned = {
+      site: { themeId: 'foundation' },
+      themeLock: { theme: { id: 'foundation', version: 'latest', digest: FOUNDATION_DIGEST } }
+    };
+    expect(themePinProblem(unversioned)).toMatch(/does not record a release it can be matched to/);
+    expect(themePinProblem(unversioned)).not.toMatch(/install it/i);
     // Beside a newer committed release, it is not offered an update it could not take.
     registerPacks([{ ...committed(), version: '0.1.2', digest: 'b'.repeat(64) }]);
     expect(themePinProblem(damaged)).toMatch(/does not record a release it can be matched to/);
@@ -270,6 +277,12 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
     const pins = [{ id: 'foundation', digest: FOUNDATION_DIGEST }];
     const dev = { ...foundation, source: 'dev' as const, digest: 'd'.repeat(64) };
     expect(pinnedReleaseDisplaced([foundation, alt], [dev, alt], pins)).toBe(foundation);
+    // Even a development copy byte for byte the same: the project's pin refuses any development release.
+    expect(pinnedReleaseDisplaced([foundation, alt], [{ ...foundation, source: 'dev' as const }, alt], pins)).toBe(foundation);
+    // Every pin counts, an AI run's checkpoint's as well as the project's own.
+    expect(pinnedReleaseDisplaced([foundation, alt], [dev, alt], [{ id: 'foundation-alt', digest: alt.digest! }, ...pins])).toBe(
+      foundation
+    );
     // A development release of another theme, or none, displaces nothing; nor does one beside a project that pins no release.
     expect(pinnedReleaseDisplaced([foundation, alt], [foundation, { ...alt, source: 'dev' as const }], pins)).toBeNull();
     expect(pinnedReleaseDisplaced([foundation, alt], [foundation, alt], pins)).toBeNull();

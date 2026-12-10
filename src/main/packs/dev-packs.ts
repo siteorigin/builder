@@ -75,12 +75,15 @@ export function withoutInstalled(dirs: readonly string[], installedDir: string):
  */
 export function pinnedReleaseDisplaced<T extends Pick<ThemePack, 'id' | 'digest' | 'source'>>(
   loaded: readonly T[],
-  reloaded: readonly Pick<ThemePack, 'id' | 'digest'>[],
+  reloaded: readonly Pick<ThemePack, 'id' | 'digest' | 'source'>[],
   pins: readonly { id: string; digest: string }[]
 ): T | null {
+  // A development release is never the pinned one, even byte for byte the same (themePinProblem refuses it).
+  const pinned = (p: Pick<ThemePack, 'id' | 'digest' | 'source'>, pin: { id: string; digest: string }) =>
+    p.id === pin.id && p.digest === pin.digest && p.source !== 'dev';
   for (const pin of pins) {
-    const now = loaded.find((p) => p.id === pin.id && p.digest === pin.digest && p.source !== 'dev');
-    if (now && !reloaded.some((p) => p.id === pin.id && p.digest === pin.digest)) return now;
+    const now = loaded.find((p) => pinned(p, pin));
+    if (now && !reloaded.some((p) => pinned(p, pin))) return now;
   }
   return null;
 }
