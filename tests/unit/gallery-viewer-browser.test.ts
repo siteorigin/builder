@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://viewer.test';
@@ -97,7 +98,10 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
   let css: string;
   beforeAll(async () => {
     const files = generateProject(createStarterState('business', 'Test Studio', false));
-    css = ['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(files)
+    ].join('\n');
     script = await bundle(files);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);

@@ -121,9 +121,12 @@ describe('cursor and pointer events styles', () => {
     const canvas = generateProject(s, { instrument: true }, cache);
     const site = [...clean].find(([path]) => path.endsWith('/site.css'))!;
     expect(routeCss(clean)).toContain('pointer-events: none');
+    expect(routeCss(clean)).not.toContain(EDITOR_POINTER_VAR);
     expect(site[1]).not.toContain(EDITOR_POINTER_VAR);
     expect(canvas.get(site[0])).toContain(EDITOR_NONE);
-    expect(generateProject(s, {}, cache).get(site[0])).toBe(site[1]);
+    const again = generateProject(s, {}, cache);
+    expect(again.get(site[0])).toBe(site[1]);
+    expect(routeCss(again)).toBe(routeCss(clean));
     expect(generateProject(s, { instrument: true }, cache).get(site[0])).toBe(canvas.get(site[0]));
   });
 

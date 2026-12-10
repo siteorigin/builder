@@ -22,6 +22,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
@@ -172,7 +173,9 @@ function exportedSite(opts: { placements?: Placement[]; header?: { surface?: str
   };
   if (opts.header?.root) header.overrides = { root: opts.header.root };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   // A token's colour as the browser computes it.
   const tokens = effectiveTokens(s);
   const computed = (id: string) => {

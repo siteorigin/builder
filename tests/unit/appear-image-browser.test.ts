@@ -20,6 +20,7 @@ import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { projectDesign, withoutThemeMotion } from './fixtures/packs';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -167,7 +168,11 @@ async function page(preset: ImageAppearPreset | null, wide?: ImageAppearPreset |
   const own = [...files]
     .filter(([path]) => path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...own].join('\n');
+  const css = [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(files),
+    ...own
+  ].join('\n');
   return { body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])), css };
 }
 

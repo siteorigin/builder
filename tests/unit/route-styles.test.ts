@@ -6,10 +6,21 @@
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { ROUTE_CSS_PREFIX, STYLES_DIR, generateProject, generateSiteCss, pageFile, routeCssFile } from '@generator/index';
+import {
+  ROUTE_CSS_PREFIX,
+  STYLES_DIR,
+  generateProject,
+  generateSiteCss,
+  nestedOverrideClass,
+  pageFile,
+  routeCssFile
+} from '@generator/index';
+import { overrideClass } from '@shared/component-names';
+import { defKey } from '@shared/component-paths';
+import { projectDesign } from './fixtures/packs';
 import { GenerationCache } from '@generator/cache';
 
 const SITE_CSS = `${STYLES_DIR}/site.css`;
@@ -60,13 +71,84 @@ function cssImports(files: Map<string, string>, file: string): string[] {
 const importers = (files: Map<string, string>, sheet: string) =>
   [...files.keys()].filter((f) => f.startsWith('src/routes/') && cssImports(files, f).includes(sheet)).sort();
 
-/** Each rule's selector line, as many times as a stylesheet writes it. */
-const selectors = (css: string) =>
-  css
-    .split('\n')
-    .filter((line) => /\{$/.test(line) && !/^\s*@/.test(line))
-    .map((line) => line.trim())
-    .sort();
+/** Every route stylesheet written has a module importing it, and every one a module imports is written. */
+function expectPaired(files: Map<string, string>): void {
+  const imported = new Set(
+    [...files.keys()]
+      .filter((f) => f.startsWith('src/routes/'))
+      .flatMap((f) => cssImports(files, f).filter((p) => p.startsWith(ROUTE_CSS_PREFIX)))
+  );
+  expect([...imported].sort()).toEqual(routeSheets(files));
+}
+
+/** A code component of the project's with a part, Label, that a placement can style. */
+function labelled(s: ProjectState): ComponentDefinition {
+  const def = {
+    id: 'project.label',
+    componentId: 'project.label',
+    contractVersion: 1,
+    kind: 'code',
+    owner: 'project',
+    name: 'Label',
+    description: '',
+    category: 'custom',
+    tags: [],
+    icon: 'component',
+    properties: {},
+    parts: { root: { nodeId: 'root', label: 'Root' }, label: { nodeId: 'label', label: 'Label' } },
+    source: '<script>\n\tlet { so_o } = $props();\n</script>\n\n<p class={so_o?.label}>Hi</p>\n',
+    sourcePath: 'src/lib/siteorigin/custom/Label.svelte',
+    provenance: { createdBy: 'user' },
+    license: 'Project'
+  } as unknown as ComponentDefinition;
+  s.components[def.id] = def;
+  return def;
+}
+
+const placement = (id: string, def: ComponentDefinition, color: string): InstanceNode =>
+  ({ id, kind: 'instance', definitionId: def.id, props: {}, overrides: { label: { base: { color } } } }) as unknown as InstanceNode;
+
+/** The site with About's box unstyled, which leaves About no rule of its own. */
+function withoutAboutStyles(s: ProjectState): ProjectState {
+  const out = structuredClone(s);
+  delete (out.pages[ABOUT].nodes.n_aboutbox as { styles?: unknown }).styles;
+  return out;
+}
+
+/**
+ * Each rule as written, its declarations and the conditions around it (@media, @container, @supports) included, in the
+ * order the stylesheet writes them.
+ */
+function rules(css: string): string[] {
+  const out: string[] = [];
+  const walk = (text: string, at: string[]) => {
+    for (let i = 0; i < text.length;) {
+      const open = text.indexOf('{', i);
+      if (open < 0) break;
+      let depth = 1;
+      let end = open + 1;
+      for (; end < text.length && depth; end++) depth += text[end] === '{' ? 1 : text[end] === '}' ? -1 : 0;
+      const head = text.slice(i, open).replace(/\s+/g, ' ').trim();
+      const body = text.slice(open + 1, end - 1);
+      if (/^@(media|container|supports)\b/.test(head)) walk(body, [...at, head]);
+      else out.push(`${[...at, head].join(' > ')} { ${body.replace(/\s+/g, ' ').trim()} }`);
+      i = end;
+    }
+  };
+  walk(css.replace(/\/\*[\s\S]*?\*\//g, ''), []);
+  return out;
+}
+
+/** Whether `part`'s rules come in `whole` in the same order. */
+function inOrder(part: string[], whole: string[]): boolean {
+  let at = 0;
+  for (const rule of part) {
+    at = whole.indexOf(rule, at);
+    if (at < 0) return false;
+    at++;
+  }
+  return true;
+}
 
 describe('route stylesheets on the website (#5314)', () => {
   it("writes each page's own rules to a stylesheet its page imports first, and keeps the shell's in site.css", () => {
@@ -102,11 +184,19 @@ describe('route stylesheets on the website (#5314)', () => {
     expect(new Set([...odd, routeCssFile({ kind: 'page', id: 'posts' })]).size).toBe(odd.length + 1);
   });
 
-  it('holds between them every rule the whole site.css holds, each once', () => {
-    const s = withPosts(site());
+  it('holds between them every rule the whole site.css holds, each once and in its order', () => {
+    // A responsive rule on About, and a class About and Home share, whose two rules keep their order in site.css.
+    const s = applyOperations(withPosts(site()), [
+      { type: 'node.setStyle', owner: page(ABOUT), nodeId: 'n_aboutbox', scope: 'phone', property: 'paddingBlock', value: '20px' },
+      insert(page(ABOUT), 'n_homebox'),
+      style(page(ABOUT), 'n_homebox', 'paddingBlock', '80px')
+    ] as EditOperation[]).state;
     const files = generateProject(s);
-    const split = [files.get(SITE_CSS)!, ...routeSheets(files).map((p) => files.get(p)!)].join('\n');
-    expect(selectors(split)).toEqual(selectors(generateSiteCss(s)));
+    const whole = rules(generateSiteCss(s));
+    const sheets = [files.get(SITE_CSS)!, ...routeSheets(files).map((p) => files.get(p)!)].map(rules);
+    expect(sheets.flat().sort()).toEqual([...whole].sort());
+    for (const sheet of sheets) expect(inOrder(sheet, whole)).toBe(true);
+    expect(sheets.flat().some((r) => r.startsWith('@media') && r.includes('n_aboutbox') && r.includes('20px'))).toBe(true);
   });
 
   it('gives a collection one stylesheet that each of its entry pages imports', () => {
@@ -127,11 +217,14 @@ describe('route stylesheets on the website (#5314)', () => {
       rootIds: ['n_archbox'],
       nodes: { n_archbox: { id: 'n_archbox', kind: 'element', tag: 'div', children: [], styles: { base: { paddingBlock: '36px' } } } }
     } as never;
+    // One entry a page, so the index runs to two pages, and each imports the layout's stylesheet.
+    s.collections.posts.settings.pageSize = 1;
     const files = generateProject(s);
     const sheet = routeCssFile({ kind: 'archive', id: 'posts' });
     expect(files.get(sheet)).toContain('.so-n-n_archbox {');
     expect(files.get(SITE_CSS)).not.toContain('n_archbox');
-    expect(importers(files, sheet).length).toBeGreaterThan(0);
+    expect(importers(files, sheet)).toEqual(['src/routes/posts/+page.svelte', 'src/routes/posts/page/2/+page.svelte']);
+    expectPaired(files);
     // Without a layout of its own the archive shows the ready-made cards, and imports none.
     const plain = generateProject(withPosts(site()));
     expect(routeSheets(plain)).not.toContain(sheet);
@@ -163,6 +256,55 @@ describe('route stylesheets on the website (#5314)', () => {
     const both = generateProject(alike);
     expect(both.get(SITE_CSS)!.match(/\.so-n-n_home-box \{/g)).toHaveLength(2);
     expect(routeSheets(both)).toEqual([]);
+  });
+
+  it('writes no stylesheet for a page whose address an archive page takes over', () => {
+    let s = applyOperations(withPosts(site()), [
+      { type: 'page.create', pageId: 'pg_old', title: 'Old', route: '/old/' },
+      insert(page('pg_old'), 'n_oldbox'),
+      style(page('pg_old'), 'n_oldbox', 'paddingBlock', '64px')
+    ] as EditOperation[]).state;
+    expect(routeSheets(generateProject(s))).toContain(routeCssFile({ kind: 'page', id: 'pg_old' }));
+    // A draft at the address the Posts index's second page takes: the website has the archive page there.
+    s = structuredClone(s);
+    s.pages.pg_old.route = '/posts/page/2/';
+    s.pages.pg_old.draft = true;
+    s.collections.posts.settings.pageSize = 1;
+    const files = generateProject(s);
+    expect(files.get(pageFile(s.pages.pg_old))).not.toContain('n_oldbox');
+    expect(routeSheets(files)).not.toContain(routeCssFile({ kind: 'page', id: 'pg_old' }));
+    expectPaired(files);
+    const cache = new GenerationCache();
+    generateProject(withPosts(site()), {}, cache);
+    expect([...generateProject(s, {}, cache)]).toEqual([...files]);
+  });
+
+  it('keeps in site.css the rules of a page placement whose class a design hands a part of code it places', () => {
+    const s = site();
+    const label = labelled(s);
+    const card = projectDesign(s, {
+      componentId: 'project.card',
+      name: 'Card',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'div', {}, [])
+    });
+    card.tree!.nodes.n_inner = placement('n_inner', label, '#123456');
+    (card.tree!.nodes[card.tree!.rootIds[0]] as { children: string[] }).children.push('n_inner');
+    const header = s.site.shell.header;
+    header.nodes.n_card = { id: 'n_card', kind: 'instance', definitionId: card.id, props: {} } as unknown as InstanceNode;
+    header.rootIds.push('n_card');
+    // A placement on About whose ID spells out the class the design gives its Label's part.
+    const id = `${defKey(card.id)}--n_inner`;
+    s.pages[ABOUT].nodes[id] = placement(id, label, '#654321');
+    s.pages[ABOUT].rootIds.push(id);
+    const cls = overrideClass(id, 'label');
+    expect(cls).toBe(nestedOverrideClass(card, 'n_inner', 'label'));
+    const files = generateProject(s);
+    expect(files.get(SITE_CSS)).toMatch(new RegExp(`\\.${cls}[^{]*\\{[^}]*#654321`));
+    expect(files.get(routeCssFile({ kind: 'page', id: ABOUT }))).not.toContain(cls);
+    expect(files.get(routeCssFile({ kind: 'page', id: ABOUT }))).toContain('n_aboutbox');
+    expectPaired(files);
   });
 
   it("registers in site.css the paint variables a page's own stylesheet sets", () => {
@@ -213,6 +355,33 @@ describe('route stylesheets on the website (#5314)', () => {
     expect(files.get(SITE_CSS)).toBe(generateSiteCss(custom));
     const imported = [...files.keys()].filter((f) => f.startsWith('src/routes/')).flatMap((f) => cssImports(files, f));
     expect(imported.filter((f) => f.startsWith(ROUTE_CSS_PREFIX))).toEqual([]);
+  });
+
+  it('pairs each stylesheet with its importers through every change a cached run follows', () => {
+    const cache = new GenerationCache();
+    const steps: Array<[string, (s: ProjectState) => ProjectState]> = [
+      ['start', (s) => s],
+      ["About's only rules removed", (s) => withoutAboutStyles(s)],
+      [
+        'a rule on About again',
+        (s) => applyOperations(s, [style(page(ABOUT), 'n_aboutbox', 'paddingBlock', '8px')] as EditOperation[]).state
+      ],
+      ['Custom CSS', (s) => applyOperations(s, [{ type: 'site.update', globalCss: 'p { color: red }' }] as EditOperation[]).state],
+      ['no Custom CSS', (s) => applyOperations(s, [{ type: 'site.update', globalCss: '' }] as EditOperation[]).state]
+    ];
+    let s = site();
+    for (const [name, step] of steps) {
+      s = step(s);
+      for (const opts of [{}, { instrument: true }]) {
+        const files = generateProject(s, opts, cache);
+        expect([...files], name).toEqual([...generateProject(s, opts)]);
+        expectPaired(files);
+      }
+    }
+    const about = routeCssFile({ kind: 'page', id: ABOUT });
+    const at = (st: ProjectState) => routeSheets(generateProject(st)).includes(about);
+    expect(at(steps[1][1](site()))).toBe(false);
+    expect(at(steps[2][1](steps[1][1](site())))).toBe(true);
   });
 
   it('makes again only the stylesheet of the page whose styles change, with the same bytes as a full run', () => {

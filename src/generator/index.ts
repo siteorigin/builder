@@ -175,7 +175,7 @@ import {
   generateSharedSiteCss,
   generateSiteCss,
   hasZoomFrames,
-  routeStyles,
+  routeCssFile,
   sortedDefs,
   splitsRouteCss,
   type RouteStyleOwner
@@ -525,21 +525,23 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
   // On the website of a site with no Custom CSS, each page, and each collection layout, has its own rules in a
-  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss), written once beside them
-  // while it has rules. Its key is its owner's, so a change to one page's styles makes that page's stylesheet again and
-  // no other.
+  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss), written beside them while
+  // it has rules: the same answer the module reads, from the same function. Its key is its owner's, so a change to one
+  // page's styles makes that page's stylesheet again and no other.
+  const sheetsSeen = new Set<string>();
   const routeSheet = (owner: RouteStyleOwner) => {
-    const path = opts.instrument ? undefined : routeStyles(state, owner);
-    if (path && !files.has(path))
-      files.set(
-        path,
-        file(`route-css:${owner.kind}:${owner.id}${mode}`, (s) => generateRouteCss(s, owner))
-      );
+    const key = `route-css:${owner.kind}:${owner.id}${mode}`;
+    if (opts.instrument || sheetsSeen.has(key) || !splitsRouteCss(state)) return;
+    sheetsSeen.add(key);
+    const css = file(key, (s) => generateRouteCss(s, owner));
+    if (css) files.set(routeCssFile(owner), css);
   };
+  // A page whose address an archive page takes (see below) is never the route's module, nor is its stylesheet written.
+  const displaced = new Set(archivePages(state).map(({ route }) => archiveFile(route)));
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
     if (!page) continue;
-    if (!holding) routeSheet({ kind: 'page', id });
+    if (!holding && !displaced.has(pageFile(page))) routeSheet({ kind: 'page', id });
     files.set(
       pageFile(page),
       holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))

@@ -16,6 +16,7 @@ import { eq, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://tabs.test';
@@ -96,7 +97,10 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
     const clean = generateProject(s);
     const dev = generateProject(s, { instrument: true });
     ssr = await serverHtml(clean, 'ui-state-browser-');
-    css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(clean)
+    ].join('\n');
     script = await bundle(clean, dev);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);

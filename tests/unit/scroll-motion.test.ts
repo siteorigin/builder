@@ -438,7 +438,7 @@ describe('a page served as plain HTML', () => {
     expect(after.get(staticPageModule(rising.pages[LANDING]))).toBe(STATIC_PAGE_JS);
     // The rules are the page's own, in the stylesheet of its route's that its module already imports (#5314).
     const sheet = routeCssFile({ kind: 'page', id: LANDING });
-    const changed = [...after.keys()].filter((p) => after.get(p) !== before.get(p));
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter((p) => after.get(p) !== before.get(p));
     expect(changed).toEqual([sheet]);
     expect(after.get(changed[0])).toContain(`.so-n-${section}:not(`);
     expect(after.get(pageFile(rising.pages[LANDING]))).toContain(`\timport "../../lib/siteorigin/styles/route-page-${LANDING}.css";`);

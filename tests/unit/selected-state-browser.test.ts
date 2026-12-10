@@ -13,6 +13,7 @@ import { generateProject } from '@generator/index';
 import { eq, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://selected.test';
@@ -107,7 +108,10 @@ describe.skipIf(!browserInstalled)('the selected state in a browser', () => {
     const s = project();
     const clean = generateProject(s);
     ssr = await serverHtml(clean, 'selected-state-browser-');
-    css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(clean)
+    ].join('\n');
     script = await bundle(clean, generateProject(s, { instrument: true }));
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);

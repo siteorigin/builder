@@ -144,6 +144,27 @@ describe('the draft keeper (#5314)', () => {
     expect(keepsDrafts(code)).toBe(true);
   });
 
+  it("counts a form in the storefront template a connected shop's product pages render", () => {
+    const s = fresh();
+    const form = s.components[installComponent(s, 'contact.form')];
+    const product = projectDesign(s, {
+      componentId: 'project.product',
+      name: 'Product',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
+    const node = makeInstance(form, {}) as InstanceNode;
+    product.tree!.nodes[node.id] = node;
+    (product.tree!.nodes[product.tree!.rootIds[0]] as { children: string[] }).children.push(node.id);
+    s.site.storefront = { productTemplate: product.id };
+    // Nothing renders the template until a shop is connected.
+    expect(keepsDrafts(s)).toBe(false);
+    s.site.shopify = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+    expect(keepsDrafts(s)).toBe(true);
+    expect(imported(layoutScript(generateProject(s)), DRAFTS)).toEqual(['keepDrafts']);
+  });
+
   it('follows the first form an author places in the editor, and the last one they remove', () => {
     const cache = new GenerationCache();
     const s = fresh();
@@ -188,7 +209,12 @@ describe('the search keeper (#1436, #5314)', () => {
     const pills = fresh();
     const list = filteredList(pills);
     expect(keepsSearches(pills)).toBe(false);
-    placeIn(home(pills), list, { items: [{ title: 'One', group: 'A' }] });
+    placeIn(home(pills), list, {
+      items: [
+        { title: 'One', group: 'A' },
+        { title: 'Two', group: 'B' }
+      ]
+    });
     expect(keepsSearches(pills)).toBe(true);
     expect(imported(layoutScript(generateProject(pills)), SEARCHES)).toEqual(['keptSearches']);
 

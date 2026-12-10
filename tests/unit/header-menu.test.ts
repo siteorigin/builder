@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds } from '@generator/static-pages';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
@@ -83,7 +84,9 @@ function exportedSite(logo: boolean, brand = BRAND, themeId?: string, labels = L
     links: labels.map((label, i) => ({ id: `i${i + 1}`, label, link: page(targets[i % targets.length]) }))
   };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css };
 }
 
@@ -123,7 +126,9 @@ function staticSite() {
     ]
   };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css, plain: staticHeaderPageIds(s).includes(home) };
 }
 
@@ -155,7 +160,9 @@ function submenuSite() {
     }))
   };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css };
 }
 

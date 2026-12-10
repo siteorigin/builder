@@ -38,6 +38,7 @@ import {
 } from '@shared/visitor-text';
 import { BUILT_IN_LANGUAGES, builtInLanguage } from '@shared/built-in-language';
 import { NOT_FOUND_DEFAULTS, notFoundCopy } from '@shared/not-found';
+import { routeCss } from './fixtures/route-css';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
@@ -477,7 +478,9 @@ function trilingualSite() {
   const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
   footer.props = { ...footer.props, contact: [{ id: 'c1', label: PHONE, link: { type: 'tel', target: '+15550134' } }] };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { s, files, css, routes: { home: '/', he: routeId(byTitle(s, 'About').route), en: routeId(byTitle(s, 'Contact').route) } };
 }
 
@@ -742,7 +745,9 @@ function englishFallbackSite() {
     links: (header.props.links as Array<{ label: string }>).map((l) => (l.label === 'Contact' ? { ...l, sub: true } : l))
   };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css, routes: { home: '/', ur: routeId(byTitle(s, 'About').route), en: routeId(byTitle(s, 'Contact').route) } };
 }
 
@@ -1170,7 +1175,9 @@ function translatedHomeSite() {
     { type: 'page.update', pageId: sv, route: '/sv/equipe/', language: 'sv' }
   );
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   const route = (title: string) => routeId(byTitle(s, title).route);
   return {
     s,

@@ -14,6 +14,7 @@ import type { GraphNode, InstanceNode, LinkValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
@@ -104,7 +105,9 @@ function exportedSite(sticky: boolean) {
   );
   home.rootIds = [hero, jumps, bookmarked, padded, ...rest];
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n') + TALL_HEADER;
+  const css =
+    [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join('\n') +
+    TALL_HEADER;
   return { files, css };
 }
 

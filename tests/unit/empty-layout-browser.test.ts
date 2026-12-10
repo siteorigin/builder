@@ -21,6 +21,7 @@ import { STYLES_DIR, generateProject } from '@generator/index';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://frames.test';
@@ -164,7 +165,7 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
   let ids: { grid: string; row: string };
   beforeAll(async () => {
     const page = async (files: Map<string, string>) => ({
-      css: ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n'),
+      css: [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join('\n'),
       script: await bundle(files)
     });
     const { s, grid, row } = site();

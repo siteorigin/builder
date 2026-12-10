@@ -16,6 +16,7 @@ import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { pdfPages, pdfSheets, squash, type PdfSheet } from './pdf-text';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://site.test';
 const ENGINES = (
@@ -207,7 +208,9 @@ function exportedSite() {
     contact: FOOTER_CONTACT
   };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css, pageFile: pageFile(contact) };
 }
 

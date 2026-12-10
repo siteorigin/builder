@@ -18,6 +18,7 @@ import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile } from '@generator/i
 import { APPEAR_FILE } from '@generator/appear';
 import { renderRoute } from './fixtures/render-route';
 import { withoutThemeMotion } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -122,7 +123,10 @@ async function page(entrance: 'settle' | 'none'): Promise<{ body: string; css: s
   const own = [...files]
     .filter(([path]) => path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...own].join('\n');
+  const css = [
+    ...[...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)],
+    ...own
+  ].join('\n');
   return {
     body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])),
     css,

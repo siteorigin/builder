@@ -137,7 +137,10 @@ async function serverPlayer(props: Record<string, unknown>): Promise<string> {
     const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
     writeFileSync(
       join(dir, path.endsWith('.svelte') ? `${path}.js` : path),
-      code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
+      code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
+        .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
+        .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
     );
   }
   const Player = (await import(/* @vite-ignore */ join(dir, `${VIDEO_PLAYER_FILE}.js`))).default as Component<Record<string, unknown>>;

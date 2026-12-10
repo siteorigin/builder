@@ -20,6 +20,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://ticker.test';
@@ -91,6 +92,7 @@ async function serverHtml(files: Map<string, string>): Promise<string> {
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
@@ -218,6 +220,7 @@ async function siteOf(files: Map<string, string>): Promise<Site> {
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
   const css = [
     ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    routeCss(files),
     ...scoped
   ].join('\n');
   return { ssr, css, script: await bundle(files) };

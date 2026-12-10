@@ -144,6 +144,7 @@ async function renderPage(
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))

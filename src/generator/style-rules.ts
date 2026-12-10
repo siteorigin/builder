@@ -1892,16 +1892,33 @@ function nodeClassKeys(n: GraphNode): string[] {
  */
 function sharedRouteClasses(state: ProjectState): string[] {
   const trees = new Map<string, number>();
-  for (const { tree } of treeOwners(state)) {
-    const own = new Set(Object.values(tree.nodes).flatMap((n) => (n ? nodeClassKeys(n) : [])));
+  const count = (own: Set<string>) => {
     for (const key of own) trees.set(key, (trees.get(key) ?? 0) + 1);
+  };
+  for (const { tree } of treeOwners(state)) count(new Set(Object.values(tree.nodes).flatMap((n) => (n ? nodeClassKeys(n) : []))));
+  // The classes a design hands the parts of a code component it places (nestedOverrideClass), on every page it shows on:
+  // a page's placement whose ID spells one out shares it.
+  const nested = new Set<string>();
+  for (const def of sortedDefs(state)) {
+    if (def.kind !== 'managed' || !def.tree?.nodes || typeof def.tree.nodes !== 'object') continue;
+    for (const n of Object.values(def.tree.nodes))
+      if (n?.kind === 'instance') for (const partId of Object.keys(n.overrides ?? {})) nested.add(nestedOverrideClass(def, n.id, partId));
   }
-  return [...trees].flatMap(([key, count]) => (count > 1 ? [key] : [])).sort();
+  count(nested);
+  return [...trees].flatMap(([key, n]) => (n > 1 ? [key] : [])).sort();
+}
+
+/**
+ * A value of the site's route stylesheets worked out once: for each state in a cached run (derived), and for each run
+ * otherwise (perRun), so a site of many entries never works out its layout's stylesheet once for each.
+ */
+function once<T>(state: ProjectState, name: string, compute: (state: ProjectState) => T): T {
+  return isTracked(state) ? derived(state, name, compute) : perRun(state, name, compute);
 }
 
 /** Whether a node's rules stay in the website's site.css, as one of a class another tree's node shares. */
 function sharedNode(state: ProjectState): (n: GraphNode) => boolean {
-  const shared = new Set(derived(state, 'sharedRouteClasses', sharedRouteClasses));
+  const shared = new Set(once(state, 'sharedRouteClasses', sharedRouteClasses));
   return (n) => nodeClassKeys(n).some((key) => shared.has(key));
 }
 
@@ -1937,7 +1954,7 @@ export function generateSharedSiteCss(state: ProjectState): string {
     .sort()
     .flatMap((pageId) => pageRises(state, pageId).filter((r) => !routed.has(pageId) || shared(state.pages[pageId].nodes[r.nodeId])));
   const css = siteCssText(state, emitRules(rules), false, rises);
-  const routes = derived(state, 'routeStyleNeeds', routeStyleNeeds);
+  const routes = once(state, 'routeStyleNeeds', routeStyleNeeds);
   return `${paintPropertiesCss(`${css}\n${routes.paint}`)}${offersTypes(css) || routes.types ? typesCss() : ''}${css}`;
 }
 
@@ -1996,7 +2013,7 @@ export function generateRouteCss(state: ProjectState, owner: RouteStyleOwner): s
  * is there and not on what it holds: a change to one element's styles makes the stylesheet again, not the page.
  */
 export function routeStyles(state: ProjectState, owner: RouteStyleOwner): string | undefined {
-  const own = derived(state, `routeStyles:${owner.kind}:${owner.id}`, (s) => splitsRouteCss(s) && generateRouteCss(s, owner) !== '');
+  const own = once(state, `routeStyles:${owner.kind}:${owner.id}`, (s) => splitsRouteCss(s) && generateRouteCss(s, owner) !== '');
   return own ? routeCssFile(owner) : undefined;
 }
 

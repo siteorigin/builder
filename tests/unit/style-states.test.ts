@@ -32,6 +32,7 @@ import { generateProject, generateSiteCss, nestedStateClass } from '@generator/i
 import { nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { routeCss } from './fixtures/route-css';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -439,11 +440,12 @@ describe.runIf(BROWSER)('the stylesheet in a browser', () => {
     s = set(s, 'phone', undefined, 'border', '3px solid #223344', 'n_link');
     s = set(s, 'base', 'hover', 'border', '3px solid #445566', 'n_link');
     s = set(s, 'base', 'active', 'border', '3px solid #778899', 'n_link');
-    // The theme's sheet, then the site's, as the page loads them.
+    // The theme's sheet, then the site's, then the page's own (#5314), as the page loads them.
     const sheets = (st: ProjectState) => {
-      const files = [...generateProject(st).entries()];
+      const generated = generateProject(st);
+      const files = [...generated.entries()];
       const one = (name: string) => files.find(([path]) => path.endsWith(`/${name}.css`))![1];
-      return `${one('theme')}\n${one('site')}`;
+      return `${one('theme')}\n${one('site')}\n${routeCss(generated)}`;
     };
     const css = sheets(s);
     expect(css).toContain(':is(a, button).so-btn--secondary:hover');

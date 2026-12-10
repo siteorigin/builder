@@ -21,6 +21,7 @@ import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { BROWSE_COMPONENT_FILE } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://homes.test';
@@ -109,6 +110,7 @@ async function serverRender(files: Map<string, string>, route = ROUTE): Promise<
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
@@ -189,9 +191,11 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     const scoped = [ROUTE, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`].map(
       (f) => compile(files.get(f)!, { filename: f, generate: 'client', runes: true, css: 'external' }).css?.code ?? ''
     );
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join(
-      '\n'
-    );
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(files),
+      ...scoped
+    ].join('\n');
     const laterRoute = archiveFile(LATER);
     const laterCss =
       compile(files.get(laterRoute)!, { filename: laterRoute, generate: 'client', runes: true, css: 'external' }).css?.code ?? '';

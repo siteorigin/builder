@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 type Op = Parameters<typeof applyOperations>[1][number];
 
@@ -58,11 +59,15 @@ const style = (b: Built, nodeId: string, property: string, value: unknown, scope
   ({ type: 'node.setStyle', owner: b.owner, nodeId, scope, property, value }) as Op;
 const restyle = (b: Built, ...operations: Op[]) => applyOperations(b.state, operations).state;
 
-/** The stylesheets a site loads, in the order its layout imports them. */
+/** The stylesheets a site loads, in the order its layout imports them; `site` with each page's own after it (#5314). */
 function sheets(s: ProjectState) {
   const files = generateProject(s);
   const css = (name: string) => files.get(`${STYLES_DIR}/${name}.css`)!;
-  return { theme: css('theme'), site: css('site'), all: ['tokens', 'theme', 'components', 'site'].map(css).join('\n') };
+  return {
+    theme: css('theme'),
+    site: `${css('site')}\n${routeCss(files)}`,
+    all: [...['tokens', 'theme', 'components', 'site'].map(css), routeCss(files)].join('\n')
+  };
 }
 const nodeClass = (id: string) => `so-n-${id}`;
 /** The declarations of a node's own rules, at every size. */
@@ -126,6 +131,7 @@ async function renderHome(s: ProjectState): Promise<{ head: string; body: string
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))

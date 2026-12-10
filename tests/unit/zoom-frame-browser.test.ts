@@ -17,6 +17,7 @@ import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { pageNodeClass } from '@shared/component-names';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 const BROWSER = existsSync(chromium.executablePath());
 const ORIGIN = 'http://site.test';
@@ -111,7 +112,10 @@ async function render(s: ProjectState): Promise<{ body: string; css: string }> {
   const own = [...files]
     .filter(([path]) => path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...own].join('\n');
+  const css = [
+    ...[...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)],
+    ...own
+  ].join('\n');
   return { body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])), css };
 }
 

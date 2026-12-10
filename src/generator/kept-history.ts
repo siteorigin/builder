@@ -16,6 +16,7 @@ import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types'
 import { siteEntries } from '@shared/collections';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { codeImports } from '@engine/code-imports';
+import { TEMPLATE_KINDS, hasStorefront, storefrontTemplate } from '@engine/storefront-templates';
 import { derived } from './cache';
 import { repeatFilters } from './style-rules';
 import { BROWSE_COMPONENT_FILE, browsingCollections, treeBrowses } from './collection-browse';
@@ -48,7 +49,7 @@ type Rendered = { owner: { kind: string; id: string }; tree: NodeTree | undefine
 /**
  * The trees the state's routes render: the shared header and footer (every language's version is in its one tree),
  * every page, each collection's entry layout while one of its entries has a page, and its archive layout while an
- * archive page shows it.
+ * archive page shows it. A storefront's templates are components the website renders too (see sitePlaces).
  */
 function renderedTrees(state: ProjectState): Rendered[] {
   const out: Rendered[] = [
@@ -91,6 +92,14 @@ export function sitePlaces(
     return false;
   };
   if (renderedTrees(state).some(({ owner, tree }) => visit(owner, tree))) return true;
+  // A storefront's product and collection pages render its templates (engine/storefront-templates.ts): a component of
+  // the project's, or the default design.
+  if (hasStorefront(state.site))
+    for (const kind of TEMPLATE_KINDS) {
+      const def = storefrontTemplate(state, kind);
+      if (Object.hasOwn(state.components, def.id)) next.push(def.id);
+      else if (picks(def) || (def.kind !== 'code' && visit({ kind: 'component', id: def.id }, def.tree))) return true;
+    }
   while (next.length) {
     const id = next.pop()!;
     if (seen.has(id)) continue;

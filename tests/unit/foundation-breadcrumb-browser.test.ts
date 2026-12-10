@@ -17,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://crumbs.test';
@@ -78,7 +79,7 @@ async function exported(tone: Tone): Promise<string> {
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     let code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-    code = code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
+    code = code.replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '').replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
     for (const [id, file] of Object.entries(stubPaths))
       code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
     writeFileSync(out, code);
@@ -90,7 +91,7 @@ async function exported(tone: Tone): Promise<string> {
     .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
   const css = [
-    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    ...[...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), routeCss(files)],
     ...scoped
   ].join('\n');
   return `<!doctype html><html lang="en" class="so-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="app">${render(Page, { props: {} }).body}</div><script type="module" src="/bridge.js"></script></body></html>`;

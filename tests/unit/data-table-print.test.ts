@@ -14,6 +14,7 @@ import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
 import { pdfPages, squash } from './pdf-text';
+import { routeCss } from './fixtures/route-css';
 
 const CAN_PRINT = existsSync(chromium.executablePath());
 const ORIGIN = 'https://table.test';
@@ -72,7 +73,10 @@ describe.runIf(CAN_PRINT)('printing a wide Data table in chromium', () => {
   beforeAll(async () => {
     const files = exportedSite();
     const { css, ssr } = scopedStyles(files, files, await serverHtml(files, 'data-table-print-'));
-    const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
+    const styles = [
+      ...[...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), routeCss(files)],
+      css
+    ].join('\n');
     body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath(), timeout: 30_000 });
   }, 120_000);

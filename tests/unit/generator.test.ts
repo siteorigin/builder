@@ -32,6 +32,7 @@ import { SECTION } from './fixtures/insert-at-designs';
 import { BANNER, DETAILS, FAQ, FOOTER, HERO_SPLIT, INTRO, LOGOS } from './fixtures/generator-designs';
 import { pricingDesign } from './fixtures/unlinked-buttons-designs';
 import { FEATURES } from './fixtures/wrap-designs';
+import { routeCss } from './fixtures/route-css';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -409,6 +410,7 @@ describe('style and token validation', () => {
     const files = generateProject(s);
     expect(files.get(`${STYLES_DIR}/tokens.css`)).not.toContain('display: none');
     expect(files.get(`${STYLES_DIR}/site.css`)).not.toContain('evil.example');
+    expect(routeCss(files)).not.toContain('evil.example');
   });
 });
 

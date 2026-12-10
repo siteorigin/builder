@@ -14,6 +14,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://timetable.test';
 
@@ -71,7 +72,10 @@ function exportedSite({ rowHeaders, tone, heading, link }: Fixture) {
 async function pageHtml(fixture: Fixture): Promise<string> {
   const files = exportedSite(fixture);
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, 'data-table-row-heads-'));
-  const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
+  const styles = [
+    ...[...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), routeCss(files)],
+    css
+  ].join('\n');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
 }
 

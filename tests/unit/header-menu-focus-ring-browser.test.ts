@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { bundle } from './generated-site';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://menu-focus.test';
@@ -42,7 +43,10 @@ describe.skipIf(!browserInstalled)('Focus rings in the header menu without an ac
   beforeAll(async () => {
     for (const theme of THEMES) {
       const files = generateProject(createStarterState('showcase', 'Focus Studio', false, theme));
-      const css = ['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+      const css = [
+        ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+        routeCss(files)
+      ].join('\n');
       for (const compact of [false, true]) {
         const site = sitePage(files, compact);
         sites.set(`${theme}/${compact}`, {

@@ -18,6 +18,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://prose-wrapping.test';
 const WESTERN = '16:30–17:30';
@@ -69,7 +70,10 @@ function contactSite(): Map<string, string> {
 
 async function pageHtml(files: Map<string, string>, lang: string, dir: string): Promise<string> {
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, 'prose-wrapping-'));
-  const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
+  const styles = [
+    ...[...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), routeCss(files)],
+    css
+  ].join('\n');
   return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
 }
 

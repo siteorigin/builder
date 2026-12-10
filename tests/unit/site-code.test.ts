@@ -772,6 +772,10 @@ describe('the website and the editor’s preview', () => {
     s = run(s, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
     expect(check(s)).toEqual({ clean: ['layout#clean'], dev: [] });
     s = run(s, { type: 'site.update', headCode: '', globalCss: '', integrations: { fathom: null } });
-    expect(check(s)).toEqual({ clean: ['site.css#clean', GLOBAL_CSS_FILE, 'layout#clean'], dev: [] });
+    // Without it each page's own stylesheet is worked out again, as the website splits site.css once more.
+    expect(check(s)).toEqual({
+      clean: ['site.css#clean', GLOBAL_CSS_FILE, 'layout#clean', ...s.site.pageOrder.map((id) => `route-css:page:${id}#clean`)],
+      dev: []
+    });
   });
 });

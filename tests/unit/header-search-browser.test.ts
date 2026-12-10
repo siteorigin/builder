@@ -17,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://site.test';
 /** Two frames, or a tenth of a second where a headless engine holds frames back. */
@@ -39,7 +40,9 @@ function exportedSite(showSearch: boolean, search: 'page' | 'footer' | 'none' = 
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   header.props = { ...header.props, showSearch, notice: '' };
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   return { files, css };
 }
 

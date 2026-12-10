@@ -18,6 +18,7 @@ import { getTheme } from '@catalogue/index';
 import { bundle, removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 interface Box {
@@ -105,9 +106,11 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     // Foundation's sections are code components: their scoped styles go in the page beside the site's stylesheets.
     const scoped = scopedStyles(clean, dev, await serverHtml(clean, 'steps-media-browser-'));
     ssr = scoped.ssr;
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), scoped.css].join(
-      '\n'
-    );
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(clean),
+      scoped.css
+    ].join('\n');
     script = await bundle(clean, dev);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);

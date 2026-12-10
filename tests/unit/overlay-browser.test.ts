@@ -19,6 +19,7 @@ import { P, prop, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://dialogs.test';
@@ -113,7 +114,10 @@ async function site(s: ProjectState, prefix: string): Promise<Site> {
   const dev = generateProject(s, { instrument: true });
   return {
     ssr: await serverHtml(clean, prefix),
-    css: ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n'),
+    css: [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(clean)
+    ].join('\n'),
     script: await bundle(clean, dev, NAVIGATION)
   };
 }
