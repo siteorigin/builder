@@ -300,6 +300,7 @@ try {
     .waitFor();
 
   step('Save as note keeps the pin in Notes & tasks, on its element, and takes it off the page (#5313)');
+  await markers().first().click();
   await editor().waitFor();
   await editor().getByRole('button', { name: 'Save as note' }).click();
   await editor().waitFor({ state: 'detached' });
