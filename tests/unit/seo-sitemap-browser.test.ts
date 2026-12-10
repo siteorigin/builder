@@ -5,9 +5,9 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { sitemapCoverage } from '@generator/sitemap';
@@ -23,6 +23,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  'window.store = useStore;',
   'window.mount = (state, readOnly) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly }, pageId: state.site.homePageId,",
@@ -110,9 +111,16 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
+  // Each page's context is closed after its test, so the file's browser stays within the test memory ceiling.
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((c) => c.close()));
+  });
 
   async function open(s: ProjectState, readOnly: { reason: string } | null = null): Promise<Page> {
-    const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    contexts.push(context);
+    const page = await context.newPage();
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -170,11 +178,54 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { copied?: string }).copied)).toBe(coverage.xml);
   });
 
-  it('says why there is no file while the site has no public URL, and lists nothing', async () => {
+  it('says why there is no file while the site has no public URL, and offers to set one (#5232)', async () => {
     const page = await open(run(state, { type: 'site.update', baseUrl: '' }));
     expect(await page.locator('.seo-sm-blocked').innerText()).toContain('no public URL');
     expect(await page.getByRole('button', { name: 'sitemap.xml as written' }).count()).toBe(0);
-    await expect(page.getByRole('radio', { name: '0 listed' }).getAttribute('aria-checked')).resolves.toBe('true');
+    await page.locator('.seo-sm-blocked').getByRole('button', { name: 'Set the public URL' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { store: { getState(): { leftTab: string } } }).store.getState().leftTab))
+      .toBe('site');
+  });
+
+  it('shows what the sitemap leaves out, not an empty list, while it lists nothing for want of a public URL (#5232)', async () => {
+    const blocked = run(state, { type: 'site.update', baseUrl: '' });
+    const all = sitemapCoverage(blocked).rows.length;
+    const page = await open(blocked);
+    await expect(page.getByRole('radio', { name: `${all} excluded` }).getAttribute('aria-checked')).resolves.toBe('true');
+    expect(await rowsShown(page).count()).toBe(Math.min(50, all));
+    // Listed still says nothing is, when chosen.
+    await page.getByRole('radio', { name: '0 listed' }).click();
+    expect(await page.locator('.seo-ov-empty').innerText()).toBe('The website has no sitemap, so it lists nothing.');
+  });
+
+  it('shows Site details rather than setting the URL in a read-only project, and offers no URL while the site is hidden (#5232)', async () => {
+    const readOnly = await open(run(state, { type: 'site.update', baseUrl: '' }), { reason: 'Open read-only' });
+    expect(await readOnly.locator('.seo-sm-blocked').getByRole('button').innerText()).toBe('Show Site details');
+    const hidden = run(state, { type: 'site.update', noindex: true });
+    const blocked = sitemapCoverage(hidden);
+    expect(blocked.blocked).toBe('site-hidden');
+    const page = await open(hidden);
+    expect(await page.locator('.seo-sm-blocked').getByRole('button').count()).toBe(0);
+    await expect(page.getByRole('radio', { name: `${blocked.rows.length} excluded` }).getAttribute('aria-checked')).resolves.toBe('true');
+  });
+
+  it('keeps the empty message clear of the card’s bottom edge (#5232)', async () => {
+    const page = await open(run(state, { type: 'site.update', baseUrl: '' }));
+    await page.getByRole('radio', { name: '0 listed' }).click();
+    // The real stylesheets: the bundle leaves CSS out.
+    for (const css of ['SeoView.css', 'SeoSitemap.css']) await page.addStyleTag({ path: resolve('src/renderer/src/panels', css) });
+    // The text's own box, against the card's edges below the head (a string: the tests' types have no DOM).
+    const gaps = (await page.evaluate(`(() => {
+      const card = document.querySelector('.seo-sm .seo-ov-card').getBoundingClientRect();
+      const head = document.querySelector('.seo-sm-head').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector('.seo-ov-empty'));
+      const text = range.getBoundingClientRect();
+      return { top: text.top - head.bottom, bottom: card.bottom - text.bottom };
+    })()`)) as { top: number; bottom: number };
+    expect(gaps.bottom).toBeGreaterThanOrEqual(32);
+    expect(Math.abs(gaps.top - gaps.bottom)).toBeLessThanOrEqual(2);
   });
 
   it('says while the site shows Coming soon that publishing delivers the holding page, over the site’s own sitemap', async () => {

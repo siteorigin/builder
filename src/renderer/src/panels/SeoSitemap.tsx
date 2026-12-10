@@ -21,6 +21,8 @@ import { postSeoEdit, savePostSeo } from '../lib/post-seo';
 import { postAt } from '../lib/posts';
 import { guestSeoScope, isRemoteShell } from '../lib/remote-session';
 import { seoDocument, type SeoViewSubject } from '../lib/seo-view';
+import { siteSettingsGroupShown } from '../lib/site-settings';
+import { openSiteSharing } from './SharingPreview';
 import { commitOps, getState, useStore } from '../store';
 
 /** Rows shown at a time: a site with thousands of posts pages through them rather than drawing every one. */
@@ -102,15 +104,19 @@ const seriesKey = (r: SitemapRow) =>
 export function SeoSitemap({
   state,
   locked,
+  siteLocked,
   root
 }: {
   state: ProjectState;
   locked: boolean;
+  /** Site details can't be changed here (read-only, or a guest): its public URL is shown rather than set, as Overview says. */
+  siteLocked: boolean;
   root: { readonly current: HTMLElement | null };
 }) {
   const coverage = useMemo(() => sitemapCoverage(state), [state]);
   const holding = holdingMode(state.site);
-  const [filter, setFilter] = useState<SitemapFilter>('listed');
+  // The filter the author chose; until then, the one that shows something (below).
+  const [chosen, setChosen] = useState<SitemapFilter | null>(null);
   const [page, setPage] = useState(0);
   const [showXml, setShowXml] = useState(false);
   const scope = useStore(guestSeoScope);
@@ -120,6 +126,8 @@ export function SeoSitemap({
   const canEdit = !locked && scope === 'all';
   // A term's archive is a collection's setting, which Content mode leaves alone (the archive's own switch).
   const content = useStore((s) => contentMode(s.snapshot));
+  // Where Site details doesn't open (a guest copy editor, Content mode), there is nothing to offer for the URL.
+  const detailsOpen = useStore((s) => siteSettingsGroupShown('details', s));
 
   const listed = coverage.rows.filter((r) => !r.excluded);
   // A term's archive is shown to search engines as one series: its Show waits until no page of it would stay out.
@@ -135,6 +143,9 @@ export function SeoSitemap({
     archive: listed.filter((r) => r.kind === 'archive').length,
     excluded: coverage.rows.length - listed.length
   };
+  // While the site has no sitemap it lists nothing: the pages and entries it leaves out are shown instead of an empty
+  // list, so they can be checked before the public URL or visibility lets them in (#5232).
+  const filter: SitemapFilter = chosen ?? (coverage.blocked && !counts.listed && counts.excluded ? 'excluded' : 'listed');
   const rows =
     filter === 'listed'
       ? listed
@@ -151,7 +162,7 @@ export function SeoSitemap({
     rows.length > SITEMAP_PAGE_SIZE ? `Showing ${count(first)} to ${count(first + shown.length - 1)} of ${count(rows.length)}` : '';
 
   const choose = (f: SitemapFilter) => {
-    setFilter(f);
+    setChosen(f);
     setPage(0);
   };
   const options: Array<{ value: SitemapFilter; label: string }> = [
@@ -183,9 +194,19 @@ export function SeoSitemap({
       )}
       {coverage.blocked && (
         <p className="seo-sm-blocked" role="note">
-          {coverage.blocked === 'site-hidden'
-            ? 'Site visibility hides the whole site from search engines, so the website has no sitemap.xml.'
-            : 'The site has no public URL yet, so the website has no sitemap.xml: a sitemap lists full addresses.'}
+          {coverage.blocked === 'site-hidden' ? (
+            'Site visibility hides the whole site from search engines, so the website has no sitemap.xml.'
+          ) : (
+            <>
+              The site has no public URL yet, so the website has no sitemap.xml: a sitemap lists full addresses.{' '}
+              {/* The remedy where the reason is, as the rest of SEO offers it. */}
+              {detailsOpen && (
+                <button type="button" className="link-btn" onClick={() => openSiteSharing('baseUrl')}>
+                  {siteLocked ? 'Show Site details' : 'Set the public URL'}
+                </button>
+              )}
+            </>
+          )}
         </p>
       )}
       <div className="seo-ov-card">
