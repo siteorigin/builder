@@ -19,6 +19,7 @@ import {
   type SeoHandoff
 } from '@shared/seoHandoff';
 import { validateState } from '@pipeline/validate';
+import { getTheme } from '@catalogue/index';
 
 const newConversation = vi.fn();
 const send = vi.fn();
@@ -1062,6 +1063,51 @@ describe('the request for a Project health warning', () => {
       ref: { nodeId },
       text: `Make the heading “Firing times” on the “Kilns” page a Heading ${level}, so its headings skip no level`
     });
+  });
+
+  it('asks for readable colors and a sound layout on the page a design warning is about (#5307)', () => {
+    const nodeId = base.pages[about].rootIds[0];
+    const at = { severity: 'warning' as const, message: 'm', owner: { kind: 'page', id: about }, nodeId };
+    for (const [code, words] of [
+      ['TEXT_CONTRAST_LOW', /^Make the text in the .+ on the “About” page readable against its background/],
+      ['TEXT_CONTRAST_UNVERIFIED', /^Make sure the text in the .+ on the “About” page stays readable/],
+      ['LAYOUT_STICKY_CLIPPED', /^Let the sticky element in the .+ on the “About” page stick .+Overflow to Clip/],
+      ['LAYOUT_ABSOLUTE_UNANCHORED', /^Place the absolutely positioned element in the .+ on the “About” page .+Relative$/],
+      ['LAYOUT_SPAN_OVERFLOW', /^Make the grid item in the .+ on the “About” page fit the columns of its grid/]
+    ] as const) {
+      // What settles it may be around the element (the section behind the text, the clipping container, the grid), so
+      // the page is the request's reach, one element or several.
+      expect(diagnosticHandoff(base, { ...at, code }), code).toMatchObject({ mode: 'edit', scope: 'page', pageId: about, text: expect.stringMatching(words) });
+      expect(diagnosticHandoff(base, { ...at, code }, 2)?.text, code).toContain('2 places on the “About” page');
+    }
+    // In the shared header, a change to the whole site; an element gone since, or a component's design, gets none.
+    const header = base.site.shell.header.rootIds[0];
+    expect(
+      diagnosticHandoff(base, { ...at, code: 'LAYOUT_SPAN_OVERFLOW', owner: { kind: 'shell', id: 'header' }, nodeId: header })
+    ).toMatchObject({ mode: 'edit', scope: 'site', text: expect.stringContaining('in the site header') });
+    expect(diagnosticHandoff(base, { ...at, code: 'TEXT_CONTRAST_LOW', nodeId: 'n_gone' })).toBeNull();
+    expect(diagnosticHandoff(base, { ...at, code: 'LAYOUT_STICKY_CLIPPED', owner: { kind: 'component', id: 'c' } })).toBeNull();
+  });
+
+  it('asks for the site’s colors where a theme pair is too faint to read (#5307)', () => {
+    const pair = getTheme(base.site.themeId).contrastPairs![0];
+    const faint = {
+      severity: 'warning' as const,
+      code: 'COLOR_CONTRAST_LOW',
+      message: `Site colors: ${pair.use} has a contrast of 2.1:1, below the 4.5:1 that keeps it readable (WCAG 2.2 AA).`,
+      site: `contrast:light:${pair.id}`
+    };
+    const h = diagnosticHandoff(base, faint);
+    expect(h).toEqual({
+      mode: 'edit',
+      scope: 'site',
+      text: `Change the site’s colors so “${pair.use}” is readable, reaching a contrast of at least 4.5:1, keeping the site’s look as close as it can`
+    });
+    // Site styles are a collaborator's to change, so a live session's guest is offered it too.
+    expect(guestCanSend(h!)).toBe(true);
+    // A pair the theme no longer sets, or a finding with no pair named, gets none.
+    expect(diagnosticHandoff(base, { ...faint, site: 'contrast:light:gone' })).toBeNull();
+    expect(diagnosticHandoff(base, { ...faint, site: undefined })).toBeNull();
   });
 
   it('offers none for a card’s inherited picture, whose description is the library’s', () => {

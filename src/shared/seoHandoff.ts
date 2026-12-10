@@ -24,6 +24,9 @@ import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { pageOutline, type OutlineRow } from '@shared/outline';
 import { refLabel } from '@shared/model';
+import { getTheme } from '@catalogue/index';
+import { hasDarkPalette } from '@shared/color-scheme';
+import { CONTRAST_CODE, contrastPlaceOf } from '@pipeline/accessibility';
 
 export type SeoHandoff =
   /** An edit of one page: its own sections and settings, on the canvas when the chat opens. */
@@ -206,14 +209,49 @@ const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
   EMBED_TITLE_MISSING: (where) => `Give the embedded content in ${where} a title that says what it is`
 };
 
+/**
+ * The design warnings about an element (#5307): text too close to its background, and the layout guardrails. What
+ * settles one may be the element or something around it (the colour of the section behind the text, the container that
+ * clips a sticky element, the grid a column span overflows), so the request is about the element, made of its page.
+ */
+const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
+  TEXT_CONTRAST_LOW: (where) =>
+    `Make the text in ${where} readable against its background, reaching the contrast WCAG 2.2 AA asks for, with the site’s own colors`,
+  TEXT_CONTRAST_UNVERIFIED: (where) =>
+    `Make sure the text in ${where} stays readable over what is behind it, with a solid backdrop or a stronger overlay in the site’s own colors`,
+  LAYOUT_STICKY_CLIPPED: (where) =>
+    `Let the sticky element in ${where} stick while the page scrolls: a container around it hides its overflow. Set that container’s Overflow to Clip, so it still trims what spills over its edges`,
+  LAYOUT_ABSOLUTE_UNANCHORED: (where) =>
+    `Place the absolutely positioned element in ${where} against its container rather than the whole page, by making the container around it Relative`,
+  LAYOUT_SPAN_OVERFLOW: (where) =>
+    `Make the grid item in ${where} fit the columns of its grid, by lowering its column span or start or by giving the grid more columns, without squeezing the other items`
+};
+
+/**
+ * A theme colour pair too faint to read (pipeline/accessibility's COLOR_CONTRAST_LOW): the site's colours are changed,
+ * in the palette it names, for the pair the theme sets.
+ */
+function forPalette(state: ProjectState, d: Diagnostic): SeoHandoff | null {
+  if (d.owner) return null;
+  const place = contrastPlaceOf(d.site);
+  const pair = place ? getTheme(state.site.themeId).contrastPairs?.find((p) => p.id === place.pairId) : undefined;
+  if (!place || !pair) return null;
+  const min = /below the ([\d.]+):1/.exec(d.message)?.[1];
+  const palette = hasDarkPalette(state.tokens) ? ` in the ${place.scheme} palette` : '';
+  return site(
+    `Change the site’s colors so ${quoted(pair.use)} is readable${palette}, reaching ${min ? `a contrast of at least ${min}:1` : 'the contrast WCAG 2.2 AA asks for'}, keeping the site’s look as close as it can`
+  );
+}
+
 const SAMPLE_TEXT_CODES: ReadonlySet<string> = new Set(['SAMPLE_STARTER_COPY', 'SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB']);
 
 const NO_FACTS = 'without inventing names, prices or other facts';
 
 /**
- * The request for one Project health warning, or null when it isn't the AI's to settle: only words it can write (a
- * description of a picture, a name for a control, a heading's words or level, copy in place of the sample's). `places`
- * is how many elements of its page the same warning is about, when they are listed as one.
+ * The request for one Project health warning, or null when it isn't the AI's to settle: words it can write (a
+ * description of a picture, a name for a control, a heading's words or level, copy in place of the sample's), and the
+ * design it can change (colours too close to read, a layout guardrail, #5307). `places` is how many elements of its page
+ * the same warning is about, when they are listed as one.
  */
 export function diagnosticHandoff(state: ProjectState, d: Diagnostic, places = 1): SeoHandoff | null {
   try {
@@ -242,7 +280,9 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
       : null;
   }
   if (d.code.startsWith('HEADING_')) return forHeading(state, d);
-  const request = own(ELEMENT_REQUESTS, d.code);
+  if (d.code === CONTRAST_CODE) return forPalette(state, d);
+  const design = own(DESIGN_REQUESTS, d.code);
+  const request = design ?? own(ELEMENT_REQUESTS, d.code);
   if ((!request && !sample) || !d.owner || !d.nodeId) return null;
   // A card showing its page's own sharing image: what describes it is the library's, which the AI can't change.
   if (d.code === 'ALT_MISSING' && d.message.includes('card shows its page’s sharing image')) return null;
@@ -258,7 +298,8 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
   const text = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
   if (!page) return site(text);
-  return places > 1
+  // A design warning may be settled around the element, so it is asked of the page, which the element is named on.
+  return places > 1 || design
     ? { mode: 'edit', scope: 'page', pageId: page.id, text }
     : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
 }
