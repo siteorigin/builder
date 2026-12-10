@@ -322,14 +322,11 @@ function restoreCaret(e) {
   s.addRange(r);
   s.extend(...focus);
 }
-/** How long an edit whose element the page took away waits for the page to show it again (carryEdit). */
-const CARRY_WAIT_MS = 100;
 /**
  * The page re-rendered the element being edited for an update that left its text as the edit began on it: the save of
  * the text edited just before it, reaching the page as the author types on in the next (#5297). The edit carries on in
  * the element the page shows in its place, the same copy of the same text, with what was typed in it and the caret and
- * the keyboard where they were. 'wait' while the page has taken the text away without showing it again yet: the next
- * change to the page, or a moment later, decides. False when it cannot carry on, and the edit ends as it did: the
+ * the keyboard where they were. False when it cannot carry on, and the edit ends as it did: the
  * keyboard was elsewhere (the toolbar, a field, another window), the update changed this text too (what was typed is
  * checked against it), the page shows other copies now or none that takes the keyboard, a composition or the link field
  * is open.
@@ -340,52 +337,36 @@ export function carryEdit() {
   const at = document.activeElement;
   if (!document.hasFocus() || (at && at !== document.body && at !== document.documentElement)) return false;
   const all = findAll(e.desc);
-  if (all.length < e.copies && Date.now() < (e.waitUntil ??= Date.now() + CARRY_WAIT_MS)) {
-    if (!e.waitTimer)
-      e.waitTimer = setTimeout(() => {
-        e.waitTimer = 0;
-        if (bridge.editing !== e) return;
-        // The page put the element itself back: it takes the keyboard again, where it had it.
-        if (e.el.isConnected && !markMoved(e)) {
-          e.el.focus({ preventScroll: true });
-          if (document.activeElement === e.el) return void restoreCaret(e);
-        }
-        if (e.el.isConnected || !carryEdit()) commitEdit(true);
-      }, CARRY_WAIT_MS);
-    return 'wait';
-  }
   const next = all.length === e.copies ? all[e.nth] : null;
   if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
     return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
-  const same = () =>
-    next.isConnected &&
-    (!e.desc.bind || next.getAttribute(TEXT_ATTR) === e.desc.bind) &&
-    (e.base == null ? next.innerHTML === e.original : editedForm(next, e.rich) === e.base);
-  if (!same()) return false;
+  if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;
   const outline = e.outline;
   const spellcheck = next.getAttribute('spellcheck');
-  const cursor = next.style.cursor;
+  const cursor = [next.style.getPropertyValue('cursor'), next.style.getPropertyPriority('cursor')];
   takeTyping(next);
   next.focus({ preventScroll: true });
   // Shown where it cannot take the keyboard (inside something the page made inert), or changed by the page as it took
-  // it: the edit ends, and the element is as the page made it.
-  if (document.activeElement !== next || !same()) {
+  // it (its markup or its marker, not how focus styles it): the edit ends, and the element is as the page made it.
+  if (
+    document.activeElement !== next ||
+    !next.isConnected ||
+    next.innerHTML !== own ||
+    (!!e.desc.bind && next.getAttribute(TEXT_ATTR) !== e.desc.bind)
+  ) {
     next.removeAttribute('contenteditable');
     if (spellcheck === null) next.removeAttribute('spellcheck');
     else next.setAttribute('spellcheck', spellcheck);
     for (const [p, value, priority] of e.outline)
       if (value) next.style.setProperty(p, value, priority);
       else next.style.removeProperty(p);
-    next.style.cursor = cursor;
+    next.style.setProperty('cursor', ...cursor);
     e.outline = outline;
     return false;
   }
-  clearTimeout(e.waitTimer);
-  e.waitTimer = 0;
-  e.waitUntil = undefined;
   const old = e.el;
   const toolbar = !!bridge.toolbar;
   if (toolbar) closeToolbar();
@@ -694,7 +675,6 @@ function endEdit() {
   // edit a second time.
   listen(el, false);
   document.removeEventListener('selectionchange', noteCaret);
-  clearTimeout(bridge.editing.waitTimer);
   clearTimeout(checkpointTimer);
   checkpointTimer = 0;
   el.removeAttribute('contenteditable');
