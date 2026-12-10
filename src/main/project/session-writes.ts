@@ -505,16 +505,21 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     // Still gone, and nothing else: a file back there (even as it was) is never removed with the component.
     if (opts.absent?.has(path)) {
       if (disk === null && !nextDocs.has(path)) return true;
-      throw new DiskConflictError(path, true);
+      throw new DiskConflictError(path);
     }
     const target = nextDocs.get(path);
     const already =
       (!session.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
-    if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path, true);
+    if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
     return true;
   };
   // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
-  for (const path of touched) await unchangedOnDisk(path);
+  // Checked here, before the change does anything, a conflict leaves everything as it was (it is checked again as each
+  // file is replaced, once something may have been).
+  for (const path of touched)
+    await unchangedOnDisk(path).catch((e: unknown) => {
+      throw e instanceof DiskConflictError ? new DiskConflictError(e.path, true) : e;
+    });
   // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
   for (const f of opts.runFiles ?? [])
     if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path, true);

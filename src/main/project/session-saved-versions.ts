@@ -2882,7 +2882,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
     if (e instanceof DiskConflictError) {
       // Refused before the save did anything (a document on disk is neither what the project holds nor what this
       // leaves there): presses sent together may take fewer steps instead.
-      if (reach && !crossed && e.untouched) reach.write = false;
+      if (reach && !crossed && e.untouched && !session.unsettled) reach.write = false;
       return { ok: false, revision: session.revision, error: session.diskConflict(e) };
     }
     throw e;
