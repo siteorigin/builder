@@ -130,7 +130,14 @@ describe('the collection table view', () => {
         authors: [{ credit: 'Zoe Hart' }],
         terms: { categories: ['homes'], tags: ['light', 'calm'] }
       },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', authors: [{ credit: 'Ada Lee' }], terms: { categories: ['advice'] } },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_two',
+        title: 'Two',
+        authors: [{ credit: 'Ada Lee' }],
+        terms: { categories: ['advice'] }
+      },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_three', title: 'Three', authors: null }
     ] as EditOperation[]);
     const posts = s.collections.posts;
@@ -162,7 +169,9 @@ describe('the collection table view', () => {
     expect(order('terms.categories', 'asc')).toEqual(['en_two', 'en_one', 'en_three']);
     // A record shows no byline until one of its entries credits someone; the menu has no groupings.
     expect(entryColumns(s.collections.menu).some((c) => c.kind === 'author' || c.kind === 'terms')).toBe(false);
-    const credited = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', authors: [{ credit: 'Chef' }] } as EditOperation]);
+    const credited = run(s, [
+      { type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', authors: [{ credit: 'Chef' }] } as EditOperation
+    ]);
     expect(entryColumns(credited.collections.menu).map((c) => c.key)).toContain('author');
   });
 

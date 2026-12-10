@@ -594,7 +594,9 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     const cue = (entry: string, col: number) =>
       cell(entry, col)
         .locator('.entry-cell-cue')
-        .evaluateAll((els) => els.map((e) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(e).opacity));
+        .evaluateAll((els) =>
+          els.map((e) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(e).opacity)
+        );
     expect(await cue(ORDER[1], role)).toEqual(['0']);
     await cell(ORDER[1], role).hover();
     await expect.poll(() => cue(ORDER[1], role)).toEqual(['1']);
