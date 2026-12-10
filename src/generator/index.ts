@@ -203,6 +203,7 @@ export {
   splitsRouteCss
 } from './style-rules';
 import { withEmptyListCue } from './markup';
+import { withScrollMotionHold } from './scroll-motion';
 export {
   stateActionWorks,
   keptPanels,
@@ -462,7 +463,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
     if (def.kind === 'managed' && def.tree)
       put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
     else if (def.kind === 'code' && def.source)
-      put(defFile(def), () => (opts.instrument ? withEmptyListCue(def, def.source!) : def.source!));
+      put(defFile(def), () => (opts.instrument ? withScrollMotionHold(withEmptyListCue(def, def.source!)) : def.source!));
   }
   // While the site declares WebMCP tools, each contact form's code that can declare one has a copy that does, which the
   // visitor's website places (see generator/webmcp.ts). Never in the editor's preview, and never with WebMCP off.

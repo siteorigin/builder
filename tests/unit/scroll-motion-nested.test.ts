@@ -52,12 +52,15 @@ const el = (id: string, children: string[] = [], extra: Partial<ElementNode> = {
 function site(): ProjectState {
   const s = createStarterState('business', 'Card Studio', false);
   const nodes: GraphNode[] = [
-    el('c_root', ['c_body', 'c_list', 'c_slot']),
+    el('c_root', ['c_body', 'c_list', 'c_slot', 'c_track']),
     el('c_body'),
     { id: 'c_list', kind: 'repeat', list: { $prop: 'items' }, children: ['c_item'] },
     el('c_item'),
     { id: 'c_slot', kind: 'slot', slot: 'extra', children: ['c_fallback'] },
-    el('c_fallback')
+    el('c_fallback'),
+    // A carousel's track, which scrolls sideways, and a slide in it.
+    el('c_track', ['c_slide'], { tag: 'ul', carousel: true }),
+    el('c_slide', [], { tag: 'li' })
   ];
   const def: ComponentDefinition = {
     schemaVersion: 1,
@@ -120,11 +123,20 @@ describe('where scroll motion plays (#5379)', () => {
       n_row: 'nested'
     });
     // The design's outer root is where its placement's entrance plays: never a place of its own.
+    // Nor does a slide inside a carousel's track: the track scrolls sideways, so the slide's view timeline would be the
+    // track's, which the page's scroll never moves. The track itself moves as any container.
     expect(Object.fromEntries(scrollMotionPlaces('component', s.components[DEF].tree!))).toEqual({
       c_body: 'nested',
       c_item: 'nested',
-      c_fallback: 'nested'
+      c_fallback: 'nested',
+      c_track: 'nested'
     });
+    // Content a design gives a placement inside it, through that placement's slot, is the design's own and moves.
+    const outer = structuredClone(s.components[DEF].tree!);
+    outer.nodes.c_inner = { id: 'c_inner', kind: 'instance', definitionId: DEF, props: {}, slots: { extra: ['c_given'] } } as never;
+    outer.nodes.c_given = el('c_given');
+    (outer.nodes.c_root as ElementNode).children.push('c_inner');
+    expect(scrollMotionPlaces('component', outer).get('c_given')).toBe('nested');
     // The header, the footer and a collection's layouts take none.
     for (const kind of ['shell', 'template', 'archive']) expect(scrollMotionPlaces(kind, s.pages[HOME]).size).toBe(0);
   });
@@ -154,6 +166,16 @@ describe('where scroll motion plays (#5379)', () => {
       );
     expect(refused(s, setMotion(design, 'c_root', FADE))).toMatch(/outer container is where its placement’s entrance plays/);
     expect(refused(s, setMotion(design, 'c_list', FADE))).toMatch(/Only containers/);
+    expect(refused(s, setMotion(design, 'c_slide', FADE))).toMatch(/sits inside a carousel, which scrolls sideways/);
+    // A malformed value is refused on a design as on a page.
+    expect(refused(s, setMotion(design, 'c_body', { ...FADE, end: 0 }))).toMatch(/start must be less than end/);
+    // The header and footer and the layouts take none, cleared or set.
+    for (const owner of [
+      { kind: 'shell', id: 'header' },
+      { kind: 'template', id: 'posts' }
+    ] as OwnerRef[])
+      for (const motion of [FADE, null])
+        expect(refused(s, setMotion(owner, 'n', motion))).toMatch(/Only containers on a page or in a component’s design|Invalid/);
     // Clearing works anywhere, a value left on the root by hand included.
     const hand = structuredClone(s);
     designNode(hand, 'c_root').scrollMotion = FADE;
@@ -170,8 +192,10 @@ describe('where scroll motion plays (#5379)', () => {
       expect(refused(moving, setAppear(owner, id, 'lift'))).toMatch(/moves with the scroll/);
       const entering = applyOperations(s, [setAppear(owner, id, 'fade')]).state;
       expect(refused(entering, setMotion(owner, id, FADE))).toMatch(/already has an entrance/);
-      // `none` and clearing always work.
-      expect(applyOperations(moving, [setAppear(owner, id, 'none')]).state).toBeTruthy();
+      // `none` and clearing always work, and keep the motion.
+      const none = applyOperations(moving, [setAppear(owner, id, 'none')]).state;
+      const n = (owner.kind === 'page' ? none.pages[HOME] : none.components[DEF].tree!).nodes[id] as ElementNode;
+      expect(n).toMatchObject({ appear: 'none', scrollMotion: FADE });
     }
   });
 });
@@ -194,6 +218,10 @@ describe('the stylesheets (#5379)', () => {
       // One rule, whatever the number of placements or items: each drawn element has a view timeline of its own.
       expect(components.split(`${c}:not(:focus-within, a:focus-within ${c}) {`).length - 1).toBe(1);
       expect(css).not.toContain(c);
+      const at = components.indexOf(`${c}:not(`);
+      const rule = components.slice(at, components.indexOf('}', at));
+      expect(rule).toContain('animation-timeline: view();');
+      expect(rule).toContain(id === 'c_body' ? 'animation-range: entry 0% entry 60%;' : 'animation-range: entry 10% entry 70%;');
     }
     expect(components).toContain('@keyframes so-scroll-fade');
     expect(components).toContain('@keyframes so-scroll-rise');
@@ -243,6 +271,11 @@ describe('the stylesheets (#5379)', () => {
     expect(generateComponentsCss(hand)).not.toContain('so-scroll-');
     expect(resolveEntrance(hand, design, 'c_body')).toEqual({ preset: 'lift', source: 'node' });
     expect(resolveEntrance(hand, page, 'n_row')).toEqual({ preset: 'fade', source: 'node' });
+    const files = generateProject(hand);
+    const designSrc = [...files].find(([path, src]) => path.endsWith('.svelte') && src.includes('siteorigin/components/cmp_card/'))![1];
+    expect(designSrc.match(new RegExp(`<div [^>]*${nodeClass(hand.components[DEF], 'c_body')}[^>]*>`))?.[0]).toContain(
+      'data-appear="lift"'
+    );
     // A slide or a root left by hand plays nothing, and refuses no entrance.
     const left = structuredClone(s);
     designNode(left, 'c_root').scrollMotion = FADE;
@@ -265,14 +298,22 @@ describe('the stylesheets (#5379)', () => {
 
 describe('a page served as plain HTML (#5379)', () => {
   it('stays plain with its placements, slot and list moving: no script and no markup more, only the stylesheets’ rules', () => {
+    // Without the carousel, whose buttons need the page's script.
     const s = site();
+    const tree = s.components[DEF].tree!;
+    delete tree.nodes.c_track;
+    delete tree.nodes.c_slide;
+    (tree.nodes.c_root as ElementNode).children = ['c_body', 'c_list', 'c_slot'];
     expect(staticPageIds(s)).toContain(HOME);
     const moving = applyOperations(s, [
       setMotion(design, 'c_body', FADE),
       setMotion(design, 'c_item', RISE),
       // Not a scale: its preset's name is an icon's too, which the icon data takes in as it takes any string naming one.
-      setMotion(page, 'n_slotted', RISE)
+      setMotion(page, 'n_slotted', RISE),
+      setMotion(page, 'n_row', FADE)
     ]).state;
+    expect(siteRises(moving).map((r) => r.nodeId)).toEqual(['n_row', 'n_slotted']);
+    expect(designRises(moving).map((r) => r.nodeId)).toEqual(['c_body', 'c_item']);
     expect(staticPageIds(moving)).toContain(HOME);
     const before = generateProject(s);
     const after = generateProject(moving);
@@ -296,8 +337,27 @@ describe('a design converted to code (#5379)', () => {
     expect(css).toContain(`${c}:not(:focus-within, a:focus-within ${c}) {`);
     expect(css).toContain('@keyframes so-scroll-fade');
     expect(css).toContain('animation-name: so-scroll-fade;');
+    expect(css).toContain('animation-timeline: view();');
     // A design with nothing moving has none.
     expect(generateStandaloneComponent(site(), site().components[DEF])).not.toContain('so-scroll');
+  });
+
+  it('carries the motion through the conversion itself, held still in Edit only in the editor’s copy', () => {
+    const s = applyOperations(site(), [setMotion(design, 'c_body', FADE)]).state;
+    const converted = applyOperations(s, [
+      { type: 'component.convertToCode', owner: page, nodeId: 'n_a', name: 'Card copy' } as EditOperation
+    ]).state;
+    const copy = Object.values(converted.components).find((d) => d.kind === 'code' && d.name === 'Card copy')!;
+    expect(copy.source).toContain(
+      `:global(.${nodeClass(copy, 'c_body')}:not(:focus-within, a:focus-within .${nodeClass(copy, 'c_body')})) {`
+    );
+    expect(copy.source).toContain('@keyframes -global-so-scroll-fade');
+    const path = [...generateProject(converted).keys()].find((p) => generateProject(converted).get(p) === copy.source)!;
+    expect(path).toBeTruthy();
+    // The website's copy is the source as it is; the editor's holds the rule still in Edit.
+    const editor = generateProject(converted, { instrument: true }).get(path)!;
+    expect(editor).toContain(`:global(html:not([data-so-editing]) .${nodeClass(copy, 'c_body')}:not(`);
+    expect(editor.replace('html:not([data-so-editing]) ', '')).toBe(copy.source);
   });
 });
 
@@ -307,6 +367,13 @@ describe('the assistant (#5379)', () => {
     expect(selectionTakesScrollMotion(s, { owner: page, nodeId: 'n_row' })).toBe(true);
     expect(selectionTakesScrollMotion(s, { owner: page, nodeId: 'n_slotted' })).toBe(true);
     expect(selectionTakesScrollMotion(s, { owner: page, nodeId: 'n_a' })).toBe(false);
+    // One row picked in the canvas names the container every row is drawn from.
+    expect(selectionTakesScrollMotion(s, { owner: page, nodeId: 'n_row', itemId: 'it_1' })).toBe(true);
+    expect(scrollMotionRefusal([setMotion(page, 'n_row', FADE)], s, { owner: page, nodeId: 'n_row', itemId: 'it_1' }, true)).toBeNull();
+    // Another container than the one selected is refused.
+    expect(scrollMotionRefusal([setMotion(page, 'n_slotted', FADE)], s, { owner: page, nodeId: 'n_row' }, true)).toMatch(
+      /selected container only/
+    );
     const target = { owner: page, nodeId: 'n_row' };
     expect(scrollMotionRefusal([setMotion(page, 'n_row', FADE)], s, target, true)).toBeNull();
     expect(refused(s, setMotion(page, 'n_row', SLIDE))).toMatch(/can slide/);

@@ -81,15 +81,16 @@ export function pageRises(state: ProjectState, pageId: string): Rise[] {
  * `only` takes one design's alone, under its own ID (a design converted to code, whose copy is no design of the site's).
  */
 export function designRises(state: ProjectState, only?: ComponentDefinition): Rise[] {
-  if (only) return risesOf(only);
+  // A copy being converted to code is already `code`, and still holds the design's tree.
+  if (only) return risesOf(only, true);
   return Object.keys(state.components)
     .sort()
     .flatMap((id) => risesOf(state.components[id]));
 }
 
-/** The containers of one managed design that move with the scroll, by node (see designRises). */
-function risesOf(def: ComponentDefinition | undefined): Rise[] {
-  if (def?.kind !== 'managed' || !def.tree) return [];
+/** The containers of one managed design that move with the scroll, by node (see designRises); of any design with `anyKind`. */
+function risesOf(def: ComponentDefinition | undefined, anyKind = false): Rise[] {
+  if (!def?.tree || (def.kind !== 'managed' && !anyKind)) return [];
   const tree = def.tree;
   const places = scrollMotionPlaces('component', tree);
   return [...places.keys()].sort().flatMap((nodeId) => {
@@ -204,3 +205,18 @@ ${parts.join('\n')}
 
 /** The editor's frames start in Edit before the page is drawn, while something moves with the scroll (see preview-frame). */
 export { EDIT_HOLD_JS };
+
+/** A scroll motion rule a design converted to code keeps in its own <style> block, as scrollMotionCss wrote it. */
+const CONVERTED_RULE = /:global\(\.([A-Za-z0-9_-]+):not\(:focus-within, a:focus-within \.\1\)\)/g;
+
+/**
+ * Code converted from a design, as the editor's preview draws it: each scroll motion rule its <style> block kept as
+ * written (scrollMotionCss, `global`) holds still in Edit, as the design's own did. The website's copy is the source as
+ * it is, with nothing of the editor's; a rule the author has since rewritten is left as they wrote it.
+ */
+export function withScrollMotionHold(source: string): string {
+  return source.replace(
+    CONVERTED_RULE,
+    (_, c: string) => `:global(html:not([data-so-editing]) .${c}:not(:focus-within, a:focus-within .${c}))`
+  );
+}

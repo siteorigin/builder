@@ -1719,7 +1719,7 @@ export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollM
     fail(
       op.owner.kind === 'component' && tree.rootIds.includes(node.id)
         ? 'A design’s outer container is where its placement’s entrance plays: give scroll motion to a container inside it.'
-        : 'This container isn’t drawn anywhere, so it can’t move with the scroll.'
+        : 'This container can’t move with the scroll: nothing draws it, or it sits inside a carousel, which scrolls sideways.'
     );
   if (!presetPlaysAt(place, op.motion.preset))
     fail(

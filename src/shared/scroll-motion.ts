@@ -21,9 +21,9 @@
  * list, content a placement shows in a slot, and a container of a component's design (its own lists, a slot's fallback
  * and content it gives a placement inside it included). A slide needs the page's clip around it, so only an ordinary
  * container takes one. A design's outer root never takes scroll motion: it is the element a placement's entrance plays
- * on, so the two would both move it. Each element drawn has a view timeline of its own, so every placement of a design
- * and every item of a list moves as it alone scrolls into view. A collection's layout and the shared header or footer
- * take none.
+ * on, so the two would both move it, and nothing inside a carousel's track takes any, since the track scrolls
+ * sideways. Each element drawn has a view timeline of its own, so every placement of a design and every item of a list
+ * moves as it alone scrolls into view. A collection's layout and the shared header or footer take none.
  */
 import type { GraphNode, NodeTree } from './types';
 import { slotFallback } from './types';
@@ -169,8 +169,9 @@ export const scrollMotionOwner = (ownerKind: string): ownerKind is 'page' | 'com
 /**
  * Every container of `ownerKind`'s `tree` that can move with the scroll, and where it sits (ScrollMotionPlace): each
  * element drawn from the tree's top level, through containers, lists, a slot's fallback and the content a placement
- * shows in its slots. A design's outer root is the placement's own element, where its entrance plays, and takes none.
- * Nothing of another owner (a collection's layout, the header or footer) takes any.
+ * shows in its slots. A design's outer root is the placement's own element, where its entrance plays, and takes none;
+ * nor does anything inside a carousel's track, which scrolls sideways. Nothing of another owner (a collection's
+ * layout, the header or footer) takes any.
  */
 export function scrollMotionPlaces(ownerKind: string, tree: NodeTree): ReadonlyMap<string, ScrollMotionPlace> {
   const out = new Map<string, ScrollMotionPlace>();
@@ -186,6 +187,9 @@ export function scrollMotionPlaces(ownerKind: string, tree: NodeTree): ReadonlyM
     if (!n) return;
     if (n.kind === 'element') {
       if (ownerKind === 'page' || !roots.includes(id)) out.set(id, ordinary ? 'page' : 'nested');
+      // A carousel's track scrolls sideways, so what is inside it has no scroll of the page's to follow: its view
+      // timeline would be the track's, which never moves along the page. The track itself moves as any container.
+      if (n.carousel === true) return;
       if (Array.isArray(n.children)) for (const c of n.children) walk(c, ordinary);
     } else if (n.kind === 'repeat') {
       if (Array.isArray(n.children)) for (const c of n.children) walk(c, false);
