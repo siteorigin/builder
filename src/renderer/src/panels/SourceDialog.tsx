@@ -2650,6 +2650,8 @@ export function SourceDialog({
               <>
                 In Notion, open the database’s <strong>•••</strong> menu, then <strong>Manage data sources</strong>, and copy its ID. Connect
                 the integration whose token signs in to the database under <strong>••• → Connections</strong>, or Notion will not show it.
+                Each property is read at <code>properties.</code> and its name, such as <code>properties.Tags</code>; a date’s day at{' '}
+                <code>properties.Date.start</code>.
               </>
             )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
