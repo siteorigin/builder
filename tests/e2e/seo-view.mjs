@@ -1421,7 +1421,8 @@ await win.locator('.post-row', { hasText: 'Winter hours' }).click({ position: { 
 await eventually(async () =>
   assert.equal(await writerHolder.locator('.post-title-input').inputValue(), 'Winter hours', 'the writer holds Winter')
 );
-const writerSeo = writerHolder.locator('.post-seo');
+// The post's Search & sharing settings are beside the writer, in the Inspector (#5309).
+const writerSeo = win.locator('#dock-panel-inspect .post-entry-details .post-seo');
 await writerSeo.locator('.section-head').first().click();
 const writerField = (name) => writerSeo.getByLabel(name, { exact: true });
 assert.equal(await writerField('Search title').inputValue(), 'Winter hours by the river', 'the writer shows the title saved in the view');

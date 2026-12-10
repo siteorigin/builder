@@ -28,7 +28,7 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
-  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishControls, { keys: (k) => k, unpublished: false, unpublishedNote: "", compact: false })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }), h(PostInspectorHost)));',
+  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishControls, { keys: (k) => k, unpublished: false, unpublishedNote: "", compact: false })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }), h("div", { style: { position: "fixed", top: 0, right: 0, width: "320px", height: "100vh", overflow: "auto" } }, h(PostInspectorHost))));',
   '}',
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',

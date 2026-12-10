@@ -192,6 +192,7 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     await details().locator('[data-section="post-details"]').waitFor();
     // The host and the fields in it are the same ones after the dock comes back.
     await inPage(`document.querySelector('#editor-dock .post-entry-details').setAttribute('data-test-kept', '');`);
+    await details().locator('[data-section="post-details"] .section-head').click();
     const address = details().getByRole('textbox', { name: 'Address' });
     await address.fill('spring-open-studio-2027');
     // Put away by its shortcut while the field still has focus: the address is sent before the field is out of sight.
