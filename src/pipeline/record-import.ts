@@ -51,6 +51,7 @@ import {
   entryTarget,
   linkFromTarget,
   linkToTarget,
+  spanRuns,
   richTextToMarkdown,
   asPlainLine,
   withoutArticleForms
@@ -605,9 +606,11 @@ function referenceCell(state: ProjectState, schema: ReferenceFieldSchema, cell: 
  * Framer's), or a whole document's.
  */
 const HTML_START =
-  /^<(?:html|body|p|div|h[1-6]|ul|ol|blockquote|figure|table|pre|section|article|header|footer|aside|main|hr|br|img|span|strong|b|em|i|u|a|code|small|sup|sub|s|del|ins|mark)(?:\s[^<>]*)?\/?>/i;
+  /^<(?:html|body|p|div|h[1-6]|ul|ol|blockquote|figure|table|pre|section|article|header|footer|aside|main|hr|br|img|span|strong|b|em|i|u|a|code|small|sup|sub|s|del|ins|mark)(?:\s+[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=`]+))?)*\s*\/?>/i;
 /** The furthest into a cell its first tag is looked for: an opening tag with its attributes is far shorter. */
 const HTML_START_READ = 4096;
+/** The most characters an HTML cell's links' addresses may add up to, each counted as often as it is stored. */
+const MAX_CELL_LINK_CHARS = 100_000;
 
 /**
  * Whether a formatted text cell is HTML rather than Markdown (#5394): it starts with the whole opening tag of an element
@@ -674,6 +677,16 @@ function htmlCellText(
     // The reader's own limit ("it is too long to read."), said at the cell.
     return refuse((e as Error).message.replace(/\.$/, ''));
   }
+  // A link around many runs of formatting is kept by each of them: its address counts each time, as it is stored. The
+  // field's own limit counts only its words.
+  let addresses = 0;
+  for (const b of blocks)
+    for (const run of spanRuns(b))
+      for (const sp of run)
+        if (sp.link && (addresses += linkToTarget(sp.link, state.pages).length) > MAX_CELL_LINK_CHARS)
+          return refuse(
+            `its links’ addresses add up to more than ${MAX_CELL_LINK_CHARS.toLocaleString('en')} characters, the most a field’s text keeps`
+          );
   return later ? richTextToMarkdown(blocks, state.pages, plainAs) : blocks;
 }
 
@@ -1081,13 +1094,15 @@ export function planRecordImport(
   };
   // Whether a site address is an entry a row before `row` makes, by its slug (#5394): an HTML cell's link to one waits
   // until it is made. A slug the file gives belongs to its row; one made from a title, to a row already planned.
+  // Only an address written as the entry's own is, with no section or query, which the engine reads as written.
   const madeBefore = (row: number) =>
     prefix === undefined
       ? undefined
       : (path: string) => {
-          const route = lower(normalizeRoute(path.split(/[?#]/)[0]));
-          const slug = route.slice(prefix.length, -1);
-          return route.startsWith(lower(prefix)) && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
+          const m = /^(\/[A-Za-z0-9/_-]*?)\/?$/.exec(path);
+          if (!m || !lower(`${m[1]}/`).startsWith(lower(prefix))) return false;
+          const slug = lower(m[1].slice(prefix.length));
+          return !slug.includes('/') && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
         };
   rows.forEach((cells, row) => {
     if (refused.has(row)) return;

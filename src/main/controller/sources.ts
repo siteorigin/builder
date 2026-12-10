@@ -296,7 +296,7 @@ export class SourceCoordinator {
     const before = now();
     if (before) return before;
     // The table as the file reader makes one, and a choice for each column of it: anything else is no review's.
-    const c = s.state.collections[collectionId];
+    const c = Object.hasOwn(s.state.collections, collectionId) ? s.state.collections[collectionId] : undefined;
     const targets = new Set<string>(c ? recordTargets(c) : []);
     const chosen = request.mapping.filter((t): t is string => t !== null);
     if (
@@ -307,7 +307,9 @@ export class SourceCoordinator {
       table.rows.some((r) => r.length > table.columns.length) ||
       (table.rowNumbers !== undefined && table.rowNumbers.length !== table.rows.length) ||
       chosen.some((t) => !targets.has(t)) ||
-      new Set(chosen).size !== chosen.length
+      new Set(chosen).size !== chosen.length ||
+      // No more than a file the reader takes could hold, its cells written out (quotes and escapes at most doubling it).
+      JSON.stringify(table.rows).length > 3 * MAX_RECORD_FILE_BYTES
     )
       return { ok: false, message: 'The import can’t be read as the review gave it, so nothing was imported. Review it again.' };
     const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, { newStatus });
@@ -424,8 +426,12 @@ export class SourceCoordinator {
           const guard = () =>
             abort.signal.aborted ? { code: 'CANCELLED' as const, message: 'The import was called off.', recoverable: true } : null;
           const r = await this.peers.editing.apply({ operations, expectedRevision }, { opening, label, guard });
+          // Turned away by the guard: said by no one, as the review is closed. Any other refusal is said, even after
+          // Cancel, since the change may have gone further than the guard could stop.
           if (!r.ok)
-            return abort.signal.aborted ? canceled : { ok: false, message: r.error?.message ?? 'The records could not be imported.' };
+            return abort.signal.aborted && r.error?.code === 'CANCELLED'
+              ? canceled
+              : { ok: false, message: r.error?.message ?? 'The records could not be imported.' };
           // Their words are written once they have landed (#4269), as any imported picture's are.
           this.peers.assets.admitAlt(s, added, altRoute);
           return { ...r, ok: true, workspaceKey: opening, ...counts, pictures: added.length };

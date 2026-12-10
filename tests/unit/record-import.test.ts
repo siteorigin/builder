@@ -1767,11 +1767,16 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     const p = plan(s, [
       header,
       ['Tag', 'tag', '<p is the opening tag of a paragraph', ''],
-      ['Page', 'page', '<!DOCTYPE html>\n<html><body><p>From a <em>whole</em> page</p></body></html>', '']
+      ['Page', 'page', '<!DOCTYPE html>\n<html><body><p>From a <em>whole</em> page</p></body></html>', ''],
+      ['Quoted', 'quoted', '<p title="2 < 3">Less</p>', ''],
+      ['Open', 'open', '<p title="2 > 1, and the rest', '']
     ]);
     expect(p.problems).toEqual([]);
     expect(summaryOf(s, p, 'tag')).toEqual([{ type: 'p', spans: [{ text: '<p is the opening tag of a paragraph' }] }]);
     expect(summaryOf(s, p, 'page')).toEqual([{ type: 'p', spans: [{ text: 'From a ' }, { text: 'whole', em: true }, { text: ' page' }] }]);
+    // An attribute's quotes hold what they hold: a tag ends at its own angle bracket.
+    expect(summaryOf(s, p, 'quoted')).toEqual([{ type: 'p', spans: [{ text: 'Less' }] }]);
+    expect(summaryOf(s, p, 'open')).toEqual([{ type: 'p', spans: [{ text: '<p title="2 > 1, and the rest' }] }]);
   });
 
   it('writes text that starts as a tag into the collection’s file so that it reads back as words', () => {
@@ -1797,7 +1802,9 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     const p = plan(s, [
       header,
       ['Clay', 'clay', '<p>Then <a href="/courses/soil/">the soil course</a>.</p>', ''],
-      ['Soil', 'soil', '<p>Read <a href="/courses/clay">the clay course</a> first.</p>', '']
+      ['Soil', 'soil', '<p>Read <a href="/courses/clay">the clay course</a> first.</p>', ''],
+      // A section of an entry's page is no link an entry keeps, nor is an address the engine would not read as written.
+      ['Silt', 'silt', '<p><a href="/courses/clay#beds">Beds</a> and <a href="/courses/cl%61y/">clay</a>.</p>', '']
     ]);
     expect(p.problems).toEqual([]);
     const after = apply(s, p);
@@ -1810,6 +1817,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     ]);
     // The engine makes the entries in the file's order: Soil is not there yet as Clay is made.
     expect(made('clay').values?.summary).toEqual([{ type: 'p', spans: [{ text: 'Then the soil course.' }] }]);
+    expect(made('silt').values?.summary).toEqual([{ type: 'p', spans: [{ text: 'Beds and clay.' }] }]);
   });
 
   it('says an HTML cell too long to read at its column, and reads cells that would be slow to read at once', () => {
@@ -1817,6 +1825,14 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     const long = plan(s, [header, ['Long', 'long', `<p>${'<br>'.repeat(200_001)}</p>`, '']]);
     expect(long.problems).toEqual(['Row 2, summary: it is too long to read.']);
     expect(long.columnProblems[2]).toBe(1);
+    // A link kept by each run of formatting inside it is stored as often: its address counts each time.
+    const wide = plan(s, [
+      header,
+      ['Wide', 'wide', `<p><a href="https://example.com/${'a'.repeat(5000)}">${'<b>x</b><i>y</i>'.repeat(30)}</a></p>`, '']
+    ]);
+    expect(wide.problems).toEqual([
+      'Row 2, summary: its links’ addresses add up to more than 100,000 characters, the most a field’s text keeps.'
+    ]);
     // Each read in one pass: a long email address, a long run of spaces in code, and many lists one after another.
     const timed = (cell: string) => {
       const started = Date.now();

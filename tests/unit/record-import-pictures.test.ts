@@ -299,6 +299,10 @@ describe('importing records with pictures by their addresses', () => {
     expect(await c.importRecords({ ...req, mapping: at(3, 'field:titel') })).toEqual(refused);
     expect(await c.importRecords({ ...req, mapping: at(3, 'title') })).toEqual(refused);
     expect(await c.importRecords({ ...req, table: { ...req.table, rows: [[...req.table.rows[0], 'one more']] } })).toEqual(refused);
+    expect(await c.importRecords({ ...req, collectionId: 'constructor' })).toEqual(refused);
+    // Larger than any file the reader takes.
+    const huge = req.table.rows[0].map((v, i) => (i === 3 ? 'x'.repeat(13_000_000) : v));
+    expect(await c.importRecords({ ...req, table: { ...req.table, rows: [huge] } })).toEqual(refused);
     expect(await c.importRecords(req)).toMatchObject({ ok: true, creates: 1 });
   });
 

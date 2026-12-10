@@ -255,7 +255,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           .catch((e: Error) => ({ ok: false as const, message: `The records couldn’t be imported: ${e.message}`, problems: undefined }));
         setDownloading(null);
         if (!got.ok) {
-          if (gone.current) return;
+          // Closed meanwhile: a refusal that says something (a save that failed as it was called off) is still said.
+          if (gone.current) return void (got.message && toast(got.message, 'error'));
           if (got.problems?.length) setPictureProblems({ plan: planned, problems: got.problems });
           else if (got.message) toast(got.message, 'error');
           return;
