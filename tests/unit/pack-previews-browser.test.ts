@@ -576,10 +576,11 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(shorter.alt).toBe(`Foundation: the top part of the ${kit.pages[0].title} page of its Business site kit, at desktop width.`);
       const picture = await sharp(cut.captures!.bytes.get(home.file)!).metadata();
       expect([picture.width, picture.height]).toEqual([shorter.width, shorter.height]);
-      // A page that fits is drawn whole, and says so.
-      const fitting = cut.captures!.list.filter((x) => x.height < 1500 * density);
-      expect(fitting.length).toBeGreaterThan(0);
-      for (const c of fitting) expect(c.cut, c.file).toBe(false);
+      // A page that fits is drawn whole, and says so: the phone's, whose limits did not change, as they were.
+      const phones = cut.captures!.list.filter((x) => x.viewport === 'phone');
+      expect(phones.length).toBe(kit.pages.length);
+      expect(phones).toEqual(whole.captures!.list.filter((x) => x.viewport === 'phone'));
+      for (const c of phones) expect(c.cut, c.file).toBe(false);
     } finally {
       desktop.maxHeight = allowed;
     }
