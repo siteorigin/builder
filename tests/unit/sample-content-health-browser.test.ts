@@ -152,10 +152,12 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(contacts.map((d) => d.code)).toEqual(['SAMPLE_CONTACT', 'SAMPLE_CONTACT', 'SAMPLE_CONTACT']);
     // The starter's contact details are review before publishing, not warnings; its sample content is counted under its own heading.
     expect(await review().count()).toBe(contacts.length);
-    expect(await items().count()).toBe(found.length);
     expect(await panel().locator('h3').textContent()).toBe(`Sample content ${found.length}`);
-    // So many places are folded to their names and counts, each item still offering a way to keep it.
-    expect(await panel().locator('.sample-keep').count()).toBe(found.length);
+    // So many places are folded to their names and counts, which add up to every item, and draw none of their items
+    // until opened (#5315).
+    const counts = await panel().locator('.sample-area-toggle .health-count').allTextContents();
+    expect(counts.reduce((n, c) => n + Number(c), 0)).toBe(found.length);
+    expect(await items().count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Keep as is' }).count()).toBe(0);
     expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('false');
     await toggle('Home page').click();
@@ -471,9 +473,53 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
 
   it('offers no keeping in a project open read-only', async () => {
     await open(true);
-    expect(await items().count()).toBe(found.length);
+    await toggle('Home page').click();
+    await expect.poll(() => items().count()).toBeGreaterThan(0);
     expect(await panel().locator('.sample-keep').count()).toBe(0);
     expect(await panel().getByRole('button', { name: /^Keep/ }).count()).toBe(0);
     expect(await panel().locator('.health-note').textContent()).toContain('You can replace or keep them once the project is editable.');
+  });
+
+  it('keeps what a large site’s findings draw bounded, the rest a Show more away (#5315)', async () => {
+    // The stress test's 62 warnings beside the starter's 95 sample items: each a warning of its own, on the Home page.
+    const images = validateState(state).filter((d) => d.code === 'IMAGE_UNFILLED');
+    const extra = Array.from({ length: 62 - images.length }, (_, i) => ({ ...images[0], message: `${images[0].message} (${i + 1})` }));
+    const samples = found;
+    expect(samples).toHaveLength(95);
+    await open(false, { diagnostics: [...found, ...images, ...extra] });
+    // Every finding is still counted.
+    expect(await page.locator('[data-group="warnings"] h3 .health-count').textContent()).toBe('62');
+    expect(await panel().locator('h3').textContent()).toBe('Sample content 95');
+    // Only the first rows are drawn, and no folded place's items: the dialog stays a few hundred elements, not thousands.
+    expect(await warnings().count()).toBe(20);
+    expect(await items().count()).toBe(0);
+    const size = () => page.evaluate(() => document.querySelector('.modal')!.querySelectorAll('*').length);
+    expect(await size()).toBeLessThan(1500);
+    const more = page.getByRole('button', { name: 'Show more warnings' });
+    expect(await page.locator('[data-group="warnings"] .health-more-count').textContent()).toBe('20 of 62 shown');
+    // Show more adds the next rows, and focus goes to the first of them.
+    await more.press('Enter');
+    await expect.poll(() => warnings().count()).toBe(40);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-item'))).toBe('finding:w:20');
+    await more.click();
+    await more.click();
+    // The last of them: the button goes, and focus is on the first row it added.
+    await expect.poll(() => warnings().count()).toBe(62);
+    expect(await more.count()).toBe(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-item'))).toBe('finding:w:60');
+    // A place opened lists its first items, and its others on request.
+    const home = Number(await toggle('Home page').locator('.health-count').textContent());
+    expect(home).toBeGreaterThan(20);
+    await toggle('Home page').click();
+    await expect.poll(() => items().count()).toBe(20);
+    expect(await size()).toBeLessThan(2500);
+    await panel()
+      .getByRole('button', { name: /^Show more on the Home page/ })
+      .click();
+    await expect.poll(() => items().count()).toBe(Math.min(40, home));
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('health-row'))).toBe(true);
+    // Folded again, it draws none.
+    await toggle('Home page').click();
+    await expect.poll(() => items().count()).toBe(0);
   });
 });
