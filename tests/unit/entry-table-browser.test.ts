@@ -178,6 +178,12 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     page
       .locator('tr[data-entry]')
       .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.entry));
+  /** Two frames of the page's, so what a frame does has been drawn. */
+  const frames = () =>
+    page.evaluate(() => {
+      const g = globalThis as unknown as { requestAnimationFrame(f: () => void): number };
+      return new Promise<void>((r) => g.requestAnimationFrame(() => g.requestAnimationFrame(r)));
+    });
   const toTable = async () => {
     await page.getByRole('radio', { name: 'Table' }).click();
     await grid().waitFor();
@@ -281,7 +287,14 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
     expect(await batches()).toHaveLength(2);
     expect(await focused()).toEqual({ entry: ORDER[2], col: role, editor: true });
+    // Left for the find, it keeps the other change, its editor still open with the value typed.
+    await page.locator('input[aria-label^="Find "]').focus();
+    await frames();
+    expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
+    expect(await batches()).toHaveLength(2);
+    expect(await cell(ORDER[2], role).locator('input').inputValue()).toBe('Thrower');
     // Saved again, knowingly, it replaces it.
+    await cell(ORDER[2], role).locator('input').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
     // Opened and left as it was, nothing is sent, whether by Enter or by leaving it.

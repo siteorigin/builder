@@ -62,6 +62,8 @@ interface Editing {
   initial: string;
   /** What the cell held as stored when its editing began (cellStored): changed meanwhile, the save is refused. */
   from: unknown;
+  /** Refused as changed meanwhile: only saving again on purpose (Enter, Tab) replaces it, never a blur. */
+  conflicted?: boolean;
   error?: string;
   busy?: boolean;
   /** Each edit's own, so an answer to an earlier one never closes a later. */
@@ -207,18 +209,9 @@ export function EntryTable({
     expected?: { value: unknown },
     wanted: () => boolean = () => true
   ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown } }> => {
-    // A draft dated after today is asked about once, before anything is planned to send.
+    // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
-    if (column === 'status' && input === 'published') {
-      const s = getState().snapshot;
-      const e = s?.state.collections[collectionId]?.entries[entryId];
-      const q = e && e.draft !== false ? futurePublishQuestion(e.publishedAt, noun, language, todayDate(), boundSite(getState())) : null;
-      if (q) {
-        asked = q.subject ?? '';
-        if ((await confirmDialog(q)) !== true) return { done: false };
-      }
-    }
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let tries = 0; tries < 2;) {
       if (!live.current || !wanted()) return { done: false };
       const s = getState().snapshot;
       if (!s || s.workspaceKey !== opening) return { done: false };
@@ -228,16 +221,22 @@ export function EntryTable({
         return { done: false, reason: plan.gone ? undefined : plan.reason, conflict: plan.conflict };
       }
       if (!plan.ops.length) return { done: true };
-      if (asked !== null) {
+      if (column === 'status' && input === 'published') {
         const e = s.state.collections[collectionId]?.entries[entryId];
         const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
+        if (q && asked === null) {
+          asked = q.subject ?? '';
+          if ((await confirmDialog(q)) !== true) return { done: false };
+          continue;
+        }
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
-        if ((q?.subject ?? '') !== asked)
+        if (asked !== null && (q?.subject ?? '') !== asked)
           return {
             done: false,
             reason: `The ${noun}’s date changed meanwhile, so it was not published. Choose Published again to check it.`
           };
       }
+      tries++;
       const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
       // Refused by the project (said in its own words, in a toast): the value stays to try again.
       if (!r) return { done: false, reason: NOT_SAVED };
@@ -273,8 +272,14 @@ export function EntryTable({
 
   /** Focus on a cell after a save, or on what took its row's place when that row has gone meanwhile. */
   const land = (row: string, col: number, fallback: string) => {
-    const now = idsRef.current;
-    const at = now.includes(row) ? row : now.includes(fallback) ? fallback : now[Math.min(Math.max(0, ids.indexOf(row)), now.length - 1)];
+    const now = new Set(idsRef.current);
+    // The row asked for, else the one saved; both gone, the nearest still shown after it in the order it had, else before.
+    const was = ids.indexOf(row);
+    const at = now.has(row)
+      ? row
+      : now.has(fallback)
+        ? fallback
+        : (ids.slice(was + 1).find((id) => now.has(id)) ?? [...ids.slice(0, Math.max(0, was))].reverse().find((id) => now.has(id)));
     if (at) focusCell(at, col);
   };
 
@@ -285,6 +290,8 @@ export function EntryTable({
   const commit = async (move: 'down' | 'right' | 'left' | 'stay' | 'none') => {
     const ed = editingRef.current;
     if (!ed || ed.busy) return;
+    // Left after being told it changed meanwhile: what the other change holds is kept, the editor open with its value.
+    if (move === 'none' && ed.conflicted) return;
     const col = grid.findIndex((c) => c?.key === ed.column);
     const to = move === 'none' ? null : after(ed.entryId, col, move);
     const c = grid[col];
@@ -301,7 +308,14 @@ export function EntryTable({
       );
       if (!live.current || editingRef.current?.token !== ed.token) return;
       // Refused, its value kept to correct; changed meanwhile, saving again replaces what it holds now.
-      if (r.reason) return void setEditing({ ...ed, busy: false, error: r.reason, from: r.conflict ? r.conflict.now : ed.from });
+      if (r.reason)
+        return void setEditing({
+          ...ed,
+          busy: false,
+          error: r.reason,
+          from: r.conflict ? r.conflict.now : ed.from,
+          conflicted: !!r.conflict
+        });
     }
     setEditing(null);
     // Focus moves on only from a key pressed in the editor: never after a blur, which put it where the author wanted.

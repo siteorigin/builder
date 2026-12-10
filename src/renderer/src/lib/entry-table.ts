@@ -14,7 +14,6 @@ import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { richTextToPlain } from '@shared/richtext';
 import type { RichText } from '@shared/types';
-import { isEmptyPropValue } from '@shared/required';
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { MAX_POST_TITLE, type PostRow } from './posts';
 import { readNumberDraft } from './number-draft';
@@ -145,6 +144,9 @@ export function cellStored(collection: Collection, entry: EntryDoc, column: Entr
   const v = own(entry.values, column.field!);
   return v === null ? undefined : v;
 }
+
+/** A scalar cell with nothing in it: no value, or text of spaces alone (a choice's empty option, a date left out). */
+const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -378,7 +380,7 @@ export function cellPlan(
   const name = column.field!;
   const set = (v: unknown) => {
     // A required field emptied is refused, as the engine refuses it (one already empty may stay so).
-    if (schema.required && isEmptyPropValue(schema, v) && !isEmptyPropValue(schema, cellValue(collection, entry, column)))
+    if (schema.required && blank(v) && !blank(cellValue(collection, entry, column)))
       return { ok: false as const, reason: `${column.label} can’t be empty.` };
     return done({ values: { [name]: v } }, before !== undefined && sameValue(v, before));
   };

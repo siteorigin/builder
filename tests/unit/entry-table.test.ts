@@ -33,7 +33,7 @@ function site() {
       name: 'Menu',
       kind: 'structured',
       fields: {
-        dish: { type: 'string', label: 'Dish', default: '' },
+        dish: { type: 'string', label: 'Dish', default: '', maxLength: 40 },
         notes: { type: 'string', label: 'Notes', default: '', multiline: true },
         price: { type: 'number', label: 'Price', default: 0, min: 0, max: 100 },
         vegan: { type: 'boolean', label: 'Vegan', default: false },
@@ -138,6 +138,9 @@ describe('the collection table view', () => {
     const undated = listed.filter((id) => id !== 'en_soup' && id !== 'en_steak');
     expect(sorted(s, 'field.served', 'asc')).toEqual(['en_steak', 'en_soup', ...undated]);
     expect(sorted(s, 'field.served', 'desc')).toEqual(['en_soup', 'en_steak', ...undated]);
+    // No before Yes.
+    expect(sorted(s, 'field.vegan', 'asc').at(-1)).toBe('en_soup');
+    expect(sorted(s, 'field.vegan', 'desc')[0]).toBe('en_soup');
     // A choice in its options' order (Starter, Main, Dessert), not its labels'.
     const mains = listed.filter((id) => id === 'en_steak' || id === 'en_bread');
     expect(sorted(s, 'field.course', 'asc')).toEqual(['en_soup', ...mains, 'en_tart']);
@@ -203,7 +206,10 @@ describe('the collection table view', () => {
     // Lengths counted as the operation counts them, in UTF-16 units; a field with no limit of its own has the engine's.
     expect(plan('en_steak', 'title', '😀'.repeat(101))).toMatchObject({ ok: false });
     expect(plan('en_steak', 'title', '😀'.repeat(100))).toMatchObject({ ok: true });
-    expect(plan('en_steak', 'field.dish', 'x'.repeat(2001))).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.dish', 'x'.repeat(41))).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.dish', 'x'.repeat(40))).toMatchObject({ ok: true });
+    expect(plan('en_steak', 'field.notes', 'x'.repeat(2001))).toMatchObject({ ok: false });
+    expect(plan('en_steak', 'field.notes', 'x'.repeat(2000))).toMatchObject({ ok: true });
     // A required field is never emptied.
     expect(plan('en_steak', 'field.code', ' ')).toMatchObject({ ok: false });
     // A date field with a time takes one written after a space, as it reads.
@@ -234,6 +240,13 @@ describe('the collection table view', () => {
     const unset = cellStored(s.collections.menu, s.collections.menu.entries.en_bread, col(s, 'field.price'));
     expect(unset).toBeUndefined();
     expect(cellPlan(s, 'menu', 'en_bread', 'field.price', '3', { value: unset })).toMatchObject({ ok: true });
+    // The title and the date are guarded alike.
+    s = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_steak', title: 'Sirloin', updatedAt: '2026-04-04' }]);
+    expect(cellPlan(s, 'menu', 'en_steak', 'title', 'Rump', { value: 'Steak' })).toMatchObject({ ok: false, conflict: { now: 'Sirloin' } });
+    expect(cellPlan(s, 'menu', 'en_steak', 'date', '2026-05-05', { value: '' })).toMatchObject({
+      ok: false,
+      conflict: { now: '2026-04-04' }
+    });
   });
 
   it('lets the host change every scalar cell, a writing guest its drafts within its grant, and no one a source’s', () => {
@@ -262,6 +275,9 @@ describe('the collection table view', () => {
     expect(can(collaborator, 'en_tart', 'date')).toBe(false);
     // A copy editor writes words alone.
     expect(can(copy, 'en_tart', 'field.dish')).toBe(true);
+    expect(can(copy, 'en_tart', 'title')).toBe(true);
+    expect(can(copy, 'en_soup', 'title')).toBe(false);
+    expect(can(copy, 'en_soup', 'field.dish')).toBe(false);
     expect(can(copy, 'en_tart', 'field.price')).toBe(false);
     expect(can(copy, 'en_tart', 'field.served')).toBe(false);
   });
