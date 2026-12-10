@@ -557,6 +557,14 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const fields = '#pages-add-form > input, #pages-add-form .pages-add-actions button';
       expect(await inView(page, fields)).toEqual([true, true, true]);
       expect((await measure(page)).cardHead).toBe(true);
+      // A Find count coming in over the list, with a titled form waiting: the card gives way to it.
+      await page.keyboard.type('Team');
+      await page.locator('.pages-find input').fill('o');
+      await page.locator('.pages-find-count').waitFor();
+      await page.waitForTimeout(150);
+      expect(await inView(page, fields)).toEqual([true, true, true]);
+      await page.locator('.pages-find input').fill('');
+      await page.locator('#pages-add-form > input').focus();
       // A title over the limit adds a line under the field: the card gives way to that too.
       await page.keyboard.type('x'.repeat(90));
       await page.locator('#pages-add-title-note').waitFor();

@@ -500,12 +500,13 @@ export function PagesPanel() {
       if (view.style.getPropertyValue('--pages-open') !== need) view.style.setProperty('--pages-open', need);
     };
     measure();
-    // What it reads apart from the list's view, whose height is what the card's giving way changes: Pages' header and
-    // Find, and the form and note. A change is measured in the next frame, never while the observer reports, which
-    // would resize what it watches mid-report.
+    // Pages and its list's view, which change as its header and Find do (a Find count coming in) and as the card gives
+    // way, and the form and note. A change is measured in the next frame, never while the observer reports, which would
+    // resize what it watches mid-report; a measure that comes out the same writes nothing, so the card's giving way
+    // settles there.
     let frame = 0;
     const seen = new ResizeObserver(() => (cancelAnimationFrame(frame), (frame = requestAnimationFrame(measure))));
-    for (const el of [...Array.from(panel.children).filter((el) => el !== body), ...open]) seen.observe(el);
+    for (const el of [panel, body, ...open]) seen.observe(el);
     return () => {
       cancelAnimationFrame(frame);
       seen.disconnect();
@@ -526,12 +527,13 @@ export function PagesPanel() {
     // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
     first = requestAnimationFrame(() => (first = requestAnimationFrame(() => revealNote(note))));
     // Whether the author is still with the note: some of it in the list's view, or focus in it. Only a scroll the author
-    // set going counts (a wheel, a touch, the scrollbar, a key): ours and a move's scroll to its row leave it as it was.
+    // set going counts (a wheel, a touch, the scrollbar, a key, within the second it takes to run): ours and a move's
+    // scroll to its row leave it as it was.
     let near = true;
-    let authored = false;
-    const author = () => (authored = true);
+    let authored = -Infinity;
+    const author = () => (authored = performance.now());
     const follow = () => {
-      if (!authored) return;
+      if (performance.now() - authored > 1000) return;
       const r = note.getBoundingClientRect();
       const p = port.getBoundingClientRect();
       near = note.contains(document.activeElement) || (r.bottom > p.top && r.top < p.bottom);
