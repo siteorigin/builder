@@ -980,6 +980,12 @@ export interface TextNode extends NodeBase {
   /** For rich text nodes the value is structured blocks. */
   text: Bindable<string | RichText>;
   rich?: boolean;
+  /**
+   * Inserted to follow the site's text style for its tag, without one of its own (#5386): a heading with none of its
+   * own then takes the theme's style for its level wherever the site gives its tag none (shared/element-defaults.ts
+   * fallbackTextStyle). Absent: a text style it has none of is the theme's bare look for its tag, as for any text.
+   */
+  followsDefault?: true;
   /** A plain-text heading's entrance (see `TextAppear`). Absent: it is simply there. */
   appear?: TextAppear;
   /** How many steps its entrance waits (see `AppearDelay`); on a design's root, a placement's own choice comes first. */
@@ -1718,6 +1724,30 @@ export interface SiteMotion {
   pageTransition?: PageTransition;
 }
 
+/** The HTML elements the site can give default styles (#5386): its headings, paragraphs, text links and buttons. */
+export type ElementDefaultTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'p' | 'a' | 'button';
+export const ELEMENT_DEFAULT_TAGS: readonly ElementDefaultTag[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button'];
+
+/** When the site's text links are underlined: at rest as well as under the pointer, or only under the pointer and keyboard focus. */
+export type LinkUnderline = 'always' | 'hover';
+export const LINK_UNDERLINES: readonly LinkUnderline[] = ['always', 'hover'];
+
+/**
+ * One element's default look (see shared/element-defaults.ts, which says which element takes which): the text style
+ * its words are set in and their colour, each a link to a site style so both palettes and every later change of the
+ * style reach it; when text links are underlined; and a stronger keyboard focus ring. Absent: the theme's own.
+ */
+export interface ElementDefault {
+  textStyle?: { token: string };
+  color?: { token: string };
+  underline?: LinkUnderline;
+  /** `strong`: a ring half as thick again as the theme's, never a thinner one or none. */
+  focus?: 'strong';
+}
+
+/** The site's default styles for its elements (#5386), base only: every screen size, every state but focus. */
+export type ElementDefaults = Partial<Record<ElementDefaultTag, ElementDefault>>;
+
 export interface TokensDoc {
   schemaVersion: number;
   overrides: Record<string, TokenValue>;
@@ -1763,6 +1793,12 @@ export interface TokensDoc {
    * token.resetAll. Absent: none.
    */
   stylePresets?: Record<string, StylePreset>;
+  /**
+   * The site's default styles for its headings, paragraphs, text links and buttons (#5386): written after the theme's
+   * own element styles, under every element's own (shared/element-defaults.ts). Kept across a switch of theme, where a
+   * style the new theme lacks is simply not written; removed by token.resetAll. Absent: the theme's own.
+   */
+  elementDefaults?: ElementDefaults;
 }
 
 /**

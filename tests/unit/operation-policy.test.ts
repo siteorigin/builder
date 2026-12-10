@@ -108,6 +108,7 @@ describe('the operation policy table (#4611)', () => {
         'token.setColorScheme',
         'token.setMotion',
         'token.setFontDisplay',
+        'token.setElementDefault',
         'token.resetAll',
         'token.create',
         'token.rename',

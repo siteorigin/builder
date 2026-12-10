@@ -58,7 +58,11 @@ const tokenValue = z.union([
   })
 ]);
 const contrastPair = z.strictObject({
-  id: z.string().max(80),
+  // "element-" names the pairs the site's own element defaults make (shared/element-defaults.ts ELEMENT_PAIR_PREFIX).
+  id: z
+    .string()
+    .max(80)
+    .refine((id) => !id.startsWith('element-'), 'A contrast pair ID can’t start with "element-", which the site’s own element styles use.'),
   use: text(200),
   fg: z.string().max(80),
   bg: z.union([z.string().max(80), z.strictObject({ mix: z.tuple([z.string().max(80), z.number(), z.string().max(80)]) })]),

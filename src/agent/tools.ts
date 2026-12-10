@@ -1239,6 +1239,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.setScrollMotion',
   // How a font loads for visitors is the author's to choose in Site styles (#4528).
   'token.setFontDisplay',
+  // The site's element defaults are the author's to set in Site styles > Elements (#5386).
+  'token.setElementDefault',
   // Saved styles come from the author's own library on this computer (#5312), applied from Site styles.
   'token.applyPreset',
   'collection.create',
@@ -5016,6 +5018,11 @@ async function runTool(
         return toolError(
           'INVALID_ARGUMENT',
           'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed, and its page transition with pageTransition. A section\'s own entrance is node.setContent with field "appear".'
+        );
+      if (ops.some((o) => o.type === 'token.setElementDefault'))
+        return toolError(
+          'INVALID_ARGUMENT',
+          "token.setElementDefault is not available here. The site's default styles for headings, paragraphs, links and buttons are the author's to set in Site styles, under Elements. Style one element with node.setStyle."
         );
       if (ops.some((o) => o.type === 'token.setFontDisplay'))
         return toolError(

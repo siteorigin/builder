@@ -2052,6 +2052,29 @@
   .ss-motion {
     gap: 10px;
   }
+  /* Elements (#5386): one group per element, its fields side by side where the panel has room. */
+  .ss-elements {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ss-elements-intro {
+    margin: 0 0 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-element .field-hint {
+    margin: -2px 0 4px;
+  }
+  .ss-element-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+  }
+  .ss-element .ss-scale-warn {
+    margin-top: 6px;
+  }
   .ss-motion-source {
     margin: 0;
     font-size: 12px;

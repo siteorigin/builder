@@ -28,6 +28,8 @@ import { treeFor } from '@shared/model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@pipeline/accessibility';
 import { getTheme } from '@catalogue/index';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { elementOfPair } from '@shared/element-defaults';
 import { samplePlace, type SamplePlace } from '@pipeline/sample-content';
 import { TRANSLATION_REVIEW_CODE } from '@shared/translation-review';
 
@@ -59,6 +61,9 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // A theme colour pair too faint to read is fixed in Colors, in its palette, at the text colour a fix changes.
   const contrast = d.code === CONTRAST_CODE && !d.owner ? contrastPlaceOf(d.site) : null;
   if (contrast) {
+    // A pair one of the site's element defaults makes (#5386): its colour is chosen in Elements, at that element.
+    const element = elementOfPair(contrast.pairId, state.tokens, effectiveTokens(state));
+    if (element) return { kind: 'colors', scheme: contrast.scheme, element };
     const pair = getTheme(state.site.themeId).contrastPairs?.find((p) => p.id === contrast.pairId);
     return { kind: 'colors', scheme: contrast.scheme, ...(pair ? { token: pair.fg } : {}) };
   }
@@ -425,7 +430,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'collection':
       return 'Go to collection';
     case 'colors':
-      return 'Go to Colors';
+      return dest.element ? 'Go to Elements' : 'Go to Colors';
     case 'element':
       return 'Show on page';
     case 'prop':

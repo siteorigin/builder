@@ -9,7 +9,7 @@ import {
   siteSectionShown
 } from './site-settings';
 import type { SampleIdentityField } from '@shared/find-content';
-import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
+import type { ElementDefaultTag, ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
@@ -63,8 +63,8 @@ const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo'
   translationReview: 'page-translation-review'
 };
 
-/** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */
-export type ShowColors = { scheme: 'light' | 'dark'; token?: string };
+/** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors or an element's in Elements. */
+export type ShowColors = { scheme: 'light' | 'dark'; token?: string; element?: ElementDefaultTag };
 
 /** The event asking a placement's Inspector to style the placement itself, not a part chosen in its Style (a code component's). */
 export const SHOW_OWN_STYLE_EVENT = 'inspector-show-own-style';
@@ -130,7 +130,11 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     setState({ modal: null });
     openSiteStyles();
     // Site styles takes the request once the dock has switched to it: it shows the palette, then opens Colors at the colour.
-    const detail: ShowColors = { scheme: dest.scheme, ...(dest.token ? { token: dest.token } : {}) };
+    const detail: ShowColors = {
+      scheme: dest.scheme,
+      ...(dest.token ? { token: dest.token } : {}),
+      ...(dest.element ? { element: dest.element } : {})
+    };
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(SHOW_COLORS_EVENT, { detail })));
     return;
   }

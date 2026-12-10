@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
+import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
 import { FluidZoomNotes } from './FluidZoomNotes';
@@ -96,6 +97,8 @@ import { themeMotion } from '@catalogue/motion';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
+import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
+import { SiteElementsControls } from './SiteElements';
 import './SiteStyles.css';
 import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
@@ -187,6 +190,7 @@ const TABS = [
   { id: 'tok-basics', label: 'Basics' },
   { id: 'tok-color', label: 'Colors' },
   { id: 'tok-text', label: 'Text' },
+  { id: 'tok-elements', label: 'Elements' },
   { id: 'tok-buttons', label: 'Buttons' },
   { id: 'tok-layout', label: 'Layout' },
   { id: 'tok-motion', label: 'Motion' },
@@ -222,7 +226,7 @@ const TAB_PAD = 8;
 /**
  * How the tabs lay out in their band, worked out from the labels as drawn (their font, its size, any spacing a reader
  * sets), so a wider system font or larger text never squeezes them: one row while every word keeps at least 11px from
- * the next, else two rows in columns (four over three, or three over three without Buttons), else rows of whole tabs.
+ * the next, else two rows in columns (four over four, or four over three without Buttons), else rows of whole tabs.
  * The tablist gets `data-fit` and the widths its rules lay the row and the columns out by (SiteStyles.css). It is
  * measured again when the panel's width changes or a word's does (a font or spacing change), never on the band's own
  * height, which the layout it sets decides.
@@ -2113,7 +2117,14 @@ function ThemedSiteStyles() {
   const shownTokens = palette === 'dark' ? darkTokens : tokens;
   // Which paired colours the theme sets against each other, and whether they are readable as they stand, in the
   // palette shown; and in the other one, so a pair spoiled there is never out of sight.
-  const pairs = snap ? getTheme(snap.state.site.themeId).contrastPairs : undefined;
+  // The theme's pairs, and those the site's element defaults make (#5386), checked alike.
+  const themePairs = snap ? getTheme(snap.state.site.themeId).contrastPairs : undefined;
+  const elementTokens = snap?.state.tokens.elementDefaults;
+  const pairs = useMemo(
+    () =>
+      snap ? [...(themePairs ?? []), ...elementContrastPairs({ elementDefaults: elementTokens }, tokens, themePairs ?? [])] : undefined,
+    [themePairs, elementTokens, tokens] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const contrast = useMemo(() => buildContrastModel(shownTokens, pairs), [shownTokens, pairs]);
   const otherContrast = useMemo(
     () => (dual ? buildContrastModel(palette === 'dark' ? tokens : darkTokens, pairs) : null),
@@ -2123,8 +2134,10 @@ function ThemedSiteStyles() {
   // Project health's way to a colour pair: its palette shown (and previewed), then Colors opened at the colour.
   useEffect(() => {
     const onShow = (e: Event) => {
-      const { scheme, token } = (e as CustomEvent<ShowColors>).detail ?? { scheme: 'light' };
+      const { scheme, token, element } = (e as CustomEvent<ShowColors>).detail ?? { scheme: 'light' };
       if (hasDarkPalette(getState().snapshot?.state.tokens)) setState({ previewScheme: scheme });
+      // An element default's colour (#5386): its row in Elements, at the colour it chose.
+      if (element) return openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` });
       // At the colour's contrast, in its details, as the palette's own contrast list opens it.
       if (token) setOpenDetail(token);
       openSection('tok-color', token ? { focus: `[data-token-id="${CSS.escape(token)}"] .ss-contrast-block` } : {});
@@ -2370,7 +2383,14 @@ function ThemedSiteStyles() {
     projectFontFamilies(st).find((f) => fontDisplayKey(f.family) === key)?.family ??
     installedFonts(st).find((f) => fontDisplayKey(f.family) === key)?.name ??
     key;
-  const changesCount = changedIds.length + (ownMotion ? 1 : 0) + (loadingChoices.length ? 1 : 0);
+  // The site's element defaults (#5386): Review lists the elements that have one, and Reset all removes them.
+  // As the document holds them, so one left linking to a style the theme no longer has is listed too, and reset.
+  const storedElements = st.tokens.elementDefaults as Record<string, unknown> | undefined;
+  const ownElements = ELEMENT_DEFAULT_TAGS.filter((tag) => {
+    const row = storedElements?.[tag];
+    return !!row && typeof row === 'object' && Object.keys(row).length > 0;
+  });
+  const changesCount = changedIds.length + (ownMotion ? 1 : 0) + (loadingChoices.length ? 1 : 0) + (ownElements.length ? 1 : 0);
   const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st.site.themeId));
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
@@ -2478,7 +2498,8 @@ function ThemedSiteStyles() {
       ['Components', [...(u?.components.values() ?? [])]],
       ['Style presets', [...(u?.presets.values() ?? [])]],
       ['Styles', linked],
-      ['Dark colors', [...(u?.dark.values() ?? [])]]
+      ['Dark colors', [...(u?.dark.values() ?? [])]],
+      ['Elements', [...(u?.elements.values() ?? [])]]
     ];
     const filled = lines.filter(([, names]) => names.length);
     return { count: filled.reduce((n, [, names]) => n + names.length, 0), lines: filled };
@@ -3848,6 +3869,22 @@ function ThemedSiteStyles() {
                         <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
                       </li>
                     )}
+                    {reviewing && ownElements.length > 0 && (
+                      <li key="elements">
+                        <button
+                          type="button"
+                          className="link-btn ss-review-name"
+                          onClick={() => openSection('tok-elements', { focus: '.ss-elements select' })}
+                        >
+                          Elements
+                          <span className="sr-only">, go to it</span>
+                        </button>
+                        <span className="ss-review-vals">
+                          {ownElements.map((tag) => ELEMENT_DEFAULT_LABELS[tag]).join(', ')}
+                          <span className="ss-review-was"> instead of the theme’s own</span>
+                        </span>
+                      </li>
+                    )}
                     {reviewing && loadingChoices.length > 0 && (
                       <li key="font-loading">
                         <button
@@ -4113,6 +4150,11 @@ function ThemedSiteStyles() {
           </div>
         )}
         <div className="ss-text-list">{listed('text').map(textRow)}</div>
+      </div>
+    ),
+    'tok-elements': (
+      <div className="ss-pane-body">
+        <SiteElementsControls state={st} tokens={tokens} results={contrast.results} />
       </div>
     ),
     'tok-buttons': hasButtons ? <div className="ss-pane-body">{buttonsBody()}</div> : null,

@@ -1609,6 +1609,8 @@ function structureNode(
   const rec: Record<string, unknown> = { ...n };
   // Kept for the editor's reset (#4172): the model reads the styles in effect.
   delete rec.startStyles;
+  // Whether a text follows its tag's default (#5386) is the editor's to keep: a rebuild that keeps the text keeps it.
+  delete rec.followsDefault;
   // A container of thousands of elements would fill a read on its own: its first IDs say how it is built.
   if ('children' in n) rec.children = clipIds(n.children);
   if (n.kind === 'instance' && n.slots) rec.slots = Object.fromEntries(Object.entries(n.slots).map(([k, ids]) => [k, clipIds(ids)]));

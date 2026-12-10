@@ -33,10 +33,11 @@ import { evaluate, rendersIn, type Scope } from '@generator/checks';
 import { parseColor, type Rgba } from '@shared/color';
 import { compositeOver, contrastBetween, formatRatio, relativeLuminance, TEXT_CONTRAST } from '@shared/contrast';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { richTextToPlain, toRichText } from '@shared/richtext';
+import { isImageBlock, richTextToPlain, toRichText, type RichBlock } from '@shared/richtext';
 import { getTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { elementDefaults, elementTextStyle } from '@shared/element-defaults';
 import { keepWeakerHides } from '@engine/design-styles';
 import { detachedClasses, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { placementStart } from './detach';
@@ -47,7 +48,17 @@ import { DEFAULT_CLIP, DEFAULT_ORIGIN, imageLayers, isBackgroundImageValue, topO
 import { scrimColor } from '@shared/scrim-color';
 import { photoVariants } from '@generator/photo-tone';
 import { displayName } from '@engine/tree';
-import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from '@engine/theme-layout-rules';
+import {
+  rulesOf,
+  themeFontRules,
+  themePaintRules,
+  outweighs,
+  themePropertyRules,
+  type FontRules,
+  type PropertyLookup,
+  type PropertyRules,
+  type ThemeLayoutRules
+} from '@engine/theme-layout-rules';
 import { siteGlobalCss } from '@shared/site-code';
 import type { Diagnostic } from './validate';
 import type { Keeper } from '@engine/validation-cache';
@@ -128,6 +139,16 @@ interface Paint {
   overlay?: { cover: Rgba; ground: Ground };
   /** An element on the way set a text colour, a background or a picture. */
   chosen: boolean;
+  /**
+   * An element on the way set the author's text colour, which the stylesheet hands down (generator/style-rules.ts
+   * handInk): a heading or paragraph inside shows the colour around it, never the site's default for its tag (#5386).
+   */
+  handed?: boolean;
+  /**
+   * The colour the theme draws text in on the ground around (`--so-surface-ink`: its dark and brand tones), which a
+   * heading or paragraph shows in place of the site's default for its tag: none when undefined, not known when null.
+   */
+  surface?: Rgba | null;
   /** The text size set on the way, in CSS pixels at most; undefined for the theme's own, null for one this can't read. */
   px: number | null | undefined;
   /** The weight set on the way; undefined for the theme's own, null for one this can't read. */
@@ -278,8 +299,14 @@ const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
 
 /** One element of a managed design as its placement renders it (see `inside`). */
 interface DesignView {
-  /** The classes its markup carries, which a theme's rules may name. */
+  /** The classes its markup carries, which a theme's rules may name, and those around it a shipped section's rules may. */
   classes: string[];
+  /** Its own classes alone, when `classes` holds those around it too. */
+  own?: string[];
+  /** The classes of the elements around it inside a shipped section, which its stylesheet's rules may name. */
+  around?: string[];
+  /** A shipped section's own rules for the theme's ink for text (see Paint.surface). */
+  surface?: PropertyRules;
   /** The tag it renders with; anything else (undefined) when that is not known. */
   tag: unknown;
   /** Its rules, weakest first: the design's own and its options', then the placement's changes. */
@@ -306,6 +333,89 @@ interface TextView {
 }
 
 const pageText = (n: GraphNode & { kind: 'text' }): TextView => ({ text: n.text, rich: !!n.rich, tag: n.tag, name: n.name });
+
+/**
+ * A shipped section's rule for a property and the theme's, as the browser weighs them: the section's scoped by Svelte,
+ * which adds a class to its selector. The one that outweighs the other for certain decides; when neither does (as
+ * strong, or one not known that may be stronger), the value is not known. Undefined when neither sets it.
+ */
+export function strongest(section: PropertyLookup, theme: PropertyLookup): string | null | undefined {
+  const all = [section && { ...section, weight: section.weight + 1 }, theme].filter((r) => r !== undefined);
+  if (!all.length) return undefined;
+  const won = all.find((a) => all.every((b) => b === a || outweighs(a, b)));
+  return !won || 'unknown' in won ? null : won.value;
+}
+
+/** Rules that could not be read: whatever they set is not known. */
+const NOT_READ: PropertyRules = {
+  valueFor: () => null,
+  lookup: () => ({ unknown: true, important: true, weight: Infinity })
+};
+
+const sameRgba = (a: Rgba | null, b: Rgba | null) => !!a && !!b && a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+
+/** Each shipped section's own rules for the theme's ink for text, read from its stylesheet once. */
+const sectionInk = new WeakMap<ComponentDefinition, PropertyRules>();
+function sectionInkRules(def: ComponentDefinition): PropertyRules {
+  let rules = sectionInk.get(def);
+  if (!rules) {
+    const source = (def as { source?: unknown }).source;
+    const css = [...(typeof source === 'string' ? source : '').matchAll(/<style(?=[\s/>])[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+      .map((m) => m[1])
+      .join('\n');
+    try {
+      rules = themePropertyRules(css, '--so-surface-ink');
+    } catch {
+      rules = NOT_READ;
+    }
+    sectionInk.set(def, rules);
+  }
+  return rules;
+}
+
+/** The tags whose site default colour reaches them (#5386, generator/element-defaults.ts). */
+const INK_TAGS: ReadonlySet<string> = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p']);
+
+/**
+ * The theme's ink for text a rule's value for `--so-surface-ink` gives (see Paint.surface): none for one that puts it
+ * back, the colour of the site style it names, the ink around for one that keeps it; null when it can't be known.
+ */
+function surfaceInk(
+  value: string | null,
+  tokens: readonly TokenDef[],
+  read: ReturnType<typeof colorReader>,
+  around: Rgba | null | undefined
+): Rgba | null | undefined {
+  if (value === null) return null;
+  const v = value.replace(/!\s*important$/i, '').trim();
+  // The property inherits: only `initial` puts it back.
+  if (/^initial$/i.test(v)) return undefined;
+  if (/^(inherit|unset|revert)$/i.test(v)) return around;
+  const name = /^var\(\s*(--[\w-]+)\s*\)$/.exec(v)?.[1];
+  const token = name ? tokens.find((t) => t.group === 'color' && tokenVar(t.id) === name) : undefined;
+  return token ? read({ token: token.id }) : null;
+}
+
+/**
+ * The headings rich text holds, by tag, and whether anything else in it shows words (a paragraph, a list, a caption),
+ * which show in its own colour; null when it can't be read.
+ */
+function richBlocks(n: TextView): { heads: Set<string>; body: boolean } | null {
+  try {
+    const heads = new Set<string>();
+    let body = false;
+    for (const b of toRichText(n.text) as RichBlock[]) {
+      // The words it shows: a picture's caption alone, never its description.
+      const shows = isImageBlock(b) ? !!b.caption?.trim() : richTextToPlain([b]).trim() !== '';
+      if (!shows) continue;
+      if (/^h[1-6]$/.test(b.type)) heads.add(b.type);
+      else body = true;
+    }
+    return { heads, body };
+  } catch {
+    return null;
+  }
+}
 
 /** Whether rich text holds a heading, which its own style sizes. */
 function richHeading(n: TextView): boolean {
@@ -445,6 +555,12 @@ interface Context {
   fonts: Fonts;
   schemes: PaletteScheme[];
   palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>;
+  /** In each palette, the colour the site's element defaults give a heading or paragraph tag (#5386). */
+  inks: Map<PaletteScheme, Map<string, Rgba | null>>;
+  /** The size and weight of the text style the site's element defaults give a heading or paragraph tag (#5386). */
+  typeOf: Map<string, NonNullable<ReturnType<typeof textMetrics>>>;
+  /** Which elements the theme's rules give their own ink for text, and which put it back (see Paint.surface). */
+  surfaceRules: PropertyRules;
   /** How a page's content starts, and the shared header's and footer's (outside the main landmark). */
   page: Start;
   shell: Start;
@@ -569,11 +685,14 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     let theme: ThemeLayoutRules;
     let sitePaint: ThemeLayoutRules;
     let fonts: Fonts;
+    let surfaceRules: PropertyRules;
     try {
+      surfaceRules = themePropertyRules(css, '--so-surface-ink');
       theme = themePaintRules(css);
       sitePaint = themePaintRules(site);
       fonts = { theme: themeFontRules(css), site: themeFontRules(site) };
     } catch {
+      surfaceRules = NOT_READ;
       theme = sitePaint = { page: true, reaches: () => true };
       fonts = {
         theme: { size: theme, weight: theme, anySize: theme, anyWeight: theme },
@@ -596,7 +715,25 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
       weighs: a.weighs || b.weighs
     });
     const starts = (rules: PageRules) => ({ body: themed && !rules.paints, sizes: rules.sizes, weighs: rules.weighs });
-    return { theme, sitePaint, fonts, schemes, palettes, page: starts(either(doc, main)), shell: starts(doc) };
+    const inks = new Map(
+      palettes.map(({ scheme, tokens, read }) => {
+        const d = elementDefaults(state.tokens, tokens);
+        const own = new Map<string, Rgba | null>();
+        for (const tag of INK_TAGS) {
+          const id = (d as Partial<Record<string, { color?: { token: string } }>>)[tag]?.color?.token;
+          if (id) own.set(tag, read({ token: id }));
+        }
+        return [scheme, own] as const;
+      })
+    );
+    const typeOf = new Map<string, NonNullable<ReturnType<typeof textMetrics>>>();
+    const light = effectiveTokens(state);
+    for (const tag of INK_TAGS) {
+      const id = elementTextStyle(state.tokens, light, tag);
+      const m = id ? textMetrics(light, id) : null;
+      if (m) typeOf.set(tag, m);
+    }
+    return { theme, sitePaint, fonts, schemes, palettes, inks, typeOf, surfaceRules, page: starts(either(doc, main)), shell: starts(doc) };
   };
   const out: Diagnostic[] = [];
   try {
@@ -644,7 +781,7 @@ function treeContrast(
   owner: OwnerRef,
   tree: NodeTree,
   label: string,
-  { theme, sitePaint, fonts, schemes, palettes, page: pageStart, shell: shellStart }: Context
+  { theme, sitePaint, fonts, schemes, palettes, inks, typeOf, surfaceRules, page: pageStart, shell: shellStart }: Context
 ): TreeContrast {
   if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return { found: [], local: true };
   let local = true;
@@ -692,6 +829,8 @@ function treeContrast(
   const unknown = (p: Paint): Paint => ({
     ...p,
     fg: null,
+    // Its own stylesheet may give its text the theme's ink, or put it back.
+    surface: null,
     ground: null,
     picture: null,
     chosen: false,
@@ -754,6 +893,20 @@ function treeContrast(
       }
     }
     const won = cascadeStyles(layers);
+    // The theme's ink for text this element gives or puts back, and the tag whose site default colours it (#5386): rich
+    // text's wrapper takes the paragraphs' (generator/element-defaults.ts). A linked one renders as the runtime's link
+    // while its destination resolves, which takes the colour around it, and as itself otherwise: which it shows is not
+    // known, unless the author's colour is handed down. An action wraps an element and leaves its tag.
+    const ownClasses = design ? (design.own ?? design.classes) : classes;
+    // A shipped section's rules and the theme's, as the browser weighs them. The theme's may name elements around it
+    // outside the section too, which are not known here.
+    const surfaceRule = strongest(design?.surface?.lookup(ownClasses, design.around), surfaceRules.lookup(ownClasses));
+    const inkTag = rich ? 'p' : typeof tag === 'string' && INK_TAGS.has(tag) ? tag : undefined;
+    const inkUnknown = linked && !acts;
+    // The text style the site gives its tag, where nothing of its own sets one: a shipped section's stylesheet sizes its
+    // text by rules this doesn't read, and rich text's paragraphs are not sized by it here.
+    const typed =
+      !rich && !inkUnknown && design?.authored === undefined && typeof tag === 'string' && INK_TAGS.has(tag) ? typeOf.get(tag) : undefined;
     /** What the author's layers set at each size, where a shipped section's own rules come before them. */
     const mine = design?.authored ? cascadeStyles(layers.slice(design.authored)) : undefined;
     const picked = (size: Size, prop: string) => !mine || (mine[size] ?? {})[prop] !== undefined;
@@ -778,6 +931,7 @@ function treeContrast(
           continue;
         }
         const next: Paint = { ...p };
+        if (surfaceRule !== undefined) next.surface = surfaceInk(surfaceRule, tokens, read, p.surface);
         const opacity = at.opacity;
         // Faded, the text and what is behind it blend with whatever is beneath: nothing inside can be read.
         if (custom.has(size) || (opacity !== undefined && !(Number(opacity) >= 1))) next.off = true;
@@ -867,9 +1021,19 @@ function treeContrast(
         if (/\binset\b/i.test(shadowCss) || (shadow !== undefined && typeof shadow !== 'string' && !shadowCss))
           [next.ground, next.picture] = [null, null];
         if (at.color !== undefined) {
-          if (picked(size, 'color')) next.chosen = true;
+          if (picked(size, 'color')) next.chosen = next.handed = true;
           next.fg = read(at.color);
           next.fgProp = followed.color;
+        } else if (inkTag) {
+          // A heading or paragraph with no colour of its own takes the site's default for its tag, and hands it to what is
+          // inside, unless the author's colour around is handed down or the theme draws its text in its own ink there.
+          const ink = inks.get(scheme)?.get(inkTag);
+          if (ink !== undefined && !next.handed) {
+            const shown = next.surface === undefined ? ink : next.surface;
+            // Linked, it shows that colour or the one around it: known only where they are the same.
+            next.fg = !inkUnknown || sameRgba(shown, p.fg) ? shown : null;
+            next.fgProp = undefined;
+          }
         }
         if (at.textStyle !== undefined && (at.fontSize !== undefined || at.fontWeight !== undefined)) {
           // Which of them wins depends on where each is set: the size and weight are not known.
@@ -884,10 +1048,11 @@ function treeContrast(
           next.weight = m ? m.weight : undefined;
         } else {
           if (at.fontSize !== undefined) next.px = maxPx(at.fontSize);
+          else if (typed) next.px = maxPx(typed.size);
           if (at.fontWeight !== undefined) {
             const w = Number(at.fontWeight);
             next.weight = Number.isFinite(w) ? w : 700;
-          }
+          } else if (typed) next.weight = typed.weight;
         }
         // Repainted by its own rules alone, text colour and background both (a section's panel), its text shows nothing
         // the author chose around it: the theme's own colours are its pairs' to check.
@@ -914,20 +1079,38 @@ function treeContrast(
     const placed = at ? { label: at.label, def: at.def, props: [] } : undefined;
     const base = { nodeId: at ? at.inst.id : n.id, view, kindName, ...(placed ? { placement: placed } : {}) };
     const site = (kind: string) => JSON.stringify(at ? [at.inst.id, n.id, ...(at.items.length ? [at.items] : []), kind] : [n.id, kind]);
+    const blocks = view.rich ? richBlocks(view) : null;
+    /** Rich text's colours: its paragraphs' (the wrapper's), and each heading's, its tag's site default where it has one. */
+    const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<Rgba | null> => [
+      ...(b.body ? [p.fg] : []),
+      ...[...b.heads].map((h) => {
+        const ink = inks.get(scheme)?.get(h);
+        return ink === undefined || p.handed ? p.fg : p.surface === undefined ? ink : p.surface;
+      })
+    ];
     for (const [key, p] of paints) {
       if (p.off || !p.chosen) continue;
       if (p.picture) {
         record({ ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: p.picture, site: site(p.picture) }, key, undefined, p);
         continue;
       }
-      if (!p.fg || !p.ground) continue;
+      if (!p.ground) continue;
+      // The colours its words show in, the lowest measure of them counting: its own, or rich text's paragraphs' and each
+      // of its headings'.
+      let worst: { fg: Rgba; ratio: number; at: Worst } | undefined;
+      for (const fg of blocks ? richColours(blocks, p, key.split('|')[1] as PaletteScheme) : [p.fg]) {
+        if (!fg) continue;
+        const measured = lowest(fg, p.ground);
+        if (!worst || measured.ratio < worst.ratio) worst = { fg, ...measured };
+      }
+      if (!worst) continue;
       const min = mayBeLarge(view, p) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
-      const { ratio, at: where } = lowest(p.fg, p.ground);
+      const { fg, ratio, at: where } = worst;
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
       else {
         // Only over the overlay alone: a see-through colour laid on it makes a ground a stronger overlay may still fix.
-        const calls = p.overlay?.ground === p.ground ? overlayCalls(p.fg, p.overlay.cover, min) : undefined;
+        const calls = p.overlay?.ground === p.ground ? overlayCalls(fg, p.overlay.cover, min) : undefined;
         record(
           { ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') },
           key,
@@ -1046,7 +1229,16 @@ function treeContrast(
           ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich }
           : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }
       ) as GraphNode & { kind: 'element' | 'text' };
-      const paints2 = inside(el, paints, { classes: reach, tag, layers, follow: () => undefined, authored: 1 });
+      const paints2 = inside(el, paints, {
+        classes: reach,
+        own: classes,
+        around: above,
+        surface: sectionInkRules(def),
+        tag,
+        layers,
+        follow: () => undefined,
+        authored: 1
+      });
       if (!paints2 || [...paints2.values()].every((p) => p.off)) return;
       if (node.text) {
         const words = node.text.field ? item?.row[node.text.field] : node.text.prop ? value(node.text.prop) : undefined;

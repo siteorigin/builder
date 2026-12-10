@@ -1,6 +1,7 @@
 import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
-import { isBinding } from '@shared/types';
+import { ELEMENT_DEFAULT_TAGS, isBinding } from '@shared/types';
+import { ELEMENT_DEFAULT_LABELS } from '@shared/element-defaults';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens, scrimColorVars } from './effective-tokens';
 import { colorAtStrength, linkOf, scrimVars, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
@@ -125,6 +126,41 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
         });
     }
   forEachTokenPropRef(state, (id, site) => fn(id, { label: site.label, kind: 'prop', replace: site.replace }));
+  // The site's element defaults (#5386) hold links only: moved with a replacement, never kept as a plain value.
+  forEachElementDefaultRef(state, (id, site) => fn(id, { label: site.label, kind: 'prop', replace: site.replace }));
+}
+
+/** Where one of the site's element defaults links to a style: the element, as Site styles names it, and the field. */
+interface ElementDefaultRefSite {
+  tag: (typeof ELEMENT_DEFAULT_TAGS)[number];
+  label: string;
+  field: 'textStyle' | 'color';
+  /** Point it at another style; anything but a link takes the field back to the theme's own. */
+  replace: (next: unknown) => void;
+}
+
+/** Visit every style the site's element defaults link to (#5386), once per element and field. */
+export function forEachElementDefaultRef(state: ProjectState, fn: (tokenId: string, site: ElementDefaultRefSite) => void) {
+  const map = state.tokens.elementDefaults as unknown;
+  if (!isRecord(map)) return;
+  for (const tag of ELEMENT_DEFAULT_TAGS) {
+    const row = map[tag];
+    if (!isRecord(row)) continue;
+    for (const field of ['textStyle', 'color'] as const) {
+      const ref = refOf(row[field]);
+      if (!ref) continue;
+      fn(ref, {
+        tag,
+        field,
+        label: `Site styles (${ELEMENT_DEFAULT_LABELS[tag]})`,
+        replace: (next) => {
+          const to = refOf(next);
+          if (to) row[field] = { token: to };
+          else delete row[field];
+        }
+      });
+    }
+  }
 }
 
 /** Where a token property's value is stored, and the group of tokens it takes. */
@@ -305,6 +341,8 @@ export interface TokenUsePlaces {
   dark: Map<string, string>;
   /** Style presets whose rules use it, by preset id (#5388). */
   presets: Map<string, string>;
+  /** The site's element defaults that link to it (#5386), by element, as Site styles names each. */
+  elements: Map<string, string>;
 }
 
 /**
@@ -318,7 +356,15 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   const at = (id: string) =>
     uses.get(id) ??
     uses
-      .set(id, { pages: new Map(), shared: new Map(), components: new Map(), styles: new Map(), dark: new Map(), presets: new Map() })
+      .set(id, {
+        pages: new Map(),
+        shared: new Map(),
+        components: new Map(),
+        styles: new Map(),
+        dark: new Map(),
+        presets: new Map(),
+        elements: new Map()
+      })
       .get(id)!;
   const markFor = (owner: OwnerRef, label: string) => (id: string) => {
     if (owner.kind === 'page') at(id).pages.set(owner.id, label);
@@ -355,6 +401,7 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
     if (site.kind !== 'token' || !site.tokenId) return;
     (site.scheme === 'dark' ? at(id).dark : at(id).styles).set(site.tokenId, labels.get(site.tokenId) ?? site.tokenId);
   });
+  forEachElementDefaultRef(state, (id, site) => at(id).elements.set(site.tag, ELEMENT_DEFAULT_LABELS[site.tag]));
   return uses;
 }
 

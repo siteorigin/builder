@@ -9,6 +9,7 @@ import {
   PAGE_TRANSITIONS,
   type SiteMotion,
   type FontDisplay,
+  type ElementDefaults,
   type TokenValue,
   SCHEMA_VERSION,
   type ProjectTask,
@@ -25,6 +26,7 @@ import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules';
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
+import { ELEMENT_DEFAULT_LABELS, elementFieldProblem, isElementDefaultTag } from '@shared/element-defaults';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
 import { normalSettings } from '@shared/font-features';
@@ -73,6 +75,7 @@ import {
   tokenPropUsageCounts,
   darkBlocksKeep,
   forEachTokenRef,
+  forEachElementDefaultRef,
   type TokenRefSite
 } from './tokens';
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
@@ -216,6 +219,7 @@ export function tokenResetAll(state: ProjectState): OpResult {
   for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
   delete state.tokens.motion;
   delete state.tokens.fontDisplay;
+  delete state.tokens.elementDefaults;
   // The theme's own values are the look now, not a variation's.
   delete state.tokens.variation;
   if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
@@ -270,6 +274,40 @@ export function tokenSetFontDisplay(state: ProjectState, op: Op<'token.setFontDi
   for (const [k, v] of Object.entries(map)) if (!isFontDisplay(v)) delete map[k];
   if (Object.keys(map).length) state.tokens.fontDisplay = map;
   else delete state.tokens.fontDisplay;
+  return {};
+}
+
+/**
+ * The site's default style for one kind of element (#5386, shared/element-defaults.ts): each field of the patch given
+ * its new value, or null to go back to the theme's own; a null patch takes the element back to the theme's look. One
+ * change, so Site styles undoes it in one step. A field the element does not take, or a link to a style the site does
+ * not have, is refused; values a hand edit left beside it are dropped with this edit.
+ */
+export function tokenSetElementDefault(state: ProjectState, op: Op<'token.setElementDefault'>): OpResult {
+  const tag: unknown = op.tag;
+  if (!isElementDefaultTag(tag)) fail('Site defaults are for headings (h1 to h6), paragraphs (p), links (a) and buttons (button).');
+  const tokens = effectiveTokens(state);
+  const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const map: Record<string, unknown> = isRecord(state.tokens.elementDefaults) ? { ...state.tokens.elementDefaults } : {};
+  const own = map[tag];
+  const row: Record<string, unknown> = op.patch !== null && isRecord(own) ? { ...own } : {};
+  for (const [field, value] of Object.entries(op.patch ?? {})) {
+    if (value === undefined) continue;
+    if (value === null) {
+      delete row[field];
+      continue;
+    }
+    const problem = elementFieldProblem(tag, field, value, tokens);
+    if (problem) fail(problem);
+    row[field] = value && typeof value === 'object' ? { token: (value as { token: string }).token } : value;
+  }
+  // Only fields this element takes, each still good, are kept.
+  for (const [field, value] of Object.entries(row)) if (elementFieldProblem(tag, field, value, tokens)) delete row[field];
+  if (Object.keys(row).length) map[tag] = row;
+  else delete map[tag];
+  for (const k of Object.keys(map)) if (!isElementDefaultTag(k)) delete map[k];
+  if (Object.keys(map).length) state.tokens.elementDefaults = map as ElementDefaults;
+  else delete state.tokens.elementDefaults;
   return {};
 }
 
@@ -486,6 +524,13 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
       );
     if (t.group === 'text') fail('A text style cannot be kept as a plain value. Choose a replacement text style.');
     // A token property always holds a token, so its uses can only move to another one.
+    // So does the site's default for an element (#5386).
+    const elements: string[] = [];
+    forEachElementDefaultRef(state, (id, site) => {
+      if (id === t.id && !elements.includes(ELEMENT_DEFAULT_LABELS[site.tag])) elements.push(ELEMENT_DEFAULT_LABELS[site.tag]);
+    });
+    if (elements.length)
+      fail(`"${t.label}" is the site's default for ${elements.join(', ')}, which can only hold a site style. Choose a replacement style.`);
     const props = tokenPropUsageCounts(state)[t.id] ?? 0;
     if (props)
       fail(

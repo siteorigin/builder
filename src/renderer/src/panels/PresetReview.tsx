@@ -4,9 +4,10 @@
  * (TokenImport.tsx, #5371) both show it before they apply.
  */
 import { useId, type ReactNode } from 'react';
-import type { TokenValue } from '@shared/types';
+import type { ElementDefault, TokenValue } from '@shared/types';
 import type { PresetChange, PresetPlan, PresetSetting } from '@engine/style-preset';
 import { FONT_DISPLAY_CHOICES } from '@shared/fonts';
+import { ELEMENT_DEFAULT_LABELS } from '@shared/element-defaults';
 import { describe as describeMotion } from './SiteMotion';
 import './PersonalStyles.css';
 
@@ -55,6 +56,17 @@ function ChangeRow({ change }: { change: PresetChange }) {
   );
 }
 
+/** An element's default as the review says it: what it sets, a link by the style it follows, as the rest of the review names links. */
+function elementText(d: ElementDefault | undefined): string {
+  const parts = [
+    d?.textStyle && `text style ${d.textStyle.token}`,
+    d?.color && `color ${d.color.token}`,
+    d?.underline && (d.underline === 'hover' ? 'underlined on hover' : 'always underlined'),
+    d?.focus && 'strong focus ring'
+  ].filter((x): x is string => !!x);
+  return parts.length ? parts.join(', ') : 'The theme’s';
+}
+
 function settingRow(s: PresetSetting) {
   if (s.kind === 'colorScheme')
     return {
@@ -70,6 +82,8 @@ function settingRow(s: PresetSetting) {
       before: s.before ? describeMotion(s.before) : 'The theme’s',
       after: s.after ? describeMotion(s.after) : 'The theme’s'
     };
+  if (s.kind === 'elementDefault')
+    return { key: `element:${s.tag}`, name: ELEMENT_DEFAULT_LABELS[s.tag], before: elementText(s.before), after: elementText(s.after) };
   return {
     key: `font:${s.family}`,
     name: `${s.family} loading`,

@@ -921,6 +921,11 @@ describe('loading a theme pack release', () => {
       /malformed at tokens\.0\.value/
     ],
     ['a contrast pair without its colours', (d) => edit(d, (m) => (m.contrastPairs = [{} as never])), /malformed at contrastPairs\.0/],
+    [
+      "a contrast pair named as one of the site's element styles (#5386)",
+      (d) => edit(d, (m) => (m.contrastPairs = [{ ...m.contrastPairs![0], id: 'element-p-panel' }])),
+      /malformed at contrastPairs\.0\.id/
+    ],
     ['a component listed twice', (d) => edit(d, (m) => m.components.push(structuredClone(m.components[3]))), /is listed twice/],
     [
       'a variant option ID the generator cannot use',

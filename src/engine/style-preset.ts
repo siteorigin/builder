@@ -6,14 +6,16 @@
  * style, of the same kind; one it lacks is left out and said. The author's own styles are added, or found already there:
  * one with the same ID and the same value is the same style, and one whose ID the site already gives to a different
  * style comes in under a new ID (`-2`), every link to it in the saved style pointed there, so nothing the site already
- * uses changes. A dark palette, motion style and font loading are applied when the saved style has them.
+ * uses changes. A dark palette, motion style, font loading and element defaults are applied when the saved style has them.
  *
  * Every entry goes through the very checks a single change does (engine/apply-site.ts), one at a time, and an entry they
  * refuse (a font this project lacks, a link that would loop) is undone and left out with their reason. One refused only
  * because of the order of the entries (a link that loops until a later dark colour breaks the loop) is tried again once
  * the others are in, until a round lets no more in. The whole is one operation, so one Undo takes it all back.
  */
-import type { ProjectState, TokenDef, TokenGroup, TokenValue, TokensDoc } from '@shared/types';
+import type { ElementDefault, ElementDefaultTag, ProjectState, TokenDef, TokenGroup, TokenValue, TokensDoc } from '@shared/types';
+import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
+import { ELEMENT_DEFAULT_LABELS, elementDefaults as readElementDefaults } from '@shared/element-defaults';
 import type { PresetStyles } from '@shared/style-preset';
 import { TEXT_VAR_SUFFIXES, tokenVar, tokenVarNames } from '@shared/styles';
 import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
@@ -29,6 +31,7 @@ import {
   tokenSet,
   tokenSetColorScheme,
   tokenSetDark,
+  tokenSetElementDefault,
   tokenSetFontDisplay,
   tokenSetMotion
 } from './apply-site';
@@ -64,7 +67,8 @@ export interface PresetSkip {
 export type PresetSetting =
   | { kind: 'colorScheme'; before: TokensDoc['colorSchemeMode']; after: TokensDoc['colorSchemeMode'] }
   | { kind: 'motion'; before: TokensDoc['motion']; after: TokensDoc['motion'] }
-  | { kind: 'fontDisplay'; family: string; before: string; after: string };
+  | { kind: 'fontDisplay'; family: string; before: string; after: string }
+  | { kind: 'elementDefault'; tag: ElementDefaultTag; before?: ElementDefault; after?: ElementDefault };
 
 /** What applying a saved style does (or did) to a site's styles. */
 export interface PresetPlan {
@@ -504,6 +508,19 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       label: family,
       run: () => void tokenSetFontDisplay(state, { type: 'token.setFontDisplay', family, display })
     });
+  // The element defaults, laid over the site's field by field, each link pointed where the author's own styles came in.
+  for (const [tag, row] of Object.entries(styles.elementDefaults ?? {}) as Array<[ElementDefaultTag, ElementDefault]>)
+    rest.push({
+      key: `element:${tag}`,
+      id: tag,
+      label: ELEMENT_DEFAULT_LABELS[tag],
+      run: () => {
+        // A style it links to that did not come in, or that this theme lacks, is said, never swapped for another the
+        // site has under the same ID.
+        checkRefs(row);
+        tokenSetElementDefault(state, { type: 'token.setElementDefault', tag, patch: remap(structuredClone(row)) });
+      }
+    });
 
   // Each entry on its own, undone when refused; the refused tried again while a round lets any in.
   const refusal = new Map<string, string>();
@@ -661,6 +678,11 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     const after = state.tokens.fontDisplay?.[family] ?? 'swap';
     if (before !== after) settings.push({ kind: 'fontDisplay', family, before, after });
   }
+  for (const tag of ELEMENT_DEFAULT_TAGS) {
+    const before = beforeTokens.elementDefaults?.[tag];
+    const after = state.tokens.elementDefaults?.[tag];
+    if (!sameValue(before, after)) settings.push({ kind: 'elementDefault', tag, before, after });
+  }
   return {
     changes,
     added,
@@ -697,7 +719,16 @@ export function captureStylePreset(state: ProjectState): PresetStyles {
   // whether it has the same style.
   const themeVars = varsOf(theme);
   const named = new Set([...Object.keys(overrides), ...Object.keys(out.darkOverrides ?? {})]);
-  for (const v of [...Object.values(overrides), ...Object.values(out.darkOverrides ?? {}), ...out.custom.map((c) => c.value)])
+  // As the site draws them: a field a hand edit spoiled, or a link to a style the site lacks, is left out.
+  const drawn = readElementDefaults(t, effectiveTokens(state));
+  const elementDefaults = Object.keys(drawn).length ? structuredClone(drawn) : undefined;
+  const elementLinks = Object.values(elementDefaults ?? {}).flatMap((row) => [row?.textStyle, row?.color].filter((x) => !!x));
+  for (const v of [
+    ...Object.values(overrides),
+    ...Object.values(out.darkOverrides ?? {}),
+    ...out.custom.map((c) => c.value),
+    ...elementLinks
+  ])
     for (const ref of refsOf(v, themeVars)) named.add(ref);
   for (const id of named) {
     const def = byId.get(id);
@@ -705,5 +736,6 @@ export function captureStylePreset(state: ProjectState): PresetStyles {
   }
   if (t.motion) out.motion = structuredClone(t.motion);
   if (t.fontDisplay && Object.keys(t.fontDisplay).length) out.fontDisplay = structuredClone(t.fontDisplay);
+  if (elementDefaults) out.elementDefaults = elementDefaults;
   return out;
 }

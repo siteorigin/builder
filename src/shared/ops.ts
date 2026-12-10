@@ -10,7 +10,9 @@ import {
   APPEAR_PRESETS,
   COMPONENT_CATEGORIES,
   DIVIDER_SHAPES,
+  ELEMENT_DEFAULT_TAGS,
   LINK_RELS,
+  LINK_UNDERLINES,
   MOTION_SPEEDS,
   OVERLAY_MODES,
   STATE_ENTERS,
@@ -20,7 +22,9 @@ import {
   STYLE_STATES,
   isImportedFile,
   type AppearPreset,
+  type ElementDefaultTag,
   type FontDisplay,
+  type LinkUnderline,
   type MotionSpeed,
   type PageTransition
 } from './types';
@@ -2093,10 +2097,52 @@ export const OPERATION_SCHEMAS = {
     .describe(
       "Choose how one of the site's web font families loads for visitors: the CSS font-display of every @font-face rule of that family."
     ),
+  'token.setElementDefault': z
+    .object({
+      type: z.literal('token.setElementDefault'),
+      tag: z
+        .enum(ELEMENT_DEFAULT_TAGS as [ElementDefaultTag, ...ElementDefaultTag[]])
+        .describe('The element: a heading level (h1 to h6), paragraphs (p), text links (a) or buttons (button).'),
+      patch: z
+        .object({
+          textStyle: z
+            .object({ token: z.string().min(1).max(120) })
+            .strict()
+            .nullable()
+            .optional()
+            .describe(
+              "Headings and paragraphs: the text style their words are set in, a link to one of the site's text styles. null: the theme's own."
+            ),
+          color: z
+            .object({ token: z.string().min(1).max(120) })
+            .strict()
+            .nullable()
+            .optional()
+            .describe("Headings, paragraphs and links: their color, a link to one of the site's colors. null: the theme's own."),
+          underline: z
+            .enum(LINK_UNDERLINES as [LinkUnderline, ...LinkUnderline[]])
+            .nullable()
+            .optional()
+            .describe('Links: "always" underlined, or only under the pointer and keyboard focus ("hover"). null: the theme\'s own.'),
+          focus: z
+            .literal('strong')
+            .nullable()
+            .optional()
+            .describe('Links and buttons: a stronger keyboard focus ring ("strong"). null: the theme\'s own.')
+        })
+        .strict()
+        .nullable()
+        .describe(
+          "The fields to change, each a new value or null for the theme's own; null instead of an object: every field back to the theme's own."
+        )
+    })
+    .describe(
+      "Change the site's default style for one kind of element: what its headings, paragraphs, text links and buttons look like wherever an element's own styles say nothing else."
+    ),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
     .describe(
-      "Put every theme style back to its theme value in one step, leaving any style variation applied before. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site's own motion style is removed, so it follows its theme's again."
+      "Put every theme style back to its theme value in one step, leaving any style variation applied before. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site's own motion style is removed, so it follows its theme's again, and so are its default styles for headings, paragraphs, links and buttons."
     ),
   'token.create': z.object({
     type: z.literal('token.create'),

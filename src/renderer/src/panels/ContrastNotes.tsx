@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { ELEMENT_PAIR_PREFIX } from '@shared/element-defaults';
 import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
 import { readableShade } from '@shared/palette';
 import {
@@ -52,8 +53,19 @@ const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** Results that fail, for a token as either colour of a pair, or because a colour that follows it does. */
+/**
+ * The pairs a colour's row speaks for. A pair one of the site's element defaults makes (#5386) is said, and fixed, in
+ * Elements: a colour's row neither lists it, counts it as unmeasured, nor promises its shade fixes it.
+ */
+const rowPairIds = (model: ContrastModel, tokenId: string) =>
+  new Set(
+    pairsOf(model.pairs, tokenId, model.tokens, { owned: true })
+      .map((p) => p.id)
+      .filter((pid) => !pid.startsWith(ELEMENT_PAIR_PREFIX))
+  );
+
 export function failingFor(model: ContrastModel, tokenId: string): FailingPair[] {
-  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
+  const ids = rowPairIds(model, tokenId);
   return model.results.filter(isFailing).filter((r) => ids.has(r.pair.id));
 }
 
@@ -600,7 +612,7 @@ export function ContrastFlags({
   );
   if (!failing.length) {
     // Nothing fails, but a pair could not be measured: one quiet line, so the row is not read as all clear.
-    const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
+    const ids = rowPairIds(model, tokenId);
     const unknown = model.results.filter((r) => r.status === 'unknown' && ids.has(r.pair.id));
     if (!unknown.length) return null;
     const blind = [...new Set(unknown.flatMap((r) => [r.pair.fg, ...bgTokens(r.pair)]).filter((id) => !measurable(model, id)))];
@@ -764,7 +776,7 @@ export function ContrastFlags({
 /** Every pair a token belongs to, with its sample and ratio, for the row's details. Focus lands here from "Show all". */
 export function ContrastDetail({ model, tokenId }: { model: ContrastModel; tokenId: string }) {
   const id = useId();
-  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
+  const ids = rowPairIds(model, tokenId);
   const rows = model.results.filter((r) => ids.has(r.pair.id));
   if (!rows.length) return null;
   // Under a colour's own row, "Keyboard focus outline on cards and panels" says the colour every time: when every pair

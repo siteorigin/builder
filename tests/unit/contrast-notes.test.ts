@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TokenDef } from '@shared/types';
 import type { ContrastPair } from '@shared/contrast';
 import { getTheme } from '@catalogue/index';
+import { elementContrastPairs } from '@shared/element-defaults';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const NOTES_PATH = '../../src/renderer/src/panels/ContrastNotes';
@@ -26,9 +27,11 @@ let buildContrastModel: (tokens: TokenDef[], pairs: readonly ContrastPair[]) => 
 let ContrastFlags: FunctionComponent<FlagProps>;
 let summaryLead: (failing: Array<{ pair: ContrastPair }>) => string;
 let BrandContrast: FunctionComponent<{ model: Model; onUse: () => void; onJump?: () => void }>;
+let ContrastDetail: FunctionComponent<{ model: Model; tokenId: string }>;
 
 beforeAll(async () => {
-  ({ buildContrastModel, ContrastFlags, BrandContrast, summaryLead } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+  ({ buildContrastModel, ContrastFlags, BrandContrast, ContrastDetail, summaryLead } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+    ContrastDetail: typeof ContrastDetail;
     summaryLead: typeof summaryLead;
     buildContrastModel: typeof buildContrastModel;
     ContrastFlags: typeof ContrastFlags;
@@ -214,5 +217,19 @@ describe('the summary lead', () => {
     expect(summaryLead([pair('keyboard focus outline', 3), pair('text on cards', 4.5), pair('text on page', 4.5)])).toBe(
       'Hard to read or see'
     );
+  });
+});
+
+describe('a colour’s row in Colors', () => {
+  it('leaves the contrast the site’s element defaults make to Elements: not flagged, listed or promised a shade', () => {
+    const foundation = getTheme('foundation');
+    // Paragraphs in the page's own background colour: unreadable, and said in Elements.
+    const own = elementContrastPairs({ elementDefaults: { p: { color: { token: 'color.background' } } } }, foundation.tokens);
+    expect(own).toHaveLength(1);
+    const m = buildContrastModel(foundation.tokens, [...(foundation.contrastPairs ?? []), ...own]);
+    const row = text(flags(m, 'color.background'));
+    const detail = text(renderToStaticMarkup(createElement(ContrastDetail, { model: m, tokenId: 'color.background' })));
+    expect(detail).toContain('Contrast where it is used');
+    for (const said of [row, detail]) expect(said).not.toContain(own[0].use);
   });
 });

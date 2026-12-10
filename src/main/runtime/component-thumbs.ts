@@ -20,7 +20,7 @@ import { entryRow, listsEntries, publishedEntries } from '@shared/entry-feed';
 import { getTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
 import { axesOf } from '@shared/variants';
-import { generateTokensCss, globalCssFile } from '@generator/index';
+import { generateTokensCss, globalCssFile, themeCss } from '@generator/index';
 import { showsShop } from '@generator/commerce';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { shopSampleAssetIds } from '@shared/shop-samples';
@@ -120,7 +120,8 @@ export function brandParts(state: ProjectState): BrandParts {
     theme: theme.id,
     release: theme.digest ?? theme.version ?? '',
     tokens: generateTokensCss(state),
-    baseCss: theme.baseCss,
+    // theme.css as the preview has it: the theme's base styles and the site's element defaults after them.
+    baseCss: themeCss(state),
     globalCss: siteGlobalCss(state.site),
     fonts,
     colours

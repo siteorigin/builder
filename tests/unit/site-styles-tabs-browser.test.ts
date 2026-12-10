@@ -1,7 +1,7 @@
 /**
  * Site styles' tabs in a real browser (#2896): with the site's own settings in Site settings, Site styles holds the theme
- * and the design tokens alone. Its tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours) keep 12px labels at every
- * panel width (#5227): two rows of four over three in the default and narrowest widths, one row once the panel is wide,
+ * and the design tokens alone. Its tabs (Basics, Colors, Text, Elements, Buttons, Layout, Motion, Yours) keep 12px labels
+ * at every panel width (#5227): two rows of four in the default and narrowest widths, one row once the panel is wide,
  * and each shows its own kind of style alone, from the pointer and the keys.
  */
 import { existsSync } from 'node:fs';
@@ -148,20 +148,20 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     });
   const dock = (width: number) => page.evaluate(`void (document.querySelector('.dock').style.width = '${width}px')`);
 
-  it('are the design sections alone, at 12px in two rows of four over three at the default panel width (#5227)', async () => {
+  it('are the design sections alone, at 12px in two rows of four at the default panel width (#5227)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${PANEL_DEFAULTS.right})`);
     const links = page.locator('.ss-head [role="tab"]');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     expect(await links.first().isVisible()).toBe(true);
     const tabs = await strip();
-    expect(tabs.map((t) => t.name)).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
+    expect(tabs.map((t) => t.name)).toEqual(['Basics', 'Colors', 'Text', 'Elements', 'Buttons', 'Layout', 'Motion', 'Yours']);
     expect(rows(tabs)).toEqual([
-      ['Basics', 'Colors', 'Text', 'Buttons'],
-      ['Layout', 'Motion', 'Yours']
+      ['Basics', 'Colors', 'Text', 'Elements'],
+      ['Buttons', 'Layout', 'Motion', 'Yours']
     ]);
-    expect(tabs.map((t) => t.size)).toEqual(Array(7).fill('12px'));
+    expect(tabs.map((t) => t.size)).toEqual(Array(8).fill('12px'));
     // The rows' labels line up in columns, from the panel's 14px inset.
-    for (let i = 0; i < 3; i++) expect(Math.abs(tabs[i + 4].start - tabs[i].start), tabs[i + 4].name).toBeLessThan(1);
+    for (let i = 0; i < 4; i++) expect(Math.abs(tabs[i + 4].start - tabs[i].start), tabs[i + 4].name).toBeLessThan(1);
     expect(Math.round(tabs[0].start)).toBe(14);
     expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
     // Only the design sections are in the panel: none of the site's own settings.
@@ -191,10 +191,10 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     const { min, max } = PANEL_LIMITS.right;
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${min})`);
     const links = page.locator('.ss-head [role="tab"]');
-    await expect.poll(() => links.count()).toBe(7);
+    await expect.poll(() => links.count()).toBe(8);
     let tabs = await strip();
-    expect(rows(tabs).map((r) => r.length)).toEqual([4, 3]);
-    expect(tabs.map((t) => t.size)).toEqual(Array(7).fill('12px'));
+    expect(rows(tabs).map((r) => r.length)).toEqual([4, 4]);
+    expect(tabs.map((t) => t.size)).toEqual(Array(8).fill('12px'));
     // No two targets overlap, though a lower word may be longer than the one above it.
     expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
     // Dragged wide, the same strip takes one row, packed left from the inset, at least 11px between words.
@@ -205,33 +205,32 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(clear(tabs, 11), JSON.stringify(tabs)).toBe(true);
     // And back.
     await dock(min);
-    await expect.poll(async () => rows(await strip()).map((r) => r.length)).toEqual([4, 3]);
+    await expect.poll(async () => rows(await strip()).map((r) => r.length)).toEqual([4, 4]);
     // At 200% text the layout is measured again: every word whole in the panel, in order, none overlapping.
     await page.evaluate("void (document.querySelector('.ss-head').style.fontSize = '24px')");
     await expect.poll(async () => (await strip())[0].size).toBe('24px');
     await expect.poll(async () => clear(await strip(), 10)).toBe(true);
-    expect(rows(await strip()).flat()).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
+    expect(rows(await strip()).flat()).toEqual(['Basics', 'Colors', 'Text', 'Elements', 'Buttons', 'Layout', 'Motion', 'Yours']);
   });
 
-  it('lay six tabs out whole without Buttons, one row once they fit, and keep keyboard focus in the strip when Buttons goes (#5227)', async () => {
+  it('lay seven tabs out whole without Buttons, one row once they fit, and keep keyboard focus in the strip when Buttons goes (#5227)', async () => {
     const { min, max } = PANEL_LIMITS.right;
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${min})`);
     const links = page.locator('.ss-head [role="tab"]');
-    await expect.poll(() => links.count()).toBe(7);
+    await expect.poll(() => links.count()).toBe(8);
     // Buttons chosen from the keys, and still focused when the theme's button styles go.
     await links.first().focus();
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Buttons');
     await page.evaluate(`window.update(${JSON.stringify(plainState)})`);
-    await expect.poll(() => links.count()).toBe(6);
+    await expect.poll(() => links.count()).toBe(7);
     // Basics is shown in its place, and has the focus.
     expect(await page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent()).toBe('Basics');
     expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
-    // One row where six keep 11px between words (macOS's system font does at the narrowest panel), else three over
-    // three, as a wider font takes them.
+    // One row where seven keep 11px between words, else four over three, as a wider font takes them.
     const tabs = await strip();
-    expect([[6], [3, 3]]).toContainEqual(rows(tabs).map((r) => r.length));
-    expect(rows(tabs).flat()).toEqual(['Basics', 'Colors', 'Text', 'Layout', 'Motion', 'Yours']);
+    expect([[7], [4, 3]]).toContainEqual(rows(tabs).map((r) => r.length));
+    expect(rows(tabs).flat()).toEqual(['Basics', 'Colors', 'Text', 'Elements', 'Layout', 'Motion', 'Yours']);
     expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
     await dock(max);
     await expect.poll(async () => rows(await strip()).length).toBe(1);
@@ -239,19 +238,19 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     await dock(min);
     // Focus elsewhere stays there when Buttons comes back and goes again.
     await page.evaluate(`window.update(${JSON.stringify(starter)})`);
-    await expect.poll(() => links.count()).toBe(7);
+    await expect.poll(() => links.count()).toBe(8);
     await page.locator('.ss-head [role="tab"]', { hasText: /^Buttons$/ }).click();
     await page.evaluate("document.querySelector('.ss-head [role=tab][aria-selected=true]').blur()");
     await page.evaluate('new Promise((r) => setTimeout(r, 20))');
     await page.evaluate(`window.update(${JSON.stringify(plainState)})`);
-    await expect.poll(() => links.count()).toBe(6);
+    await expect.poll(() => links.count()).toBe(7);
     expect(await page.evaluate<string>('document.activeElement?.tagName')).toBe('BODY');
   });
 
   it('show one kind of style at a time, chosen by pointer or by the arrow keys', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
     const tabs = page.locator('.ss-head [role="tab"]');
-    await expect.poll(() => tabs.count()).toBe(7);
+    await expect.poll(() => tabs.count()).toBe(8);
     const shown = () =>
       page.evaluate<string[]>(
         "[...document.querySelectorAll('[role=tabpanel]')].filter((p) => !p.hidden && p.getClientRects().length).map((p) => document.getElementById(p.getAttribute('aria-labelledby')).textContent)"

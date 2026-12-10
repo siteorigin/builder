@@ -389,3 +389,201 @@ function readRules(
   };
   return rules;
 }
+
+/** The value a theme's rules give one custom property on an element (see `themePropertyRules`). */
+export interface PropertyRules {
+  /**
+   * The value the rules give an element with these classes (`own`, in the order its markup writes them), inside
+   * elements with `around` (all their classes, when known): the strongest rule naming them, the last of those in the
+   * stylesheet. Undefined when none does; null when a rule this can't read exactly (one inside a condition, one naming
+   * elements around while those are not known, or one this can't weigh) may, and could outweigh the strongest it can.
+   */
+  valueFor(own: readonly string[], around?: readonly string[]): string | null | undefined;
+  /** As `valueFor`, with how strong the winner is, or the strongest a rule that may apply could be. */
+  lookup(own: readonly string[], around?: readonly string[]): PropertyLookup;
+}
+
+/** How strong a rule is: whether it is important, then the classes its selector weighs (none in `:where()`). */
+export interface RuleWeight {
+  important: boolean;
+  weight: number;
+}
+/** A rule's value and weight; one not known, with the strongest weight it may have; or none. */
+export type PropertyLookup = (RuleWeight & { value: string }) | (RuleWeight & { unknown: true }) | undefined;
+/** Whether `a` outweighs `b` for certain: more important, or as important and heavier. */
+export const outweighs = (a: RuleWeight, b: RuleWeight) => (a.important !== b.important ? a.important : a.weight > b.weight);
+
+const propertyCache = new Map<string, PropertyRules>();
+/** A class test as written, its value untrimmed: a space in `[class*='--tone-inverse ']` ends the class. */
+const classTests = (compound: string): Token[] =>
+  [...compound.matchAll(TOKEN)].map((t) =>
+    t[5] !== undefined ? { op: '.', value: t[5] } : { op: t[1] === '~' ? '=' : t[1] || '=', value: t[2] ?? t[3] ?? t[4] }
+  );
+/** A selector without its `:where(…)` groups, which weigh nothing. */
+function withoutWhere(selector: string): string {
+  let out = '';
+  let skipping = 0;
+  let depth = 0;
+  scan(selector, (i, quoted) => {
+    const ch = selector[i];
+    if (!quoted && !skipping && ch === ':' && /^:where\(/i.test(selector.slice(i, i + 7))) {
+      skipping = depth + 1;
+      return;
+    }
+    if (!quoted && ch === '(') depth++;
+    if (!quoted && ch === ')') {
+      depth = Math.max(0, depth - 1);
+      if (skipping && depth < skipping) return void (skipping = 0);
+    }
+    if (!skipping) out += ch;
+  });
+  return out;
+}
+/** A selector's compounds, split at its combinators; null when one is other than a descendant (`>`, `+`, `~`). */
+function compoundsOf(selector: string): string[] | null {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let other = false;
+  scan(selector, (i, quoted) => {
+    if (quoted) return;
+    const ch = selector[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && /[\s>+~]/.test(ch)) {
+      if (ch !== ' ' && ch !== '\t' && ch !== '\n') other = true;
+      out.push(selector.slice(start, i));
+      start = i + 1;
+    }
+  });
+  out.push(selector.slice(start));
+  return other ? null : out.map((c) => c.trim()).filter(Boolean);
+}
+
+/**
+ * Which elements a stylesheet's rules give a custom property, and what (#5386): `--so-surface-ink`, the colour a theme
+ * draws text in on a ground it paints (Foundation's dark and brand tones, and its call to action's panel), which its
+ * cards and lighter tones put back. Read exactly where each compound of a selector is classes alone (`.so-surface`,
+ * `[class*='--tone-']`, alternatives of them in `:where()`) and its combinators are descendants; any other that sets
+ * it may give it to any element its last compound names, and one that names no class, to any element.
+ */
+export function themePropertyRules(css: string, prop: string): PropertyRules {
+  const key = `${prop}\n${css}`;
+  const cached = propertyCache.get(key);
+  if (cached) return cached;
+  /** Each selector read exactly: the class tests of the element and of those around it, how strong it is, the value. */
+  const exact: Array<RuleWeight & { subject: Token[]; above: Token[][]; value: string }> = [];
+  /**
+   * Tests of the element a selector read only in part names: one passing them may get the property, from a rule that
+   * may be as strong as any (an ID, a pseudo-class, a cascade layer or a condition around it): only its importance is
+   * known.
+   */
+  const loose: Array<RuleWeight & { tests: Token[] }> = [];
+  /** A rule naming no class, or one too long to read, that may reach any element: the strongest of them. */
+  let anywhere: RuleWeight | undefined;
+  const reachesAny = (important: boolean) => {
+    if (!anywhere || (important && !anywhere.important)) anywhere = { important, weight: Infinity };
+  };
+  for (const { selector, body, depth } of rulesOf(css)) {
+    if (!selector || selector.startsWith('@')) continue;
+    // The block's last declaration of it, an important one over any after it that is not.
+    let value: string | undefined;
+    let important = false;
+    for (const d of splitTop(body, ';')) {
+      const colon = d.indexOf(':');
+      if (colon <= 0 || d.slice(0, colon).trim() !== prop) continue;
+      const v = d.slice(colon + 1).trim();
+      const marked = /!\s*important\s*$/i.test(v);
+      if (marked || !important) [value, important] = [v, marked];
+    }
+    if (value === undefined) continue;
+    for (const one of splitTop(selector, ',').map((x) => x.trim())) {
+      const each = one.length > MAX_EXPANDED ? null : branches(one);
+      if (!each) {
+        reachesAny(important);
+        continue;
+      }
+      // Alternatives in `:is()` weigh as their strongest, whichever matched: read loosely.
+      const weighed = withoutWhere(one);
+      const weight = /:is\(/i.test(weighed) ? null : classTests(weighed).length;
+      for (const branch of each) {
+        const parts = compoundsOf(branch.trim());
+        const subject = classTests(subjectOf(branch.trim()));
+        // Naming no class, it may reach any element.
+        if (!subject.length) {
+          reachesAny(important);
+          continue;
+        }
+        const plain = (c: string) => c.replace(TOKEN, '') === '' || c.replace(TOKEN, '') === '*';
+        // One element around at most, named by one class, which the classes around (of every element, together) can say
+        // is there: not how its class list starts or ends.
+        const single = (c: string) =>
+          classTests(c).length === 1 && classTests(c).every((t) => t.op !== '^' && t.op !== '$' && !/\s/.test(t.value));
+        if (depth === 0 && weight !== null && parts && parts.length <= 2 && parts.every(plain) && parts.slice(0, -1).every(single))
+          exact.push({ subject: classTests(parts.at(-1)!), above: parts.slice(0, -1).map(classTests), weight, important, value });
+        else loose.push({ tests: subject, weight: Infinity, important });
+      }
+    }
+  }
+  // So many that matching each element against them all would slow every validation: not read.
+  const unread = exact.length + loose.length > MAX_HOOKS;
+  const passes = (classes: readonly string[], attr: string, t: Token) =>
+    t.op === '.' || t.op === '='
+      ? classes.includes(t.value)
+      : t.op === '^'
+        ? attr.startsWith(t.value)
+        : t.op === '$'
+          ? attr.endsWith(t.value)
+          : attr.includes(t.value);
+  const any: PropertyLookup = { unknown: true, important: true, weight: Infinity };
+  const lookup = (own: readonly string[], around?: readonly string[]): PropertyLookup => {
+    if (unread) return any;
+    const attr = own.join(' ');
+    let won: (RuleWeight & { value: string }) | undefined;
+    /** The strongest rule that may apply, which this can't tell. */
+    let maybe: RuleWeight | undefined = anywhere;
+    const may = (r: RuleWeight) => {
+      if (!maybe || outweighs(r, maybe)) maybe = { important: r.important, weight: r.weight };
+    };
+    for (const r of loose) if (r.tests.every((t) => passes(own, attr, t))) may(r);
+    for (const r of exact) {
+      if (!r.subject.every((t) => passes(own, attr, t))) continue;
+      if (r.above.length) {
+        if (!around) {
+          may(r);
+          continue;
+        }
+        // Each element around is read by its classes alone: one of them has the class, or one class holds the text.
+        if (!r.above.every((ts) => ts.every((t) => (t.op === '*' ? around.some((c) => c.includes(t.value)) : around.includes(t.value)))))
+          continue;
+      }
+      if (!won || !outweighs(won, r)) won = { important: r.important, weight: r.weight, value: r.value };
+    }
+    // One that may apply decides unless the one known outweighs it for certain.
+    if (maybe && !(won && outweighs(won, maybe))) return { unknown: true, ...maybe };
+    return won;
+  };
+  const rules: PropertyRules = {
+    lookup,
+    valueFor(own, around) {
+      const found = lookup(own, around);
+      return found === undefined ? undefined : 'unknown' in found ? null : found.value;
+    }
+  };
+  propertyCache.set(key, rules);
+  return rules;
+}
+
+/** A selector's last compound: the element it styles. */
+function subjectOf(selector: string): string {
+  let depth = 0;
+  let start = 0;
+  scan(selector, (i, quoted) => {
+    if (quoted) return;
+    const ch = selector[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && /[\s>+~]/.test(ch)) start = i + 1;
+  });
+  return selector.slice(start);
+}

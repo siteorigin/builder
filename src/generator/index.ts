@@ -167,6 +167,7 @@ export {
   resolveInstanceProps
 } from './resolve';
 import { generateTokensCss, generateFontNotice, generateFontLicenses } from './tokens';
+import { themeCss } from './element-defaults';
 export { type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
 import {
   appearPlumbing,
@@ -181,6 +182,7 @@ import {
   splitsRouteCss,
   type RouteStyleOwner
 } from './style-rules';
+export { themeCss } from './element-defaults';
 export {
   groupStateSelector,
   nestedStateClass,
@@ -340,7 +342,6 @@ export type LibraryFile = () => string | null;
  */
 export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: FileMaker): Map<string, LibraryFile> {
   const files = new Map<string, LibraryFile>();
-  const theme = getTheme(state.site.themeId);
   const mode = opts.instrument ? '#dev' : '#clean';
   // Two definitions whose files share a path (IDs a hand edit made alike) are both made, the later one kept, as ever.
   const put = (path: string, make: LibraryFile) => {
@@ -448,7 +449,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/not-found.js`, () => NOT_FOUND_JS);
   put(`${STYLES_DIR}/tokens.css`, () => file('tokens.css', generateTokensCss));
   put(`${FONTS_DIR}/NOTICE.txt`, () => file('fonts/NOTICE.txt', (s) => generateFontNotice(s) ?? '') || null);
-  put(`${STYLES_DIR}/theme.css`, () => theme.baseCss);
+  // The theme's base styles, then the site's defaults for its elements (generator/element-defaults.ts).
+  put(`${STYLES_DIR}/theme.css`, () => file('theme.css', themeCss));
   put(`${STYLES_DIR}/components.css`, () => file(`components.css${mode}`, (s) => generateComponentsCss(s, !!opts.instrument)));
   // The editor's preview loads every rule of the site's own here; the website, while it has no Custom CSS, the shared
   // header's and footer's (and the site-wide rules), each page loading its own in a stylesheet of its route's (see
