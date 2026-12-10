@@ -543,6 +543,11 @@ export interface HistoryExpectation {
   workspaceKey: string;
   revision: number;
   entryId: string;
+  /**
+   * Presses made in a row the same way, sent together (#5305): up to this many steps, from `entryId` on, taken in one
+   * change as far as separate presses would each take one (ProjectSession.undo). One when absent.
+   */
+  count?: number;
 }
 
 export interface HistoryInfo {

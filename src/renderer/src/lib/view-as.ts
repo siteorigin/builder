@@ -450,7 +450,8 @@ function previewApply(view: ViewAs, target: Call): Call {
 /**
  * Undo and Redo in the preview: only a step the preview's own edits made (its History entry's `preview`), the one the
  * editor last showed or the one the caller pinned, and pinned to it, so the project's moving on meanwhile refuses it
- * rather than taking another. With no step shown, nothing is taken.
+ * rather than taking another. With no step shown, nothing is taken. Presses sent together (#5305) take the preview's
+ * own steps in a row from there, and stop before the first it did not make.
  */
 function previewHistory(view: ViewAs, name: 'undo' | 'redo' | 'undoEntry', target: Call): Call {
   return (...args: unknown[]) => {
@@ -472,7 +473,14 @@ function previewHistory(view: ViewAs, name: 'undo' | 'redo' | 'undoEntry', targe
     const id = given?.entryId ?? step?.id;
     if (id === undefined) return Promise.resolve(undefined);
     if (!owned(id)) return refuse(name);
-    const pinned: HistoryExpectation = given ?? { workspaceKey: view.opening, revision: author.revision, entryId: id };
+    let pinned: HistoryExpectation = given ?? { workspaceKey: view.opening, revision: author.revision, entryId: id };
+    if (pinned.count !== undefined) {
+      const at = entries.findIndex((e) => e.id === id);
+      const way = name === 'undo' ? -1 : 1;
+      let own = 1;
+      while (own < pinned.count && owned(entries[at + way * own]?.id)) own++;
+      pinned = { ...pinned, count: own };
+    }
     return name === 'undo' ? target(args[0], pinned) : target(pinned);
   };
 }

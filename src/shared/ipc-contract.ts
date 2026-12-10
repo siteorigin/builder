@@ -192,8 +192,13 @@ const branchPagePreview = shape({
   page: nullable(either(shape({ pageId: str, route: absent }), shape({ route: str, pageId: absent }))),
   handle: opt(str)
 });
-/** History as the editor showed it (HistoryExpectation). */
-const historyExpectation = shape({ workspaceKey: str, revision: int, entryId: str });
+/** History as the editor showed it (HistoryExpectation), with how many presses were sent together. */
+const historyExpectation = shape({
+  workspaceKey: str,
+  revision: int,
+  entryId: str,
+  count: opt(arg('a count of one or more', (v): v is number => Number.isSafeInteger(v) && (v as number) >= 1))
+});
 /** A note as its author wrote it (NoteDraft): checked in full against NOTE_DRAFT_SCHEMA where it lands. */
 const noteDraft = shape({
   text: str,

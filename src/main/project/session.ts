@@ -3770,17 +3770,17 @@ export class ProjectSession extends EventEmitter {
   private inHistoryNow(path: string, text: string): string {
     return savedVersions.inHistoryNow(this.host, path, text);
   }
-  private travel(to: number, checkpointRun?: string): Promise<ApplyResult> {
-    return savedVersions.travel(this.host, to, checkpointRun);
+  private travel(to: number, checkpointRun?: string, reach?: savedVersions.TravelReach): Promise<ApplyResult> {
+    return savedVersions.travel(this.host, to, checkpointRun, reach);
   }
   undo(
     confirmedGuest?: { entryId: string; revision: number },
     undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void,
-    expected?: { revision: number; entryId: string }
+    expected?: savedVersions.StepExpectation
   ): Promise<ApplyResult> {
     return savedVersions.undo(this.host, confirmedGuest, undone, expected);
   }
-  redo(expected?: { revision: number; entryId: string }): Promise<ApplyResult> {
+  redo(expected?: savedVersions.StepExpectation): Promise<ApplyResult> {
     return savedVersions.redo(this.host, expected);
   }
   stepTo(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number } = {}): Promise<ApplyResult> {

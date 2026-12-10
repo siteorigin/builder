@@ -3410,6 +3410,8 @@ export interface ApplyResult {
   entryId?: string;
   /** An Undo or Redo of one History step: that step's label, as History names it. */
   label?: string;
+  /** An Undo or Redo of presses sent together (HistoryExpectation.count, #5305): how many History steps it took. */
+  historySteps?: number;
   /**
    * An Undo or Redo of AI steps (#1974): the API endpoint files it left as they were, saved outside the app in the moment
    * before they moved. The rest of the change was made.

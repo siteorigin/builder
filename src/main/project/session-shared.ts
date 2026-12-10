@@ -93,7 +93,14 @@ export const sameDocument = (a: unknown, b: unknown): boolean => {
 };
 
 export class DiskConflictError extends Error {
-  constructor(public path: string) {
+  /**
+   * `untouched`: found by a save's checks before it did anything (wrote no version, page copy or journal), so the save
+   * left everything as it was and another can be tried in its place (presses sent together taking fewer steps, #5305).
+   */
+  constructor(
+    public path: string,
+    public untouched = false
+  ) {
     super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
   }
 }

@@ -259,6 +259,16 @@ describe('what History showed for a press that waited behind another (#4058), as
     expect(historyExpectation('h3')).toBeNull();
     expect(historyExpectation(12)).toBeNull();
   });
+
+  it('reads how many presses were sent together (#5305), one or more, and refuses a count it cannot read', () => {
+    const shown = { workspaceKey: 'opening#a', revision: 12, entryId: 'h3' };
+    expect(historyExpectation({ ...shown, count: 4 })).toEqual({ ...shown, count: 4 });
+    expect(historyExpectation({ ...shown, count: 1 })).toEqual({ ...shown, count: 1 });
+    // As many as were pressed: the session takes no more than History has left.
+    expect(historyExpectation({ ...shown, count: 45 })).toEqual({ ...shown, count: 45 });
+    for (const count of [0, -2, 2.5, '4', Number.MAX_SAFE_INTEGER + 1, Infinity, NaN, null])
+      expect(historyExpectation({ ...shown, count })).toBeNull();
+  });
 });
 
 describe('View > Command Menu and Cmd/Ctrl+K (#4195)', () => {
