@@ -3417,6 +3417,14 @@ export class ProjectSession extends EventEmitter {
   adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string): Promise<AdoptVariationResult> {
     return variationAdoption.adoptVariation(this.host, stamp, selection, title);
   }
+  /** The design state conversation `id`'s branch is at now (#5178), or null when it has none of its own. */
+  branchDesignHead(id: string): Promise<string | null> {
+    return designDiffs.branchDesignHead(this.host, id);
+  }
+  /** The documents design state `ref` holds (#5178), for inspect_variation, or why they can't be read. */
+  designStateDocs(ref: string): ReturnType<typeof designDiffs.designStateDocs> {
+    return designDiffs.designStateDocs(this.host, ref);
+  }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);
   }

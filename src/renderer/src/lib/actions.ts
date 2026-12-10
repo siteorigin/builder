@@ -8,7 +8,8 @@ import { DEFAULT_TEXT_MAX, MAX_RICH_CHARS } from '@engine/values';
 import { tooLongMessage } from '@shared/text-limits';
 import { isBinding, refKey, sameRef } from '@shared/types';
 import { childLists, findParent } from '@engine/tree';
-import { copiesWrong, type EditorOpening, type ProjectSnapshot } from '@shared/api';
+import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
+import { MAX_MENTIONS } from '@shared/chat-mentions';
 import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@pipeline/apply';
@@ -20,6 +21,9 @@ import {
   claimRefusals,
   commitOps,
   copyTextAction,
+  errorText,
+  openThread,
+  shownRun,
   SAID_ELSEWHERE,
   setEditorOpener,
   setPageOpener,
@@ -122,6 +126,7 @@ import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldItems, keptByUngroup, removalKey } from './delete-content';
 import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft } from './chatDrafts';
+import { conversationChip, handoffTarget, withChips } from './branch-handoff';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
@@ -2817,6 +2822,82 @@ export async function openDesignVariations(): Promise<boolean> {
   const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};
   // A theme component shown over the canvas makes way for it, as it would for the canvas.
   setState({ ...uncover, assetsExpanded: null, componentPreview: null, aiOpen: true, designVariations: { opening, family: familyOf(c) } });
+  return true;
+}
+
+/**
+ * The chips just put in the open conversation's message box, shown (#5178): the box takes focus once the chat shows it,
+ * also before an AI provider is connected (Write with AI's request), and a question waiting for an answer is told the
+ * names wait in the message after it, never put in the answer.
+ */
+function chipsShown() {
+  const s = getState();
+  // The request of the conversation shown, not the one holding the app: a question waits in this thread's answer box.
+  if (shownRun(s)?.status === 'awaiting-input')
+    return toast('The names are in the message box for your next message, once the question here is answered.', 'info');
+  const opening = s.snapshot?.workspaceKey;
+  if (opening && s.pageId) setState({ chatFocus: { workspaceKey: opening, pageId: s.pageId, at: Date.now() } });
+  else requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer-field textarea')?.focus());
+}
+
+/** A conversation that went before it could be opened: main says it is unknown or deleted, or its file is gone. */
+const goneConversation = (e: unknown) => /Unknown conversation|deleted|ENOENT/i.test(errorText(e));
+
+const TOO_MANY_MENTIONS = `A message names at most ${MAX_MENTIONS} items. Remove some from the message box first.`;
+
+/**
+ * Hand fork `child` off to the conversation it was forked from (#5178): that conversation opens in the chat with
+ * `@Child` in its message box, after anything the author had written there. A parent deleted since (or while this
+ * opens it) gives way to a new conversation. True once it shows; a move to another conversation meanwhile shows
+ * nothing and writes nothing.
+ */
+export async function handOffToParent(
+  child: { id: string; title: string; lineage?: (Pick<ConversationLineage, 'parentId'> & { parentDeleted?: true }) | null },
+  opening: string,
+  list: readonly { id: string }[] | null
+): Promise<boolean> {
+  const target = handoffTarget(child, list);
+  if (!target) return false;
+  const chip = conversationChip(child);
+  // A new conversation is asked for only while this is still the latest move: one picked meanwhile stays open in main.
+  const pick = (current: () => boolean) =>
+    target.kind === 'parent'
+      ? api.ai.openConversation(target.id).catch((e: unknown) => {
+          if (goneConversation(e) && current()) return api.ai.newConversation();
+          throw e;
+        })
+      : api.ai.newConversation();
+  let refused = false;
+  try {
+    const shown = await openThread(pick, opening, (c) => {
+      const drafts = getState().chatDrafts;
+      const next = withChips(draftFor(drafts, c.id), [chip]);
+      refused = next === null;
+      return { aiOpen: true, ...(next !== null ? { chatDrafts: withDraft(drafts, c.id, next) } : {}) };
+    });
+    if (!shown) return false;
+    if (refused) toast(TOO_MANY_MENTIONS, 'info');
+    else chipsShown();
+    return true;
+  } catch (e) {
+    if (getState().snapshot?.workspaceKey === opening)
+      toast(errorText(e) || 'Could not open the conversation to hand this off to.', 'error');
+    return false;
+  }
+}
+
+/**
+ * Combine variations (#5178): the branches chosen on the Design Variations stage named in the open conversation's
+ * message box, each once, after what the author had written, with the chat brought forward. True once written.
+ */
+export function combineVariations(branches: readonly { id: string; title: string }[]): boolean {
+  const s = getState();
+  const open = s.conversation;
+  if (!open || !branches.length) return false;
+  const next = withChips(draftFor(s.chatDrafts, open.id), branches.map(conversationChip));
+  if (next === null) return (toast(TOO_MANY_MENTIONS, 'info'), false);
+  setState({ chatDrafts: withDraft(s.chatDrafts, open.id, next), aiOpen: true });
+  chipsShown();
   return true;
 }
 

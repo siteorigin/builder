@@ -14,7 +14,7 @@
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, GitBranch, GitMerge, MessageSquare, Minus, Plus, X } from 'lucide-react';
+import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, GitMerge, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
 import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -42,9 +42,10 @@ import {
   type VariationBackdrop,
   type VariationWidth
 } from '../lib/design-variations';
-import { closeDesignVariations } from '../lib/actions';
+import { closeDesignVariations, combineVariations, handOffToParent } from '../lib/actions';
 import { appliedMessage } from '../lib/variation-adopt';
 import { AdoptVariation, adoptHeld } from './AdoptVariation';
+import { handoffTarget } from '../lib/branch-handoff';
 import { useEditorDirection } from '../lib/i18n';
 import './DesignVariations.css';
 
@@ -329,6 +330,12 @@ export function DesignVariations() {
       onSelect: () => b.conversationId && setAdopting({ conversationId: b.conversationId, title: b.title, opener })
     }
   ];
+  /** The branches on the stage, in its order (the baseline aside): what Combine variations names in the chat (#5178). */
+  const combined = selected.flatMap((id) => family.find((c) => c.id === id) ?? []);
+  /** Hand a branch's work to the conversation it was forked from, or a new one once that is deleted (#5178). */
+  const handOff = (m: FamilyMember) => {
+    if (opening) void handOffToParent(m, opening, family);
+  };
 
   const branchItems = () =>
     family.map((c) => ({
@@ -369,6 +376,17 @@ export function DesignVariations() {
           >
             <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />
           </button>
+          <Tooltip label="Name these branches in the chat’s message box, to say how to combine them">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost variations-combine"
+              data-variations-combine
+              disabled={combined.length < 2}
+              onClick={() => combineVariations(combined)}
+            >
+              <Merge aria-hidden="true" /> Combine variations
+            </button>
+          </Tooltip>
           <label className="variations-toggle">
             <input
               type="checkbox"
@@ -446,6 +464,10 @@ export function DesignVariations() {
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
               onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
               adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
+              onHandOff={(() => {
+                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
+                return m && handoffTarget(m, null) ? () => handOff(m) : undefined;
+              })()}
               onLead={() => (leader.current = b.key)}
               onScrolled={(y, followed) => scrolled(b.key, y, followed)}
               follow={(fn) => {
@@ -566,6 +588,7 @@ function Artboard({
   onOpenChat,
   onAdopt,
   adoptTrigger,
+  onHandOff,
   onLead,
   onScrolled,
   follow,
@@ -585,6 +608,8 @@ function Artboard({
   /** Its design onto the canvas, from the control `el` (#5177): none for the baseline. */
   onAdopt?: (el: HTMLElement) => void;
   adoptTrigger?: MenuTriggerProps;
+  /** Hand its branch's work to the conversation it was forked from (#5178): absent for one never forked. */
+  onHandOff?: () => void;
   onLead: () => void;
   /** Where its page says it is scrolled, and whether a follow put it there. */
   onScrolled: (y: number, followed: boolean) => void;
@@ -728,6 +753,19 @@ function Artboard({
               onClick={() => !onCanvas && onOpenChat()}
             >
               <MessageSquare aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+        {onHandOff && (
+          <Tooltip label="Hand off to parent">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`Hand “${board.title}” off to the conversation it was forked from`}
+              data-variations-handoff
+              onClick={onHandOff}
+            >
+              <CornerLeftUp aria-hidden="true" />
             </button>
           </Tooltip>
         )}

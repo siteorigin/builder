@@ -5072,12 +5072,14 @@ export function replaceThread(c: Conversation, extra?: Partial<State>) {
  * was on screen, or while it opened, lands nowhere, and the request may have ended meanwhile (#1125). True once shown.
  */
 export async function openThread(
-  pick: Promise<Conversation>,
+  pick: Promise<Conversation> | ((current: () => boolean) => Promise<Conversation>),
   opening: string,
   extra?: (c: Conversation) => Partial<State>
 ): Promise<boolean> {
   const current = claimNavigation(opening);
-  const picked = await pick.catch((e: unknown) => {
+  // Given as a function, the pick is made under this move's claim: a second step it takes (Hand off to parent opening a
+  // new conversation, #5178) can check the move is still the latest before asking main for it.
+  const picked = await (typeof pick === 'function' ? pick(current) : pick).catch((e: unknown) => {
     if (current()) throw e;
     return null;
   });

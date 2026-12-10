@@ -143,6 +143,12 @@
   .chat-lineage-gone {
     font-style: italic;
   }
+  /* Hand off to parent (#5178), at the line's far end, kept whole while the lineage text gives way. */
+  .chat-lineage-handoff {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: inherit;
+  }
   /* The switcher's popover: the tree, then its actions. */
   .menu.branch-switcher {
     display: flex;
@@ -208,6 +214,36 @@
   .branch-toggle svg {
     width: 12px;
     height: 12px;
+  }
+  /* A fork's Hand off to parent (#5178): shown on the row under the pointer or in focus. */
+  .branch-handoff {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-3);
+    opacity: 0;
+  }
+  .branch-row:hover .branch-handoff,
+  .branch-row:focus-visible .branch-handoff {
+    opacity: 1;
+  }
+  .branch-handoff:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .branch-handoff[aria-disabled='true'] {
+    opacity: 0.4;
+  }
+  .branch-handoff svg {
+    width: 14px;
+    height: 14px;
   }
   .branch-text {
     flex: 1;

@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AiEvent, ChatContext } from '@shared/api';
+import type { AiEvent, ChatContext, ChatMention } from '@shared/api';
+import { mentionToken } from '@shared/chat-mentions';
 import type { AssetRecord, ElementRef, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { TOOL_ERROR_CODES, type EditOperation } from '@shared/ops';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
@@ -185,10 +186,13 @@ function project(): { state: ProjectState; note: string; design: string } {
 /** Where a tool is offered: the whole site, a question, a selection on Home, a component's design edited everywhere, or the blog's entry layout. */
 type Where = 'site' | 'ask' | 'hero' | 'grid' | 'table' | 'design' | 'layout';
 
+/** The project's IDs a case's calls name: a design branch's conversation too, once `prepare` has made one. */
+type CaseIds = { note: string; design: string; variation?: string };
+
 interface Case {
   where: Where;
-  ok: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown;
-  fail: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown;
+  ok: (s: ProjectState, revision: number, ids: CaseIds) => unknown;
+  fail: (s: ProjectState, revision: number, ids: CaseIds) => unknown;
   /** The code a call fails with. */
   code: (typeof TOOL_ERROR_CODES)[number];
   /** A tool only a small model is offered: the run's model has a small window. */
@@ -197,7 +201,7 @@ interface Case {
    * In a run, the failing call goes in the same step as the one that works, with these arguments when they differ: a
    * tool the success takes out of the next step's offer (the only update done, the scope widened) is still offered.
    */
-  sameStep?: { fail?: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown };
+  sameStep?: { fail?: (s: ProjectState, revision: number, ids: CaseIds) => unknown };
   /** What the project needs first, done as the author would: a change in History for an Undo to take. */
   seed?: (session: ProjectSession) => Promise<unknown>;
   /** What the author asks, for a tool offered only to a request that asks for it (open_page, the brief tool #1407). */
@@ -209,6 +213,13 @@ interface Case {
    * (write_component_code, #4923): the run starts on Home, widens to the whole site, and the frontier model answers.
    */
   routed?: { reply: string };
+  /**
+   * What a run needs made first, by another chat on the project (a design branch for inspect_variation, #5178): the
+   * request that names it, what it carries, the IDs its calls read, and the conversation it is sent in.
+   */
+  prepare?: (
+    session: ProjectSession
+  ) => Promise<{ request: string; context: Partial<ChatContext>; ids: Partial<CaseIds>; conversation: string }>;
 }
 
 /**
@@ -812,6 +823,23 @@ const CASES = {
     fail: () => ({ fileId: 'tf_missing' }),
     code: 'INVALID_ARGUMENT'
   },
+  // A design branch the request names, read as it saved it (#5178); one it does not name is out of reach.
+  inspect_variation: {
+    where: 'site',
+    prepare: async (session) => {
+      const { root, variation } = await variationOf(session);
+      const mention: ChatMention = { kind: 'conversation', conversationId: variation, label: 'Editorial Dark' };
+      return {
+        request: `Bring in the colours of ${mentionToken(mention)}`,
+        context: { mentions: [mention] },
+        ids: { variation },
+        conversation: root
+      };
+    },
+    ok: (_s, _r, ids) => ({ conversationId: ids.variation ?? VARIATION_ID, read: 'tokens', tokenIds: ['color.brand'] }),
+    fail: () => ({ conversationId: 'c_unnamed', read: 'tokens' }),
+    code: 'SCOPE_MISMATCH'
+  },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
   inspect_website: {
     where: 'ask',
@@ -1153,6 +1181,58 @@ function selectionAt(s: ProjectState, where: Where): ElementRef | null {
   return at === null ? null : { owner: onHome(s), instancePath: [], nodeId: rootAt(s, at) };
 }
 
+/** The design branch a direct call of inspect_variation reads (#5178): the project as it is, at a state of its own. */
+const VARIATION_ID = 'c_variation';
+const pickDocs = (s: ProjectState) => ({
+  site: s.site,
+  tokens: s.tokens,
+  themeLock: s.themeLock,
+  pages: s.pages,
+  components: s.components
+});
+
+/**
+ * A conversation forked from another on `session`'s project whose design moved on in its own branch (#5178), a darker
+ * brand, made by a chat of its own; the site is given back to the conversation it was forked from afterwards.
+ */
+async function variationOf(session: ProjectSession): Promise<{ root: string; variation: string }> {
+  let busy = false;
+  const orch = new Orchestrator({
+    session: () => session,
+    adapter: async () => ({ adapter: new FakeAdapter([]), model: 'fake', provider: 'openai' }),
+    emit: () => undefined,
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
+    onBusyChange: (b) => (busy = b)
+  });
+  const home = session.state.site.homePageId;
+  const ctx: ChatContext = {
+    pageId: home,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    scope: 'page',
+    mode: 'edit'
+  };
+  const send = async (text: string) => {
+    expect(await orch.send(text, ctx)).toMatchObject({ ok: true });
+    while (orch.busy || busy) await new Promise((res) => setTimeout(res, 5));
+  };
+  await send('Start the refresh');
+  const root = orch.conversation!.id;
+  const fork = await orch.forkConversation(root, { title: 'Editorial Dark' });
+  await orch.openConversation(fork.id);
+  await send('Go darker');
+  const set = await session.apply(
+    { operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#1f1a17' }] as EditOperation[] },
+    { label: 'Editorial Dark' }
+  );
+  expect(set).toMatchObject({ ok: true });
+  await orch.openConversation(root);
+  return { root, variation: fork.id };
+}
+
 async function sessionFor() {
   const dir = mkdtempSync(join(tmpdir(), 'so-envelope-'));
   dirs.push(dir);
@@ -1387,6 +1467,15 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
         ? { result: inspectedPage(url), seesPictures: false, compact: false }
         : { refused: `${url} is not a page the author named.` },
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
+    // As a run whose request names design branch VARIATION_ID reads it (#5178), and refuses any other.
+    variationDocs: async (id) =>
+      id === VARIATION_ID
+        ? {
+            ok: true,
+            headStateRef: 's_variation',
+            docs: { ...pickDocs(session.state), code: {} }
+          }
+        : { ok: false, reason: 'not-named' },
     // As a run with an image describer describes a library picture (#4267), and refuses one not in the library.
     describeImage: async (a) =>
       Object.hasOwn(session.state.assets.assets, a.assetId)
@@ -1533,6 +1622,8 @@ describe('one result envelope for every tool (#744)', () => {
     const c: Case = CASES[name];
     const { session, ids } = await sessionFor();
     await c.seed?.(session);
+    const prepared = await c.prepare?.(session);
+    Object.assign(ids, prepared?.ids);
     const results = new Map<string, Extract<CanonicalItem, { kind: 'tool_result' }>>();
     const seen = (req: CanonicalModelRequest) => req.items.forEach((i) => i.kind === 'tool_result' && results.set(i.callId, i));
     const offered: string[][] = [];
@@ -1563,22 +1654,24 @@ describe('one result envelope for every tool (#744)', () => {
         ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
         : {};
     const frontier = c.routed ? new FakeAdapter([() => finish(c.routed!.reply)]) : undefined;
-    const { run } = runner(
+    const { run, orch } = runner(
       session,
       turns,
       caps,
       { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) },
       frontier
     );
+    if (prepared) await orch.openConversation(prepared.conversation);
     const sel = selectionAt(session.state, c.where);
-    await run(c.request ?? 'Go on', {
+    await run(prepared?.request ?? c.request ?? 'Go on', {
       ...(c.routed ? { scope: 'page' as const } : {}),
       selection: sel,
       selectionLabel: sel ? 'the selection' : null,
       ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}),
       ...(c.where === 'ask' ? { mode: 'ask' as const } : {}),
       ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}),
-      ...c.context
+      ...c.context,
+      ...prepared?.context
     });
     // The frontier model wrote once, for the call that works: the one that fails is refused before anything is sent.
     if (frontier) expect(frontier.requests, `${name} asks the frontier model once`).toHaveLength(1);

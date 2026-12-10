@@ -60,6 +60,7 @@ const ENTRY = [
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['chat.messageRenders'] ?? 0; },",
   "  counted: (name) => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c[name] ?? 0; },",
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
+  '  setDraft: (id, text) => flushSync(() => useStore.setState({ chatDrafts: { ...useStore.getState().chatDrafts, [id]: text } })),',
   "  stream: (text, at) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'text', text, ...(at === undefined ? {} : { at }) })),",
   "  done: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' })),",
   // Another thread on screen, while an edit in a third holds the app and the question here waits for its answer
@@ -1092,8 +1093,21 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Forked into “Coastal palette”.');
       // The fork says where it came from, in one line under the head, its parent a way back.
       const bar = page.locator('.chat-lineage');
-      expect(await bar.innerText()).toBe('Forked at reply 20 from Renders');
+      expect(await bar.locator('.chat-lineage-text').innerText()).toBe('Forked at reply 20 from Renders');
       expect(await page.locator('.chat-title').innerText()).toBe('Coastal palette');
+      // Hand off to parent (#5178): the parent opens with the fork named in its message box, after what it held.
+      await page.evaluate("so.setDraft('c_r', 'Bring back')");
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), {
+        id: 'c_r',
+        title: 'Renders',
+        createdAt: '2026-11-24T00:00:00.000Z',
+        messages: []
+      });
+      await bar.getByRole('button', { name: 'Hand off to parent' }).click();
+      await page.waitForFunction("so.shown() === 'c_r'");
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_fork'], ['c_r']]);
+      expect(await page.evaluate("so.draft('c_r')")).toBe('Bring back @[Coastal palette](conversation:c_fork) ');
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
     });
 
     it('keeps `/fork` in the box and says why when the fork is refused, with Electron’s prefix left out', async () => {
@@ -1266,6 +1280,41 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('hands a fork in the tree off to its parent in one click, and the row in focus from the keys (#5178)', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate("so.setDraft('c_r', 'Keep')");
+      await trigger().click();
+      const tree = page.getByRole('tree', { name: 'Conversations and branches' });
+      await tree.waitFor();
+      // A conversation never forked has none to hand off to.
+      expect(await tree.locator('[data-branch-handoff="c_r"]').count()).toBe(0);
+      const actions = page.getByRole('group', { name: 'Conversation actions' });
+      expect(await actions.getByRole('button', { name: 'Hand off to parent' }).count()).toBe(0);
+      // From the keys: the row in focus is a fork, so the actions hand it off.
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
+      await page.keyboard.press('ArrowDown');
+      await actions.getByRole('button', { name: 'Hand off to parent' }).waitFor();
+      await page.keyboard.press('ArrowUp');
+      expect(await actions.getByRole('button', { name: 'Hand off to parent' }).count()).toBe(0);
+      // One click on the fork's row hands it off, and does not open the fork first.
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), {
+        id: 'c_r',
+        title: 'Renders',
+        createdAt: '2026-11-24T00:00:00.000Z',
+        messages: []
+      });
+      const coastal = tree.locator('[data-branch-row="c_a"]');
+      await coastal.hover();
+      await coastal.locator('[data-branch-handoff="c_a"]').click();
+      await page.waitForFunction("so.draft('c_r') !== 'Keep'");
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+      expect(await page.evaluate("so.draft('c_r')")).toBe('Keep @[Coastal](conversation:c_a) ');
+      expect(await tree.count()).toBe(0);
+    });
+
     it('shows each conversation’s live request and unread reply in the tree, and forks or starts one from beside it', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
@@ -1304,8 +1353,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await listed([row('c_fork', 'Coastal palette', '2026-11-25T00:00:00.000Z', FORK.lineage)]);
       await page.evaluate((c) => (globalThis as unknown as { so: { show(c: unknown): void } }).so.show(c), { ...FORK, messages: [] });
       await page.waitForFunction(() => !!(globalThis as unknown as PageGlobals).document.querySelector('.chat-lineage-gone'));
-      expect(await page.locator('.chat-lineage').innerText()).toBe('Forked at reply 20 from “Renders”, since deleted');
-      expect(await page.locator('.chat-lineage button').count()).toBe(0);
+      expect(await page.locator('.chat-lineage-text').innerText()).toBe('Forked at reply 20 from “Renders”, since deleted');
+      expect(await page.locator('.chat-lineage-parent').count()).toBe(0);
+      // Its work is handed to a new conversation instead (#5178), the fork named in its message box.
+      await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to parent' }).click();
+      await page.waitForFunction("so.shown() === 'c_new'");
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+      expect(await page.evaluate("so.calls('ai.openConversation')")).not.toContainEqual(['c_r']);
+      expect(await page.evaluate("so.draft('c_new')")).toBe('@[Coastal palette](conversation:c_fork) ');
     });
   });
 

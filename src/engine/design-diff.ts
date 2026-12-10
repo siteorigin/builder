@@ -69,7 +69,7 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Every token of a side, the theme's and the site's own, with the site's values, in one palette. */
-function tokensOf(side: DesignSide, scheme: 'light' | 'dark'): TokenDef[] {
+export function tokensOf(side: DesignSide, scheme: 'light' | 'dark'): TokenDef[] {
   const doc = record(side.tokens) ? { ...EMPTY_TOKENS, ...side.tokens } : EMPTY_TOKENS;
   // A document damaged by hand is read as far as it can be: what it can't hold is none.
   const safe: TokensDoc = {
@@ -582,6 +582,7 @@ export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
   const modeA = schemeMode(before);
   const modeB = schemeMode(after);
   if (modeA !== modeB) diff.colorScheme = { before: modeA, after: modeB };
+  if (str(before.site?.globalCss) !== str(after.site?.globalCss)) diff.globalCss = true;
   diff.counts = countsOf(diff);
   return diff;
 }

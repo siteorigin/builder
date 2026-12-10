@@ -109,6 +109,7 @@ import {
   requestToolsTool,
   SCHEMA_GROUPS,
   TOOL_GROUPS,
+  groupsForBranches,
   type ToolGroup
 } from './tool-groups';
 import {
@@ -1198,8 +1199,16 @@ export class Orchestrator extends ConversationStore {
     // (a follow-up the editor sends as soon as it hears the result), so it never refuses a thread that is done.
     const ending = this.openingRuns().find((r) => r.transcript.conv.id === conv.id);
     if (ending) await ending.ended;
-    const route = routed ? await this.planRoute(session, mode, userMsg, earlier) : null;
+    const planned = routed ? await this.planRoute(session, mode, userMsg, earlier, conv.id) : null;
+    // Offline with no model on this computer to take it (#5178): nothing can, so it is never sent to the free tier.
+    if (planned === 'offline') return { ok: false, message: OFFLINE_UNROUTED };
+    const route = planned;
     const bound = named ?? (routed || !this.deps.defaultRecipient ? null : await this.deps.defaultRecipient().catch(() => null));
+    // A request bound to a model over the network is not sent while the computer is offline (#5178), routed or not:
+    // refused before it is admitted, it stays where the author sent it from.
+    const destination = route ? route.start.recipient : bound;
+    if (destination && destination.provider !== 'local' && this.deps.offline?.())
+      return { ok: false, message: route ? OFFLINE_UNROUTED : OFFLINE_REMOTE };
     // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
     // request admitted now goes in without another wait.
     if (this.closing) return { ok: false, message: 'The project is closing.' };
@@ -1802,6 +1811,10 @@ export class Orchestrator extends ConversationStore {
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
     if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
+    // Its model can't be reached offline (#5178), nor one not opened yet that may be over the network: the editor
+    // keeps the message to go after the request instead.
+    if (run.remote !== false && this.deps.offline?.())
+      return { ok: false, message: 'This computer is offline, so your message can’t reach the AI now.' };
     if (messageMentions(said).length > MAX_MENTIONS)
       return { ok: false, message: `A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.` };
     const steer: ChatSteer = { id: newId('steer'), text: said, time: new Date().toISOString() };
@@ -1914,7 +1927,13 @@ export class Orchestrator extends ConversationStore {
    * now and what the editor sent: never from the request's words. Null when routing can offer none: the request goes to
    * the default model, which says what is missing.
    */
-  private async planRoute(session: RunSession, mode: ChatMode, userMsg: ChatMessage, earlier: ChatMessage[]): Promise<Route | null> {
+  private async planRoute(
+    session: RunSession,
+    mode: ChatMode,
+    userMsg: ChatMessage,
+    earlier: ChatMessage[],
+    conversationId: string
+  ): Promise<Route | 'offline' | null> {
     const options = await this.deps.routes?.().catch(() => null);
     if (!options) return null;
     const context = userMsg.context;
@@ -1930,7 +1949,8 @@ export class Orchestrator extends ConversationStore {
     const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
     const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
     const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
-    return chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier }), options);
+    const route = chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier, conversationId }), options);
+    return route ?? (options.offline ? 'offline' : null);
   }
 
   /** Whether routing still offers `target` as it was chosen: the same tier, provider and model (#3866). */
@@ -2227,6 +2247,8 @@ export class Orchestrator extends ConversationStore {
       });
       return;
     }
+    // A model on a server of the author's own (this computer or their network) may still answer offline.
+    run.remote = ad.provider !== 'local';
     const label = modelInfo(ad.provider, ad.model).label;
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
@@ -2647,7 +2669,18 @@ export class Orchestrator extends ConversationStore {
     const smallRun = () => onlyFocused || constrainedJson || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
     /** The groups the author's words open from the first step. */
     const wordsOpen = (g: ToolGroup): boolean => groupAsked[g] && !(DOMAIN_GROUPS.has(g) && smallRun());
-    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g));
+    /**
+     * The edit groups the design branches the request names changed (#5178): their sections and components, open from
+     * the first step whatever words the request uses ("Merge @A and @B"), a small model's run's too, as the branches say
+     * what the work is. Read as branches are, so one a message sent into the run names opens its groups from the next step.
+     */
+    let branchGroups: { from: number; groups: ReadonlySet<ToolGroup> } = { from: -1, groups: new Set() };
+    const branchOpen = (g: ToolGroup): boolean => {
+      if (branchGroups.from !== branchSources.size)
+        branchGroups = { from: branchSources.size, groups: new Set(groupsForBranches([...branchSources.values()].map((b) => b.diff))) };
+      return branchGroups.groups.has(g);
+    };
+    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g));
     /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
     const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
@@ -2911,7 +2944,16 @@ export class Orchestrator extends ConversationStore {
           () => null
         );
         const diff = conversation && session.branchDesignDiff ? await session.branchDesignDiff(id).catch(() => null) : null;
-        branchSources.set(id, { conversation, diff });
+        // The state inspect_variation reads it at (#5178): the head its digest was compared at, or its head now when it
+        // could not be compared.
+        const head = !conversation
+          ? null
+          : diff?.ok && diff.head
+            ? diff.head
+            : session.branchDesignHead
+              ? await session.branchDesignHead(id).catch(() => null)
+              : null;
+        branchSources.set(id, { conversation, diff, head });
       }
     };
     const steerBranches = (steers: ChatSteer[]) =>
@@ -3049,6 +3091,8 @@ export class Orchestrator extends ConversationStore {
                 ...(open('capture_review_edition') ? { captureRequest: true } : {}),
                 ...(open('download') ? { downloadRequest: true } : {}),
                 ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
+                // Another conversation the request or a message sent into the run names (#5178): its design can be read exactly.
+                ...(branchSources.size && !delegation ? { variationRequest: true } : {}),
                 ...(describer ? { describer } : {}),
                 ...(codeWriter ? { codeWriter } : {}),
                 ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
@@ -3459,8 +3503,16 @@ export class Orchestrator extends ConversationStore {
     };
     /** Whether the request's context names what Undo and Redo would step: only once the run is offered them. */
     let historyShown = current.tools.some((t) => t.name === 'step_history');
-    /** How many groups the model had opened when the request's context was last written, and the step that first had them. */
-    let contextGroups = 0;
+    /**
+     * How many groups the model, and the branches the request's messages name (#5178), had opened when the request's
+     * context was last written, and the step that first had them.
+     */
+    const openedGroups = () =>
+      requested.size +
+      TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g) && !requested.has(g)).length +
+      // inspect_variation, which a message sent into the run brings when it names the first branch.
+      (branchSources.size && !delegation ? 1 : 0);
+    let contextGroups = openedGroups();
     let groupsTurn = 0;
     items.push(requestItem);
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
@@ -4214,8 +4266,42 @@ export class Orchestrator extends ConversationStore {
     let keptAsset: string | null = null;
     /** What the author chose for each library file in use that the run asked to delete (#2838). */
     const assetRemovals = new Map<string, AssetRemovalChoice>();
+    /** Each design state inspect_variation has read this run (#5178), by its ref: read once, however many reads it serves. */
+    const stateDocs = new Map<string, ReturnType<NonNullable<RunSession['designStateDocs']>>>();
+    const readStateDocs = (ref: string) => {
+      let docs = stateDocs.get(ref);
+      if (!docs) {
+        docs = session.designStateDocs!(ref).catch(() => ({ ok: false as const, unavailable: 'state-unreadable' as const }));
+        stateDocs.set(ref, docs);
+        void docs.then((r) => !r.ok && stateDocs.get(ref) === docs && stateDocs.delete(ref));
+      }
+      return docs;
+    };
     const host: ToolHost = {
       macros,
+      // Another conversation's exact design (#5178): only one the request or a message sent into the run names, never the
+      // one it is in, read at the state its digest compared unless a save moved the branch on and that state has gone.
+      ...(!delegation && session.designStateDocs
+        ? {
+            variationDocs: async (id: string) => {
+              const source = branchSources.get(id);
+              if (!source) return { ok: false as const, reason: 'not-named' as const };
+              if (!source.conversation || !source.head) return { ok: false as const, reason: 'no-design' as const };
+              let ref = source.head;
+              let r = await readStateDocs(ref);
+              if (!r.ok && r.unavailable === 'state-missing' && session.branchDesignHead) {
+                const now = await session.branchDesignHead(id).catch(() => null);
+                if (now && now !== ref) {
+                  source.head = ref = now;
+                  r = await readStateDocs(ref);
+                }
+              }
+              if (!r.ok) return { ok: false as const, reason: 'unavailable' as const };
+              // A project component's code is read only with Developer mode on, as read_source is.
+              return { ok: true as const, headStateRef: ref, docs: codeEnabled ? r.docs : { ...r.docs, code: {} } };
+            }
+          }
+        : {}),
       // The author's personal library (#1970), listed for any request of theirs, without what Developer mode would refuse
       // as it is set now.
       ...(library
@@ -5688,14 +5774,14 @@ export class Orchestrator extends ConversationStore {
          * The model opened tool groups on the step before (#3863): tools it never had come with this step, so its request
          * is fitted to the window as the first one is, the request's own context making room before anything else goes.
          */
-        const opened = requested.size !== contextGroups;
+        const opened = openedGroups() !== contextGroups;
         // A retry of the same step (a request the provider found too long) is still that step.
         if (opened) groupsTurn = turns;
         const firstFit = turns === 1 || groupsTurn === turns;
         // The request's context names what Undo and Redo would step now, and carries the component tool's worked calls
         // and shop sections' examples.
         if (opened) {
-          contextGroups = requested.size;
+          contextGroups = openedGroups();
           const historyNow = !historyShown && current.tools.some((t) => t.name === 'step_history');
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
           if (historyNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
@@ -5868,11 +5954,14 @@ export class Orchestrator extends ConversationStore {
         // request to it: one turned off, given another model or left without a key since is never sent the request.
         if (!frontierCleared && ctl.target?.tier === 'frontier') {
           if (!(await this.offeredNow(ctl.target))) {
-            await revertAndFinish(
-              'failed',
-              `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`,
-              'tier withdrawn'
-            );
+            // Withdrawn because the computer went offline (#5178): said so, and offered again as it was once back online.
+            if (this.deps.offline?.()) await revertAndFinish('failed', `${OFFLINE_RUN} ${UNCHANGED}`, 'offline', 'resend');
+            else
+              await revertAndFinish(
+                'failed',
+                `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`,
+                'tier withdrawn'
+              );
             return;
           }
           // A Stop pressed while Settings were read is not missed: nothing is sent after it.
@@ -5911,6 +6000,12 @@ export class Orchestrator extends ConversationStore {
               stableTools,
               maxOutputTokens: budget.maxOutputTokens
             };
+            // Offline (#5178), a model over the network is never asked, nor asked again: the turn fails as a lost
+            // connection does, its work undone as for any failure, for the author to try again once back online.
+            if (run.remote && this.deps.offline?.()) {
+              failed = { type: 'error', code: 'network', message: OFFLINE_RUN };
+              break;
+            }
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             // A teacher's request its target could not take is refused as the target's adapter refuses it.
             const refused = teacher ? teacherRefusal(teacher, request) : null;
@@ -7123,6 +7218,14 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 
 /** How a History step a request took is named: its entry's label, or how many it took. */
 /** What the card says of a change a request tried after its History step and never made (#2012). */
+/** Why a request's model over the network was not asked (#5178). */
+const OFFLINE_RUN = 'This computer is offline, so the AI could not be reached. Send the request again once you are back online.';
+/** A request sent offline to the model chosen for its chat, one reached over the internet (#5178). */
+const OFFLINE_REMOTE =
+  'This computer is offline, and the AI model chosen for this chat is reached over the internet, so it was not sent. Send it again once you are back online.';
+/** A routed request sent offline with no model on this computer to take it (#5178). */
+const OFFLINE_UNROUTED =
+  'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {

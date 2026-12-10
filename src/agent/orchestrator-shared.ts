@@ -1,5 +1,5 @@
 import type { EarlierSummary } from '@shared/earlier-summary';
-import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
+import type { DesignDiffResult, DesignStateDocs, DesignSwatches } from '@shared/design-diff';
 import type { PaletteScheme } from '@shared/color-scheme';
 import {
   type SavedComponent,
@@ -288,6 +288,12 @@ export interface RunSession {
   branchDesignSwatches?(id: string): Promise<DesignSwatches | null>;
   /** The comparison of conversation `id`'s branch, head with base (#5174), or null when it has no design state of its own. */
   branchDesignDiff?(id: string): Promise<DesignDiffResult | null>;
+  /** The design state conversation `id`'s branch is at now (#5178), or null when it has none of its own. */
+  branchDesignHead?(id: string): Promise<string | null>;
+  /** The documents design state `ref` holds (#5178), for inspect_variation, or why they can't be read. */
+  designStateDocs?(
+    ref: string
+  ): Promise<{ ok: true; docs: DesignStateDocs } | { ok: false; unavailable: 'state-missing' | 'state-unreadable' }>;
   /**
    * `guest`: the live-session guest the run was for (#769), named on its History step, and their admission. `stillWanted`: asked last
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
@@ -546,6 +552,8 @@ export interface OrchestratorDeps {
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
+  /** Whether the computer is offline now, as the system says (#5178): no model over the network is asked meanwhile. */
+  offline?(): boolean;
   /** The personal component library for the project open now (#1970), or null; without it no request reaches the library. */
   library?(): AgentLibrary | null;
   /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
@@ -645,6 +653,8 @@ export const guestRunLabel = (label: string, guestName: string) => label.replace
 
 export interface ActiveRun {
   id: string;
+  /** Its model is reached over the network (#5178), not served on this computer: an offline computer can't reach it. */
+  remote?: boolean;
   /** Where its steps reach the project and its preview (RunHost), bound when it was admitted. */
   host: RunHost;
   /**

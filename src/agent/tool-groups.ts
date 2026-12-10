@@ -1,3 +1,4 @@
+import type { DesignDiffResult } from '@shared/design-diff';
 import type { ToolDefinition } from './types';
 
 /**
@@ -188,6 +189,23 @@ export const CONFIRMED_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'save_to_library',
   'undo_redo'
 ]);
+
+/**
+ * The edit groups the design branches a request names call for (#5178), from what each one's design changed (#5171):
+ * blocks in sections for one that changed its pages' sections or the components placed in them, and the component tool
+ * for one that changed a component's design. Tokens and pages need none: every run that may change them has their tools.
+ * A branch that could not be compared calls for nothing.
+ */
+export function groupsForBranches(diffs: ReadonlyArray<DesignDiffResult | null | undefined>): ToolGroup[] {
+  const out = new Set<ToolGroup>();
+  for (const r of diffs) {
+    if (!r?.ok) continue;
+    const { counts, definitions } = r.diff;
+    if (counts.sections > 0 || counts.components > definitions.length) out.add('section_blocks');
+    if (definitions.length > 0) out.add('components');
+  }
+  return TOOL_GROUPS.filter((g) => out.has(g));
+}
 
 /** Groups that open others with them: a restore reads the versions, a capture lists the editions, an import opens the editor. */
 export const GROUP_IMPLIES: Partial<Record<ToolGroup, readonly ToolGroup[]>> = {

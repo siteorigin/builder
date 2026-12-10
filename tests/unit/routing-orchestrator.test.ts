@@ -95,6 +95,7 @@ async function setup(
     onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void;
     onRoutes?: (call: number, orch: Orchestrator) => void;
     learning?: ChatRecorder;
+    offline?: () => boolean;
   } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
@@ -148,6 +149,7 @@ async function setup(
       if (!busy) markIdle();
     },
     codeEnabled: async () => true,
+    ...(opts.offline ? { offline: opts.offline } : {}),
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
   const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient = ROUTED) => {
@@ -371,6 +373,133 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     // Never to whatever model Settings name for chats that do not route.
     expect(env.opened).toEqual([HOSTED]);
     expect(turn).toMatchObject({ provider: 'siteorigin' });
+  });
+
+  it('sends nothing, and never to the free tier, while offline with no model on this computer (#5178)', async () => {
+    const env = await setup(
+      () => [() => finish('Done.')],
+      () => [],
+      { options: { local: null, hosted: null, frontier: null, offline: true } }
+    );
+    const r = await env.orch.send(
+      'Combine the two designs',
+      {
+        pageId: env.session.state.site.homePageId,
+        pageTitle: 'Home',
+        selection: null,
+        selectionLabel: null,
+        viewport: 1280,
+        scope: 'page'
+      },
+      undefined,
+      ROUTED
+    );
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('offline') });
+    expect(env.opened).toEqual([]);
+    expect(env.hosted.requests).toHaveLength(0);
+    expect(env.orch.busy).toBe(false);
+    // Nothing of it was kept in the conversation: it is sent again whole.
+    expect(env.orch.conversation?.messages ?? []).toEqual([]);
+  });
+
+  it('asks no model over the network once the computer goes offline mid-request, and refuses a message steered then (#5178)', async () => {
+    let offline = false;
+    const held: { orch?: Orchestrator; steered?: unknown } = {};
+    const env = await setup(
+      ({ session, offer }) => [
+        () => {
+          // The connection drops while the free tier answers its first step: main stops offering the cloud tiers.
+          offline = true;
+          Object.assign(offer, { hosted: null, frontier: null, offline: true });
+          held.steered = held.orch!.steer(held.orch!.runId!, 'Make it shorter');
+          return call('c1', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [setHeading(session.state, 'Written before the drop')]
+          });
+        },
+        () => finish('Done.')
+      ],
+      () => [() => finish('Done.')],
+      { offline: () => offline }
+    );
+    held.orch = env.orch;
+    const { result, msg } = await env.run('Rewrite the hero heading');
+    expect(held.steered).toMatchObject({ ok: false, message: expect.stringContaining('offline') });
+    // Its next step, and any retry, never went: neither to the free tier nor on to the frontier model.
+    expect(env.hosted.requests).toHaveLength(1);
+    expect(env.top.requests).toHaveLength(0);
+    expect(result?.status).toBe('failed');
+    expect(JSON.stringify({ result, text: msg.text })).toContain('offline');
+  });
+
+  it('never asks a model over the network again for a retry once the computer is offline (#5178)', async () => {
+    let offline = false;
+    const env = await setup(
+      () => [
+        () => {
+          // The connection drops: the free tier's reply never comes, and the retry would go out offline.
+          offline = true;
+          return [{ type: 'error', code: 'network', message: 'The connection was reset.' }];
+        },
+        () => finish('Done.')
+      ],
+      () => [() => finish('Done.')],
+      { offline: () => offline, options: { frontier: null } }
+    );
+    const { result } = await env.run('Rewrite the hero heading');
+    expect(env.hosted.requests).toHaveLength(1);
+    expect(result?.status).toBe('failed');
+    expect(JSON.stringify(result)).toContain('offline');
+  });
+
+  it('says a frontier request whose tier went with the connection is offline, to send again as it was (#5178)', async () => {
+    let offline = false;
+    const held: { offer?: RouteOptions } = {};
+    const env = await setup(
+      ({ offer }) => ((held.offer = offer), []),
+      () => [() => finish('Done.')],
+      {
+        // The connection drops once the request is admitted, before the frontier model is asked: main offers the
+        // cloud tiers no more.
+        onRoutes: (n) => {
+          if (n < 2) return;
+          offline = true;
+          Object.assign(held.offer!, { hosted: null, frontier: null, offline: true });
+        },
+        offline: () => offline
+      }
+    );
+    const { result } = await env.run('Redesign the whole site', { scope: 'site' });
+    expect(env.top.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', resend: true });
+    expect(result?.summary).toContain('offline');
+  });
+
+  it('never admits a request bound to a model over the network while offline, routed or chosen (#5178)', async () => {
+    const env = await setup(
+      () => [() => finish('Done.')],
+      () => [],
+      { offline: () => true }
+    );
+    const ctx = {
+      pageId: env.session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      scope: 'page' as const
+    };
+    // A chat that names its own model over the network.
+    expect(await env.orch.send('Rewrite the hero heading', ctx, undefined, HOSTED)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('offline')
+    });
+    expect(env.opened).toEqual([]);
+    expect(env.orch.conversation?.messages ?? []).toEqual([]);
+    // A model on a server of the author's own may still answer: it is sent, wherever that server is.
+    const lan = { provider: 'local' as const, model: 'builder-2b', localServer: 'http://10.0.0.5:8080/v1' };
+    expect(await env.orch.send('Rewrite the hero heading', ctx, undefined, lan)).toMatchObject({ ok: true });
+    await env.settled;
   });
 
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {

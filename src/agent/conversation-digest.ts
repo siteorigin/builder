@@ -21,6 +21,11 @@ export type ConversationMention = Extract<ChatMention, { kind: 'conversation' }>
 export interface BranchSource {
   conversation: Conversation | null;
   diff: DesignDiffResult | null;
+  /**
+   * The design state its branch was at when it was read (#5178): what inspect_variation reads its exact design from.
+   * Null or absent when it has none of its own.
+   */
+  head?: string | null;
 }
 
 /** How much of each branch a run is told: in full, or in short once the window has no room for that. */
@@ -217,12 +222,14 @@ function designOf(result: DesignDiffResult | null, level: Level, forked: boolean
     ...(sections.length > shownSections.length ? { sections: sections.length - shownSections.length } : {}),
     ...(diff.definitions.length > definitions.length ? { components: diff.definitions.length - definitions.length } : {})
   };
-  const changed = Object.values(diff.counts).some((n) => n > 0) || !!diff.theme || diff.definitions.length > 0;
+  const changed = Object.values(diff.counts).some((n) => n > 0) || !!diff.theme || !!diff.globalCss || diff.definitions.length > 0;
   return {
     compared: true,
     ...(changed ? {} : { unchanged: true }),
     ...(diff.theme ? { theme: diff.theme } : {}),
     ...(diff.colorScheme ? { colorScheme: diff.colorScheme } : {}),
+    // Its own stylesheet changed: read it with inspect_variation.
+    ...(diff.globalCss ? { globalCss: 'changed' } : {}),
     ...(fonts.length ? { fonts } : {}),
     ...(shownTokens.length ? { tokens: shownTokens.map((t) => tokenRow(t, level)) } : {}),
     ...(pages.length && level.sections

@@ -1,8 +1,8 @@
 /**
  * Design Variations (#5175), in a real browser: each branch of a conversation's family a live page of its own on one
  * preview server, laid out at one width and drawn at one scale; the page, width, zoom, backdrop and scroll the author
- * sets reaching every artboard; Open in chat moving the chat to a branch; and every preview handle let go of as the
- * stage closes, a late one included.
+ * sets reaching every artboard; Open in chat moving the chat to a branch; Combine variations and Hand off to parent
+ * (#5178) naming branches in a message box; and every preview handle let go of as the stage closes, a late one included.
  *
  * The preview server is a stand-in: each page it serves says it is ready as the preview bridge does, reports where it
  * is scrolled, and follows the scroll the editor asks of it.
@@ -117,8 +117,18 @@ const BRIDGE = `
       key === 'conversations'
         ? async () => ({ active: window.__open('c_bold'), list: window.__list, organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 })
         : key === 'openConversation'
-          ? async (id) => (window.__opened.push(id), window.__open(id))
-          : any('ai.' + String(key))
+          ? async (id) => {
+              window.__opened.push(id);
+              // A deleted one says so once window.__gate (when set) lets it.
+              if ((window.__deleted ?? []).includes(id)) {
+                await window.__gate;
+                throw new Error('Unknown conversation: ' + id);
+              }
+              return window.__open(id);
+            }
+          : key === 'newConversation'
+            ? async () => (window.__opened.push('new'), { id: 'c_new', title: 'New conversation', createdAt: '2026-12-10T00:00:00.000Z', messages: [] })
+            : any('ai.' + String(key))
   });
   const on = (channel, cb) => {
     (window.__listeners[channel] ??= []).push(cb);
@@ -391,6 +401,78 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate("window.setState({ conversation: window.__open('c_other') })");
     await page.getByTestId('design-variations').waitFor({ state: 'detached' });
     expect(await page.evaluate('window.store.getState().designVariations')).toBeNull();
+  });
+
+  /** What conversation `id`'s message box holds. */
+  const draft = (id: string) => page.evaluate<string>(`window.store.getState().chatDrafts[${JSON.stringify(id)}] ?? ''`);
+  const chip = (id: string, title: string) => `@[${title}](conversation:${id})`;
+
+  it('names the branches on the stage in the open conversation’s message box, each once, after what was written (#5178)', async () => {
+    await shown();
+    await page.evaluate(`window.setState({ chatDrafts: { c_bold: 'Take the best of ${chip('c_coastal', 'Coastal')} and' } })`);
+    await page.getByRole('button', { name: 'Combine variations' }).click();
+    // In the stage's order, the one already named kept as it was, the one on the canvas named too.
+    expect(await draft('c_bold')).toBe(
+      `Take the best of ${chip('c_coastal', 'Coastal')} and ${chip('c_root', 'Brand refresh')} ${chip('c_bold', 'Bold')} `
+    );
+    expect(await page.evaluate('window.__opened')).toEqual([]);
+    expect(await page.evaluate('window.store.getState().aiOpen')).toBe(true);
+  });
+
+  it('tells the author the names wait for the next message while a question here waits, and not for one elsewhere (#5178)', async () => {
+    await shown();
+    const said = () => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)');
+    const WAIT = 'The names are in the message box for your next message, once the question here is answered.';
+    // An edit holding the app in another thread waits for an answer: this thread has no question.
+    await page.evaluate(
+      "window.setState({ runStatus: 'awaiting-input', activeRunId: 'run_x', runConversationId: 'c_root', runMode: 'edit', aiRuns: {} })"
+    );
+    await page.getByRole('button', { name: 'Combine variations' }).click();
+    expect(await said()).not.toContain(WAIT);
+    // A question in the open thread, beside an edit running in another.
+    await page.evaluate(
+      "window.setState({ runStatus: 'running', activeRunId: 'run_x', runConversationId: 'c_root', aiRuns: { run_q: { runId: 'run_q', conversationId: 'c_bold', status: 'awaiting-input', mode: 'ask' } } })"
+    );
+    await page.getByRole('button', { name: 'Combine variations' }).click();
+    await expect.poll(said).toContain(WAIT);
+  });
+
+  it('hands a branch off to the conversation it was forked from, with the branch named in its message box (#5178)', async () => {
+    await shown();
+    // The first conversation of the family was forked from nothing: it has nothing to hand off to.
+    expect(await page.getByRole('button', { name: /Hand “Brand refresh” off/ }).count()).toBe(0);
+    await page.evaluate(`window.setState({ chatDrafts: { c_root: 'Bring back' } })`);
+    await page.getByRole('button', { name: 'Hand “Coastal” off to the conversation it was forked from' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_root');
+    expect(await draft('c_root')).toBe(`Bring back ${chip('c_coastal', 'Coastal')} `);
+  });
+
+  it('starts a new conversation for the handoff when the parent was deleted meanwhile (#5178)', async () => {
+    await shown();
+    await page.evaluate(`window.__deleted = ['c_root']`);
+    await page.getByRole('button', { name: 'Hand “Bold” off to the conversation it was forked from' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root', 'new']);
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_new');
+    expect(await draft('c_new')).toBe(`${chip('c_bold', 'Bold')} `);
+    expect(await draft('c_root')).toBe('');
+  });
+
+  it('starts nothing for a handoff whose parent turned out deleted after another conversation was opened (#5178)', async () => {
+    await shown();
+    await page.evaluate(`window.__deleted = ['c_root']; window.__gate = new Promise((r) => (window.__letGo = r)); 0`);
+    await page.getByRole('button', { name: 'Hand “Bold” off to the conversation it was forked from' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
+    // The author opens another meanwhile; the parent's open then fails.
+    await page.getByRole('button', { name: 'Open “Coastal” in chat' }).click();
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_coastal');
+    await page.evaluate('window.__letGo()');
+    await page.waitForTimeout(50);
+    // Main is never asked for a new conversation, so the one opened stays open there too.
+    expect(await page.evaluate('window.__opened')).toEqual(['c_root', 'c_coastal']);
+    expect(await page.evaluate('window.store.getState().conversation.id')).toBe('c_coastal');
+    expect(await draft('c_new')).toBe('');
+    expect(await draft('c_coastal')).toBe('');
   });
 
   it('lets go of every handle as it closes, and of one that arrives after', async () => {
