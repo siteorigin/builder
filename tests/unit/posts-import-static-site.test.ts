@@ -515,3 +515,63 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(again.pages.every((p) => p.existing)).toBe(true);
   });
 });
+
+describe('pictures inside a page’s tables (#5300)', () => {
+  /** A team page laid out as old sites were: a table, each cell a photo over a name, one photo missing from the folder. */
+  function teamSite(): string {
+    const root = mkdtempSync(join(scratch, 'team-'));
+    write(
+      root,
+      'index.html',
+      `<html><head><title>Our team</title></head><body><h1>Our team</h1>
+<table><tr><td><img src="images/ann.jpg" alt="Ann"><br>Ann, baker</td><td><img src="images/bob.jpg" alt="Bob"><br>Bob, owner</td></tr>
+<tr><td><table><tr><td><img src="images/cat.jpg" alt="Cat"></td></tr></table></td><td><figure><img src="images/ann.jpg" alt="Ann again"><figcaption>Ann at work</figcaption></figure></td></tr></table>
+<table><tr><td><img src="images/bob.jpg" alt="Bob alone"></td></tr></table>
+<p>Come and say hello.</p></body></html>`
+    );
+    write(root, 'images/ann.jpg', JPEG);
+    write(root, 'images/cat.jpg', JPEG);
+    return root;
+  }
+
+  it('reads each picture in a table as a picture after the table, its words kept in the table', async () => {
+    const root = teamSite();
+    const source = await readStaticSite(root, {});
+    const [page] = source.pages!;
+    const ann = source.media.find((m) => m.ref === 'images/ann.jpg')!;
+    const bob = source.media.find((m) => m.ref === 'images/bob.jpg')!;
+    const cat = source.media.find((m) => m.ref === 'images/cat.jpg')!;
+    expect(ann).toMatchObject({ path: join(root, 'images', 'ann.jpg') });
+    expect(bob).toMatchObject({ problem: 'it is not in the chosen folder' });
+    expect(page.body.map((b) => b.type)).toEqual(['h2', 'table', 'image', 'image', 'image', 'image', 'image', 'p']);
+    expect(page.body.filter((b) => b.type === 'image')).toEqual([
+      { type: 'image', assetId: ann.key, alt: 'Ann' },
+      { type: 'image', assetId: bob.key, alt: 'Bob' },
+      { type: 'image', assetId: cat.key, alt: 'Cat' },
+      { type: 'image', assetId: ann.key, alt: 'Ann again', caption: 'Ann at work' },
+      // A table that held only a picture leaves the picture alone.
+      { type: 'image', assetId: bob.key, alt: 'Bob alone' }
+    ]);
+    // A caption goes with its picture, and the break under a photo with the photo: a row left with no words shows none.
+    const table = page.body[1];
+    expect(table.type === 'table' && table.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')))).toEqual([
+      ['Ann, baker', 'Bob, owner']
+    ]);
+    expect(page.notes.join(' ')).toMatch(/5 pictures in its tables/);
+  });
+
+  it('brings a table’s pictures into Assets and onto the page, and names the one the folder lacks', async () => {
+    const root = teamSite();
+    const state = createStarterState('blank', 'Team', false);
+    const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07'), 'skip');
+    expect(plan.media.map((m) => m.ref).sort()).toEqual(['images/ann.jpg', 'images/cat.jpg']);
+    expect(plan.missing.map((m) => m.ref)).toContain('images/bob.jpg');
+    // The pictures found go onto the page, in a gallery of its own after the table's words.
+    const [page] = plan.pages;
+    const placed = JSON.stringify(page);
+    for (const m of plan.media) expect(placed).toContain(m.key);
+    expect(page.notes.join(' ')).not.toMatch(/left out: the site’s design has no gallery/);
+    const preview = postImportPreview('p1', plan);
+    expect(JSON.stringify(preview)).toContain('images/bob.jpg');
+  });
+});

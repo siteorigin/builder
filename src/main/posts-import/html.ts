@@ -28,6 +28,8 @@ export interface HtmlReport {
   forms: number;
   /** Tables larger than an article's table holds, kept as plain paragraphs, one a row. */
   tables: number;
+  /** Pictures in a table's cells (a layout table's photos, #5300), each put after its table: a table's cells hold words alone. */
+  tablePictures: number;
   /** WordPress shortcodes removed, by name. */
   shortcodes: string[];
   /** Galleries some of whose pictures were left out: how many each named, and how many of those the export lacks. */
@@ -56,6 +58,7 @@ export const emptyReport = (): HtmlReport => ({
   embedLinks: 0,
   forms: 0,
   tables: 0,
+  tablePictures: 0,
   shortcodes: [],
   galleries: [],
   galleryOverflow: 0,
@@ -1096,9 +1099,44 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
     } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
-    else if (KEEP.has(tag)) out.push({ tag, children: kids() });
+    else if (tag === 'table') {
+      // A table's cells hold words alone: each picture in them (a layout table's photos, #5300) comes after the table,
+      // in the order they were in, so it is brought, or named as missing, like any other.
+      const lifted: RichDomNode[] = [];
+      const children = withoutPictures(kids(), lifted);
+      // A table inside a table's cell already put its own after it: they are counted once.
+      report.tablePictures += lifted.filter((n) => !LIFTED.has(n)).length;
+      lifted.forEach((n) => LIFTED.add(n));
+      out.push({ tag, children }, ...lifted);
+    } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
+  }
+  return out;
+}
+
+/** Pictures already taken out of a table, which a table around it takes out again. */
+const LIFTED = new WeakSet<RichDomNode & object>();
+
+/**
+ * `nodes` with every picture in them taken out, each put in `lifted` in the order it was read. A line break that only
+ * kept a picture apart from the words after it (a photo over a name) goes with it.
+ */
+function withoutPictures(nodes: RichDomNode[], lifted: RichDomNode[]): RichDomNode[] {
+  const out: RichDomNode[] = [];
+  let afterPicture = false;
+  for (const n of nodes) {
+    if (typeof n === 'string') {
+      if (/[^ \t\r\n\f]/.test(n)) afterPicture = false;
+      out.push(n);
+    } else if (n.image) {
+      lifted.push(n);
+      afterPicture = true;
+    } else if (n.tag === 'br' && afterPicture) afterPicture = false;
+    else {
+      afterPicture = false;
+      out.push({ ...n, children: withoutPictures(n.children, lifted) });
+    }
   }
   return out;
 }

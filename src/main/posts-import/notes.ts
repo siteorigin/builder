@@ -22,6 +22,10 @@ export function reportNotes(r: HtmlReport): string[] {
     );
   if (r.forms) out.push(`Removed ${count(r.forms, 'form', 'forms')}.`);
   if (r.tables) out.push(`${cap(count(r.tables, 'table', 'tables'))} too large for a post’s table became plain lines of text.`);
+  if (r.tablePictures)
+    out.push(
+      `${r.tablePictures === 1 ? 'A picture in its tables was' : `${r.tablePictures} pictures in its tables were`} put after ${r.tablePictures === 1 ? 'its table' : 'their tables'}: a table’s cells hold words alone.`
+    );
   if (r.shortcodes.length)
     out.push(`Removed the shortcode${r.shortcodes.length === 1 ? '' : 's'} ${r.shortcodes.map((s) => `[${s}]`).join(', ')}.`);
   if (r.raised)
