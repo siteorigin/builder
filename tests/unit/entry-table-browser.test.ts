@@ -352,7 +352,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('drafts')).toBe(1);
     await page.getByRole('radio', { name: 'List' }).click();
     await expect.poll(() => grid().count()).toBe(0);
-    expect((await so('errors')).some((t: string) => /^Your change to Years for “Member \d+” wasn’t saved/.test(t))).toBe(true);
+    expect((await so<string[]>('errors')).some((t) => /^Your change to Years for “Member \d+” wasn’t saved/.test(t))).toBe(true);
     expect(await so('drafts')).toBe(0);
     expect(await so('value', { entryId: second, field: 'years' })).toBe(was);
   });
