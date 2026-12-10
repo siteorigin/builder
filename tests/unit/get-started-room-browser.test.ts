@@ -524,18 +524,23 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
-  /** Whether every button the selector's element holds is whole in the list's view and under the pointer. */
-  const buttonsInView = (p: Page, selector: string) =>
-    p.evaluate<boolean[]>(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
+  /** Whether each of what the selector finds is whole in the list's view and under the pointer, as drawn: nothing is
+   *  scrolled to look. */
+  const inView = (p: Page, selector: string) =>
+    p.evaluate<boolean[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => {
       const port = el.closest('.panel-body');
       const top = port.getBoundingClientRect().top + port.clientTop;
       const bottom = top + port.clientHeight;
-      return [...el.querySelectorAll('button:not(.link-btn)')].map((b) => {
-        const r = b.getBoundingClientRect();
-        return r.top >= top - 0.5 && r.bottom <= bottom + 0.5 && (${HIT})(b);
-      });
-    })()`);
+      const r = el.getBoundingClientRect();
+      return r.top >= top - 0.5 && r.bottom <= bottom + 0.5 && (${HIT})(el);
+    })`);
+  const NOTE_BUTTONS = '.pages-order-note .pages-order-actions button';
+  /** All of the note's buttons are drawn whole in the list's view. */
+  const noteButtonsShown = async (p: Page) => {
+    const shown = await inView(p, NOTE_BUTTONS);
+    expect(shown.length).toBeGreaterThanOrEqual(3);
+    expect(shown.every(Boolean)).toBe(true);
+  };
 
   // #5215: a laptop's sidebar (a 1200x780 window), where the open card left the list about 330px, so Add page opened from
   // Get started showed its title field with Add page and Cancel cut off under the card.
@@ -546,12 +551,15 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.locator('#pages-add-form').waitFor();
       await page.waitForTimeout(150);
       expect(await page.evaluate(`document.activeElement?.closest('#pages-add-form') !== null`)).toBe(true);
-      const buttons = await buttonsInView(page, '#pages-add-form');
-      expect(buttons.length).toBe(2);
-      expect(buttons).toEqual([true, true]);
-      // The title field the caret is in stays in view too, and the card keeps its heading.
-      expect(await reachable(page, '#pages-add-form input', 0)).toBe(true);
+      // The title field the caret is in, Add page and Cancel, all at once; and the card keeps its heading.
+      const fields = '#pages-add-form > input, #pages-add-form .pages-add-actions button';
+      expect(await inView(page, fields)).toEqual([true, true, true]);
       expect((await measure(page)).cardHead).toBe(true);
+      // A title over the limit adds a line under the field: the card gives way to that too.
+      await page.keyboard.type('x'.repeat(90));
+      await page.locator('#pages-add-title-note').waitFor();
+      await page.waitForTimeout(150);
+      expect(await inView(page, fields)).toEqual([true, true, true]);
       // Cancel gives the card its room back.
       const before = (await measure(page)).card.height;
       await page.locator('#pages-add-form').getByRole('button', { name: 'Cancel' }).click();
@@ -576,21 +584,20 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.evaluate(
         `window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(moved)} } } } }))`
       );
+      const card = (await measure(page)).card.height;
       await page.locator('.pages-order-note').waitFor();
       await page.waitForTimeout(150);
-      const first = await buttonsInView(page, '.pages-order-note');
-      expect(first.length).toBeGreaterThanOrEqual(3);
-      expect(first.every(Boolean)).toBe(true);
+      await noteButtonsShown(page);
       // The sidebar narrows: the note's lines wrap and it grows past where it was revealed.
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
       await page.waitForTimeout(150);
-      const narrowed = await buttonsInView(page, '.pages-order-note');
-      expect(narrowed.every(Boolean)).toBe(true);
+      await noteButtonsShown(page);
       // The window gets shorter: the list's view shrinks under the note.
       await page.setViewportSize({ width: 1200, height: 640 });
       await page.waitForTimeout(150);
-      const shorter = await buttonsInView(page, '.pages-order-note');
-      expect(shorter.every(Boolean)).toBe(true);
+      await noteButtonsShown(page);
+      // The card gave way to the note, keeping its heading.
+      expect((await measure(page)).card.height).toBeLessThan(card);
       expect((await measure(page)).cardHead).toBe(true);
       // Shorter still, the note runs taller than the list's view: its buttons show, at the view's foot.
       await page.setViewportSize({ width: 1200, height: 440 });
@@ -600,7 +607,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
           `document.querySelector('.pages-order-note').offsetHeight > document.querySelector('.pages-panel .panel-body').clientHeight`
         )
       ).toBe(true);
-      expect((await buttonsInView(page, '.pages-order-note')).every(Boolean)).toBe(true);
+      await noteButtonsShown(page);
       // An author who scrolled away from the note is left where they are when the sidebar reflows.
       await page.evaluate(`document.querySelector('.pages-panel .panel-body').scrollTop = 0`);
       await page.waitForTimeout(100);

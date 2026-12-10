@@ -379,39 +379,46 @@ export function PagesPanel() {
   const noteRef = useRef<HTMLDivElement>(null);
   const noteShown = !!(canEdit && orderPlan);
   // The note lands at the foot of the list, under Get started when its card is open: scroll it into view when it appears
-  // (#4056), and keep it there as the sidebar narrows or the window gets shorter, its lines wrapping taller or the list's
-  // view shrinking under it (#5215), unless the author has scrolled away from it.
+  // (#4056), and keep it there as the sidebar narrows or the window gets shorter, its lines and the rows above it wrapping
+  // or the list's view shrinking under it (#5215), unless the author has scrolled away from it.
   useLayoutEffect(() => {
     const note = noteRef.current;
     const port = note?.closest<HTMLElement>('.panel-body');
     if (!noteShown || !note || !port) return;
     let frame = 0;
     const after = (run: () => void) => (cancelAnimationFrame(frame), (frame = requestAnimationFrame(run)));
-    revealNote(note);
+    // While a reveal of ours scrolls the list, its scroll is not the author leaving the note.
+    let ours = false;
+    const reveal = (now = false) => (ours = revealNote(note, now) || ours);
+    reveal();
     // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
-    after(() => after(() => revealNote(note)));
+    after(() => after(() => reveal()));
     // Whether the author is still with the note: some of it in the list's view, or focus in it.
     let near = true;
     const follow = () => {
+      if (ours) return;
       const r = note.getBoundingClientRect();
       const p = port.getBoundingClientRect();
       near = note.contains(document.activeElement) || (r.bottom > p.top && r.top < p.bottom);
     };
+    const settled = () => ((ours = false), follow());
     port.addEventListener('scroll', follow, { passive: true });
-    // The sizes the note and the list's view were revealed at: an observer's first report of them is not a change.
-    const sizes = new Map<Element, number>([
-      [note, note.offsetHeight],
-      [port, port.clientHeight]
+    port.addEventListener('scrollend', settled, { passive: true });
+    // The sizes the note and the list's view were revealed at: an observer's first report of them is not a change. A
+    // narrower list counts even where the note keeps its height, since rows above it can wrap and push it down.
+    const size = (el: HTMLElement) => `${el.clientWidth}x${el === port ? el.clientHeight : el.offsetHeight}`;
+    const sizes = new Map<Element, string>([
+      [note, size(note)],
+      [port, size(port)]
     ]);
     const sized = new ResizeObserver((entries) => {
       let changed = false;
       for (const { target } of entries) {
-        const h = target === port ? port.clientHeight : (target as HTMLElement).offsetHeight;
-        if (sizes.get(target) !== h) (sizes.set(target, h), (changed = true));
+        const now = size(target as HTMLElement);
+        if (sizes.get(target) !== now) (sizes.set(target, now), (changed = true));
       }
       // A hidden sidebar (another view, a collapsed panel) has nothing to show.
-      if (!changed || !port.clientHeight || !(near || note.contains(document.activeElement))) return;
-      after(() => revealNote(note, true));
+      if (changed && port.clientHeight) after(() => (near || note.contains(document.activeElement)) && reveal(true));
     });
     sized.observe(note);
     sized.observe(port);
@@ -419,6 +426,7 @@ export function PagesPanel() {
       cancelAnimationFrame(frame);
       sized.disconnect();
       port.removeEventListener('scroll', follow);
+      port.removeEventListener('scrollend', settled);
     };
   }, [noteShown]);
   useEffect(() => {
@@ -521,6 +529,35 @@ export function PagesPanel() {
     };
   }, []);
   const formRef = useRef<HTMLDivElement>(null);
+  // What an open Add page form or header menu order note needs of the sidebar, besides Pages' header and Find: Get
+  // started gives way to it down to its heading over a step (FirstSteps.css), so its buttons show at its foot (#5215).
+  // It follows the form and note as they grow (an error, help, a wider address) and Pages' own head (a Find count).
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const panel = body?.parentElement;
+    const view = body?.closest<HTMLElement>('.side-panel-view');
+    const open = [adding ? formRef.current : null, noteShown ? noteRef.current : null].filter((el) => !!el);
+    if (!body || !panel || !view || !open.length) return;
+    const measure = () => {
+      const pad = getComputedStyle(body);
+      const held = open.reduce(
+        (n, el) => {
+          const m = getComputedStyle(el);
+          return n + el.offsetHeight + parseFloat(m.marginTop) + parseFloat(m.marginBottom);
+        },
+        parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)
+      );
+      const need = `${Math.ceil(panel.offsetHeight - body.clientHeight + held)}px`;
+      if (view.style.getPropertyValue('--pages-open') !== need) view.style.setProperty('--pages-open', need);
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    for (const el of [panel, body, ...open]) seen.observe(el);
+    return () => {
+      seen.disconnect();
+      view.style.removeProperty('--pages-open');
+    };
+  }, [adding, noteShown]);
   const addInput = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
@@ -2254,20 +2291,28 @@ function saveIndexOpen(dir: string, collectionId: string | null) {
 /**
  * Scrolls the list so the header menu order note at its foot shows whole (#4056), or, when it is taller than the list's
  * view, so its buttons do, at the foot of the view (#5215). `now` corrects the scroll at once, for a note the sidebar
- * reflowed rather than one just drawn.
+ * reflowed rather than one just drawn. Returns whether it scrolled smoothly, the scroll still running.
  */
-function revealNote(note: HTMLElement, now = false) {
+function revealNote(note: HTMLElement, now = false): boolean {
   const port = note.closest<HTMLElement>('.panel-body');
-  if (!port) return;
+  if (!port) return false;
   const top = port.getBoundingClientRect().top + port.clientTop;
   const bottom = top + port.clientHeight;
+  const inside = (r: DOMRect) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
   const r = note.getBoundingClientRect();
-  if (r.top >= top - 0.5 && r.bottom <= bottom + 0.5) return;
-  const actions = note.querySelector('.pages-order-actions')?.getBoundingClientRect();
-  const by = r.height <= bottom - top ? (r.top < top ? r.top - top : r.bottom - bottom) : (actions?.bottom ?? r.bottom) - bottom;
-  if (Math.abs(by) < 0.5) return;
+  if (inside(r)) return false;
+  let by: number;
+  if (r.height <= bottom - top) by = r.top < top ? r.top - top : r.bottom - bottom;
+  else {
+    const actions = note.querySelector('.pages-order-actions')?.getBoundingClientRect() ?? r;
+    if (inside(actions)) return false;
+    // Buttons wrapped taller than the view show from their first row.
+    by = actions.top < top || actions.height > bottom - top ? actions.top - top : actions.bottom - bottom;
+  }
+  if (Math.abs(by) < 0.5) return false;
   const smooth = !now && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   port.scrollBy({ top: by, behavior: smooth ? 'smooth' : 'auto' });
+  return smooth;
 }
 
 /**
