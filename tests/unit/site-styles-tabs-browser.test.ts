@@ -128,15 +128,18 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
   });
 
   type Tab = { name: string; top: number; left: number; right: number; start: number; end: number; room: number; size: string };
-  /** Each tab's box and its word's ends, from the panel's inner edge (the dock has a border), and its type size, in order. */
+  /**
+   * Each tab's box and its label's ends (the word with its bold width kept, what the layout is measured by), from the
+   * panel's inner edge (the dock has a border), and its type size, in order.
+   */
   const strip = () =>
     page.evaluate<Tab[]>(
-      "[...document.querySelectorAll('.ss-head [role=tab]')].map((t) => { const f = t.closest('.ss-frame').getBoundingClientRect(); const r = t.getBoundingClientRect(); const w = t.querySelector('.ss-tab-word').getBoundingClientRect(); return { name: t.textContent, top: Math.round(r.top), left: r.left - f.left, right: r.right - f.left, start: w.left - f.left, end: w.right - f.left, room: f.width, size: getComputedStyle(t).fontSize }; })"
+      "[...document.querySelectorAll('.ss-head [role=tab]')].map((t) => { const f = t.closest('.ss-frame').getBoundingClientRect(); const r = t.getBoundingClientRect(); const w = t.querySelector('.ss-tab-label').getBoundingClientRect(); return { name: t.textContent, top: Math.round(r.top), left: r.left - f.left, right: r.right - f.left, start: w.left - f.left, end: w.right - f.left, room: f.width, size: getComputedStyle(t).fontSize }; })"
     );
   /** The tabs' names, row by row. */
   const rows = (tabs: Tab[]) =>
     [...new Set(tabs.map((t) => t.top))].sort((a, b) => a - b).map((top) => tabs.filter((t) => t.top === top).map((t) => t.name));
-  /** Whether every tab is whole inside the panel, its target clear of its neighbour's and its word at least `gap` from the next. */
+  /** Whether every tab is whole inside the panel, its target clear of its neighbour's and its label at least `gap` from the next. */
   const clear = (tabs: Tab[], gap: number) =>
     tabs.every((t, i) => {
       const next = tabs[i + 1];
@@ -157,7 +160,7 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
       ['Layout', 'Motion', 'Yours']
     ]);
     expect(tabs.map((t) => t.size)).toEqual(Array(7).fill('12px'));
-    // The rows' words line up in columns, from the panel's 14px inset.
+    // The rows' labels line up in columns, from the panel's 14px inset.
     for (let i = 0; i < 3; i++) expect(Math.abs(tabs[i + 4].start - tabs[i].start), tabs[i + 4].name).toBeLessThan(1);
     expect(Math.round(tabs[0].start)).toBe(14);
     expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
@@ -210,8 +213,8 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(rows(await strip()).flat()).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
   });
 
-  it('put six tabs on one row without Buttons, and keep keyboard focus in the strip when Buttons goes (#5227)', async () => {
-    const { min } = PANEL_LIMITS.right;
+  it('lay six tabs out whole without Buttons, one row once they fit, and keep keyboard focus in the strip when Buttons goes (#5227)', async () => {
+    const { min, max } = PANEL_LIMITS.right;
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${min})`);
     const links = page.locator('.ss-head [role="tab"]');
     await expect.poll(() => links.count()).toBe(7);
@@ -224,9 +227,16 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     // Basics is shown in its place, and has the focus.
     expect(await page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent()).toBe('Basics');
     expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
+    // One row where six keep 11px between words (macOS's system font does at the narrowest panel), else three over
+    // three, as a wider font takes them.
     const tabs = await strip();
-    expect(rows(tabs)).toEqual([['Basics', 'Colors', 'Text', 'Layout', 'Motion', 'Yours']]);
-    expect(clear(tabs, 11), JSON.stringify(tabs)).toBe(true);
+    expect([[6], [3, 3]]).toContainEqual(rows(tabs).map((r) => r.length));
+    expect(rows(tabs).flat()).toEqual(['Basics', 'Colors', 'Text', 'Layout', 'Motion', 'Yours']);
+    expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
+    await dock(max);
+    await expect.poll(async () => rows(await strip()).length).toBe(1);
+    expect(clear(await strip(), 11)).toBe(true);
+    await dock(min);
     // Focus elsewhere stays there when Buttons comes back and goes again.
     await page.evaluate(`window.update(${JSON.stringify(starter)})`);
     await expect.poll(() => links.count()).toBe(7);
