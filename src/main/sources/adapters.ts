@@ -15,7 +15,7 @@ import { sanityAssetUrl } from '@shared/sanity-assets';
 import { storyblokOrigin } from '@shared/sources';
 import { csv } from './csv';
 import { feed } from './feed';
-import { notion } from './notion';
+import { notion, pause } from './notion';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
 function filled(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -723,15 +723,6 @@ const storyblokBase = (config: SourceConfig, env: AdapterEnv) => env.endpoints?.
 
 /** At most this many of a read's requests start in any second: Storyblok answers more than six of its pages a second with 429. */
 const STORYBLOK_PER_SECOND = 5;
-
-/** Waits until `ms` have passed, or the read is stopped. */
-const pause = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(new AdapterError('failed', 'the sync was stopped'));
-    const t = setTimeout(() => (signal.removeEventListener('abort', stop), resolve()), ms);
-    const stop = () => (clearTimeout(t), reject(new AdapterError('failed', 'the sync was stopped')));
-    signal.addEventListener('abort', stop, { once: true });
-  });
 
 /**
  * Whether the address a page was read at (after any redirect) asks what was asked: the same path and query, its cache

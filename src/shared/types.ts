@@ -2696,7 +2696,8 @@ export interface SecretRef {
 }
 
 /** The kinds of source the app reads, each with no package to install. */
-export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
+export type SourceAdapterId =
+  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
 
 /** Where a Storyblok space's Content Delivery API is (#5366): the region the space was made in. */
 export type StoryblokRegion = 'eu' | 'us' | 'ca' | 'ap' | 'cn';

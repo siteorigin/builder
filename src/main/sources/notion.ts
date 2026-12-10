@@ -197,7 +197,7 @@ function notionError(body: unknown, status: number | undefined, later: boolean):
 const PACE_MS = 340;
 
 /** A wait of `ms`, ended early (and failing the read) when the sync is stopped. */
-function pause(ms: number, signal: AbortSignal): Promise<void> {
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new AdapterError('failed', 'the sync was stopped'));
   return new Promise((resolve, reject) => {
     const stop = () => (clearTimeout(t), reject(new AdapterError('failed', 'the sync was stopped')));
