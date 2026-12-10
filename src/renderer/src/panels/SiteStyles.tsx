@@ -2096,9 +2096,17 @@ function ThemedSiteStyles() {
       const row = control ? null : /^\[data-token-id="[^"]*"\]/.exec(landing.focus ?? '')?.[0];
       const target = control ?? (row ? pane.querySelector<HTMLElement>(row) : null);
       const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      const box = pane.getBoundingClientRect();
+      // A target whose row is already wholly in view stays where it is, so nothing above it (the theme card at the top
+      // of Basics) is scrolled under the strip (#5217). A row taller than the pane needs only the target itself in view.
+      const rowOf = target?.closest<HTMLElement>('[data-ss-row], [data-token-id]');
+      const rowBox = (rowOf && pane.contains(rowOf) ? rowOf : target)?.getBoundingClientRect();
+      const shown = rowBox && (rowBox.height > box.height ? target!.getBoundingClientRect() : rowBox);
+      const inView = !!shown && shown.top >= box.top && shown.bottom <= box.bottom;
       // A little below the strip, so the row's name above its control is in view too.
-      const top = target ? target.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 40 : 0;
-      pane.scrollTo({ top: Math.max(0, top), behavior });
+      const top = target ? target.getBoundingClientRect().top - box.top + pane.scrollTop - 40 : 0;
+      // In view, an earlier jump's smooth scroll still under way is stopped where it is, or it would carry this one off.
+      pane.scrollTo(inView ? { top: pane.scrollTop, behavior: 'instant' } : { top: Math.max(0, top), behavior });
       (control ?? document.getElementById(`${TAB_ID}-tab-${landing.id}`))?.focus({ preventScroll: true });
     };
     frame = requestAnimationFrame(land);

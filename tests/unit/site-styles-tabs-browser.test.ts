@@ -317,4 +317,82 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
     await expect.poll(() => group.locator('.ss-contrast-flags').count()).toBeGreaterThan(0);
   });
+
+  /** Whether the row of a control (the control itself when it has none) lies wholly inside its tab's pane. */
+  const rowInView = (tab: string, sel: string) =>
+    page.evaluate<boolean>(`(() => {
+      const pane = document.getElementById('site-styles-panel-${tab}');
+      const el = pane.querySelector(${JSON.stringify(sel)});
+      const row = (el.closest('[data-ss-row], [data-token-id]') ?? el).getBoundingClientRect();
+      const box = pane.getBoundingClientRect();
+      return row.top >= box.top && row.bottom <= box.bottom;
+    })()`);
+  const scrollTop = (tab: string) => page.evaluate<number>(`document.getElementById('site-styles-panel-${tab}').scrollTop`);
+  const land = (id: string, focus: string) =>
+    page.evaluate(
+      `window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: ${JSON.stringify(id)}, scroll: true, focus: ${JSON.stringify(focus)} } }))`
+    );
+  const focused = (sel: string) => page.evaluate<boolean>(`!!document.activeElement?.matches(${JSON.stringify(sel)})`);
+  const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+
+  it('land on a control already in view without scrolling the theme card under the tabs (#5217)', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    const brand = 'button[data-color-pick]';
+    await expect.poll(() => page.locator(`#site-styles-panel-tok-basics ${brand}`).isVisible()).toBe(true);
+    // The brand colour's row is in view at the top of Basics, as Get started finds it.
+    expect(await scrollTop('tok-basics')).toBe(0);
+    expect(await rowInView('tok-basics', brand)).toBe(true);
+    // Choose your brand color, from Get started: the control is focused where it is, and the theme card stays whole.
+    await land('tok-basics', brand);
+    await expect.poll(() => focused(brand)).toBe(true);
+    await frames();
+    expect(await scrollTop('tok-basics')).toBe(0);
+    const card = await page.evaluate<{ card: number; pane: number }>(
+      "({ card: document.querySelector('#site-styles-panel-tok-basics .ss-intro').getBoundingClientRect().top, pane: document.getElementById('site-styles-panel-tok-basics').getBoundingClientRect().top })"
+    );
+    expect(card.card).toBeGreaterThanOrEqual(card.pane);
+  });
+
+  it('still bring a control out of view into sight, below the tabs (#5217)', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('.ss-head [role="tab"]', { hasText: /^Colors$/ }).click();
+    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has(input.ss-hex)');
+    await expect.poll(() => rows.count()).toBeGreaterThan(5);
+    // The last colour chosen by its own hex value starts below the pane's fold.
+    const focus = `[data-token-id="${await rows.last().getAttribute('data-token-id')}"] input.ss-hex`;
+    expect(await scrollTop('tok-color')).toBe(0);
+    expect(await rowInView('tok-color', focus)).toBe(false);
+    await land('tok-color', focus);
+    await expect.poll(() => focused(focus)).toBe(true);
+    await expect.poll(() => rowInView('tok-color', focus)).toBe(true);
+    expect(await scrollTop('tok-color')).toBeGreaterThan(0);
+  });
+
+  it('keep a control already in view there when an earlier jump is still scrolling (#5217)', async () => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('.ss-head [role="tab"]', { hasText: /^Colors$/ }).click();
+    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has(input.ss-hex)');
+    await expect.poll(() => rows.count()).toBeGreaterThan(5);
+    const ids = await rows.evaluateAll((els) => els.map((e) => (e as unknown as { dataset: { tokenId: string } }).dataset.tokenId));
+    const at = (id: string) => `[data-token-id="${id}"] input.ss-hex`;
+    // A smooth jump to the last colour is under way...
+    await land('tok-color', at(ids[ids.length - 1]));
+    await expect.poll(() => scrollTop('tok-color')).toBeGreaterThan(0);
+    // ...when a jump to a colour still wholly in view arrives: it stays in view, the earlier scroll stopped short.
+    const shown = await page.evaluate<string>(`(() => {
+      const pane = document.getElementById('site-styles-panel-tok-color');
+      const box = pane.getBoundingClientRect();
+      return ${JSON.stringify(ids)}.find((id) => {
+        const r = pane.querySelector('[data-token-id="' + id + '"]').getBoundingClientRect();
+        return r.top >= box.top && r.bottom <= box.bottom;
+      });
+    })()`);
+    expect(shown).toBeTruthy();
+    await land('tok-color', at(shown));
+    await expect.poll(() => focused(at(shown))).toBe(true);
+    // Long enough for the earlier smooth scroll to have finished, had it gone on.
+    await page.waitForTimeout(1200);
+    expect(await rowInView('tok-color', at(shown))).toBe(true);
+  });
 });
