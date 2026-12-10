@@ -405,10 +405,12 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await style.locator('.focus-editor').waitFor({ state: 'attached' });
     expect(await page.locator('[data-section="style"] .section-head').getAttribute('aria-expanded')).toBe('true');
     expect(await style.getByLabel('Part', { exact: true }).inputValue()).toBe('media');
-    // The first of its framing rows takes focus: the aspect ratio, then fit and focus below it.
-    await page.waitForFunction(focusedIn, 'aspectRatio');
-    for (const prop of ['aspectRatio', 'objectFit', 'objectPosition'])
+    // The first of its framing rows takes focus: the fit, then the focus below it. The aspect ratio is the Image
+    // container's in Foundation's Split hero, not the picture's.
+    await page.waitForFunction(focusedIn, 'objectFit');
+    for (const prop of ['objectFit', 'objectPosition'])
       expect(await style.locator(`.style-row[data-prop="${prop}"]`).count(), prop).toBe(1);
+    expect(await style.locator('.style-row[data-prop="aspectRatio"]').count()).toBe(0);
     // Only the Inspector moved: the section stays selected and nothing was sent to the project.
     expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
     expect(await page.locator('[data-section="part-style"]').count()).toBe(0);
@@ -419,15 +421,15 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await open('style');
     const style = page.locator('[data-section="style"]');
     await style.getByLabel('Part', { exact: true }).selectOption('media');
-    await style.locator('.style-row[data-prop="aspectRatio"]').waitFor();
+    await style.locator('.style-row[data-prop="objectFit"]').waitFor();
     // Hover chosen for the picture: its framing rows aren't among what a state styles.
     await store({ styleState: 'hover', styleStatePart: 'media' });
-    await expect.poll(() => style.locator('.style-row[data-prop="aspectRatio"]').count()).toBe(0);
+    await expect.poll(() => style.locator('.style-row[data-prop="objectFit"]').count()).toBe(0);
     await page
       .locator('[data-section="content"] [data-field="image"]')
       .getByRole('button', { name: 'Adjust framing', exact: true })
       .click();
-    await page.waitForFunction(focusedIn, 'aspectRatio');
+    await page.waitForFunction(focusedIn, 'objectFit');
     expect(await page.evaluate(() => (globalThis as unknown as { styleState: () => unknown }).styleState())).toBeNull();
   });
 

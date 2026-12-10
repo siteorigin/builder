@@ -331,10 +331,18 @@ describe('Tabbed showcase', () => {
     expect(html.match(/tabs__frame/g)).toHaveLength(1);
     const panels = tagsWith(html, 'role', 'tabpanel').map((t) => attrOf(t, 'class')!.includes('tabs__panel--text'));
     expect(panels).toEqual([false, true, true]);
-    // From tablet the text-only panel's single column comes after the two-column rule, so it wins.
+    // From tablet a text-only panel's copy takes every grid column, a rule that comes after the one setting the copy
+    // beside the picture, so it wins.
     const css = ownCss(SHOWCASE);
-    expect(css.indexOf('tabs__panel--text')).toBeGreaterThan(css.indexOf('5fr'));
-    expect(css).toMatch(/tabs__panel--text[^}]*minmax\(0, 1fr\)/);
+    const beside = css.search(/\n\s*\.tabs__content\.svelte-[a-z0-9]+ \{[^}]*grid-column: 1 \/ var\(--tabs-line\);/);
+    const full = css.search(
+      /:where\(\.tabs__panel--text(:where\(\.svelte-[a-z0-9]+\))?\) > \.tabs__content\.svelte-[a-z0-9]+ \{\s*grid-column: 1 \/ -1;/
+    );
+    expect(beside).toBeGreaterThanOrEqual(0);
+    expect(full).toBeGreaterThan(beside);
+    // Nothing later places the copy again.
+    const after = css.slice(full).replace(/^[^}]*\}/, '');
+    expect(after).not.toMatch(/\.tabs__content[^{]*\{[^}]*grid-column/);
   });
 
   it('follows the tone a placement chooses', async () => {
