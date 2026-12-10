@@ -5,11 +5,13 @@
  * already has one by it), the site-wide choices, and what this site can't take and why. Applying is one change, so one
  * Undo puts the site's styles back.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { CircleAlert, Library } from 'lucide-react';
 import type { ProjectState, TokenValue } from '@shared/types';
 import type { SavedStyle } from '@shared/style-preset';
-import { previewStylePreset, type PresetChange, type PresetPlan, type PresetSetting } from '@engine/style-preset';
+import type { PresetChange, PresetPlan, PresetSetting } from '@engine/style-preset';
+import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
+import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import { FONT_DISPLAY_CHOICES } from '@shared/fonts';
 import { projectDisplayName } from '@shared/project-name';
 import { getTheme } from '@catalogue/index';
@@ -287,9 +289,14 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
     };
   }, [libraryVersion]);
   const style = list?.find((s) => s.id === chosen) ?? null;
-  // Worked out again whenever the site changes, so what the review says is what Apply does to the site as it is.
-  const plan = useMemo(() => (style ? previewStylePreset(state, style.styles) : null), [state, style]);
-  const revision = snap?.revision;
+  // Worked out by the project worker again whenever the site changes, so what the review says is what Apply does to the
+  // site as it is: Apply waits for the answer for the project shown, and commits at the revision it was worked out for.
+  const shown = useShownProject();
+  const [answer, retry] = useProjectAnswer(reviewStylePreset, style ? { styles: style.styles } : null, style?.id ?? '', shown);
+  const current = !!style && !!answer && answer.key === style.id && sameProject(answer.of, shown);
+  const plan = current && answer.value ? answer.value : null;
+  const failure = current && answer.failed ? answer.failed : null;
+  const revision = current ? answer.of.revision : undefined;
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
   const theme = getTheme(state.site.themeId);
@@ -311,7 +318,7 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
     toast(text, 'info');
   };
   const apply = async () => {
-    if (!style || !plan?.changed) return;
+    if (!style || !plan?.changed || revision === undefined) return;
     setBusy(true);
     const r = await commitOps([{ type: 'token.applyPreset', styles: style.styles }], `Apply the ${style.name} styles`, undefined, revision);
     setBusy(false);
@@ -383,6 +390,19 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
           )}
         </section>
         {style && plan && <Review style={style} plan={plan} theme={theme} />}
+        {style && !plan && !failure && (
+          <p className="ps-note" role="status">
+            Working out what {style.name} changes here…
+          </p>
+        )}
+        {style && failure && (
+          <p className="ps-note" role="alert">
+            What {style.name} changes here couldn’t be worked out: {failure}{' '}
+            <button type="button" className="btn btn-sm" onClick={retry}>
+              Try again
+            </button>
+          </p>
+        )}
       </div>
     </Modal>
   );

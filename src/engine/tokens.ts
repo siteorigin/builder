@@ -398,15 +398,19 @@ export function tokenLoopIn(state: ProjectState, scheme: 'light' | 'dark'): { fr
     const own = dark && byId.get(id)?.group === 'color' && Object.hasOwn(dark, id) ? darkValue(dark[id]) : null;
     return own ?? light(id);
   };
+  // Tokens a walk has already shown lead to no loop: a later walk that reaches one stops there, so the whole check is
+  // linear. The first token found to loop is the same as walking every chain in full would find.
+  const clear = new Set<string>();
   for (const t of declared) {
     const path: string[] = [];
     const at = new Map<string, number>();
-    for (let cur: string | null = t.id; cur; cur = linkOf(value(cur), byId.get(cur)?.group)) {
+    for (let cur: string | null = t.id; cur && !clear.has(cur); cur = linkOf(value(cur), byId.get(cur)?.group)) {
       const seen = at.get(cur);
       if (seen !== undefined) return { from: t.id, loop: path.slice(seen) };
       at.set(cur, path.length);
       path.push(cur);
     }
+    for (const id of path) clear.add(id);
   }
   return null;
 }

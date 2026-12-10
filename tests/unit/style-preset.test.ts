@@ -15,6 +15,12 @@ import { madeDarkPalette } from '@engine/apply-site';
 import { applyStylePreset, captureStylePreset, previewStylePreset } from '@engine/style-preset';
 import { presetIsEmpty, readPresetStyles, readSavedStyle, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
+import { packsGeneration } from '@catalogue/index';
+import { frozen } from '@engine/draft';
+import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
+import type { FromWorker, Stamp, ToWorker } from '../../src/renderer/src/lib/project-worker/protocol';
+import { reviewStylePreset } from '../../src/renderer/src/lib/project-worker/queries/style-preset';
+import styleAnswer from '../../src/renderer/src/lib/project-worker/queries/style-preset.worker-query';
 
 const fresh = (name = 'Studio') => createStarterState('business', name, false);
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -778,5 +784,32 @@ describe('applying saved styles in an open project', () => {
     } finally {
       await s.close();
     }
+  });
+});
+
+describe('the review in the project worker', () => {
+  it('answers what applying would do to the worker’s copy, as the editor would work it out, and leaves the copy as it was', () => {
+    const b = frozen(run(fresh(), { type: 'token.create', group: 'color', label: 'Sea', value: '#ff0000' }));
+    const styles = captureStylePreset(projectA());
+    const tasks: Array<() => void> = [];
+    const posted: FromWorker[] = [];
+    const mirror = createMirror([styleAnswer], {
+      post: (m) => void posted.push(structuredClone(m)),
+      install: () => undefined,
+      later: (fn) => void tasks.push(fn),
+      now: () => 0
+    });
+    const stamp: Stamp = { opening: 'w1', seq: 1, revision: 1, packs: packsGeneration() };
+    mirror.receive(structuredClone({ kind: 'seed', stamp, state: b, packs: [] } satisfies ToWorker));
+    mirror.receive(structuredClone({ kind: 'query', id: 1, stamp, query: reviewStylePreset.id, input: { styles } } satisfies ToWorker));
+    while (tasks.length) tasks.shift()!();
+    const answer = posted.find((m) => m.kind === 'answer');
+    expect(answer && answer.kind === 'answer' && answer.value).toEqual(structuredClone(previewStylePreset(b, styles)));
+    expect((answer as { value: { added: { id: string }[] } }).value.added.map((a) => a.id)).toContain('color.custom-sea-2');
+    // A second question of the same copy sees it unchanged.
+    mirror.receive(structuredClone({ kind: 'query', id: 2, stamp, query: reviewStylePreset.id, input: { styles } } satisfies ToWorker));
+    while (tasks.length) tasks.shift()!();
+    const again = posted.find((m) => m.kind === 'answer' && m.id === 2);
+    expect(again && again.kind === 'answer' && again.value).toEqual(answer && answer.kind === 'answer' && answer.value);
   });
 });
