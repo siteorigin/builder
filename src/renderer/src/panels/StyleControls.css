@@ -2623,6 +2623,8 @@
   .token-picker {
     position: fixed;
     width: 280px;
+    /* Under the menu's floor in a narrow room, so the width cap to the room (#5221) holds. */
+    min-width: 0;
     max-width: calc(100vw - 16px);
     display: flex;
     flex-direction: column;

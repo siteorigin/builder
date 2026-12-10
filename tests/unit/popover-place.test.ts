@@ -56,6 +56,10 @@ describe('colour picker place (#5221)', () => {
     expect(placeColorPop({ left: 1180, top: 430, right: 1204, bottom: 454 }, POP, ROOM)).toEqual({ left: 908, top: 388 });
   });
 
+  it('opens to the right of a swatch near the left edge when it fits neither below nor above', () => {
+    expect(placeColorPop({ left: 100, top: 430, right: 124, bottom: 454 }, POP, ROOM)).toEqual({ left: 132, top: 388 });
+  });
+
   it('falls back under its swatch, inside the room, when there is no room beside it either', () => {
     const room = roomWithin({ width: 600, height: 760 }, box(0, 48, 600, 732), [box(552, 48, 600, 732)]);
     expect(room).toEqual({ top: 56, right: 544, bottom: 724, left: 8 });
