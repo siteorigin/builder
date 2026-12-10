@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -14,7 +16,9 @@ import {
 import { flushSync } from 'react-dom';
 import {
   ArrowRight,
+  ArrowUp,
   CircleAlert,
+  Cpu,
   Folder,
   FolderOpen,
   FolderX,
@@ -26,6 +30,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Users,
   Wrench,
@@ -69,6 +74,15 @@ import { droppedProject, isFileDrag } from './lib/welcome-drop';
 import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
+import { useBundledModel } from './lib/bundled-model';
+import { useStartupChat, useStartupChoice } from './lib/use-startup-chat';
+import { sendChoice, startupReadiness, startupTarget, startupTargetPhrase } from './lib/startup-model-picker';
+import { localServerKey } from '@shared/local';
+import { isImeComposing } from './lib/ime';
+import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
+
+/** The design finder (#5339) loads when it is first shown: the editor chat's look it shares is not Welcome's to load at launch. */
+const StartupFinder = lazy(() => import('./components/StartupFinder').then((m) => ({ default: m.StartupFinder })));
 
 export function BrandMark() {
   return (
@@ -213,6 +227,65 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const hasShowcase = showcase.designs.length > 0 || showcase.pending;
   const themesId = useId();
   const themesEntry = useRef<HTMLButtonElement>(null);
+  // The design finder (#5339): a conversation with the AI about the site to build, which suggests designs to start from.
+  // Offered once Settings are read, and only while AI features are on.
+  const settings = useStore((s) => s.settings);
+  const providers = useStore((s) => s.providers);
+  const aiOn = !!settings && settings.ai.enabled !== false;
+  const [bundled] = useBundledModel(aiOn);
+  const finderChat = useStartupChat();
+  const [finderChoice, setFinderChoice] = useStartupChoice();
+  const finderTarget = settings ? startupTarget(finderChoice, settings.ai, bundled) : null;
+  const finderReady = !!finderTarget && !!settings && startupReadiness(finderTarget, providers, bundled, settings.ai).kind === 'ready';
+  const settingsSaving = useStore((s) => s.settingsSaving > 0);
+  const [finderOpen, setFinderOpen] = useState(false);
+  // A model chosen on a local server Settings have since moved from is no one's choice now: the default takes over.
+  const finderServer = settings ? localServerKey(settings.ai.local.baseURL) : null;
+  useEffect(() => {
+    if (finderChoice && typeof finderChoice === 'object' && finderChoice.provider === 'local' && finderChoice.localServer !== finderServer)
+      setFinderChoice(undefined);
+  }, [finderChoice, finderServer, setFinderChoice]);
+  // AI features turned off close the finder (main stops its run), and turned on again leave it closed.
+  useEffect(() => {
+    if (!aiOn) setFinderOpen(false);
+  }, [aiOn]);
+  // Too narrow for three columns, the finder lies over the pane: the pane is out of reach until it closes.
+  const narrow = useMediaMatch('(max-width: 999.98px)');
+  const finderOver = aiOn && finderOpen && narrow;
+  const mainPane = useRef<HTMLElement>(null);
+  // The window narrowed with the finder open and the focus in the pane, which is now out of reach: the finder takes it.
+  useEffect(() => {
+    if (!finderOver) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || mainPane.current?.contains(at)) setFinderFocus((n) => n + 1);
+  }, [finderOver]);
+  // Counted up each time the finder should take the focus: opened by the author, or a message sent from the hero.
+  const [finderFocus, setFinderFocus] = useState(0);
+  const finderId = useId();
+  const finderEntry = useRef<HTMLButtonElement>(null);
+  // What opened the finder, which takes the focus back when it closes: the rail's entry, or the hero's prompt (which
+  // steps aside while the finder is open, the conversation going on there, and is back once it closes).
+  const finderFrom = useRef<'entry' | 'hero'>('entry');
+  const [heroPrompt, setHeroPrompt] = useState('');
+  const heroPromptBox = useRef<HTMLTextAreaElement>(null);
+  const openFinder = (from: 'entry' | 'hero') => {
+    finderFrom.current = from;
+    setFinderOpen(true);
+    setFinderFocus((n) => n + 1);
+  };
+  const closeFinder = () => {
+    setFinderOpen(false);
+    const from = finderFrom.current;
+    requestAnimationFrame(() => ((from === 'hero' && heroPromptBox.current) || finderEntry.current)?.focus());
+  };
+  /** First run: the hero's prompt starts the conversation, which carries on in the finder. */
+  const sendHeroPrompt = () => {
+    const text = heroPrompt.trim();
+    if (!text || !finderTarget || !finderReady || finderChat.sending || finderChat.view.active || settingsSaving || opening) return;
+    setHeroPrompt('');
+    openFinder('hero');
+    void finderChat.send(text, sendChoice(finderChoice, finderTarget));
+  };
   // The Themes view closed with focus nowhere (what opened it went meanwhile: the showcase gave way to the sketch, say):
   // the rail's Themes entry takes it, after the view's own return (useDialogFocus) has had its turn.
   const themesOpen = useStore((s) => s.themesOpen);
@@ -926,7 +999,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   };
 
   return (
-    <div className="welcome" hidden={covered || undefined} onDragEnter={dragInto} onDragOver={dragInto} onDragLeave={dragOut} onDrop={drop}>
+    <div
+      className={`welcome${aiOn && finderOpen ? ' finder-open' : ''}`}
+      hidden={covered || undefined}
+      onDragEnter={dragInto}
+      onDragOver={dragInto}
+      onDragLeave={dragOut}
+      onDrop={drop}
+    >
       <aside className="welcome-side drag">
         {/* The app's name, set the way a window's title is: a small mark and the name, no pitch. On first run the main
             pane says what the app is for. */}
@@ -974,6 +1054,20 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               <span hidden id={`${themesId}-new`}>
                 {t('actions.themesNewHint')}
               </span>
+            )}
+            {/* The design finder (#5339): a quiet way in on every Welcome, never in the way of the rest. */}
+            {aiOn && (
+              <button
+                ref={finderEntry}
+                className="welcome-action finder-entry"
+                disabled={!!opening}
+                aria-expanded={finderOpen}
+                aria-controls={finderOpen ? finderId : undefined}
+                onClick={() => (finderOpen ? closeFinder() : openFinder('entry'))}
+              >
+                <Sparkles className="ico" aria-hidden="true" />
+                <span className="label">{t('actions.findDesign')}</span>
+              </button>
             )}
             {/* One project opens at a time: a second open while one is on its way would not close the first. */}
             <button
@@ -1108,7 +1202,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <p>{t('foot.about')}</p>
         </footer>
       </aside>
-      <main className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}>
+      <main
+        className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}
+        ref={mainPane}
+        inert={finderOver || undefined}
+      >
         <div className="sr-only" role="status">
           {openingNote}
         </div>
@@ -1136,6 +1234,58 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               >
                 <Plus /> New project
               </button>
+              {/* With a model ready, the site can be described right away: the conversation carries on in the finder. */}
+              {aiOn && finderReady && !finderOpen && (
+                <form
+                  className="hero-finder"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    sendHeroPrompt();
+                  }}
+                >
+                  <label className="hero-finder-label" htmlFor={`${finderId}-hero`}>
+                    Or describe your site, and AI suggests designs to start from
+                  </label>
+                  <div className="hero-finder-field">
+                    <textarea
+                      id={`${finderId}-hero`}
+                      aria-describedby={`${finderId}-hero-model`}
+                      ref={heroPromptBox}
+                      rows={1}
+                      value={heroPrompt}
+                      maxLength={STARTUP_CHAT_TEXT_MAX}
+                      placeholder="A bakery with online orders and a menu page"
+                      disabled={!!opening}
+                      onChange={(e) => setHeroPrompt(e.target.value)}
+                      onKeyDown={(e) => {
+                        // As the finder's own box sends: Enter, or ⌘ or Ctrl with Enter where Settings say so.
+                        const sends = (settings?.ai.sendOnEnter ?? true) ? !e.shiftKey : e.metaKey || e.ctrlKey;
+                        if (e.key !== 'Enter' || !sends || isImeComposing(e)) return;
+                        e.preventDefault();
+                        if (!e.repeat) sendHeroPrompt();
+                      }}
+                    />
+                    <Tooltip label="Find designs">
+                      <button
+                        type="submit"
+                        className="send-btn"
+                        aria-label="Find designs"
+                        aria-disabled={
+                          !heroPrompt.trim() || finderChat.sending || !!finderChat.view.active || settingsSaving || !!opening || undefined
+                        }
+                      >
+                        <ArrowUp aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  {/* Where the description goes, as the finder's box says it: changed in the finder. */}
+                  {finderTarget && (
+                    <p className="hero-finder-model" id={`${finderId}-hero-model`}>
+                      <Cpu aria-hidden="true" /> Answered by {startupTargetPhrase(finderTarget, providers)}
+                    </p>
+                  )}
+                </form>
+              )}
             </div>
             {hasShowcase ? (
               <WelcomeDesigns
@@ -1306,6 +1456,23 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         {/* Drawn in the window's top right, but reached after the pane's content, so Tab comes to the page first. */}
         <AppearanceToggle disabled={!!opening} />
       </main>
+      {/* Beside the pane, which stays as it was: a project can be made, opened or dropped while the finder is open. */}
+      {/* Over the pane in a narrow window: a click on what it covers closes it. */}
+      {finderOver && <div className="welcome-finder-scrim" aria-hidden="true" onClick={closeFinder} />}
+      {aiOn && finderOpen && (
+        <Suspense fallback={<aside className="welcome-finder" aria-busy="true" />}>
+          <StartupFinder
+            id={finderId}
+            chat={finderChat}
+            choice={finderChoice}
+            onChoose={setFinderChoice}
+            bundled={bundled}
+            covered={covered}
+            focusRequest={finderFocus}
+            onClose={closeFinder}
+          />
+        </Suspense>
+      )}
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && (
@@ -1443,4 +1610,17 @@ function initials(name: string) {
     .slice(0, 2)
     .map((w) => [...w][0].toUpperCase())
     .join('');
+}
+
+/** Whether the window matches a media query now, and again whenever that changes. */
+function useMediaMatch(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener('change', update);
+    return () => list.removeEventListener('change', update);
+  }, [query]);
+  return matches;
 }

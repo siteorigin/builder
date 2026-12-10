@@ -3,20 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Check, Sparkles, X } from 'lucide-react';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import { newId } from '@shared/ids';
-import {
-  PERSONALIZE_ANSWER_MAX,
-  personalizeOps,
-  personalizeTarget,
-  sameTarget,
-  type BundledModelState,
-  type BundledModelStatus,
-  type PersonalizeRecord
-} from '@shared/personalize';
+import { PERSONALIZE_ANSWER_MAX, personalizeOps, personalizeTarget, sameTarget, type PersonalizeRecord } from '@shared/personalize';
 import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
+import { useBundledModel } from '../lib/bundled-model';
 
 /**
  * Personalize with AI (#4996): on a new starter's home page, while the AI model bundled with the app is ready on this
@@ -31,52 +24,6 @@ const LABEL = 'Personalize with AI';
 const NOT_READY = 'The AI model on this computer is getting ready. Your answers are kept, and you can keep editing meanwhile.';
 const CHANGED = 'The home page changed while the draft was written, so nothing was changed.';
 const SAME = 'The draft says what the home page already says, so nothing was changed.';
-
-const MODEL_STATES: readonly string[] = ['unavailable', 'warming', 'ready'] satisfies BundledModelState[];
-
-/** A status as main sends it, else none: a bridge with no answer (a test's stand-in for main) is no model. */
-function readStatus(s: unknown): BundledModelStatus {
-  if (!s || typeof s !== 'object') return { state: 'unavailable' };
-  const { state, model } = s as { state?: unknown; model?: unknown };
-  if (typeof state !== 'string' || !MODEL_STATES.includes(state)) return { state: 'unavailable' };
-  if (model !== undefined && typeof model !== 'string') return { state: 'unavailable' };
-  return model ? { state: state as BundledModelState, model } : { state: state as BundledModelState };
-}
-
-/**
- * The bundled model's status, followed for as long as the editor shows this computer's own project, and the latest one
- * heard, which a reply that arrives before the next render reads.
- */
-function useBundledModel(local: boolean): [BundledModelStatus, { readonly current: BundledModelStatus }] {
-  const [status, setStatus] = useState<BundledModelStatus>({ state: 'unavailable' });
-  const latest = useRef(status);
-  useEffect(() => {
-    if (!local) return;
-    let live = true;
-    // Heard first, then asked: an answer to the question that comes after a change already heard is older, and dropped.
-    let heard = false;
-    const take = (s: unknown) => {
-      if (!live) return;
-      latest.current = readStatus(s);
-      setStatus(latest.current);
-    };
-    const off = api.on('ai:bundledModel', (s) => {
-      heard = true;
-      take(s);
-    });
-    void Promise.resolve(api.ai.bundledModel()).then(
-      (s) => {
-        if (!heard) take(s);
-      },
-      () => undefined
-    );
-    return () => {
-      live = false;
-      off();
-    };
-  }, [local]);
-  return [status, latest];
-}
 
 /** Change this project's record, in the editor and its workspace file. */
 function keep(next: PersonalizeRecord) {

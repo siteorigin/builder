@@ -1649,4 +1649,144 @@
       animation: none;
     }
   }
+
+  /* ---------- The design finder (#5339) ---------- */
+  /* Open, it is a column of its own at the window's right, the way the editor's AI column is: the pane keeps every
+     project and design, narrower, beside it. */
+  .welcome {
+    --welcome-finder: clamp(340px, 30vw, 400px);
+  }
+  .welcome.finder-open {
+    grid-template-columns: var(--welcome-rail) minmax(0, 1fr) var(--welcome-finder);
+  }
+  .welcome-finder {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-top: 44px;
+    background: var(--panel);
+    border-inline-start: 1px solid var(--border);
+  }
+  /* A window too narrow for three columns (the smallest under View zoom): the finder lies over the pane instead, which
+     keeps the room its projects need, and the rail stays in reach beside it. */
+  @media (max-width: 999.98px) {
+    .welcome.finder-open {
+      grid-template-columns: var(--welcome-rail) minmax(0, 1fr);
+    }
+    .welcome-finder {
+      position: fixed;
+      inset-block: 0;
+      inset-inline-end: 0;
+      z-index: 5;
+      width: min(380px, calc(100vw - var(--welcome-rail)));
+      box-shadow: var(--shadow-lg);
+    }
+    /* The light and dark toggle is under it too, and leaves the window's drag strip whole meanwhile. */
+    .welcome.finder-open .welcome-main .appearance-toggle {
+      display: none;
+    }
+    /* What it covers is out of reach until it closes, which a click there does. */
+    .welcome-finder-scrim {
+      position: fixed;
+      inset-block: 0;
+      inset-inline: var(--welcome-rail) 0;
+      z-index: 4;
+      background: color-mix(in srgb, var(--bg) 55%, transparent);
+    }
+  }
+  @media (min-width: 1000px) {
+    .welcome-finder-scrim {
+      display: none;
+    }
+  }
+  /* First run, with a model ready: the site described right away, under the one action. */
+  .hero-finder {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(100%, 440px);
+    margin-top: 12px;
+  }
+  .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
+    grid-template-areas:
+      'title action'
+      'pitch action'
+      'finder finder';
+  }
+  .welcome-hero.has-showcase .hero-finder {
+    grid-area: finder;
+    width: min(100%, 560px);
+    margin-top: 8px;
+  }
+  .hero-finder-label {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .hero-finder-model {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .hero-finder-model svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .hero-finder-field {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 6px 6px 6px 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    cursor: text;
+  }
+  .hero-finder-field:focus-within {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .hero-finder-field textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 28px;
+    max-height: 120px;
+    padding: 4px 12px;
+    border: 0;
+    background: transparent;
+    resize: none;
+    outline: none;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text);
+    field-sizing: content;
+  }
+  .hero-finder .send-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .hero-finder .send-btn:hover:not([aria-disabled='true']) {
+    background: var(--accent-fill-hover);
+  }
+  .hero-finder .send-btn[aria-disabled='true'] {
+    background: var(--disabled-fill);
+    color: var(--disabled-ink);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .hero-finder .send-btn svg {
+    width: 15px;
+    height: 15px;
+  }
 }

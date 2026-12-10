@@ -6129,6 +6129,49 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.startup-finder',
+    area: 'assistant',
+    intent: 'Describe the site I want before there is a project, and have AI suggest designs to start from',
+    start: 'Welcome, no project open, AI features on',
+    routes: [
+      'welcome:Find a design with AI',
+      'welcome:Or describe your site, and AI suggests designs to start from',
+      'item:StartupFinder:<data>',
+      'item:StartupFinder:Default model and providers…'
+    ],
+    outcome:
+      'The conversation streams its answer and steps beside Welcome, which stays usable; the finder’s own model goes with its next message and leaves Settings alone; with no model set up it offers the ways to set one up, and with AI features off there is no way in',
+    scenario: 'Welcome · fake bridge',
+    proof: [
+      {
+        test: 'tests/unit/welcome-startup-chat-browser.test.ts',
+        kind: 'unit',
+        step: 'takes the site from the first-run hero while the on-device model is ready, and streams the answer with its steps; Stop and Start over'
+      },
+      {
+        test: 'tests/unit/welcome-startup-chat-browser.test.ts',
+        kind: 'unit',
+        step: 'opens from the rail beside the recent projects, and a model chosen in it goes with the next message, never to Settings'
+      },
+      {
+        test: 'tests/unit/welcome-startup-chat-browser.test.ts',
+        kind: 'unit',
+        step: 'leaves a first run as it was with no model set up, and opens on the ways to set one up'
+      },
+      {
+        test: 'tests/unit/welcome-startup-chat-browser.test.ts',
+        kind: 'unit',
+        step: 'offers no way in while AI features are off, and goes when they are turned off'
+      },
+      {
+        test: 'tests/unit/welcome-startup-chat-browser.test.ts',
+        kind: 'unit',
+        step: 'asks before messages answered on this computer go to a model elsewhere, and sends there once agreed'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script drives the finder in the built app', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.component',
     area: 'assistant',
     intent: 'Ask the assistant to change a component’s design everywhere',

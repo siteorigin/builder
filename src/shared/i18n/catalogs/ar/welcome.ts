@@ -8,6 +8,7 @@ export default {
   'actions.themes': 'القوالب',
   'actions.themesNew': 'جديد',
   'actions.themesNewHint': 'تصاميم جديدة منذ آخر مرة نظرت فيها',
+  'actions.findDesign': 'ابحث عن تصميم بالذكاء الاصطناعي',
   'actions.wordpress': 'البدء من موقع WordPress…',
   'actions.wordpressHint': 'انقل مقالاته وصفحاته إلى مشروع جديد',
   'actions.open': 'فتح مشروع…',

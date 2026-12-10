@@ -11,6 +11,7 @@ export default {
   'actions.themes': 'Themes',
   'actions.themesNew': 'New',
   'actions.themesNewHint': 'New designs since you last looked',
+  'actions.findDesign': 'Find a design with AI',
   'actions.wordpress': 'Start from a WordPress site…',
   'actions.wordpressHint': 'Bring its posts and pages into a new project',
   'actions.open': 'Open project…',
