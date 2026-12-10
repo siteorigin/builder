@@ -15,9 +15,11 @@
  * is not read.
  */
 import type { TokenDef, TokenGroup, TokenValue } from './types';
-import { MAX_OVERRIDES, readPresetStyles, type PresetStyles } from './style-preset';
+import { readPresetStyles, type PresetStyles } from './style-preset';
 import { MAX_FONT_STACK, fontStackEntry } from './fonts';
 
+/** The most dark colors a saved style holds (shared/style-preset.ts reads no more); a test keeps the two together. */
+const MAX_DARK = 400;
 /** The longest file read, in characters. */
 export const DTCG_MAX_TEXT = 1_000_000;
 /** The most tokens read from one file; the rest are left out, said once. */
@@ -770,10 +772,10 @@ function readDark(dark: { text: string; mode: 'system' | 'toggle' }, mapped: rea
       });
       continue;
     }
-    if (matched.length >= MAX_OVERRIDES) {
+    if (matched.length >= MAX_DARK) {
       skipped.push({
         path: c.token.path,
-        reason: `A saved style holds at most ${MAX_OVERRIDES} dark colors: this one and the rest were not read.`
+        reason: `A saved style holds at most ${MAX_DARK} dark colors: this one and the rest were not read.`
       });
       break;
     }

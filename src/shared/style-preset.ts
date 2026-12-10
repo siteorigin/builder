@@ -58,8 +58,7 @@ export const SAVED_STYLE_NAME_MAX = 60;
 
 /** A style's ID as a theme can write one (main/packs/manifest-schema.ts): dotted lowercase names. */
 const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/;
-/** The most theme styles, and the most dark colors, a saved style holds. */
-export const MAX_OVERRIDES = 400;
+const MAX_OVERRIDES = 400;
 const MAX_CUSTOM = 200;
 const MAX_VALUE = 2000;
 const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations'] as const;
