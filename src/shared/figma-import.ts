@@ -47,6 +47,7 @@ export type FigmaNode = {
   gridColumnSpan?: unknown;
   gridRowSpan?: unknown;
   gridColumnAnchorIndex?: unknown;
+  gridRowAnchorIndex?: unknown;
   strokes?: unknown;
   strokeWeight?: unknown;
   individualStrokeWeights?: unknown;
@@ -195,6 +196,12 @@ function trackOf(v: unknown): string | null {
 
 /** `count` tracks from a frame's saved sizes, or equal ones when it saved none that fit; null for rows left to the grid. */
 function tracksOf(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
+  const out = tracksIn(count, sizes, sizing, axis, equal);
+  // A fixed row height is a least one: a row never clips or overlaps what a narrower screen needs it to hold.
+  return axis === 'rows' && out && !out.includes('(') ? out.replace(/(^|\s)(\d+(?:\.\d+)?px)(?=\s|$)/g, '$1minmax($2, auto)') : out;
+}
+
+function tracksIn(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
   // The REST API's own form: CSS track sizes in one string, used when Builder reads them as that many tracks.
   if (typeof sizing === 'string' && sizing.trim()) {
     const parsed = parseGridTemplate(sizing, axis);
@@ -282,8 +289,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
       const n = num(v);
       return n !== undefined && Number.isInteger(n) && n >= 1 && n <= max ? n : undefined;
     };
-    const start = whole((num(child.gridColumnAnchorIndex) ?? -1) + 1, MAX_GRID_TRACKS);
-    const colSpan = whole(child.gridColumnSpan, columns);
+    const start = whole((num(child.gridColumnAnchorIndex) ?? -1) + 1, columns);
+    const colSpan = whole(child.gridColumnSpan, columns - (start ?? 1) + 1);
     const rowSpan = whole(child.gridRowSpan, MAX_ROW_SPAN);
     if (start) style(id, 'columnStart', String(start));
     if (colSpan && colSpan > 1) style(id, 'columnSpan', String(colSpan));
@@ -336,6 +343,13 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
     if (parent === at && at.parentId === null && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive'))
       ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'tag', value: 'section' });
     const kids = childrenOf(node).filter(shown);
+    // A grid's layers are read row by row, so each lands in its row when its column is set (rows can't be set).
+    if (columns !== null && kids.every((k) => num(k.gridRowAnchorIndex) !== undefined))
+      kids.sort(
+        (a, b) =>
+          num(a.gridRowAnchorIndex)! - num(b.gridRowAnchorIndex)! ||
+          (num(a.gridColumnAnchorIndex) ?? 0) - (num(b.gridColumnAnchorIndex) ?? 0)
+      );
     if (auto) {
       if (columns !== null) {
         const rows = num(node.gridRowCount);

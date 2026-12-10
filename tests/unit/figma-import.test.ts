@@ -278,16 +278,40 @@ describe('inserting a Figma frame', () => {
     const equal = imported({ ...grid, gridColumnSizes: undefined, gridRowSizes: [{ type: 'FIXED', value: 50 }, { type: 'HUG' }] });
     expect((home(equal.state).nodes[equal.plan.rootId] as ElementNode).styles?.base).toMatchObject({
       gridTemplate: 'repeat(3, 1fr)',
-      gridTemplateRows: '50px auto'
+      gridTemplateRows: 'minmax(50px, auto) auto'
     });
     // The REST API's form: CSS track strings; a tiny flex share never becomes 0fr.
     const rest = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '200px 1fr 2fr', gridRowsSizing: '50px auto' });
     expect((home(rest.state).nodes[rest.plan.rootId] as ElementNode).styles?.base).toMatchObject({
       gridTemplate: '200px 1fr 2fr',
-      gridTemplateRows: '50px auto'
+      gridTemplateRows: 'minmax(50px, auto) auto'
     });
     const tiny = imported({ ...grid, gridColumnSizes: [{ type: 'FLEX', value: 0.001 }, { type: 'FLEX' }, { type: 'HUG' }] });
     expect((home(tiny.state).nodes[tiny.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('0.01fr 1fr auto');
+    // Fixed row heights are least heights; a size list of another length than the count is not used.
+    const rows = imported({ ...grid, gridRowCount: 2, gridRowsSizing: '40px 40px' });
+    expect((home(rows.state).nodes[rows.plan.rootId] as ElementNode).styles?.base?.gridTemplateRows).toBe(
+      'minmax(40px, auto) minmax(40px, auto)'
+    );
+    const wrong = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '1fr 1fr' });
+    expect((home(wrong.state).nodes[wrong.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('repeat(3, 1fr)');
+    // Layers go in row order, each in its own column (the first column is anchor 0).
+    const ordered = imported({
+      ...grid,
+      children: [
+        { type: 'TEXT', name: 'B', characters: 'Two', gridRowAnchorIndex: 0, gridColumnAnchorIndex: 2 },
+        { type: 'TEXT', name: 'A', characters: 'One', gridRowAnchorIndex: 0, gridColumnAnchorIndex: 0 }
+      ]
+    });
+    const inOrder = kids(ordered.state, home(ordered.state).nodes[ordered.plan.rootId]);
+    expect(inOrder.map(textOf)).toEqual(['One', 'Two']);
+    expect((inOrder[0] as ElementNode).styles?.base?.columnStart).toBe('1');
+    // A span past the last column is cut to fit.
+    const past = imported({
+      ...grid,
+      children: [{ type: 'TEXT', name: 'A', characters: 'One', gridColumnAnchorIndex: 2, gridColumnSpan: 3 }]
+    });
+    expect((kids(past.state, home(past.state).nodes[past.plan.rootId])[0] as ElementNode).styles?.base).toMatchObject({ columnStart: '3' });
     // Where a layer sits: its column and spans.
     const placed = imported({
       ...grid,
