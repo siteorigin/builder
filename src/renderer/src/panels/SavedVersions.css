@@ -204,7 +204,8 @@
     margin-top: 2px;
     color: var(--amber);
   }
-  /* The files that differ (#4620): each a row that opens on how it differs, line by line, as a code diff. */
+  /* The files that differ (#4620): each a row that opens on how it differs, line by line, as a code diff. Outside
+     Developer mode they sit folded under Technical details (#5246). */
   .version-diffs ul {
     display: flex;
     flex-direction: column;
@@ -213,11 +214,11 @@
     padding: 0;
     list-style: none;
   }
-  .version-diffs details {
+  .version-diffs li > details {
     border-radius: var(--r-sm);
     box-shadow: inset 0 0 0 1px var(--border);
   }
-  .version-diffs summary {
+  .version-diffs li > details > summary {
     list-style: none;
     display: flex;
     align-items: flex-start;
@@ -226,7 +227,7 @@
     cursor: pointer;
     border-radius: var(--r-sm);
   }
-  .version-diffs summary::-webkit-details-marker {
+  .version-diffs li > details > summary::-webkit-details-marker {
     display: none;
   }
   .version-diff-chevron {
@@ -237,7 +238,7 @@
     color: var(--text-3);
     transition: transform 0.15s ease;
   }
-  .version-diffs details[open] > summary .version-diff-chevron {
+  .version-diffs li > details[open] > summary .version-diff-chevron {
     transform: rotate(90deg);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -245,10 +246,10 @@
       transition: none;
     }
   }
-  .version-diffs summary:focus-visible {
+  .version-diffs li > details > summary:focus-visible {
     outline: 2px solid var(--focus);
   }
-  .version-diffs summary .badge {
+  .version-diffs li > details > summary .badge {
     margin-inline-start: auto;
   }
   .version-diff-name {
@@ -261,7 +262,7 @@
     font-family: var(--mono);
     font-size: 12px;
   }
-  .version-diffs details > :not(summary) {
+  .version-diffs li > details > :not(summary) {
     margin: 0 8px 8px;
   }
   .version-diff-note {

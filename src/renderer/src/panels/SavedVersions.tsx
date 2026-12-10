@@ -685,13 +685,13 @@ export function SavedVersionsPanel({
               )}
               {r.replaced.length > 0 ? (
                 <p className="muted">
-                  Restore this version saves your current work first as a version of its own. Undo takes back the pages and settings in one
-                  step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
+                  Restoring this version saves your current work first as a version of its own. Undo takes back the pages and settings in
+                  one step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
                   {r.replaced.length === 1 ? 'it' : 'them'} back.
                 </p>
               ) : (
                 <p className="muted">
-                  Restore this version saves your current work first as a version of its own, and Undo takes it back in one step.
+                  Restoring this version saves your current work first as a version of its own, and Undo takes it back in one step.
                 </p>
               )}
               {diffs}
