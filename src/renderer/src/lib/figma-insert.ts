@@ -7,21 +7,36 @@ import type { ElementRef } from '@shared/types';
 import { figmaFeedback, figmaImportOps } from '@shared/figma-import';
 import { placeRefusal } from '@shared/insert-at';
 import { api, commitOps, getState, setState, toast, undoAction } from '../store';
-import { insertionPoint } from './actions';
+import { followChange, insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { placeWords } from './edit-label';
 import { placedPanel } from './right-rail';
 
+/** Said when the design open has no place a section could go (a component whose one element holds only text, say). */
+export const FIGMA_NO_PLACE = 'There’s nowhere here for a frame to go. Select a section or a container, then import it.';
+
 let importing = false;
+
+/** Where a section goes now, in the project as this window has it. */
+const placeNow = () => {
+  const s = getState();
+  return insertionPoint('section', s.selection, s.snapshot, undefined, s.slotTarget);
+};
 
 /** Choose a Figma frame's JSON and insert it where a section goes now. Resolves to the history entry it made, if any. */
 export async function importFigma(): Promise<string | undefined> {
   if (importing) return;
+  const opening = getState().snapshot?.workspaceKey;
+  if (!opening) return;
+  // Nowhere to put it: said before a file is chosen, rather than after.
+  if (!placeNow()) return void toast(FIGMA_NO_PLACE, 'info');
   importing = true;
   try {
     const chosen = await api.dialogs
       .chooseFigmaFile()
       .catch((e: Error) => ({ ok: false as const, message: `The file couldn’t be read: ${e.message}` }));
+    // Chosen for the project open when Import was clicked: another opened meanwhile takes nothing.
+    if (getState().snapshot?.workspaceKey !== opening) return;
     if (!chosen.ok) {
       if (chosen.message) toast(chosen.message, 'error');
       return;
@@ -33,29 +48,29 @@ export async function importFigma(): Promise<string | undefined> {
       return void toast(`${chosen.name} isn’t JSON. Save the frame’s JSON from Figma and choose it.`, 'error');
     }
     // Placed as things stand once the file is chosen: the author may have selected something else meanwhile.
-    const from = getState();
-    const snap = from.snapshot;
-    const at = insertionPoint('section', from.selection, snap, undefined, from.slotTarget);
-    if (!snap || !at) return;
+    const snap = getState().snapshot!;
+    const at = placeNow();
+    if (!at) return void toast(FIGMA_NO_PLACE, 'info');
     const refused = placeRefusal(snap.state, at, { primitive: 'stack' });
     if (refused) return void toast(refused, 'error');
     const plan = figmaImportOps(json, at);
     if (!plan.ok) return void toast(plan.message, 'error');
-    const done = await commitOps(plan.ops, `Import ${plan.name} from Figma ${placeWords(snap.state, at.owner)}`, undefined, snap.revision);
-    if (!done?.ok) return;
-    const now = getState();
-    if (now.snapshot?.workspaceKey !== done.workspaceKey) return done.entryId;
-    toast(
-      figmaFeedback(plan),
-      'info',
-      undoAction(done),
-      plan.notes.skipped.length + plan.notes.stacked.length + plan.notes.grids.length > 0
-    );
-    // Selected while the author is still where it went and has chosen nothing else meanwhile.
-    if (now.pageId !== from.pageId || now.templateMode !== from.templateMode || now.definitionMode !== from.definitionMode)
-      return done.entryId;
-    if (now.selection !== from.selection) return done.entryId;
+    // What the author picks, or where they go, while it is saved stays theirs (as a pattern's insert keeps it).
+    const watch = followChange(opening);
+    const done = await commitOps(
+      plan.ops,
+      `Import ${plan.name} from Figma ${placeWords(snap.state, at.owner)}`,
+      undefined,
+      snap.revision
+    ).finally(watch.stop);
+    if (!done?.ok || getState().snapshot?.workspaceKey !== done.workspaceKey) return done?.entryId;
+    const { notes } = plan;
+    // Anything left out or changed stays said until it is read and dismissed.
+    const changed = Object.values(notes).some((list) => list.length > 0);
+    toast(figmaFeedback(plan), 'info', undoAction(done), changed);
+    if (!watch.still()) return done.entryId;
     const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: plan.rootId };
+    const now = getState();
     if (now.mode === 'edit') markArrival(ref);
     setState({ selection: ref, ...placedPanel(now) });
     return done.entryId;

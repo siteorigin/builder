@@ -19,6 +19,7 @@ import {
   figmaImportOps,
   figmaTextTag,
   MAX_FIGMA_DEPTH,
+  MAX_FIGMA_LAYERS,
   type FigmaNode,
   type FigmaPlace
 } from '@shared/figma-import';
@@ -49,7 +50,7 @@ function hero(): FigmaNode {
     paddingTop: 64,
     paddingRight: 32,
     paddingBottom: 48,
-    paddingLeft: 32,
+    paddingLeft: 40,
     fills: [solid(1, 1, 1)],
     children: [
       { id: '1:3', name: 'Logo', type: 'VECTOR' },
@@ -68,7 +69,7 @@ function hero(): FigmaNode {
         characters: 'Line one\nLine two',
         style: { fontSize: 16 },
         characterStyleOverrides: [0, 0, 1, 1],
-        fills: [solid(0, 0, 0, 1, 0.5)]
+        fills: [solid(0, 0, 0, 0.5, 0.5)]
       },
       { id: '1:6', name: 'Hidden', type: 'TEXT', characters: 'Never seen', visible: false },
       { id: '1:7', name: 'Badge', type: 'FRAME', layoutPositioning: 'ABSOLUTE', layoutMode: 'NONE' },
@@ -117,7 +118,17 @@ describe('reading a saved Figma export', () => {
   it('takes the same frame from a bare node, a nodes response and a whole file holding one frame', () => {
     const node = hero();
     const nodes = { name: 'File', nodes: { '1:2': { document: node, components: {} } } };
-    const file = { name: 'File', document: { type: 'DOCUMENT', children: [{ type: 'CANVAS', children: [node] }] } };
+    // Hidden pages and frames aren't the one meant.
+    const file = {
+      name: 'File',
+      document: {
+        type: 'DOCUMENT',
+        children: [
+          { type: 'CANVAS', visible: false, children: [hero()] },
+          { type: 'CANVAS', children: [{ ...hero(), visible: false }, node, { type: 'VECTOR', name: 'Loose' }] }
+        ]
+      }
+    };
     for (const json of [node, nodes, file]) {
       const r = figmaFrameOf(json);
       expect(r.ok && r.node).toBe(node);
@@ -139,6 +150,10 @@ describe('reading a saved Figma export', () => {
   it('reads headings from the layer name first, then the font size', () => {
     expect(figmaTextTag({ name: 'H1 Welcome', style: { fontSize: 12 } })).toBe('h1');
     expect(figmaTextTag({ name: 'h4', style: { fontSize: 60 } })).toBe('h4');
+    expect(figmaTextTag({ name: 'H2', style: { fontSize: 10 } })).toBe('h2');
+    expect(figmaTextTag({ name: 'H5 fine print', style: { fontSize: 10 } })).toBe('h5');
+    expect(figmaTextTag({ name: 'H6', style: { fontSize: 10 } })).toBe('h6');
+    expect(figmaTextTag({ name: 'H7 is no level', style: { fontSize: 10 } })).toBe('p');
     expect(figmaTextTag({ name: 'Heading', style: { fontSize: 12 } })).toBe('h2');
     expect(figmaTextTag({ name: 'Titles are long', style: { fontSize: 12 } })).toBe('p');
     expect(figmaTextTag({ name: 'Big', style: { fontSize: 32 } })).toBe('h2');
@@ -154,10 +169,12 @@ describe('inserting a Figma frame', () => {
     expect(home(state).rootIds).toEqual([...home(s).rootIds, plan.rootId]);
     const root = home(state).nodes[plan.rootId] as ElementNode;
     expect(root).toMatchObject({ kind: 'element', tag: 'section', name: 'Hero', styles: { base: { layout: 'stack' } } });
+    expect(kids(state, root)).toHaveLength(3);
     const [title, body, cards] = kids(state, root);
     expect(title).toMatchObject({ kind: 'text', tag: 'h2', text: 'Build {faster} <today>' });
     expect(body).toMatchObject({ kind: 'text', tag: 'p', text: 'Line one\nLine two' });
     expect(cards).toMatchObject({ kind: 'element', name: 'Cards', styles: { base: { layout: 'row' } } });
+    expect(kids(state, cards)).toHaveLength(2);
     const [one, two] = kids(state, cards);
     expect(one).toMatchObject({ kind: 'text', tag: 'h3', text: 'Card one' });
     expect(two).toMatchObject({ kind: 'element', name: 'Card two', styles: { base: { layout: 'stack' } } });
@@ -177,13 +194,13 @@ describe('inserting a Figma frame', () => {
       paddingBlockStart: '64px',
       paddingInlineEnd: '32px',
       paddingBlockEnd: '48px',
-      paddingInlineStart: '32px',
+      paddingInlineStart: '40px',
       background: '#ffffff'
     });
     const [title, body, cards] = kids(state, root);
     expect(title.styles?.base).toMatchObject({ color: '#1a334d' });
-    // The paint's opacity, and the line breaks kept.
-    expect(body.styles?.base).toMatchObject({ color: 'rgba(0, 0, 0, 0.5)', whiteSpace: 'pre-line' });
+    // The color's alpha times the paint's opacity, and the line breaks kept.
+    expect(body.styles?.base).toMatchObject({ color: 'rgba(0, 0, 0, 0.25)', whiteSpace: 'pre-wrap' });
     // Overlapping layers (negative spacing) get no gap rather than failing the frame.
     expect(cards.styles?.base).toMatchObject({ gap: '0px' });
     // A frame without Auto Layout keeps the Stack's own spacing, and an image fill is left for later.
@@ -218,22 +235,31 @@ describe('inserting a Figma frame', () => {
       ]
     };
     const { plan, state } = imported(grid);
+    expect(home(state).nodes[plan.rootId]).toMatchObject({ styles: { base: { layout: 'stack' } } });
     expect(kids(state, home(state).nodes[plan.rootId]).map(textOf)).toEqual(['One', 'Two']);
     expect(plan.notes).toMatchObject({ grids: ['Gallery'], stacked: [] });
     expect(figmaFeedback(plan)).toBe('Imported “Gallery” from Figma. “Gallery” is a grid, so its layers are stacked in order.');
   });
 
   it('goes after the selected section, and into a component’s design without a section tag', () => {
-    const s = blank();
-    const first = home(s).rootIds[0];
+    let s = blank();
+    for (let i = 0; i < 2; i++)
+      s = applyOperations(s, [{ type: 'node.insert', owner: pageOwner(s), parentId: null, componentId: 'layout.section' }]).state;
+    const [first, last] = home(s).rootIds;
     const at = insertAt(s, pageOwner(s), 'section', { owner: pageOwner(s), instancePath: [], nodeId: first })!;
     const plan = figmaImportOps(hero(), at);
     if (!plan.ok) throw new Error(plan.message);
     const state = applyOperations(s, plan.ops).state;
-    expect(home(state).rootIds.indexOf(plan.rootId)).toBe(home(state).rootIds.indexOf(first) + 1);
-    // Inside an element, the frame is an element like any other.
+    expect(home(state).rootIds).toEqual([first, plan.rootId, last]);
+    // Inside an element, or in a component's design, the frame is an element like any other.
+    const sectionTag = (o: { ops: Array<{ type: string; field?: string; value?: unknown }> }) =>
+      o.ops.some((op) => op.type === 'node.setContent' && op.field === 'tag' && op.value === 'section');
     const inside = figmaImportOps(hero(), { owner: pageOwner(s), parentId: 'n_parent' });
-    expect(inside.ok && inside.ops.some((op) => op.type === 'node.setContent' && op.field === 'tag' && op.value === 'section')).toBe(false);
+    const design = figmaImportOps(hero(), { owner: { kind: 'component', id: 'proj.card-ab12c' }, parentId: null });
+    expect(inside.ok && design.ok).toBe(true);
+    expect(inside.ok && sectionTag(inside)).toBe(false);
+    expect(design.ok && sectionTag(design)).toBe(false);
+    expect(plan.ok && sectionTag(plan)).toBe(true);
   });
 
   it('refuses a frame nested too deep to edit, and one holding nothing it can edit', () => {
@@ -244,8 +270,81 @@ describe('inserting a Figma frame', () => {
       ok: false,
       message: `That frame nests its layers more than ${MAX_FIGMA_DEPTH} deep. Export a smaller frame.`
     });
+    // One short of the depth is still taken.
+    let fits: FigmaNode = { type: 'FRAME', name: 'Leaf', layoutMode: 'VERTICAL' };
+    for (let i = 1; i < MAX_FIGMA_DEPTH; i++) fits = { type: 'FRAME', name: `L${i}`, layoutMode: 'VERTICAL', children: [fits] };
+    expect(figmaImportOps(fits, sectionPlace(s)).ok).toBe(true);
     // An empty frame is still a frame to fill.
     expect(figmaImportOps({ type: 'FRAME', name: 'Empty' }, sectionPlace(s)).ok).toBe(true);
+  });
+
+  it('refuses a frame holding more layers than it takes, the ones it leaves out counted too', () => {
+    const s = blank();
+    const many = (n: number, child: (i: number) => FigmaNode): FigmaNode => ({
+      type: 'FRAME',
+      name: 'Many',
+      layoutMode: 'VERTICAL',
+      children: Array.from({ length: n }, (_, i) => child(i))
+    });
+    const refused = { ok: false, message: `That frame holds more than ${MAX_FIGMA_LAYERS} layers. Export a smaller frame.` };
+    const text = (i: number): FigmaNode => ({ type: 'TEXT', name: `T${i}`, characters: `T${i}` });
+    expect(figmaImportOps(many(MAX_FIGMA_LAYERS - 1, text), sectionPlace(s)).ok).toBe(true);
+    expect(figmaImportOps(many(MAX_FIGMA_LAYERS, text), sectionPlace(s))).toEqual(refused);
+    const loose = (i: number): FigmaNode => ({ type: 'FRAME', name: `F${i}`, layoutPositioning: 'ABSOLUTE' });
+    expect(figmaImportOps(many(MAX_FIGMA_LAYERS * 2, loose), sectionPlace(s))).toEqual(refused);
+  });
+
+  it('keeps every length CSS can read, the topmost visible solid fill, and whole emoji in names', () => {
+    const frame: FigmaNode = {
+      type: 'FRAME',
+      name: `${'a'.repeat(59)}😀 and more`,
+      layoutMode: 'VERTICAL',
+      itemSpacing: 1e25,
+      paddingTop: 1e308,
+      paddingBottom: 0.004,
+      // Bottom first: the opaque red sits under a see-through green and an invisible blue.
+      fills: [solid(1, 0, 0), solid(0, 1, 0, 0.5), solid(0, 0, 1, 0)],
+      children: [{ type: 'TEXT', name: 'Clear', characters: 'Clear', fills: [solid(0, 0, 0, 0)] }]
+    };
+    const { plan, state } = imported(frame);
+    const root = home(state).nodes[plan.rootId] as ElementNode;
+    expect(root.name).toBe('a'.repeat(59));
+    expect(root.styles?.base).toMatchObject({
+      gap: '10000px',
+      paddingBlockStart: '10000px',
+      paddingBlockEnd: '0px',
+      background: 'rgba(0, 255, 0, 0.5)'
+    });
+    // A paint nothing shows of is not a color to set.
+    expect(kids(state, root)[0].styles?.base?.color).toBeUndefined();
+  });
+
+  it('says when a frame without Auto Layout holds even one layer, since its place may move', () => {
+    const { plan } = imported({
+      type: 'FRAME',
+      name: 'Free',
+      children: [{ type: 'TEXT', name: 'Offset', characters: 'Moved' }]
+    });
+    expect(plan.notes.stacked).toEqual(['Free']);
+  });
+
+  it('names every layer left out of a kind, up to twenty, then how many more', () => {
+    const vectors = (n: number): FigmaNode => ({
+      type: 'FRAME',
+      name: 'Icons',
+      layoutMode: 'HORIZONTAL',
+      children: [
+        { type: 'TEXT', name: 'Label', characters: 'Label' },
+        ...Array.from({ length: n }, (_, i) => ({ type: 'VECTOR', name: `V${i + 1}` }))
+      ]
+    });
+    const four = imported(vectors(4)).plan;
+    expect(figmaFeedback(four)).toBe(
+      'Imported “Icons” from Figma. Left out 4 layers Builder can’t edit yet: “V1”, “V2”, “V3” and “V4” (a vector).'
+    );
+    const many = imported(vectors(22)).plan;
+    expect(figmaFeedback(many)).toContain('“V19”, “V20” and 2 more (a vector).');
+    expect(figmaFeedback(many)).not.toContain('“V21”');
   });
 
   it('is one change with one Undo, and its elements edit like any others', async () => {
@@ -296,7 +395,12 @@ describe('inserting a Figma frame', () => {
     expect(html).toContain('Build {faster} &lt;today>');
     expect(html).toContain('Line one\nLine two');
     expect(html).toContain('<h3');
-    const css = generateSiteCss(state);
+    // The stylesheet the exported site ships, as generateProject writes it.
+    const css = [...files]
+      .filter(([path]) => path.endsWith('.css'))
+      .map(([, source]) => source)
+      .join('\n');
+    expect(css).toContain(generateSiteCss(state).trim().slice(0, 200));
     const root = home(state).nodes[plan.rootId];
     expect(css).toMatch(new RegExp(`\\.so-n-${root.id} \\{[^}]*background: #ffffff;`));
     expect(css).toMatch(new RegExp(`\\.so-n-${root.id} \\{[^}]*padding-block-start: 64px;`));

@@ -133,19 +133,27 @@ export type FigmaNotes = {
 export type FigmaImport =
   { ok: true; ops: EditOperation[]; rootId: string; name: string; notes: FigmaNotes } | { ok: false; message: string };
 
-/** A CSS length in pixels, never negative: Builder takes no negative gap or padding. */
-const px = (n: number) => `${Math.round(Math.max(0, n) * 100) / 100}px`;
+/** The most a gap or padding comes in as, so no length is written in a form CSS can't read (1e+25px). */
+const MAX_LENGTH = 10000;
+/** A CSS length in pixels, never negative (Builder takes no negative gap or padding), nor past `MAX_LENGTH`. */
+const px = (n: number) => `${Math.round(Math.min(MAX_LENGTH, Math.max(0, n)) * 100) / 100}px`;
 const channel = (v: unknown) => Math.round(Math.min(1, Math.max(0, num(v) ?? 0)) * 255);
 
-/** The first visible solid paint as a CSS color, with the paint's opacity and the color's own alpha, and whether any other paint was left. */
+/** How opaque a paint shows: its own opacity times its color's alpha, from 0 to 1. */
+const alphaOf = (p: Paint) => Math.round(Math.min(1, Math.max(0, (num(p.color?.a) ?? 1) * (num(p.opacity) ?? 1))) * 1000) / 1000;
+
+/**
+ * The topmost visible solid paint (Figma lists paints bottom first, as it does layers) as a CSS color, with the
+ * paint's opacity and the color's own alpha, and whether any other visible paint was left.
+ */
 function solidFill(fills: unknown): { color?: string; left: boolean } {
   const paints = (Array.isArray(fills) ? fills.filter(isObject) : []) as Paint[];
   const visible = paints.filter((p) => p.visible !== false && (num(p.opacity) ?? 1) > 0);
-  const solid = visible.find((p) => p.type === 'SOLID' && isObject(p.color));
-  if (!solid) return { left: visible.length > 0 };
+  const solid = [...visible].reverse().find((p) => p.type === 'SOLID' && isObject(p.color) && alphaOf(p) > 0);
+  if (!solid) return { left: visible.some((p) => p.type !== 'SOLID') };
   const c = solid.color!;
   const [r, g, b] = [channel(c.r), channel(c.g), channel(c.b)];
-  const alpha = Math.round(Math.min(1, Math.max(0, (num(c.a) ?? 1) * (num(solid.opacity) ?? 1))) * 1000) / 1000;
+  const alpha = alphaOf(solid);
   const hex = (v: number) => v.toString(16).padStart(2, '0');
   return {
     color: alpha >= 1 ? `#${hex(r)}${hex(g)}${hex(b)}` : `rgba(${r}, ${g}, ${b}, ${alpha})`,
@@ -206,7 +214,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
       const fill = solidFill(node.fills);
       if (fill.color) style(id, 'color', fill.color);
       if (fill.left) notes.fills.push(name || text.slice(0, 40));
-      if (text.includes('\n')) style(id, 'whiteSpace', 'pre-line');
+      // Line breaks and the spaces that line up columns, as Figma shows them.
+      if (text.includes('\n')) style(id, 'whiteSpace', 'pre-wrap');
       if (Array.isArray(node.characterStyleOverrides) && node.characterStyleOverrides.some((s) => s !== 0))
         notes.mixed.push(name || text.slice(0, 40));
       return id;
@@ -218,7 +227,7 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
     const mode = node.layoutMode;
     const auto = mode === 'VERTICAL' || mode === 'HORIZONTAL';
     ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: mode === 'HORIZONTAL' ? 'row' : 'stack' });
-    if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name: name.slice(0, 60) });
+    if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name: clipName(name) });
     if (parent === at && at.parentId === null && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive'))
       ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'tag', value: 'section' });
     const kids = childrenOf(node).filter(shown);
@@ -236,13 +245,19 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
         const n = num(v);
         if (n !== undefined) style(id, property, px(n));
       }
-    } else if (kids.length > 1) (mode === 'GRID' ? notes.grids : notes.stacked).push(name || 'Unnamed frame');
+      // Laid out some other way, even one layer may have been placed where a Stack won't put it.
+    } else if (kids.length) (mode === 'GRID' ? notes.grids : notes.stacked).push(name || 'Unnamed frame');
     const fill = solidFill(node.fills);
     if (fill.color) style(id, 'background', fill.color);
     if (fill.left) notes.fills.push(name || 'Unnamed frame');
     for (const child of kids) {
       // A freely positioned layer in an Auto Layout frame sits over the others, which no Stack or Row lays out.
       if (auto && child.layoutPositioning === 'ABSOLUTE') {
+        // Counted as a layer all the same, so no frame holds more than the most there can be of them.
+        if (++layers > MAX_FIGMA_LAYERS) {
+          refusal = `That frame holds more than ${MAX_FIGMA_LAYERS} layers. Export a smaller frame.`;
+          return null;
+        }
         notes.skipped.push({ name: nameOf(child) || 'Unnamed layer', why: 'positioned freely over the others' });
         continue;
       }
@@ -257,8 +272,18 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
   return { ok: true, ops, rootId, name: nameOf(frame.node) || 'Figma frame', notes };
 }
 
-/** A list of names said in words, the first few of them and how many more. */
-function namesIn(names: string[], most = 3): string {
+/** A layer's name as Layers takes it: at most 60 characters, never cutting an emoji in two. */
+function clipName(name: string): string {
+  let out = '';
+  for (const ch of name) {
+    if (out.length + ch.length > 60) break;
+    out += ch;
+  }
+  return out;
+}
+
+/** A list of names said in words: every one of them up to `most` (the notice scrolls), then how many more. */
+function namesIn(names: string[], most = 20): string {
   const quoted = names.slice(0, most).map((n) => `“${n}”`);
   const more = names.length - quoted.length;
   if (more > 0) return `${quoted.join(', ')} and ${more} more`;
@@ -271,7 +296,11 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
   const lines = [`Imported “${imp.name}” from Figma.`];
   if (notes.skipped.length) {
     const byWhy = new Map<string, string[]>();
-    for (const s of notes.skipped) byWhy.set(s.why, [...(byWhy.get(s.why) ?? []), s.name]);
+    for (const s of notes.skipped) {
+      const names = byWhy.get(s.why);
+      if (names) names.push(s.name);
+      else byWhy.set(s.why, [s.name]);
+    }
     const parts = [...byWhy].map(([why, names]) => `${namesIn(names)} (${why})`);
     lines.push(
       `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} Builder can’t edit yet: ${parts.join('; ')}.`
