@@ -30,7 +30,7 @@ import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
 import { settleTranslationReview } from './translation-review';
 import { placePage } from './page-place';
 import { effectiveTokens, siteTokens } from './effective-tokens';
-import { literalTokenUses } from './tokens';
+import { elementDefaultUses, literalTokenUses } from './tokens';
 
 /** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
 export interface AdoptedPick {
@@ -156,8 +156,14 @@ export function wholeOnlyChanges(
   // site was set from, how fonts load), and the styles themselves when every one the list offers was taken: those that
   // couldn't be are the list's to explain.
   if (!otherTheme) {
-    const settings = (t: TokensDoc) => ({ motion: t.motion, variation: t.variation, fontDisplay: t.fontDisplay });
-    const values = ({ motion: _m, variation: _v, fontDisplay: _f, ...rest }: TokensDoc) => rest;
+    // The site's element defaults (#5386) are one of them.
+    const settings = (t: TokensDoc) => ({
+      motion: t.motion,
+      variation: t.variation,
+      fontDisplay: t.fontDisplay,
+      elementDefaults: t.elementDefaults
+    });
+    const values = ({ motion: _m, variation: _v, fontDisplay: _f, elementDefaults: _e, ...rest }: TokensDoc) => rest;
     if (
       differs(settings(picked.tokens), settings(whole.tokens)) ||
       (took === 'all' && differs(values(picked.tokens), values(whole.tokens)))
@@ -337,6 +343,12 @@ export function adoptPicked(
     const literal = literalTokenUses(next, id);
     if (literal.length)
       fail(`${quoted(from)} has no ${quoted(label)} style, and here it is written into ${literal.join(', ')}. Change those first.`);
+    // Nor from under an element's default, which only ever holds a site style (#5386), as taking it away here refuses.
+    const elements = elementDefaultUses(next, id);
+    if (elements.length)
+      fail(
+        `${quoted(from)} has no ${quoted(label)} style, and here it is the site's default for ${elements.join(', ')}. Change those first.`
+      );
   }
   assertNoTokenCycles(next);
   return {

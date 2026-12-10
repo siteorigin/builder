@@ -17635,6 +17635,28 @@ describe("the site motion style and each section's entrance (#3499)", () => {
     expect(env.session.state.tokens.motion).toBeUndefined();
   });
 
+  it('refuses a raw token.setElementDefault, leaving the site’s element defaults to Site styles (#5386)', async () => {
+    let refused = '';
+    let offered = '';
+    const env = await setup([
+      (req) => {
+        offered = JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {});
+        return [
+          call('r1', 'apply_operations', {
+            expectedRevision: 0,
+            scope: { kind: 'site', targetIds: [] },
+            operations: [{ type: 'token.setElementDefault', tag: 'h2', patch: { color: { token: 'color.brand' } } }]
+          })
+        ];
+      },
+      (req) => ((refused = JSON.stringify(req.items.at(-1))), finish('Set it in Site styles.'))
+    ]);
+    await env.run('Make every heading 2 brand coloured');
+    expect(offered).not.toContain('token.setElementDefault');
+    expect(refused).toMatch(/Site styles, under Elements/);
+    expect(env.session.state.tokens.elementDefaults).toBeUndefined();
+  });
+
   it('never offers saved styles from the personal library, and refuses a raw token.applyPreset (#5312)', async () => {
     let refused = '';
     let offered = '';

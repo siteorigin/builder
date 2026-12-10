@@ -1,6 +1,7 @@
 import {
   cssVarTexts,
   darkBlocksKeep,
+  forEachElementDefaultRef,
   forEachTokenRef,
   literalTokenUses,
   tokenPropUsageCounts,
@@ -16,7 +17,10 @@ export interface TokenUsage {
   places: Map<string, TokenUsePlaces>;
   /** Links to each style (tokenUsageCounts). */
   counts: Record<string, number>;
-  /** Of those, the ones token properties hold, which can only move to another style (tokenPropUsageCounts). */
+  /**
+   * Of those, the ones token properties and the site's element defaults (#5386) hold, which can only move to another
+   * style (tokenPropUsageCounts, forEachElementDefaultRef).
+   */
   props: Record<string, number>;
   /** Places CSS text names each of the project's own styles' variables (literalTokenUses), by style. */
   written: Record<string, string[]>;
@@ -47,6 +51,7 @@ export function* tokenUsageSteps(state: ProjectState): Generator<void, TokenUsag
   });
   yield;
   const props = tokenPropUsageCounts(state);
+  forEachElementDefaultRef(state, (id) => (props[id] = (props[id] ?? 0) + 1));
   yield;
   // Only the project's own styles can be removed, so only theirs are looked for in CSS text.
   const texts = cssVarTexts(state);

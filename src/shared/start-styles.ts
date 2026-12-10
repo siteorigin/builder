@@ -93,11 +93,16 @@ export function withStartStyles<N extends GraphNode>(node: N): N {
   return node;
 }
 
-/** A node as the assistant reads it: its styles in effect, without what it started with (kept for the editor's reset). */
+/**
+ * A node as the assistant reads it: its styles in effect, without what the editor keeps for itself: what it started
+ * with (for the editor's reset) and whether it follows its tag's default (TextNode.followsDefault, #5386), which a
+ * rebuild of its design keeps on its own.
+ */
 export function withoutStartStyles<N extends GraphNode>(node: N): N {
-  if (!('startStyles' in node)) return node;
-  const { startStyles: _start, ...rest } = node;
+  if (!('startStyles' in node) && !('followsDefault' in node)) return node;
+  const { startStyles: _start, ...rest } = node as N & { followsDefault?: true };
   void _start;
+  delete rest.followsDefault;
   return rest as N;
 }
 

@@ -6,6 +6,7 @@
  */
 import { getTheme } from '@catalogue/index';
 import { evaluatePairs, formatRatio, isFailing } from '@shared/contrast';
+import { ELEMENT_PAIR_PREFIX, elementContrastPairs } from '@shared/element-defaults';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { publishedState } from '@engine/published-state';
@@ -49,7 +50,9 @@ export function contrastPlaceOf(site: string | undefined): { scheme: PaletteSche
  * cannot be known here (a colour mixed at run time) is not reported.
  */
 export function paletteContrastDiagnostics(state: ProjectState): Diagnostic[] {
-  const pairs = getTheme(state.site.themeId).contrastPairs ?? [];
+  // The theme's pairs, and those the site's element defaults make (#5386).
+  const themePairs = getTheme(state.site.themeId).contrastPairs ?? [];
+  const pairs = [...themePairs, ...elementContrastPairs(state.tokens, effectiveTokens(state), themePairs)];
   if (!pairs.length) return [];
   const dual = hasDarkPalette(state.tokens);
   const schemes: PaletteScheme[] = dual ? ['light', 'dark'] : ['light'];
@@ -61,7 +64,7 @@ export function paletteContrastDiagnostics(state: ProjectState): Diagnostic[] {
         return {
           severity: 'warning',
           code: CONTRAST_CODE,
-          message: `${where}: ${r.pair.use} has a contrast of ${formatRatio(r.ratio)}:1, below the ${r.min}:1 that keeps it readable (WCAG 2.2 AA). Choose readable colors in Site styles, under Colors${dual ? `, with the ${scheme} palette shown` : ''}.`,
+          message: `${where}: ${r.pair.use} has a contrast of ${formatRatio(r.ratio)}:1, below the ${r.min}:1 that keeps it readable (WCAG 2.2 AA). ${r.pair.id.startsWith(ELEMENT_PAIR_PREFIX) ? 'Choose a more readable color for it in Site styles, under Elements' : `Choose readable colors in Site styles, under Colors${dual ? `, with the ${scheme} palette shown` : ''}`}.`,
           site: contrastPlace(scheme, r.pair.id)
         };
       })

@@ -30,6 +30,7 @@ import { normalizeRoute } from '@shared/routes';
 import { indexName, publishedEntryAt } from '@shared/inspect-target';
 import { MOTION_ENTRANCE_WORDS, siteMotion } from '@shared/motion';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES } from '@shared/fonts';
+import { ELEMENT_DEFAULT_LABELS, ELEMENT_FIELD_LABELS, type ElementDefaultField } from '@shared/element-defaults';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -940,6 +941,17 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           `Set how ${op.family} loads to ${quoted(FONT_DISPLAY_CHOICES[op.display ?? DEFAULT_FONT_DISPLAY].label.toLowerCase())}`,
           view({ kind: 'siteStyles', section: 'tok-basics' })
         );
+      case 'token.setElementDefault': {
+        const what = ELEMENT_DEFAULT_LABELS[op.tag] ?? op.tag;
+        const fields = Object.entries(op.patch ?? {}).filter(([, v]) => v !== undefined);
+        const names = fields.map(([f]) => ELEMENT_FIELD_LABELS[f as ElementDefaultField] ?? f).join(' and ');
+        const sentence = !op.patch
+          ? `Put ${what} back to the theme's look`
+          : fields.length && fields.every(([, v]) => v === null)
+            ? `Put the ${names} of ${what} back to the theme's`
+            : `Set the site's default ${names || 'style'} for ${what}`;
+        return plain(op, sentence, view({ kind: 'siteStyles', section: 'tok-elements' }));
+      }
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.applyPreset':

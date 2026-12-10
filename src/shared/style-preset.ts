@@ -1,17 +1,21 @@
 /**
  * A saved style (#5312): a project's Site styles kept in the author's personal library (`userData/saved-styles/`), so any
  * other project can take them on in one step. It holds what the author changed, not the theme's own values: the theme
- * styles' overrides, the author's own styles ("Yours"), the dark palette when visitors get one, the motion style and how
- * each font loads. Applying it (engine/style-preset.ts) lays those over the site's styles, keeping the rest.
+ * styles' overrides, the author's own styles ("Yours"), the dark palette when visitors get one, the motion style, how
+ * each font loads and the defaults for the site's elements (#5386). Applying it (engine/style-preset.ts) lays those over the site's styles, keeping the rest.
  *
  * Everything read from a file or an operation passes `readPresetStyles`, which keeps only what is well formed and within
  * bounds: a hand-edited file is left out of the list, never applied half read.
  */
 import {
+  ELEMENT_DEFAULT_TAGS,
+  LINK_UNDERLINES,
   isAppearPreset,
   MOTION_SPEEDS,
   PAGE_TRANSITIONS,
   type DarkColorValue,
+  type ElementDefault,
+  type ElementDefaults,
   type FontDisplay,
   type SiteMotion,
   type TokenDef,
@@ -19,6 +23,7 @@ import {
   type TokenValue
 } from './types';
 import { FONT_DISPLAYS } from './fonts';
+import { ELEMENT_DEFAULT_FIELDS } from './element-defaults';
 
 export const TOKEN_GROUPS: readonly TokenGroup[] = ['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border'];
 
@@ -36,6 +41,8 @@ export interface PresetStyles {
   darkOverrides?: Record<string, DarkColorValue>;
   motion?: SiteMotion;
   fontDisplay?: Record<string, FontDisplay>;
+  /** The defaults for the site's elements (#5386), their links by ID as the project it was saved from named its styles. */
+  elementDefaults?: ElementDefaults;
 }
 
 /** A saved style as its file keeps it. */
@@ -183,6 +190,42 @@ export function readPresetStyles(v: unknown): PresetStyles | null {
     }
     if (families.length) out.fontDisplay = fd;
   }
+  if (v.elementDefaults !== undefined) {
+    const read = readElementDefaults(v.elementDefaults);
+    if (!read) return null;
+    if (Object.keys(read).length) out.elementDefaults = read;
+  }
+  return out;
+}
+
+/** A saved style's element defaults: only the elements and fields shared/element-defaults.ts knows, in their one shape. */
+function readElementDefaults(v: unknown): ElementDefaults | null {
+  if (!isRecord(v)) return null;
+  const out: ElementDefaults = {};
+  for (const tag of ownKeys(v)) {
+    if (!(ELEMENT_DEFAULT_TAGS as readonly string[]).includes(tag)) return null;
+    const row = v[tag];
+    if (!isRecord(row)) return null;
+    const fields = ELEMENT_DEFAULT_FIELDS[tag as keyof typeof ELEMENT_DEFAULT_FIELDS] as readonly string[];
+    const kept: Record<string, unknown> = {};
+    for (const field of ownKeys(row)) {
+      const x = row[field];
+      if (!fields.includes(field)) return null;
+      const value =
+        field === 'textStyle' || field === 'color'
+          ? link(x)
+          : field === 'underline'
+            ? (LINK_UNDERLINES as readonly unknown[]).includes(x)
+              ? x
+              : null
+            : x === 'strong'
+              ? x
+              : null;
+      if (value === null) return null;
+      kept[field] = value;
+    }
+    if (Object.keys(kept).length) out[tag as keyof ElementDefaults] = kept as ElementDefault;
+  }
   return out;
 }
 
@@ -207,4 +250,4 @@ export function readSavedStyle(v: unknown, id: string): SavedStyle | null {
 
 /** Whether a saved style holds anything to lay over a site's styles. */
 export const presetIsEmpty = (s: PresetStyles): boolean =>
-  !Object.keys(s.overrides).length && !s.custom.length && !s.colorSchemeMode && !s.motion && !s.fontDisplay;
+  !Object.keys(s.overrides).length && !s.custom.length && !s.colorSchemeMode && !s.motion && !s.fontDisplay && !s.elementDefaults;

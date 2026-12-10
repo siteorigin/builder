@@ -21,6 +21,7 @@
  *
  * Pure and deterministic: the same brand, mood and theme always make the same palette.
  */
+import { ELEMENT_PAIR_PREFIX } from './element-defaults';
 import type { TokenDef } from './types';
 import {
   READABLE_TEXT_COLORS,
@@ -589,7 +590,10 @@ export function readableShade(
   tokenId: string,
   read: ColorReader = parseColor
 ): { value: string; darker: boolean } | null {
-  const own = pairsOf(pairs, tokenId, tokens, { owned: true });
+  // A pair an element default makes (#5386) is fixed by another choice in Elements, never by changing a colour the
+  // whole site shares: it never asks for a shade, and must still read after one if it reads now, as any pair the
+  // colour is not part of.
+  const own = pairsOf(pairs, tokenId, tokens, { owned: true }).filter((p) => !p.id.startsWith(ELEMENT_PAIR_PREFIX));
   if (!own.length) return null;
   const before = evaluatePairs([...tokens], pairs, read);
   const ownIds = new Set(own.map((p) => p.id));

@@ -148,6 +148,14 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.setColorScheme': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.setMotion': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.setFontDisplay': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'token.setElementDefault': {
+    domain: 'design',
+    kind: 'content',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
   'token.resetAll': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.create': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.rename': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },

@@ -169,6 +169,13 @@ describe('adopting picked styles (#5177)', () => {
     expect(refusal(() => adoptPicked(mine, current, { tokens: ['color.mist'] }, 'Plain'))).toBe(
       "“Plain” has no “Mist” style, and here it is written into the site's custom CSS. Change those first."
     );
+    // Nor one an element's default holds, as taking it away here refuses (#5386).
+    const linked = structuredClone(current);
+    linked.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    linked.tokens.elementDefaults = { h2: { color: { token: 'color.mist' } }, a: { color: { token: 'color.mist' } } };
+    expect(refusal(() => adoptPicked(linked, current, { tokens: ['color.mist'] }, 'Plain'))).toBe(
+      "“Plain” has no “Mist” style, and here it is the site's default for Heading 2, Links. Change those first."
+    );
   });
 
   it('takes a style away with the section that was the last to write it into its CSS', () => {
@@ -932,6 +939,25 @@ describe('what only the whole design changes (#5407)', () => {
     const loading = structuredClone(plain);
     loading.tokens.fontDisplay = { inter: 'optional' };
     expect(wholeOnly(mine, loading)).toEqual([{ kind: 'globalCss' }, { kind: 'styles' }]);
+    // Nor the site's element defaults (#5386): here Heading 2 follows Mist, which the variation takes away and moves
+    // Heading 2 off, so only the whole design can bring both.
+    const linked = structuredClone(plain);
+    linked.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    linked.tokens.elementDefaults = { h2: { color: { token: 'color.mist' } } };
+    const moved = structuredClone(plain);
+    moved.tokens.elementDefaults = { h2: { color: { token: 'color.brand' } } };
+    expect(wholeOnly(linked, moved)).toEqual([{ kind: 'styles' }]);
+    expect(wholeOnly(linked, linked)).toEqual([]);
+    // Named as well when every row the list offers can be taken.
+    const branded = structuredClone(plain);
+    branded.tokens.elementDefaults = { h2: { color: { token: 'color.text' } } };
+    expect(wholeOnly(branded, moved)).toEqual([{ kind: 'styles' }]);
+    const paragraphs = structuredClone(plain);
+    paragraphs.tokens.elementDefaults = { p: { textStyle: { token: 'text.small' } } };
+    expect(wholeOnly(plain, paragraphs)).toEqual([{ kind: 'styles' }]);
+    const body = structuredClone(paragraphs);
+    body.tokens.elementDefaults = { p: { textStyle: { token: 'text.body' } } };
+    expect(wholeOnly(paragraphs, body)).toEqual([{ kind: 'styles' }]);
   });
 
   it('leaves out what offered pages could bring when a style beside them can’t be taken', () => {

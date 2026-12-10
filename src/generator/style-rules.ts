@@ -109,6 +109,8 @@ import { designCalled, calledFor, parentMap, STYLES_DIR } from './primitives';
 import { defKey } from '@shared/component-paths';
 import { usesLanguageSelector } from './translations';
 import { safeDecl, inComment } from './tokens';
+import { colorsHandedDown, fallbackTextStyle, OWN_INK, siteTypeVar } from '@shared/element-defaults';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { nodeClass, variantClass, overrideClass, pageNodeClass } from '@shared/component-names';
 import { naturalDisplay, designHasMedia, keepWeakerHides } from '@engine/design-styles';
 import { linkedPresets, presetRules } from '@shared/element-presets';
@@ -293,7 +295,22 @@ interface RuleOpts {
    * Without one they are written nothing for (validation says why).
    */
   grouped?: boolean;
+  /**
+   * The site gives its headings or paragraphs a colour (#5386, generator/element-defaults.ts): an element given a text
+   * colour of its own (by a style or its custom CSS) also marks what it holds (OWN_INK), so its unstyled headings and
+   * paragraphs take the colour they inherit, as they would without the default, never the site's.
+   */
+  ink?: boolean;
 }
+
+/** Whether rules hand an element's text colour down (RuleOpts.ink): worked out once per run. */
+const handsInk = (state: ProjectState): boolean =>
+  isTracked(state) ? derived(state, 'handsInk', inkOf) : perRun(state, 'handsInk', inkOf);
+const inkOf = (state: ProjectState) => colorsHandedDown(state.tokens, effectiveTokens(state));
+
+/** An element's text colour, and the mark that hands it down when the site's element defaults read it (RuleOpts.ink). */
+const handInk = (opts: RuleOpts, out: string[]): string[] =>
+  opts.ink && out.some((d) => /^color\s*:/i.test(d)) ? [...out, `${OWN_INK}: currentColor`] : out;
 
 /** A declaration made important, unless it already is (custom CSS may say so itself). */
 const important = (decl: string) => (/!\s*important\s*$/i.test(decl) ? decl : `${decl} !important`);
@@ -582,7 +599,7 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
+      const out = editorDecls(rules, k, handInk(opts, restingDecls(opts.frame, opts.link, k, props[k])));
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? tabletAndUp : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
@@ -671,7 +688,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
+      const out = editorDecls(rules, k, handInk(opts, restingDecls(opts.frame, opts.link, k, props[k])));
       const safe = out.filter(safeDecl);
       decls.push(...safe);
       const cap = safe.length ? gridCapCss(k, props[k]) : null;
@@ -788,7 +805,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           if (media) addBackgroundImage(rules, selector, props[k], scope, state, media, decls, opts.important, opts.frame === 'box');
           continue;
         }
-        const out = editorDecls(rules, k, styleToCss(k, props[k]));
+        const out = editorDecls(rules, k, handInk(opts, styleToCss(k, props[k])));
         // A shift on one axis keeps the other where the element's own rules put it, not where an ancestor's shift
         // (the variables are inherited) would: both start at zero, at no weight, as a resting shift's do.
         fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
@@ -1272,13 +1289,31 @@ export function definitionRules(
   const rules = newRules(editor);
   if (!def.tree) return rules;
   const wrap = (sel: string) => (standalone ? `:global(${sel})` : sel);
+  // A code component's own source (a design converted to code) always hands its colours down: it keeps what it was
+  // written with whatever the site's element defaults become later (OWN_INK).
+  const ink = standalone || handsInk(state);
   // Which nodes an interaction group of the design encloses, and so can show their group states.
   const group = groupLookup(def.tree);
   const lookups = new Map<string, (nodeId: string) => string | null>();
+  const tokens = effectiveTokens(state);
   for (const id of Object.keys(def.tree.nodes).sort()) {
     const n = def.tree.nodes[id];
+    // A heading of the site's own design that follows its tag's default takes the theme's style for its level where the
+    // site gives its tag none, as on a page (addPageNodeRules). Code converted from it is never written again as the site
+    // changes, so it reads the site's style for its tag first, which the site's rule for the tag sets on it
+    // (siteTypeVar): it follows the site as its colour and paragraphs do, with the theme's style where the site has none.
+    const fallback = def.owner === 'project' ? fallbackTextStyle(state.tokens, tokens, n, standalone) : undefined;
+    if (fallback && standalone && n.kind === 'text' && typeof n.tag === 'string') {
+      const tag = n.tag;
+      const decls = styleToCss('textStyle', { token: fallback }).map((d) => {
+        const property = d.slice(0, d.indexOf(':')).trim();
+        return `\t${property}: var(${siteTypeVar(tag, property)}, ${d.slice(d.indexOf(':') + 1).trim()});`;
+      });
+      rules.base.push(`${wrap(`.${nodeClass(def, id)}`)} {\n${decls.join('\n')}\n}`);
+    } else if (fallback) addRules(rules, `.${nodeClass(def, id)}`, { base: { textStyle: { token: fallback } } }, { wrap });
     addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), {
       link: n.kind === 'link',
+      ink,
       edge: mayDrawLink(def, id),
       wrap,
       gateHides: standalone ? shownMark(def) : undefined,
@@ -1288,7 +1323,7 @@ export function definitionRules(
       grouped: group(id) !== null
     });
     if (n.kind === 'instance' && n.overrides)
-      addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
+      addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups, ink);
   }
   const axes = axesOf(def);
   axes.forEach(([axis, a], index) => {
@@ -1316,7 +1351,8 @@ export function definitionRules(
           media: mediaFor(state, designMedia(state, def, nid), files),
           frame: parallaxFrame(state, def, def.tree!.nodes[nid]),
           zoom: zoomFramed(def.tree!.nodes[nid]),
-          grouped: group(nid) !== null
+          grouped: group(nid) !== null,
+          ink
         };
         const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
         addRules(rules, sel, styles, opts);
@@ -1596,7 +1632,8 @@ function addOverrideRules(
   wrap = (sel: string) => sel,
   files?: Map<string, string>,
   placed = false,
-  lookups?: Map<string, (nodeId: string) => string | null>
+  lookups?: Map<string, (nodeId: string) => string | null>,
+  ink = handsInk(state)
 ) {
   const placedDef = state.components[inst.definitionId];
   if (!placedDef) return;
@@ -1616,6 +1653,7 @@ function addOverrideRules(
       addRules(rules, `.${cls}.${cls}.${cls}`, liveVariables(placedDef, partId, inst.overrides![partId]), {
         variables: true,
         ...overrideOpts(state, def, inst, partId, files),
+        ink,
         wrap,
         grouped
       });
@@ -1631,6 +1669,7 @@ function addOverrideRules(
     addRules(rules, sel, liveVariables(placedDef, partId, inst.overrides![partId]), {
       variables: true,
       ...overrideOpts(state, def, inst, partId, files),
+      ink,
       wrap,
       grouped,
       ...(marker ? { stateSelector: `.${marker}`.repeat(3) } : {})
@@ -1695,6 +1734,7 @@ function overrideOpts(
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    ink: handsInk(state),
     edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
@@ -1720,6 +1760,7 @@ function itemOverrideOpts(
   const nodeId = def.parts[partId].nodeId;
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    ink: handsInk(state),
     edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
@@ -1775,11 +1816,16 @@ export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: 
 function addPageNodeRules(rules: RuleSet, state: ProjectState, n: GraphNode, grouped: boolean) {
   const opts: RuleOpts = {
     link: n.kind === 'link',
+    ink: handsInk(state),
     frame: parallaxFrame(state, undefined, n),
     zoom: zoomFramed(n),
     grouped
   };
   const selector = `.${pageNodeClass(n.id)}`;
+  // A heading with no text style of its own takes the theme's for its level where the site gives its tag none (#5386),
+  // as one inserted then would: its presets and its own styles come after, so either wins over it.
+  const fallback = fallbackTextStyle(state.tokens, effectiveTokens(state), n);
+  if (fallback) addRules(rules, selector, { base: { textStyle: { token: fallback } } }, opts);
   // A preset paints no picture, so it needs none of the media a background image's rules take.
   for (const { preset } of linkedPresets(state.tokens, n)) addRules(rules, selector, { base: presetRules(preset) }, opts);
   addRules(rules, selector, n.styles, { ...opts, media: mediaFor(state, hasBackgroundPaint(n.styles)) });

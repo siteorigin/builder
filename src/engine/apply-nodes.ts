@@ -97,6 +97,7 @@ import { audioAssetId } from '@shared/audio';
 import { resolveFontStack } from '@catalogue/fonts';
 import { findTheme } from '@catalogue/index';
 import { effectiveTokens } from './effective-tokens';
+import { elementTextStyle } from '@shared/element-defaults';
 import { isCarouselTrack } from '@engine/card-links';
 import { iconTokenPlaces } from './image-uses';
 import { backgroundAssetIds, backgroundPaints, isPictureAsset } from '@shared/background-image';
@@ -164,6 +165,24 @@ function startIcon(state: ProjectState, icon: string | undefined): string | unde
   const problem = iconProblem(state, name);
   if (problem) fail(problem);
   return name;
+}
+
+/**
+ * Takes the text style off a newly inserted heading, paragraph or rich text when the site gives its tag a default text
+ * style (shared/element-defaults.ts; rich text is paragraphs), so the default shows and a later change of it reaches
+ * the text too, and marks it as following it (TextNode.followsDefault). False when it keeps its own: the site has no
+ * default for its tag.
+ */
+function followsSiteTextStyle(state: ProjectState, node: GraphNode): boolean {
+  if (node.kind !== 'text') return false;
+  if (!elementTextStyle(state.tokens, effectiveTokens(state), node.rich ? 'p' : node.tag)) return false;
+  const base = node.styles?.base;
+  if (!base || !Object.hasOwn(base, 'textStyle')) return false;
+  delete base.textStyle;
+  if (!Object.keys(base).length) delete node.styles!.base;
+  if (node.styles && !Object.keys(node.styles).length) delete node.styles;
+  node.followsDefault = true;
+  return true;
 }
 
 /**
@@ -491,6 +510,13 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
     // Content placed in a component without naming a slot goes in its first one (see insertionList).
     const slot = op.slot ?? (holder?.kind === 'instance' ? Object.keys(state.components[holder.definitionId]?.slots ?? {})[0] : undefined);
     if (text.kind === 'text' && !text.rich && op.parentId && insertsInline(state, op.owner, op.parentId, slot)) text.tag = 'span';
+    // A heading or paragraph whose tag the site gives a text style of its own (#5386) follows it, rather than starting
+    // with the theme's text style, which would hide the site's.
+    else if (
+      (op.primitive === 'heading' || op.primitive === 'paragraph' || op.primitive === 'richtext') &&
+      followsSiteTextStyle(state, text)
+    )
+      withStartStyles(text);
   } else {
     let def: ComponentDefinition;
     if (op.definitionId) def = state.components[op.definitionId] ?? fail(`Component definition "${op.definitionId}" is not installed.`);
@@ -559,6 +585,9 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
           value
         });
     }
+    // A text that starts with a text style of its own after all (a pasted heading, a card's) doesn't follow its tag's.
+    const first = nodes[0];
+    if (first.kind === 'text' && first.styles?.base && Object.hasOwn(first.styles.base, 'textStyle')) delete first.followsDefault;
     withStartStyles(nodes[0]);
   }
   landed([nodes[0].id]);

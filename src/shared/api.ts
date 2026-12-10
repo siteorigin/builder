@@ -41,7 +41,7 @@ import type {
   ReviewSheetResult
 } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
+import type { AltReview, AssetRecord, ComponentCategory, ElementDefaultTag, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ConvertMime } from './picture-formats';
 import type { StockQuery, StockSearchResult } from './stock-photos';
@@ -1926,8 +1926,11 @@ export type EditorDestination =
    */
   | { kind: 'collection'; collectionId: string }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
-  /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
-  | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
+  /**
+   * Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one;
+   * or, for a colour one of the site's element defaults chose (`element`, #5386), that element's row in Elements.
+   */
+  | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string; element?: ElementDefaultTag }
   /**
    * One field of a placement's content: a property, one field of an object (`field`), of a list item (`itemId` and
    * `field`), or a table's row (`itemId`), column (`field`) or cell (both); or a basic element's own image, link or
@@ -2452,7 +2455,8 @@ export interface ChatChange {
 }
 
 /** The sections of Site styles a change can open at (see SiteStyles): the theme and the design tokens. */
-export type SiteStylesSection = 'tok-basics' | 'tok-color' | 'tok-text' | 'tok-buttons' | 'tok-layout' | 'tok-motion' | 'tok-custom';
+export type SiteStylesSection =
+  'tok-basics' | 'tok-color' | 'tok-text' | 'tok-elements' | 'tok-buttons' | 'tok-layout' | 'tok-motion' | 'tok-custom';
 
 /**
  * The groups of the Site settings workspace (#2894, #2896), in the order its list shows them: the website's own, and

@@ -706,6 +706,9 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       const n = { ...base, kind: 'text', tag: rich ? 'div' : 'p', text: '' } as TextNode;
       // Checked against the finished component (stateEnterProblem), as a container's is.
       if (s.stateEnter !== undefined) n.stateEnter = s.stateEnter as StateEnter;
+      // A text the description keeps keeps following its tag's default (#5386), which a read never shows.
+      const was = own(ctx.was?.tree?.nodes, s.id);
+      if (was?.kind === 'text' && was.followsDefault === true) n.followsDefault = true;
       if (rich) {
         n.rich = true;
         if (s.tag !== undefined && s.tag !== 'div') refuse('rich text keeps its paragraph structure, so it takes no tag.');

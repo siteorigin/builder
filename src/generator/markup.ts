@@ -144,8 +144,12 @@ import {
 } from './style-rules';
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
+import { PLACED_LINK_CLASS } from '@shared/element-defaults';
 import { FOOTER_NEWSLETTER_SLOT, declaresFooterNewsletter } from '@shared/footer-newsletter';
 import { orderlessJson } from '@shared/orderless-json';
+
+/** The appearances the runtime's link draws as something other than a text link (runtime Link.svelte). */
+const NOT_TEXT_LINKS: ReadonlySet<string> = new Set(['primary', 'secondary', 'text', 'light', 'plain']);
 
 /**
  * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
@@ -2424,7 +2428,10 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         ? stateActionHandler(ctx, node.id, node.stateAction, role?.role === 'dialog' ? ctx.widgets!.overlays.get(role.overlay) : undefined)
         : null;
       const click = handler ? ` so_control onclick={${handler}}${stateButtonAttrs(ctx, node)}` : '';
-      return `${p}<SoLink link={${link}} appearance={${appearance}} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${name}${click}${ids}>${linkContent(ctx, node, label)}</SoLink>`;
+      // A text link, or one that may be, is marked as the site's own (see PLACED_LINK_CLASS): the runtime draws any
+      // appearance but a button's or a plain link's as one (runtime Link.svelte), an empty one too.
+      const placed = isBinding(node.appearance) || !NOT_TEXT_LINKS.has(String(node.appearance)) ? [js(PLACED_LINK_CLASS)] : [];
+      return `${p}<SoLink link={${link}} appearance={${appearance}} class=${classExpr(ctx, node, placed)}${anchorAttr(ctx, node)}${name}${click}${ids}>${linkContent(ctx, node, label)}</SoLink>`;
     }
     case 'icon': {
       useImport(ctx, 'SoIcon', `${RUNTIME_DIR}/Icon.svelte`);

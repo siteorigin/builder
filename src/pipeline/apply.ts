@@ -136,6 +136,7 @@ import {
   tokenSetColorScheme,
   tokenSetDark,
   tokenSetFontDisplay,
+  tokenSetElementDefault,
   tokenSetMotion
 } from '@engine/apply-site';
 import { authorOp } from '@engine/apply-authors';
@@ -401,6 +402,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return tokenSetMotion(state, op);
     case 'token.setFontDisplay':
       return tokenSetFontDisplay(state, op);
+    case 'token.setElementDefault':
+      return tokenSetElementDefault(state, op);
     case 'token.resetAll':
       return tokenResetAll(state);
     case 'token.create':

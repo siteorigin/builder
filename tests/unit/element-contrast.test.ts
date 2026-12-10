@@ -12,7 +12,8 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@pipeline/validate';
-import { bodyPaints, elementContrastDiagnostics } from '@pipeline/element-contrast';
+import { bodyPaints, elementContrastDiagnostics, strongest } from '@pipeline/element-contrast';
+import { themePropertyRules } from '@engine/theme-layout-rules';
 import { scrimColor } from '@shared/scrim-color';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { defKey } from '@shared/component-paths';
@@ -1470,6 +1471,25 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     // The Text section's rich body in a colour of its own on the section's background.
     s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#fdfdfd');
     expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+
+    // A heading in it, in a grey at 3.95:1 on white: large as the theme sizes it, small as the site's Small does (#5386).
+    s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#808080');
+    (home(s).nodes.n_sec as InstanceNode).props.body = [{ type: 'h3', spans: [{ text: 'Opening hours' }] }];
+    expect(found(s)).toEqual([]);
+    s = apply(s, [
+      { type: 'token.setElementDefault', tag: 'h3', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
+    ]);
+    expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+    // With paragraphs beside it, which the section's own rules size, the site's style for paragraphs isn't read there.
+    s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#808080');
+    (home(s).nodes.n_sec as InstanceNode).props.body = [
+      { type: 'p', spans: [{ text: 'Open every day' }] },
+      { type: 'h3', spans: [{ text: 'Opening hours' }] }
+    ];
+    s = apply(s, [
+      { type: 'token.setElementDefault', tag: 'p', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
+    ]);
+    expect(found(s)).toEqual([]);
   });
 
   /** A section of another theme placed at the top of Home, as installing copies it. */
@@ -1677,5 +1697,368 @@ describe('text over background layers with no picture (#4602)', () => {
       text('n_t', 'Sail with us', { base: { color: '#000000', background: '#000000' }, 'cq-narrow': { backgroundClip: 'text' } } as never)
     ]);
     expect(contrast(narrow).map((d) => d.code)).not.toContain(LOW);
+  });
+});
+
+describe("the site's default colour for headings and paragraphs (#5386)", () => {
+  const SLATE = '#6a6a6a';
+  /** A fresh site with the custom grey Slate. */
+  const slated = () => {
+    const s = fresh();
+    s.tokens.custom.push({ id: 'color.custom-slate', label: 'Slate', group: 'color', value: SLATE } as never);
+    return s;
+  };
+  /** A box in Slate holding a Heading 2, and one inside a white element, at the top of `into` (a Section) or the page. */
+  const boxed = (s = slated(), into: InstanceNode | undefined = section(s)) =>
+    page(
+      [
+        el('n_box', { base: { layout: 'stack', background: SLATE } }, ['n_title', 'n_white']),
+        text('n_title', 'Opening hours', undefined, { tag: 'h2' }),
+        el('n_white', { base: { color: '#ffffff' } }, ['n_late']),
+        text('n_late', 'Late on Fridays', undefined, { tag: 'h2' })
+      ],
+      s,
+      into
+    );
+  const defaults = (s: ProjectState, colors: Record<string, string>) =>
+    apply(
+      s,
+      Object.entries(colors).map(
+        ([tag, token]) => ({ type: 'token.setElementDefault', tag, patch: { color: { token } } }) as unknown as EditOperation
+      )
+    );
+  const lows = (s: ProjectState) => contrast(s).map((d) => [d.code, d.nodeId]);
+
+  it('measures a heading in its default colour, not the colour of the section around it, which hands nothing down', () => {
+    // The theme's text on the box reads, as a heading.
+    expect(contrast(boxed())).toEqual([]);
+    // Heading 2 in the box's own grey vanishes into it; the one inside a white element stays white, and reads.
+    const found = contrast(defaults(boxed(), { h2: 'color.custom-slate' }));
+    expect(found.map((d) => [d.code, d.nodeId])).toEqual([[LOW, 'n_title']]);
+    expect(found[0].message).toContain('its color has 1.00:1 contrast with the background behind it');
+  });
+
+  it('measures a heading in a dark section in the colour the section draws its text in, and one in a lighter section inside it in its default', () => {
+    const s = slated();
+    const dark = section(s);
+    dark.variants = { tone: 'inverse' };
+    // The Dark tone hands its light text down to every heading in it, whatever Heading 2 says.
+    expect(lows(defaults(boxed(s, dark), { h2: 'color.custom-slate' }))).toEqual([]);
+    // A Default section inside it puts the default back.
+    const s2 = slated();
+    const outer = section(s2);
+    outer.variants = { tone: 'inverse' };
+    const inner = section(s2);
+    const nested = boxed(s2, inner);
+    home(nested).rootIds = home(nested).rootIds.filter((id) => id !== inner.id);
+    home(nested).nodes[outer.id] = { ...outer, slots: { content: [inner.id] } };
+    home(nested).rootIds.push(outer.id);
+    expect(lows(defaults(nested, { h2: 'color.custom-slate' }))).toEqual([[LOW, 'n_title']]);
+  });
+
+  it('measures a dark option of a design in the colour the theme draws its text in there', () => {
+    const s = slated();
+    const light = effectiveTokens(s).find((t) => t.id === 'color.on-inverse')!.value as string;
+    const def = {
+      schemaVersion: 1,
+      id: 'p_band',
+      componentId: 'p_band',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Band',
+      description: '',
+      category: 'content',
+      tags: [],
+      properties: {},
+      parts: {},
+      variantAxes: { tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, inverse: { label: 'Dark' } } } },
+      tree: {
+        rootIds: ['d_root'],
+        nodes: {
+          d_root: el('d_root', { base: { background: light } }, ['d_title']),
+          d_title: text('d_title', 'Opening hours', undefined, { tag: 'h2' })
+        }
+      }
+    } as unknown as ComponentDefinition;
+    s.components[def.id] = def;
+    const band = { ...makeInstance(def, {}), id: 'n_band' } as InstanceNode;
+    home(s).nodes[band.id] = band;
+    home(s).rootIds.push(band.id);
+    const text2 = defaults(s, { h2: 'color.text' });
+    // Plain, Heading 2 is the theme's dark text on the light band, and reads.
+    expect(lows(text2)).toEqual([]);
+    // Dark, the theme draws it in its light ink, on a band of the same light colour.
+    (home(text2).nodes.n_band as InstanceNode).variants = { tone: 'inverse' };
+    expect(lows(text2)).toEqual([[LOW, 'n_band']]);
+  });
+
+  it("measures rich text's headings in their tag's default, and its paragraphs in theirs", () => {
+    const rich = (blocks: unknown[]) =>
+      page(
+        [
+          el('n_box', { base: { layout: 'stack', background: SLATE } }, ['n_rich']),
+          text('n_rich', '', undefined, { tag: 'div', rich: true, text: blocks } as never)
+        ],
+        slated()
+      );
+    const both = [
+      { type: 'p', spans: [{ text: 'Fresh bread every morning' }] },
+      { type: 'h3', spans: [{ text: 'Opening hours' }] }
+    ];
+    // A Heading 3 in the box's grey vanishes, though the paragraphs have no default of their own.
+    expect(lows(defaults(rich(both), { h3: 'color.custom-slate' }))).toEqual([[LOW, 'n_rich']]);
+    // Headings alone in the theme's text read, whatever the paragraphs' default is.
+    expect(lows(defaults(rich([both[1]]), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([]);
+    expect(lows(defaults(rich(both), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([[LOW, 'n_rich']]);
+    // A rule or a picture without a caption shows no words in the paragraphs' colour.
+    const shown = [both[1], { type: 'hr' }, { type: 'image', assetId: 'as_loaf', alt: 'A loaf' }];
+    expect(lows(defaults(rich(shown), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([]);
+    // One with a caption does.
+    const captioned = [both[1], { type: 'image', assetId: 'as_loaf', alt: 'A loaf', caption: 'Our sourdough' }];
+    expect(lows(defaults(rich(captioned), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([[LOW, 'n_rich']]);
+    const decorative = [both[1], { type: 'image', assetId: 'as_loaf', alt: '', decorative: true, caption: 'Our sourdough' }];
+    expect(lows(defaults(rich(decorative), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([[LOW, 'n_rich']]);
+    const blankCaption = [both[1], { type: 'image', assetId: 'as_loaf', alt: 'A loaf', caption: '  ' }];
+    expect(lows(defaults(rich(blankCaption), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([]);
+  });
+
+  it('holds rich text’s headings to the size their tag’s site text style gives them, its paragraphs as before', () => {
+    const H2 = { type: 'h2', spans: [{ text: 'Visit us' }] };
+    const H3 = { type: 'h3', spans: [{ text: 'Opening hours' }] };
+    const P = { type: 'p', spans: [{ text: 'Fresh bread every morning' }] };
+    /**
+     * Rich text of `blocks` in a white box, each time on a site of its own: Grey is 3.95:1 on white (enough for large
+     * text, not for small), Light grey 3.36:1. `colors` and `styles` are the site's defaults by tag.
+     */
+    const rich = (
+      blocks: unknown[],
+      colors: Record<string, string>,
+      styles: Record<string, string> = {},
+      box: Record<string, unknown> = {},
+      own?: ResponsiveStyles
+    ) => {
+      const s = slated();
+      s.tokens.custom.push(
+        { id: 'color.custom-grey', label: 'Grey', group: 'color', value: '#808080' } as never,
+        { id: 'color.custom-light', label: 'Light grey', group: 'color', value: '#8c8c8c' } as never
+      );
+      const placed = page(
+        [
+          el('n_box', { base: { layout: 'stack', background: '#ffffff', ...box } }, ['n_rich']),
+          text('n_rich', '', own, { tag: 'div', rich: true, text: blocks } as never)
+        ],
+        s
+      );
+      return apply(
+        defaults(placed, colors),
+        Object.entries(styles).map(
+          ([tag, token]) => ({ type: 'token.setElementDefault', tag, patch: { textStyle: { token } } }) as unknown as EditOperation
+        )
+      );
+    };
+    const grey = { h3: 'color.custom-grey' };
+    // As the theme's rule sizes it, a heading may be large; the site's Small makes it small, and it needs 4.5:1; its
+    // Heading 1 keeps it large.
+    expect(lows(rich([H3], grey))).toEqual([]);
+    expect(lows(rich([H3], grey, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    expect(lows(rich([H3], grey, { h3: 'text.h1' }))).toEqual([]);
+    // One small heading among large ones is enough.
+    expect(lows(rich([H2, H3], grey))).toEqual([]);
+    expect(lows(rich([H2, H3], grey, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    // A large size set on the rich text itself doesn't reach the heading, which its own rule sizes.
+    const big = { base: { fontSize: '32px' } };
+    expect(lows(rich([H3], grey, {}, {}, big))).toEqual([]);
+    expect(lows(rich([H3], grey, { h3: 'text.small' }, {}, big))).toEqual([[LOW, 'n_rich']]);
+    // Paragraphs beside it in Light grey pass at 3:1 while the heading may be large, as rich text holding a heading did;
+    // once the heading is small, so is the rest, and they need 4.5:1 too.
+    const mixed = { h3: 'color.custom-grey', p: 'color.custom-light' };
+    expect(lows(rich([P, H3], mixed))).toEqual([]);
+    expect(lows(rich([P, H3], mixed, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    // Paragraphs alone in a box set at 32px are large, until the site's style for paragraphs, which the site's rule gives
+    // the rich text itself, makes them small.
+    const prose = { p: 'color.custom-grey' };
+    expect(lows(rich([P], prose, {}, { fontSize: '32px' }))).toEqual([]);
+    expect(lows(rich([P], prose, { p: 'text.small' }, { fontSize: '32px' }))).toEqual([[LOW, 'n_rich']]);
+    // A size of the rich text's own wins over the site's style for paragraphs.
+    expect(lows(rich([P], prose, { p: 'text.small' }, {}, big))).toEqual([]);
+    // Small paragraphs beside a large heading are small: the site's style for paragraphs sizes them, as it does alone.
+    const ink = { h3: 'color.custom-grey', p: 'color.custom-grey' };
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1' }))).toEqual([]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.h1' }))).toEqual([]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.small' }, {}, big))).toEqual([]);
+    // Headings alone take nothing from the site's style for paragraphs.
+    expect(lows(rich([H3], ink, { h3: 'text.h1', p: 'text.small' }))).toEqual([]);
+  });
+
+  it('measures a heading with no text style of its own at the size of its tag’s site text style', () => {
+    // A grey at 3.95:1 on white: enough for large text, not for small.
+    const s = page([text('n_head', 'Opening hours', { base: { color: '#808080' } }, { tag: 'h2' })]);
+    const small = (x: ProjectState, extra: ResponsiveStyles['base'] = {}) =>
+      apply(x, [
+        { type: 'token.setElementDefault', tag: 'h2', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation,
+        ...Object.entries(extra ?? {}).map(
+          ([property, value]) =>
+            ({
+              type: 'node.setStyle',
+              owner: { kind: 'page', id: x.site.homePageId },
+              nodeId: 'n_head',
+              scope: 'base',
+              property,
+              value
+            }) as EditOperation
+        )
+      ]);
+    expect(lows(s)).toEqual([]);
+    expect(lows(small(s))).toEqual([[LOW, 'n_head']]);
+    // A size of its own outweighs the default's.
+    expect(lows(small(s, { fontSize: '40px' }))).toEqual([]);
+  });
+
+  it('measures text inside an element that renders as a paragraph in the paragraphs’ default', () => {
+    const s = page(
+      [
+        el('n_para', { base: { background: SLATE } }, ['n_words'], { tag: 'p' }),
+        text('n_words', 'Fresh bread every morning', { base: { fontSize: '28px' } }, { tag: 'span' })
+      ],
+      slated()
+    );
+    expect(lows(s)).toEqual([]);
+    expect(lows(defaults(s, { p: 'color.custom-slate' }))).toEqual([[LOW, 'n_words']]);
+    // Linked, it renders as the runtime's link, in the colour around it, while its destination resolves: not known.
+    /** The state with the container linked: a copy, so the states it was made from keep theirs unlinked. */
+    const linked = (x: ProjectState) => {
+      const copy = structuredClone(x);
+      (home(copy).nodes.n_para as ElementNode).link = { type: 'url', target: 'https://example.com' } as never;
+      return copy;
+    };
+    expect(lows(linked(defaults(s, { p: 'color.custom-slate' })))).toEqual([]);
+    // Unless both colours are the same: the theme's text on a box of that colour, linked or not.
+    const ink = effectiveTokens(s).find((t) => t.id === 'color.text')!.value as string;
+    expect(lows(linked(defaults(setStyle(s, 'n_para', 'base', 'background', ink), { p: 'color.text' })))).toEqual([[LOW, 'n_words']]);
+    // A colour one channel away from the theme's text is another colour.
+    expect(ink).toMatch(/^#[0-9a-f]{6}$/i);
+    const near = `#${ink.slice(1, 3)}${ink.slice(3, 5).toLowerCase() === 'ff' ? '00' : 'ff'}${ink.slice(5, 7)}`;
+    const apart = setStyle(s, 'n_para', 'base', 'background', near);
+    apart.tokens = {
+      ...apart.tokens,
+      custom: [...apart.tokens.custom, { id: 'color.custom-near', label: 'Near', group: 'color', value: near } as never]
+    };
+    expect(lows(linked(defaults(apart, { p: 'color.custom-near' })))).toEqual([]);
+    expect(lows(defaults(apart, { p: 'color.custom-near' }))).toEqual([[LOW, 'n_words']]);
+  });
+
+  it("measures a call to action's panel in the colour its own stylesheet draws text in there, both ways", () => {
+    const cta = (panel: unknown, h2: string) => {
+      const s = slated();
+      const inst = makeInstance(s.components[installComponent(s, 'cta.banner')], {}) as InstanceNode;
+      inst.overrides = { panel: { base: { background: panel } } } as never;
+      home(s).nodes[inst.id] = inst;
+      home(s).rootIds.push(inst.id);
+      return defaults(s, { h2 });
+    };
+    /** The texts of the call to action found hard to read, by their class. */
+    const texts = (s: ProjectState) => contrast(s).map((d) => (JSON.parse(d.site!) as string[])[1]);
+    // The Brand panel draws its words in its light ink: on a white panel the heading vanishes with them, whatever
+    // Heading 2 says.
+    expect(texts(cta('#ffffff', 'color.text'))).toContain('cta__heading');
+    // On a Brand panel it reads, though Heading 2 is Brand.
+    expect(texts(cta({ token: 'color.brand' }, 'color.brand'))).toEqual([]);
+    // The Soft panel puts the theme's text back, so its heading shows Heading 2's colour, on a panel of the same grey.
+    const soft = cta(SLATE, 'color.custom-slate');
+    (home(soft).nodes[home(soft).rootIds.at(-1)!] as InstanceNode).variants = { tone: 'muted' };
+    expect(texts(soft)).toContain('cta__heading');
+    // Its stylesheet sizes its heading, whatever text style Heading 2 has: on a mid grey its light ink reads as large text.
+    const grey = cta('#8a8a8a', 'color.text');
+    const small = apply(grey, [
+      { type: 'token.setElementDefault', tag: 'h2', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
+    ]);
+    expect(contrast(grey).length).toBeGreaterThan(0);
+    expect(texts(grey)).not.toContain('cta__heading');
+    expect(texts(small)).not.toContain('cta__heading');
+  });
+});
+
+describe("the theme's own ink for text, read from its rules (#5386)", () => {
+  const rules = (css: string) => themePropertyRules(css, '--so-surface-ink');
+  it('gives the value of the strongest rule naming an element’s classes, the last of those, and nothing for one no rule names', () => {
+    const foundation = rules(getTheme('foundation').baseCss ?? '');
+    expect(foundation.valueFor(['section', 'so-section', 'section--tone-inverse', 'section--width-default'])).toBe(
+      'var(--so-color-on-inverse)'
+    );
+    expect(foundation.valueFor(['band', 'band--tone-brand'])).toBe('var(--so-color-on-brand)');
+    expect(foundation.valueFor(['section', 'section--tone-default'])).toBe('initial');
+    // A space ends a class: an option whose name runs on is another option.
+    expect(foundation.valueFor(['band', 'band--tone-inverse-soft', 'band--width-wide'])).toBe('initial');
+    expect(foundation.valueFor(['card', 'so-surface'])).toBe('initial');
+    expect(foundation.valueFor(['so-n-n_box'])).toBeUndefined();
+    const own = rules(
+      '.dark { --so-surface-ink: white !important; } .dark { --so-surface-ink: black; } :where(.dim) { --so-surface-ink: grey; } .dim { --so-surface-ink: initial; } .a .b { --so-surface-ink: red; }'
+    );
+    // Important beats a later rule, and a later declaration in its own block; a class beats a rule in `:where()`.
+    expect(own.valueFor(['dark'])).toBe('white !important');
+    expect(rules('.x { --so-surface-ink: red !important; --so-surface-ink: blue; }').valueFor(['x'])).toBe('red !important');
+    expect(rules('.x { --so-surface-ink: red ! IMPORTANT; } .x { --so-surface-ink: blue; }').valueFor(['x'])).toBe('red ! IMPORTANT');
+    expect(rules('.x { --so-surface-ink: red !important; --so-surface-ink: blue !important; }').valueFor(['x'])).toBe('blue !important');
+    expect(own.valueFor(['dim'])).toBe('initial');
+    // A rule naming an element around reads the classes around, and is not known without them.
+    expect(own.valueFor(['b'], ['a'])).toBe('red');
+    expect(own.valueFor(['b'], ['z'])).toBeUndefined();
+    expect(own.valueFor(['b'])).toBeNull();
+    expect(own.valueFor(['c'])).toBeUndefined();
+    // One this can't read exactly may give it to an element it names; one naming no class, to any.
+    expect(rules('.a > .b { --so-surface-ink: red; }').valueFor(['b'], ['a'])).toBeNull();
+    expect(rules('.band p { --so-surface-ink: red; }').valueFor(['c'])).toBeNull();
+    // Unless a rule it reads outweighs it for certain: an important one over one that isn't.
+    expect(rules('.y { --so-surface-ink: red !important; } .x .y { --so-surface-ink: blue; }').valueFor(['y'])).toBe('red !important');
+    expect(rules('.y { --so-surface-ink: red; } .x .y { --so-surface-ink: blue; }').valueFor(['y'])).toBeNull();
+    // A test with a space, on an element around, may span two elements: read loosely, and outweighed.
+    const spaced = rules('.y { --so-surface-ink: red !important; } [class*="a b"] .y { --so-surface-ink: initial; }');
+    expect(spaced.valueFor(['y'], ['a', 'b'])).toBe('red !important');
+    expect(rules('[class*="a b"] .y { --so-surface-ink: initial; }').valueFor(['y'], ['a', 'b'])).toBeNull();
+    expect(rules('[class*="ta"] .y { --so-surface-ink: initial; }').valueFor(['y'], ['cta', 'b'])).toBe('initial');
+    // One read loosely may be as strong as any (an ID, a layer, a condition): only its importance is known.
+    expect(rules('.y { --so-surface-ink: red; } #main .y { --so-surface-ink: blue; }').valueFor(['y'])).toBeNull();
+    expect(rules('.y.z.w { --so-surface-ink: red; } #main .y { --so-surface-ink: blue; }').valueFor(['y', 'z', 'w'])).toBeNull();
+    expect(rules('.y { --so-surface-ink: red !important; } #main .y { --so-surface-ink: blue; }').valueFor(['y'])).toBe('red !important');
+    expect(
+      rules('.y.z { --so-surface-ink: red !important; } @layer x { .y { --so-surface-ink: blue !important; } }').valueFor(['y', 'z'])
+    ).toBeNull();
+    // One naming no class may reach any element, as important as it is.
+    expect(rules('.y { --so-surface-ink: red !important; } @media print { div { --so-surface-ink: blue; } }').valueFor(['y'])).toBe(
+      'red !important'
+    );
+    expect(rules('.y { --so-surface-ink: red; } div { --so-surface-ink: blue; }').valueFor(['y'])).toBeNull();
+    expect(rules('.y { --so-surface-ink: red !important; } div { --so-surface-ink: blue !important; }').valueFor(['y'])).toBeNull();
+    expect(rules('div { --so-surface-ink: blue; }').valueFor(['q'])).toBeNull();
+    // The strongest of them counts, wherever it is.
+    expect(
+      rules('.y { --so-surface-ink: red !important; } div { --so-surface-ink: blue !important; } p { --so-surface-ink: green; }').valueFor([
+        'y'
+      ])
+    ).toBeNull();
+  });
+
+  it('weighs a shipped section’s rule over the theme’s by the class Svelte scopes it with, and its importance', () => {
+    const known = (value: string, weight: number, important = false) => ({ value, weight, important });
+    const unknown = (weight: number, important = false) => ({ unknown: true as const, weight, important });
+    // The section's `.cta__panel` (scoped, two classes) over the theme's `.cta__panel`.
+    expect(strongest(known('white', 1), known('black', 1))).toBe('white');
+    expect(strongest(known('white', 1), undefined)).toBe('white');
+    expect(strongest(undefined, known('black', 0))).toBe('black');
+    expect(strongest(undefined, undefined)).toBeUndefined();
+    // The theme's important rule over the section's plain one, not over an important one as strong.
+    expect(strongest(known('white', 1), known('black', 1, true))).toBe('black');
+    expect(strongest(known('white', 1, true), known('black', 1, true))).toBe('white');
+    // One not known that may outweigh the other leaves it unknown; one certainly outweighed doesn't.
+    expect(strongest(unknown(2, true), known('black', 1, true))).toBeNull();
+    expect(strongest(known('white', 1), unknown(2))).toBeNull();
+    expect(strongest(known('white', 1, true), unknown(2))).toBe('white');
+    expect(strongest(unknown(0), known('black', 2))).toBe('black');
+    expect(strongest(unknown(0), known('black', 1))).toBeNull();
+    expect(strongest(unknown(1, true), known('black', 2, true))).toBeNull();
+    // Two known as strong: which stylesheet comes last is not known.
+    expect(strongest(known('white', 0), known('black', 1))).toBeNull();
   });
 });
