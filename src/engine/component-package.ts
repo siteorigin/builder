@@ -10,6 +10,7 @@
  * for an import before the edit that lands the definitions runs.
  */
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { iconTokenPlaces, iconTokens } from './image-uses';
 import type {
   AssetRecord,
@@ -734,6 +735,9 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
       damaged(`its variant "${axis}" has no options`);
   const axisProblem = codeAxisProblems(def)[0];
   if (axisProblem) damaged(axisProblem.message.replace(/\.$/, ''));
+  // Its parts' variables and the splits bound to them, held to what a release may declare (shared/part-variables.ts).
+  const variableProblem = [...partVariablesProblems(def), ...handlesProblems(def)][0];
+  if (variableProblem) damaged(variableProblem.replace(/\.$/, ''));
   if (def.kind === 'code') {
     if (typeof def.source !== 'string' || !def.source.trim()) fail(`${name} is a code component without its code.`);
     if (def.tree) fail(`${name} is a code component with a design as well, which no component has.`);
@@ -992,13 +996,17 @@ export function contentFingerprint(pkg: FingerprintSource, rootId: string, theme
     mapAssetRefs(d, (asset) => `sha256-${images.get(asset) ?? asset}`);
     const { id: _id, name: _name, provenance: _provenance, sourcePath: _path, owner: _owner, ...content } = d;
     // The order of what is kept by name counts where it shows: the properties and their fields in the Inspector, the
-    // slot a placement fills first, and which variant axis wins when two style the same thing.
+    // slot a placement fills first, which variant axis wins when two style the same thing, and a part's variables.
     const namesIn = (v: unknown) => (isRecord(v) ? Object.keys(v) : []);
+    const variables = Object.entries(def.parts ?? {}).flatMap(([k, p]) =>
+      isRecord(p) && isRecord(p.variables) ? [[k, namesIn(p.variables)]] : []
+    );
     const order = {
       properties: namesIn(def.properties),
       fields: Object.entries(def.properties ?? {}).map(([k, p]) => [k, namesIn(isRecord(p) ? p.fields : undefined)]),
       slots: namesIn(def.slots),
-      axes: Object.entries(def.variantAxes ?? {}).map(([k, a]) => [k, namesIn(isRecord(a) ? a.options : undefined)])
+      axes: Object.entries(def.variantAxes ?? {}).map(([k, a]) => [k, namesIn(isRecord(a) ? a.options : undefined)]),
+      ...(variables.length ? { variables } : {})
     };
     const shape = JSON.parse(canonical({ ...content, order })) as ComponentDefinition;
     mapTokenRefs(shape, byVar, style);

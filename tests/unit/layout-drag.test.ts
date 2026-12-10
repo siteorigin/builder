@@ -34,6 +34,8 @@ import {
   planGap,
   planRatio,
   planSizeHeight,
+  heightAtTravel,
+  heightTravel,
   planSizeWidth,
   planSplit,
   planWidth,
@@ -412,6 +414,8 @@ describe('planGap: what a gap handle writes', () => {
     const t = element(['gap'], {}, { everyItem: true, items: { a: { base: { gap: '2px' } } } });
     expect(planGap('x', t, 'base', 'desktop')).toBeNull();
     expect(planGap('x', { ...t, items: { a: { base: { color: 'red' } } } }, 'base', 'desktop')).toMatchObject({ property: 'gap' });
+    // Nor when a card keeps one at a container width, which beats every screen size wherever that width holds.
+    expect(planGap('x', { ...t, items: { a: { 'cq-narrow': { columnGap: '2px' } } } }, 'base', 'desktop')).toBeNull();
   });
 
   it('snaps a drag to the spacing scale at any zoom, or whole pixels with Alt', () => {
@@ -593,7 +597,9 @@ describe('size handles: a box’s width and height by its edges, an image’s by
         anchorMax: size.anchorMax !== undefined ? size.anchorMax : size.anchor !== undefined ? size.anchor : 'left',
         riseMin: size.riseMin !== undefined ? size.riseMin : size.rise !== undefined ? size.rise : 'top',
         riseRatio: size.riseRatio !== undefined ? size.riseRatio : null,
-        ratioLeast: size.ratioLeast ?? 0
+        ratioLeast: size.ratioLeast ?? 0,
+        slack: size.slack ?? null,
+        padGrow: size.padGrow ?? { left: null, right: null, both: null }
       },
       ...over
     });
@@ -748,8 +754,23 @@ describe('size handles: a box’s width and height by its edges, an image’s by
     // As tall as its content, by its min height; a height of its own, by its height.
     expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: null, riseMin: 'middle' }), EDGES)).toMatchObject({
       property: 'minHeight',
-      factor: 2
+      factor: 2,
+      slack: null
     });
+    // Centred in a row that grows with it, 60px below the row's top: both edges move until it is the row's tallest.
+    const centred = planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: null, riseMin: 'middle', slack: 60 }), EDGES)!;
+    expect(centred).toMatchObject({ factor: 2, slack: 60, start: 200 });
+    // Its bottom goes half as far as it grows for its first 120px, then as far.
+    expect(heightTravel(centred, 260)).toBe(30);
+    expect(heightTravel(centred, 320)).toBe(60);
+    expect(heightTravel(centred, 420)).toBe(160);
+    expect(heightTravel(centred, 160)).toBe(-20);
+    for (const t of [-20, 0, 30, 60, 61, 160, 400])
+      expect(heightAtTravel(centred, heightTravel(centred, heightAtTravel(centred, t)))).toBe(heightAtTravel(centred, t));
+    expect(heightAtTravel(centred, 160)).toBe(420);
+    // A row that does not grow (or one not known), and a top that holds: one rate throughout.
+    expect(heightAtTravel({ factor: 2, start: 200, slack: null }, 160)).toBe(520);
+    expect(heightAtTravel({ factor: 1, start: 200, slack: 60 }, 160)).toBe(360);
     expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: 'top', riseMin: null }), EDGES)).toBeNull();
     // A height of its own with only Min height offered (a code component's part, #4900): its min height grows it past
     // that height, and a drag up saves nothing.
@@ -891,7 +912,8 @@ describe('size handles: a box’s width and height by its edges, an image’s by
       label: 'Min height',
       factor: 1,
       start: 200,
-      floor: 200
+      floor: 200,
+      slack: null
     });
     // Held taller than its content by its min height: how tall its content is, is not known; nor where the page works
     // its min height out from something else (a percentage of its container's).
@@ -1839,9 +1861,20 @@ describe('layoutOf: the selected box’s layout from the page', () => {
       maxHeight: 400,
       unknownMaxHeight: false,
       shapeBy: 'ratio',
-      content: true
+      content: true,
+      slack: 40,
+      padGrow: { left: 0, right: 0.5, both: 0.5 }
     };
     expect(layoutOf({ ...report, size })?.size).toEqual(size);
+    // How far it grows from both edges, and how its side padding grows it: none where not known, nothing malformed.
+    expect(layoutOf({ ...report, size: { ...size, slack: -1, padGrow: { left: 0.3, right: 'a', both: 2 } } })?.size).toMatchObject({
+      slack: null,
+      padGrow: { left: null, right: null, both: null }
+    });
+    expect(layoutOf({ ...report, size: { ...size, slack: undefined, padGrow: undefined } })?.size).toMatchObject({
+      slack: null,
+      padGrow: { left: null, right: null, both: null }
+    });
     expect(layoutOf({ ...report, size: { ...size, anchor: null } })?.size).toMatchObject({ anchor: null });
     expect(layoutOf({ ...report, size: { ...size, anchor: 'center', rise: 'middle' } })?.size).toMatchObject({
       anchor: 'center',

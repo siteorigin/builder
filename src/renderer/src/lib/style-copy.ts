@@ -13,6 +13,7 @@ import type {
   InstanceNode,
   ListItem,
   ListProp,
+  PartVariable,
   OwnerRef,
   ProjectState,
   ResponsiveScope,
@@ -51,6 +52,7 @@ import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
 import { isTransitionValue } from '@shared/transitions';
 import { canonicalClipPath } from '@shared/clip-path';
 import { canonicalEasing } from '@shared/easing';
+import { isVariableStyleKey, partVariables, variableValueProblem } from '@shared/part-variables';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
@@ -127,6 +129,11 @@ export interface StyleTarget {
   label: string;
   /** The properties the inspector offers here, and so the ones a paste may write. */
   offered: string[];
+  /** A code part's own variables (shared/part-variables.ts), by key: a paste writes one only where the part declares it. */
+  variables?: Record<string, PartVariable>;
+  /** The placed component's contract (`componentId`), for a placement's part: a variable means something only on its
+   *  own component's part. */
+  component?: string;
   styles: ResponsiveStyles | undefined;
   owner: OwnerRef;
   nodeId: string;
@@ -155,7 +162,7 @@ export interface StyleSelection {
 export interface StyleCopy {
   kind: 'section' | 'single';
   label: string;
-  sets: Array<{ part: string | null; label: string; styles: ResponsiveStyles }>;
+  sets: Array<{ part: string | null; label: string; styles: ResponsiveStyles; component?: string; partId?: string }>;
   /** The site styles there were when it was copied, as CSS text names them, to tell one removed since. */
   vars: string[];
 }
@@ -283,6 +290,8 @@ function partTarget(
     part: partId,
     label: part?.label ?? 'Section',
     offered: offeredStyleProps(list),
+    variables: Object.fromEntries(partVariables(def, partId)),
+    component: def.componentId,
     styles: inst.overrides?.[partId],
     owner,
     nodeId: inst.id,
@@ -388,6 +397,10 @@ export function styleSelection(state: ProjectState, ref: ElementRef, reach: Reac
 
 const hasRules = (s: ResponsiveStyles | undefined) => ALL_KEYS.some((sc) => Object.keys(s?.[sc] ?? {}).length > 0);
 
+/** Whether a part's styles hold a variable's value (`var:<id>`). */
+const hasVariables = (rs: ResponsiveStyles | undefined) =>
+  !!rs && Object.values(rs).some((r) => !!r && typeof r === 'object' && Object.keys(r).some(isVariableStyleKey));
+
 /**
  * Take the style a selection carries now: for one card styled on its own, that card's own styles. Null when it takes
  * none; a copy with no sets has nothing to paste.
@@ -397,7 +410,13 @@ export function captureStyle(state: ProjectState, ref: ElementRef, reach: ReachC
   if (!sel) return null;
   const sets = sel.targets
     .filter((t) => hasRules(t.styles))
-    .map((t) => ({ part: t.part, label: t.label, styles: JSON.parse(JSON.stringify(t.styles)) as ResponsiveStyles }));
+    .map((t) => ({
+      part: t.part,
+      label: t.label,
+      styles: JSON.parse(JSON.stringify(t.styles)) as ResponsiveStyles,
+      // Whose part its variables are, where it has any: they paste only onto the same part of the same component.
+      ...(t.component !== undefined && hasVariables(t.styles) ? { component: t.component, partId: t.partId } : {})
+    }));
   return { kind: sel.kind, label: sel.label, sets, vars: effectiveTokens(state).map((t) => tokenVar(t.id)) };
 }
 
@@ -447,6 +466,17 @@ interface Known {
  * as its full stack), or why it can't be written into this project now: the checks the edit makes, so one value
  * never fails the whole paste.
  */
+/** A copied variable as it is pasted: at rest, one of the values the destination part's declaration takes. */
+function variableReady(
+  spec: PartVariable,
+  v: unknown,
+  inState: StyleState | undefined
+): { value: StyleValue; stored: StyleValue } | { error: string } {
+  if (inState) return { error: `${spec.label} is set at rest only.` };
+  const problem = variableValueProblem(spec, v);
+  return problem ? { error: problem } : { value: v as number, stored: v as number };
+}
+
 function prepare(
   state: ProjectState,
   known: Known,
@@ -636,16 +666,26 @@ export function planStylePaste(
     const properties = [...new Set(ALL_KEYS.flatMap((sc) => Object.keys(set.styles[sc] ?? {})))];
     for (const property of properties) {
       const def = own(STYLE_PROP_MAP, property);
-      const label = def?.label ?? property;
+      // A code part's variable goes only onto the same part of the same component, declaring the same one, and taking
+      // the value: another component's variable of that ID means something else.
+      const same = !!target && set.component !== undefined && set.component === target.component && set.partId === target.partId;
+      const variable = isVariableStyleKey(property) && same && target?.variables ? own(target.variables, property) : undefined;
+      const label = def?.label ?? variable?.label ?? property;
       const at = target?.label ?? set.label;
       const part = target ? target.part : set.part;
       const skip = (reason: string) => rows.push({ part, target: at, property, label, status: 'skip', reason, changes: [] });
       if (!target) skip(missing);
-      else if (!def) skip('This version of the builder doesn’t know this style.');
+      else if (isVariableStyleKey(property) && !variable)
+        skip(
+          same
+            ? `${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} has no ${property} of its own.`
+            : `${property} belongs to the ${set.label.toLowerCase()} of the component it was copied from, so it goes only onto that part of the same component.`
+        );
+      else if (!def && !variable) skip('This version of the builder doesn’t know this style.');
       else if (property === 'customCss') skip('Custom CSS can set several properties at once, so it isn’t pasted. Copy it by hand.');
       // A placement takes spans and Order whatever its design lists: they place it in the box around it. Whether that box
       // is a grid or stack can change with this same paste, and outside one they do nothing. (An element's own set offers them.)
-      else if (!target.offered.includes(property) && !(target.partId && PLACEMENT_PROPS.includes(property)))
+      else if (!variable && !target.offered.includes(property) && !(target.partId && PLACEMENT_PROPS.includes(property)))
         skip(
           `${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} doesn’t offer ${label.toLowerCase()}.`
         );
@@ -658,14 +698,9 @@ export function planStylePaste(
         for (const sc of scopes) {
           const raw: unknown = set.styles[sc]?.[property];
           if (raw === undefined) continue;
-          const ready = prepare(
-            state,
-            known,
-            property,
-            raw,
-            parseStyleScopeKey(sc)?.state,
-            isContainerScope(parseStyleScopeKey(sc)?.scope)
-          );
+          const ready = variable
+            ? variableReady(variable, raw, parseStyleScopeKey(sc)?.state)
+            : prepare(state, known, property, raw, parseStyleScopeKey(sc)?.state, isContainerScope(parseStyleScopeKey(sc)?.scope));
           if ('error' in ready) {
             why = ready.error;
             break;

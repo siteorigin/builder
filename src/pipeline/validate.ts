@@ -88,6 +88,7 @@ import {
 } from '@shared/languages';
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
+import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
 import { EngineError, allTrees, childLists, displayName, subtreeIds, templateTrees } from '@engine/tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from '@engine/table';
@@ -3086,6 +3087,48 @@ const GRAMMAR_PROPS = new Set([
 ]);
 
 /**
+ * The variables a placement sets on part `partId` of `def` (shared/part-variables.ts), checked against what the part
+ * declares: one it does not declare (a theme update took it away) changes nothing the component reads, and a value off
+ * its bounds or steps, or in a state, is one the component was never made to lay out.
+ */
+function variableChecks(
+  def: ComponentDefinition | undefined,
+  partId: string,
+  rs: ResponsiveStyles | undefined,
+  label: string,
+  owner: Diagnostic['owner'],
+  nodeId: string,
+  layer: string,
+  what: string,
+  out: Diagnostic[]
+) {
+  if (!def || !rs || typeof rs !== 'object') return;
+  for (const [scopeId, scope] of Object.entries(rs)) {
+    if (!scope || typeof scope !== 'object') continue;
+    const at = parseStyleScopeKey(scopeId);
+    for (const [prop, v] of Object.entries(scope)) {
+      if (!isVariableStyleKey(prop)) continue;
+      const site = `${nodeId}|${layer}|${scopeId}|${prop}`;
+      const decl = partVariable(def, partId, prop);
+      const problem = !decl
+        ? `${what} sets ${prop}, which ${def.name} does not declare there as a variable (var:<id>), so it changes nothing. Reset it.`
+        : at?.state
+          ? `${what} sets ${decl.label} (${prop}) while ${at.state}; it is set at rest only. Reset it.`
+          : variableValueProblem(decl, v);
+      if (problem)
+        out.push({
+          severity: 'warning',
+          code: decl ? 'STYLE_VARIABLE_VALUE' : 'STYLE_VARIABLE_UNKNOWN',
+          message: `${label}: ${problem}`,
+          owner,
+          nodeId,
+          site
+        });
+    }
+  }
+}
+
+/**
  * A check of style rules, adding what it finds to `out`. `design`: the managed design whose own node the rules belong
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
  */
@@ -3125,6 +3168,19 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           site: `${nodeId ?? ''}|${layer}|${scopeId}`
         });
       for (const [prop, v] of Object.entries(scope ?? {})) {
+        // A code part's variable is checked against the part's declaration where a placement's parts are (variableChecks).
+        if (isVariableStyleKey(prop)) {
+          if (!layer.startsWith('part:') && !layer.startsWith('item:'))
+            out.push({
+              severity: 'warning',
+              code: 'STYLE_VARIABLE_UNKNOWN',
+              message: `${label}: ${what} sets ${prop}, a variable only a code component's part declares, so it changes nothing here. Reset it.`,
+              owner,
+              nodeId,
+              site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+            });
+          continue;
+        }
         if (at?.state && !isStateStyleProp(prop, at.state))
           out.push({
             severity: 'error',
@@ -3643,8 +3699,21 @@ function nodeStructure(
       const placed = group(n.id) !== null;
       const partWords = (partId: string) =>
         partId === 'root' ? displayName(state, n) : `the “${partId}” part of ${displayName(state, n)}`;
-      for (const [partId, o] of Object.entries(n.overrides ?? {}))
+      for (const [partId, o] of Object.entries(n.overrides ?? {})) {
+        // A hand-edited part's styles that are not a record: the page writes nothing for that part.
+        if (!o || typeof o !== 'object' || Array.isArray(o)) {
+          out.push({
+            severity: 'error',
+            code: 'PART_STYLES_INVALID',
+            message: `${label}: the styles set on ${partWords(partId)} are not in the expected form, so the page shows none of them.`,
+            owner,
+            nodeId: n.id
+          });
+          continue;
+        }
         checkStyles(o, label, owner, n.id, `part:${partId}`, partInInteractionGroup(target, partId, placed, lookups), partWords(partId));
+        variableChecks(target, partId, o, label, owner, n.id, `part:${partId}`, partWords(partId), out);
+      }
       for (const [partId, entry] of Object.entries(n.itemOverrides ?? {})) {
         const valid =
           !!entry &&
@@ -3670,7 +3739,7 @@ function nodeStructure(
             nodeId: n.id
           });
         else
-          for (const [itemId, rs] of Object.entries(entry.items))
+          for (const [itemId, rs] of Object.entries(entry.items)) {
             checkStyles(
               rs,
               label,
@@ -3680,6 +3749,8 @@ function nodeStructure(
               partInInteractionGroup(target, partId, placed, lookups),
               `one item of ${partWords(partId)}`
             );
+            variableChecks(target, partId, rs, label, owner, n.id, `item:${partId}:${itemId}`, `one item of ${partWords(partId)}`, out);
+          }
       }
     }
     checkStyles(

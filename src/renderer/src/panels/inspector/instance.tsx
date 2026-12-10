@@ -194,6 +194,7 @@ import { itemTitle, revealContentField, revealListField, selectAndFocus, useFiel
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
+import { partVariables } from '@shared/part-variables';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 /** Under each contact form field's name: the key its answer is sent under, or the other fields sent under it too. */
@@ -1436,6 +1437,7 @@ export function InstanceInspector({
             inherited={undefined}
             wideColumns
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
+            variables={partVariables(def, styledPart)}
             stacksInCode={partStacksInCode(def, styledPart)}
             laidOutInCode={def.kind === 'code'}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.

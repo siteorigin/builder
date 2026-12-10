@@ -43,6 +43,7 @@ import {
   descOrNull,
   selectedTextsOf,
   emptyAreaOf,
+  handlePartsOf,
   rectList,
   sameRects,
   slotBoxes,
@@ -953,6 +954,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               ? { key: stylePartKey(p.selectedDesc, reported.part), boxes: rectList(reported.boxes) }
               : null;
           if (JSON.stringify(part) !== JSON.stringify(getOverlay().stylePart)) measured.stylePart = part;
+          // The parts the selection's split handles name, under the selection they were measured for.
+          const handleParts =
+            p.handleParts === undefined ? null : { key: JSON.stringify(p.selectedDesc ?? null), parts: handlePartsOf(p.handleParts) };
+          if (JSON.stringify(handleParts) !== JSON.stringify(getOverlay().handleParts)) measured.handleParts = handleParts;
           const slots = slotBoxes(p.slots);
           const slotsSeen = JSON.stringify(slots);
           if (slotsSeen !== slotRectsSeen.current) {

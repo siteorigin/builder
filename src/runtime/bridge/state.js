@@ -46,8 +46,11 @@ export const bridge = {
   selectedPart: null,
   /** Whether a size handle's drag on the selection changes every item of its list (#4896). */
   sizeEvery: false,
-  /** Whether the selected part of a code placement takes size handles, and so is measured for them (#4900). */
-  sizePart: false,
+  /** Whether the selected part of a code placement takes canvas handles (the sizes and spacing it declares), and so is
+   *  measured for them (#4900). */
+  handlesPart: false,
+  /** The parts of the selected placement a split handle names, measured for its divider (handlePartsReport). */
+  handleParts: [],
   hovered: null,
   // The empty slots of the selected placement the editor draws Add buttons in (#657): measured with each outline.
   trackedSlots: [],

@@ -1328,6 +1328,37 @@ describe('component packages: export and import (#371)', () => {
       writePackage(JSON.stringify({ ...good, definitions: [{ ...marked, properties: { ...good.definitions[0].properties, rows } }] }))
     );
     expect(fieldMark.error?.message).toMatch(/is damaged: its property "rows" is marked wrongly: only a table property can be published/);
+    // A variable two parts declare, or a split the loader would refuse, is held to a release's rules too.
+    const split = { css: '--band-split', kind: 'number', label: 'Split', min: 3, max: 9, default: 5 };
+    const variables = {
+      ...good.definitions[0],
+      parts: {
+        root: { nodeId: 'root', label: 'Root', variables: { bandShare: split } },
+        inner: { nodeId: 'inner', label: 'Inner', variables: { bandShare: split } }
+      }
+    };
+    const twoParts = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [variables] })));
+    expect(twoParts.error?.message).toMatch(/is damaged: part "inner" declares the variable bandShare, which part "root" declares too/);
+    const managedVariable = {
+      ...managed({ root: { id: 'root', kind: 'element', tag: 'div', children: [] } }),
+      parts: { root: { nodeId: 'root', label: 'Root', variables: { bandShare: split } } }
+    };
+    const onDesign = await importInto(
+      dest,
+      writePackage(JSON.stringify({ ...good, rootId: 'proj.band-abcde', definitions: [managedVariable] }))
+    );
+    expect(onDesign.error?.message).toMatch(/is damaged: .*code component/);
+    const handled = {
+      ...good.definitions[0],
+      parts: {
+        root: { nodeId: 'root', label: 'Root', variables: { bandShare: split } },
+        a: { nodeId: 'a', label: 'A' },
+        b: { nodeId: 'b', label: 'B' }
+      },
+      handles: [{ kind: 'split', label: 'Band', part: 'root', variable: 'bandShare', between: ['a', 'b'], of: 12 }]
+    };
+    const unsized = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [handled] })));
+    expect(unsized.error?.message).toMatch(/is damaged: .*handle 1/);
     // Two code components saved as one file would land as one.
     const twin = { ...good.definitions[0], id: 'code.twin-fghij', name: 'Twin' };
     const shared = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], twin] })));

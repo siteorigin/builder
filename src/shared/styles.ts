@@ -1,3 +1,4 @@
+import { isVariableCss } from './part-variables';
 import { isFocusValue } from './focus';
 import { normalSettings } from './font-features';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
@@ -3159,6 +3160,9 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
  * writes one, from the library's record of the picture (generator/background.ts).
  */
 export function styleToCss(propId: string, raw: StyleValue): string[] {
+  // A code part's own variable (shared/part-variables.ts), its stored `var:<id>` already resolved to the CSS name the
+  // part's declaration gives it (liveVariables), which alone lets one through: its number, as the stylesheet reads it.
+  if (isVariableCss(propId)) return typeof raw === 'number' && Number.isFinite(raw) ? [`${propId}: ${raw}`] : [];
   // A list, not a token link: read whole, so a hand-edited document with one bad layer writes nothing.
   if (propId === 'filter') return filterError(raw, isStrictColor) ? [] : [`filter: ${filterCss(raw as FilterValue)}`];
   // The same for a transform stack: its self perspective first, then each layer showing, or none.

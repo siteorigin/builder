@@ -6,6 +6,7 @@ import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { handlesTarget } from '../lib/spacing-drag';
+import { selectedSplits, splitsMeasure } from '../lib/variable-split';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -74,7 +75,7 @@ import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { frameShowsOrigin, newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
-import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes } from '../lib/payload';
+import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes, type FrameSpacing } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
@@ -291,6 +292,12 @@ setShownPageReturn(showEditedPage);
  * The part of the selected code placement its Style → Part edits, for the page to mark apart from the selection's
  * outline (#4179): only while editing with the Inspector showing that selection. Its Content stays where it is.
  */
+/** No spacing at all, for a box whose handles are only its splits' dividers (SpacingHandles' splitsOnly). */
+function noSpacing(desc: BridgeDesc): FrameSpacing {
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+  return { padding: none, border: none, margin: none, rtl: false, desc, layout: null };
+}
+
 function shownStylePart(s: State): string | null {
   const sp = s.stylePart;
   return sp && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect' && sameRef(sp.selection, s.selection) ? sp.part : null;
@@ -2482,14 +2489,17 @@ export function Canvas() {
     // With timing marks on, the page times its measuring too (the `canvas` scenario).
     const part = shownStylePart(s);
     const sizing = s.selection ? handlesTarget(st, s.selection, chosenReach) : null;
+    // The splits its code component declares between its parts (shared/part-variables.ts), whose parts are measured.
+    const splits = s.selection && s.mode === 'edit' ? selectedSplits(st, s.selection) : null;
     const selected = descFor(s.selection);
     post('track', {
       selected,
       ...(part ? { part } : {}),
       // A size handle's drag on a list's item changes every item, unless that item alone is chosen: the page tries it so.
       ...(sizing?.everyItem ? { sizeEvery: true } : {}),
-      // A code placement's part is measured for its size handles only where it declares a size of its own (#4900).
-      ...(sizing && selected?.part ? { sizePart: true } : {}),
+      // A code placement's part is measured for its handles only where it declares a size or spacing of its own (#4900).
+      ...((sizing || splits) && selected?.part ? { handlesPart: true } : {}),
+      ...(splits ? { handleParts: splitsMeasure(splits.handles) } : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -5115,10 +5125,19 @@ export function Canvas() {
     gridWanted && gridSizes && !staleFrame && !keptShown && !outlined && (!!resizing || Math.round(gridSizes.width) === viewport)
       ? columnGridLayout(viewport, gridSettings, gridSizes)
       : null;
-  const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea, stylePart }: OverlayState) => {
+  const chrome = ({
+    hover,
+    rects,
+    spacing,
+    slots: slotRects,
+    marks: markBoxes,
+    empty: emptyArea,
+    stylePart,
+    handleParts
+  }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else. A code
-    // component's marked part is measured only where it declares a size of its own (#4900), and a report for its
-    // placement, another part or another item of it is never one for the part.
+    // component's marked part is measured only where it declares a size or spacing of its own (#4900), and a report for
+    // its placement, another part or another item of it is never one for the part.
     const spaceFor =
       !!spacing &&
       !!spaceDesc &&
@@ -5221,9 +5240,17 @@ export function Canvas() {
     const chipShown = !!firstSel && !!selection;
     // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
     // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
+    // The parts the selection's split handles name, as measured for it: a report for the one before draws nothing here.
+    const splitParts = handleParts && handleParts.key === JSON.stringify(spaceDesc) ? handleParts.parts : null;
+    // A code placement's own box is measured on its code's root element (the bridge's ownBoxOf); where the page gives no
+    // report for it (its root lays out nothing either), only its dividers are drawn.
+    const splitsOnly = !spaceFor && !!splitParts && Object.keys(splitParts).length > 0;
+    // Where the handles are drawn: the box the page measured for them (a code placement's root element, which its wrapper's
+    // outline may be larger than), else the selection's.
+    const spaceRect = (spaceFor && spacing?.layout?.box) || rects.selected[0];
     const spaceShown =
       selBoxes.length > 0 &&
-      spaceFor &&
+      (spaceFor || splitsOnly) &&
       !!state &&
       !editing &&
       !reorder &&
@@ -5639,12 +5666,13 @@ export function Canvas() {
                   </span>
                 );
               })}
-              {/* A Style panel spacing row's sides, under the handles. A code component's part has size handles alone. */}
-              {selBoxes.length > 0 && spaceFor && !spaceDesc?.part && !!state && !reorder && !dragging && (
+              {/* A Style panel spacing row's sides, under the handles: on a code component's part too, which the page measures
+                  where it declares a size or spacing of its own (#4900). */}
+              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
                 <SpacingHints
                   state={state}
                   selection={selection!}
-                  box={toBox(rects.selected[0])}
+                  box={toBox(spaceRect)}
                   clipNow={hintClip}
                   scroller={scrollRef.current}
                   spacing={spacing!}
@@ -5669,10 +5697,11 @@ export function Canvas() {
                   state={state!}
                   selection={selection!}
                   desc={spaceDesc!}
-                  box={toBox(rects.selected[0])}
+                  box={toBox(spaceRect)}
                   frame={{ width: viewport * z, height: frameH * z }}
                   adds={placedAdds.map((a) => a.at)}
-                  spacing={spacing!}
+                  spacing={splitsOnly ? noSpacing(spaceDesc!) : spacing!}
+                  splitsOnly={splitsOnly}
                   zoom={z}
                   post={post}
                   measureSpace={measureSpace}
@@ -5683,6 +5712,8 @@ export function Canvas() {
                   avoid={placedAdds.filter((a) => a.own).map(({ at }) => ({ x: at.left, y: at.top }))}
                   // Widths and dividers snap to the column grid only while it is drawn and Snap to grid is on (#4901).
                   snapGrid={gridSettings.snap ? gridLayout : null}
+                  // Only as measured for this selection: a report for the one before never draws its dividers here.
+                  handleParts={splitParts}
                 />
               )}
               {reorder?.refused &&

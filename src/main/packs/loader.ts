@@ -34,6 +34,7 @@ import { shownWhenProblems } from '@shared/shown-when';
 import { propRuleProblems } from '@shared/prop-rules';
 import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
+import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { bindingProblem, bindingSites, boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
@@ -380,6 +381,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     // Its properties' rules and conditional defaults name what it has, in no circle (#4531).
     const ruleProblem = propRuleProblems(def)[0];
     if (ruleProblem) refuse(`${where}: ${ruleProblem.message}`);
+    // Its parts' variables are its own CSS custom properties, each a number it bounds, and each handle is bound to one.
+    const variableProblem = [...partVariablesProblems(def), ...handlesProblems(def)][0];
+    if (variableProblem) refuse(`${where}: ${variableProblem}`);
     // A pack has no library of its own: a background image would name a picture no project it installs into has.
     if (def.kind === 'managed' && designHasMedia(def))
       refuse(`${where} sets a background image, which can only name a picture in a project's own library.`);

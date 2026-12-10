@@ -2,6 +2,7 @@
  * Definition-level editing of project components: removal, property schema, parts, variants, slots and
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
+import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { parseAssetIcon } from '@shared/asset-icons';
 import type {
   Collection,
@@ -721,14 +722,26 @@ export function setPart(state: ProjectState, op: Op<'component.setPart'>): OpRes
   } else controls = prev && prev.nodeId === op.nodeId ? prev.styleControls : node ? styleSetFor(node) : undefined;
   // A code component's part keeps the list its code repeats it over (see declareCodeNames).
   const list = def.kind === 'code' && prev ? prev.list : undefined;
-  def.parts[op.partId] = {
+  // And the variables its code reads (shared/part-variables.ts), which a split may be bound to.
+  const variables = def.kind === 'code' && prev ? prev.variables : undefined;
+  // Its variables and the splits bound to them must still be ones a release could declare: a split's part may not
+  // start placing itself on the columns the split shares out, say. Only what this edit would newly break refuses it.
+  const before = new Set(variableProblems(def));
+  const next = {
     nodeId: op.nodeId,
     label: op.label.trim(),
     ...(controls ? { styleControls: controls } : {}),
-    ...(list !== undefined ? { list } : {})
+    ...(list !== undefined ? { list } : {}),
+    ...(variables !== undefined ? { variables } : {})
   };
+  const broken = variableProblems({ ...def, parts: { ...def.parts, [op.partId]: next } }).find((p) => !before.has(p));
+  if (broken) fail(`"${def.name}": ${broken}`);
+  def.parts[op.partId] = next;
   return {};
 }
+
+/** What is wrong with `def`'s part variables and the handles bound to them, as a release's loader reads them. */
+const variableProblems = (def: ComponentDefinition) => [...partVariablesProblems(def), ...handlesProblems(def)];
 
 /** A part or slot name as its label: "priceTotal" is "Price total". */
 const labelOf = (id: string) =>
@@ -776,6 +789,12 @@ export function removePart(state: ProjectState, op: Op<'component.removePart'>):
   if (!own(def.parts, op.partId)) fail(`"${def.name}" has no part "${op.partId}".`);
   delete def.parts[op.partId];
   dropPartOverrides(state, def.id, op.partId);
+  // A split that names the part, or sets a variable it declared, goes with it.
+  if (def.handles) {
+    const kept = def.handles.filter((h) => h?.part !== op.partId && !(Array.isArray(h?.between) && h.between.includes(op.partId)));
+    if (kept.length) def.handles = kept;
+    else delete def.handles;
+  }
   return {};
 }
 

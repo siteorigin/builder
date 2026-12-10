@@ -2,6 +2,7 @@
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
 import { workingClickAction } from '@shared/button-actions';
+import { withEnclosingParts } from '@shared/code-part-nesting';
 import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
@@ -904,12 +905,15 @@ export function hiddenInDesignEverywhere(def: ComponentDefinition, nodeId: strin
 
 /**
  * Whether a placement surely hides a code component's part at every size, by its styles for the parts `around` it
- * (outermost first, the part itself last) and, with `itemId`, that item's own: a code component's markup is all there
- * is to say what is inside what.
+ * (outermost first, the part itself last), every part its markup puts around those (a wrapper such as `container` or
+ * `intro`, hidden, hides all it holds), and, with `itemId`, that item's own: a code component's markup is all there is
+ * to say what is inside what (shared/code-part-nesting.ts).
  */
 export function codePartsHidden(def: ComponentDefinition, inst: InstanceNode, around: readonly string[], itemId?: string): boolean {
   return hiddenEverySize(
-    around.map((part) => hiddenSizes([inst.overrides?.[part], itemId ? itemStylesOf(def, inst, part, itemId) : undefined]))
+    withEnclosingParts(def, around).map((part) =>
+      hiddenSizes([inst.overrides?.[part], itemId ? itemStylesOf(def, inst, part, itemId) : undefined])
+    )
   );
 }
 

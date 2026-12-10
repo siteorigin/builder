@@ -4,7 +4,19 @@ import { isContainerScope } from '@shared/types';
 import { gridTemplateShares, scopeForWidth } from '@shared/styles';
 import { api, commitOps, getState, useStore } from '../store';
 import type { BridgeDesc } from '@shared/model';
-import type { FrameRect, FrameSpacing } from '../lib/payload';
+import type { FrameHandlePart, FrameRect, FrameSpacing } from '../lib/payload';
+import {
+  planVariableSplit,
+  selectedSplits,
+  splitLine,
+  splitText,
+  splitValueAt,
+  splitValues,
+  splitXFor,
+  type SplitLine
+} from '../lib/variable-split';
+import type { SplitHandle } from '@shared/types';
+import { snapVariable } from '@shared/part-variables';
 import { trackApply } from '../lib/pending';
 import { forLabel, partName, refTo } from '../lib/edit-label';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
@@ -17,6 +29,7 @@ import {
   groupSignature,
   groupTokens,
   hintNames,
+  paddingFollow,
   paddingGripAt,
   planHandle,
   previewDecls,
@@ -50,6 +63,8 @@ import {
   gapDecls,
   gutters,
   heightSizeValue,
+  heightAtTravel,
+  heightTravel,
   hitHalves,
   LONG_HALF,
   planCorner,
@@ -168,6 +183,11 @@ interface Grip {
   area?: (value: StyleValue) => Rect | null;
   /** A corner whose shape Shift frees. */
   free?: boolean;
+  /** A split a code component declares between two of its parts (shared/part-variables.ts): its handle and the line it
+   *  was drawn on. It steps by whole shares, and writes its variable on the part it names (`target`), shown there (`desc`). */
+  share?: { handle: SplitHandle; line: SplitLine };
+  target?: SpacingTarget;
+  desc?: BridgeDesc;
 }
 
 interface Drag {
@@ -182,7 +202,8 @@ interface Drag {
   zoom: number;
   /** The scale as the page measured it; null until it answers (and always for a grip with none). */
   stops: SpaceStop[] | null;
-  at: { x: number; y: number; exact: boolean; free: boolean };
+  /** `share`: a split's value the keyboard stepped to, which stands for itself wherever the divider is drawn for it. */
+  at: { x: number; y: number; exact: boolean; free: boolean; share?: number };
   moved: boolean;
   /** What the page is showing now. */
   value: DragValue | null;
@@ -207,6 +228,15 @@ interface Drag {
  * edited when it is released: one Undo takes it back. Escape puts the page back and saves nothing. Handles show only
  * for what the inspector offers here, and only at the size the canvas is showing, so a drag always shows what it saves.
  */
+/** Whether a component's split divider (`grip`) stands in the gutter `r` (on screen): across it, and alongside it. */
+function splitOwns(grip: Grip, r: Rect, z: number): boolean {
+  if (!grip.share) return false;
+  const { line } = grip.share;
+  const [top, bottom] = [line.top * z, (line.top + line.height) * z];
+  // Within the gutter itself, give or take a rounded pixel: a divider beside a narrow gutter does not take it.
+  return grip.at.x >= r.left - 2 && grip.at.x <= r.left + r.width + 2 && top < r.top + r.height && bottom > r.top;
+}
+
 export function SpacingHandles({
   state,
   selection,
@@ -223,7 +253,9 @@ export function SpacingHandles({
   applied,
   avoid = [],
   adds = [],
-  snapGrid = null
+  snapGrid = null,
+  handleParts = null,
+  splitsOnly = false
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -250,6 +282,11 @@ export function SpacingHandles({
   /** The column grid as drawn, in frame pixels, while it is shown with Snap to grid on (#4901): widths and dividers
    *  dragged by the pointer snap to its lines, Alt or Option aside. Null otherwise. */
   snapGrid?: ColumnGridLayout | null;
+  /** The parts the selected placement's split handles name, as the page measured them for this selection. */
+  handleParts?: Record<string, FrameHandlePart> | null;
+  /** The page measured no spacing for the box (a code placement's own, whose wrapper lays out none): only its splits'
+   *  dividers are drawn, and `spacing` stands for nothing. */
+  splitsOnly?: boolean;
 }) {
   // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
   const chosen = useStore((s) => s.styleScope);
@@ -294,7 +331,9 @@ export function SpacingHandles({
   useSyncExternalStore(subscribeReach, reachVersion);
   const shown = scopeForWidth(viewport);
   const rtl = spacing.rtl;
-  const target = handlesTarget(state, selection, chosenReach);
+  /** What the box's own handles edit: nothing where only its splits are drawn. */
+  const ownTarget = (st: ProjectState) => (splitsOnly ? null : handlesTarget(st, selection, chosenReach));
+  const target = ownTarget(state);
   const z = zoom;
 
   /** What a drag shows on: the selected box, or with a change for every card, every card's. */
@@ -322,9 +361,91 @@ export function SpacingHandles({
     });
   };
 
-  /** The handles this selection has now, with where each sits on screen. */
-  const gripsFor = (t: SpacingTarget): Grip[] => {
+  /**
+   * The dividers of the selected placement's splits (shared/part-variables.ts), between the two parts each names where
+   * they sit side by side, as the page measured them. Each sets its variable on the part it names, by whole shares.
+   */
+  const splitGrips = (): Grip[] => {
+    const st = getState().snapshot?.state;
+    const sel = st && handleParts ? selectedSplits(st, selection) : null;
+    if (!sel || !handleParts) return [];
     const out: Grip[] = [];
+    sel.handles.forEach((h, i) => {
+      const plan = planVariableSplit(sel.def, sel.inst, selection.owner, h, scope, shown);
+      const [a, b] = [handleParts[h.between[0]], handleParts[h.between[1]]];
+      if (!plan || !a || !b) return;
+      const id = `split-variable-${i}`;
+      // The part holding the two: its grid's tracks, and the row they share with the gap between them.
+      const holder = Object.hasOwn(handleParts, h.part) && !h.between.includes(h.part) ? handleParts[h.part] : undefined;
+      const cols = holder?.cols ?? null;
+      const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
+      // A divider being dragged keeps the line it was drawn on while its own preview moves the parts; at rest it stands
+      // where the component's CSS puts the value it shows (never merely between the two parts' boxes).
+      const held = drag.current?.grip.id === id ? drag.current.grip.share?.line : undefined;
+      const found = held ? null : splitLine(a.box, b.box, row);
+      const restX = found ? splitXFor(found, plan.value, h, cols) : null;
+      const line = held ?? (found && restX !== null ? { ...found, x: restX } : null);
+      if (!line) return;
+      const { spec } = plan;
+      const values = splitValues(spec);
+      const screen = (r: FrameRect): Rect => ({ left: r.x * z, top: r.y * z, width: r.width * z, height: r.height * z });
+      // Held, it stands where the value it shows puts the line between the two, not where it was pressed.
+      const shownValue = held && typeof drag.current?.value?.value === 'number' ? drag.current.value.value : null;
+      const x = (shownValue === null ? null : splitXFor(line, shownValue, h, cols)) ?? line.x;
+      const name = (partId: string) => sel.def.parts[partId]?.label.toLowerCase() ?? partId;
+      const label = (partId: string) => sel.def.parts[partId]?.label ?? partId;
+      const names: [string, string] = [label(h.between[0]), label(h.between[1])];
+      const said = (v: number) => splitText(v, h.of, spec, line.dir, names);
+      out.push({
+        id,
+        kind: 'split',
+        label: h.label,
+        where: `between ${name(h.between[0])} and ${name(h.between[1])}`,
+        property: plan.key,
+        axis: 'x',
+        at: { x: x * z, y: (line.top + line.height / 2) * z },
+        bands: [screen(a.box), screen(b.box)],
+        scale: null,
+        start: 0,
+        rest: said(plan.value),
+        dir: line.dir,
+        now: plan.value,
+        // The highest value its steps reach, which a max off them is not.
+        least: spec.min,
+        most: snapVariable(spec, spec.max),
+        amount: plan.value,
+        stopsAt: () => values,
+        travelFor: (v) => ((splitXFor(line, v, h, cols) ?? line.x) - line.x) * z,
+        // The pointer goes to the value its place reads back as (the grid line nearest it, for a split of tracks, keeping
+        // the value it had while that is still the line); the keyboard steps by value (see step).
+        reach: (travel, zm) => {
+          const v = splitValueAt(line, line.x + travel / (zm > 0 ? zm : 1), h, spec, cols, plan.value) ?? plan.value;
+          return { value: v, px: v };
+        },
+        // Shown under the CSS name the part's stylesheet reads.
+        decls: (v) => [[spec.css, String(v.value)]],
+        media: previewMedia(scope),
+        unchanged: (v) => v.value === plan.value,
+        text: (v) => said(Number(v.value)),
+        share: { handle: h, line },
+        target: plan.target,
+        // Shown on the part the variable is set on (never the root: see handlesProblems), wherever the selection is
+        // within the placement.
+        desc: { ...desc, part: h.part, partItem: '', items: '' }
+      });
+    });
+    return out;
+  };
+
+  /** Every handle this selection has now: its splits' dividers, then what its own box takes (none without a target). */
+  const allGrips = (t: SpacingTarget | null): Grip[] => {
+    const splits = splitGrips();
+    return t ? gripsFor(t, splits) : splits;
+  };
+
+  /** The handles this selection has now, with where each sits on screen, after `lead` (which the rest keep clear of). */
+  const gripsFor = (t: SpacingTarget, lead: Grip[] = []): Grip[] => {
+    const out: Grip[] = [...lead];
     // `start` is the size the handle's own side showed; it stands for the edit only when every side the edit sets showed it.
     const stored = (property: string, start: number, alike: boolean) => (v: DragValue) =>
       spacingUnchanged(storedSpacing(t, scope, property), v.value, v.px, alike ? start : null);
@@ -355,7 +476,16 @@ export function SpacingHandles({
       }
       // The padding being dragged keeps its grip by its content's edge, as the pointer moves it, rather than in the
       // middle of the new band, which would leave the pointer behind.
-      const at = paddingGripAt(box, bd, pd, h.side, z, dragged?.id === `spacing-padding-${h.side}` ? dragged.start : undefined, frame);
+      const at = paddingGripAt(
+        box,
+        bd,
+        pd,
+        h.side,
+        z,
+        dragged?.id === `spacing-padding-${h.side}` ? dragged.start : undefined,
+        frame,
+        paddingFollow(h.side, spacing.layout?.size?.padGrow, (planHandle(h, t, scope, shown, rtl)?.sides.length ?? 1) > 1).outer
+      );
       padAt[h.side] = at;
       return at;
     };
@@ -404,6 +534,10 @@ export function SpacingHandles({
         if (!plan) continue;
         const signed = h.box === 'margin';
         const start = h.box === 'padding' ? pd[h.side] : mg[h.side];
+        // A box as wide as what it holds grows with its side padding: the grip goes by whichever edge moves with it.
+        const follow =
+          h.box === 'padding' ? paddingFollow(h.side, spacing.layout?.size?.padGrow, plan.sides.length > 1) : { rate: 1, inward: true };
+        const dir = follow.inward ? h.grow : (-h.grow as 1 | -1);
         // Padding handles on a box smaller than two of them, and a margin handle that would touch one already drawn (a
         // box shorter than two handles), slide along their edge to the nearest clear place (see edgeSpot). One with no
         // room anywhere is not drawn.
@@ -437,15 +571,20 @@ export function SpacingHandles({
           scale: 'space',
           start,
           rest: said([plan.property, ...(h.pair ? [h.pair] : [])], start, 'space'),
-          dir: h.grow,
+          dir,
           now: Math.round(start),
           least: Math.min(0, Math.round(start)),
           most: top(start, 'space'),
           amount: start,
           stopsAt: spaceStops,
-          travelFor: (px) => (px - start) * z * h.grow,
+          travelFor: (px) => (px - start) * z * dir * follow.rate,
           reach: (travel, zm, stops, exact) =>
-            dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
+            dragValue(
+              draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel / follow.rate, zm, dir, signed),
+              stops,
+              exact,
+              signed
+            ),
           decls: (v) => previewDecls(plan, v.value, rtl),
           media: previewMedia(scope),
           unchanged: stored(
@@ -576,6 +715,8 @@ export function SpacingHandles({
       });
       for (const g of mine) {
         const r = onScreen(g.rect);
+        // A gutter a component's split divider stands in is the divider's: its gap is not offered there as well.
+        if (axis === 'x' && lead.some((s) => splitOwns(s, r, z))) continue;
         // Far enough past either end to clear a padding bar across it: half the padding bar's thickness and half this
         // bar's length.
         const past = g.pieces ? 0 : GRIP_HALF + LONG_HALF;
@@ -869,8 +1010,10 @@ export function SpacingHandles({
           amount: sizeH.start,
           stopsAt: () => sizeStops(Math.max(sizeH.start, HEIGHT_MOST), sizeH.floor ?? (sizeH.property === 'height' ? 1 : 0)),
           // A box its container centres top to bottom moves both edges: the bottom half as far as it grows.
-          travelFor: (px) => ((px - sizeH.start) * z) / sizeH.factor,
-          reach: (travel, zm, _stops, exact) => heightSizeValue(sizeH, draggedSize(sizeH.start, travel * sizeH.factor, zm, 1), exact),
+          // ...until it is the tallest of a row that grows with it, from where its bottom follows the pointer.
+          travelFor: (px) => heightTravel(sizeH, px) * z,
+          reach: (travel, zm, _stops, exact) =>
+            heightSizeValue(sizeH, Math.max(0, heightAtTravel(sizeH, travel / (zm > 0 ? zm : 1))), exact),
           decls: (v) => sizeDecls(sizeH.property, v),
           media: previewMedia(scope),
           unchanged: stored(sizeH.property, sizeH.start, true),
@@ -1034,7 +1177,7 @@ export function SpacingHandles({
     }
     return out;
   };
-  const grips = target ? gripsFor(target) : [];
+  const grips = allGrips(target);
 
   // Measured as the handles appear, and again each time the page shows a new revision while no drag is held (a change
   // to the site styles a scale is made of shows on the page only then: a page still behind it would answer with the
@@ -1071,7 +1214,9 @@ export function SpacingHandles({
     const v =
       d.grip.reach2 && !d.keyboard
         ? d.grip.reach2(d.at.x - d.x, d.at.y - d.y, d.zoom, d.at.exact, d.at.free)
-        : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact, d.keyboard ? null : gridNow.current);
+        : d.grip.share && d.at.share !== undefined
+          ? { value: d.at.share, px: d.at.share }
+          : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact, d.keyboard ? null : gridNow.current);
     if (!v) {
       // Nowhere this drag can go (a column with no share left): the page goes back, and a release saves nothing.
       if (d.value && !d.value.keep) post('spacingPreview', { drag: d.id, clear: true });
@@ -1167,8 +1312,9 @@ export function SpacingHandles({
     const s = getState();
     const st = s.snapshot?.state;
     // Read again now: the card's reach may have been chosen in the inspector since this was drawn.
-    const t = st ? handlesTarget(st, selection, chosenReach) : null;
-    const grip = t && gripsFor(t).find((g) => g.id === drawn.id);
+    const own = st ? ownTarget(st) : null;
+    const grip = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    const t = grip?.target ?? own;
     if (!st || !t || !grip || !s.snapshot) return;
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
@@ -1246,7 +1392,7 @@ export function SpacingHandles({
       value: null,
       raf: 0,
       // A change for every card shows on every card (a code placement's part on every item it is shown for).
-      desc: everyDesc(t),
+      desc: grip.desc ?? everyDesc(t),
       measured: Promise.resolve(),
       revision: s.snapshot.revision,
       opening: s.snapshot.workspaceKey,
@@ -1274,8 +1420,9 @@ export function SpacingHandles({
     if (drag.current) return null;
     const s = getState();
     const st = s.snapshot?.state;
-    const t = st ? handlesTarget(st, selection, chosenReach) : null;
-    const grip = t && gripsFor(t).find((g) => g.id === drawn.id);
+    const own = st ? ownTarget(st) : null;
+    const grip = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    const t = grip?.target ?? own;
     if (!st || !t || !grip || !s.snapshot) return null;
     const d: Drag = {
       id: Math.random().toString(36).slice(2),
@@ -1293,7 +1440,7 @@ export function SpacingHandles({
       moved: false,
       value: null,
       raf: 0,
-      desc: everyDesc(t),
+      desc: grip.desc ?? everyDesc(t),
       measured: Promise.resolve(),
       revision: s.snapshot.revision,
       opening: s.snapshot.workspaceKey,
@@ -1313,7 +1460,7 @@ export function SpacingHandles({
   /** Where a value sits along its scale: pixels, or a divider's first column's share of its pair. */
   const amountOf = (g: Grip, v: DragValue | null): number | null => {
     if (!v) return null;
-    if (g.kind !== 'split' || !g.split) return v.px;
+    if (g.kind !== 'split' || !g.split || g.share) return v.px;
     const shares = gridTemplateShares(v.value);
     const i = Number(g.id.slice('layout-split-'.length));
     return shares && shares[i] + shares[i + 1] > 0 ? shares[i] / (shares[i] + shares[i + 1]) : null;
@@ -1332,18 +1479,32 @@ export function SpacingHandles({
     if (drag.current !== d) return;
     const g = d.grip;
     const stops = d.stops ?? [];
-    const split = g.kind === 'split';
+    // A code component's split steps by whole shares, within its variable's bounds (shared/part-variables.ts).
+    const split = g.kind === 'split' && !g.share;
     const unit = split ? 0.01 : 1;
     // Where it can go: a divider keeps each column a share; a max width stays within its container; padding and gaps
     // stop at none; a margin can go below none in exact pixels, as a drag can. Exact steps go past the largest style.
     // A width, and a size, keep within what their container gives them (a height within a tall screen's).
-    const bounded = g.kind === 'width' || g.kind === 'size' || g.kind === 'corner';
+    const bounded = g.kind === 'width' || g.kind === 'size' || g.kind === 'corner' || !!g.share;
     const lo = split ? MIN_SPLIT : bounded ? g.least : g.kind === 'margin' && exact ? -Infinity : 0;
     const hi = split ? 1 - MIN_SPLIT : bounded ? g.most : exact ? Infinity : Math.max(g.most, g.amount);
     const ends = times === Infinity;
     // A step is placed where the pointer would put it, so the drag's own rules (a width's magnet, a split's rounding)
     // decide what is shown and saved, as they do for a drag. An end goes straight there, whichever way the value is
     // now: none, or the largest site style (kept as that style); a divider's ends exactly; a width its container's.
+    // A split's divider steps share by share (Home and End to its bounds), by value: its place on the page only shows it.
+    if (g.share) {
+      const from = typeof d.value?.value === 'number' ? d.value.value : g.now;
+      const to = ends ? (way > 0 ? g.most : g.least) : Math.min(g.most, Math.max(g.least, from + way * times));
+      if (to === from) {
+        if (!d.moved) release();
+        return;
+      }
+      d.moved = true;
+      d.at = { x: d.x + g.travelFor(to), y: d.y, exact: true, free: false, share: to };
+      update();
+      return;
+    }
     const exactly = ends ? split : exact;
     const reached = (amount: number) => amountOf(g, g.reach(g.travelFor(amount), d.zoom, stops, exactly));
     const past = (a: number | null, from: number) => a !== null && (way > 0 ? a > from + 1e-6 : a < from - 1e-6);
@@ -1433,8 +1594,9 @@ export function SpacingHandles({
     if (!w || e.metaKey || e.ctrlKey || (drag.current && !keying)) return;
     done();
     // A divider moves the way the arrow points: on a right-to-left page its first column is on the right.
+    // A code component's split, by its first part's side: the part on the left grows as the divider goes right.
     if (g.kind === 'split' && (k === 'ArrowLeft' || k === 'ArrowRight'))
-      return void step(e.currentTarget, g, (w[0] * (rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
+      return void step(e.currentTarget, g, (w[0] * (g.share ? g.dir : rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
     if (g.kind === 'split' && (k === 'ArrowUp' || k === 'ArrowDown')) return;
     // A grid item's edge moves the way the arrow points along it, a track at a time; the arrows across it do nothing.
     if (g.kind === 'span' && k.startsWith('Arrow')) {
@@ -1695,7 +1857,8 @@ export function SpacingHandles({
             <div
               key={g.id}
               className={`ov-space-handle ${g.kind} ${g.axis}${g.id === live?.id ? ' active' : ''}`}
-              style={{ left: g.at.x, top: g.at.y }}
+              // A split's divider can be taken anywhere along the two parts' height, its grip drawn at the middle.
+              style={{ left: g.at.x, top: g.at.y, ...(g.share ? { height: Math.max(24, g.share.line.height * z) } : {}) }}
               data-testid={g.id}
               tabIndex={0}
               role={g.kind === 'split' ? 'separator' : 'slider'}
@@ -1707,20 +1870,22 @@ export function SpacingHandles({
               aria-valuemax={Math.max(g.most, keyed && drag.current?.value ? Math.round(drag.current.value.px) : g.now)}
               aria-valuenow={
                 keyed && drag.current?.value
-                  ? Math.round(g.kind === 'split' ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px)
+                  ? Math.round(g.kind === 'split' && !g.share ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px)
                   : g.now
               }
               aria-valuetext={keyed ? live!.text : g.rest}
               onPointerDown={(e) => begin(e, g)}
               aria-describedby={
                 descId +
-                (g.kind === 'split' || g.kind === 'span'
-                  ? g.kind
-                  : g.kind === 'corner'
-                    ? 'corner'
-                    : g.kind === 'size' && !g.scale
-                      ? 'size'
-                      : 'value')
+                (g.share
+                  ? 'share'
+                  : g.kind === 'split' || g.kind === 'span'
+                    ? g.kind
+                    : g.kind === 'corner'
+                      ? 'corner'
+                      : g.kind === 'size' && !g.scale
+                        ? 'size'
+                        : 'value')
               }
               onPointerEnter={() => {
                 stay();
@@ -1749,6 +1914,9 @@ export function SpacingHandles({
           Left and right arrow keys move the divider to the next clean split, {altName} with an arrow by one percent. Enter saves, Escape
           cancels.
         </span>
+        <span id={`${descId}share`} hidden>
+          Left and right arrow keys move the divider a share. Enter saves, Escape cancels.
+        </span>
         <span id={`${descId}size`} hidden>
           Arrow keys step by {WIDTH_STEP} pixels, {altName} with an arrow by one pixel. Enter saves, Escape cancels.
         </span>
@@ -1774,7 +1942,7 @@ export function SpacingHandles({
             <span className="val">{live ? live.text : active.rest}</span>
             {moved && <span className="was">was {live!.was}</span>}
           </span>
-          {live && !live.keyboard && (
+          {live && !live.keyboard && !active.share && (
             <span className={`hint${live.exact || live.free ? ' on' : ''}`}>
               {/* A corner whose shape Shift frees says so first. */}
               {active.free &&
@@ -1802,7 +1970,8 @@ export function SpacingHandles({
           )}
           {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
           {peek === 'focus' && active.kind === 'span' && <span className="hint">Arrow keys move the edge a track</span>}
-          {peek === 'focus' && active.kind !== 'span' && (
+          {peek === 'focus' && active.share && <span className="hint">Arrow keys move the divider a share</span>}
+          {peek === 'focus' && active.kind !== 'span' && !active.share && (
             <span className="hint">
               Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
             </span>

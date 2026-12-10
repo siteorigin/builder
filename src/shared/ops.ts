@@ -1644,7 +1644,11 @@ export const OPERATION_SCHEMAS = {
     axis: z.string().optional().describe('The variant axis, when the option ID is on several.'),
     scope,
     state: styleState.optional(),
-    property: z.string().describe('Style property ID, e.g. paddingBlock, background, textStyle, gap, columns.'),
+    property: z
+      .string()
+      .describe(
+        'Style property ID, e.g. paddingBlock, background, textStyle, gap, columns, or a variable the part declares (var:<id>, a number).'
+      ),
     value: styleValue
       .nullable()
       .describe(

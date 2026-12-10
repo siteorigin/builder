@@ -54,14 +54,16 @@ const shippedJson = new WeakMap<ComponentDefinition, string>();
 
 /**
  * Whether the record at `path` in a definition is one whose members' order is part of what it says: its properties
- * and a list's or object's fields under one (the order the editor offers them in), its parts, slots and UI state, its
- * variant axes and each one's options, and each painted element's rules (a later one's styles win, in both). Found by
- * where it is, never by its name alone: a property may be called `fields` or `options` (#4613). Everything else may
- * be written in any order.
+ * and a list's or object's fields under one (the order the editor offers them in), its parts and each one's variables,
+ * slots and UI state, its variant axes and each one's options, and each painted element's rules (a later one's styles
+ * win, in both). Found by where it is, never by its name alone: a property may be called `fields` or `options` (#4613).
+ * Everything else may be written in any order.
  */
 export function definitionKeepsOrder(path: readonly string[]): boolean {
   const [top] = path;
   if (path.length === 1) return ['properties', 'parts', 'slots', 'state', 'variantAxes'].includes(top);
+  // A part's variables, in the order the Inspector offers them.
+  if (top === 'parts') return path.length === 3 && path[2] === 'variables';
   if (top === 'variantAxes') return path.length === 3 && path[2] === 'options';
   // paint.rules, paint.children.<n>.rules, and so on down.
   if (top === 'paint') {

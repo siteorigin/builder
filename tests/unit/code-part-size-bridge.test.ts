@@ -1,8 +1,9 @@
 /**
- * The page's side of a code component part's size handles (#4900), with the real preview bridge in a real browser
- * frame: a part is measured for them only when the editor says it declares a size, its report names the part and item
- * it was measured for, a drag's preview shows on that part's elements alone (never the same marker in content placed in
- * its slot, nor another placement's), on one item's or every item's, and a shape of its own is tried like its height.
+ * The page's side of a code component part's handles (#4900), with the real preview bridge in a real browser frame: a
+ * part is measured for them only when the editor says it declares a size or spacing, its report names the part and item
+ * it was measured for (and the gaps it lays its content out with), a drag's preview shows on that part's elements alone
+ * (never the same marker in content placed in its slot, nor another placement's), on one item's or every item's, and a
+ * shape of its own is tried like its height.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
@@ -39,6 +40,8 @@ ul{margin:0;padding:0}
   <div style="display:grid;height:540px;align-items:stretch"><div id="row" class="so-part--row sq" style="height:auto"></div><div></div></div>
   <div id="scroller" style="height:200px;overflow:auto"><div style="height:100px"></div><div id="kept" class="so-part--kept sq"></div><div style="height:400px"></div></div>
   <div id="twins" style="height:200px;overflow:auto;overflow-anchor:none"><div style="height:100px"></div><div id="twin" class="so-part--twin sq" style="width:100px"></div><div class="so-part--twin sq" style="width:200px"></div><div style="height:40px"></div></div>
+  <div id="actions" class="so-part--actions" style="display:flex;gap:8px;width:300px"><span id="first" style="display:block;width:50px">A</span><span id="second" style="display:block;width:50px">B</span></div>
+  <div id="split" class="so-part--split" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><div id="lhs" class="so-part--lhs" style="grid-column:auto / span var(--split, 5);height:40px"></div><div id="rhs" class="so-part--rhs" style="grid-column:auto / span calc(12 - var(--split, 5));height:60px"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -57,7 +60,7 @@ const HOST = `<!doctype html><title>host</title>
 
 const hero = (part: string) => ({ ctx: 'page:p', node: 'hero', items: '', part });
 
-describe.skipIf(!browserInstalled)('the page’s side of a code component part’s size handles (#4900)', () => {
+describe.skipIf(!browserInstalled)('the page’s side of a code component part’s handles (#4900)', () => {
   let browser: Awaited<ReturnType<typeof chromium.launch>>;
   let page: Page;
 
@@ -99,10 +102,10 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     await send('mode', { mode: 'edit' });
   });
 
-  it('measures a part only where the editor says it declares a size, and names what it measured', async () => {
+  it('measures a part only where the editor says it declares a size or spacing, and names what it measured', async () => {
     await send('track', { selected: hero('media'), hovered: null });
     expect((await lastReply('rects')).spacing).toBeNull();
-    await send('track', { selected: hero('media'), hovered: null, sizePart: true });
+    await send('track', { selected: hero('media'), hovered: null, handlesPart: true });
     const report = (await lastReply('rects')).spacing;
     expect(report).toMatchObject({ ctx: 'page:p', node: 'hero', items: '', part: 'media' });
     // As the editor reads it: the part is kept, so a report for the placement is never taken for it.
@@ -115,7 +118,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     await send('track', { selected: hero('media'), hovered: null });
     expect((await lastReply('rects')).spacing).toBeNull();
     // A box shaped by a ratio of its own, holding 150px of content: never shorter than that (and its bottom padding).
-    await send('track', { selected: hero('panel'), hovered: null, sizePart: true });
+    await send('track', { selected: hero('panel'), hovered: null, handlesPart: true });
     expect((await lastReply('rects')).spacing.layout).toMatchObject({
       box: { width: 400, height: 200 },
       size: { riseRatio: 'top', ratioLeast: 160 }
@@ -124,26 +127,26 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     await send('track', { selected: hero('copy'), hovered: null });
     expect((await lastReply('rects')).spacing).toBeNull();
     // A part laid out inline is still a picture with a size of its own.
-    await send('track', { selected: hero('inline'), hovered: null, sizePart: true });
+    await send('track', { selected: hero('inline'), hovered: null, handlesPart: true });
     expect((await lastReply('rects')).spacing).toMatchObject({ part: 'inline', layout: { box: { width: 120, height: 90 } } });
     // One item's part names its item.
     await send('track', {
       selected: { ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p%2C1' },
       hovered: null,
-      sizePart: true
+      handlesPart: true
     });
     const card = (await lastReply('rects')).spacing;
     expect(card).toMatchObject({ part: 'card', partItem: 'p%2C1' });
     expect(spacingOf(card)?.desc).toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p%2C1' });
-    // Without the part, the editor's own sizePart says nothing.
-    await send('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null, sizePart: true });
+    // Without the part, the editor's own handlesPart says nothing.
+    await send('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null, handlesPart: true });
     expect((await lastReply('rects')).spacing).not.toHaveProperty('part');
     await send('track', { selected: null, hovered: null });
   });
 
   it('finds how short a shape of its own can make a part, as the page lays it out', async () => {
     const least = async (part: string) => {
-      await send('track', { selected: hero(part), hovered: null, sizePart: true });
+      await send('track', { selected: hero(part), hovered: null, handlesPart: true });
       const { size } = (await lastReply('rects')).spacing.layout;
       return [size.riseRatio, size.ratioLeast];
     };
@@ -173,11 +176,11 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
 
   it('never moves a box it sits in that is scrolled down, trying copies of different sizes', async () => {
     // Not scrolled, a part marked on two boxes of different sizes is tried.
-    await send('track', { selected: hero('twin'), hovered: null, sizePart: true });
+    await send('track', { selected: hero('twin'), hovered: null, handlesPart: true });
     expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ riseRatio: 'top', ratioLeast: 1 });
     // Scrolled down with 40px left below, any one size tried on both would take more from the larger: not tried.
     await page.evaluate(`frames[0].document.getElementById('twins').scrollTop = 200`);
-    await send('track', { selected: hero('twin'), hovered: null, sizePart: true });
+    await send('track', { selected: hero('twin'), hovered: null, handlesPart: true });
     expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ rise: null, riseRatio: null, ratioLeast: 0 });
     expect(await page.evaluate<number>(`frames[0].document.getElementById('twins').scrollTop`)).toBe(200);
     await send('track', { selected: null, hovered: null });
@@ -196,6 +199,56 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     expect(await page.evaluate<number>(`Math.round(frames[0].document.getElementById('copy').getBoundingClientRect().width)`)).toBe(100);
     await send('spacingPreview', { drag: 'd', clear: true });
     expect(await page.evaluate<number>(`Math.round(frames[0].document.getElementById('copy').getBoundingClientRect().width)`)).toBe(400);
+  });
+
+  it('reports the gaps a part lays its content out with, and shows its padding and gap drags on it', async () => {
+    await send('track', { selected: hero('actions'), hovered: null, handlesPart: true });
+    expect((await lastReply('rects')).spacing).toMatchObject({ part: 'actions', layout: { kind: 'flex', columnGap: 8 } });
+    const left = (id: string) =>
+      page.evaluate<number>(`Math.round(frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().left)`);
+    const gapAt = async () => (await left('second')) - (await left('first'));
+    expect(await gapAt()).toBe(58);
+    await send('spacingPreview', { drag: 'd', desc: hero('actions'), media: null, decls: [['column-gap', '20px']] });
+    expect(await gapAt()).toBe(70);
+    const [before] = await heights('copy');
+    await send('spacingPreview', { drag: 'd', desc: hero('copy'), media: null, decls: [['padding-block-start', '30px']] });
+    expect(await heights('copy')).toEqual([before + 30]);
+    await send('spacingPreview', { drag: 'd', clear: true });
+    expect(await gapAt()).toBe(58);
+    expect(await heights('copy')).toEqual([before]);
+    await send('track', { selected: null, hovered: null });
+  });
+
+  it('measures the parts a split names, with the grid’s tracks, and shows a drag of its variable on its part', async () => {
+    const width = (id: string) =>
+      page.evaluate<number>(`Math.round(frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().width)`);
+    await send('track', {
+      selected: { ctx: 'page:p', node: 'hero', items: '' },
+      hovered: null,
+      handleParts: ['lhs', 'rhs', 'split', 'gone', '<x>']
+    });
+    const parts = (await lastReply('rects')).handleParts;
+    expect(Object.keys(parts).sort()).toEqual(['lhs', 'rhs', 'split']);
+    expect(parts.lhs).toMatchObject({ box: { width: 240, height: 40 }, rtl: false });
+    expect(parts.rhs.box.x - parts.lhs.box.x).toBe(250);
+    expect(parts.split.cols).toHaveLength(12);
+    expect(parts.split.cols[1][0] - parts.split.cols[0][0]).toBe(50);
+    // Nothing named, nothing measured.
+    await send('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null });
+    expect((await lastReply('rects')).handleParts).toBeUndefined();
+    // The variable a split drag writes, on its part: a number, never the theme contract's.
+    await send('spacingPreview', { drag: 'd', desc: hero('split'), media: null, decls: [['--split', '7']] });
+    expect(await width('lhs')).toBe(340);
+    const shown = () =>
+      page.evaluate<string>(`[...frames[0].document.querySelectorAll('style[data-so-spacing]')].map((s) => s.textContent).join('')`);
+    expect(await shown()).toMatch(/--split:\s*7/);
+    await send('spacingPreview', { drag: 'd', desc: hero('split'), media: null, decls: [['--split', 'calc(9)']] });
+    expect(await width('lhs')).toBe(240);
+    expect(await shown()).not.toMatch(/calc/);
+    await send('spacingPreview', { drag: 'd', desc: hero('split'), media: null, decls: [['--so-split', '7']] });
+    expect(await width('lhs')).toBe(240);
+    expect(await shown()).not.toMatch(/--so-split/);
+    await send('track', { selected: null, hovered: null });
   });
 
   it('shows a drag on one item’s part, or on every item’s, and on none for an item the page does not show', async () => {

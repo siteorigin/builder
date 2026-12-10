@@ -132,6 +132,9 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="dialog" style="height:100px;overflow:auto"><div><div data-so-ctx="page:p" data-so-node="dlgpic" style="width:200px;aspect-ratio:1/2;max-height:200px"></div></div></div>
 <div id="wrappanel" style="height:100px;overflow:auto"><div style="display:flex;flex-wrap:wrap;width:200px"><div data-so-ctx="page:p" data-so-node="wrapitem" style="width:110px;height:80px;flex:none"></div><div style="width:100px;height:80px;flex:none"></div></div></div>
 <div id="nestpanel" style="height:100px;overflow:auto"><div style="display:flex;flex-wrap:wrap;width:200px"><div style="width:fit-content;height:80px;flex:none"><div><div data-so-ctx="page:p" data-so-node="nestitem" style="width:110px;height:80px"></div></div></div><div style="width:100px;height:80px;flex:none"></div></div></div>
+<div style="width:400px"><div data-so-ctx="page:p" data-so-node="tablebtn" style="display:table;padding:0 20px">Go</div></div>
+<div style="display:flex;flex-wrap:wrap;width:400px"><a data-so-ctx="page:p" data-so-node="fitbtn" style="display:inline-flex;width:fit-content;padding:0 20px">Go</a><a style="padding:0 20px">Two</a></div>
+<div id="btnpanel" style="height:60px;overflow:auto"><div style="display:flex;flex-wrap:wrap;width:400px"><a data-so-ctx="page:p" data-so-node="pentbtn" style="display:inline-flex;width:fit-content;padding:0 20px">Go</a><a style="padding:0 20px">Two</a></div><div style="display:flex;flex-wrap:wrap;justify-content:center;width:400px"><a data-so-ctx="page:p" data-so-node="midbtn" style="padding:0 20px">Go</a></div><div dir="rtl" style="display:flex;flex-wrap:wrap;width:400px"><a data-so-ctx="page:p" data-so-node="rtlbtn" style="padding:0 20px">Go</a></div><div style="display:flex;flex-direction:row-reverse;justify-content:start;width:400px"><a data-so-ctx="page:p" data-so-node="revbtn" style="padding:0 20px">Go</a></div><div style="display:flex;flex-wrap:wrap;justify-content:space-between;width:400px"><a style="padding:0 20px">One</a><a data-so-ctx="page:p" data-so-node="lastbtn" style="padding:0 20px">Go</a></div><div style="text-align:-webkit-right;width:400px"><a data-so-ctx="page:p" data-so-node="inlbtn" style="display:inline-block;padding:0 20px">Go</a></div><div style="display:flex;width:400px"><a data-so-ctx="page:p" data-so-node="growbtn" style="flex:1;padding:0 20px">Go</a></div><div style="height:300px"></div></div>
 <div style="width:320px"><div data-so-ctx="page:p" data-so-node="minctr" style="width:200px;min-width:192px;margin:0 auto">c</div></div>
 <div style="width:220px"><div data-so-ctx="page:p" data-so-node="minpad" style="width:200px;min-width:192px;padding:0 10px">m</div></div>
 <div style="width:400px"><div data-so-ctx="page:p" data-so-node="minpct" style="min-width:98%">m</div></div>
@@ -235,7 +238,11 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
       maxHeight: null,
       unknownMaxHeight: false,
       shapeBy: 'ratio',
-      content: true
+      content: true,
+      // Not centred top to bottom; and its width sizing its content box, so its side padding widens it, from its left,
+      // one side or both.
+      slack: null,
+      padGrow: { left: 1, right: 1, both: 1 }
     });
     // Centred across a column stack; packed at the end of a row; in a right-to-left flow.
     expect(await sizeOf('mid')).toMatchObject({ anchor: 'center' });
@@ -264,7 +271,9 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
       maxHeight: null,
       unknownMaxHeight: false,
       shapeBy: null,
-      content: true
+      content: true,
+      slack: null,
+      padGrow: { left: 1, right: 1, both: 1 }
     });
     expect(await sizeOf('lead')).toEqual({
       anchor: 'left',
@@ -278,7 +287,10 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
       maxHeight: null,
       unknownMaxHeight: false,
       shapeBy: null,
-      content: true
+      content: true,
+      slack: null,
+      // Its width holds as its padding grows.
+      padGrow: { left: null, right: null, both: null }
     });
     // Pushed to the end of its row by the spare room an item before it takes (an auto margin, or growing).
     expect(await sizeOf('sib')).toMatchObject({ anchor: 'right' });
@@ -321,6 +333,32 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     expect((await lastReply('rects')).spacing.layout.width).toMatchObject({ max: null, unknownMax: true });
     await sizeOf('lead');
     expect((await lastReply('rects')).spacing.layout.width).toMatchObject({ unknownMax: false });
+  });
+
+  it('reports how a box as wide as what it holds grows with its side padding, tried or read from its row', async () => {
+    const padOf = async (node: string) => {
+      await send('track', { selected: sel(node), hovered: null });
+      return (await lastReply('rects')).spacing.layout.size.padGrow;
+    };
+    // A button in a wrapping row with room beside it, tried: its left holds, one side or both.
+    expect(await padOf('fitbtn')).toEqual({ left: 0, right: 0, both: 0 });
+    // A table as wide as what it holds, which nothing about its container says: tried, one side and both.
+    expect(await padOf('tablebtn')).toEqual({ left: 0, right: 0, both: 0 });
+    // In a box scrolled down, where no box is tried wider: read from its row. Packed at the start, centred, at the
+    // start of a right-to-left row; one that grows into its row holds its width.
+    await inFrame(`doc.getElementById('btnpanel').scrollTop = 40;`);
+    await settle();
+    expect(await padOf('pentbtn')).toEqual({ left: 0, right: 0, both: 0 });
+    expect(await padOf('midbtn')).toEqual({ left: 0.5, right: 0.5, both: 0.5 });
+    expect(await padOf('rtlbtn')).toEqual({ left: 1, right: 1, both: 1 });
+    expect(await padOf('growbtn')).toEqual({ left: null, right: null, both: null });
+    // A reversed row packed at its logical start (the left, here); the last of two spread across a row; inline at the
+    // right of its line.
+    expect(await padOf('revbtn')).toEqual({ left: 0, right: 0, both: 0 });
+    expect(await padOf('lastbtn')).toEqual({ left: 1, right: 1, both: 1 });
+    expect(await padOf('inlbtn')).toEqual({ left: 1, right: 1, both: 1 });
+    await inFrame(`doc.getElementById('btnpanel').scrollTop = 0;`);
+    await settle();
   });
 
   it('reports which way a box’s bottom goes as its height changes, and a min height the page works out (#4896)', async () => {
