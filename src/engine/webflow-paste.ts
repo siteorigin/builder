@@ -370,7 +370,8 @@ export function readWebflow(input: unknown): WebflowReading {
   };
   /**
    * One node as a block, or null when it is left out (counted) or shows nothing. A container keeps its place when it
-   * was empty in Webflow, ready to fill, but not when everything it held was left out: that would add an empty box.
+   * was empty in Webflow, ready to fill, but not when everything it held was left out (that would add an empty box),
+   * unless it shows a picture of its own.
    */
   const block = (n: RawNode): WebflowBlock | null => {
     const t = typeOf(n);
@@ -397,8 +398,9 @@ export function readWebflow(input: unknown): WebflowReading {
     }
     if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
       const children = blocksIn(n);
-      if (!children.length && kids(n).length) return null;
-      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...boxed(n), children };
+      const box = boxed(n);
+      if (!children.length && kids(n).length && !box.background) return null;
+      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...box, children };
     }
     return (void skip(reason(n)), null);
   };

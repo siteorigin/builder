@@ -118,17 +118,28 @@ const placement = (v: string) =>
 /** Every value of a shorthand that its own control takes, or null when one isn't (CSS ignores such a declaration whole). */
 const each = (values: string[] | null, prop: string) => (values?.every((v) => validateStyleValue(prop, v) === null) ? values : null);
 const LINE_WORDS = new Set<string>([...BORDER_LINES, 'none', 'hidden']);
+const WIDTH_KEYWORDS = new Set(['thin', 'medium', 'thick']);
+/** CSS's keywords for a whole value; a border they name is taken as one CSS starts with: none. */
+const WIDE_KEYWORDS = new Set(['initial', 'unset', 'inherit', 'revert', 'revert-layer']);
 /**
  * A border shorthand's width, line and colour, each as CSS sets it when the shorthand leaves it out: no line, the
  * text's colour, and a keyword's width (left unset, which no field shows). Checked once the sides are put together.
+ * Null when CSS would ignore the declaration (two colours, say), so what was said before it stands.
  */
-function borderWords(value: string): { width?: string; style: string; color: string } {
+function borderWords(value: string): { width?: string; style: string; color: string } | null {
   const out: { width?: string; style: string; color: string } = { style: 'none', color: 'currentcolor' };
-  for (const word of words(value)) {
+  const all = words(value);
+  if (all.length === 1 && WIDE_KEYWORDS.has(all[0].toLowerCase())) return out;
+  const seen = new Set<string>();
+  for (const word of all) {
     const lower = word.toLowerCase();
-    if (LINE_WORDS.has(lower)) out.style = lower;
-    else if (/^[+-]?(?:\d|\.\d)/.test(word)) out.width = word;
-    else if (!/^(?:thin|medium|thick)$/.test(lower)) out.color = word;
+    if (WIDE_KEYWORDS.has(lower)) return null;
+    const part = LINE_WORDS.has(lower) ? 'style' : /^[+-]?(?:\d|\.\d)/.test(word) || WIDTH_KEYWORDS.has(lower) ? 'width' : 'color';
+    if (seen.has(part)) return null;
+    seen.add(part);
+    if (part === 'style') out.style = lower;
+    else if (part === 'color') out.color = word;
+    else if (!WIDTH_KEYWORDS.has(lower)) out.width = word;
   }
   return out;
 }
@@ -202,14 +213,18 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
     } else if (prop === 'background-size') background.size = v;
     else if (prop === 'background-repeat') background.repeat = v;
     else if (prop === 'background-position') background.position = v;
-    else if (prop === 'border') for (const s of SIDES) border[s] = borderWords(value);
-    else if (prop === 'border-width' || prop === 'border-style' || prop === 'border-color') {
+    else if (prop === 'border') {
+      const parts = borderWords(value);
+      if (parts) for (const s of SIDES) border[s] = { ...parts };
+    } else if (prop === 'border-width' || prop === 'border-style' || prop === 'border-color') {
       const four = fourWays(value);
       const key = prop.slice(7) as 'width' | 'style' | 'color';
       if (four) SIDES.forEach((s, i) => (border[s][key] = four[i]));
     } else if (side && side[2]) border[side[1] as Side][side[2] as 'width' | 'style' | 'color'] = value;
-    else if (side) border[side[1] as Side] = borderWords(value);
-    else if (prop === 'border-radius') {
+    else if (side) {
+      const parts = borderWords(value);
+      if (parts) border[side[1] as Side] = parts;
+    } else if (prop === 'border-radius') {
       // Elliptical corners (a slash between their two radii) have no control.
       const four = splitTop(value, (ch) => ch === '/').length > 1 ? null : fourWays(value);
       if (four) CORNERS.forEach((c, i) => (radius[c] = four[i]));

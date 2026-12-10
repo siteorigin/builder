@@ -662,6 +662,7 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(webflowLook('align-items: center; grid-template-columns: 1fr 1fr', none).styles).toEqual({});
     // Space around has no control: the children are spaced out, as space between does.
     expect(webflowLook('display: flex; justify-content: space-around', none).styles).toEqual({ layout: 'row', justify: 'space-between' });
+    expect(webflowLook('display: flex; justify-content: space-evenly', none).styles).toEqual({ layout: 'row', justify: 'space-between' });
     // An H Flex is a flexbox by its type: its class's alignment and wrap count without saying so.
     expect(webflowLook('align-items: center; justify-content: center; flex-wrap: wrap', none, 'row').styles).toEqual({
       layout: 'row',
@@ -699,6 +700,11 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     // A shorthand sets what it leaves out as CSS does, for a longhand after it to finish.
     expect(webflowLook('border: solid red; border-width: 2px', none).styles).toEqual({ border: '2px solid red' });
     expect(webflowLook('border: 2px red', none).styles).toEqual({});
+    // A shorthand CSS ignores (two colours) leaves what came before; a keyword for the whole border starts it afresh.
+    expect(webflowLook('border: 1px solid #111; border: 1px solid red blue', none).styles).toEqual({ border: '1px solid #111' });
+    expect(webflowLook('border: initial; border-width: 2px; border-style: solid', none).styles).toEqual({
+      border: '2px solid currentcolor'
+    });
     expect(webflowLook('border: 2px dashed #000; border-left: none', none).styles).toEqual({
       borderBlockStart: '2px dashed #000',
       borderInlineEnd: '2px dashed #000',
@@ -740,6 +746,11 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
         (id) => urls.get(id)
       ).background
     ).toEqual({ url: GARDEN, size: 'cover', repeat: 'repeat-x', position: '20% 80%' });
+    expect(webflowLook("background-image: url('https://x.test/a.png'); background-size: cover", none).background).toEqual({
+      url: 'https://x.test/a.png',
+      size: 'cover',
+      position: '0% 0%'
+    });
     // Fitted with nothing more said, it starts at the top left corner and tiles, as CSS draws it.
     expect(webflowLook("background-image: url('https://x.test/a.png'); background-size: contain", none).background).toEqual({
       url: 'https://x.test/a.png',
@@ -826,16 +837,24 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     const r = readWebflow(
       payload(
         [
-          el('s', 'Section', ['rt', 'hero']),
+          el('s', 'Section', ['rt', 'hero', 'band']),
           el('rt', 'RichText', ['fig']),
           { _id: 'fig', tag: 'figure', classes: [], children: ['d', 'cap'], data: { tag: 'figure' } },
           { _id: 'd', tag: 'div', classes: [], children: ['img'], data: { tag: 'div' } },
           { _id: 'img', tag: 'img', classes: [], children: [], data: { tag: 'img', attr: { src: 'https://x.test/a.jpg', alt: 'A path' } } },
           { _id: 'cap', tag: 'figcaption', classes: [], children: ['ct'], data: { tag: 'figcaption' } },
           text('ct', 'The path in spring'),
-          { ...el('hero', 'Block'), classes: ['hero'] }
+          { ...el('hero', 'Block'), classes: ['hero'] },
+          // Its only image names no picture, but it shows one of its own.
+          { ...el('band', 'Block', ['bi']), classes: ['band'] },
+          el('bi', 'Image', [], { attr: { src: '/relative.jpg' } })
         ],
-        { styles: [{ _id: 'hero', name: 'Hero', comb: '', styleLess: 'background-image: @img_gone; padding-top: 8px' }] }
+        {
+          styles: [
+            { _id: 'hero', name: 'Hero', comb: '', styleLess: 'background-image: @img_gone; padding-top: 8px' },
+            { _id: 'band', name: 'Band', comb: '', styleLess: "background-image: url('https://x.test/band.jpg')" }
+          ]
+        }
       )
     );
     if (!r.ok) throw new Error(r.error);
@@ -858,12 +877,19 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
               }
             ]
           },
-          { kind: 'container', primitive: 'stack', name: 'Hero', styles: { paddingBlockStart: '8px' }, children: [] }
+          { kind: 'container', primitive: 'stack', name: 'Hero', styles: { paddingBlockStart: '8px' }, children: [] },
+          {
+            kind: 'container',
+            primitive: 'stack',
+            name: 'Band',
+            background: { url: 'https://x.test/band.jpg', size: 'tile' },
+            children: []
+          }
         ]
       }
     ]);
-    expect(webflowImages(r.blocks)).toEqual(['https://x.test/a.jpg']);
-    expect(r.skipped).toEqual({ image: 1 });
+    expect(webflowImages(r.blocks)).toEqual(['https://x.test/a.jpg', 'https://x.test/band.jpg']);
+    expect(r.skipped).toEqual({ image: 2 });
   });
 
   it('refuses a copy whose pictures would take more changes than a paste makes', () => {

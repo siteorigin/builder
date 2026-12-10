@@ -170,17 +170,41 @@ export async function pasteWebflow(
   // The pictures are in Assets: what is left is the section's own change, which nothing calls off once it is sent.
   if (urls.length && !remote) onImages?.(0);
   const why = remote ? 'a collaborator in a live session can’t add images to Assets' : brought.problem;
-  // Planned on the project as it is now, with its new pictures: the paste goes where Insert would put it now. The
+  // Planned on the project as it is now, with its new pictures, and only where the author was shown it would go. The
   // project may move on before it lands (the pictures' own copies arrive as a change of their own): it is planned
-  // again on the project's own copy, up to twice.
+  // again on the project's own copy, up to twice. All of it counts as a save in flight, between its tries too, so
+  // saving or leaving the project waits for it.
+  const shown = JSON.stringify([early.at, early.where]);
+  let landed!: (o: ApplyOutcome) => void;
+  trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
+  setState({ pendingSave: getState().pendingSave + 1 });
+  try {
+    return await addSection(read, brought.assets, why, { opening, shown, remote, signal });
+  } finally {
+    setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
+    // A section not added says so beside the paste target, or the project's refusal says why.
+    landed({ ok: true });
+  }
+}
+
+/** The tries of pasteWebflow's own change: see there. */
+async function addSection(
+  read: Extract<ReturnType<typeof readWebflow>, { ok: true }>,
+  brought: Map<string, string>,
+  why: string | undefined,
+  { opening, shown, remote, signal }: { opening: string; shown: string; remote: boolean; signal: AbortSignal }
+): Promise<{ added: true } | { added: false; error?: string }> {
   let snap: ProjectSnapshot | null = getState().snapshot;
-  for (let tries = 0; snap && snap.workspaceKey === opening && still(opening); tries++) {
+  for (let tries = 0; ; tries++) {
+    if (signal.aborted || !snap || snap.workspaceKey !== opening || !still(opening)) return { added: false };
     const place = webflowPlace(snap);
     if (!place.at) return { added: false, error: place.reason };
+    if (JSON.stringify([place.at, place.where]) !== shown)
+      return { added: false, error: 'Where the section would go has changed. Check where it goes now, then paste it again.' };
     const assets = snap.state.assets.assets;
     const lost = new Set((snap.missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId));
     const placed = placeWebflowImages(read.blocks, (url) => {
-      const id = brought.assets.get(url);
+      const id = brought.get(url);
       return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' && !lost.has(id) ? id : undefined;
     });
     if (!placed.blocks.length)
@@ -203,6 +227,7 @@ export async function pasteWebflow(
     if (added) return { added: true };
     if (!stale) return { added: false };
     snap = await api.project.snapshot().catch(() => null);
+    if (!snap && !signal.aborted && still(opening))
+      return { added: false, error: 'The section wasn’t added: the project couldn’t be checked again. Paste it again.' };
   }
-  return { added: false };
 }

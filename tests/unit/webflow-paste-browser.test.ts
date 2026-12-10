@@ -39,6 +39,16 @@ const ENTRY = [
   '  snapshot: () => useStore.getState().snapshot,',
   // A change of the project's own this window hears of: the revision moves on.
   '  bump: () => useStore.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } })),',
+  "  select: (nodeId) => useStore.setState((s) => ({ selection: { owner: { kind: 'page', id: s.pageId }, instancePath: [], nodeId } })),",
+  // A collaborator's deletion of a node on the page this window shows.
+  '  drop: (id) => useStore.setState((s) => {',
+  '    const page = s.snapshot.state.pages[s.pageId];',
+  '    const nodes = { ...page.nodes };',
+  '    delete nodes[id];',
+  '    return { snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, [s.pageId]: { ...page, nodes, rootIds: page.rootIds.filter((r) => r !== id) } } } } };',
+  '  }),',
+  // The import's picture is in Assets, its original file gone from the project's folder.
+  '  lose: (assetId) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, missingAssets: [{ assetId, original: true, variants: [], damaged: [] }] } })),',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // A record the import added, reaching this window as the next snapshot brings it.
   '  addAsset: (a) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1, state: { ...s.snapshot.state, assets: { ...s.snapshot.state.assets, assets: { ...s.snapshot.state.assets.assets, [a.id]: a } } } } })),',
@@ -76,7 +86,8 @@ const BRIDGE = `
         window.revisions.push(args[0].expectedRevision);
         if (window.stale > 0) {
           window.stale--;
-          window.so.bump();
+          if (window.dropOnStale) window.so.drop(window.dropOnStale);
+          else window.so.bump();
           return Promise.resolve({ ok: false, error: { code: 'STALE_REVISION', message: 'The project has changed.' } });
         }
         return Promise.resolve({ ok: true, revision: 2, entryId: 'e1', results: args[0].operations.map((op) => ({ nodeId: op.newNodeId })) });
@@ -103,8 +114,10 @@ const BRIDGE = `
         window.imported.push(args);
         const files = args[0].map((p, i) => ({ path: p, assetId: 'a_' + window.imported.length + '_' + i }));
         setTimeout(() => {
-          for (const f of files)
+          for (const f of files) {
             window.so.addAsset({ id: f.assetId, name: 'Garden', file: 'static/assets/' + f.assetId + '.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: f.assetId, kind: 'image', createdAt: 'now' });
+            if (window.lostFiles) window.so.lose(f.assetId);
+          }
         }, 100);
         return Promise.resolve({ ok: true, assetIds: files.map((f) => f.assetId), files });
       }
@@ -316,5 +329,35 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     await expect.poll(modal).toBe(null);
     await expect.poll(async () => (await toasts()).join(' ')).toMatch(/^Added /);
     expect((await toasts()).join(' ')).not.toMatch(/Choose again/);
+  });
+
+  it('adds nothing when where the section goes changes before a try lands, rather than putting it somewhere else', async () => {
+    const state = createStarterState('blank', 'Paste', false);
+    const home = state.pages[state.site.homePageId];
+    home.nodes.n_target = { id: 'n_target', kind: 'element', tag: 'section', name: 'Target', children: [] } as never;
+    home.rootIds = [...home.rootIds, 'n_target'];
+    await mount(state);
+    await page.evaluate(() => (globalThis as unknown as { so: { select: (id: string) => void } }).so.select('n_target'));
+    await field().waitFor();
+    // The node the section goes beside is deleted as the first try is sent.
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { stale: number; dropOnStale: string };
+      w.stale = 1;
+      w.dropOnStale = 'n_target';
+    });
+    await paste({ 'application/json': FIXTURE });
+    await dialog().getByText('Where the section would go has changed. Check where it goes now, then paste it again.').waitFor();
+    expect(await applied()).toHaveLength(1);
+  });
+
+  it('leaves out a picture already in Assets whose file is missing, rather than showing a broken image', async () => {
+    await mount(createStarterState('blank', 'Paste', false));
+    await field().waitFor();
+    await page.evaluate(() => ((globalThis as unknown as { lostFiles: boolean }).lostFiles = true));
+    await paste({ 'application/json': FIXTURE });
+    await expect.poll(async () => (await applied()).length).toBe(1);
+    const [ops] = await applied();
+    expect(ops.some((op) => op.type === 'node.insert' && op.primitive === 'image')).toBe(false);
+    await expect.poll(async () => (await toasts()).join(' ')).toMatch(/An image couldn’t be added to Assets, so it was left out\./);
   });
 });
