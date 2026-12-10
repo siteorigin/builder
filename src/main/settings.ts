@@ -284,7 +284,7 @@ export async function loadSettings(): Promise<SettingsFile> {
 }
 
 let writes: Promise<void> = Promise.resolve();
-/** Recent-project renames made in the settings, and how many of them a finished write has put on disk. */
+/** Recent-project renames (and recorded releases) made in the settings, and how many a finished write has put on disk. */
 let renames = 0;
 let renamesSaved = 0;
 
@@ -512,7 +512,14 @@ export async function setExternalEditor(editor: ExternalEditor): Promise<AppSett
  * from another working copy of the same project when the author finds where a missing entry went (#1541). It stays in
  * the main process.
  */
-type RecentEntry = RecentProject & { folderId?: string };
+type RecentEntry = RecentProject & {
+  folderId?: string;
+  /**
+   * The release of its theme the project's theme lock recorded when it was last opened (#5350), by the theme's ID and
+   * the release's digest: what keeps that release for it while its folder can't be read (a drive not connected now).
+   */
+  themeRelease?: { id: string; digest: string };
+};
 
 const MAX_RECENTS = 20;
 const MANIFEST = 'siteorigin.project.json';
@@ -580,7 +587,13 @@ function withPin<T extends RecentProject>(r: T, pinned: boolean): T {
  * project leaves that entry as it was, never pushed off the end of the list by this opening. A pinned project stays pinned when it is opened again, and when
  * its moved folder takes over its missing entry (#259); opening it takes no other project off the list.
  */
-export async function addRecent(dir: string, name: string, projectId: string, replaces?: string) {
+export async function addRecent(
+  dir: string,
+  name: string,
+  projectId: string,
+  replaces?: string,
+  themeRelease?: { id: string; digest: string } | null
+) {
   const s = await loadSettings();
   // An older entry may name the same folder through a link: each entry's folder is resolved once, so the entries
   // dropped are exactly the ones whose pin is looked at.
@@ -588,7 +601,14 @@ export async function addRecent(dir: string, name: string, projectId: string, re
   const same = s.recents.filter((r) => r.dir === dir || canonicalDir(r.dir) === real);
   let rest = s.recents.filter((r) => !same.includes(r));
   const folderId = folderIdentity(dir);
-  const entry: RecentEntry = { dir, name, openedAt: new Date().toISOString(), projectId, ...(folderId ? { folderId } : {}) };
+  const entry: RecentEntry = {
+    dir,
+    name,
+    openedAt: new Date().toISOString(),
+    projectId,
+    ...(folderId ? { folderId } : {}),
+    ...(themeRelease ? { themeRelease: { id: themeRelease.id, digest: themeRelease.digest } } : {})
+  };
   // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it.
   let pinned = same.some((r) => r.pinned === true && r.projectId === projectId);
   let old = replaces === undefined ? undefined : rest.find((r) => r.dir === replaces);
@@ -698,6 +718,34 @@ export async function renameRecent(dir: string, name: string) {
   await saveSettings();
 }
 
+/**
+ * Record the release of its theme a listed project now uses (#5350): what keeps that release kept for it while its
+ * folder can't be read (recentThemeReleases), as the project's theme changes while it is open. None for a theme the app
+ * ships, which pins no release.
+ */
+export async function setRecentThemeRelease(dir: string, pin: { id: string; digest: string } | null) {
+  const s = await loadSettings();
+  // The entry the project was listed under, by its own folder first: resolving every entry's folder could wait on a share.
+  let at = s.recents.findIndex((r) => r.dir === dir);
+  if (at < 0) {
+    const real = canonicalDir(dir);
+    at = s.recents.findIndex((r) => canonicalDir(r.dir) === real);
+  }
+  if (at < 0) return;
+  const was = s.recents[at].themeRelease;
+  if (was?.id !== pin?.id || was?.digest !== pin?.digest) {
+    s.recents = s.recents.map((r, i) => {
+      if (i !== at) return r;
+      const { themeRelease: _, ...rest } = r;
+      return pin ? { ...rest, themeRelease: { id: pin.id, digest: pin.digest } } : rest;
+    });
+    renames++;
+  }
+  // Recorded already: written again only while an earlier write of the list failed or hasn't finished, as a rename is.
+  else if (renamesSaved >= renames) return;
+  await saveSettings();
+}
+
 /** Whether a listed project's folder no longer holds it, checked without blocking: a folder on a share that has stopped
  *  answering holds up its own entry, never every request. */
 const listedMissing = (dir: string) =>
@@ -790,7 +838,7 @@ export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
   return Promise.all(
-    s.recents.map(async ({ folderId: _kept, ...r }) => {
+    s.recents.map(async ({ folderId: _kept, themeRelease: _release, ...r }) => {
       const missing = await listedMissing(r.dir);
       // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
       const [description, icon, layout] = missing
@@ -805,6 +853,51 @@ export async function recents(): Promise<RecentProject[]> {
       };
     })
   );
+}
+
+/** The most of a theme lock read to learn which release it records: a lock that holds more is none this app wrote. */
+const MAX_THEME_LOCK_BYTES = 4 * 1024 * 1024;
+/** How long a recent project's theme lock is waited for: collection runs while theme changes and openings wait for it. */
+const THEME_LOCK_READ_MS = 2000;
+
+/**
+ * The releases of their themes the projects on the recent list record (#5350), each as its theme lock records it on
+ * disk now, or as it did when the project was last opened when the lock isn't there or can't be read: what keeps a
+ * release kept for a project (packs/kept-releases.ts). `settled` is false when a lock didn't answer in time (a share
+ * that doesn't respond), so its project may use another release than it recorded, or when the settings themselves
+ * couldn't be read: no release should go on the word of these pins then.
+ */
+export async function recentThemeReleases(): Promise<{ pins: { id: string; digest: string }[]; settled: boolean }> {
+  const s = await loadSettings();
+  // Settings that couldn't be read hold no recent projects of their own: not that there are none.
+  if (unread) return { pins: [], settled: false };
+  let settled = true;
+  const pins = await Promise.all(
+    s.recents.map(async (r): Promise<{ id: string; digest: string }[]> => {
+      const recorded =
+        r.themeRelease && typeof r.themeRelease.id === 'string' && typeof r.themeRelease.digest === 'string' ? [r.themeRelease] : [];
+      // The project's own theme lock when it can be read and names a theme, so a project updated since keeps only the
+      // release it uses now. Not there, not readable in time (a drive that isn't connected, a share that doesn't answer),
+      // or damaged: what it recorded when it was last opened stands for it.
+      const read = async (): Promise<{ id: string; digest: string }[] | null> => {
+        const file = join(r.dir, 'siteorigin', 'theme-lock.json');
+        const st = await fs.lstat(file);
+        if (!st.isFile() || st.size > MAX_THEME_LOCK_BYTES) return null;
+        const theme = (JSON.parse(await fs.readFile(file, 'utf8')) as { theme?: { id?: unknown; digest?: unknown } } | null)?.theme;
+        if (typeof theme?.id !== 'string') return null;
+        // A theme with no digest (one the app ships) pins no release; a digest that is none is a damaged lock.
+        if (theme.digest === undefined) return [];
+        return typeof theme.digest === 'string' && /^[0-9a-f]{64}$/.test(theme.digest) ? [{ id: theme.id, digest: theme.digest }] : null;
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'late'>((done) => (timer = setTimeout(() => done('late'), THEME_LOCK_READ_MS)));
+      const onDisk = await Promise.race([read().catch(() => null), late]);
+      clearTimeout(timer);
+      if (onDisk === 'late') settled = false;
+      return onDisk === 'late' ? recorded : (onDisk ?? recorded);
+    })
+  );
+  return { pins: pins.flat(), settled };
 }
 
 /** The most of an icon a card reads: the 180px PNG every save draws is a small fraction of this. */

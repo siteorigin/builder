@@ -87,8 +87,12 @@ export async function loadCliThemes(sources: CliThemeSources): Promise<void> {
         `--themes-dir names ${installed}, which is one theme release: name the folder it is in, which holds each release in a folder of its own.`
       );
   }
-  const { packs, refused, shipped, committed } = await loadPacks(roots);
-  registerPacks(packs.map((p) => p.pack));
+  const { packs, kept, refused, shipped, committed } = await loadPacks(roots);
+  // With the releases the app keeps for the projects that adopted them (#5350), found only by their exact release.
+  registerPacks(
+    packs.map((p) => p.pack),
+    kept.map((p) => p.pack)
+  );
   // Only read, never put right here: the app may be installing a theme now, and recovers one cut short as it starts.
   // Only in the app's own folder: one named with --themes-dir is no folder the app puts right.
   const names = sources.themesDir === undefined ? await fs.readdir(installed).catch(() => [] as string[]) : [];

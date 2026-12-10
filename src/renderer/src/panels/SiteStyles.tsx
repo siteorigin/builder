@@ -1376,7 +1376,9 @@ function ThemeCard({
             ? 'The site’s record of its theme version is damaged: restore siteorigin/theme-lock.json from the copy the site was made with.'
             : lock && comparePackVersions(theme.version, lock.version) < 0
               ? `The site was made with version ${lock.version} of this theme, and the installed copy is the older ${theme.version}. Install ${lock.version} or a newer version, then open the project again.`
-              : 'The installed copy isn’t the one the site was made with: reinstall that copy, then open the project again.';
+              : lock && comparePackVersions(theme.version, lock.version) > 0
+                ? `The site was made with version ${lock.version} of this theme, which isn’t on this computer, and the newer ${theme.version} is installed. Download ${lock.version}, or update the site to ${theme.version}, in Project health.`
+                : 'The installed copy isn’t the one the site was made with: reinstall that copy, then open the project again.';
   const kept = changedCount
     ? `Your content and the ${plural(changedCount, 'style', 'styles')} you changed are kept.`
     : 'Your content and any style changes are kept.';

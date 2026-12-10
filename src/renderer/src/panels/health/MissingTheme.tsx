@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { ArrowUpCircle, Download, RefreshCw } from 'lucide-react';
 import type { MissingThemeOffer, ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { api, toast } from '../../store';
 import { formatBytes } from '../../lib/storage';
@@ -15,6 +15,8 @@ interface Downloads {
     opening: string;
     requestId: string;
     progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'> | null;
+    /** An update to the release installed (#5350): nothing is downloaded, and there is nothing to cancel. */
+    updating?: true;
   } | null;
   failed: { opening: string; message: string } | null;
 }
@@ -33,18 +35,21 @@ function progressText(p: NonNullable<Downloads['running']>['progress']): string 
   return p.total > 0 ? `Downloading… ${Math.min(100, Math.floor((p.received / p.total) * 100))}%` : 'Downloading…';
 }
 
-/** Download the release `version` (`digest`) for `opening`, which reopens it to edit; `retry` asks for the offer again. */
-async function download(opening: string, version: string, digest: string, retry: () => void) {
+/**
+ * Download the release `version` (`digest`) for `opening`, which reopens it to edit; `retry` asks for the offer again.
+ * With `updating`, the project is updated to that release, installed already, as it reopens (#5350).
+ */
+async function download(opening: string, version: string, digest: string, retry: () => void, updating = false) {
   if (downloads.running) return;
   const requestId = `missing-theme-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  update({ running: { opening, requestId, progress: null }, failed: null });
+  update({ running: { opening, requestId, progress: null, ...(updating ? { updating: true as const } : {}) }, failed: null });
   // Heard for as long as the download runs, whether Project health stays open or not.
   const off = api.on('packs:installProgress', (p) => {
     const { running } = downloads;
     if (running && p.requestId === running.requestId) update({ running: { ...running, progress: p } });
   });
   try {
-    const r = await api.project.installMissingTheme(opening, { requestId, version, digest });
+    const r = await api.project.installMissingTheme(opening, { requestId, version, digest, ...(updating ? { update: true } : {}) });
     if (r.ok || r.canceled) return;
     update({ failed: { opening, message: r.message } });
     // Installed but not reopened, or the catalog changed: what it offers now is asked for again.
@@ -108,9 +113,9 @@ export function MissingTheme({ opening }: { opening: string }) {
     return (
       <div className="missing-theme" data-missing-theme="running">
         <span className="grow" role="status">
-          <Spinner /> {progressText(mine.progress)}
+          <Spinner /> {mine.updating ? 'Updating the project…' : progressText(mine.progress)}
         </span>
-        {mine.progress?.phase !== 'installing' && (
+        {!mine.updating && mine.progress?.phase !== 'installing' && (
           <button ref={cancelRef} className="btn btn-sm" onClick={() => void api.app.cancelCatalogueThemeInstall(mine.requestId)}>
             Cancel
           </button>
@@ -164,13 +169,33 @@ export function MissingTheme({ opening }: { opening: string }) {
         </button>
       </div>
     );
+  if (offer.state === 'update')
+    return (
+      <div className="missing-theme" data-missing-theme="update">
+        <div className="grow">
+          <p>
+            {`${offer.reason} ${offer.name} ${offer.version}, a newer release, is installed: the project can be updated to use it. Its site-wide styling then comes from ${offer.version}, and the project reopens to edit.`}
+          </p>
+          {status}
+        </div>
+        <button
+          ref={actionRef}
+          className="btn btn-sm btn-primary"
+          disabled={!!now.running}
+          onClick={() => void download(opening, offer.version, offer.digest, retry, true)}
+        >
+          <ArrowUpCircle aria-hidden="true" />
+          Update to {offer.version}
+        </button>
+      </div>
+    );
   return (
     <div className="missing-theme" data-missing-theme="download">
       <div className="grow">
         <p>
           {offer.exact
             ? `${offer.name} ${offer.version}, the release this project was made with, can be downloaded from the theme catalog (${formatBytes(offer.size)}). The project then reopens to edit.`
-            : `${offer.instead} ${offer.name} ${offer.version}, a newer release, can be downloaded in its place (${formatBytes(offer.size)}). The project then reopens to edit.`}
+            : `${offer.instead} ${offer.name} ${offer.version}, a newer release, can be downloaded in its place (${formatBytes(offer.size)}), and the project updated to use it. Its site-wide styling then comes from ${offer.version}, and the project reopens to edit.`}
         </p>
         {status}
       </div>
@@ -181,7 +206,7 @@ export function MissingTheme({ opening }: { opening: string }) {
         onClick={() => void download(opening, offer.version, offer.digest, retry)}
       >
         <Download aria-hidden="true" />
-        Download {offer.name} {offer.version}
+        {offer.exact ? `Download ${offer.name} ${offer.version}` : `Download and update to ${offer.version}`}
       </button>
     </div>
   );

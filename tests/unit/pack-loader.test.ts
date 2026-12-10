@@ -2,8 +2,20 @@
  * Loading theme packs from disk: valid releases load from the app's resources and the person's packs folder,
  * and a malformed or unsafe one is refused whole with a reason, while the others still load.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
@@ -28,7 +40,15 @@ import {
   shippedPackCode
 } from '../../src/main/packs/installed';
 import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
-import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
+import { defaultTheme, findTheme, listThemes, registerPacks, themeRelease } from '@catalogue/index';
+import {
+  dropKeptRelease,
+  dropUnneededKept,
+  keepRelease,
+  keptReleaseFolders,
+  recoverInstalls,
+  unneededSince
+} from '../../src/main/packs/install-recovery';
 import { createStarterState } from '@catalogue/starters';
 import { copyEditableLookup } from '@engine/copy-editor';
 import { FOUNDATION_PAINT } from './fixtures/foundation-paint';
@@ -3065,5 +3085,405 @@ describe('first-party releases (#4981)', () => {
     expect((await loadPacks([bundledRoot(committed), user(mine)])).packs.map((p) => [p.pack.id, p.pack.firstParty])).toEqual([
       ['aurora', true]
     ]);
+  });
+});
+
+describe('earlier releases kept for the projects that adopted them (#5350)', () => {
+  /** `dir` (a release of `id`) as a .sopack file in `out`. */
+  async function sopackOf(dir: string, id: string, out: string): Promise<string> {
+    const entries = readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => {
+        const abs = join(e.parentPath, e.name);
+        return { name: `${id}/${relative(dir, abs).split(sep).join('/')}`, data: readFileSync(abs) };
+      });
+    writeFileSync(out, await zipEntries(entries));
+    return out;
+  }
+  /** Studio at `version`, with its own base stylesheet, as a .sopack file, and its digest. */
+  async function studioFile(version: string, css: string): Promise<{ file: string; digest: string }> {
+    const src = tmp();
+    const dir = await release(src);
+    edit(dir, (m) => {
+      m.version = version;
+      m.baseCss = css;
+      for (const c of m.components) if (c.provenance) c.provenance.packVersion = version;
+    });
+    return {
+      file: await sopackOf(dir, 'studio', join(src, `studio-${version}.sopack`)),
+      digest: sha(readFileSync(join(dir, 'pack.json')))
+    };
+  }
+  const keptDir = (themes: string, digest: string) => join(themes, '.releases', 'studio', digest, 'studio');
+  afterEach(async () => {
+    await restorePacks();
+  });
+
+  it('keeps the release a newer one replaces, loads it beside it, and finds it only by its exact release', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const newer = await studioFile('1.1.0', 'body { color: red; }');
+    const third = await studioFile('1.2.0', 'body { color: blue; }');
+    const fourth = await studioFile('1.3.0', 'body { color: green; }');
+    const themes = tmp();
+    expect(await installPackFile(older.file, themes, new Set())).toMatchObject({ ok: true, replaced: null });
+    const asked: string[] = [];
+    const keep = (id: string, digest: string) => (asked.push(`${id} ${digest}`), true);
+    expect(await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.0.0', keep })).toMatchObject({
+      ok: true,
+      version: '1.1.0',
+      replaced: '1.0.0'
+    });
+    expect(asked).toEqual([`studio ${older.digest}`]);
+    expect(manifestOf(join(themes, 'studio')).version).toBe('1.1.0');
+    expect(manifestOf(keptDir(themes, older.digest)).version).toBe('1.0.0');
+    // Nothing else is left in the themes folder: no release moved aside, no staging.
+    expect(readdirSync(themes).sort()).toEqual(['.releases', 'studio']);
+    const catalogue = await loadInstalledPacks([user(themes)]);
+    expect(catalogue.refused).toEqual([]);
+    expect(catalogue.packs.map((p) => [p.id, p.version])).toEqual([['studio', '1.1.0']]);
+    expect(catalogue.kept.map((p) => [p.id, p.version, p.digest])).toEqual([['studio', '1.0.0', older.digest]]);
+    expect(findTheme('studio')?.version).toBe('1.1.0');
+    expect(listThemes().map((t) => t.id)).toEqual(['studio']);
+    const kept = themeRelease('studio', older.digest)!;
+    expect(kept).toMatchObject({ version: '1.0.0', baseCss: 'body { color: teal; }', source: 'user' });
+    expect(themeRelease('studio', newer.digest)).toBe(findTheme('studio'));
+    // Its files are read from where it is kept, as validated; the current release's from its own folder.
+    const font = kept.fonts[0].faces[0].file;
+    expect(await readPackFile('studio', font, older.digest)).toEqual(readFileSync(join(keptDir(themes, older.digest), font)));
+    expect(await readPackFile('studio', font)).toEqual(readFileSync(join(themes, 'studio', font)));
+    expect(await readPackFile('studio', font, newer.digest)).toEqual(readFileSync(join(themes, 'studio', font)));
+    await expect(readPackFile('studio', font, 'f'.repeat(64))).rejects.toThrow(/has no file/);
+    // The same release installed again is not kept a second time, and one the caller lets go (withdrawn) is deleted.
+    expect(await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.1.0', keep: () => true })).toMatchObject({
+      ok: true
+    });
+    expect(readdirSync(join(themes, '.releases', 'studio'))).toEqual([older.digest]);
+    expect(await installPackFile(third.file, themes, new Set(), { installedVersion: () => '1.1.0', keep: () => false })).toMatchObject({
+      ok: true
+    });
+    expect(readdirSync(join(themes, '.releases', 'studio'))).toEqual([older.digest]);
+    // Not asked to keep it (the command line, a folder named with --themes-dir), the release replaced is deleted.
+    expect(await installPackFile(fourth.file, themes, new Set(), { installedVersion: () => '1.2.0' })).toMatchObject({ ok: true });
+    expect(readdirSync(join(themes, '.releases', 'studio'))).toEqual([older.digest]);
+    // Removing the theme removes every release of it kept for projects.
+    expect(await removeInstalledPack('studio', themes)).toEqual({ ok: true });
+    expect(readdirSync(themes)).toEqual(['.releases']);
+    expect(readdirSync(join(themes, '.releases'))).toEqual([]);
+    expect((await loadInstalledPacks([user(themes)])).kept).toEqual([]);
+  });
+
+  it('puts a release a project adopted beside a newer one installed, which stays the theme’s', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const newer = await studioFile('1.1.0', 'body { color: red; }');
+    const themes = tmp();
+    // With no release installed, beside is an ordinary install.
+    expect(await installPackFile(older.file, themes, new Set(), { beside: true })).toMatchObject({ ok: true, replaced: null });
+    expect(existsSync(join(themes, '.releases'))).toBe(false);
+    await removeInstalledPack('studio', themes);
+    expect(await installPackFile(newer.file, themes, new Set())).toMatchObject({ ok: true });
+    // An older release is refused in place of the newer, and put beside it when asked to be.
+    expect(await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.1.0' })).toMatchObject({
+      ok: false,
+      reason: 'downgrade'
+    });
+    const inUse = () => 'The open project uses this theme.';
+    expect(await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.1.0', beside: true, inUse })).toEqual({
+      ok: true,
+      id: 'studio',
+      name: expect.any(String),
+      version: '1.0.0',
+      signed: false,
+      replaced: null,
+      beside: true
+    });
+    expect(manifestOf(join(themes, 'studio')).version).toBe('1.1.0');
+    expect(manifestOf(keptDir(themes, older.digest)).version).toBe('1.0.0');
+    // A kept copy with the same manifest but a damaged file gives way to the release just verified.
+    const font = manifestOf(keptDir(themes, older.digest)).fonts[0].faces[0].file;
+    const good = readFileSync(join(keptDir(themes, older.digest), font));
+    writeFileSync(join(keptDir(themes, older.digest), font), 'damaged');
+    expect(await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.1.0', beside: true })).toMatchObject({
+      ok: true
+    });
+    expect(readFileSync(join(keptDir(themes, older.digest), font))).toEqual(good);
+    // Again: kept once. The release installed itself, asked for beside itself: nothing moves.
+    expect(await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.1.0', beside: true })).toMatchObject({
+      ok: true
+    });
+    expect(await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.1.0', beside: true })).toMatchObject({
+      ok: true
+    });
+    expect(readdirSync(join(themes, '.releases', 'studio'))).toEqual([older.digest]);
+    expect(readdirSync(themes).sort()).toEqual(['.releases', 'studio']);
+    // Withdrawn while it downloaded: refused before it is put beside.
+    rmSync(join(themes, '.releases'), { recursive: true });
+    expect(
+      await installPackFile(older.file, themes, new Set(), {
+        installedVersion: () => '1.1.0',
+        beside: true,
+        recheck: () => ({ reason: 'withdrawn', message: 'Withdrawn.' })
+      })
+    ).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(existsSync(join(themes, '.releases'))).toBe(false);
+    await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.1.0', beside: true });
+    await loadInstalledPacks([user(themes)]);
+    expect(findTheme('studio')?.version).toBe('1.1.0');
+    expect(themeRelease('studio', older.digest)?.version).toBe('1.0.0');
+  });
+
+  it('keeps a release a stopped install moved aside once its replacement is in place, and refuses a kept folder that holds another release', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const newer = await studioFile('1.1.0', 'body { color: red; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    // The app stopped after the new release went in place, before the one it replaced was kept.
+    const aside = join(themes, '.old-studio-0123456789ab');
+    const saved = join(tmp(), 'studio');
+    cpSync(join(themes, 'studio'), saved, { recursive: true });
+    await removeInstalledPack('studio', themes);
+    await installPackFile(newer.file, themes, new Set());
+    cpSync(saved, aside, { recursive: true });
+    await recoverInstalls(themes);
+    expect(readdirSync(themes).sort()).toEqual(['.releases', 'studio']);
+    expect(manifestOf(keptDir(themes, older.digest)).version).toBe('1.0.0');
+    // Stopped before the replacement went in place, it is put back as the installed release, as before.
+    cpSync(join(themes, 'studio'), aside, { recursive: true });
+    rmSync(join(themes, 'studio'), { recursive: true });
+    await recoverInstalls(themes);
+    expect(manifestOf(join(themes, 'studio')).version).toBe('1.1.0');
+    expect(existsSync(aside)).toBe(false);
+    // A kept folder must hold the release its name says: another one is refused, apart from the themes that didn't load.
+    const wrong = join(themes, '.releases', 'studio', 'a'.repeat(64), 'studio');
+    cpSync(keptDir(themes, older.digest), wrong, { recursive: true });
+    const catalogue = await loadInstalledPacks([user(themes)]);
+    expect(catalogue.refused).toEqual([]);
+    expect(catalogue.kept.map((p) => p.digest)).toEqual([older.digest]);
+    expect(themeRelease('studio', 'a'.repeat(64))).toBeUndefined();
+    // Folders that are no release's are passed over.
+    mkdirSync(join(themes, '.releases', 'studio', 'not-a-digest'), { recursive: true });
+    mkdirSync(join(themes, '.releases', 'Not An ID'), { recursive: true });
+    expect((await keptReleaseFolders(themes)).map((k) => k.digest)).toEqual([older.digest, 'a'.repeat(64)].sort());
+    // Letting a kept release go takes its folder, and the theme's once it keeps none.
+    await dropKeptRelease(themes, 'studio', 'a'.repeat(64));
+    await dropKeptRelease(themes, 'studio', older.digest);
+    expect(readdirSync(join(themes, '.releases', 'studio'))).toEqual(['not-a-digest']);
+    expect(readdirSync(themes).filter((n) => n.startsWith('.gone-'))).toEqual([]);
+  });
+
+  it('keeps a release in place of a damaged copy, never through a link, and takes a theme’s folder once it keeps none', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    const copy = () => {
+      const dir = join(themes, `.copy-${Math.random().toString(16).slice(2)}`);
+      cpSync(join(themes, 'studio'), dir, { recursive: true });
+      return dir;
+    };
+    // A damaged copy where the release goes makes way for it.
+    mkdirSync(keptDir(themes, older.digest), { recursive: true });
+    writeFileSync(join(keptDir(themes, older.digest), 'pack.json'), '{"id":"studio"}');
+    expect(await keepRelease(themes, 'studio', copy(), older.digest)).toBe(true);
+    expect(sha(readFileSync(join(keptDir(themes, older.digest), 'pack.json')))).toBe(older.digest);
+    // So does the same release kept before, its manifest whole and a file of it gone: the copy that just loaded replaces it.
+    const file = readdirSync(keptDir(themes, older.digest)).find((n) => n !== 'pack.json' && !n.startsWith('.'))!;
+    rmSync(join(keptDir(themes, older.digest), file), { recursive: true });
+    const again = copy();
+    expect(await keepRelease(themes, 'studio', again, older.digest)).toBe(true);
+    expect(existsSync(again)).toBe(false);
+    expect(existsSync(join(keptDir(themes, older.digest), file))).toBe(true);
+    expect(sha(readFileSync(join(keptDir(themes, older.digest), 'pack.json')))).toBe(older.digest);
+    // A digest that isn't one, or a release with another ID's name: nothing kept.
+    expect(await keepRelease(themes, 'studio', copy(), 'not-a-digest')).toBe(false);
+    expect(await keepRelease(themes, 'Studio', copy(), older.digest)).toBe(false);
+    // The theme's folder of kept releases linked elsewhere: never listed, written through or deleted through.
+    const outside = tmp();
+    cpSync(join(themes, '.releases', 'studio'), join(outside, 'studio'), { recursive: true });
+    rmSync(join(themes, '.releases', 'studio'), { recursive: true });
+    symlinkSync(join(outside, 'studio'), join(themes, '.releases', 'studio'));
+    expect(await keptReleaseFolders(themes)).toEqual([]);
+    await dropKeptRelease(themes, 'studio', older.digest);
+    expect(existsSync(join(outside, 'studio', older.digest, 'studio', 'pack.json'))).toBe(true);
+    // Keeping through it is an error, so an install leaves the release it replaced aside for the next load to keep.
+    const aside = copy();
+    await expect(keepRelease(themes, 'studio', aside, 'b'.repeat(64))).rejects.toThrow(/not a folder/);
+    expect(existsSync(join(aside, 'pack.json'))).toBe(true);
+    expect(readdirSync(join(outside, 'studio'))).toEqual([older.digest]);
+    // Nor the whole store, removing the theme included.
+    rmSync(join(themes, '.releases'), { recursive: true });
+    symlinkSync(outside, join(themes, '.releases'));
+    expect(await keptReleaseFolders(themes)).toEqual([]);
+    await dropKeptRelease(themes, 'studio', older.digest);
+    expect(existsSync(join(outside, 'studio', older.digest))).toBe(true);
+    // A release of it moved aside to be kept goes with the theme, so the next load never puts it back in its place.
+    const pending = join(themes, '.old-studio-0123456789ab');
+    cpSync(join(themes, 'studio'), pending, { recursive: true });
+    expect(await removeInstalledPack('studio', themes)).toEqual({ ok: true });
+    expect(existsSync(pending)).toBe(false);
+    expect(existsSync(join(outside, 'studio', older.digest, 'studio', 'pack.json'))).toBe(true);
+    await recoverInstalls(themes);
+    expect(existsSync(join(themes, 'studio'))).toBe(false);
+    await installPackFile(older.file, themes, new Set());
+    // A digest's folder linked elsewhere in a store of its own is passed over too.
+    rmSync(join(themes, '.releases'));
+    mkdirSync(join(themes, '.releases', 'studio'), { recursive: true });
+    symlinkSync(join(outside, 'studio', older.digest), join(themes, '.releases', 'studio', older.digest));
+    expect(await keptReleaseFolders(themes)).toEqual([]);
+    // The theme's own folder goes with its last kept release.
+    rmSync(join(themes, '.releases'), { recursive: true });
+    expect(await keepRelease(themes, 'studio', copy(), older.digest)).toBe(true);
+    await dropKeptRelease(themes, 'studio', older.digest);
+    expect(readdirSync(join(themes, '.releases'))).toEqual([]);
+  });
+
+  it('lets an unneeded kept release go only once it has stayed unneeded for its grace, and a withdrawn one at once', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const withdrawn = await studioFile('1.1.0', 'body { color: navy; }');
+    const themes = tmp();
+    for (const r of [older, withdrawn]) {
+      await installPackFile(r.file, themes, new Set());
+      const copy = join(themes, `.copy-${r.digest.slice(0, 8)}`);
+      cpSync(join(themes, 'studio'), copy, { recursive: true });
+      expect(await keepRelease(themes, 'studio', copy, r.digest)).toBe(true);
+    }
+    const day = 24 * 60 * 60 * 1000;
+    // As collection does: the folders kept now, every one unneeded unless it is needed this time.
+    const collect = async (now: number, needed = false) => {
+      const folders = await keptReleaseFolders(themes);
+      const unneeded = needed ? [] : folders;
+      return dropUnneededKept(themes, { folders, unneeded, revoked: (d) => d === withdrawn.digest, now, graceMs: 30 * day });
+    };
+    const kept = async () => (await keptReleaseFolders(themes)).map((k) => k.digest);
+    const t0 = 1_800_000_000_000;
+    // The withdrawn one goes at once; the other is first found unneeded now, and stays.
+    expect(await collect(t0)).toBe(true);
+    expect(await kept()).toEqual([older.digest]);
+    expect(await collect(t0 + 29 * day)).toBe(false);
+    expect(await kept()).toEqual([older.digest]);
+    // Needed again (a lock read again, a release that loads again): its grace starts afresh the next time it isn't.
+    expect(await collect(t0 + 29 * day, true)).toBe(false);
+    expect(await collect(t0 + 31 * day)).toBe(false);
+    expect(await kept()).toEqual([older.digest]);
+    expect(await collect(t0 + 61 * day)).toBe(true);
+    expect(await kept()).toEqual([]);
+  });
+
+  it('undoes an update whose replaced release projects need can’t be kept, the earlier release back in its place', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const newer = await studioFile('1.1.0', 'body { color: navy; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    // The store isn't a folder: nothing can be kept in it.
+    writeFileSync(join(themes, '.releases'), 'not a folder');
+    const r = await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.0.0', keep: () => true });
+    expect(r).toMatchObject({ ok: false, reason: 'failed' });
+    expect((r as { message: string }).message).toMatch(/could not be kept for the projects that use it/);
+    expect(sha(readFileSync(join(themes, 'studio', 'pack.json')))).toBe(older.digest);
+    expect(readdirSync(themes).filter((n) => n.startsWith('.') && n !== '.releases')).toEqual([]);
+    // Not needed by any project (withdrawn), it goes and the update lands.
+    expect(await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.0.0', keep: () => false })).toMatchObject({
+      ok: true
+    });
+    expect(sha(readFileSync(join(themes, 'studio', 'pack.json')))).toBe(newer.digest);
+  });
+
+  it('undoes an update whose loaded predecessor’s manifest can’t be read, and lets one stand that can’t be undone', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const newer = await studioFile('1.1.0', 'body { color: navy; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    // Larger than any manifest is read: not read this time, though the release loaded.
+    truncateSync(join(themes, 'studio', 'pack.json'), 17 * 1024 * 1024);
+    const r = await installPackFile(newer.file, themes, new Set(), { installedVersion: () => '1.0.0', keep: () => true });
+    expect(r).toMatchObject({ ok: false, reason: 'failed' });
+    expect((r as { message: string }).message).toMatch(/its manifest could not be read/);
+    expect(readFileSync(join(themes, 'studio', 'pack.json')).length).toBe(17 * 1024 * 1024);
+    // The same version installed again repairs the copy in place: the unreadable one is left aside, never undone.
+    expect(await installPackFile(older.file, themes, new Set(), { installedVersion: () => '1.0.0', keep: () => true })).toMatchObject({
+      ok: true
+    });
+    expect(sha(readFileSync(join(themes, 'studio', 'pack.json')))).toBe(older.digest);
+    for (const n of readdirSync(themes).filter((n) => n.startsWith('.old-studio-'))) rmSync(join(themes, n), { recursive: true });
+    truncateSync(join(themes, 'studio', 'pack.json'), 17 * 1024 * 1024);
+    // A predecessor that didn't load (nothing to keep it for) is left aside, and the install lands.
+    expect(await installPackFile(newer.file, themes, new Set(), { keep: () => true })).toMatchObject({ ok: true });
+    expect(sha(readFileSync(join(themes, 'studio', 'pack.json')))).toBe(newer.digest);
+    expect(readdirSync(themes).filter((n) => n.startsWith('.old-studio-'))).toHaveLength(1);
+
+    // The store unusable and the earlier release unable to go back: the update stands, the earlier release aside.
+    const again = tmp();
+    await installPackFile(older.file, again, new Set());
+    writeFileSync(join(again, '.releases'), 'not a folder');
+    const rename = fsp.rename.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'rename')
+      .mockImplementation(((from: string, to: string) =>
+        /\.old-studio-/.test(String(from)) && String(to) === join(again, 'studio')
+          ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+          : rename(from, to)) as typeof fsp.rename);
+    try {
+      expect(await installPackFile(newer.file, again, new Set(), { installedVersion: () => '1.0.0', keep: () => true })).toMatchObject({
+        ok: true
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(sha(readFileSync(join(again, 'studio', 'pack.json')))).toBe(newer.digest);
+    const aside = readdirSync(again).filter((n) => n.startsWith('.old-studio-'));
+    expect(aside).toHaveLength(1);
+    expect(sha(readFileSync(join(again, aside[0], 'pack.json')))).toBe(older.digest);
+  });
+
+  it('records when a kept release was first unneeded in a file of its own, never through a link', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    const copy = join(themes, '.copy');
+    cpSync(join(themes, 'studio'), copy, { recursive: true });
+    await keepRelease(themes, 'studio', copy, older.digest);
+    const record = join(themes, '.releases', 'studio', older.digest, 'unneeded-since');
+    const outside = join(tmp(), 'target');
+    writeFileSync(outside, 'kept');
+    symlinkSync(outside, record);
+    expect(await unneededSince(themes, 'studio', older.digest, 5000)).toBe(5000);
+    expect(readFileSync(outside, 'utf8')).toBe('kept');
+    expect(readFileSync(record, 'utf8')).toBe('5000');
+    // The time recorded first stands; a damaged one, or one from a clock set ahead, is made new.
+    expect(await unneededSince(themes, 'studio', older.digest, 9000)).toBe(5000);
+    writeFileSync(record, 'soon');
+    expect(await unneededSince(themes, 'studio', older.digest, 9000)).toBe(9000);
+    writeFileSync(record, '99999');
+    expect(await unneededSince(themes, 'studio', older.digest, 9500)).toBe(9500);
+    await expect(unneededSince(themes, 'studio', 'b'.repeat(64), 9500)).rejects.toThrow(/not a folder/);
+  });
+
+  it('leaves a release moved aside whose manifest is there but can’t be read, and lets one with none go', async () => {
+    const older = await studioFile('1.0.0', 'body { color: teal; }');
+    const themes = tmp();
+    await installPackFile(older.file, themes, new Set());
+    const unreadable = join(themes, '.old-studio-0123456789ab');
+    cpSync(join(themes, 'studio'), unreadable, { recursive: true });
+    // Larger than any manifest is read: there, and not read this time.
+    truncateSync(join(unreadable, 'pack.json'), 17 * 1024 * 1024);
+    const empty = join(themes, '.old-studio-ba9876543210');
+    mkdirSync(empty);
+    await recoverInstalls(themes);
+    expect(existsSync(join(unreadable, 'pack.json'))).toBe(true);
+    expect(existsSync(empty)).toBe(false);
+    expect(await keptReleaseFolders(themes)).toEqual([]);
+    // A manifest a read can't reach at all this time (a disk error, not one that isn't there) is no manifest gone either.
+    mkdirSync(empty);
+    const lstat = fsp.lstat.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'lstat')
+      .mockImplementation(((path: Parameters<typeof lstat>[0], ...rest: unknown[]) =>
+        String(path).startsWith(empty)
+          ? Promise.reject(Object.assign(new Error('i/o error'), { code: 'EIO' }))
+          : (lstat as (...a: unknown[]) => Promise<unknown>)(path, ...rest)) as typeof fsp.lstat);
+    try {
+      await recoverInstalls(themes);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(existsSync(empty)).toBe(true);
   });
 });

@@ -31,7 +31,7 @@ import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameL
 import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
 import { publicUrl } from '@shared/public-url';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
-import { findTheme, getTheme, installedThemeRequirement, listThemes, type ThemePack } from '@catalogue/index';
+import { adoptedRelease, findTheme, getTheme, installedThemeRequirement, listThemes, type ThemePack } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
 import {
   definitionsRenderedBy,
@@ -2785,7 +2785,11 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
       .sort()
       .flatMap((id) => findTheme(id) ?? [])
       .map((t) => ({ ...data(t), components: t.components.filter((c) => used.some((d) => d.id === c.id)) }));
-    await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme: data(pack), ...(others.length ? { others } : {}) }));
+    // The release the project adopted, when a newer one of its theme is the one the pages are made with (#5350): what
+    // the sync checks the project's theme lock against.
+    const adopted = adoptedRelease(state!);
+    const kept = adopted && adopted !== pack ? { adopted: data(adopted) } : {};
+    await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme: data(pack), ...(others.length ? { others } : {}), ...kept }));
     return true;
   }
   if (there !== null) await fs.rm(file, { force: true });
@@ -3242,7 +3246,7 @@ export function isGeneratedReadme(text: string): boolean {
 function installedThemeSection(theme: { id: string; name: string; version: string }): string {
   return `## Editing in SiteOrigin Builder
 
-This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.version}, which SiteOrigin Builder needs to edit the project. Install that theme first: the same copy of ${theme.version} the project was made with, or a newer release, then open the project. Ask whoever sent you the project for the theme pack. Without it, SiteOrigin Builder opens the project read-only. Running and building the project with the commands above does not need the theme.
+This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.version}, which SiteOrigin Builder needs to edit the project. Install that theme first: the same copy of ${theme.version} the project was made with, then open the project. Ask whoever sent you the project for the theme pack. Without it, SiteOrigin Builder opens the project read-only, and offers to download ${theme.version} or to update the project to a newer release that is installed. Running and building the project with the commands above does not need the theme.
 
 `;
 }

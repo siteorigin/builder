@@ -71,7 +71,7 @@ followCatalogue(
   { current: () => api.app.catalogue(), changed: (cb) => api.on('packs:changed', cb) },
   (c) => {
     const first = !getState().packs.ready;
-    registerPacks(c.packs);
+    registerPacks(c.packs, c.kept ?? []);
     setState({ packs: { ready: true, refused: c.refused, userDir: c.userDir, devDirs: c.devDirs } });
     if (first) perfMark('launch.catalogueReceived');
     if (failedShown) {

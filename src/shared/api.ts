@@ -3713,6 +3713,11 @@ export interface PackRefusal {
 /** The theme packs loaded at startup, and those refused. */
 export interface PackCatalogue {
   packs: ThemePack[];
+  /**
+   * Earlier releases of installed themes, kept for the projects that adopted them (#5350): never listed or offered, only
+   * found by the exact release a project's theme lock records (catalogue/index.ts themeRelease).
+   */
+  kept: ThemePack[];
   refused: PackRefusal[];
   /** Where a person installs packs. */
   userDir: string;
@@ -5462,11 +5467,12 @@ export interface BuilderApi {
     /**
      * Download the release `missingTheme` offered for the project `opening` names, then reopen the project to edit it,
      * its pin checked again. `packs:installProgress` says how far the download has got under `requestId`, and
-     * `app.cancelCatalogueThemeInstall(requestId)` cancels it.
+     * `app.cancelCatalogueThemeInstall(requestId)` cancels it. With `update`, the installed release an `update` offer
+     * named (#5350) is recorded in the project's theme lock as it reopens, and nothing is downloaded.
      */
     installMissingTheme(
       opening: string,
-      request: { requestId: string; version: string; digest: string }
+      request: { requestId: string; version: string; digest: string; update?: boolean }
     ): Promise<MissingThemeInstallResult>;
     /**
      * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
