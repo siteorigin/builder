@@ -168,7 +168,7 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     const pictures = (r: NormalizedRecord) => [
       r.featuredImage,
       r.values?.photo,
-      (r.values?.shots as Array<Record<string, unknown>>)[0].pic
+      (r.values!.shots as Array<Record<string, unknown>>)[0].pic
     ];
     for (const ref of [...pictures(first), ...pictures(second)]) {
       expect(isImageRef(ref)).toBe(true);
@@ -212,8 +212,8 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
       const [before, now] = [next, after].map((st) => Object.values(st.collections.team.entries)[0]);
       const pictures = (e: typeof before) => [
         e.featuredImage,
-        (e.values?.photo as { assetId: string }).assetId,
-        (e.values?.shots as Array<{ pic: { assetId: string } }>)[0].pic.assetId
+        (e.values!.photo as { assetId: string }).assetId,
+        (e.values!.shots as Array<{ pic: { assetId: string } }>)[0].pic.assetId
       ];
       // The replaced picture is a library image of its own; the others are the ones they were.
       const changed = pictures(now).filter((id, i) => id !== pictures(before)[i]);
