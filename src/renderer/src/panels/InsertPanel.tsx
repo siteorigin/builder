@@ -1544,7 +1544,7 @@ export function InsertPanel() {
       setPeek(null);
     }
   }, [searching]);
-  // A narrow sidebar gives element tiles one column (and the grid one cell per row), so names never clip, and the
+  // A narrow sidebar gives element and section tiles one column (and the grid one cell per row), so names never clip, and the
   // header's actions become icons. The panel's own width, scrollbar included: Windows and Linux draw a scrollbar that
   // takes room (macOS overlays its own), and the sidebar at its usual width is not narrow there either. The panel stays
   // mounted while another sidebar tab shows, with no width at all: it keeps its layout then, so opening it never shows
@@ -3264,7 +3264,8 @@ export function InsertPanel() {
                 <TileGrid
                   {...(showVariants ? { bands: bandsOf(list) } : { items: list })}
                   labelledBy={`${id}-g${gi}`}
-                  className={showVariants ? 'banded' : ''}
+                  className={[showVariants && 'banded', narrow && 'list'].filter(Boolean).join(' ')}
+                  cols={narrow ? 1 : 2}
                   render={(it) =>
                     tileTip(
                       it,
