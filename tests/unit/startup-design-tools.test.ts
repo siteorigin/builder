@@ -165,13 +165,19 @@ describe('search_designs', () => {
   it('counts a short word of its own when no design has every word', () => {
     const sushi: ThemePack = {
       ...foundation,
-      siteKits: [{ ...foundation.siteKits![0], id: 'sushi', name: '寿司' }],
+      siteKits: [
+        { ...foundation.siteKits![0], id: 'sushi', name: '寿司' },
+        { ...foundation.siteKits![0], id: 'ui', name: 'UI library' }
+      ],
       defaults: { ...foundation.defaults, siteKit: 'sushi' }
     };
     const inventory = designInventory(catalogueView('fresh', [sushi]), [sushi]);
     const r = ok(call(inventory, 'search_designs', { query: '寿司 予約' }));
     expect(r.matched).toBe('some words');
     expect(keys(r.designs)).toEqual(['foundation/sushi']);
+    // A short Latin word only as a word of its own, never inside another ("quiet", "build").
+    expect(keys(ok(call(inventory, 'search_designs', { query: 'UI zeppelin' })).designs)).toEqual(['foundation/ui']);
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'bakery UI PR' })).designs)).toEqual(['harbor/bakery']);
   });
 
   it('narrows by whole tags, a kit’s own or the catalogue’s for its theme', () => {
@@ -599,7 +605,9 @@ describe('recommend_designs', () => {
       styleVariations: [
         { ...foundation.styleVariations![0], id: 'dusk', name: 'Evening' },
         { ...foundation.styleVariations![0], id: 'evening', name: 'Dusk' },
-        { ...foundation.styleVariations![0], id: 'sea', name: 'Ocean Blue' }
+        { ...foundation.styleVariations![0], id: 'sea', name: 'Ocean Blue' },
+        { ...foundation.styleVariations![0], id: 'mist-a', name: 'Mist' },
+        { ...foundation.styleVariations![0], id: 'mist-b', name: 'Mist' }
       ],
       defaults: { ...foundation.defaults, siteKit: 'cafe' }
     };
@@ -619,6 +627,11 @@ describe('recommend_designs', () => {
         .recommendations[0];
     expect(styled('ocean blue')).toMatchObject({ variation: 'sea', variationName: 'Ocean Blue' });
     expect(styled('DUSK')).toMatchObject({ variation: 'dusk', variationName: 'Evening' });
+    expect(
+      failed(
+        call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'cafe', variation: 'mist', rationale: 'Fits.' }] })
+      ).details.problems
+    ).toEqual([{ path: ['designs', 0, 'variation'], reason: 'ambiguous-name', validIds: ['mist-a', 'mist-b'] }]);
   });
 
   it('returns three designs, each its own, two of one kit in different styles among them', () => {
@@ -643,7 +656,7 @@ describe('recommend_designs', () => {
   it('takes the kit’s own style named as the kit’s own style', () => {
     // Harbor's Bakery is made in Night.
     const r = ok(
-      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', variation: 'night', rationale: 'Bread.' }] })
+      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', variation: 'NIGHT', rationale: 'Bread.' }] })
     );
     expect(r.recommendations[0]).not.toHaveProperty('variation');
     expect(r.recommendations[0]).not.toHaveProperty('variationName');

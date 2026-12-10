@@ -295,6 +295,13 @@ function searchFields(theme: InventoryTheme, kit: InventoryKit): string[] {
 }
 
 /**
+ * A query word of one or two Latin letters or digits ("UI", "3d"), found only as a word of its own: nearly every text
+ * holds it inside a longer word ("quiet"). Words in scripts written without spaces ("寿司") are found inside others.
+ */
+const SHORT_WORD = /^[\p{Script=Latin}\p{N}]{1,2}$/u;
+const WORD_BREAK = /[^\p{L}\p{N}]+/u;
+
+/**
  * Words a padded query carries that say nothing of a design ("a new website for my bakery"), never counted when no
  * design has every word, since nearly every description holds them. Only these: a short word of its own ("UI", "寿司")
  * still counts.
@@ -328,7 +335,8 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
   if (words.length) {
     const hits = (row: (typeof rows)[number], of: readonly string[]) => {
       const fields = searchFields(row.theme, row.kit);
-      return of.filter((w) => fields.some((f) => f.includes(w))).length;
+      const whole = new Set(fields.flatMap((f) => f.split(WORD_BREAK)));
+      return of.filter((w) => (SHORT_WORD.test(w) ? whole.has(w) : fields.some((f) => f.includes(w)))).length;
     };
     const every = rows.filter((row) => hits(row, words) === words.length);
     if (every.length) rows = every;
