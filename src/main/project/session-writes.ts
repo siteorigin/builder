@@ -15,7 +15,14 @@ import { frozen } from '@engine/draft';
 import { packsGeneration, themePinProblem } from '@catalogue/index';
 import { askedBranch } from './asked-branch';
 import type { WriteFailure } from './save-error';
-import { generateProject, GENERATOR_VERSION, packFileCopies, type PackFileCopy, SERVER_HOOK_FILE } from '@generator/index';
+import {
+  generateProject,
+  GENERATOR_VERSION,
+  packFileCopies,
+  type PackFileCopy,
+  ROUTE_CSS_PREFIX,
+  SERVER_HOOK_FILE
+} from '@generator/index';
 import { CUSTOM_DIR } from '@shared/component-paths';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { importsStorefront } from '@generator/storefront';
@@ -1561,9 +1568,24 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       }
     }
   }
+  // A route's stylesheet (#5314) that a route module kept as edited outside the app still imports stays, claimed, until
+  // that module is restored, so the preview and a build still find it.
+  let editedRoutes: string[] | undefined;
+  const importedByEdited = async (path: string) => {
+    if (!path.startsWith(ROUTE_CSS_PREFIX)) return false;
+    editedRoutes ??= await Promise.all(
+      [...edited].filter((p) => p.startsWith('src/routes/')).map(async (p) => (await readTextAt(safeJoin(session.dir, p)))?.text ?? '')
+    );
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return editedRoutes.some((text) => text.includes(name));
+  };
   // Remove files that are no longer generated, for good before the manifest stops claiming them.
   for (const path of new Set([...Object.keys(prev), ...Object.keys(inflight)])) {
     if (path in nextFiles) continue;
+    if (await importedByEdited(path)) {
+      nextFiles[path] = prev[path] ?? inflight[path];
+      continue;
+    }
     let store = false;
     const abs = safeJoin(session.dir, path);
     const variant = safeJoin(devRoot, path);

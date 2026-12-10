@@ -3,8 +3,10 @@
  * site.css every page shares (#5314): the shared header's and footer's rules, any rule of a class two trees share, and
  * the site-wide rules. The editor's preview, and a site with Custom CSS, keep every rule in site.css.
  */
-import { posix } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -21,6 +23,7 @@ import {
 import { overrideClass } from '@shared/component-names';
 import { defKey } from '@shared/component-paths';
 import { projectDesign } from './fixtures/packs';
+import { ProjectSession } from '../../src/main/project/session';
 import { GenerationCache } from '@generator/cache';
 
 const SITE_CSS = `${STYLES_DIR}/site.css`;
@@ -407,5 +410,38 @@ describe('route stylesheets on the website (#5314)', () => {
     expect(cache.made).toContain(`route-css:page:${ABOUT}#clean`);
     expect(cache.made).not.toContain(`route-css:page:${s.site.homePageId}#clean`);
     expect(cache.made).not.toContain('site.css#clean');
+  });
+});
+
+describe('route stylesheets in a project session (#5314)', () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  /** A session of the site, after About's box, its only styled element, is removed: About has no stylesheet any more. */
+  async function removeAboutBox(edit: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), 'so-route-css-'));
+    dirs.push(dir);
+    const session = await ProjectSession.create(dir, site());
+    const rel = pageFile(session.state.pages[ABOUT]);
+    const sheet = join(dir, routeCssFile({ kind: 'page', id: ABOUT }));
+    expect(existsSync(sheet)).toBe(true);
+    if (edit) writeFileSync(join(dir, rel), `${readFileSync(join(dir, rel), 'utf8')}\n<p>Edited by hand</p>\n`);
+    const r = await session.apply(
+      { operations: [{ type: 'node.remove', owner: page(ABOUT), nodeId: 'n_aboutbox' } as EditOperation] },
+      { label: 'Remove' }
+    );
+    expect(r.ok).toBe(true);
+    const out = { rel, kept: existsSync(sheet), conflicts: session.conflicts.map((c) => c.path) };
+    await session.close();
+    return out;
+  }
+
+  it("keeps a page's stylesheet while its page module, edited outside the app, still imports it", async () => {
+    const edited = await removeAboutBox(true);
+    expect(edited.conflicts).toEqual([edited.rel]);
+    expect(edited.kept).toBe(true);
+    const plain = await removeAboutBox(false);
+    expect(plain.conflicts).toEqual([]);
+    expect(plain.kept).toBe(false);
   });
 });

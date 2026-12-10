@@ -618,7 +618,6 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
       layout ? { kind: 'archive', id: collectionId } : undefined
     );
   }
-  for (const [path, { css, importers }] of sheets) if (importers.size) files.set(path, css);
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see
   // generateRedirectModule); a static host reads the same moves from its rules (./host-redirects). Not where an
   // archive page took the address over.
@@ -647,7 +646,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // whole site's sections; the hook also gives each page in another language than the site's its own <html lang>.
   // A holding website shows its holding page at every address it does not have too.
   files.set(NOT_FOUND_COMPONENT, holding ? generateHoldingPage(state, 'missing') : file('not-found', generateNotFound));
-  files.set(`${NOT_FOUND_DIR}/+page.svelte`, NOT_FOUND_ROUTE_SVELTE);
+  routeModule(`${NOT_FOUND_DIR}/+page.svelte`, NOT_FOUND_ROUTE_SVELTE);
+  // Every route module is written: each stylesheet one still imports with it.
+  for (const [path, { css, importers }] of sheets) if (importers.size) files.set(path, css);
   files.set(ERROR_PAGE_FILE, ERROR_PAGE_SVELTE);
   files.set(`${NOT_FOUND_DIR}/+page.js`, NOT_FOUND_PAGE_JS);
   // The site's server hook is a library file of its own, for a project's own server hook to run beside its own; the
