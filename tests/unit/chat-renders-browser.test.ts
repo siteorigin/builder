@@ -208,6 +208,14 @@ const ENTRY = [
   '  confirms: () => pendingConfirms().length,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  shown: () => useStore.getState().conversation?.id,',
+  "  conv: () => useStore.getState().conversation,",
+  // The conversations changed in the editor (a rename, a delete, a fork): the head reads the list again.
+  '  edited: () => flushSync(() => useStore.setState({ conversationsEdited: useStore.getState().conversationsEdited + 1 })),',
+  // A request waits its turn in another conversation (#5169).
+  "  waitsElsewhere: () => flushSync(() => applyAiEvent({ runId: 'run_solo', conversationId: 'c_solo', kind: 'status', status: 'queued', mode: 'ask', position: 1 })),",
+  "  title: () => useStore.getState().conversation?.title,",
+  // Another conversation on screen, as opening it would show it (#5173).
+  '  show: (conv) => flushSync(() => useStore.setState({ conversation: conv })),',
   // The request holding the app, as the run fields name it.
   '  appRun: () => useStore.getState().activeRunId,',
   // A request started from elsewhere (a live session guest) while the chat is idle.
@@ -224,7 +232,7 @@ const BRIDGE = `
   window.perfRecords = [];
   window.calls = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
-  const answers = { 'ai.undoTurn': { ok: true }, 'project.revertAiTurn': { ok: true, revision: 4 }, 'project.keepAiTurnChanges': { ok: true }, 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' } };
+  const answers = { 'ai.undoTurn': { ok: true }, 'project.revertAiTurn': { ok: true, revision: 4 }, 'project.keepAiTurnChanges': { ok: true }, 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' }, 'ai.forkPoints': { latestMessageId: 'm_a19', replies: { m_a0: { available: false, reason: 'history-pruned' }, m_a1: { available: true } } }, 'ai.forkConversation': { id: 'c_fork', title: 'Coastal palette', named: true, createdAt: '2026-11-25T00:00:00.000Z', messages: [], lineage: { rootId: 'c_r', parentId: 'c_r', parentTitle: 'Renders', throughMessageId: 'm_a19', turnNumber: 20, ancestorIds: [] } }, 'ai.renameConversation': { id: 'c_r', title: 'Launch plan' } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
@@ -839,13 +847,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       '/clearStart a new conversation',
       '/findSearch this conversation',
       '/exportCopy the chat as Markdown',
-      '/compareCompare this conversation’s branches side by side'
+      '/compareCompare this conversation’s branches side by side',
+      '/forkFork this conversation from its latest reply, with an optional name'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
     // The arrows wrap both ways.
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/compare');
+    expect(await selected()).toBe('/fork');
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     expect(await selected()).toBe('/find');
@@ -974,6 +983,244 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.getByRole('button', { name: 'Close find' }).click();
     }
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
+  });
+
+  describe('branches (#5173)', () => {
+    const FORK = {
+      id: 'c_fork',
+      title: 'Coastal palette',
+      named: true,
+      createdAt: '2026-11-25T00:00:00.000Z',
+      messages: [],
+      lineage: { rootId: 'c_r', parentId: 'c_r', parentTitle: 'Renders', throughMessageId: 'm_a19', turnNumber: 20, ancestorIds: [] }
+    };
+    const row = (id: string, title: string, at: string, lineage?: object, extra: object = {}) => ({
+      id,
+      title,
+      createdAt: at,
+      updatedAt: at,
+      prompts: [],
+      replies: [],
+      changes: [],
+      ...(lineage ? { lineage } : {}),
+      ...extra
+    });
+    /** The project's conversations: Renders, forked into Coastal, which was forked into Bold; Solo stands alone. */
+    const LIST = [
+      row('c_r', 'Renders', '2026-11-24T00:00:00.000Z'),
+      row(
+        'c_a',
+        'Coastal',
+        '2026-11-25T00:00:00.000Z',
+        { rootId: 'c_r', parentId: 'c_r', parentTitle: 'Renders', throughMessageId: 'm_a1', turnNumber: 2, ancestorIds: [] },
+        {
+          design: {
+            colors: [{ id: 'primary', value: '#0a7ea4', changed: true }],
+            fonts: ['Georgia'],
+            counts: { color: 2, typography: 1, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }
+          }
+        }
+      ),
+      row('c_b', 'Bold', '2026-11-26T00:00:00.000Z', {
+        rootId: 'c_r',
+        parentId: 'c_a',
+        parentTitle: 'Coastal',
+        throughMessageId: 'm_x',
+        turnNumber: 1,
+        ancestorIds: ['c_r']
+      }),
+      row('c_solo', 'Solo', '2026-11-23T00:00:00.000Z')
+    ];
+    const listed = (list: unknown[]) =>
+      page.evaluate(
+        (l) => {
+          const w = window as unknown as { answers: Record<string, unknown> };
+          w.answers['ai.conversations'] = {
+            active: l[0],
+            list: l,
+            organization: { sections: [], inbox: [], pinned: [], archived: [] },
+            revision: 0
+          };
+        },
+        list as object[]
+      );
+    const trigger = () => page.getByRole('button', { name: /Conversations and branches/ });
+
+    it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
+      await page.evaluate('so.done()');
+      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/fork   Coastal  palette ');
+      await box.press('Enter');
+      await page.waitForFunction("so.shown() === 'c_fork'");
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { title: 'Coastal palette', requireDesign: true }]]);
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_fork']]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      // The command left the box it was typed in once the fork was made.
+      expect(await page.evaluate("so.draft('c_r')")).toBe('');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Forked into “Coastal palette”.');
+      // The fork says where it came from, in one line under the head, its parent a way back.
+      const bar = page.locator('.chat-lineage');
+      expect(await bar.innerText()).toBe('Forked at reply 20 from Renders');
+      expect(await page.locator('.chat-title').innerText()).toBe('Coastal palette');
+    });
+
+    it('keeps `/fork` in the box and says why when the fork is refused, with Electron’s prefix left out', async () => {
+      await page.evaluate('so.done()');
+      await page.evaluate(() => {
+        const w = window as unknown as { builder: { ai: { forkConversation: unknown } }; calls: unknown[][] };
+        // The bridge's own answer for this one call: a refusal as Electron hands it over.
+        const real = w.builder;
+        (window as unknown as { builder: unknown }).builder = new Proxy(real, {
+          get: (t, k) =>
+            k === 'ai'
+              ? new Proxy((t as { ai: object }).ai, {
+                  get: (a, n) =>
+                    n === 'forkConversation'
+                      ? (...args: unknown[]) => (
+                          w.calls.push(['ai.forkConversation', args]),
+                          Promise.reject(
+                            new Error(
+                              "Error invoking remote method 'ai:forkConversation': Error: The project changed, so the conversation was not forked."
+                            )
+                          )
+                        )
+                      : (a as Record<string | symbol, unknown>)[n]
+                })
+              : (t as Record<string | symbol, unknown>)[k]
+        });
+      });
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/fork');
+      await box.press('Enter');
+      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('The project changed, so the conversation was not forked.');
+      expect(await page.evaluate("so.draft('c_r')")).toBe('/fork');
+      expect(await page.evaluate('so.shown()')).toBe('c_r');
+    });
+
+    it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
+      await page.evaluate('so.done()');
+      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      // Every settled reply has it; the one still running doesn't.
+      await page.locator('[data-fork-from="m_a1"]').waitFor();
+      expect(await page.locator('[data-fork-from]').count()).toBe(20);
+      expect(await page.locator('[data-message-id="m_live"] [data-fork-from]').count()).toBe(0);
+      // A reply whose design aged out of History is refused, saying why, and nothing is forked.
+      const old = page.locator('[data-fork-from="m_a0"]');
+      await page.waitForFunction(() => document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true');
+      expect(await old.getAttribute('aria-label')).toBe('Fork from here');
+      // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
+      await old.dispatchEvent('click');
+      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(/no longer kept, so the conversation can’t be forked from here/);
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([]);
+      // Another forks from its own reply exactly, and the fork opens.
+      await page.locator('[data-fork-from="m_a5"]').click();
+      await page.waitForFunction("so.shown() === 'c_fork'");
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { throughMessageId: 'm_a5', requireDesign: true }]]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    });
+
+    it('opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      // The family's branches, counted in the head once the list is read.
+      await page.evaluate('so.edited()');
+      await page.waitForFunction(() => document.querySelector('[data-branch-count]')?.getAttribute('data-branch-count') === '2');
+      const log = page.locator('.chat-log');
+      const before = await log.boundingBox();
+      await trigger().click();
+      const tree = page.getByRole('tree', { name: 'Conversations and branches' });
+      await tree.waitFor();
+      // The transcript keeps its height: the switcher lies over it.
+      expect(await log.boundingBox()).toEqual(before);
+      // Newest family first; the open conversation expanded, its own branches under it, theirs folded.
+      const titles = () => tree.locator('[role="treeitem"] .branch-title').allTextContents();
+      expect(await titles()).toEqual(['Renders', 'Coastal', 'Solo']);
+      const coastal = tree.locator('[data-branch-row="c_a"]');
+      expect(await coastal.getAttribute('aria-level')).toBe('2');
+      expect(await coastal.getAttribute('aria-expanded')).toBe('false');
+      expect(await coastal.locator('.branch-relation').innerText()).toBe('Forked at reply 2');
+      // Its design at a glance: its colour, its font, and what it changed, in words.
+      expect(await coastal.locator('.branch-swatch').count()).toBe(1);
+      expect(await coastal.locator('.branch-font').innerText()).toBe('Georgia');
+      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colours', '1 type change']);
+      expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
+      // The keyboard starts on the open conversation.
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_a');
+      await page.keyboard.press('ArrowRight');
+      expect(await titles()).toEqual(['Renders', 'Coastal', 'Bold', 'Solo']);
+      expect(await coastal.getAttribute('aria-expanded')).toBe('true');
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_b');
+      expect(await tree.locator('[data-branch-row="c_b"]').getAttribute('aria-level')).toBe('3');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_a');
+      await page.keyboard.press('ArrowLeft');
+      expect(await titles()).toEqual(['Renders', 'Coastal', 'Solo']);
+      await page.keyboard.press('End');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_solo');
+      await page.keyboard.press('Home');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      // Escape puts it away and gives the keyboard back to the title.
+      await page.keyboard.press('Escape');
+      expect(await tree.count()).toBe(0);
+      expect(await page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
+      // Enter opens the row the keyboard is on.
+      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id: 'c_a', title: 'Coastal' });
+      await page.keyboard.press('Enter');
+      await tree.waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction("so.shown() === 'c_a'");
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_a']]);
+      expect(await tree.count()).toBe(0);
+    });
+
+    it('shows each conversation’s live request and unread reply in the tree, and forks or starts one from beside it', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      await trigger().click();
+      const tree = page.getByRole('tree', { name: 'Conversations and branches' });
+      await tree.waitFor();
+      await page.evaluate("so.waitsElsewhere()");
+      await page.locator('[data-branch-row="c_solo"] [data-branch-run="queued"]').waitFor();
+      expect(await page.locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('queued');
+      await page.getByRole('button', { name: 'Fork this conversation' }).click();
+      await page.waitForFunction("so.shown() === 'c_fork'");
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { requireDesign: true }]]);
+    });
+
+    it('renames the conversation in place from the head', async () => {
+      await page.evaluate('so.done()');
+      await page.getByRole('button', { name: 'Rename conversation' }).click();
+      const field = page.getByRole('textbox', { name: 'Conversation name' });
+      expect(await field.inputValue()).toBe('Renders');
+      // Escape keeps the name as it was.
+      await field.fill('Never mind');
+      await field.press('Escape');
+      expect(await page.locator('.chat-title').innerText()).toBe('Renders');
+      expect(await page.evaluate("so.calls('ai.renameConversation')")).toEqual([]);
+      await page.getByRole('button', { name: 'Rename conversation' }).click();
+      await field.fill('  Launch   plan ');
+      await field.press('Enter');
+      await page.waitForFunction("so.title() === 'Launch plan'");
+      expect(await page.evaluate("so.calls('ai.renameConversation')")).toEqual([['c_r', 'Launch plan', 'w']]);
+      expect(await page.locator('.chat-title').innerText()).toBe('Launch plan');
+    });
+
+    it('says a fork’s parent was deleted once the list no longer has it', async () => {
+      await page.evaluate('so.done()');
+      await listed([row('c_fork', 'Coastal palette', '2026-11-25T00:00:00.000Z', FORK.lineage)]);
+      await page.evaluate((c) => (window as unknown as { so: { show(c: unknown): void } }).so.show(c), { ...FORK, messages: [] });
+      await page.waitForFunction(() => !!document.querySelector('.chat-lineage-gone'));
+      expect(await page.locator('.chat-lineage').innerText()).toBe('Forked at reply 20 from “Renders”, since deleted');
+      expect(await page.locator('.chat-lineage button').count()).toBe(0);
+    });
   });
 
   it('says there is nothing to search or copy in an empty conversation, and keeps the command (#4542)', async () => {

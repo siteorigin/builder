@@ -5020,7 +5020,7 @@ export function designNotice(checkout: ConversationCheckout, id: string, opening
     opening,
     run: () =>
       void openThread(api.ai.openConversation(id), opening).catch(
-        (e: Error) => getState().snapshot?.workspaceKey === opening && toast(e.message || 'Could not open that conversation.', 'error')
+        (e: Error) => getState().snapshot?.workspaceKey === opening && toast(errorText(e) || 'Could not open that conversation.', 'error')
       )
   });
 }
@@ -5053,7 +5053,7 @@ export function openRunThread(id = getState().runConversationId): Promise<boolea
   const { snapshot } = getState();
   if (!id || !snapshot) return Promise.resolve(false);
   return openThread(api.ai.openConversation(id), snapshot.workspaceKey).catch((e: Error) => {
-    toast(e.message || 'Could not open that conversation.', 'error');
+    toast(errorText(e) || 'Could not open that conversation.', 'error');
     return false;
   });
 }

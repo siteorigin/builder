@@ -2943,7 +2943,7 @@ export function Chat() {
       return true;
     } catch (e) {
       if (getState().snapshot?.workspaceKey === opening)
-        toast(e instanceof Error && e.message ? e.message : 'Could not compact the conversation.', 'error');
+        toast(errorText(e) || 'Could not compact the conversation.', 'error');
       return false;
     } finally {
       compactingNow.current = false;
@@ -3835,7 +3835,7 @@ export function Chat() {
           });
           focusComposer();
         },
-        (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
+        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not clear the history.', 'error')
       )
       .finally(() => setClearingHistory(false));
   };
@@ -3916,7 +3916,7 @@ export function Chat() {
         return { chatDrafts: slashCommand(draftFor(drafts, from)) === 'clear' ? withDraft(drafts, from, '') : drafts };
       }).then(
         (shown) => shown && (toast('Started a new conversation.', 'success'), focusComposer()),
-        (e: Error) => stillOpen() && toast(e.message || 'Could not start a new conversation.', 'error')
+        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not start a new conversation.', 'error')
       );
     } finally {
       clearing.current = false;
@@ -4295,7 +4295,7 @@ export function Chat() {
           // Shown behind the manager, which keeps focus: only the latest switch shows.
           onSwitched={(c) =>
             void openThread(Promise.resolve(c), opening).catch(
-              (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
+              (e: Error) => stillOpen() && toast(errorText(e) || 'Could not open that conversation.', 'error')
             )
           }
         />

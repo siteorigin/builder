@@ -22,7 +22,9 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { ConversationsModal } from ${src('renderer/src/panels/Conversations')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { getConfirm, useStore } from ${src('renderer/src/store')};`,
+  'window.confirming = () => { const c = getConfirm(); return c ? { title: c.title, body: c.body, details: c.details } : null; };',
+  'window.answer = (ok) => getConfirm()?.resolve(ok);',
   'window.switched = [];',
   'window.mount = (listing, unread) => {',
   "  const thread = (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] });",
@@ -103,7 +105,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     expect(errors).toEqual([]);
   });
 
-  const open = async (organization: object = EMPTY, unread: Record<string, true> = {}) => {
+  const open = async (organization: object = EMPTY, unread: Record<string, true> = {}, list: object[] = LIST) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -122,7 +124,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([listing, u]) => (globalThis as unknown as { mount(l: unknown, u: unknown): void }).mount(listing, u), [
-      { list: LIST, organization, revision: 3 },
+      { list, organization, revision: 3 },
       unread
     ] as const);
     await page.getByRole('searchbox', { name: 'Find a conversation' }).waitFor();
@@ -163,6 +165,50 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(row('c_b').getByTestId('conversation-archived').textContent()).resolves.toBe('Archived');
     await page.getByRole('button', { name: 'Unarchive “Thread b”' }).click();
     await expect.poll(async () => (await saves()).at(-1)?.[0]).toEqual({ ...EMPTY, pinned: ['c_c'] });
+  });
+
+  it('names where each branch came from, and says a parent’s branches stay before it is deleted (#5173)', async () => {
+    const lineage = (parentId: string, parentTitle: string, turnNumber: number, ancestorIds: string[] = []) => ({
+      rootId: 'c_a',
+      parentId,
+      parentTitle,
+      throughMessageId: 'm_x',
+      turnNumber,
+      ancestorIds
+    });
+    // b forked from a, c from b, and d from a conversation deleted since.
+    const list = [
+      LIST[0],
+      { ...LIST[1], lineage: lineage('c_a', 'Thread a', 2) },
+      { ...LIST[2], lineage: lineage('c_b', 'Thread b', 1, ['c_a']) },
+      { ...LIST[3], lineage: { ...lineage('c_gone', 'Old plan', 3), rootId: 'c_gone' }, parentDeleted: true }
+    ];
+    await open(EMPTY, {}, list);
+    await expect(row('c_a').getByTestId('conversation-branches').textContent()).resolves.toBe('2 branches');
+    await expect(row('c_b').getByTestId('conversation-branches').textContent()).resolves.toBe('1 branch');
+    await expect(row('c_b').getByTestId('conversation-lineage').textContent()).resolves.toBe('Forked from “Thread a” at reply 2');
+    await expect(row('c_c').getByTestId('conversation-lineage').textContent()).resolves.toBe('Forked from “Thread b” at reply 1');
+    await expect(row('c_d').getByTestId('conversation-lineage').textContent()).resolves.toBe(
+      'Forked from “Old plan” at reply 3, since deleted'
+    );
+    expect(await row('c_a').getByTestId('conversation-lineage').count()).toBe(0);
+    // Deleting the parent says first that its branches stay.
+    await page.getByRole('button', { name: 'Delete “Thread a”' }).click();
+    await page.waitForFunction('window.confirming() !== null');
+    const asked = await page.evaluate<{ body: string; details: Array<{ kind: string; text: string }> }>('window.confirming()');
+    expect(asked.body).toBe('Only this conversation is deleted. Its 2 branches and your other conversations stay.');
+    expect(asked.details).toContainEqual({
+      kind: 'keep',
+      text: 'Its 2 branches keep their messages and their designs, and say they were forked from this one.'
+    });
+    await page.evaluate('window.answer(false)');
+    // One with no branches says nothing of them.
+    await page.getByRole('button', { name: 'Delete “Thread d”' }).click();
+    await page.waitForFunction('window.confirming() !== null');
+    const plain = await page.evaluate<{ body: string; details: Array<{ text: string }> }>('window.confirming()');
+    expect(plain.body).toBe('Only this conversation is deleted. Your other conversations stay.');
+    expect(plain.details.some((d) => /branch/.test(d.text))).toBe(false);
+    await page.evaluate('window.answer(false)');
   });
 
   it('narrows by Unread and Pinned, and holds moving by hand while it does', async () => {

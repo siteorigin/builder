@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  branchesOf,
   branchForest,
+  lineageNote,
   familyBranches,
   findNode,
   lineageOf,
@@ -82,5 +84,23 @@ describe('branch tree (#5173)', () => {
     expect(lineageOf(fork, [{ id: 'root', title: 'Renamed' }])).toEqual({ parentId: 'root', title: 'Renamed', turnNumber: 2, deleted: false });
     expect(lineageOf(fork, [{ id: 'other', title: 'Other' }])).toEqual({ parentId: 'root', title: 'Old name', turnNumber: 2, deleted: true });
     expect(lineageOf({ id: 'root' }, [])).toBeNull();
+  });
+
+  it('finds every branch a deletion leaves, and words a branch’s place in its family for the manager', () => {
+    const list = [root, a, b, a1, solo];
+    expect(branchesOf(list, 'root').map((c) => c.id)).toEqual(['a', 'b', 'a1']);
+    expect(branchesOf(list, 'a').map((c) => c.id)).toEqual(['a1']);
+    expect(branchesOf(list, 'solo')).toEqual([]);
+    const named = (c: TreeConversation, parentTitle: string, turnNumber: number) => ({
+      ...c,
+      lineage: { ...c.lineage!, parentTitle, turnNumber }
+    });
+    expect(lineageNote(root, list)).toEqual({ from: null, branches: 3 });
+    expect(lineageNote(named(a1, 'A at the time', 4), list)).toEqual({ from: 'Forked from “A” at reply 4', branches: 0 });
+    // Its parent gone: named as it was when forked.
+    expect(lineageNote(named(a1, 'A at the time', 4), [root, a1])).toEqual({
+      from: 'Forked from “A at the time” at reply 4, since deleted',
+      branches: 0
+    });
   });
 });
