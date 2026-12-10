@@ -663,13 +663,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       ['pending', 1],
       ['due', 50]
     ] as const) {
-      await page.evaluate(
-        (n) => {
-          const g = globalThis as unknown as { set: (p: unknown) => void; get: (k: string) => Record<string, unknown> };
-          g.set({ snapshot: { ...g.get('snapshot'), unversioned: { since: new Date().toISOString(), edits: n } } });
-        },
-        edits
-      );
+      await page.evaluate((n) => {
+        const g = globalThis as unknown as { set: (p: unknown) => void; get: (k: string) => Record<string, unknown> };
+        g.set({ snapshot: { ...g.get('snapshot'), unversioned: { since: new Date().toISOString(), edits: n } } });
+      }, edits);
       await page.locator(`.toolbar-project .version-reminder.${tier}`).waitFor();
       for (const width of [1440, 1120, 1000]) {
         await page.setViewportSize({ width, height: 700 });
