@@ -194,7 +194,7 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
   };
 
   const offerOf = (updates: ThemeUpdates, id: string) => updates.available.find((u) => u.id === id)!;
-  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
+  const focused = () => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`);
 
   it('says what each update changes, and takes one on its own while the other stays offered', async () => {
     const { project, packs, hero, code, newer } = await mixed();
@@ -226,8 +226,9 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     // While it saves, it says so on itself, and nothing else starts, pressed or not.
     await expect.poll(() => codeRow.locator('.btn.running').count()).toBe(1);
     expect(await heroRow.getByRole('button').getAttribute('aria-disabled')).toBe('true');
-    await heroRow.getByRole('button').click();
-    await codeRow.getByRole('button').click();
+    // Held, not disabled: a press reaches each, as a keyboard or pointer press would, and is ignored.
+    await heroRow.getByRole('button').click({ force: true });
+    await codeRow.getByRole('button').click({ force: true });
     release();
 
     // Only that update, once, at the versions its row described.
