@@ -283,5 +283,11 @@ describe('a connected source’s HTML with a picture in a table (#5300)', () => 
       { type: 'table', rows: [[[{ text: 'Hours' }]]] },
       { type: 'image', assetId: '$image:https://example.com/new.jpg', alt: 'New' }
     ]);
+    // Nor a picture in a table's caption, or in a table within a list's item.
+    const more = htmlRichText(
+      '<table><caption><img src="https://example.com/cap.jpg">Open</caption><tr><td>Mon</td></tr></table>' +
+        '<ul><li><table><tr><td>Tue<img src="https://example.com/li.jpg"></td></tr></table></li></ul>'
+    );
+    expect(JSON.stringify(more)).not.toContain('$image:');
   });
 });

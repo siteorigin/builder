@@ -535,3 +535,54 @@ describe('formatting post text has no form for (#1506)', () => {
     ]);
   });
 });
+
+describe('pictures in an HTML table (#5300)', () => {
+  const opts: ReadHtmlOptions = { image: (img) => img.src, link: () => null };
+  const read = (html: string, o: Partial<ReadHtmlOptions> = {}) => {
+    const report = emptyReport();
+    return { text: htmlToRichText(html, { ...opts, ...o }, report), report };
+  };
+  const cells = (b: unknown) =>
+    (b as { rows: Array<Array<Array<{ text: string }>>> }).rows.map((r) => r.map((c) => c.map((s) => s.text).join('')));
+  const shape = (text: ReturnType<typeof htmlToRichText>) =>
+    text.map((b) => (b.type === 'image' ? `[${b.assetId}]` : b.type === 'table' ? cells(b) : b.type));
+
+  it('keeps the words of a line as they were with the picture between them', () => {
+    const { text } = read(
+      '<table><tr><td>Ann<img src="a"><br>Bob</td><td>Ann<br><img src="b"><br>Bob</td><td><b>Bob</b><img src="c"><br>Cat</td>' +
+        '<td>Open<img src="d">Closed</td><td>Ann<b><img src="e"><br>Bob</b></td><td><b><img src="f"><br></b><br>Bob</td></tr></table>'
+    );
+    expect(shape(text)).toEqual([
+      [['Ann\nBob', 'Ann\nBob', 'Bob\nCat', 'Open\nClosed', 'Ann\nBob', '\nBob']],
+      '[a]',
+      '[b]',
+      '[c]',
+      '[d]',
+      '[e]',
+      '[f]'
+    ]);
+  });
+
+  it('puts a caption’s picture before its table, and a list’s tables’ pictures after the list, its items whole', () => {
+    expect(shape(read('<table><caption><img src="cap">Hours</caption><tr><td>Mon<img src="cell"></td></tr></table>').text)).toEqual([
+      '[cap]',
+      'p',
+      [['Mon']],
+      '[cell]'
+    ]);
+    const { text } = read('<ol><li><table><tr><td><img src="mix">Mix</td></tr></table> well</li><li>Bake</li></ol><p>Done</p>');
+    expect(text.map((b) => b.type)).toEqual(['ol', 'image', 'p']);
+    expect((text[0] as { items: unknown[] }).items).toHaveLength(2);
+  });
+
+  it('says how many it moved, and moves none in code or when asked to leave them out', () => {
+    expect(reportNotes(read('<table><tr><td><img src="a">Ann</td></tr></table>').report)).toContain(
+      'A picture in its tables was put after its table: a table’s cells hold words alone.'
+    );
+    const code = read('<pre><table><tr><td><img src="a">Ann</td></tr></table></pre>');
+    expect(code.report.tablePictures).toBe(0);
+    const out = read('<table><caption><img src="cap"></caption><tr><td><img src="a">Ann</td></tr></table>', { tablePictures: false });
+    expect(shape(out.text)).toEqual([[['Ann']]]);
+    expect(out.report.tablePictures).toBe(0);
+  });
+});

@@ -609,6 +609,7 @@ describe('pictures inside a page’s tables (#5300)', () => {
     const page = after.pages[importedPageId(`folder:${importedFolderId(realpathSync(root))}`, 'index.html')];
     const nodes = JSON.stringify(page.nodes);
     for (const id of assetIds) expect(nodes).toContain(`"${id}"`);
+    expect(nodes.indexOf('Bob, owner')).toBeGreaterThan(-1);
     expect(nodes.indexOf('Bob, owner')).toBeLessThan(nodes.indexOf(`"${assetIds[0]}"`));
   });
 });
