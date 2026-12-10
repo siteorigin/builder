@@ -124,7 +124,6 @@ import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { SyncTime } from './SourceSyncNote';
 import { hostingStageText } from '../lib/hosting-run';
 import { PublishPanel, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
-import { PublishedChangesList } from '../components/PublishedChangesList';
 import { shownPublishTarget } from '../lib/published-changes';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
@@ -134,6 +133,7 @@ import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } fr
 import { ExportNoteLine } from './ExportNoteLine';
 import { Tooltip } from '../components/Tooltip';
 import './ExportModal.css';
+import { PublishedChangesList } from '../components/PublishedChangesList';
 
 type ExportKind = 'static' | 'source';
 
