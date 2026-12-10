@@ -4,12 +4,35 @@
  * the main process and the editor window.
  */
 
-/** The shares of the window, in percent, a conversation can be compacted at automatically. Null in Settings: never. */
+/** The shares of the window, in percent, a conversation can be compacted at automatically. */
 export const AUTO_COMPACT_THRESHOLDS = [70, 80, 90] as const;
 export type AutoCompactThreshold = (typeof AUTO_COMPACT_THRESHOLDS)[number];
 
 export const isAutoCompactThreshold = (v: unknown): v is AutoCompactThreshold =>
   typeof v === 'number' && (AUTO_COMPACT_THRESHOLDS as readonly number[]).includes(v);
+
+/**
+ * The choice in Settings: a share, 'off' when the author turned it off, or null while they have chosen nothing, which
+ * compacts a small window automatically (#5306) and leaves a larger one alone.
+ */
+export type AutoCompactSetting = AutoCompactThreshold | 'off' | null;
+
+export const isAutoCompactSetting = (v: unknown): v is AutoCompactSetting => v === null || v === 'off' || isAutoCompactThreshold(v);
+
+/**
+ * Windows this size or smaller compact automatically unless the author turned it off (#5306): a local model's 8K or 16K
+ * window fills in a few turns, as the instructions and tools take a large share of it before the first message.
+ */
+export const SMALL_WINDOW_TOKENS = 16_384;
+/** The share a small window compacts at while nothing is chosen. */
+export const SMALL_WINDOW_AUTO_COMPACT: AutoCompactThreshold = 80;
+
+/** The share of a window of `windowTokens` a conversation compacts at, by the choice in Settings, or null for never. */
+export function autoCompactAt(setting: number | 'off' | null | undefined, windowTokens: number): number | null {
+  if (typeof setting === 'number') return setting;
+  if (setting === 'off') return null;
+  return windowTokens > 0 && windowTokens <= SMALL_WINDOW_TOKENS ? SMALL_WINDOW_AUTO_COMPACT : null;
+}
 
 /** From this share of the window the ring turns amber, and from FULL_AT red. */
 export const WARN_AT = 0.7;

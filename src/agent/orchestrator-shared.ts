@@ -478,9 +478,10 @@ export interface OrchestratorDeps {
   defaultRecipient?(): Promise<Recipient | null>;
   /**
    * The share of the context window, in percent, at which an author's request compacts its conversation before its
-   * first step goes (#4543), as Settings has it; null or absent: never.
+   * first step goes (#4543), as Settings has it: 'off' or absent, never; null, nothing chosen, which compacts a small
+   * window at its default (autoCompactAt, #5306).
    */
-  autoCompact?(): Promise<number | null>;
+  autoCompact?(): Promise<number | 'off' | null>;
   emit(e: AiEvent): void;
   /**
    * The host a request admitted in `session` works on (RunHost, #5167), bound once as it is admitted: null turns the
@@ -685,8 +686,11 @@ export interface ActiveRun {
    * from there.
    */
   replay?: { summary: EarlierSummary | null; start: number };
-  /** The share of the window, in percent, past which its first request compacts the conversation; undefined once weighed. */
-  compactAt?: number | null;
+  /**
+   * The share of the window, in percent, past which its first request compacts the conversation, as Settings has it ('off':
+   * never; null: the window's default, autoCompactAt); undefined once weighed.
+   */
+  compactAt?: number | 'off' | null;
   /** The collaborator the run is for (RunDelegation), or null for the author's own. */
   delegation: RunDelegation | null;
   /** ask: a read-only question, which never holds the project; edit: a request that may change it. */

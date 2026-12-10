@@ -82,7 +82,8 @@ import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { tableOccurrences } from '@generator/table-content';
 import { importsMotion, usesMotion } from '@generator/motion';
 import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
-import { styleToCss, validateStyleValue } from '@shared/styles';
+import { STYLE_PROPS, styleToCss, validateStyleValue } from '@shared/styles';
+import { CORE_STYLE_PROPS, CORE_STYLE_VALUE, STYLE_VALUE } from '@agent/selection';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
@@ -17261,6 +17262,109 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     // What it is offered, it gets.
     expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections'] });
     expect(offered(env.adapter, 1)).toContain('define_collection');
+  });
+});
+
+describe('the advanced style properties a small model asks for (#5306)', () => {
+  const SMALL = { contextWindowTokens: 8192 };
+  const style = (adapter: FakeAdapter, i: number) =>
+    adapter.requests[i].tools.find((t) => t.name === 'style_selected_element')?.parameters as
+      { properties: { styles: { items: { properties: { property: { enum: string[] }; value: unknown } } } } } | undefined;
+  const properties = (adapter: FakeAdapter, i: number) => style(adapter, i)!.properties.styles.items.properties.property.enum;
+  const menu = (adapter: FakeAdapter, i: number) =>
+    (
+      adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+        { groups: { items: { enum: string[] } } } | undefined
+    )?.groups.items.enum ?? [];
+  const resultOf = (adapter: FakeAdapter, callId: string) =>
+    JSON.parse(
+      (adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content
+    );
+  const hero = (session: ProjectSession) => {
+    const home = session.state.pages[session.state.site.homePageId];
+    return { pageId: home.id, nodeId: home.rootIds[0] };
+  };
+  const ctxOf = (session: ProjectSession): ChatContext => ({
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  });
+  const selected = (session: ProjectSession): Partial<ChatContext> => {
+    const { pageId, nodeId } = hero(session);
+    return { selection: { owner: { kind: 'page', id: pageId }, instancePath: [], nodeId }, selectionLabel: 'Hero' };
+  };
+
+  it('offers the core properties first, and every property and value shape once the model asks for advanced_styles', async () => {
+    let session!: ProjectSession;
+    const env = await setup(
+      [
+        () => [call('t', 'request_tools', { groups: ['advanced_styles'] })],
+        () => [
+          call('s', 'style_selected_element', {
+            scope: 'base',
+            styles: [{ property: 'filter', value: { layers: [{ kind: 'blur', amount: '4px' }] } }]
+          })
+        ],
+        () => finish('Blurred.')
+      ],
+      { capabilities: SMALL }
+    );
+    session = env.session;
+    await env.run('Floute légèrement cette section', selected(session));
+    // The first step: the core properties with plain values, and the group in the menu.
+    expect(properties(env.adapter, 0)).toEqual([...CORE_STYLE_PROPS]);
+    expect(style(env.adapter, 0)!.properties.styles.items.properties.value).toEqual(CORE_STYLE_VALUE);
+    expect(menu(env.adapter, 0)).toContain('advanced_styles');
+    // Opened, the next step's style tool takes every property and value shape, and the menu no longer offers the group.
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['advanced_styles'], tools: ['style_selected_element'] });
+    expect(properties(env.adapter, 1)).toEqual(STYLE_PROPS.map((p) => p.id));
+    expect(style(env.adapter, 1)!.properties.styles.items.properties.value).toEqual(STYLE_VALUE);
+    expect(menu(env.adapter, 1)).not.toContain('advanced_styles');
+    expect(resultOf(env.adapter, 's')).toMatchObject({ ok: true });
+    const { pageId, nodeId } = hero(session);
+    expect((session.state.pages[pageId].nodes[nodeId] as InstanceNode).overrides?.root?.base).toEqual({
+      filter: { layers: [{ kind: 'blur', amount: '4px' }] }
+    });
+  });
+
+  it('gives a larger model every property from the first step, with no group to ask for', async () => {
+    const env = await setup([() => finish('OK.')]);
+    await env.run('Make this section a little darker', selected(env.session));
+    expect(properties(env.adapter, 0)).toEqual(STYLE_PROPS.map((p) => p.id));
+    expect(style(env.adapter, 0)!.properties.styles.items.properties.value).toEqual(STYLE_VALUE);
+    expect(menu(env.adapter, 0)).not.toContain('advanced_styles');
+  });
+
+  it('opens nothing when a call before it in the same reply kept the run to a page, where no style tool is', async () => {
+    const env = await setup(
+      [
+        () => [
+          calls(
+            ['w', 'request_wider_scope', { question: 'May I also change the rest of the page?' }],
+            ['t', 'request_tools', { groups: ['advanced_styles'] }]
+          )
+        ],
+        () => finish('OK.')
+      ],
+      // Room for the page's tools once the run is kept to the page.
+      { capabilities: { contextWindowTokens: 32_768 } }
+    );
+    const r = await env.orch.send('Blur this and tidy the page', { ...ctxOf(env.session), ...selected(env.session) });
+    let q: { id?: string; choices?: string[] } | undefined;
+    for (let i = 0; i < 300 && !q; i++) {
+      q = env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+      if (!q) await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(q?.choices).toContain('Just Home');
+    expect(env.orch.answer(r.runId!, q!.id!, 'Just Home')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(resultOf(env.adapter, 't')).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('"advanced_styles" no longer brings any tool to this request') }
+    });
+    expect(env.adapter.requests[1].tools.some((t) => t.name === 'style_selected_element')).toBe(false);
   });
 });
 

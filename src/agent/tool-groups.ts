@@ -5,7 +5,8 @@ import type { ToolDefinition } from './types';
  * Tools a run is offered only when the author's request needs them (#2342): going to a page or an editor view, saved
  * versions, client review editions, a file to save and the personal library; and the domains a small model's set leaves
  * out to keep its window (#3863): collections, external sources, the site's API endpoints, the shop, the preview,
- * Undo and Redo, components, speed, words across the site and blocks in a section's slots. The model chooses them:
+ * Undo and Redo, components, speed, words across the site, blocks in a section's slots and the advanced style properties
+ * (#5306). The model chooses them:
  * request_tools, which it calls once it reads that the author asked for one, in any language or words, opens a group
  * from its next step. The app also recognises some plain English requests by their words, which only opens a group a
  * step sooner: no group depends on them. The menu lists only the groups the run could be given and has not been, so a
@@ -34,7 +35,8 @@ export const TOOL_GROUPS = [
   'components',
   'performance',
   'find_replace',
-  'section_blocks'
+  'section_blocks',
+  'advanced_styles'
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
@@ -53,7 +55,8 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'components',
   'performance',
   'find_replace',
-  'section_blocks'
+  'section_blocks',
+  'advanced_styles'
 ]);
 
 /** The tools each group brings. import_posts brings open_in_editor's import and source views, told apart by its schema. */
@@ -113,7 +116,9 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
   // The page tool, typed with the blocks each slot takes.
-  section_blocks: ['upsert_page_with_sections']
+  section_blocks: ['upsert_page_with_sections'],
+  // A small model's selection style tool with every style property and value shape, not the core ones alone (#5306).
+  advanced_styles: ['style_selected_element']
 };
 
 /**
@@ -125,7 +130,8 @@ export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'collections',
   'data_sources',
   'shop',
-  'section_blocks'
+  'section_blocks',
+  'advanced_styles'
 ]);
 
 const params = (tools: { tools: readonly ToolDefinition[] }, name: string): string | undefined => {
@@ -175,7 +181,9 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   components: 'make a reusable component',
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',
-  section_blocks: 'put blocks inside a section’s slots'
+  section_blocks: 'put blocks inside a section’s slots',
+  advanced_styles:
+    'style with background pictures or layers, filters, blend modes, clip shapes, corners, outlines, transforms, transitions, text shadows, text columns or grid areas'
 };
 
 /**

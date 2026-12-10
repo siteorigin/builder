@@ -50,7 +50,8 @@ import { managedContactDetails } from './fixtures/contact-links-designs';
 import { managedFoundation } from './fixtures/agent-designs';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeInstructions } from '@agent/constrained';
-import { selectionTools } from '@agent/selection';
+import { CORE_STYLE_PROPS, selectionTarget, selectionTools } from '@agent/selection';
+import { STYLE_PROPS } from '@shared/styles';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
 import { findStubPages } from '@agent/completeness';
 import { checkExample, retrieveExamples } from '@agent/examples';
@@ -3081,7 +3082,9 @@ describe('selection tools', () => {
       'active'
     ]);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
-    expect(tool?.description).toContain('hover and focus may also shift, scale and transform it');
+    // A small model's style tool keeps to the core properties (#5306): moving on hover comes with advanced_styles.
+    expect(tool?.description).not.toContain('hover and focus may also shift, scale and transform it');
+    expect(tool?.description).toContain('request_tools with "advanced_styles"');
     expect(tool?.description).not.toContain('groupHover');
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
@@ -3164,11 +3167,19 @@ describe('selection tools', () => {
       { property: 'transitionDuration', value: 250 }
     ];
     const { session, adapter, run } = await setup(
-      [() => [call('m1', 'style_selected_element', { partId: 'root', scope: 'base', styles })], () => finish()],
+      [
+        // A small model asks for the motion properties first (#5306).
+        () => [call('g1', 'request_tools', { groups: ['advanced_styles'] })],
+        () => [call('m1', 'style_selected_element', { partId: 'root', scope: 'base', styles })],
+        () => finish()
+      ],
       focused
     );
     await run('Lift it a little', heroRef(session.state));
-    const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
+    expect(adapter.requests[0].tools.find((t) => t.name === 'style_selected_element')?.description).not.toContain(
+      'translateX and translateY'
+    );
+    const tool = adapter.requests[1].tools.find((t) => t.name === 'style_selected_element');
     expect(tool?.description).toContain('translateX and translateY take a length such as "-4px"');
     const schema = JSON.stringify(tool?.parameters);
     for (const id of [
@@ -7948,5 +7959,46 @@ describe('read_project visitorText section', () => {
       keys = entry.moreKeys;
     }
     expect(seen.size).toBe(keyCount);
+  });
+});
+
+describe('the core style properties a small model is offered first (#5306)', () => {
+  it('names only style properties that exist, each taking a plain value or a token', () => {
+    const byId = new Map(STYLE_PROPS.map((p) => [p.id, p]));
+    for (const id of CORE_STYLE_PROPS) {
+      const def = byId.get(id);
+      expect(def, id).toBeDefined();
+      // A structured value (layers, stacks, lists) or a property outside the Inspector's plain set waits for the group.
+      expect(['media', 'filter', 'transform', 'textShadow', 'transition', 'clipPath', 'areas', 'area', 'css'], id).not.toContain(def!.kind);
+    }
+    for (const advanced of [
+      'filter',
+      'mixBlendMode',
+      'clipPath',
+      'transform',
+      'transition',
+      'textShadow',
+      'backgroundImage',
+      'gridTemplateAreas'
+    ])
+      expect(CORE_STYLE_PROPS).not.toContain(advanced);
+  });
+
+  it('keeps the compact style tool far smaller than the full one, and says how to get the rest', () => {
+    const state = createStarterState('business', 'Studio', false);
+    const home = state.pages[state.site.homePageId];
+    const target = selectionTarget({ owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: home.rootIds[0] })!;
+    const pick = (compact: boolean) => selectionTools(state, target, { compact })!.find((t) => t.name === 'style_selected_element')!;
+    const size = (t: ToolDefinition) => JSON.stringify(t.parameters).length + t.description.length;
+    const full = pick(false);
+    const compact = pick(true);
+    expect(size(compact)).toBeLessThan(size(full) / 2);
+    expect(compact.description).toContain('request_tools with "advanced_styles"');
+    expect(compact.brief).toContain('request_tools with "advanced_styles"');
+    expect(JSON.stringify(compact.parameters)).not.toContain('"layers"');
+    // Everything else the selection is offered stays: its parts, its states and its hover presets.
+    const { styles: _f, ...fullRest } = (full.parameters as { properties: Record<string, unknown> }).properties;
+    const { styles: _c, ...compactRest } = (compact.parameters as { properties: Record<string, unknown> }).properties;
+    expect(compactRest).toEqual(fullRest);
   });
 });

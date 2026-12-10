@@ -161,6 +161,81 @@ const SELECTABLE_CODE = /aria-(?:selected|pressed|expanded)/;
 const STYLE_DESCRIPTION_GROUP_STATES =
   'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus, and may also shift, scale or rotate it; ';
 
+/**
+ * The core style properties a small model's selection is offered until it opens advanced_styles (#5306): the ones a
+ * copy, color, spacing, size or type edit needs, each taking a plain value or a token. Filters, blend modes, clip
+ * shapes, per-corner radii, outlines, transforms, transitions, text decoration and shadows, text columns, grid areas,
+ * float and clear, font features and background layers (pictures included) come with the group, with the value shapes
+ * they take.
+ */
+export const CORE_STYLE_PROPS: readonly string[] = [
+  'layout',
+  'columns',
+  'align',
+  'justify',
+  'order',
+  'wrap',
+  'gridTemplate',
+  'columnStart',
+  'columnSpan',
+  'rowSpan',
+  'gap',
+  'rowGap',
+  'columnGap',
+  'alignSelf',
+  'containerType',
+  'paddingBlock',
+  'paddingInline',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInline',
+  'width',
+  'maxWidth',
+  'minWidth',
+  'height',
+  'minHeight',
+  'maxHeight',
+  'aspectRatio',
+  'objectFit',
+  'objectPosition',
+  'overflow',
+  'textStyle',
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'fontStyle',
+  'lineHeight',
+  'letterSpacing',
+  'textAlign',
+  'textTransform',
+  'color',
+  'background',
+  'border',
+  'radius',
+  'shadow',
+  'opacity',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'zIndex',
+  'hidden'
+];
+/** What the compact style tool says the advanced_styles group brings: a small model reads only the group's name in the menu. */
+const ADVANCED_STYLES_NUDGE =
+  ' To set or clear any other style property (a background photo or layered background, frosted glass, filters, blend modes, clip shapes, one corner\'s radius, outlines, moving, scaling or rotating, transitions, text decoration or shadows, text columns, grid areas, float or font features), first call request_tools with "advanced_styles": they come in your next step.';
+const COMPACT_STYLE_DESCRIPTION_HEAD =
+  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only; ';
+const COMPACT_STYLE_DESCRIPTION_TAIL =
+  'null values clear a value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100, such as "50% 20%". A grid child takes columnStart (1 to 12 or auto), columnSpan (1 to 12 or full) and rowSpan (1 to 6). A repeated part (a card) is styled for every item unless itemId names the one item to style.' +
+  ADVANCED_STYLES_NUDGE;
+const COMPACT_STYLE_DESCRIPTION_GROUP_STATES =
+  'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus; ';
+const COMPACT_STYLE_BRIEF =
+  'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%. objectPosition is a focal point "X% Y%" (such as "50% 20%"). A grid child takes columnStart, columnSpan, rowSpan.' +
+  ADVANCED_STYLES_NUDGE;
+
 export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
   edit_selected_list: 'Change one item of a list in the selected element: update, insert, remove or move it.',
@@ -326,26 +401,34 @@ function selectedPartReach(r: Resolved, target: SelectionTarget): PartReach | nu
   return r.def.tree.rootIds[0] === nodeId ? null : partReach(r.def, nodeId);
 }
 
+const TOKEN_VALUE: JsonSchema = {
+  type: 'object',
+  properties: {
+    token: { type: 'string', description: 'A site token such as space.lg or color.brand.' },
+    alpha: {
+      type: 'number',
+      minimum: 0,
+      maximum: 1,
+      description:
+        'color and background only: the color token at part strength, 0 to 1 (0.7 is 70%), for a see-through surface. Leave it out for full strength.'
+    }
+  },
+  required: ['token'],
+  additionalProperties: false
+};
+
+/** A core style property's value (#5306): what a small model is offered until it opens advanced_styles. */
+export const CORE_STYLE_VALUE: JsonSchema = {
+  anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, TOKEN_VALUE, { type: 'null' }],
+  description: 'A value, a token reference, or null to remove the override.'
+};
+
 export const STYLE_VALUE: JsonSchema = {
   anyOf: [
     { type: 'string' },
     { type: 'number' },
     { type: 'boolean' },
-    {
-      type: 'object',
-      properties: {
-        token: { type: 'string', description: 'A site token such as space.lg or color.brand.' },
-        alpha: {
-          type: 'number',
-          minimum: 0,
-          maximum: 1,
-          description:
-            'color and background only: the color token at part strength, 0 to 1 (0.7 is 70%), for a see-through surface. Leave it out for full strength.'
-        }
-      },
-      required: ['token'],
-      additionalProperties: false
-    },
+    TOKEN_VALUE,
     {
       type: 'object',
       properties: {
@@ -584,7 +667,11 @@ export function scrollMotionRefusal(
 export function selectionTools(
   state: ProjectState,
   target: SelectionTarget | null,
-  opts: { widened?: boolean } = {}
+  /**
+   * `compact`: a small model's style tool, with the core properties and plain values alone until the run opens
+   * advanced_styles (#5306), which keeps its window for the request.
+   */
+  opts: { widened?: boolean; compact?: boolean } = {}
 ): ToolDefinition[] | null {
   if (!target || target.nested || target.owner.kind === 'component') return null;
   const r = resolve(state, target);
@@ -726,16 +813,21 @@ export function selectionTools(
         return !!at && !hoverPresetProblem(p, at);
       }) || presetBuckets.some((b) => (['base', 'phone', 'tablet', 'desktop'] as const).some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
   );
+  const compact = !!opts.compact;
   tools.push({
     name: 'style_selected_element',
-    description:
-      STYLE_DESCRIPTION_HEAD +
-      (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
-      STYLE_DESCRIPTION_TAIL +
-      (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
+    description: compact
+      ? COMPACT_STYLE_DESCRIPTION_HEAD +
+        (grouped ? COMPACT_STYLE_DESCRIPTION_GROUP_STATES : '') +
+        COMPACT_STYLE_DESCRIPTION_TAIL +
+        (presets.length ? ` ${hoverPresetHelp(presets)}` : '')
+      : STYLE_DESCRIPTION_HEAD +
+        (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
+        STYLE_DESCRIPTION_TAIL +
+        (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
     // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
     brief:
-      SELECTION_BRIEFS.style_selected_element +
+      (compact ? COMPACT_STYLE_BRIEF : SELECTION_BRIEFS.style_selected_element) +
       (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') +
       (presets.length
         ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.`
@@ -772,7 +864,9 @@ export function selectionTools(
           maxItems: 12,
           items: {
             type: 'object',
-            properties: { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE },
+            properties: compact
+              ? { property: { type: 'string', enum: [...CORE_STYLE_PROPS] }, value: CORE_STYLE_VALUE }
+              : { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE },
             required: ['property', 'value'],
             additionalProperties: false
           }

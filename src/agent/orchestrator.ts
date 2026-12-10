@@ -278,6 +278,7 @@ import {
 } from './budget';
 import { MAX_WEBSITE_INSPECTIONS } from './website-tools';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { autoCompactAt } from '@shared/context-usage';
 import {
   completenessNudge,
   describePage,
@@ -2112,7 +2113,7 @@ export class Orchestrator extends ConversationStore {
     // The share of the window past which the author's request compacts its conversation first (#4543), read before the
     // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
     // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
-    run.compactAt = run.delegation || session.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
+    run.compactAt = run.delegation || session.readOnly || !this.deps.autoCompact ? 'off' : await this.deps.autoCompact().catch(() => null);
     // Routed (#3866): the tier that suited the request when it was admitted (#5169), and where a failing attempt may
     // hand it on. Its turn holds what that route needs.
     const route = run.routed ? (run.route ?? null) : null;
@@ -2851,6 +2852,7 @@ export class Orchestrator extends ConversationStore {
         // preview, History or export measurement of the host's.
         case 'collections':
         case 'section_blocks':
+        case 'advanced_styles':
           return !ask;
         // A guest never changes a component's design (checkEditBatch), so it is never offered the tool that makes one.
         case 'components':
@@ -2926,7 +2928,9 @@ export class Orchestrator extends ConversationStore {
       components: componentAsked,
       performance: performanceAsked,
       find_replace: contentAsked,
-      section_blocks: blockAsked
+      section_blocks: blockAsked,
+      // Only a small model's run lacks them, and it chooses its domains itself (smallRun): no words open them.
+      advanced_styles: false
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
@@ -3341,6 +3345,7 @@ export class Orchestrator extends ConversationStore {
                 ...(open('performance') ? { performanceRequest: true } : {}),
                 ...(open('find_replace') ? { contentRequest: true } : {}),
                 ...(open('section_blocks') ? { blockRequest: true } : {}),
+                ...(open('advanced_styles') ? { advancedStyleRequest: true } : {}),
                 // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
                 ...(open('shop') ? { shopRequest: true } : {}),
                 ...(endpointHost ? { endpoints: true } : {}),
@@ -4632,13 +4637,23 @@ export class Orchestrator extends ConversationStore {
             message: `${unknown.map((g) => `"${g}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not offered to this request.${offered.length ? ` It can ask for: ${offered.join(', ')}.` : ''}`
           };
         const groups = [...new Set(asked as ToolGroup[])];
-        for (const g of groups) for (const opened of [g, ...(GROUP_IMPLIES[g] ?? [])]) requested.add(opened);
+        const added = groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).filter((g) => !requested.has(g));
+        for (const g of added) requested.add(g);
         const before = current;
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
         const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) =>
           changesTools(before, next, [name])
         );
+        // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
+        // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.
+        if (!tools.length) {
+          for (const g of added) requested.delete(g);
+          return {
+            ok: false,
+            message: `${groups.map((g) => `"${g}"`).join(', ')} no longer ${groups.length === 1 ? 'brings' : 'bring'} any tool to this request: what it may change has changed since this step's tools were sent.`
+          };
+        }
         return { ok: true, opened: groups, tools };
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
@@ -6075,9 +6090,11 @@ export class Orchestrator extends ConversationStore {
         const caps = adCaps();
         // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
         // weighed once a run, on the first request as it would go out, against this model's window.
-        const threshold = run.compactAt;
-        if (threshold !== undefined) {
+        // Nothing chosen, a small window compacts at its default (#5306).
+        const setting = run.compactAt;
+        if (setting !== undefined) {
           run.compactAt = undefined;
+          const threshold = autoCompactAt(setting, caps.contextWindowTokens);
           if (threshold && caps.contextWindowTokens > 0)
             compactFirst(threshold, caps.contextWindowTokens, () =>
               estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)

@@ -1024,13 +1024,6 @@ describe('what a constrained local run sends first (#364)', () => {
   const SEO_BYTES = 4_250;
   const PAGE_SEO_BYTES = 1_250;
   /**
-   * Tracked background images (#354) are another: a run that styles its selection takes backgroundImage in its
-   * grammar (the property name and the image value's branch) and its signature, and its brief says to put a scrim
-   * under text, 374 bytes measured on the section and part runs. Tiling it (#1137) adds the tile fill and tileSize to
-   * the same grammar and signature, 82 bytes more on those runs. Their budgets make room for it the same way.
-   */
-  const BACKGROUND_BYTES = 480;
-  /**
    * Switching the theme from the brand tool (#391) is another: a site run's update_site_brand takes a `theme` among the
    * other shipped themes in its grammar and signature, and its brief says it switches the whole design and keeps the
    * content: 115 bytes measured on the site runs with a second theme to switch to. Made room for the same way.
@@ -1066,17 +1059,6 @@ describe('what a constrained local run sends first (#364)', () => {
    * site runs and 380 on the page run. Made room for the same way.
    */
   const REFS_BYTES = 430;
-  /**
-   * Grid packing and row heights (#666) are another: a run that styles its selection takes gridAutoFlow and
-   * gridAutoRows among its properties, in its grammar and its signature, and its brief says what each does, 122 bytes
-   * measured on the section and part runs. Their budgets make room for it the same way.
-   */
-  const GRID_BYTES = 130;
-  /**
-   * Every easing a transition takes (#815): the style brief of a run that styles its selection lists all seven, not
-   * four, 34 bytes measured on the section and part runs. Their budgets make room for it the same way.
-   */
-  const EASING_BYTES = 40;
   /**
    * A new component asked for in page scope (#1143) is another: a page run is told to ask to widen for one, and with
    * Developer mode off what code needs, 88 bytes measured on the page run. Made room for the same way.
@@ -1136,77 +1118,10 @@ describe('what a constrained local run sends first (#364)', () => {
    */
   const PARALLAX_BYTES = 20;
   /**
-   * Text decoration, text shadow, wrapping and truncation (#4525): a run that styles its selection takes the ten
-   * properties and the shape of a shadow list in its grammar and its brief, 730 bytes measured on the section and part runs.
-   */
-  const TEXT_EFFECT_BYTES = 750;
-  /**
-   * Filter, blend mode and outline styles (#4522): a run that styles its selection takes the six properties and the
-   * shape of a filter's layers in its grammar and signature. They put the section run 767 bytes over its budget and the
-   * part run 268 over. Made room for the same way.
-   */
-  const EFFECT_BYTES = 800;
-  const PART_EFFECT_BYTES = 300;
-  /**
-   * The four corner radii (#4521): four more property names in the style tool's grammar and brief, 128 bytes measured on
-   * the section and part runs.
-   */
-  const CORNER_BYTES = 130;
-  /**
-   * Named grid areas (#4818): gridTemplateAreas and gridArea in the style tool's grammar and brief and in the selection's
-   * grid guidance, already trimmed once, about 180 bytes between the budgets and the savings floor on the section and part runs. The per-corner
-   * radius (#4817) reuses the corner properties budgeted above and added nothing to the prompt.
-   */
-  const AREA_BYTES = 185;
-  /**
-   * Cursor and pointer events (#4607): two more property names in the style tool's grammar and brief, 46 bytes measured
-   * on the section and part runs.
-   */
-  const POINTER_BYTES = 50;
-  /**
-   * A font's OpenType features and variable axes in the style tools (#4845): their grammar and brief, 58 bytes measured
-   * on the section run and 59 on the part run. Made room for the same way.
-   */
-  const FONT_FEATURE_BYTES = 60;
-  /**
-   * The clip shape among the style properties (#4523): its name in the property list, 18 bytes measured on the section
-   * run and 19 on the part run. Made room for the same way.
-   */
-  const CLIP_BYTES = 20;
-  /**
    * The four offsets, float and clear in the style tools in place of one offset (#4604): their names, 64 bytes measured
    * on the section run and 65 on the part run. Made room for the same way.
    */
   const POSITION_BYTES = 65;
-  /**
-   * A grid's Row sizes and Extra column widths (#4598): two more property names in the style tool's grammar and brief,
-   * 68 bytes measured on the section run and 69 on the part run. Made room for the same way.
-   */
-  const TRACK_BYTES = 70;
-  /**
-   * Text columns (#4526): the five box properties and the spanning one in the style tool's grammar and property list,
-   * 180 bytes measured on the section run and 181 on the part run. Made room for the same way.
-   */
-  const MULTICOL_BYTES = 190;
-  /**
-   * Background layer stacks and background clip (#4602): the style value's layer items take a picture's, a gradient's
-   * and a color's fields with their enums in place of the one picture's object, and backgroundClip joins the property
-   * list. 420 bytes measured on the section run and 421 on the part run (the brief's words were trimmed to hold the
-   * full-schema runs). Made room for the same way.
-   */
-  const LAYER_BYTES = 425;
-  /**
-   * The transform stack, its origins, perspective and back face (#4925, for #4600): four more property names in the style
-   * tool's grammar and brief, and the shape of a stack's layers in its signature, 602 bytes measured on the section run
-   * and 603 on the part run (to be re-measured on the rebased tree). Made room for the same way.
-   */
-  const TRANSFORM_BYTES = 610;
-  /**
-   * The transition list (#4601): the shape of its layers in the style tool's signature, and its sentence in the brief in
-   * place of the preset words. 418 bytes over the limit before it measured on the section run and 419 on the part run,
-   * re-measured on the tree rebased onto the easing editor, text effects and 3D transforms (#5022). Made room for the same way.
-   */
-  const TRANSITION_BYTES = 424;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1297,6 +1212,10 @@ describe('what a constrained local run sends first (#364)', () => {
       parallax: 0,
       effects: 0
     },
+    // A small model's selection style tool offers the core properties alone until the run asks for advanced_styles
+    // (#5306): background layers, grid flow and areas, filters and blend modes, outlines, corners, pointers, font features,
+    // clip shapes, row sizes, text columns, transforms, text effects and transitions no longer take room in the first
+    // request of the section and part runs.
     section: {
       code: false,
       baseline: 12_723,
@@ -1306,10 +1225,7 @@ describe('what a constrained local run sends first (#364)', () => {
         CHOICES_BYTES +
         FROSTED_BYTES +
         COPY_BYTES +
-        BACKGROUND_BYTES +
         CONTAINER_BYTES +
-        GRID_BYTES +
-        EASING_BYTES +
         START_BYTES +
         BUTTON_PARTS_BYTES +
         SPLIT_HERO_GRID_BYTES +
@@ -1317,31 +1233,20 @@ describe('what a constrained local run sends first (#364)', () => {
         HEADING_ENTRANCE_BYTES +
         PARALLAX_BYTES +
         THEME_MOTION_BYTES +
-        EFFECT_BYTES +
-        CORNER_BYTES +
-        AREA_BYTES +
-        FONT_FEATURE_BYTES +
-        CLIP_BYTES +
-        POSITION_BYTES +
-        TRACK_BYTES +
-        MULTICOL_BYTES +
-        LAYER_BYTES +
-        TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES +
-        TRANSITION_BYTES,
+        POSITION_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
       seo: 0,
-      background: BACKGROUND_BYTES,
+      background: 0,
       theme: 0,
       keep: 0,
       palette: 0,
       container: CONTAINER_BYTES,
       refs: 0,
       source: 0,
-      grid: GRID_BYTES,
-      easing: EASING_BYTES,
+      grid: 0,
+      easing: 0,
       widen: 0,
       start: START_BYTES,
       themeCode: 0,
@@ -1351,60 +1256,25 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
-      effects:
-        EFFECT_BYTES +
-        CORNER_BYTES +
-        AREA_BYTES +
-        POINTER_BYTES +
-        FONT_FEATURE_BYTES +
-        CLIP_BYTES +
-        POSITION_BYTES +
-        TRACK_BYTES +
-        MULTICOL_BYTES +
-        LAYER_BYTES +
-        TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES +
-        TRANSITION_BYTES
+      effects: 0
     },
     part: {
       code: false,
       baseline: 10_001,
-      budget:
-        7_550 +
-        CHOICES_BYTES +
-        FROSTED_BYTES +
-        COPY_BYTES +
-        BACKGROUND_BYTES +
-        CONTAINER_BYTES +
-        GRID_BYTES +
-        EASING_BYTES +
-        START_BYTES +
-        REQUEST_TOOLS_BYTES +
-        PART_EFFECT_BYTES +
-        CORNER_BYTES +
-        AREA_BYTES +
-        FONT_FEATURE_BYTES +
-        CLIP_BYTES +
-        POSITION_BYTES +
-        TRACK_BYTES +
-        MULTICOL_BYTES +
-        LAYER_BYTES +
-        TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES +
-        TRANSITION_BYTES,
+      budget: 7_550 + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + CONTAINER_BYTES + START_BYTES + REQUEST_TOOLS_BYTES + POSITION_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
       seo: 0,
-      background: BACKGROUND_BYTES,
+      background: 0,
       theme: 0,
       keep: 0,
       palette: 0,
       container: CONTAINER_BYTES,
       refs: 0,
       source: 0,
-      grid: GRID_BYTES,
-      easing: EASING_BYTES,
+      grid: 0,
+      easing: 0,
       widen: 0,
       start: START_BYTES,
       themeCode: 0,
@@ -1414,20 +1284,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
       parallax: 0,
-      effects:
-        PART_EFFECT_BYTES +
-        CORNER_BYTES +
-        AREA_BYTES +
-        POINTER_BYTES +
-        FONT_FEATURE_BYTES +
-        CLIP_BYTES +
-        POSITION_BYTES +
-        TRACK_BYTES +
-        MULTICOL_BYTES +
-        LAYER_BYTES +
-        TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES +
-        TRANSITION_BYTES
+      effects: 0
     },
     ask: {
       code: false,
