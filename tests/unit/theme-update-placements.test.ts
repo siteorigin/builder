@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, EditOperation, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import type { ApplyContext } from '@engine/apply-types';
 import { definitionHash } from '@shared/definition-hash';
 import { createStarterState } from '@catalogue/starters';
@@ -167,7 +168,9 @@ describe('code components (#5357)', () => {
     const ins = applyOperations(s, [{ type: 'node.insert', owner: home(s), componentId: 'content.steps-media' }]);
     s = ins.state;
     const steps = ins.results[0].nodeId as string;
-    const itemStyles = { stepText: { list: 'steps', items: { 'item-1': { base: { opacity: 0.5 } } } } };
+    // The first of the steps the placement stores, each with an ID of its own.
+    const first = (placed(s, home(s), steps).props.steps as Array<{ id: string }>)[0].id;
+    const itemStyles = { stepText: { list: 'steps', items: { [first]: { base: { opacity: 0.5 } } } } };
     placed(s, home(s), steps).itemOverrides = structuredClone(itemStyles);
     const hook = 'so_o?.stepText, so_oi?.[step.id]?.stepText]';
     expect(s.components[STEPS].source).toContain(hook);
