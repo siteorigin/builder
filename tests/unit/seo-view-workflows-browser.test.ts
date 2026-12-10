@@ -6,9 +6,9 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import { auditSite, run, seoSite } from './fixtures/seo-site';
 
@@ -149,9 +149,16 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
+  // Each test's pages are closed when it ends, so a file's renderers don't pile up in one browser and past the RSS ceiling.
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((c) => c.close()));
+  });
 
   async function open(subject: unknown, project: unknown = state): Promise<Page> {
-    const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    contexts.push(context);
+    const page = await context.newPage();
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })

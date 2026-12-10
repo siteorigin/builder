@@ -5,9 +5,9 @@
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -85,9 +85,15 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
+  // Each test's pages are closed when it ends, so a file's renderers don't pile up in one browser and past the RSS ceiling.
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((c) => c.close()));
+  });
 
   async function open(): Promise<{ page: Page; errors: string[] }> {
     const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+    contexts.push(context);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
