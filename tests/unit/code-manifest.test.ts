@@ -364,7 +364,11 @@ describe('declaring a code component’s properties from its code (#1527)', () =
       ],
       handed: false,
       axes: [],
-      pattern: { at: span(PRICING, PRICING.slice(PRICING.indexOf('{ heading'), PRICING.indexOf(' = $props'))), last: PRICING.indexOf(' } = $props'), names: expect.any(Array) }
+      pattern: {
+        at: span(PRICING, PRICING.slice(PRICING.indexOf('{ heading'), PRICING.indexOf(' = $props'))),
+        last: PRICING.indexOf(' } = $props'),
+        names: expect.any(Array)
+      }
     });
   });
 

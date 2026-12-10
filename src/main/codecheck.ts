@@ -1602,15 +1602,39 @@ function propsPattern(ast: Node): CodePropsTaken['pattern'] | null {
     if (parent?.type === 'VariableDeclarator' && parent.init === n) pattern = parent.id as Node;
   });
   const id = pattern as Node | null;
-  if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation) return null;
+  const call = calls[0];
+  if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation || call.typeArguments || call.typeParameters) return null;
+  if (((call.arguments as Node[]) ?? []).length) return null;
   if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
   const props = (id.properties as Node[]) ?? [];
   const rest = props.find((p) => p.type === 'RestElement');
   const named = props.filter((p) => p.type === 'Property');
   const last = named[named.length - 1];
-  const names = new Set([...scriptNames(ast.module as Node | null).own, ...scriptNames(ast.instance as Node | null).own]);
-  walkAst(ast.fragment, (n) => {
-    if (n.type === 'SnippetBlock' && (n.expression as Node)?.type === 'Identifier') names.add(String((n.expression as Node).name));
+  // Every name the code declares anywhere, and every global it reads (`fetch`, `window`): a new prop named as one would
+  // clash with it or take its place, so none is written under such a name. A name it reads that nothing declares is
+  // one a prop can give it (`{prop1}` in the markup).
+  const names = new Set<string>();
+  const globals = (n: string) => n in globalThis || BROWSER_ONLY.has(n);
+  walkAst([ast.module, ast.instance, ast.fragment], (n) => {
+    if (n.type === 'VariableDeclarator' || n.type === 'CatchClause') boundNames((n.id ?? n.param) as Node | undefined, names);
+    else if (
+      n.type === 'FunctionDeclaration' ||
+      n.type === 'FunctionExpression' ||
+      n.type === 'ArrowFunctionExpression' ||
+      n.type === 'ClassDeclaration' ||
+      n.type === 'ClassExpression'
+    ) {
+      boundNames(n.id as Node | undefined, names);
+      for (const p of (n.params as Node[]) ?? []) boundNames(p, names);
+    } else if (n.type === 'ImportSpecifier' || n.type === 'ImportDefaultSpecifier' || n.type === 'ImportNamespaceSpecifier')
+      boundNames(n.local as Node, names);
+    else if (n.type === 'SnippetBlock') {
+      boundNames(n.expression as Node, names);
+      for (const p of (n.parameters as Node[]) ?? []) boundNames(p, names);
+    } else if (n.type === 'EachBlock') {
+      boundNames(n.context as Node | undefined, names);
+      if (typeof n.index === 'string') names.add(n.index);
+    } else if (n.type === 'Identifier' && typeof n.name === 'string' && globals(n.name)) names.add(n.name);
   });
   return {
     at: [id.start, id.end],

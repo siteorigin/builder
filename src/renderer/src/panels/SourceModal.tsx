@@ -1135,7 +1135,8 @@ const quoted = (v: unknown) =>
  * Properties tab, with that tab's Undo, or here for a new component's, which nothing has set yet. Either action shows
  * its result in the Properties tab, to review before saving, and works out what it does from the rows as they are
  * when it is pressed. The other way round, a default the properties have that the code writes otherwise is written
- * into the code (#3152), shown in the Source tab, where Undo takes it back. `taken` is what the check found in the
+ * into the code (#3152), shown in the Source tab, where Undo takes it back, and so are the properties it never reads,
+ * written into its `$props()` with their defaults rather than removed (#5239). `taken` is what the check found in the
  * code as it stands, or null while it has yet to say.
  */
 function CodePropsNote({
@@ -1238,7 +1239,9 @@ function CodePropsNote({
       )}
       {propsToCode && (
         <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(propsToCode.code)}>
-          {propsToCode.names.length === 1 ? `Add ${labelOf(propsToCode.names[0])} to code` : `Add ${propsToCode.names.length} to code`}
+          {propsToCode.names.length === 1
+            ? `Add ${labelOf(propsToCode.names[0])} to code`
+            : `Add ${propsToCode.names.length} properties to code`}
         </button>
       )}
       {unread.length > 0 &&

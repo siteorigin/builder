@@ -757,31 +757,59 @@ export function writePropsToCode(
   for (const name of names) {
     const row = rows.find((r) => r.name.trim() === name);
     if (!row || declared.has(name) || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
+    try {
+      checkPropName(name);
+    } catch {
+      continue;
+    }
     declared.add(name);
     const value = row.schema.default;
-    const literal = isPrimitive(value) && PREVIEWED.has(String(row.schema.type)) ? codeLiteral(value, typeof value === 'string' ? `${quote}${quote}` : typeof value === 'number' ? '0' : 'false') : null;
+    // A default the property itself takes (in its range, one of its choices, a date), as the code is handed it.
+    const takes =
+      isPrimitive(value) &&
+      PREVIEWED.has(String(row.schema.type)) &&
+      (row.schema.type === 'icon' ? typeof value === 'string' : takesLiteral(row.schema, value));
+    const literal = takes
+      ? codeLiteral(value, typeof value === 'string' ? `${quote}${quote}` : typeof value === 'number' ? '0' : 'false')
+      : null;
     entries.push(literal === null ? name : `${name} = ${literal}`);
     wrote.push(name);
   }
   if (!entries.length) return null;
-  const multiline = /\n/.test(source.slice(start, end));
-  // The indentation of the line a prop already taken starts on, for a destructuring one prop to a line.
-  const indentAt = (at: number) => /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', at - 1) + 1))![0];
-  let at: number;
-  let text: string;
+  const eol = /\r\n/.test(source) ? '\r\n' : '\n';
+  const lineStart = (at: number) => source.lastIndexOf('\n', at - 1) + 1;
+  // The indentation of the line a prop already taken stands on, for a destructuring one prop to a line.
+  const indentAt = (at: number) => /^[ \t]*/.exec(source.slice(lineStart(at)))![0];
+  const insert = (at: number, text: string) => ({ code: source.slice(0, at) + text + source.slice(at), names: wrote });
   if (pattern.rest !== undefined) {
-    at = pattern.rest;
-    const own = multiline && /^[ \t]*$/.test(source.slice(source.lastIndexOf('\n', at - 1) + 1, at));
-    text = entries.map((e) => `${e},${own ? `\n${indentAt(at)}` : ' '}`).join('');
-  } else if (pattern.last !== undefined) {
-    at = pattern.last;
-    const line = indentAt(at);
-    text = entries.map((e) => (multiline ? `,\n${line}${e}` : `, ${e}`)).join('');
-  } else {
-    at = start + 1;
-    text = ` ${entries.join(', ')} `;
+    const at = pattern.rest;
+    // The rest stays last: on a line of its own, the new props go on lines of their own above it, comments and all.
+    if (/^[ \t]*$/.test(source.slice(lineStart(at), at))) {
+      const from = lineStart(at);
+      return insert(from, entries.map((e) => `${indentAt(at)}${e},${eol}`).join(''));
+    }
+    return insert(at, entries.map((e) => `${e}, `).join(''));
   }
-  return { code: source.slice(0, at) + text + source.slice(at), names: wrote };
+  if (pattern.last !== undefined) {
+    const at = pattern.last;
+    const nl = source.indexOf('\n', at);
+    const close = end - 1;
+    // What follows the last prop on its line: its comma and a comment, which stay with it.
+    const after = nl >= 0 && nl < close ? source.slice(at, source[nl - 1] === '\r' ? nl - 1 : nl) : null;
+    if (after !== null && /^[ \t]*(,[ \t]*)?((\/\/.*)|(\/\*[^\n]*?\*\/[ \t]*))?$/.test(after)) {
+      const indent = indentAt(at);
+      const comma = /^[ \t]*,/.test(after);
+      const lines = entries.map((e, i) => `${eol}${indent}${e}${comma || i < entries.length - 1 ? ',' : ''}`).join('');
+      const eolAt = at + after.length;
+      // The last prop gets the comma it had none of, ahead of its comment.
+      const code = comma
+        ? source.slice(0, eolAt) + lines + source.slice(eolAt)
+        : source.slice(0, at) + ',' + source.slice(at, eolAt) + lines + source.slice(eolAt);
+      return { code, names: wrote };
+    }
+    return insert(at, entries.map((e) => `, ${e}`).join(''));
+  }
+  return insert(start + 1, ` ${entries.join(', ')} `);
 }
 
 /** `value` as the code writes a literal in the place of `written` (the literal there now, whose quotes it keeps); null when `written` is not a literal of that kind. */
