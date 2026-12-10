@@ -31,7 +31,9 @@ import {
   MapPin,
   Menu,
   Check,
-  ListChecks
+  ListChecks,
+  Folder,
+  FolderOpen
 } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import {
@@ -101,7 +103,21 @@ import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { PagesGroup } from './PagesGroup';
 import { saveOpenPost } from '../lib/post-draft';
-import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
+import {
+  ancestorsOf,
+  blockOf,
+  dropOn,
+  folderLabel,
+  isFolder,
+  movesWithHint,
+  moved,
+  outline,
+  pagesOf,
+  savedOrderFor,
+  stepped,
+  visiblePages,
+  type Outline
+} from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
 import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
@@ -776,6 +792,8 @@ export function PagesPanel() {
   }, [clicks, opening]);
   // The pages as listed: each under the page its address is inside, which the saved order may hold apart.
   const { order, place }: Outline = snap ? outline(snap.state, snap.state.site.pageOrder) : { order: [], place: new Map() };
+  // The pages alone, without the folder rows the outline draws pages sharing a folder with no page under (#5315).
+  const pageIds = pagesOf(order);
   const setFolded = (change: (ids: Set<string>) => void) =>
     setFolds((was) => {
       const before = was.dir === dir ? was.ids : readFolded(dir);
@@ -819,16 +837,20 @@ export function PagesPanel() {
   }, [snap?.workspaceKey, pageId, above, reveal]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
   // while drawing, when the row focus is on is still there.
-  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-tree [data-page]')?.dataset.page;
+  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-tree [data-row]')?.dataset.row;
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!focusedNow || !list || (document.activeElement && document.activeElement !== document.body)) return;
-    const row = (id: string) => list.querySelector<HTMLElement>(`[data-page="${id}"]`);
+    const row = (id: string) => list.querySelector<HTMLElement>(`[data-row="${id}"]`);
     if (row(focusedNow)) return;
     // Once the list has settled: the page open is brought straight back out of a fold (above), and keeps focus.
     requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
-      [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean)?.focus();
+      // A folder row that went (its pages no longer share it) hands focus to the list's tab stop.
+      (
+        [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean) ??
+        (isFolder(focusedNow) ? list.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') : null)
+      )?.focus();
     });
   });
   // When the current page changes (from here, the toolbar, the canvas or the command menu), its row is
@@ -848,7 +870,7 @@ export function PagesPanel() {
   // Find looks through every page, folded away or not. What it shows keeps its place in the outline: each match, under
   // the sections it sits in (shown as context, a quiet line each), so where a page lives is read from the outline
   // rather than worked out from its address.
-  const matches = finding ? new Set(order.filter((id) => pageMatches(st.pages[id], query, marks?.get(id)))) : null;
+  const matches = finding ? new Set(pageIds.filter((id) => pageMatches(st.pages[id], query, marks?.get(id)))) : null;
   const context = matches ? new Set([...matches].flatMap((id) => ancestorsOf(place, id)).filter((id) => !matches.has(id))) : null;
   const findRows = matches ? order.filter((id) => matches.has(id) || context!.has(id)) : null;
   // A find folds as the outline does, on its own marks.
@@ -858,7 +880,7 @@ export function PagesPanel() {
   const kidsOf = (id: string) => (findRows ? findRows.filter((x) => place.get(x)?.parent === id).length : subpages(id));
   /** The first row a find shows that is a match, not context. */
   const firstMatch = matches ? shown.find((id) => matches.has(id)) : undefined;
-  const showFind = order.length >= FIND_FROM || finding;
+  const showFind = pageIds.length >= FIND_FROM || finding;
   /** The page's row, or that of the nearest page it is folded away under. */
   const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
   const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
@@ -871,16 +893,22 @@ export function PagesPanel() {
     if (set) set.push(id);
     else sets.set(setKey(id), [id]);
   }
-  const subpages = (id: string) => blockOf(order, place, id).length - 1;
+  /** The pages drawn under a row: a page's subpages, or a folder's pages. */
+  const subpages = (id: string) => pagesOf(blockOf(order, place, id)).length - (isFolder(id) ? 0 : 1);
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
-  const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
+  const countOf = (n: number, id?: string) =>
+    id && isFolder(id) ? `${n} ${n === 1 ? 'page' : 'pages'}` : `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
+  /** The page a page is inside, past any folder row it is drawn under. */
+  const pageParentOf = (id: string) => ancestorsOf(place, id).find((a) => !isFolder(a));
+  /** What a row is called: a page's title, or a folder's address. */
+  const nameOf = (id: string) => (isFolder(id) ? folderLabel(st, order, place, id) : st.pages[id].title);
   // Select mode's picks that are still pages to delete together: one gone (an undo, the assistant) or made Home since
   // is let go. Home is deleted on its own, where its dialog asks what takes its place.
   const picks: ReadonlySet<string> = selecting
     ? new Set([...picking!.ids].filter((id) => Object.hasOwn(st.pages, id) && id !== homeId))
     : NONE_FOLDED;
   /** Whether a row can be picked: not Home, and not a section a find shows only for the matches inside it. */
-  const pickable = (id: string) => id !== homeId && !context?.has(id);
+  const pickable = (id: string) => id !== homeId && !isFolder(id) && !context?.has(id);
   /** Start Select mode, with `first` picked when it can be. */
   const startPicking = (first?: string) => {
     if (!arrange) return;
@@ -933,7 +961,7 @@ export function PagesPanel() {
       else ids.delete(id);
       setFindFolds({ query, ids });
     } else setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
-    setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(kidsOf(id))}`);
+    setAnnounce(`${nameOf(id)} ${away ? 'collapsed' : 'expanded'}, ${countOf(kidsOf(id), id)}`);
   };
 
   /** Show every page, a mark kept for a page with no subpages for now included. */
@@ -968,10 +996,10 @@ export function PagesPanel() {
       if (document.activeElement && document.activeElement !== document.body) return;
       wrapRef.current?.closest('.side-panel-view')?.querySelector<HTMLElement>(sel)?.focus();
     });
-  const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-page="${id}"]`);
-  /** Keyboard focus on a row: its card beside the list shows while its title or address is cut short. */
+  const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-row="${id}"]`);
+  /** Keyboard focus on a page's row: its card beside the list shows while its title or address is cut short. */
   const showPeek = (row: HTMLElement | null) =>
-    setPeek(row?.matches(':focus-visible') && !renaming && !dragId ? { id: row.dataset.page! } : null);
+    setPeek(row?.dataset.page && row.matches(':focus-visible') && !renaming && !dragId ? { id: row.dataset.page } : null);
 
   /**
    * Open a page, at its remembered place or at `target` (null: the page itself; see selectPage). From a filtered list
@@ -1056,7 +1084,7 @@ export function PagesPanel() {
     closeForm();
     if (from && order.includes(from))
       requestAnimationFrame(() => (rowEl(from)?.scrollIntoView({ block: 'nearest' }), rowEl(from)?.focus({ preventScroll: true })));
-    else refocus(arrange ? '.pages-head-add' : `[data-page="${tabStop}"]`);
+    else refocus(arrange ? '.pages-head-add' : `[data-row="${tabStop}"]`);
   };
   const parent = parentId && st.pages[parentId] && levels(st.pages[parentId].route) < MAX_DEPTH ? st.pages[parentId] : null;
   const { route: newRoute, base: newBase, reserved: newReserved } = newPageRoute(st, title, parent?.route ?? '/');
@@ -1064,13 +1092,13 @@ export function PagesPanel() {
   // address can take pages in), and that page's own. In the saved order it follows the last of just those: a page
   // further down an earlier one, saved later, would put it too early once that page is back in its section.
   const sibling = parent
-    ? order.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop()
+    ? pageIds.filter((id) => pageParentOf(id) === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop()
     : undefined;
   const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
   const placeAfter = follows[follows.length - 1];
   const savedAfter = st.site.pageOrder.filter((id) => follows.includes(id)).pop();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
-  const sections = order.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
+  const sections = pageIds.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
   // A page added inside another in a language of its own is in that language too, and its link joins the menu of
   // that language's own header (shared/shell-languages.ts).
   const newLanguage = parent?.language ? pageLanguage(st.site, parent) : undefined;
@@ -1191,17 +1219,19 @@ export function PagesPanel() {
     if (!o) return;
     const opening = snap.workspaceKey;
     // The page and the pages listed under it, which move with it.
-    const pages = blockOf(order, place, id);
-    const r = await commitOps([{ type: 'page.reorder', pageIds: o }], 'Reorder pages');
+    const pages = pagesOf(blockOf(order, place, id));
+    // What is saved: every other page keeps its slot where folder rows draw pages together (#5315).
+    const saved = savedOrderFor(st, st.site.pageOrder, order, place, id, o);
+    const r = await commitOps([{ type: 'page.reorder', pageIds: saved }], 'Reorder pages');
     if (!r) return;
     // The header menu keeps its own order: once the project shows the move, the move says what it did to the menu.
     if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening)
-      setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
+      setLastMove({ pageId: id, pages, opening, revision: r.revision, order: saved });
     // A move keeps the page under the same one, so a fold made while it saved stands.
     const section = place.get(id)?.parent;
     const level = o.filter((x) => place.get(x)?.parent === section);
     setAnnounce(
-      `${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`
+      `${nameOf(id)} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${nameOf(section)}` : 'at the top level'}`
     );
     requestAnimationFrame(() => {
       const row = rowEl(id);
@@ -1214,7 +1244,7 @@ export function PagesPanel() {
   /** Answer the move's note: focus goes back to the page that moved, where the list's keys work. */
   const endNote = (id: string) => {
     setLastMove(null);
-    refocus(`[data-page="${id}"]`);
+    refocus(`[data-row="${id}"]`);
   };
   /** Reorder the header menu's page links to follow Pages, keeping every other link where it is and each submenu whole. */
   const matchMenu = async () => {
@@ -1292,7 +1322,7 @@ export function PagesPanel() {
     const isHome = id === homeId;
     const draft = isDraftPage(st, st.pages[id]);
     const within = place.get(id)?.parent;
-    const under = blockOf(order, place, id).length - 1;
+    const under = subpages(id);
     const withPages = movesWithHint(under);
     setMenuFor(id);
     const duplicate = async (asDraft: boolean) => {
@@ -1428,7 +1458,7 @@ export function PagesPanel() {
         ...(arrange
           ? [
               // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
-              { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
+              { heading: within ? `Order in ${nameOf(within)}` : 'Page order' },
               {
                 label: 'Move up',
                 icon: <ArrowUp />,
@@ -1450,7 +1480,7 @@ export function PagesPanel() {
                 label: 'Delete page…',
                 icon: <Trash2 />,
                 danger: true,
-                disabled: order.length <= 1 && id !== st.site.homePageId,
+                disabled: pageIds.length <= 1 && id !== st.site.homePageId,
                 onSelect: () => setState({ modal: { kind: 'delete-page', pageId: id } })
               }
             ]
@@ -1494,6 +1524,158 @@ export function PagesPanel() {
   const dropTarget = (id: string, after: boolean) => (arrange && dragId && dropped(dragId, id, after) ? { id, after } : null);
   const dropDepth = dragId ? depthOf(dragId) : 0;
 
+  /**
+   * A folder's row (#5315): the address that pages sharing a folder with no page at it are drawn under. It folds and
+   * unfolds them like a page's subpages, and is nothing else: no page opens, moves, or has options from it.
+   */
+  const folderRow = (id: string) => {
+    const d = depthOf(id);
+    const kids = kidsOf(id);
+    const closed = kids > 0 && (finding ? findFolded : folded).has(id);
+    const holdsCurrent = closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
+    const siblings = sets.get(setKey(id))!;
+    const prevId = finding ? shown[shown.indexOf(id) - 1] : order[order.indexOf(id) - 1];
+    const nextId = shown[shown.indexOf(id) + 1];
+    const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
+    const label = folderLabel(st, order, place, id);
+    const toggle = () => kids > 0 && setFold(id, !closed);
+    return (
+      <div
+        key={id}
+        className={[
+          'list-item',
+          'page-row',
+          'folder-row',
+          'solo',
+          'branch',
+          d === 0 && prevId && 'after-section',
+          !!context?.has(id) && 'context',
+          dragBlock.includes(id) && 'dragging',
+          dropAt?.id === id && (dropAt.after ? 'drop-after' : 'drop-before')
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        role="treeitem"
+        data-row={id}
+        aria-level={d + 1}
+        aria-posinset={siblings.indexOf(id) + 1}
+        aria-setsize={siblings.length}
+        aria-expanded={kids > 0 ? !closed : undefined}
+        aria-selected={false}
+        aria-label={`${label} folder`}
+        aria-description={[countOf(subpages(id), id), holdsCurrent && `${st.pages[openId!].title} is open, among its pages`]
+          .filter(Boolean)
+          .join(', ')}
+        style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
+        tabIndex={id === tabStop ? 0 : -1}
+        aria-keyshortcuts={
+          arrange && !finding && !selecting
+            ? `Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
+            : undefined
+        }
+        // A folder moves among the rows beside it with all of its pages, as a page moves with its subpages.
+        draggable={arrange && !renaming && !finding && !selecting}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          setPeek(null);
+          setDragId(id);
+        }}
+        onDragEnd={endDrag}
+        onDragOver={(e) => {
+          if (!dragId) return;
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const next = dropTarget(id, e.clientY > r.top + r.height / 2);
+          if (next) (e.preventDefault(), (e.dataTransfer.dropEffect = 'move'));
+          if (next?.id !== dropAt?.id || next?.after !== dropAt?.after) setDropAt(next);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((x) => (x?.id === id ? null : x));
+        }}
+        onDrop={(e) => {
+          if (!dragId) return;
+          e.preventDefault();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const o = arrange && dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
+          if (dragId && o) void moveTo(dragId, o, 'moved', false);
+          endDrag();
+        }}
+        onClick={() => !selecting && toggle()}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') return void (e.preventDefault(), toggle());
+          if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (arrange && !finding && !selecting) move(id, e.key === 'ArrowUp' ? -1 : 1);
+            return;
+          }
+          if (e.key === 'Escape' && finding) {
+            e.stopPropagation();
+            setQuery('');
+            requestAnimationFrame(() => (rowEl(id)?.scrollIntoView({ block: 'nearest' }), rowEl(id)?.focus({ preventScroll: true })));
+          }
+          // Left folds its pages away, or goes to the page it is under; Right shows them, or goes to the first.
+          if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+            e.preventDefault();
+            if (e.key === 'ArrowLeft') {
+              if (kids && !closed) setFold(id, true);
+              else if (place.get(id)?.parent) rowEl(place.get(id)!.parent!)?.focus();
+            } else if (closed) setFold(id, false);
+            else if (kids) rowEl(shown[shown.indexOf(id) + 1])?.focus();
+          }
+        }}
+      >
+        {goesOn > 0 && <span className="page-guides" style={{ '--from': 0, '--to': goesOn } as React.CSSProperties} aria-hidden="true" />}
+        {d > goesOn && (
+          <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />
+        )}
+        {kids > 0 ? (
+          <Tooltip
+            label={closed ? `Show ${countOf(kids, id)}` : 'Hide its pages'}
+            shortcut={closed ? 'expandRow' : 'collapseRow'}
+            side="right"
+          >
+            <button
+              type="button"
+              className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
+              tabIndex={-1}
+              aria-hidden="true"
+              aria-expanded={!closed}
+              onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
+              onClick={(e) => (e.stopPropagation(), toggle())}
+            >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </Tooltip>
+        ) : null}
+        <span className="page-glyph" aria-hidden="true">
+          {closed ? <Folder /> : <FolderOpen />}
+        </span>
+        <span className="page-text">
+          <span className="page-head">
+            <span className="page-title folder-title">
+              <Marked text={label} words={words} />
+            </span>
+            {closed && (
+              <Tooltip
+                side="right"
+                label={
+                  holdsCurrent
+                    ? `${countOf(kids, id)} folded away, with ${st.pages[openId!].title} open`
+                    : `${countOf(kids, id)} folded away`
+                }
+              >
+                <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
+                  {kids}
+                </span>
+              </Tooltip>
+            )}
+          </span>
+        </span>
+      </div>
+    );
+  };
+
   const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     if (e.key === 'ArrowDown' && shown.length) {
@@ -1509,7 +1691,7 @@ export function PagesPanel() {
       e.stopPropagation();
       flushSync(() => setQuery(''));
       typeahead.current = { text: '', at: 0 };
-      listRef.current?.querySelector<HTMLElement>('[data-page][tabindex="0"]')?.focus();
+      listRef.current?.querySelector<HTMLElement>('[data-row][tabindex="0"]')?.focus();
     }
   };
   /** Cmd/Ctrl+F with focus anywhere in the panel finds among its pages; Shift+Cmd/Ctrl+F stays Find and replace. */
@@ -1652,7 +1834,7 @@ export function PagesPanel() {
           <input
             ref={findInput}
             className="input"
-            placeholder={`Find among ${order.length} pages`}
+            placeholder={`Find among ${pageIds.length} pages`}
             aria-label={marks ? 'Find a page by title, address or language' : 'Find a page by title or address'}
             aria-controls="pages-tree"
             value={query}
@@ -1675,11 +1857,11 @@ export function PagesPanel() {
       )}
       {matches && matches.size > 0 && (
         <p className="pages-find-count" aria-hidden="true">
-          {matches.size} of {order.length} pages
+          {matches.size} of {pageIds.length} pages
         </p>
       )}
       <span className="sr-only" aria-live="polite">
-        {matches ? (matches.size ? `${matches.size} of ${order.length} pages` : 'No page matches') : ''}
+        {matches ? (matches.size ? `${matches.size} of ${pageIds.length} pages` : 'No page matches') : ''}
       </span>
       <span className="sr-only" aria-live="polite">
         {announce}
@@ -1755,7 +1937,7 @@ export function PagesPanel() {
                     <option key={id} value={id}>
                       {' '.repeat(depthOf(id))}
                       {st.pages[id].title}
-                      {order.some((o) => o !== id && st.pages[o].title === st.pages[id].title) ? ` (${st.pages[id].route})` : ''}
+                      {pageIds.some((o) => o !== id && st.pages[o].title === st.pages[id].title) ? ` (${st.pages[id].route})` : ''}
                     </option>
                   ))}
                 </select>
@@ -1891,7 +2073,7 @@ export function PagesPanel() {
             hidden={!shown.length}
             onFocus={(e) => {
               const row = e.target.closest<HTMLElement>('[role="treeitem"]');
-              setFocusedRow(row?.dataset.page ?? null);
+              setFocusedRow(row?.dataset.row ?? null);
               showPeek(row);
             }}
             onBlur={(e) => {
@@ -1902,6 +2084,7 @@ export function PagesPanel() {
             }}
           >
             {shown.map((id) => {
+              if (isFolder(id)) return folderRow(id);
               const p = st.pages[id];
               const selected = id === openId;
               const isHome = id === homeId;
@@ -1973,6 +2156,7 @@ export function PagesPanel() {
                   className={cls}
                   role="treeitem"
                   data-page={id}
+                  data-row={id}
                   // The rows are siblings in the DOM, so each says where it sits in the tree.
                   aria-level={d + 1}
                   aria-posinset={siblings.indexOf(id) + 1}
@@ -2217,7 +2401,13 @@ export function PagesPanel() {
                             </span>
                           </Tooltip>
                         )}
-                        <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
+                        <RouteText
+                          route={p.route}
+                          words={words}
+                          within={
+                            section ? (isFolder(section) ? folderLabel(st, order, place, section) : st.pages[section].route) : undefined
+                          }
+                        />
                       </span>
                     )}
                   </span>

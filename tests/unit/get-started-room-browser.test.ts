@@ -178,7 +178,15 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   }, 60_000);
 
   /** The Pages view in a sidebar `width` wide and `height` tall: the editor's chrome above and below it left out. */
-  async function open(state: ProjectState, width: number, height: number, folded = false, wide = 1100, motion = false): Promise<Page> {
+  /** `folded` null opens it with no fold chosen, as a new project's record has. */
+  async function open(
+    state: ProjectState,
+    width: number,
+    height: number,
+    folded: boolean | null = false,
+    wide = 1100,
+    motion = false
+  ): Promise<Page> {
     const page = await (
       await browser.newContext({
         viewport: { width: wide, height },
@@ -187,7 +195,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     ).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const record = { start: firstStepsStart(state, colorIds(state)), folded };
+    const record = { start: firstStepsStart(state, colorIds(state)), ...(folded === null ? {} : { folded }) };
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js')
@@ -328,6 +336,37 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   });
 
   // #4957: Content mode protects the design, so the list leaves out the steps it refuses and counts the rest.
+  it('folds itself as the site grows past its start, focus going to its heading, until the author opens it again (#5315)', async () => {
+    const page = await open(business, 280, 820, null);
+    const toggle = page.locator('.get-started-toggle');
+    const addPages = (n: number) =>
+      page.evaluate(
+        `window.store.setState((s) => { const pages = { ...s.snapshot.state.pages }; const order = [...s.snapshot.state.site.pageOrder]; const home = pages[s.snapshot.state.site.homePageId]; const from = Object.keys(pages).length; for (let i = from; i < from + ${n}; i++) { const id = 'pg_detail' + i; pages[id] = { ...home, id, title: 'Detail ' + i, route: '/services/detail-' + i + '/' }; order.push(id); } return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages, site: { ...s.snapshot.state.site, pageOrder: order } } } }; })`
+      );
+    try {
+      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+      // The page step's one page leaves it open.
+      await addPages(1);
+      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+      await page.getByRole('button', { name: 'Choose your brand color' }).focus();
+      await addPages(3);
+      await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(await page.locator('.get-started-body').isHidden()).toBe(true);
+      expect(await page.evaluate<string>('document.activeElement.className')).toBe('get-started-toggle');
+      // Nothing is saved for a fold the author did not make.
+      expect(await page.evaluate('window.store.getState().firstSteps.folded')).toBeUndefined();
+      // Opened again by the author, it stays open however the site grows, and once it is online.
+      await toggle.click();
+      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(await page.evaluate('window.store.getState().firstSteps.folded')).toBe(false);
+      await addPages(6);
+      await page.evaluate(`window.store.setState((s) => ({ firstSteps: { ...s.firstSteps, online: true } }))`);
+      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('shows and counts only the steps Content mode allows', async () => {
     const page = await open({ ...business, manifest: { ...business.manifest, editingMode: 'content' } }, 280, 820);
     const heading = firstStepsStart(business, colorIds(business)).heading!;

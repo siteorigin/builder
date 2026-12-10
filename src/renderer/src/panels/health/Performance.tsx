@@ -11,7 +11,7 @@ import {
 import { setState } from '../../store';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Disclosure as Fold, Facts } from '../../components/ui';
-import { HealthRow, Disclosure } from './parts';
+import { HealthRow, Disclosure, ShowMore, useRowBatches } from './parts';
 
 /**
  * A finding to look at (a warning, or a problem as a project's Project health rules may show one: #4553), as against a
@@ -212,6 +212,8 @@ function PerformancePage({
  */
 export function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) {
   const headId = useId();
+  // A long report's first rows, and the rest on request (#5315).
+  const batches = useRowBatches();
   const exportSite = () => setState({ modal: { kind: 'export', tab: 'files' } });
   if (!status)
     return (
@@ -239,6 +241,13 @@ export function PerformanceReadiness({ status }: { status: PerformanceStatus | n
       </section>
     );
   const { report, stale } = status;
+  const more = (key: string) => {
+    const from = batches.limit(key);
+    batches.more(
+      key,
+      () => document.getElementById(headId)?.closest('section')?.querySelectorAll<HTMLElement>(`[data-perf-list="${key}"] > li`)[from]
+    );
+  };
   const warnings = performanceWarnings(status);
   // Pages with warnings, and those not measured or measured only in part, before the rest.
   const flagged = report.pages.filter((p) => p.status === 'unmeasured' || !p.complete || p.findings.some(raised));
@@ -305,20 +314,29 @@ export function PerformanceReadiness({ status }: { status: PerformanceStatus | n
           at a {report.viewport.width}px window with nothing cached. Sizes are before the host compresses them.
         </span>
       </p>
-      <ul className="health-list">
-        {report.findings.map((f, i) => (
-          <SiteFindingRow key={`site-${i}`} finding={f} budgets={report.budgets} stale={!!stale} />
-        ))}
-        {flagged.map((p) => (
-          <PerformancePage key={p.route} page={p} budgets={report.budgets} stale={!!stale} />
-        ))}
+      <ul className="health-list" data-perf-list="flagged">
+        {[
+          ...report.findings.map((f, i) => <SiteFindingRow key={`site-${i}`} finding={f} budgets={report.budgets} stale={!!stale} />),
+          ...flagged.map((p) => <PerformancePage key={p.route} page={p} budgets={report.budgets} stale={!!stale} />)
+        ].slice(0, batches.limit('flagged'))}
+        {report.findings.length + flagged.length > batches.limit('flagged') && (
+          <ShowMore
+            label="Show more results"
+            shown={batches.limit('flagged')}
+            total={report.findings.length + flagged.length}
+            onMore={() => more('flagged')}
+          />
+        )}
       </ul>
       {fine.length > 0 && (
         <Fold className="seo-notes" summary={`${fine.length === 1 ? '1 page' : `${fine.length} pages`} with no warnings`}>
-          <ul className="health-list">
-            {fine.map((p) => (
+          <ul className="health-list" data-perf-list="fine">
+            {fine.slice(0, batches.limit('fine')).map((p) => (
               <PerformancePage key={p.route} page={p} budgets={report.budgets} stale={!!stale} />
             ))}
+            {fine.length > batches.limit('fine') && (
+              <ShowMore label="Show more pages" shown={batches.limit('fine')} total={fine.length} onMore={() => more('fine')} />
+            )}
           </ul>
         </Fold>
       )}

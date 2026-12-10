@@ -2544,7 +2544,7 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
       () =>
         (
           document.querySelector<HTMLElement>('.pages-list [data-page][aria-selected="true"]') ??
-          document.querySelector<HTMLElement>('.pages-list [data-page][tabindex="0"]')
+          document.querySelector<HTMLElement>('.pages-list [data-row][tabindex="0"]')
         )?.focus(),
       0
     );

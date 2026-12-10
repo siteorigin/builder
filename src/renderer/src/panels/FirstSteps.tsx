@@ -1,7 +1,7 @@
 import './FirstSteps.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
+import { firstStepsDone, firstStepsFolded, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -215,26 +215,34 @@ export function FirstSteps() {
   const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
+  // Folded as the author left it or, until they choose, once the site has grown past its start (#5315).
+  const folded = !!record && !!state && firstStepsFolded(state, record);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   // The step that finished the list (Preview, pressed from the keyboard) goes with the list: focus lands on Hide this
-  // list rather than on nothing. Focus anywhere else (the Inspector, Site styles, Export) stays where it is.
+  // list rather than on nothing, or on the heading of a list that folded itself as it finished. Focus anywhere else
+  // (the Inspector, Site styles, Export) stays where it is.
   useLayoutEffect(() => {
     if (!allDone || (document.activeElement && document.activeElement !== document.body)) return;
-    closeRef.current?.focus({ preventScroll: true });
+    const to = folded ? toggleRef.current : closeRef.current;
+    to?.focus({ preventScroll: true });
     // In a short sidebar the card's body scrolls: the button is brought into it, the sidebar itself left where it is.
-    closeRef.current?.scrollIntoView({ block: 'nearest' });
+    to?.scrollIntoView({ block: 'nearest' });
   }, [allDone]);
-  // Content mode turned on or off takes controls with it (a step, or Hide this list): focus that was on one of them
-  // goes to the heading. Read as the list is drawn again, while the control is still there.
+  // Content mode turned on or off takes controls with it (a step, or Hide this list), and the list folding itself
+  // takes them all: focus that was on one of them goes to the heading. Read as the list is drawn again, while the
+  // control is still there.
   const cardRef = useRef<HTMLElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
-  const shownKey = steps.join();
+  const shownKey = `${steps.join()}${folded ? ':folded' : ''}`;
   useLayoutEffect(() => {
-    if (focusWasHere && document.activeElement === document.body) toggleRef.current?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.
+    const lost = active === document.body || (folded && !!bodyRef.current?.contains(active));
+    if (focusWasHere && lost) toggleRef.current?.focus({ preventScroll: true });
   }, [shownKey]);
   if (!record || record.hidden || !done) return null;
-  const folded = !!record.folded;
   const next = steps.find((id) => !done[id]);
   const all = !next;
 
@@ -288,7 +296,7 @@ export function FirstSteps() {
       <div className="get-started-meter" aria-hidden="true">
         <span style={{ width: `${(count / steps.length) * 100}%` }} />
       </div>
-      <div id={`${listId}-body`} className="get-started-body" hidden={folded}>
+      <div ref={bodyRef} id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
             <p>

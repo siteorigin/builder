@@ -8,9 +8,13 @@ import {
   ancestorsOf,
   blockOf,
   dropOn,
+  folderLabel,
+  isFolder,
   movesWithHint,
   moved,
   outline,
+  pagesOf,
+  savedOrderFor,
   stepped,
   visiblePages
 } from '../../src/renderer/src/lib/page-outline';
@@ -142,5 +146,173 @@ describe('movesWithHint (#4087)', () => {
     expect(movesWithHint(0)).toBeUndefined();
     expect(movesWithHint(1)).toBe('with its subpage');
     expect(movesWithHint(3)).toBe('with its 3 subpages');
+  });
+});
+
+describe('pages sharing a folder with no page at it (#5315)', () => {
+  // Fifteen service pages under "/services/", which has no page, saved with Contact between them, and a lone page in
+  // another folder with none.
+  const details = Array.from({ length: 15 }, (_, i) => [`d${i + 1}`, `/services/detail-${i + 1}/`] as const);
+  // Saved as the project saves an order, each page's subpages straight after it.
+  const r: Record<string, string> = {
+    home: '/',
+    about: '/about/',
+    team: '/about/people/ana/',
+    team2: '/about/people/ben/',
+    ...Object.fromEntries(details.slice(0, 2)),
+    contact: '/contact/',
+    ...Object.fromEntries(details.slice(2)),
+    lone: '/legal/terms/'
+  };
+  const grouped = site(r);
+  const keep = Object.keys(r);
+  const drawn = outline(grouped, keep);
+  const services = 'folder:/services/';
+
+  it('draws them under one folder row where the first is listed, and leaves a lone page as it is', () => {
+    const ids = details.map(([id]) => id);
+    expect(drawn.order).toEqual(['home', 'about', 'folder:/about/people/', 'team', 'team2', services, ...ids, 'contact', 'lone']);
+    expect(isFolder(services)).toBe(true);
+    expect(drawn.place.get(services)).toEqual({ depth: 0, parent: undefined });
+    for (const id of ids) expect(drawn.place.get(id)).toEqual({ depth: 1, parent: services });
+    // Inside a page's section too: the folder sits at the section's depth.
+    expect(drawn.place.get('folder:/about/people/')).toEqual({ depth: 1, parent: 'about' });
+    expect(drawn.place.get('team')).toEqual({ depth: 2, parent: 'folder:/about/people/' });
+    expect(drawn.place.get('lone')).toEqual({ depth: 0, parent: undefined });
+    expect(folderLabel(grouped, drawn.order, drawn.place, services)).toBe('/services/');
+    expect(pagesOf(drawn.order)).toHaveLength(Object.keys(r).length);
+  });
+
+  it('folds the folder’s pages away with it, and counts them as its block', () => {
+    expect(visiblePages(drawn.order, drawn.place, new Set([services]))).toEqual([
+      'home',
+      'about',
+      'folder:/about/people/',
+      'team',
+      'team2',
+      services,
+      'contact',
+      'lone'
+    ]);
+    expect(blockOf(drawn.order, drawn.place, services)).toHaveLength(16);
+    expect(ancestorsOf(drawn.place, 'd7')).toEqual([services]);
+  });
+
+  it('matches a folder in another case to the same one, and gives way to a page made at it', () => {
+    const mixed = site({ a: '/Services/a/', b: '/services/b/' });
+    expect(outline(mixed, ['a', 'b']).order).toEqual(['folder:/services/', 'a', 'b']);
+    expect(folderLabel(mixed, outline(mixed, ['a', 'b']).order, outline(mixed, ['a', 'b']).place, 'folder:/services/')).toBe('/Services/');
+    const made = site({ a: '/services/a/', b: '/services/b/', s: '/services/' });
+    expect(outline(made, ['a', 'b', 's']).order).toEqual(['s', 'a', 'b']);
+  });
+
+  it('moves a page within its folder keeping every other page’s slot in the saved order', () => {
+    const o = stepped(grouped, drawn.order, drawn.place, 'd2', -1)!;
+    expect(o.slice(5, 8)).toEqual([services, 'd2', 'd1']);
+    const saved = savedOrderFor(grouped, keep, drawn.order, drawn.place, 'd2', o);
+    // Contact stays between the second and third service pages, where it was saved.
+    expect(saved.slice(0, 7)).toEqual(['home', 'about', 'team', 'team2', 'd2', 'd1', 'contact']);
+    expect(saved).toHaveLength(keep.length);
+    expect(outline(grouped, saved).order).toEqual(o);
+    // A page moved to the end of the folder goes after its last page.
+    const last = moved(grouped, drawn.order, drawn.place, 'd1', 'd15', true)!;
+    const lastSaved = savedOrderFor(grouped, keep, drawn.order, drawn.place, 'd1', last);
+    expect(lastSaved.indexOf('d1')).toBe(lastSaved.indexOf('d15') + 1);
+    // Contact keeps its slot, seventh, though the pages around it changed places.
+    expect(lastSaved.indexOf('contact')).toBe(6);
+    expect(outline(grouped, lastSaved).order).toEqual(last);
+  });
+
+  it('changes places only among the pages a move goes past, whatever lies between them in the saved order', () => {
+    const three = site({ home: '/', a: '/services/a/', b: '/services/b/', c: '/services/c/', x: '/contact/' });
+    for (const [saved, want] of [
+      [
+        ['home', 'a', 'x', 'b', 'c'],
+        ['home', 'b', 'x', 'a', 'c']
+      ],
+      [
+        ['home', 'a', 'b', 'x', 'c'],
+        ['home', 'b', 'a', 'x', 'c']
+      ]
+    ]) {
+      const drawn3 = outline(three, saved);
+      expect(drawn3.order).toEqual(['home', 'folder:/services/', 'a', 'b', 'c', 'x']);
+      const o = stepped(three, drawn3.order, drawn3.place, 'a', 1)!;
+      expect(o).toEqual(['home', 'folder:/services/', 'b', 'a', 'c', 'x']);
+      // Contact keeps its place among the folder's pages, so a header menu that follows page order is not reshuffled.
+      expect(savedOrderFor(three, saved, drawn3.order, drawn3.place, 'a', o)).toEqual(want);
+    }
+  });
+
+  it('moves a folder past a page with subpages keeping the page after both in its slot', () => {
+    const nested = site({
+      home: '/',
+      p: '/products/',
+      p1: '/products/one/',
+      a: '/services/a/',
+      a1: '/services/a/more/',
+      x: '/contact/',
+      b: '/services/b/',
+      c: '/services/c/'
+    });
+    const saved = ['home', 'p', 'p1', 'a', 'a1', 'x', 'b', 'c'];
+    const drawnN = outline(nested, saved);
+    const o = stepped(nested, drawnN.order, drawnN.place, 'folder:/services/', -1)!;
+    expect(o).toEqual(['home', 'folder:/services/', 'a', 'a1', 'b', 'c', 'p', 'p1', 'x']);
+    expect(savedOrderFor(nested, saved, drawnN.order, drawnN.place, 'folder:/services/', o)).toEqual([
+      'home',
+      'a',
+      'a1',
+      'p',
+      'p1',
+      'x',
+      'b',
+      'c'
+    ]);
+  });
+
+  it('settles a folder move on a large site after a bounded search, still drawing the move', () => {
+    const a = Array.from({ length: 100 }, (_, i) => [`a${i}`, `/alpha/p${i}/`] as const);
+    const b = Array.from({ length: 100 }, (_, i) => [`b${i}`, `/beta/p${i}/`] as const);
+    const plain = Array.from({ length: 298 }, (_, i) => [`x${i}`, `/plain-${i}/`] as const);
+    const big = site(Object.fromEntries([['home', '/'], ...a, ...b, ['contact', '/contact/'], ...plain]));
+    const ids = (l: readonly (readonly [string, string])[]) => l.map(([id]) => id);
+    const saved = ['home', ...ids(a.slice(0, 95)), 'b0', 'contact', ...ids(a.slice(95)), ...ids(b.slice(1)), ...ids(plain)];
+    const drawnBig = outline(big, saved);
+    const o = stepped(big, drawnBig.order, drawnBig.place, 'folder:/alpha/', 1)!;
+    expect(o).toBeTruthy();
+    const started = performance.now();
+    const out = savedOrderFor(big, saved, drawnBig.order, drawnBig.place, 'folder:/alpha/', o);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(outline(big, out).order).toEqual(o);
+    // Every page outside the folder keeps its order, as a header menu that follows page order shows it.
+    const outside = (l: string[]) => l.filter((x) => !x.startsWith('a'));
+    expect(outside(out)).toEqual(outside(saved));
+  });
+
+  it('saves subpages straight after their page, as the project saves any order', () => {
+    const kids = site({ home: '/', a: '/services/a/', x: '/contact/', b: '/services/b/', b1: '/services/b/one/', c: '/services/c/' });
+    const saved = ['home', 'a', 'x', 'b', 'b1', 'c'];
+    const drawnK = outline(kids, saved);
+    const o = stepped(kids, drawnK.order, drawnK.place, 'a', 1)!;
+    const out = savedOrderFor(kids, saved, drawnK.order, drawnK.place, 'a', o);
+    expect(out.indexOf('b1')).toBe(out.indexOf('b') + 1);
+    expect(outline(kids, out).order).toEqual(o);
+  });
+
+  it('moves a page past a folder with all of its pages, and a folder never reaches the project', () => {
+    const o = stepped(grouped, drawn.order, drawn.place, 'contact', -1)!;
+    expect(o.slice(5, 7)).toEqual(['contact', services]);
+    const saved = savedOrderFor(grouped, keep, drawn.order, drawn.place, 'contact', o);
+    expect(saved.some(isFolder)).toBe(false);
+    expect(saved.indexOf('contact')).toBeLessThan(saved.indexOf('d1'));
+    expect(outline(grouped, saved).order).toEqual(o);
+    // A page can't go in among the folder's pages: its address keeps it out.
+    expect(moved(grouped, drawn.order, drawn.place, 'contact', 'd5', false)).toBeNull();
+  });
+
+  it('saves the listed order, as before, where no folder is drawn', () => {
+    const o = stepped(st, order, place, 'contact', -1)!;
+    expect(savedOrderFor(st, saved, order, place, 'contact', o)).toEqual(o);
   });
 });

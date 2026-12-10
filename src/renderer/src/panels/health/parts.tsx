@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { EditorDestination } from '@shared/api';
 import { getState, setState } from '../../store';
@@ -121,12 +121,67 @@ export function HealthRow({
   );
 }
 
-/** A disclosure in a row: a chevron that turns, then whatever it holds. `summaryLabel` names a repeated one by its row. */
+/**
+ * A disclosure in a row: a chevron that turns, then whatever it holds. `summaryLabel` names a repeated one by its row.
+ * What it holds is drawn once it is first opened (#5315): a closed one costs a large list nothing.
+ */
 export function Disclosure({ label, summaryLabel, children }: { label: ReactNode; summaryLabel?: string; children: ReactNode }) {
   return (
-    <Fold className="health-details" summary={label} summaryLabel={summaryLabel}>
+    <LazyFold className="health-details" summary={label} summaryLabel={summaryLabel}>
       <div className="health-details-body">{children}</div>
+    </LazyFold>
+  );
+}
+
+/** A fold whose contents are drawn once it is first opened, and kept from then on (#5315). */
+export function LazyFold({ children, ...fold }: { summary: ReactNode; summaryLabel?: string; className?: string; children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <Fold {...fold} onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+      {opened && children}
     </Fold>
+  );
+}
+
+/** Rows a long list of findings shows at first, and adds with each Show more (#5315). */
+export const ROWS_AT_ONCE = 20;
+
+/**
+ * How many rows each of a section's long lists shows (#5315), by the list's key, and Show more for one of them, which
+ * hands focus to the first row it added (found by `first` once it is drawn), since the button may go with the last.
+ */
+export function useRowBatches() {
+  const [shown, setShown] = useState<Record<string, number>>({});
+  const [focus, setFocus] = useState<{ find: () => HTMLElement | null | undefined } | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setFocus(null);
+    const row = focus.find();
+    if (!row) return;
+    // A row is made focusable for this; a button already is, and keeps its place in the Tab order.
+    if (!row.matches('button, a[href], input, select, textarea, [tabindex]')) row.tabIndex = -1;
+    row.focus();
+  }, [focus]);
+  return {
+    limit: (key: string) => shown[key] ?? ROWS_AT_ONCE,
+    more: (key: string, first: () => HTMLElement | null | undefined) => {
+      setShown((was) => ({ ...was, [key]: (was[key] ?? ROWS_AT_ONCE) + ROWS_AT_ONCE }));
+      setFocus({ find: first });
+    }
+  };
+}
+
+/** A long list's way to its next rows: a button naming what it shows more of, and how many of them show. */
+export function ShowMore({ label, shown, total, onMore }: { label: string; shown: number; total: number; onMore: () => void }) {
+  return (
+    <li className="health-more">
+      <button type="button" className="btn btn-sm" onClick={onMore}>
+        {label}
+      </button>
+      <span className="health-more-count">
+        {shown} of {total} shown
+      </span>
+    </li>
   );
 }
 

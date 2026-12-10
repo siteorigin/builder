@@ -538,6 +538,19 @@
   .health-place .health-row + .health-row {
     border-top: 1px solid var(--border);
   }
+  /* A long list's way to its next rows (#5315): the button, then how many show, muted, on one line. */
+  .health-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0;
+    padding: 8px 14px;
+  }
+  .health-more-count {
+    font-size: 12px;
+    color: var(--text-3);
+  }
   /* Items about one page or component (or one Search & AI area, or one day's saved copies) are listed under its name,
      so the name is read once, not on every row: a quiet label over its rows, in the card itself, never a band. */
   /* Its label lines up with the rows' text, its glyph in their icon column. */

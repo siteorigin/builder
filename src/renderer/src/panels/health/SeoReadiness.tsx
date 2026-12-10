@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Bot, CircleAlert, CircleCheck, Info, Link2, Network, Share2, TriangleAlert, Wrench } from 'lucide-react';
 import { type SeoFinding, type SeoPillar, SEO_PILLARS } from '@shared/seo';
 import { diagnosticKey } from '@pipeline/validate';
@@ -24,7 +25,7 @@ import {
   type SeoPillarFilter,
   type SeoSeverityFilter
 } from '../../lib/seo-health';
-import { reachable, HealthRow, Disclosure, offeredFix } from './parts';
+import { reachable, HealthRow, Disclosure, offeredFix, ShowMore, useRowBatches, ROWS_AT_ONCE } from './parts';
 
 const PILLAR_ICONS: Record<SeoPillar, ReactNode> = {
   technical: <Wrench aria-hidden="true" />,
@@ -48,6 +49,8 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
   const pillarId = useId();
   const severityId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // A long list's first rows, and the rest on request (#5315).
+  const batches = useRowBatches();
   const pillarRef = useRef<HTMLSelectElement>(null);
   // Chosen afresh each time the dialog opens, and kept while findings come and go.
   const [pillar, setPillar] = useState<SeoPillarFilter>('all');
@@ -94,27 +97,57 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
   const noteCount = noteGroups.reduce((n, g) => n + g.findings.length, 0);
   const shown = groups.reduce((n, g) => n + g.findings.length, 0) + noteCount;
   const readiness = seoReadiness(findings);
-  const pillarList = (list: typeof groups) => (
-    <ul className="health-list">
-      {list.map((g) => (
-        <li key={g.pillar} className="health-place" data-pillar={g.pillar}>
-          <h4>
-            {PILLAR_ICONS[g.pillar]}
-            {g.name}
-          </h4>
-          <ul>
-            {sharedRuns(g.findings).map((run) =>
-              run.length > 1 ? (
-                <SeoSharedRow key={diagnosticKey(run[0])} findings={run} state={state} />
-              ) : (
-                <SeoRow key={diagnosticKey(run[0])} finding={run[0]} state={state} />
+  const runsOf = (list: typeof groups) => list.reduce((n, g) => n + sharedRuns(g.findings).length, 0);
+  const cut =
+    runsOf(groups) > batches.limit('due') ||
+    runsOf(noteGroups) > batches.limit('notes') ||
+    // A shared description lists its first pages too.
+    [...groups, ...noteGroups].some((g) => sharedRuns(g.findings).some((run) => run.length > ROWS_AT_ONCE));
+  /** A list by area: its first rows, and the rest on request (#5315), each area's under its name. */
+  const pillarList = (list: typeof groups, key: string) => {
+    const limit = batches.limit(key);
+    const runs = list.flatMap((g) => sharedRuns(g.findings).map((run) => ({ g, run })));
+    const shownRuns = runs.slice(0, limit);
+    const count = (rs: typeof runs) => rs.reduce((n, r) => n + r.run.length, 0);
+    return (
+      <ul className="health-list" data-seo-list={key}>
+        {list
+          .filter((g) => shownRuns.some((r) => r.g === g))
+          .map((g) => (
+            <li key={g.pillar} className="health-place" data-pillar={g.pillar}>
+              <h4>
+                {PILLAR_ICONS[g.pillar]}
+                {g.name}
+              </h4>
+              <ul>
+                {shownRuns
+                  .filter((r) => r.g === g)
+                  .map(({ run }) =>
+                    run.length > 1 ? (
+                      <SeoSharedRow key={diagnosticKey(run[0])} findings={run} state={state} />
+                    ) : (
+                      <SeoRow key={diagnosticKey(run[0])} finding={run[0]} state={state} />
+                    )
+                  )}
+              </ul>
+            </li>
+          ))}
+        {runs.length > limit && (
+          <ShowMore
+            label={key === 'notes' ? 'Show more notes' : 'Show more findings'}
+            shown={count(shownRuns)}
+            total={count(runs)}
+            onMore={() =>
+              batches.more(
+                key,
+                () => headingRef.current?.closest('section')?.querySelectorAll<HTMLElement>(`[data-seo-list="${key}"] .health-row`)[limit]
               )
-            )}
-          </ul>
-        </li>
-      ))}
-    </ul>
-  );
+            }
+          />
+        )}
+      </ul>
+    );
+  };
   const clear = () => {
     setPillar('all');
     setSeverity('all');
@@ -184,23 +217,22 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
             ))}
           </select>
           <span className="seo-showing" role="status">
-            {filtered ? (
-              `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}`
-            ) : (
-              <span className="sr-only">All {findings.length} findings shown</span>
-            )}
+            {filtered
+              ? `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}`
+              : // Only while every row is drawn: a long list says how many it shows at its foot (#5315).
+                !cut && <span className="sr-only">All {findings.length} findings shown</span>}
           </span>
         </div>
       )}
       {groups.length > 0 ? (
         <>
-          {pillarList(groups)}
+          {pillarList(groups, 'due')}
           {noteCount > 0 && (
             <Fold className="seo-notes" summary={`${noteCount === 1 ? '1 note' : `${noteCount} notes`}, optional`}>
               <p className="health-note">
                 Suggestions that help the website be found and shared. Nothing here needs fixing before you publish.
               </p>
-              {pillarList(noteGroups)}
+              {pillarList(noteGroups, 'notes')}
             </Fold>
           )}
         </>
@@ -268,6 +300,9 @@ function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectStat
  */
 function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: ProjectState }) {
   const textId = useId();
+  // Many pages sharing one description list their first, and the rest on request (#5315).
+  const [limit, setLimit] = useState(ROWS_AT_ONCE);
+  const listRef = useRef<HTMLUListElement>(null);
   const shared = findings.map(sharedValue);
   const first = findings[0];
   const names = shared.map((v) => v!.name);
@@ -281,8 +316,8 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
       rule={first}
       details={
         <>
-          <ul className="seo-shared-pages">
-            {findings.map((f, k) => {
+          <ul className="seo-shared-pages" ref={listRef}>
+            {findings.slice(0, limit).map((f, k) => {
               const dest = reachable(f.destination, role, state);
               const fix = offeredFix(offersAi, role, () => findingHandoff(state, f));
               return (
@@ -302,6 +337,24 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
                 </li>
               );
             })}
+            {findings.length > limit && (
+              <li className="health-more">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const from = limit;
+                    flushSync(() => setLimit(from + ROWS_AT_ONCE));
+                    listRef.current?.querySelectorAll<HTMLElement>(':scope > li')[from]?.querySelector<HTMLElement>('button')?.focus();
+                  }}
+                >
+                  Show more pages
+                </button>
+                <span className="health-more-count">
+                  {limit} of {findings.length} shown
+                </span>
+              </li>
+            )}
           </ul>
           <Disclosure label="Why it matters" summaryLabel={`Why it matters: ${listed} have the same ${shared[0]!.what}`}>
             {first.explanation}

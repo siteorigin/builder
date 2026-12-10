@@ -1003,4 +1003,65 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         .toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact', 'Journal'].map(idOf));
       await expect.poll(() => titles(page)).toEqual(ABOUT_FOLDED);
     }));
+
+  it('draws pages sharing a folder with no page at it under a folder row that folds, by pointer and keys (#5315)', () =>
+    withPanel(async (page) => {
+      const moves = () =>
+        page.evaluate<string[][]>(
+          `window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`
+        );
+      const folder = page.locator('.pages-list [data-row="folder:/work/"]');
+      // Saved with Journal before Contact's folder mate and Contact apart from it: both under "/work/", which has no page.
+      await setOrder(page, ['Home', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal']);
+      await setRoute(page, 'Contact', '/work/contact/');
+      await setRoute(page, 'Journal', '/work/journal/');
+      const grouped = ['Home', '/work/', 'Contact', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus'];
+      await expect.poll(() => titles(page)).toEqual(grouped);
+      expect(await folder.getAttribute('role')).toBe('treeitem');
+      expect(await folder.getAttribute('aria-label')).toBe('/work/ folder');
+      expect(await folder.getAttribute('aria-level')).toBe('1');
+      expect(`${await folder.getAttribute('aria-posinset')}/${await folder.getAttribute('aria-setsize')}`).toBe('2/3');
+      expect(await folder.getAttribute('aria-expanded')).toBe('true');
+      expect(await folder.getAttribute('aria-description')).toBe('2 pages');
+      expect(await row(page, 'Journal').getAttribute('aria-level')).toBe('2');
+      expect(`${await row(page, 'Journal').getAttribute('aria-posinset')}/${await row(page, 'Journal').getAttribute('aria-setsize')}`).toBe(
+        '2/2'
+      );
+      // A click on it folds its pages away, opening no page.
+      await folder.click();
+      await expect.poll(() => titles(page)).toEqual(['Home', '/work/', 'About', 'Hannah', 'Diary', 'Marcus']);
+      expect(await folder.getAttribute('aria-expanded')).toBe('false');
+      expect(await folder.locator('.page-fold-count').textContent()).toBe('2');
+      expect(await currentPage(page)).toBe(idOf('Home'));
+      // Its keys are a page's: Right shows its pages, then goes to the first; Left goes back to it, then folds them.
+      await folder.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => titles(page)).toEqual(grouped);
+      await page.keyboard.press('ArrowRight');
+      expect(await focused(page)).toBe('Contact');
+      await page.keyboard.press('ArrowLeft');
+      expect(await page.evaluate(`document.activeElement?.dataset.row`)).toBe('folder:/work/');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => titles(page)).toEqual(['Home', '/work/', 'About', 'Hannah', 'Diary', 'Marcus']);
+      await page.keyboard.press('Space');
+      await expect.poll(() => titles(page)).toEqual(grouped);
+      // A page moves among the folder's pages; the order saved holds no folder, and About's pages keep their slots.
+      await row(page, 'Journal').focus();
+      await page.keyboard.press('Control+Shift+ArrowUp');
+      // Journal and Contact trade slots; About and its pages, saved between them, stay where they are.
+      await expect.poll(moves).toEqual([['Home', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact'].map(idOf)]);
+      await expect.poll(() => titles(page)).toEqual(['Home', '/work/', 'Journal', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus']);
+      // The folder moves with all of its pages, past About and its pages, from the keyboard.
+      await folder.focus();
+      await page.keyboard.press('Control+Shift+ArrowDown');
+      await expect
+        .poll(async () => (await moves()).at(-1))
+        .toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf));
+      await expect.poll(() => titles(page)).toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', '/work/', 'Journal', 'Contact']);
+      // Find shows the folder above a match inside it, as it shows a section.
+      await page.getByLabel('Find a page by title or address').fill('journal');
+      await expect.poll(() => titles(page)).toEqual(['/work/', 'Journal']);
+      expect(await matched(page)).toEqual(['Journal']);
+      expect(await page.locator('.pages-find-count').textContent()).toBe('1 of 7 pages');
+    }));
 });

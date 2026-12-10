@@ -321,6 +321,12 @@
     height: 20px;
     padding-inline-end: 26px;
   }
+  /* A folder's row (#5315): its address, quieter than a page's title, since nothing opens from it. */
+  .pages-list .folder-row .folder-title {
+    font-family: var(--mono);
+    font-weight: 400;
+    color: var(--text-2);
+  }
   .page-title {
     min-width: 0;
     overflow: hidden;
