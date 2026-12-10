@@ -574,9 +574,13 @@ export function DesignVariations() {
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
               onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
               adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
+              handOffNew={(() => {
+                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
+                return !!m && handoffTarget(m, family)?.kind === 'new';
+              })()}
               onHandOff={(() => {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
-                return m && handoffTarget(m, null) ? () => handOff(m) : undefined;
+                return m && handoffTarget(m, family) ? () => handOff(m) : undefined;
               })()}
               onLead={() => (leader.current = b.key)}
               onScrolled={(y, followed) => scrolled(b.key, y, followed)}
@@ -660,6 +664,7 @@ function Artboard({
   onAdopt,
   adoptTrigger,
   onHandOff,
+  handOffNew,
   onLead,
   onScrolled,
   follow,
@@ -683,6 +688,8 @@ function Artboard({
   adoptTrigger?: MenuTriggerProps;
   /** Hand its branch's work to the conversation it was forked from (#5178): absent for one never forked. */
   onHandOff?: () => void;
+  /** The parent was deleted, so Hand off starts a new conversation instead of opening it. */
+  handOffNew?: boolean;
   onLead: () => void;
   /** Where its page says it is scrolled, and whether a follow put it there. */
   onScrolled: (y: number, followed: boolean) => void;
@@ -899,7 +906,13 @@ function Artboard({
             </Tooltip>
           )}
           {onHandOff && !busy && (
-            <Tooltip label="Hand off to parent">
+            <Tooltip
+              label={
+                handOffNew
+                  ? 'Start a new conversation with this branch named in its message box'
+                  : 'Open the parent conversation with this branch named in its message box'
+              }
+            >
               <button
                 type="button"
                 className="icon-btn sm"

@@ -781,8 +781,8 @@ export function LineageBar({
     <Tooltip
       label={
         from.deleted
-          ? 'Start a new conversation with this branch named in its message box'
-          : `Open “${from.title}” with this branch named in its message box`
+          ? 'The parent was deleted: start a new conversation with this branch named (@Branch) in its message box. Nothing is applied or merged.'
+          : `Open “${from.title}” with this branch named (@Branch) in its message box. Nothing is applied or merged until you send it.`
       }
       state={handOffWhy ?? undefined}
     >

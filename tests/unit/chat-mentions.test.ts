@@ -629,6 +629,17 @@ describe('conversations in the @ menu (#5174)', () => {
     expect(found.length).toBeGreaterThan(1);
   });
 
+  it('leads the menu with the open conversation’s family, and leaves the order alone outside a branch family (#5409)', () => {
+    const groups = (opts: { conversationId?: string }) => [
+      ...new Set(mentionOptions(state, '', { conversations: list, ...opts }).map((o) => o.group))
+    ];
+    expect(groups({ conversationId: 'c_open' })[0]).toBe('Conversations');
+    // c_other was never forked: it has no family, so Conversations keeps its place after the project's own items.
+    const alone = groups({ conversationId: 'c_other' });
+    expect(alone).toContain('Conversations');
+    expect(alone[0]).not.toBe('Conversations');
+  });
+
   it('tells two conversations of one name apart by their IDs', () => {
     const twins = [
       summary('c_open', 'Editorial Dark', { lineage: lineage('c_root', 'Site refresh', 2) }),

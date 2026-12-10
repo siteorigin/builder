@@ -433,6 +433,12 @@ export function mentionOptions(
   const family = new Set<string>();
   if (opts.conversations?.length) add('Conversations', conversationRows(opts.conversations, opts.conversationId, family));
   const tier = (r: Omit<MentionOption, 'group'>) => (family.has(r.key) ? 0 : 1);
+  // Inside a branch family its sibling and parent branches are what an author most likely means, so their group leads
+  // the menu instead of sitting behind every other group (#5409).
+  if (family.size) {
+    const at = groups.findIndex((g) => g.group === 'Conversations');
+    if (at > 0) groups.unshift(...groups.splice(at, 1));
+  }
 
   const out: MentionOption[] = [];
   for (const { group, rows } of groups) {
