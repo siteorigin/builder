@@ -181,6 +181,17 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
     expect(await calls()).toEqual([]);
   });
 
+  it('places itself again when its own content grows (#5221)', async () => {
+    await page.locator('button.color-pick').click();
+    const pop = page.locator('.color-pop');
+    await pop.waitFor();
+    const placed = () => pop.evaluate((el: HTMLElement) => [el.style.top, el.style.left].join(' '));
+    const before = await placed();
+    // Grown taller than the room below the swatch: no longer under it.
+    await pop.evaluate((el) => el.appendChild(Object.assign(document.createElement('div'), { style: 'height: 400px' })));
+    await expect.poll(placed).not.toBe(before);
+  });
+
   it('drops a screen sample taken while its swatch was taken over, though the swatch is editable again (#4647)', async () => {
     await page.evaluate(`window.EyeDropper = class {
       open() { return new Promise((resolve) => (window.sampled = (hex) => resolve({ sRGBHex: hex }))); }
