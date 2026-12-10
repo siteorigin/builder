@@ -183,14 +183,15 @@ function pinnedByProject(state: ProjectState): Map<string, ComponentDefinition> 
  * or through the fallback of a slot the placement fills. `tree` is the tree the placement sits in: in a design, a slot
  * given only that design's own slot, handed on as it is, is empty wherever the design's placement leaves it empty.
  * `takes` says which slots of a component placed in the design show what it is handed there; without it, all do.
- * `connected` counts a list connected to a collection as one that may show rows, unless its query takes none.
+ * `connected` counts a list connected to a collection as one that may show rows: `'before'` always (a menu's language
+ * links are added to rows its query never takes), `'after'` unless its query takes none, so a loss is never missed.
  */
 export function shownSlots(
   next: ComponentDefinition,
   node: InstanceNode,
   tree?: NodeTree,
   takes?: (placed: InstanceNode) => (slot: string) => boolean,
-  connected = false
+  connected: false | 'before' | 'after' = false
 ): Set<string> {
   const mayBeEmpty = (slot: string) => {
     const ids = slotChildren(node, slot);
@@ -216,9 +217,9 @@ export function shownSlots(
       // unless it may hold none at all.
       // So may a list connected to a collection, when asked (`connected`): its rows are its entries, whatever it stores.
       const source = connected && typeof prop === 'string' ? normalizeConnection(own(node.listSources ?? {}, prop)) : null;
-      // One whose query takes no entry shows no row, whatever the placement stores.
-      if (source && source.query.limit === 0) return;
-      const computed = schema?.type === 'list' && schema.max !== 0 && (!!schema.feed || (!!source && source.query.limit !== 0));
+      // Afterwards, one whose query takes no entry is taken to show no row, whatever the placement stores.
+      if (source && connected === 'after' && source.query.limit === 0) return;
+      const computed = schema?.type === 'list' && schema.max !== 0 && (!!schema.feed || !!source);
       // As the generator reads it: the placement's own list, or the default for anything that is not one.
       const mine = typeof prop === 'string' && Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
       const v = Array.isArray(mine) || isBinding(mine) ? mine : schema?.default;
@@ -236,8 +237,13 @@ export function shownSlots(
  * the slots it declares that its code renders or hands on, as the code check reads them (`codeNames`). Null when its
  * code cannot be read; undefined when there is nothing to tell by (code, without the code check's reading).
  */
-function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: ApplyContext['codeNames']): Set<string> | null | undefined {
-  if (def.kind === 'managed') return def.tree ? shownSlots(def, node, undefined, undefined, true) : undefined;
+function slotsShownBy(
+  def: ComponentDefinition,
+  node: InstanceNode,
+  codeNames: ApplyContext['codeNames'],
+  when: 'before' | 'after'
+): Set<string> | null | undefined {
+  if (def.kind === 'managed') return def.tree ? shownSlots(def, node, undefined, undefined, when) : undefined;
   if (!codeNames) return undefined;
   const declared = Object.keys(def.slots ?? {});
   // A slot the code does not declare shows nothing, whatever the code does with it.
@@ -262,10 +268,10 @@ export function hiddenSlotContent(
 ): string[] {
   const filled = Object.entries(node.slots ?? {}).flatMap(([slot, ids]) => (Array.isArray(ids) && ids.length ? [slot] : []));
   if (!filled.length) return [];
-  const shown = slotsShownBy(next, node, codeNames);
+  const shown = slotsShownBy(next, node, codeNames, 'after');
   if (shown === undefined) return [];
   // Content the installed version already leaves out is not lost to this one; content it may show counts.
-  const before = slotsShownBy(was, node, codeNames);
+  const before = slotsShownBy(was, node, codeNames, 'before');
   return filled.flatMap((slot) =>
     shown?.has(slot) || (before && !before.has(slot))
       ? []

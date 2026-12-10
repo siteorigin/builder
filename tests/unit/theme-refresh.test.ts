@@ -10,7 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { themeUpdates } from '@engine/theme-updates';
+import { shownSlots, themeUpdates } from '@engine/theme-updates';
 import { inheritedValues } from '@engine/inherited-values';
 import { validateState } from '@pipeline/validate';
 import { generateProject, resolveInstanceProps } from '@generator/index';
@@ -374,6 +374,26 @@ describe('theme component updates', () => {
         const { state } = project([{ id: 'i_d', text: 'Default' }], order);
         expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason, JSON.stringify(order)).toMatch(/"content" slot/);
       }
+    });
+
+    it('reads a list connected to a collection as its connection shows it, erring toward a slot that may disappear (#5355)', () => {
+      const { state, sections } = project([]);
+      const node = state.pages[state.site.homePageId].nodes[sections[0]] as InstanceNode;
+      const next = theme.components[at];
+      const connected = (limit?: number) =>
+        ({
+          ...node,
+          props: { rows: [{ id: 'i_1', text: 'Stored' }] },
+          listSources: { rows: { query: { collectionId: 'team', ...(limit === undefined ? {} : { limit }) }, fields: {} } }
+        }) as InstanceNode;
+      // Rows come from the entries, whatever the placement stores, so an empty stored list hides nothing.
+      expect(shownSlots(next, { ...connected(), props: { rows: [] } }, undefined, undefined, 'after').has('content')).toBe(true);
+      // A query that takes none shows no entry: afterwards its stored rows count for nothing, while before (a menu's
+      // language links still show there) it may show any.
+      expect(shownSlots(next, connected(0), undefined, undefined, 'after').has('content')).toBe(false);
+      expect(shownSlots(next, { ...connected(0), props: { rows: [] } }, undefined, undefined, 'before').has('content')).toBe(true);
+      // Every other check reads what the placement stores, as before.
+      expect(shownSlots(next, { ...connected(), props: { rows: [] } }).has('content')).toBe(false);
     });
 
     it('holds it when the list a placement inherits stays empty, though the new version’s own default has an item (#5355)', () => {
