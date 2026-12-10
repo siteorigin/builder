@@ -112,7 +112,8 @@ export function startupTargetText(target: StartupTarget, providers: readonly Pro
 /** The target as a sentence names it, the way an answer says what wrote it: "GPT A from OpenAI", "qwen on this computer". */
 export function startupTargetPhrase(target: StartupTarget, providers: readonly ProviderStatus[]): string {
   if (target.kind === 'bundled') return `the ${ON_DEVICE.toLowerCase()}`;
-  if (target.kind === 'routed') return 'the model AI settings choose';
+  // Automatic routing picks per question, whatever Settings' fixed model is (a choice made in the finder, or kept).
+  if (target.kind === 'routed') return 'the model automatic routing picks';
   if (target.provider === 'siteorigin') return providerLabel('siteorigin');
   if (target.provider === 'local') {
     const where = remoteServerHost(target.localServer);

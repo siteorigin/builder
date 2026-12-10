@@ -101,6 +101,7 @@ export function useStartupChat(): StartupChat {
     let retry: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
       if (asking || !live) return;
+      clearTimeout(retry);
       asking = true;
       void Promise.resolve()
         .then(() => api.ai.startupChatState())

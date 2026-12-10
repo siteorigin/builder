@@ -257,8 +257,11 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => focused(page)).toBe('New project');
       const hero = page.locator('.hero-finder');
       await hero.waitFor();
-      // It says where the description goes.
+      // It says where the description goes, and the box is described by it.
       expect(await hero.locator('.hero-finder-model').innerText()).toBe('Answered by the on-device model');
+      expect(await hero.getByRole('textbox').getAttribute('aria-describedby')).toBe(
+        await hero.locator('.hero-finder-model').getAttribute('id')
+      );
       await hero.getByRole('textbox').fill('A bakery with online orders');
       await hero.getByRole('textbox').press('Enter');
       // Named for the on-device model the composer promises, so a model that stops meanwhile sends nothing elsewhere.
@@ -284,6 +287,9 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(async () => (await calls(page, 'ai.startupChatStop')).map((c) => c.args[0])).toEqual(['run-1']);
       await emit(page, { type: 'stopped', runId: 'run-1', reason: 'user' });
       await expect.poll(() => finder(page).locator('.finder-ended').innerText()).toContain('Stopped.');
+      // Sending it again goes where it went, and says so; or it can be written again.
+      for (const name of ['Send again to the on-device model', 'Edit message'])
+        expect(await finder(page).locator('.finder-ended').getByRole('button', { name, exact: true }).count(), name).toBe(1);
       // What it had written stays, with the step it was taking marked as stopped, and the log is idle again.
       expect(await finder(page).locator('.msg-ai .text').innerText()).toContain('Here are two designs');
       expect(await finder(page).locator('.activity.stopped').count()).toBe(1);
