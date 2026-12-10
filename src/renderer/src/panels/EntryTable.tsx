@@ -344,6 +344,7 @@ export function EntryTable({
   ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown }; gone?: boolean }> => {
     // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
+    let askedAt = -1;
     for (let tries = 0; tries < 2;) {
       // Gone with the table, a save still goes on (the author left the cell to save it); put back, it stops.
       if (!wanted()) return { done: false };
@@ -361,9 +362,16 @@ export function EntryTable({
         const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
         if (q && asked === null) {
           asked = q.subject ?? '';
+          askedAt = s.revision;
           if ((await ask(q)) !== true) return { done: false };
           continue;
         }
+        // Published only as it was when asked, as the entry editor's Publish does (#3032): changed since, asked again.
+        if (asked !== null && s.revision !== askedAt && (q?.subject ?? '') === asked)
+          return {
+            done: false,
+            reason: `The project changed meanwhile, so the ${noun} stays a draft. Choose Published again to check it as it is now.`
+          };
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
         if (asked !== null && (q?.subject ?? '') !== asked)
           return {
