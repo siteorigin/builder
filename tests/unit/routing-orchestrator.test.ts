@@ -428,8 +428,51 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     // Its next step, and any retry, never went: neither to the free tier nor on to the frontier model.
     expect(env.hosted.requests).toHaveLength(1);
     expect(env.top.requests).toHaveLength(0);
-    expect(result?.status).not.toBe('done');
+    expect(result?.status).toBe('failed');
     expect(JSON.stringify({ result, text: msg.text })).toContain('offline');
+  });
+
+  it('never asks a model over the network again for a retry once the computer is offline (#5178)', async () => {
+    let offline = false;
+    const env = await setup(
+      () => [
+        () => {
+          // The connection drops: the free tier's reply never comes, and the retry would go out offline.
+          offline = true;
+          return [{ type: 'error', code: 'network', message: 'The connection was reset.' }];
+        },
+        () => finish('Done.')
+      ],
+      () => [() => finish('Done.')],
+      { offline: () => offline, options: { frontier: null } }
+    );
+    const { result } = await env.run('Rewrite the hero heading');
+    expect(env.hosted.requests).toHaveLength(1);
+    expect(result?.status).toBe('failed');
+    expect(JSON.stringify(result)).toContain('offline');
+  });
+
+  it('never admits a request bound to a model over the network while offline, routed or chosen (#5178)', async () => {
+    const env = await setup(
+      () => [() => finish('Done.')],
+      () => [],
+      { offline: () => true }
+    );
+    const ctx = {
+      pageId: env.session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      scope: 'page' as const
+    };
+    // A chat that names its own model over the network.
+    expect(await env.orch.send('Rewrite the hero heading', ctx, undefined, HOSTED)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('offline')
+    });
+    expect(env.opened).toEqual([]);
+    expect(env.orch.conversation?.messages ?? []).toEqual([]);
   });
 
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {

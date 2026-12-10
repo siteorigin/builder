@@ -1204,6 +1204,10 @@ export class Orchestrator extends ConversationStore {
     if (planned === 'offline') return { ok: false, message: OFFLINE_UNROUTED };
     const route = planned;
     const bound = named ?? (routed || !this.deps.defaultRecipient ? null : await this.deps.defaultRecipient().catch(() => null));
+    // A request bound to a model over the network is not sent while the computer is offline (#5178), routed or not:
+    // refused before it is admitted, it stays where the author sent it from.
+    const destination = route ? route.start.recipient : bound;
+    if (destination && laneOf(destination) === 'hosted' && this.deps.offline?.()) return { ok: false, message: OFFLINE_UNROUTED };
     // Checked again once it is read: the project, the open conversation or a stop may have moved on meanwhile, and a
     // request admitted now goes in without another wait.
     if (this.closing) return { ok: false, message: 'The project is closing.' };
@@ -1806,8 +1810,9 @@ export class Orchestrator extends ConversationStore {
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
     if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
-    // Its model can't be reached offline (#5178): the editor keeps the message to go after the request instead.
-    if (run.remote && this.deps.offline?.())
+    // Its model can't be reached offline (#5178), nor one not opened yet that may be over the network: the editor
+    // keeps the message to go after the request instead.
+    if (run.remote !== false && this.deps.offline?.())
       return { ok: false, message: 'This computer is offline, so your message can’t reach the AI now.' };
     if (messageMentions(said).length > MAX_MENTIONS)
       return { ok: false, message: `A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.` };
@@ -5991,7 +5996,7 @@ export class Orchestrator extends ConversationStore {
               maxOutputTokens: budget.maxOutputTokens
             };
             // Offline (#5178), a model over the network is never asked, nor asked again: the turn fails as a lost
-            // connection does, its work so far kept, for the author to send again once back online.
+            // connection does, its work undone as for any failure, for the author to try again once back online.
             if (run.remote && this.deps.offline?.()) {
               failed = { type: 'error', code: 'network', message: OFFLINE_RUN };
               break;
@@ -7212,7 +7217,7 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 const OFFLINE_RUN = 'This computer is offline, so the AI could not be reached. Send the request again once you are back online.';
 /** A routed request sent offline with no model on this computer to take it (#5178). */
 const OFFLINE_UNROUTED =
-  'This computer is offline and has no AI model of its own to take this request, so it was not sent. Send it again once you are back online.';
+  'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {
