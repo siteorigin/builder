@@ -149,7 +149,9 @@ class FakeAdapter implements AgentModelAdapter {
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
+      // Room for a run beside the full tool list, which grew with each source kind (#5361): a last request left under the
+      // 1,024 tokens a reply needs (budget.ts) stops the run at "the model's context limit".
+      contextWindowTokens: 128_000,
       maxOutputTokens: 32000
     } as ReturnType<AgentModelAdapter['capabilities']>;
   }
