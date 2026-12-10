@@ -26,6 +26,7 @@ import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import {
+  derivedImageId,
   isImageRef,
   kindOf,
   MAX_DETAIL,
@@ -33,6 +34,7 @@ import {
   type ListKind,
   type NormalizedRecord,
   type RecordSeo,
+  signedImageId,
   type SourceImageRef,
   type TermNames
 } from './protocol';
@@ -124,8 +126,9 @@ function imageUrl(v: unknown): string | undefined {
   }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
-  // Contentful's asset, Sanity's, Strapi's and WordPress's media: each says where the file is in its own way.
-  for (const path of ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url']) {
+  // Contentful's asset, Sanity's, Strapi's and WordPress's media, and Notion's file (or its link to one elsewhere):
+  // each says where the file is in its own way.
+  for (const path of ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url']) {
     const u = readPath(o, path);
     if (typeof u === 'string') return imageUrl(u);
   }
@@ -141,12 +144,66 @@ function imageAlt(v: unknown): string | undefined {
   return undefined;
 }
 
-/** A picture reference for an address, with what the source calls it. */
+/**
+ * Whether a picture's address is one Airtable signs in its path, a new one on every read (#5364): nothing in the
+ * address names the file, so only the attachment's own ID can.
+ */
+function pathSigned(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
+    return host === 'airtableusercontent.com' || host.endsWith('.airtableusercontent.com');
+  } catch {
+    return false;
+  }
+}
+
+/** The ID a source gives its own file, on the object it describes it with: text, or a whole number. */
+function ownId(o: Record<string, unknown> | undefined): string | undefined {
+  const id = o?.id;
+  if (typeof id === 'string' && id.trim() && id.trim().length <= 200) return id.trim();
+  return typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : undefined;
+}
+
+/**
+ * A picture's identity when its address changes on every read (#5364), so an unchanged record is neither fetched nor
+ * written again: an address signed in its query is known by the file's own address (signedImageId), and one signed in
+ * its path (pathSigned) by the ID the source gives the attachment, with its size, so a file put in its place under the
+ * same ID is another picture. Undefined when the address is its own identity, or nothing else can be.
+ */
+function stableImageId(v: unknown, url: string): string | undefined {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  if (pathSigned(url)) {
+    const id = ownId(o);
+    return id ? derivedImageId('attachment', [id, Number.isSafeInteger(o?.size) ? o?.size : null]) : undefined;
+  }
+  return signedImageId(url);
+}
+
+/** What the source calls a picture's file (an Airtable attachment's `filename`), for the library: never its address. */
+function imageName(v: unknown): string | undefined {
+  const name = v && typeof v === 'object' && !Array.isArray(v) ? (v as { filename?: unknown }).filename : undefined;
+  const stem = typeof name === 'string' ? name.trim().replace(/\.[A-Za-z0-9]+$/, '') : '';
+  return stem ? stem.slice(0, 200) : undefined;
+}
+
+/**
+ * A picture reference for an address, with what the source calls it and, when its address changes on every read, who
+ * it is (stableImageId). A reference an adapter already made is kept as it is, its identity the adapter's.
+ */
 export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
+  if (isImageRef(v)) {
+    const { url, id, name, alt: own } = v.$image;
+    const given = alt ?? own;
+    return {
+      $image: { url, ...(id !== undefined ? { id } : {}), ...(name !== undefined ? { name } : {}), ...(given ? { alt: given } : {}) }
+    };
+  }
   const url = imageUrl(v);
   if (!url) return undefined;
   const given = alt ?? imageAlt(v);
-  return { $image: { url, ...(given ? { alt: given } : {}) } };
+  const id = stableImageId(v, url);
+  const name = imageName(v);
+  return { $image: { url, ...(id ? { id } : {}), ...(name ? { name } : {}), ...(given ? { alt: given } : {}) } };
 }
 
 /**

@@ -13,6 +13,7 @@ import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
 import type { Validators } from './transport';
+import { createHash } from 'node:crypto';
 
 /** A picture a record shows, at an address on the web. */
 export interface SourceImage {
@@ -374,6 +375,133 @@ export function isLoopbackAddress(ip: string): boolean {
 /** A picture's identity: what it is called by whatever address it is read at. */
 export const imageKey = (img: SourceImage): string => `${img.id !== undefined ? 'id' : 'url'}:${img.id ?? img.url}`;
 
+/**
+ * The ways a web address is signed for a while in its query (#5364): S3's (Notion's files), CloudFront's, Google Cloud
+ * Storage's and Azure's. Each is known only by the parameters that together say a signature (`marks`), never by one
+ * alone, so a picture service's own `signature` or `expires` is left as it is; once known, all its parameters go.
+ */
+const SIGNING: ReadonlyArray<{ marks: readonly string[]; params: readonly string[] }> = [
+  {
+    marks: ['x-amz-signature', 'x-amz-credential'],
+    params: [
+      'x-amz-algorithm',
+      'x-amz-content-sha256',
+      'x-amz-credential',
+      'x-amz-date',
+      'x-amz-expires',
+      'x-amz-security-token',
+      'x-amz-signature',
+      'x-amz-signedheaders',
+      'x-amz-user-agent'
+    ]
+  },
+  { marks: ['awsaccesskeyid', 'signature', 'expires'], params: ['awsaccesskeyid', 'signature', 'expires', 'x-amz-security-token'] },
+  { marks: ['key-pair-id', 'signature'], params: ['key-pair-id', 'signature', 'expires', 'policy'] },
+  {
+    marks: ['x-goog-signature', 'x-goog-credential'],
+    params: ['x-goog-algorithm', 'x-goog-credential', 'x-goog-date', 'x-goog-expires', 'x-goog-signature', 'x-goog-signedheaders']
+  },
+  { marks: ['googleaccessid', 'signature', 'expires'], params: ['googleaccessid', 'signature', 'expires'] },
+  {
+    marks: ['sig', 'sv', 'se'],
+    params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv']
+  }
+];
+
+/** A query parameter's name as SIGNING lists it: decoded, in lower case. */
+function paramName(part: string): string {
+  const name = part.split('=')[0].replace(/\+/g, ' ');
+  try {
+    return decodeURIComponent(name).toLowerCase();
+  } catch {
+    return name.toLowerCase();
+  }
+}
+
+/**
+ * A web address without the signature its query carries (SIGNING), or null when it carries none: what stays is the
+ * file's own address, the same on every read, with every other parameter as it was written (a size or version the
+ * address chooses), in order. An address written into HTML (`&amp;`) is read and given back as written there.
+ */
+export function unsignedUrl(url: string): string | null {
+  const hashAt = url.indexOf('#');
+  const base = hashAt < 0 ? url : url.slice(0, hashAt);
+  const q = base.indexOf('?');
+  if (q < 0) return null;
+  const html = base.includes('&amp;', q);
+  const parts = base.slice(q + 1).split(html ? /&amp;|&/ : '&');
+  const names = new Set(parts.map(paramName));
+  const drop = new Set<string>();
+  for (const family of SIGNING) if (family.marks.every((m) => names.has(m))) for (const p of family.params) drop.add(p);
+  if (!drop.size) return null;
+  const kept = parts.filter((p) => p && !drop.has(paramName(p)));
+  return `${base.slice(0, q)}${kept.length ? `?${kept.join(html ? '&amp;' : '&')}` : ''}${hashAt < 0 ? '' : url.slice(hashAt)}`;
+}
+
+/** The parameters of SIGNING that carry the signature itself, or what signs it: never part of what an entry says. */
+const SIGNATURE_PARAMS = new Set([
+  'x-amz-signature',
+  'x-amz-credential',
+  'x-amz-security-token',
+  'x-goog-signature',
+  'signature',
+  'policy',
+  'sig'
+]);
+
+/** The signature a signed web address carries (unsignedUrl): each value of its SIGNATURE_PARAMS, decoded. None when it is not signed. */
+export function urlSignatures(url: string): string[] {
+  if (unsignedUrl(url) === null) return [];
+  const q = url.split('#')[0].indexOf('?');
+  return url
+    .split('#')[0]
+    .slice(q + 1)
+    .split(/&amp;|&/)
+    .filter((p) => SIGNATURE_PARAMS.has(paramName(p)) && p.includes('='))
+    .map((p) => {
+      const v = p.slice(p.indexOf('=') + 1).replace(/\+/g, ' ');
+      try {
+        return decodeURIComponent(v);
+      } catch {
+        return v;
+      }
+    })
+    .filter((v) => v.length > 0);
+}
+
+/** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
+export const derivedImageId = (tag: string, parts: readonly unknown[]) =>
+  `${tag}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex')}`;
+
+/**
+ * A picture's ID by its address, when the address is signed in its query (unsignedUrl): the file's own address, the
+ * same on every read, while a file put in its place is at another. Undefined for an address that is not signed, which
+ * is its own identity.
+ */
+export function signedImageId(url: string): string | undefined {
+  const unsigned = unsignedUrl(url);
+  return unsigned === null ? undefined : derivedImageId('url', [unsigned]);
+}
+
+/** A web address in text, up to what ends one in prose, HTML, Markdown or JSON. */
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}\\`]+/gi;
+
+/**
+ * `v` (what a Test or the assistant is shown) with every signed web address in its text without its signature
+ * (unsignedUrl): a signed address lets whoever holds it read the file until it expires, and is no part of what a
+ * record says. Everything else is as it was.
+ */
+export function withoutSignedUrls<T>(v: T): T {
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') return x.includes('://') ? x.replace(URL_IN_TEXT, (u) => unsignedUrl(u) ?? u) : x;
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype)
+      return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    return x;
+  };
+  return walk(v) as T;
+}
+
 /** Whether a value is a picture reference. */
 export function isImageRef(v: unknown): v is SourceImageRef {
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length !== 1) return false;
@@ -403,7 +531,9 @@ export function textImages(blocks: unknown): SourceImage[] {
   for (const b of blocks as Array<{ type?: unknown; assetId?: unknown; alt?: unknown }>) {
     if (!b || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) continue;
     // Whatever address it gives: one that is no picture on the web is refused where every picture's address is.
-    out.push({ url: b.assetId.slice(TEXT_IMAGE.length), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
+    const url = b.assetId.slice(TEXT_IMAGE.length);
+    const id = signedImageId(url);
+    out.push({ url, ...(id ? { id } : {}), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
   }
   return out;
 }

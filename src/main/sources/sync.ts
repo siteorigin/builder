@@ -34,7 +34,7 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { SAMPLE_SIZE, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
+import { SAMPLE_SIZE, urlSignatures, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -339,8 +339,16 @@ export function syncPreflight(
   // The entries as they would be written, text runs joined and all: no secret is ever put together from its parts.
   const written = Object.hasOwn(next.collections, plan.collectionId) ? next.collections[plan.collectionId].entries : {};
   if (holdsSecret(textOf(written), values)) return SECRET_IN_RECORDS;
+  // A picture's signed address is fetched and never kept (#5364): one a record also reads into an entry's text or link
+  // would stop working once it expires, and lets whoever reads the entry read the file until then.
+  const signatures = [...plan.images.values()].flatMap((img) => urlSignatures(img.url));
+  if (signatures.length && holdsSecret(textOf(written), signatures)) return SIGNED_IN_RECORDS;
   return null;
 }
+
+/** Why a sync wrote nothing when a record reads a picture's signed address into an entry's text or link. */
+export const SIGNED_IN_RECORDS =
+  'a record reads a picture’s signed address, which expires, into an entry’s text or link: read it into an image field instead';
 
 /** Why a sync wrote nothing when what a source sent holds one of the user's secrets. */
 export const SECRET_IN_RECORDS = 'what it sent holds one of your secrets, which is never written into the project';
@@ -363,6 +371,17 @@ export async function sampleSource(
   state: ProjectState,
   source: SourceDoc,
   opts: { offline?: boolean } = {}
+): Promise<SourceSampleResult> {
+  // A picture's signed address is never shown (#5364): only the file's own address, without its signature.
+  return withoutSignedUrls(await readSample(deps, state, source, opts));
+}
+
+/** A Test of `source`, as sampleSource shows it but with every address as the source gave it. */
+async function readSample(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'>,
+  state: ProjectState,
+  source: SourceDoc,
+  opts: { offline?: boolean }
 ): Promise<SourceSampleResult> {
   const missing = converterMissing(source);
   if (missing) return { ok: false, code: 'converter', message: missing };
@@ -573,7 +592,8 @@ export async function inspectSource(
       code: 'secret',
       message: `“${source.name}” could not be read: what it sent holds one of your secrets, which is never shown.`
     };
-  return { ok: true, raw: result.raw ?? [], total: result.total ?? 0 };
+  // A picture's signed address is never shown (#5364): only the file's own address, without its signature.
+  return { ok: true, raw: withoutSignedUrls(result.raw ?? []), total: result.total ?? 0 };
 }
 
 /**
