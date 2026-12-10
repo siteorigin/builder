@@ -8,6 +8,7 @@ import {
   canvasBranch,
   canvasBranchOf,
   canvasMayBeBranch,
+  deletedBranchNote,
   type CanvasConversation
 } from '../../src/renderer/src/lib/canvas-branch';
 
@@ -22,6 +23,22 @@ const lineage = (parentId: string, rootId: string, ancestorIds: string[] = [], p
 const root: CanvasConversation = { id: 'c_root', title: 'Homepage' };
 const fork: CanvasConversation = { id: 'c_fork', title: 'Coastal', lineage: lineage('c_root', 'c_root', [], 'Homepage') };
 const deep: CanvasConversation = { id: 'c_deep', title: 'Darker', lineage: lineage('c_fork', 'c_root', ['c_root'], 'Coastal') };
+
+describe('deletedBranchNote', () => {
+  it('says the design stays and is published when the branch on the canvas is deleted, and how to go back first', () => {
+    const note = deletedBranchNote('c_fork', fork, [root, fork]);
+    expect(note).toContain('stays there as your site’s design, so Publish and Export will send it');
+    expect(note).toContain('To go back to the main design');
+    // With no main design left to go back to, it offers none.
+    expect(deletedBranchNote('c_fork', fork, [fork])).not.toContain('To go back');
+  });
+
+  it('says nothing of a conversation whose design is not on the canvas, or one never forked', () => {
+    expect(deletedBranchNote('c_root', fork, [root, fork])).toBeNull();
+    expect(deletedBranchNote(undefined, fork, [root, fork])).toBeNull();
+    expect(deletedBranchNote('c_root', root, [root, fork])).toBeNull();
+  });
+});
 
 describe('canvasBranchOf', () => {
   it('names nothing while the site holds no conversation’s design, or one never forked', () => {

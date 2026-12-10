@@ -1090,6 +1090,39 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.designUnknown).toBe(true);
     // Told so with its documents, never as A's design or the main one.
     expect(told[0]).toEqual([null, true]);
+    // Nor by a reopened project: History no longer says A holds the site.
+    await s.close();
+    const again = await reopen(dir);
+    expect(again.designOwner).toBeNull();
+    await again.close();
+  });
+
+  it('tells a deleted conversation’s design put back as unknown in a reopened project not settled yet (#5406)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    await s.close();
+    const again = await reopen(dir);
+    await ok(again.redo());
+    expect([again.state.site.name, again.designOwner, again.designUnknown]).toEqual(['Branches', null, true]);
+    await again.close();
+  });
+
+  it('keeps a design handed to no conversation as unknown when its Redo fails after landing (#5406)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    // B deleted while read elsewhere: the site's saves are no conversation's before the Redo that puts B's design back.
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    await s.ownBranch(null);
+    s.once('changed', () => {
+      throw new Error('A listener failed');
+    });
+    await expect(s.redo()).rejects.toThrow('A listener failed');
+    expect([s.state.site.name, s.designOwner, s.designUnknown]).toEqual(['Branches', null, true]);
   });
 
   it('names the conversation that held the site when the project was last saved, until a reopened project settles it (#5406)', async () => {

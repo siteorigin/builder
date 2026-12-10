@@ -3463,6 +3463,7 @@ function registerIpc() {
             draftEntries?: unknown;
             round?: unknown;
             note?: unknown;
+            designSeen?: unknown;
           })
         : {};
     return controller.captureReviewEdition({
@@ -3472,7 +3473,8 @@ function registerIpc() {
       ...(r.drafts === undefined ? {} : { drafts: r.drafts }),
       ...(r.draftEntries === undefined ? {} : { draftEntries: r.draftEntries }),
       ...(r.round === undefined ? {} : { round: r.round }),
-      ...(r.note === undefined ? {} : { note: r.note })
+      ...(r.note === undefined ? {} : { note: r.note }),
+      ...(r.designSeen === undefined ? {} : { designSeen: r.designSeen })
     });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));

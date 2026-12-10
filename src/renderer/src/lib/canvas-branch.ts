@@ -83,6 +83,22 @@ export function canvasMayBeBranch(s: Parameters<typeof canvasBranch>[0]): boolea
 /** “Coastal”, as the branch is named in a sentence: its title in quotes, or what it is while it has none. */
 export const branchName = (b: Pick<CanvasBranch, 'title'>): string => (b.title.trim() ? `“${b.title.trim()}”` : 'an untitled branch');
 
+/**
+ * What the delete question says of the conversation whose branch is on the canvas (#5406): deleting it ends the branch,
+ * and its design stays as the site's, which is then published and exported with no branch named. Null for any other.
+ */
+export function deletedBranchNote(
+  owner: string | null | undefined,
+  deleting: Pick<Conversation, 'id' | 'title' | 'lineage'>,
+  list: readonly CanvasConversation[]
+): string | null {
+  const branch = owner === deleting.id ? canvasBranchOf(owner, deleting, list) : null;
+  if (!branch) return null;
+  const stays = 'Its design is on the canvas and stays there as your site’s design, so Publish and Export will send it.';
+  const back = branch.back?.main ? ' To go back to the main design, cancel and switch from the branch in the status bar first.' : '';
+  return stays + back;
+}
+
 /** What a publish says when another design was put on the canvas after it was pressed (#5406). */
 export const DESIGN_CHANGED =
   'The design on the canvas changed before publishing started, so nothing was published. Check it, then publish again.';

@@ -1452,7 +1452,24 @@ export class ExportCoordinator {
    * author's `round` name and `note` to the reviewer, when given, are kept with it. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(
+  captureReviewEdition(
+    request: {
+      routes: unknown;
+      widths?: unknown;
+      id?: unknown;
+      drafts?: unknown;
+      draftEntries?: unknown;
+      round?: unknown;
+      note?: unknown;
+      designSeen?: unknown;
+    },
+    run?: { runId: string; signal: AbortSignal }
+  ): Promise<ReviewEditionResult> {
+    // The design it was asked for (#5406): another put on the canvas before the build copies it stops the capture.
+    return onDesignAsked(this.context.session, designSeen(request.designSeen), () => this.captureReviewAsked(request, run));
+  }
+
+  private async captureReviewAsked(
     request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown },
     run?: { runId: string; signal: AbortSignal }
   ): Promise<ReviewEditionResult> {

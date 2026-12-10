@@ -608,7 +608,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // switch gives it to, or the one holding it.
   if (planned) stepsSavedAs(planned.history, session.history, planned.entryId, owner);
   const holder = opts.holder ?? session.branchOwner;
-  if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
+  // Handed to no conversation (#5406): History names none, so a reopened project never names the one that had it.
+  if (planned && opts.arrivesUnknown !== undefined && !opts.holder) {
+    const { holder: _was, ...rest } = planned.history;
+    planned = { ...planned, history: rest };
+  } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.

@@ -2887,6 +2887,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       else {
         session.checkouts++;
         if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, unknownArrives];
+        else if (owner === null) [session.branchOwner, session.ownerUnknown] = [null, unknownArrives];
         session.emit('site-conversation', owner);
       }
     }
@@ -2907,7 +2908,8 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   // whose chat couldn't be read, so it is never taken for the main design.
   if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, unknownArrives];
   // Handed to no one, as no one held it: whether anyone is known to have it is the step's (#5406).
-  else if (crossed && owner === null) session.ownerUnknown = unknownArrives;
+  // Set as an owner of no one, which settles a reopened project's too: unsettled, the answer would not be told.
+  else if (crossed && owner === null) [session.branchOwner, session.ownerUnknown] = [null, unknownArrives];
   // Not handed over (the site stays with the conversation holding it): no owner is still on its way (#5406).
   session.arrivingOwner = null;
   session.arrivingUnknown = null;

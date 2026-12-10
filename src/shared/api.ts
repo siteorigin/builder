@@ -5469,6 +5469,8 @@ export interface BuilderApi {
       draftEntries?: string[];
       round?: string;
       note?: string;
+      /** The snapshot's designPuts as Capture was pressed (#5406). */
+      designSeen?: number;
     }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
