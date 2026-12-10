@@ -107,6 +107,33 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     ]);
   });
 
+  it('passes over a file whose folder differs from another’s only in capitals, on every computer alike', async () => {
+    // Two files differing so are refused as the archive is indexed; two folders are one there, and the second's file
+    // would land in the first's, its old address changing with it.
+    const { file, stamp } = await zipFile([
+      { name: 'index.html', data: page('Home') },
+      { name: 'DOCS/privacy.html', data: page('Privacy') },
+      { name: 'docs/about.html', data: page('About') },
+      { name: 'docs/team/index.html', data: page('Team') }
+    ]);
+    const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
+    expect(filesIn(got.dir)).toEqual(['DOCS/privacy.html', 'index.html']);
+    expect(got.skipped).toEqual([
+      '2 files in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (docs/about.html, docs/team/index.html).'
+    ]);
+  });
+
+  it('passes over a file whose name this computer can’t give a file, extracting the rest', async () => {
+    const long = `images/${'a'.repeat(300)}.png`;
+    const { file, stamp } = await zipFile([
+      { name: 'index.html', data: page('Home') },
+      { name: long, data: Buffer.from('x') }
+    ]);
+    const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
+    expect(filesIn(got.dir)).toEqual(['index.html']);
+    expect(got.skipped).toEqual([`1 file in the ZIP file whose names can’t be used on this computer (${long}).`]);
+  });
+
   it('refuses an archive changed since Import looked at it, or damaged, leaving nothing behind', async () => {
     const parent = join(temp(), 'reviews');
     const site = [

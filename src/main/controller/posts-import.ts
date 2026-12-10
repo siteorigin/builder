@@ -286,7 +286,7 @@ export class PostsImport {
    * cancel (the renderer's, or the review read again), and aborting `abort` ends its reader. One at a time: a review
    * begun, a cancel or the project closing ends it.
    */
-  postRead: { requestId: string | undefined; abort: AbortController } | null = null;
+  postRead: { requestId: string | undefined; abort: AbortController; extracting?: true } | null = null;
 
   /** The backup asking for its password (#3709), until it is unlocked, let go of, or another Import begins. */
   private locked: LockedBackup | null = null;
@@ -349,12 +349,14 @@ export class PostsImport {
   /**
    * Let go of every backup password held (#3709): the backup asking for one, and a review or a choice of site read with
    * one, which can't be imported without it. Called when nobody is left to see them (the editor's window closed, or its
-   * page gone) or the project is another app's.
+   * page gone) or the project is another app's. A website's ZIP file being extracted, or extracted for a review, goes
+   * then too (#5391): what it was extracted to is as large as the website, and nobody is left to import it.
    */
   dropBackupPasswords(): void {
     this.forgetBackupPassword();
     if (this.siteChoice?.password !== undefined) this.cancelPostImport(this.siteChoice.id);
-    if (this.postImport?.password !== undefined) this.cancelPostImport(this.postImport.id);
+    if (this.postImport?.password !== undefined || this.postImport?.extracted) this.cancelPostImport(this.postImport.id);
+    if (this.postRead?.extracting) this.postRead.abort.abort();
   }
 
   /**
@@ -943,7 +945,12 @@ export class PostsImport {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
     if (!wanted()) return { ok: false };
-    const reading = { requestId, abort: new AbortController() };
+    // A website's ZIP file read for the first time is extracted by this read (#5391).
+    const reading = {
+      requestId,
+      abort: new AbortController(),
+      ...(kind === 'static-site' && siteZip && !again?.from.extracted ? { extracting: true as const } : {})
+    };
     this.postRead?.abort.abort();
     this.postRead = reading;
     const { signal } = reading.abort;

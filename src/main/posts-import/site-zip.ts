@@ -15,7 +15,7 @@
 import { createWriteStream, promises as fs } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { isLocalState, isSystemClutter } from '../unzip';
+import { isLocalState, isSystemClutter, ZipError } from '../unzip';
 import type { ZipMember } from '../zip-members';
 import { openImportZip } from './pictures';
 import { MAX_PICTURE_BYTES, type SiteZip } from './source';
@@ -93,11 +93,25 @@ export async function extractSiteZip(
         `${basename(file)} holds more than an import extracts: at most ${MAX_SITE_FILES.toLocaleString('en')} files, ${MAX_SITE_BYTES / MB / 1024} GB in all. Extract it with your computer’s own tools and import the website’s folder.`
       );
     let written = 0;
+    // Each folder and file written, by its name as a disk that ignores capitals and accents' spelling compares it: two
+    // that differ only so would be one there (a page's folder another page's), and one taken by a folder or a file is
+    // taken, on every computer alike.
+    const spelled = new Map<string, string>();
+    const sameAs = (path: string) => path.normalize('NFC').toLowerCase();
+    const unusable: string[] = [];
     opts.onProgress?.(0, wanted.length);
     for (const m of wanted) {
       signal?.throwIfAborted();
       const rel = m.path.slice(zip.root.length);
-      const target = join(dir, ...rel.split('/'));
+      const parts = rel.split('/');
+      const folders = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
+      if (spelled.has(sameAs(rel)) || folders.some((f) => (spelled.get(sameAs(f)) ?? f) !== f)) {
+        clash.push(rel);
+        continue;
+      }
+      for (const f of folders) spelled.set(sameAs(f), f);
+      spelled.set(sameAs(rel), rel);
+      const target = join(dir, ...parts);
       // Checked as it was indexed; checked again here, where it is written.
       const inside = relative(dir, target);
       if (!inside || inside.startsWith(`..${sep}`) || inside === '..') {
@@ -115,11 +129,18 @@ export async function extractSiteZip(
         );
       } catch (e) {
         signal?.throwIfAborted();
+        // The member itself damaged: the ZIP file is.
+        if (e instanceof ZipError) throw e;
         const code = (e as NodeJS.ErrnoException).code;
-        // A name another file or folder took already, told apart only by its capitals here, or a file where a folder is.
-        // Nothing was written: the file there stays as it is.
+        // A name another file or folder took already, or a file where a folder is. Nothing was written: the file there
+        // stays as it is.
         if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR') {
           clash.push(rel);
+          continue;
+        }
+        // A name this computer can't give a file (`?` on Windows, too long a name): that file alone is passed over.
+        if (code === 'EINVAL' || code === 'ENAMETOOLONG' || code === 'EILSEQ' || code === 'ENOENT') {
+          unusable.push(rel);
           continue;
         }
         throw e;
@@ -139,7 +160,11 @@ export async function extractSiteZip(
       );
     if (clash.length)
       skipped.push(
-        `${plural(clash.length, 'file', 'files')} in the ZIP file whose names differ from another’s only in capitals, or are taken by a folder (${named(clash)}).`
+        `${plural(clash.length, 'file', 'files')} in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (${named(clash)}).`
+      );
+    if (unusable.length)
+      skipped.push(
+        `${plural(unusable.length, 'file', 'files')} in the ZIP file whose names can’t be used on this computer (${named(unusable)}).`
       );
     const made = dir;
     dir = null;

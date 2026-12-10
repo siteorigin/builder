@@ -179,6 +179,31 @@ describe('identifyImport (#3695)', () => {
     // Pages with no home page at the top, or deeper than the one folder, are no website either.
     const deep = write('deep.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `a/b/${f.name}` }))));
     expect(await identifyImport(deep)).toMatchObject({ kind: 'other' });
+    // An empty folder beside its one folder holds nothing that is extracted.
+    const beside = write('beside.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `bakery/${f.name}` }))));
+    const withEmpty = await zipEntries([
+      ...webflow.map((f) => ({ ...f, name: `bakery/${f.name}` })),
+      { name: 'empty/', data: Buffer.alloc(0) }
+    ]);
+    expect(await identifyImport(beside)).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    expect(await identifyImport(write('with-empty.zip', withEmpty))).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    // An empty home page is no website's.
+    const blank = write(
+      'blank.zip',
+      await zipEntries([
+        { name: 'index.html', data: Buffer.alloc(0) },
+        { name: 'menu.pdf', data: Buffer.from('%PDF-1.4') }
+      ])
+    );
+    expect(await identifyImport(blank)).toMatchObject({ kind: 'other' });
+    // A WordPress export beside the pages is what the ZIP file was made for, and so are several, imported one at a time.
+    const wxr = Buffer.from(
+      '<?xml version="1.0"?><rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/"><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>'
+    );
+    const oneExport = write('one-export.zip', await zipEntries([...webflow, { name: 'export.xml', data: wxr }]));
+    expect(await identifyImport(oneExport)).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp } });
+    const twoExports = write('two-exports.zip', await zipEntries([...webflow, { name: 'a.xml', data: wxr }, { name: 'b.xml', data: wxr }]));
+    expect(await identifyImport(twoExports)).toMatchObject({ kind: 'other', looks: '“two-exports.zip” holds 2 WordPress exports.' });
     const loose = write('loose.zip', await zipEntries([{ name: 'about.html', data: page('About') }]));
     expect(await identifyImport(loose)).toMatchObject({
       kind: 'other',

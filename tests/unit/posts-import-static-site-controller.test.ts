@@ -340,6 +340,13 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     const skipped = await c.commitPostImport(second.preview.id, key(), false);
     expect(skipped).toMatchObject({ ok: true, importedPages: 0 });
     expect(Object.keys(c.snapshot()!.state.pages)).toHaveLength(pages);
+    // Known by the ZIP file, not its name or what it holds: the same export saved somewhere else is another site.
+    const elsewhere = join(temp('elsewhere'), 'riverside-bakery.webflow.zip');
+    copyFileSync(zip, elsewhere);
+    const other = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: elsewhere });
+    if (!other.ok || other.kind !== 'posts') throw new Error(JSON.stringify(other));
+    expect(other.preview.pages?.some((p) => p.existing)).toBe(false);
+    c.cancelPostImport(other.preview.id);
     await partOf<{ settleReviews(): Promise<void> }>(c, 'posts').settleReviews();
     expect(extractedFolders()).toEqual([]);
   });
@@ -380,6 +387,28 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
 
     // The project closing takes the review open, and what it extracted, with it.
     await c.close();
+    expect(extractedFolders()).toEqual([]);
+  });
+
+  it('lets go of a ZIP file’s review, and what it extracted, once nobody is left to import it', async () => {
+    const zip = await webflowZip();
+    const { c } = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const r = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: zip });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    expect(extractedFolders()).toHaveLength(1);
+    // The editor's window closed, or its page gone.
+    c.dropBackupPasswords();
+    await partOf<{ settleReviews(): Promise<void> }>(c, 'posts').settleReviews();
+    expect(extractedFolders()).toEqual([]);
+    expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
+    // One being extracted then stops.
+    c.send = (channel: string, payload: unknown) => {
+      const e = payload as { progress: { phase: string; done: number } | null };
+      if (channel === 'posts:readProgress' && e.progress?.phase === 'archive' && e.progress.done >= 1) c.dropBackupPasswords();
+    };
+    expect(await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: zip }, 'gone')).toEqual({ ok: false });
+    await partOf<{ settleReviews(): Promise<void> }>(c, 'posts').settleReviews();
     expect(extractedFolders()).toEqual([]);
   });
 

@@ -261,7 +261,8 @@ function isFinishedPage(head: Buffer): boolean {
 async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
   // As the site's files are extracted: never links, the system's clutter or another project's state.
   const listed = archive.members.filter((m) => !m.special && !isSystemClutter(m.path) && !isLocalState(m.path));
-  const tops = new Set(listed.map((m) => m.path.split('/')[0]));
+  // Its one folder by the files in it: an empty folder beside it holds nothing that is extracted.
+  const tops = new Set(listed.filter((m) => !m.directory).map((m) => m.path.split('/')[0]));
   const only = tops.size === 1 ? [...tops][0] : null;
   const roots = ['', ...(only !== null && !listed.some((m) => !m.directory && m.path === only) ? [`${only}/`] : [])];
   for (const root of roots) {
@@ -278,7 +279,8 @@ async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
     const member = archive.get(`${root}${index}`);
     if (!member || archive.unreadable(member)) continue;
     const head = await memberHead(archive, member).catch(() => null);
-    if (head && isFinishedPage(head.subarray(0, 4096))) return root;
+    // An empty home page is no website's: a ZIP file of other things with one in it says what it holds instead.
+    if (head && (decodeHead(head) ?? '').trim() && isFinishedPage(head.subarray(0, 4096))) return root;
   }
   return null;
 }
@@ -408,9 +410,10 @@ async function zipKind(path: string): Promise<ImportKind> {
       };
     if (has('[Content_Types].xml') && has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
     const held = await zipContents(name, archive, stamp);
-    // A WordPress export it holds is what it was made for, whatever pages are beside it. Otherwise a plain website's
-    // files (#5391), such as a Webflow code export, are extracted for its review, as its folder would be read.
-    if (held.kind === 'wordpress') return held;
+    // A WordPress export it holds is what it was made for, whatever pages are beside it, and so are several, which are
+    // imported one at a time. Otherwise a plain website's files (#5391), such as a Webflow code export, are extracted
+    // for its review, as its folder would be read.
+    if (held.kind === 'wordpress' || (held.kind === 'other' && SEVERAL_EXPORTS.test(held.looks))) return held;
     const root = await staticSiteRoot(archive);
     return root !== null ? { kind: 'static-site', zip: { root, stamp } } : held;
   } finally {
@@ -445,6 +448,9 @@ async function dafKind(path: string): Promise<ImportKind> {
   if (header === 'damaged') return { kind: 'other', ...damagedBackup(name), damaged: true };
   return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
 }
+
+/** What a ZIP file holding more than one WordPress export is said to hold (zipContents). */
+const SEVERAL_EXPORTS = / holds [\d,]+ WordPress exports\.$/;
 
 /** What Import takes in a ZIP file, said of one that holds something else. */
 const ZIP_TAKES =
