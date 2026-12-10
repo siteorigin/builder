@@ -104,6 +104,7 @@ export function adoptPicked(
     picked,
     used: new Set(),
     removed: [],
+    followed: new Set(),
     shown: new Map(shown.map((t) => [t.id, t.value])),
     vars: tokenVarIndex(shown),
     themeTokens: opts.themeTokens
@@ -168,7 +169,7 @@ export function adoptPicked(
 
   // What they need, then the styles' own needs, which those may have added to.
   for (const item of items) bringNeeds(ctx, item);
-  for (const id of [...picked, ...carried.tokens]) takeFonts(ctx, id);
+  for (const id of new Set([...picked, ...carried.tokens, ...ctx.followed])) takeFonts(ctx, id);
   // A style of the site's own taken away, never from under CSS text that still names its variable once all is in.
   for (const { id, label } of ctx.removed) {
     const literal = literalTokenUses(next, id);
@@ -207,6 +208,8 @@ interface Ctx {
   used: Set<string>;
   /** The site's own styles taken away, as the variation has none of them. */
   removed: Array<{ id: string; label: string }>;
+  /** Styles a picked one links to that the site has the same: their fonts' files are used all the same. */
+  followed: Set<string>;
   /** Each style's value as the variation shows it, theme defaults included. */
   shown: ReadonlyMap<string, TokenDef['value']>;
   /** The CSS variables the variation's styles write, back to the style (`var(--so-color-brand)`). */
@@ -241,9 +244,11 @@ function takeToken(ctx: Ctx, id: string) {
     if (at >= 0) t.custom[at] = clone(src.custom);
     else t.custom.push(clone(src.custom));
   } else if (at >= 0) {
-    // Taken away as the variation has none of it: what CSS text still names it is checked once everything is in.
+    // Taken away as the variation has none of it, with its dark colour: what CSS text still names it is checked once
+    // everything is in.
     ctx.removed.push({ id, label: t.custom[at].label });
     t.custom.splice(at, 1);
+    if (record(t.darkOverrides)) delete t.darkOverrides[id];
   }
   if (!record(t.overrides)) t.overrides = {};
   if (src.override !== undefined) t.overrides[id] = clone(src.override);
@@ -292,6 +297,7 @@ function followLinks(ctx: Ctx, values: unknown[], seen: Set<string>) {
     // The same here, its dark colour aside where the variation shows none, and its theme's value the same too.
     const same = darkOn(ctx.source) ? sameValue(src, now) : sameValue({ ...src, dark: undefined }, { ...now, dark: undefined });
     if (same && archivedValue(ctx, linked, src) === undefined) {
+      ctx.followed.add(linked);
       followLinks(ctx, [src.custom?.value, src.override ?? ctx.shown.get(linked), darkOn(ctx.source) ? src.dark : undefined], seen);
       continue;
     }
@@ -459,6 +465,8 @@ function bringNeeds(ctx: Ctx, { label: item, nodes, extra = [], assets = [] }: I
     const def = own(source.components, id)!;
     takeComponent(ctx, def);
     settings.push(def.properties, def.variantAxes);
+    // A code component's own CSS reads styles by their variables too.
+    if (def.kind === 'code' && typeof def.source === 'string') settings.push(def.source);
     definitionIconTokens(source, def, (assetId) => takeAsset(ctx, assetId));
   }
   for (const id of assets) takeAsset(ctx, id);

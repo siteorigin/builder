@@ -7,12 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AssetRecord } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { CANVAS_ELSEWHERE, CHAT_MOVED, variationStamp } from '../../src/main/project/session-adopt';
+import { CANVAS_ELSEWHERE, CHAT_MOVED, caseOnlyFile, sectionLinkBroken, variationStamp } from '../../src/main/project/session-adopt';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -228,6 +228,7 @@ describe('adopting a design variation (#5177)', () => {
     expect(variationStamp({ ...stamp, conversationId: '../c_b' })).toBeNull();
     expect(variationStamp({ ...stamp, revision: -1 })).toBeNull();
     expect(variationStamp({ ...stamp, revision: 1.5 })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: 2 ** 53 })).toBeNull();
     expect(variationStamp({ ...stamp, into: '../c_a' })).toBeNull();
     expect(variationStamp(null)).toBeNull();
   });
@@ -254,6 +255,9 @@ describe('adopting a design variation (#5177)', () => {
       ok: false,
       message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.'
     });
+    // Put back: asked again, the same ticks can be applied.
+    writeFileSync(join(dir, 'static/assets', FILES[1]), Buffer.alloc(1000, 1));
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toMatchObject({ ok: true });
     expect({ revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length }).toEqual(before);
     expect(s.state.assets.assets.a_shore).toBeUndefined();
   });
@@ -322,6 +326,7 @@ describe('adopting a design variation (#5177)', () => {
     const r = await review(s, 'c_c');
     const before = { revision: s.revision, heads: heads(dir) };
     const shore = { pageId: home, sectionId: 'n_shore' };
+    expect(await s.checkVariation(r.stamp, { sections: [shore] }, 'Shore')).toMatchObject({ ok: false });
     const refused = await s.adoptVariation(r.stamp, { sections: [shore] }, 'Shore');
     expect(refused.ok).toBe(false);
     expect(refused.message).toMatch(
@@ -334,5 +339,36 @@ describe('adopting a design variation (#5177)', () => {
     const both = await s.adoptVariation(r.stamp, { sections: [shore, { pageId: about, sectionId: 'n_team' }] }, 'Shore');
     expect(both).toMatchObject({ ok: true });
     expect(s.state.pages[about].rootIds).toContain('n_team');
+  });
+});
+
+describe('what a variation applied must not leave broken (#5177)', () => {
+  it('finds a link of the header that would go nowhere on one more page than it does now', () => {
+    const s = structuredClone(createStarterState('business', 'Coast', false));
+    const home = s.site.homePageId;
+    const first = s.pages[home].rootIds[0];
+    (s.pages[home].nodes[first] as { anchor?: string }).anchor = 'team';
+    const header = s.site.shell.header;
+    const nav = header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ link: unknown }> } };
+    nav.props.links[0].link = { type: 'anchor', target: 'team' };
+    // It goes nowhere on every page but Home already: nothing new.
+    expect(sectionLinkBroken(s, structuredClone(s))).toBeNull();
+    const next = structuredClone(s);
+    delete (next.pages[home].nodes[first] as { anchor?: string }).anchor;
+    expect(sectionLinkBroken(s, next)).toMatch(
+      new RegExp(`link in the header would go to “#team” on the “${s.pages[home].title}” page, which would have no section with that ID\\.`)
+    );
+  });
+
+  it('finds a code component whose file differs from the site’s only in capital letters', () => {
+    const s = structuredClone(createStarterState('blank', 'Coast', false));
+    const code = { id: 'c_badge', name: 'Badge', kind: 'code', owner: 'project', sourcePath: 'src/lib/siteorigin/custom/Badge-c1.svelte' };
+    s.components.c_badge = { ...(code as unknown as ProjectState['components'][string]) };
+    const next = structuredClone(s);
+    expect(caseOnlyFile(s, next)).toBeNull();
+    next.components.c_badge = { ...next.components.c_badge, sourcePath: 'src/lib/siteorigin/custom/badge-C1.svelte' };
+    expect(caseOnlyFile(s, next)).toBe(
+      'the “Badge” component keeps its code in “src/lib/siteorigin/custom/badge-C1.svelte”, which differs from this site’s “src/lib/siteorigin/custom/Badge-c1.svelte” only in capital letters. Rename one of them first.'
+    );
   });
 });

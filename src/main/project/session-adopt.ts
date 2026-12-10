@@ -193,24 +193,42 @@ function missingMedium(dir: string, state: ProjectState, next: ProjectState, use
   return null;
 }
 
-/** The links to sections each state's pages render with no section to go to, by link, worked out once per state. */
-const brokenLinks = new WeakMap<ProjectState, Set<string>>();
-const linkKey = (i: SectionLinkIssue) => JSON.stringify([i.owner.kind, i.owner.id, i.key, i.fragment, i.pageId ?? '']);
-function brokenLinkKeys(state: ProjectState): Set<string> {
-  let keys = brokenLinks.get(state);
-  if (!keys) brokenLinks.set(state, (keys = new Set(missingSectionLinks(state).map(linkKey))));
-  return keys;
+/**
+ * Where each link to a section a state's pages render goes nowhere, counted: by the link (its node, text and target,
+ * never its place in a text, which moves as links are added before it) and by each page, entry or archive it shows on
+ * that lacks the section. Worked out once per state.
+ */
+const brokenLinks = new WeakMap<ProjectState, Map<string, number>>();
+function brokenLinkPlaces(state: ProjectState): {
+  counts: Map<string, number>;
+  issues: Array<{ key: string; issue: SectionLinkIssue; on?: string }>;
+} {
+  const issues: Array<{ key: string; issue: SectionLinkIssue; on?: string }> = [];
+  for (const i of missingSectionLinks(state)) {
+    const link = [i.owner.kind, i.owner.id, i.nodeId, i.label, i.inText, i.fragment, i.pageId ?? ''];
+    const places = [...(i.pages ?? []), ...(i.entries ?? []).map((e) => `entry:${e}`), ...(i.archives ?? []).map((a) => `archive:${a}`)];
+    for (const on of places.length ? places : [undefined]) issues.push({ key: JSON.stringify([...link, on ?? '']), issue: i, on });
+  }
+  const counts = new Map<string, number>();
+  for (const { key } of issues) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return { counts, issues };
 }
 
 /**
  * A link that picked items leave going to a section no longer there, on the pages as they render (a component's own
- * sections included), said as the author would look for it: a picked link to a section of a page the site has
- * otherwise, or a section the site's links go to that a picked one takes the place of. Null when there is none.
+ * sections included), said as the author would look for it: a picked link to a section a page here lacks, or a section
+ * the site's links go to that a picked one takes the place of. Null when there is none.
  */
-function sectionLinkBroken(state: ProjectState, next: ProjectState): string | null {
-  const had = brokenLinkKeys(state);
-  const i = missingSectionLinks(next).find((x) => !had.has(linkKey(x)));
-  if (!i) return null;
+export function sectionLinkBroken(state: ProjectState, next: ProjectState): string | null {
+  let had = brokenLinks.get(state);
+  if (!had) brokenLinks.set(state, (had = brokenLinkPlaces(state).counts));
+  const seen = new Map<string, number>();
+  const found = brokenLinkPlaces(next).issues.find(({ key }) => {
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    return seen.get(key)! > (had.get(key) ?? 0);
+  });
+  if (!found) return null;
+  const { issue: i, on } = found;
   const page = (id: string) => quoted(next.pages[id]?.title || 'Untitled page');
   const where =
     i.owner.kind === 'shell'
@@ -221,8 +239,25 @@ function sectionLinkBroken(state: ProjectState, next: ProjectState): string | nu
           ? `the ${quoted(next.collections[i.owner.id]?.settings.name ?? 'collection')} layout`
           : 'a collection entry';
   const what = i.label ? `The ${quoted(i.label)} link` : 'A link';
-  const to = i.pageId ? `“#${i.fragment}” on the ${page(i.pageId)} page` : `“#${i.fragment}”`;
+  const target = i.pageId ?? (on && Object.hasOwn(next.pages, on) ? on : undefined);
+  const to = target ? `“#${i.fragment}” on the ${page(target)} page` : `“#${i.fragment}”`;
   return `${what} in ${where} would go to ${to}, which would have no section with that ID. Pick the section with that ID as well, or leave out the change that takes it away.`;
+}
+
+/**
+ * A code component of `next` whose file is named as one of `state`'s is but for its capital letters: on a disk that
+ * doesn't tell them apart (macOS, Windows) the two are one file, which a save would write as one and remove as the
+ * other. Null when there is none.
+ */
+export function caseOnlyFile(state: ProjectState, next: ProjectState): string | null {
+  const here = new Map<string, string>();
+  for (const d of Object.values(state.components)) if (d.sourcePath) here.set(d.sourcePath.toLowerCase(), d.sourcePath);
+  for (const d of Object.values(next.components)) {
+    const was = d.sourcePath ? here.get(d.sourcePath.toLowerCase()) : undefined;
+    if (d.sourcePath && was !== undefined && was !== d.sourcePath)
+      return `the ${quoted(d.name)} component keeps its code in “${d.sourcePath}”, which differs from this site’s “${was}” only in capital letters. Rename one of them first.`;
+  }
+  return null;
 }
 
 /** Whether `a` and `b` are the same site, document for document. */
@@ -308,6 +343,8 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
   const what = selection.whole ? `${quoted(name)}’s design` : `What was picked from ${quoted(name)}`;
   const pin = themePinProblem(next);
   if (pin) return refuse(pin);
+  const casing = caseOnlyFile(state, next);
+  if (casing) return refuse(`${what} can’t be applied: ${casing}`);
   // A post crediting an author the directory doesn't have: refused, as an edit is.
   const unnamed = newAuthorReferencesProblem(state, next);
   if (unnamed) return refuse(`${what} can’t be applied: ${unnamed}`);

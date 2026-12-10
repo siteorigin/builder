@@ -98,12 +98,15 @@ describe('adopting picked styles (#5177)', () => {
     // A colour of the variation's own given only a dark colour.
     source.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
     source.tokens.darkOverrides!['color.mist'] = '#222222';
+    // And one a dark colour links to.
+    source.tokens.custom.push({ id: 'color.fog', label: 'Fog', group: 'color', value: '#dddddd' });
+    source.tokens.darkOverrides!['color.accent'] = { token: 'color.fog' };
     const { state, carried } = adoptPicked(current, source, { tokens: ['color.brand'], colorScheme: true }, 'Night');
     expect(state.tokens.colorSchemeMode).toBe('system');
     expect(state.tokens.darkOverrides).toEqual(source.tokens.darkOverrides);
     expect(state.tokens.darkPending).toBeUndefined();
     expect(state.tokens.custom.find((t) => t.id === 'color.mist')).toEqual(source.tokens.custom.find((t) => t.id === 'color.mist'));
-    expect(carried.tokens).toEqual(['color.mist']);
+    expect(carried.tokens.sort()).toEqual(['color.fog', 'color.mist']);
   });
 
   it('leaves the site’s dark colour as it is for a colour picked from a branch that shows no dark palette', () => {
@@ -112,10 +115,25 @@ describe('adopting picked styles (#5177)', () => {
     // The branch turned its dark palette off, keeping the dark colours it had.
     const source = structuredClone(apply(current, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
     source.tokens.colorSchemeMode = 'single';
-    source.tokens.darkOverrides = { ...source.tokens.darkOverrides, 'color.brand': '#999999' };
+    // Its kept dark Brand links to Accent, which it sets otherwise: nothing the list shows, so nothing that comes.
+    source.tokens.overrides['color.accent'] = '#abcabc';
+    source.tokens.darkOverrides = { ...source.tokens.darkOverrides, 'color.brand': { token: 'color.accent' } };
     const { state } = adoptPicked(current, source, { tokens: ['color.brand'] }, 'Day');
     expect(state.tokens.overrides['color.brand']).toBe('#123456');
     expect(state.tokens.darkOverrides?.['color.brand']).toBe('#000111');
+    expect(state.tokens.overrides['color.accent']).toEqual(current.tokens.overrides['color.accent']);
+  });
+
+  it('takes a colour of the site’s own away with its dark colour, the variation showing no dark palette', () => {
+    const current = structuredClone(apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]));
+    current.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    current.tokens.darkOverrides = { ...current.tokens.darkOverrides, 'color.mist': '#111111' };
+    const source = structuredClone(current);
+    source.tokens.colorSchemeMode = 'single';
+    source.tokens.custom = source.tokens.custom.filter((t) => t.id !== 'color.mist');
+    const { state } = adoptPicked(current, source, { tokens: ['color.mist'] }, 'Day');
+    expect(state.tokens.custom.some((t) => t.id === 'color.mist')).toBe(false);
+    expect(Object.hasOwn(state.tokens.darkOverrides ?? {}, 'color.mist')).toBe(false);
   });
 
   it('follows a link through a style the site has the same, to the one it has otherwise', () => {
@@ -133,11 +151,13 @@ describe('adopting picked styles (#5177)', () => {
     const current = site();
     const source = structuredClone(current);
     source.tokens.overrides['color.brand'] = '#0a0b0c';
-    // As CSS reads it: any case, with a fallback.
-    source.tokens.overrides['color.accent'] = `color-mix(in srgb, VAR(${tokenVar('color.brand')}, red) 40%, white)`;
-    const { state, carried } = adoptPicked(current, source, { tokens: ['color.accent'] }, 'Bold');
-    expect(state.tokens.overrides['color.brand']).toBe('#0a0b0c');
-    expect(carried.tokens).toEqual(['color.brand']);
+    // As CSS reads it: any case, with a fallback or without.
+    for (const read of [`VAR(${tokenVar('color.brand')}, red)`, `var(${tokenVar('color.brand')})`]) {
+      source.tokens.overrides['color.accent'] = `color-mix(in srgb, ${read} 40%, white)`;
+      const { state, carried } = adoptPicked(current, source, { tokens: ['color.accent'] }, 'Bold');
+      expect(state.tokens.overrides['color.brand']).toBe('#0a0b0c');
+      expect(carried.tokens).toEqual(['color.brand']);
+    }
 
     const mine = structuredClone(current);
     mine.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
@@ -157,6 +177,7 @@ describe('adopting picked styles (#5177)', () => {
     expect(refusal(() => adoptPicked(current, source, { tokens: ['color.mist'] }, 'Plain'))).toMatch(/^“Plain” has no “Mist” style/);
     const { state } = adoptPicked(current, source, { tokens: ['color.mist'], sections: [{ pageId: home, sectionId: 'n_alpha' }] }, 'Plain');
     expect(state.tokens.custom.some((t) => t.id === 'color.mist')).toBe(false);
+    expect(state.pages[home].nodes.n_alpha).toEqual(source.pages[home].nodes.n_alpha);
   });
 
   it('sets a style the variation leaves at its theme’s value as that release of the theme had it', () => {
@@ -177,13 +198,20 @@ describe('adopting picked styles (#5177)', () => {
     const { state, carried } = adoptPicked(current, source, { tokens: ['color.accent'] }, 'Older', { themeTokens });
     expect(state.tokens.overrides['color.brand']).toBe('#999999');
     expect(carried.tokens).toEqual(['color.brand']);
+    // A link that release made itself, the variation leaving both at its theme's values.
+    const linked = getTheme(current.site.themeId).tokens.map((t) =>
+      t.id === 'color.brand' ? { ...t, value: '#999999' } : t.id === 'color.accent' ? { ...t, value: { token: 'color.brand' } } : t
+    );
+    const own = adoptPicked(current, current, { tokens: ['color.accent'] }, 'Older', { themeTokens: linked });
+    expect(own.state.tokens.overrides['color.accent']).toEqual({ token: 'color.brand' });
+    expect(own.state.tokens.overrides['color.brand']).toBe('#999999');
   });
 
   it('brings the font files a picked style uses that the site lacks, face by face', () => {
     const face = (id: string, weight: string, style: 'normal' | 'italic' = 'normal'): AssetRecord => ({
       id,
       name: `Fraunces ${weight} ${style}`,
-      file: `static/assets/fraunces-${weight}-${style}.woff2`,
+      file: `static/assets/${id.replace('_', '-')}.woff2`,
       mime: 'font/woff2',
       bytes: 10,
       hash: id,
@@ -191,9 +219,12 @@ describe('adopting picked styles (#5177)', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       font: { family: 'Fraunces', weight, style }
     });
-    const current = apply(site(), [{ type: 'asset.add', asset: face('a_f400', '400') }]);
+    const base = site();
+    // The same face, uploaded on each side under its own ID.
+    const current = apply(base, [{ type: 'asset.add', asset: face('a_mine400', '400') }]);
     const source = structuredClone(
-      apply(current, [
+      apply(base, [
+        { type: 'asset.add', asset: face('a_f400', '400') },
         { type: 'asset.add', asset: face('a_f400i', '400', 'italic') },
         { type: 'asset.add', asset: face('a_f700', '700') }
       ])
@@ -202,7 +233,13 @@ describe('adopting picked styles (#5177)', () => {
     const { carried, used } = adoptPicked(current, source, { tokens: ['font.display'] }, 'Bold');
     expect(carried.assets.sort()).toEqual(['a_f400i', 'a_f700']);
     // The face the site has is used as it is, so its file is checked too.
-    expect(used.sort()).toEqual(['a_f400', 'a_f400i', 'a_f700']);
+    expect(used.sort()).toEqual(['a_f400i', 'a_f700', 'a_mine400']);
+    // So it is for a style the picked one links to that the site has the same.
+    const both = structuredClone(current);
+    both.tokens.custom.push({ id: 'font.brandface', label: 'Brand face', group: 'font', value: "'Fraunces', serif" });
+    const linking = structuredClone(both);
+    linking.tokens.overrides['font.display'] = { token: 'font.brandface' };
+    expect(adoptPicked(both, linking, { tokens: ['font.display'] }, 'Bold').used).toEqual(['a_mine400']);
   });
 
   it('refuses styles one at a time from a variation on another theme', () => {
@@ -234,24 +271,28 @@ describe('adopting picked sections and pages (#5177)', () => {
     expect(roots(added.state)).toEqual(['n_alpha', 'n_middle', 'n_omega']);
     expect(added.state.pages[current.site.homePageId].nodes.n_photo).toBeUndefined();
     expect(added.carried.assets).toEqual([]);
+    expect(added.used).toEqual([]);
     for (const s of [changed.state, added.state])
       expect(validateState(s, { sectionLinks: false }).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
   it('puts a new section before the next one the site has, when it has none of those before it', () => {
-    const base = site();
+    const start = site();
+    const base = apply(start, [
+      { type: 'node.insert', owner: owner(start), parentId: null, newNodeId: 'n_zeta', componentId: 'layout.section' }
+    ]);
     const source = apply(base, [
       { type: 'node.insert', owner: owner(base), parentId: null, index: 1, newNodeId: 'n_promo', componentId: 'layout.section' }
     ]);
-    expect(roots(source)).toEqual(['n_alpha', 'n_promo', 'n_omega']);
+    expect(roots(source)).toEqual(['n_alpha', 'n_promo', 'n_omega', 'n_zeta']);
     const current = apply(base, [
       { type: 'node.remove', owner: owner(base), nodeId: 'n_alpha' },
       { type: 'node.insert', owner: owner(base), parentId: null, index: 0, newNodeId: 'n_local', componentId: 'layout.section' },
       { type: 'node.insert', owner: owner(base), parentId: null, index: 1, newNodeId: 'n_local2', componentId: 'layout.section' }
     ]);
-    expect(roots(current)).toEqual(['n_local', 'n_local2', 'n_omega']);
+    expect(roots(current)).toEqual(['n_local', 'n_local2', 'n_omega', 'n_zeta']);
     const { state } = adoptPicked(current, source, { sections: [{ pageId: base.site.homePageId, sectionId: 'n_promo' }] }, 'Bold');
-    expect(roots(state)).toEqual(['n_local', 'n_local2', 'n_promo', 'n_omega']);
+    expect(roots(state)).toEqual(['n_local', 'n_local2', 'n_promo', 'n_omega', 'n_zeta']);
   });
 
   it('uses a library image the site has the same, and refuses one it has as another file', () => {
@@ -304,7 +345,7 @@ describe('adopting picked sections and pages (#5177)', () => {
       ...current.components[defId],
       id: 'c_badge2',
       name: 'Other badge',
-      sourcePath: 'src/lib/siteorigin/custom/badge.svelte'
+      sourcePath: 'src/lib/siteorigin/custom/BADGE.svelte'
     };
     delete source.components[defId];
     const placed = apply(source, [
@@ -315,6 +356,27 @@ describe('adopting picked sections and pages (#5177)', () => {
     ).toBe(
       '“Other badge” uses the “Other badge” component, whose code here is the “Badge” component’s file. Apply the whole design instead.'
     );
+  });
+
+  it('brings the styles a carried code component’s own CSS reads that the site lacks', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Badge', primitive: 'section' } as EditOperation]);
+    const defId = made.results[0].definitionId as string;
+    const source = structuredClone(made.state);
+    source.components[defId] = {
+      ...source.components[defId],
+      kind: 'code',
+      sourcePath: 'src/lib/siteorigin/custom/Badge.svelte',
+      source: `<p class="badge">Hi</p>\n<style>.badge { color: var(${tokenVar('color.mist')}); }</style>`
+    };
+    source.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    const placed = apply(source, [
+      { type: 'node.insert', owner: owner(base), parentId: null, index: 1, newNodeId: 'n_badge', definitionId: defId }
+    ]);
+    const { state, carried } = adoptPicked(base, placed, { sections: [{ pageId: base.site.homePageId, sectionId: 'n_badge' }] }, 'Bold');
+    expect(carried.components).toEqual([defId]);
+    expect(carried.tokens).toEqual(['color.mist']);
+    expect(state.tokens.custom.some((t) => t.id === 'color.mist')).toBe(true);
   });
 
   it('refuses a section whose nodes another section of the page has here', () => {
@@ -364,10 +426,11 @@ describe('what picked pages need (#5177)', () => {
         { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' }
       ])
     );
-    source.pages.pg_pricing.seo = { ...source.pages.pg_pricing.seo, socialImage: 'a_share' };
+    source.pages.pg_pricing.seo = { ...source.pages.pg_pricing.seo, description: 'Plans and prices', socialImage: 'a_share' };
     const { state, carried } = adoptPicked(current, source, { pages: ['pg_pricing'] }, 'Bold');
     expect(carried.assets).toEqual(['a_share']);
     expect(state.assets.assets.a_share).toEqual(image('a_share'));
+    expect(state.pages.pg_pricing.seo).toEqual(source.pages.pg_pricing.seo);
     expect(state.pages.pg_pricing.seo.socialImage).toBe('a_share');
   });
 
@@ -396,7 +459,12 @@ describe('adopting a whole design (#5177)', () => {
     current.brief = { schemaVersion: 1, text: 'For the coast' } as unknown as ProjectState['brief'];
     current.tasks = { schemaVersion: 1, tasks: [] } as unknown as ProjectState['tasks'];
     // Password protected here, Public in the variation: the design never unlocks the site.
-    current.site = { ...current.site, visibility: 'password', password: { iterations: 1000, salt: 'c2FsdA==', hash: 'aGFzaA==' } };
+    current.site = {
+      ...current.site,
+      visibility: 'password',
+      password: { iterations: 1000, salt: 'c2FsdA==', hash: 'aGFzaA==' },
+      holdingPage: { title: 'Ours' }
+    };
     const source = apply(current, [
       { type: 'site.update', name: 'Bold Coast' },
       { type: 'token.set', tokenId: 'color.brand', value: '#112233' }
@@ -405,13 +473,13 @@ describe('adopting a whole design (#5177)', () => {
     delete source.tasks;
     delete source.site.visibility;
     delete source.site.password;
-    // Kept off search engines, with a holding page, in the variation: neither is the site's here.
+    // Kept off search engines, with a holding page of its own, in the variation: the site's are kept.
     source.site.noindex = true;
     source.site.holdingPage = { title: 'Soon' };
     source.handover = { schemaVersion: 1, text: 'Theirs' } as unknown as ProjectState['handover'];
     const next = adoptWhole(current, source);
     const { noindex: _noindex, holdingPage: _holding, ...design } = source.site;
-    expect(next.site).toEqual({ ...design, visibility: 'password', password: current.site.password });
+    expect(next.site).toEqual({ ...design, visibility: 'password', password: current.site.password, holdingPage: { title: 'Ours' } });
     expect(next.tokens).toEqual(source.tokens);
     expect(next.pages).toEqual(source.pages);
     expect(next.manifest).toEqual({ ...current.manifest, name: 'Bold Coast' });

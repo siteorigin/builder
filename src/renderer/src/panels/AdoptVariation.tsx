@@ -104,6 +104,8 @@ export function AdoptVariation({
 
   // Checked a moment after the ticks settle, so the list says what they bring before they are applied.
   useEffect(() => {
+    // An answer counts only for the request made now: ticks changed and changed back are asked about again.
+    setChecked(null);
     if (!pickKey || !review?.ok || !current || held) return;
     let live = true;
     const timer = setTimeout(() => {
@@ -127,6 +129,9 @@ export function AdoptVariation({
   const answered = !!checked && checked.for === pickKey;
   const check = answered ? checked.result : null;
   const refused = check && !check.ok ? (check.message ?? null) : null;
+  // What applying said is about the ticks it was asked with: changed, they are checked afresh.
+  const ticked = JSON.stringify(pickOf(picks));
+  useEffect(() => setProblem(null), [ticked]);
 
   const apply = async () => {
     if (!review?.ok || !count || held || busy || !current || !answered || refused) return;
@@ -332,7 +337,7 @@ export function AdoptVariation({
             </fieldset>
           )
         )}
-        {review?.ok && !problem && (refused || brings) && (
+        {review?.ok && (refused || brings) && (
           <p className={refused ? 'adopt-problem' : 'adopt-brings'} role="status" data-adopt-check>
             {refused && <CircleAlert aria-hidden="true" />} {refused ?? brings}
             {refused && (
@@ -342,7 +347,7 @@ export function AdoptVariation({
             )}
           </p>
         )}
-        {problem && (
+        {problem && problem !== refused && (
           <p className="adopt-problem" role="alert">
             <CircleAlert aria-hidden="true" /> {problem}
           </p>

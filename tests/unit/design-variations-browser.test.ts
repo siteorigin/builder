@@ -534,12 +534,29 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await apply.isDisabled()).toBe(true);
     await page.evaluate('window.__release()');
     await expect.poll(() => apply.isDisabled()).toBe(false);
+    // Changed and changed back before the answer for the change: the old answer doesn't count.
+    await page.evaluate('void (window.__hold = new Promise((r) => (window.__release = r)))');
+    await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 3);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 4);
+    expect(await apply.isDisabled()).toBe(true);
+    await page.evaluate('window.__release()');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    // A check that couldn't be made leaves it to applying, which checks again.
+    await page.evaluate(`window.__checked = () => Promise.reject(new Error('Gone'))`);
+    await dialog.getByRole('checkbox', { name: 'Brand' }).uncheck();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 5);
+    await dialog.getByRole('checkbox', { name: 'Brand' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 6);
+    await expect.poll(() => apply.isDisabled()).toBe(false);
     await apply.click();
     await dialog.waitFor({ state: 'detached' });
     expect(await page.evaluate('window.__adopts')).toEqual([
       {
         stamp: review.stamp,
-        selection: { tokens: ['color.brand', 'color.accent'], sections: [{ pageId: 'p_home', sectionId: 'n_pricing' }] },
+        // Brand ticked again last.
+        selection: { tokens: ['color.accent', 'color.brand'], sections: [{ pageId: 'p_home', sectionId: 'n_pricing' }] },
         title: 'Coastal',
         opening: 'w1'
       }
@@ -595,8 +612,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
         counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 0, components: 0 }
       }
     };
+    // Compared first on the same theme, Brand and the page ticked; then the branch moves to another theme.
     await page.evaluate(
-      `window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 }; window.__adopted = { ok: true, revision: 2, entryId: 'e2' };`
+      `window.__review = ${JSON.stringify({ ...review, otherTheme: undefined })}; window.__checked = { ok: true, revision: 1 }; window.__adopted = { ok: true, revision: 2, entryId: 'e2' };`
     );
     await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
     await page
@@ -604,14 +622,19 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .getByRole('menuitem', { name: /Choose changes/ })
       .click();
     const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByRole('checkbox', { name: 'Brand' }).check();
+    await dialog.getByRole('checkbox', { name: 'FAQ' }).check();
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}`);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }))');
     await dialog.getByText('is on another theme').waitFor();
+    expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(false);
     // A legend's controls escape its fieldset's disabling: this one is disabled itself.
     expect(await dialog.getByRole('checkbox', { name: 'All colors' }).isDisabled()).toBe(true);
     expect(await dialog.locator('[data-adopt-style] input').isDisabled()).toBe(true);
     // Its pages can still be picked and applied.
     const faq = dialog.getByRole('checkbox', { name: 'FAQ' });
     expect(await faq.isDisabled()).toBe(false);
-    await faq.check();
+    expect(await faq.isChecked()).toBe(true);
     const apply = dialog.locator('[data-adopt-apply]');
     await expect.poll(() => apply.isDisabled()).toBe(false);
     await apply.click();

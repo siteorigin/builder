@@ -57,7 +57,7 @@ const DIFF: DesignDiff = {
           label: 'Team',
           change: 'moved',
           index: 5,
-          components: [{ id: 'n_card', label: 'Card', definitionId: 'c_card', change: 'modified' }],
+          components: [{ id: 'n_card', label: 'Card', definitionId: 'c_card', change: 'added' }],
           edits: 0
         }
       ]
@@ -116,6 +116,7 @@ describe('choosing changes from a variation (#5177)', () => {
       ['color.brand', ['light']],
       ['color.accent', ['light']]
     ]);
+    expect(adoptRows({ ...darkOnly, colorScheme: { before: 'system', after: 'single' } }).styles[0].styles).toEqual([]);
   });
 
   it('ticks a kind of style whole, palettes included, and clears it when it was all ticked', () => {
