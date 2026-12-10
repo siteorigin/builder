@@ -35,6 +35,13 @@ const ENTRY = [
   '  { separator: true },',
   '  { label: "Leave", onSelect: () => {} }',
   '];',
+  // #5225: the browser's computed value for a property such as font-family or box-shadow, as Style's provenance menu states it.
+  'const computed = [',
+  '  { heading: "In the browser" },',
+  '  { id: "short", info: true, label: "Computed value", hint: "flex" },',
+  '  { id: "long", info: true, label: "Computed value", hint: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \\"Segoe UI\\", Roboto, \\"Helvetica Neue\\", Arial, sans-serif" },',
+  '  { id: "url", info: true, label: "background-image", hint: "url(\\"https://example.test/assets/images/a-very-long-file-name-without-any-breaks-at-all.png\\")" }',
+  '];',
   'const described = [',
   '  { label: "Import a WordPress export…", description: "In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.", onSelect: () => {} },',
   '  { label: "Collection settings…", description: "Fields, groupings and pages.", onSelect: () => {} }',
@@ -50,6 +57,7 @@ const ENTRY = [
   '  return h("div", null,',
   '    h("button", { id: "a", ...menu.triggerProps("a"), onClick: (e) => menu.openAt(e.currentTarget, () => rows.current, "Manage") }, "A"),',
   '    h("button", { id: "b", ...menu.triggerProps("b"), onClick: (e) => menu.openAt(e.currentTarget, rowsFor("x"), "Other") }, "B"),',
+  '    h("button", { id: "c", ...menu.triggerProps("c"), onClick: (e) => menu.openAt(e.currentTarget, computed, "Where it comes from") }, "C"),',
   '    h("aside", { className: "side-panel", style: { position: "fixed", top: 100, height: 40 } },',
   '      h("button", { id: "side", style: { position: "absolute", right: 10, width: 24, height: 24 }, ...menu.triggerProps("side"), onClick: (e) => menu.openAt(e.currentTarget, described, "Collection options") }, "…")),',
   '    menu.node);',
@@ -248,4 +256,53 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
       expect(text.lines).toBeGreaterThan(1);
     }
   );
+
+  // #5225: a long computed value took the row's whole width and crushed its label to one letter per line.
+  it('keeps a fact whole beside a long value, which wraps within the menu instead of running out sideways', async () => {
+    const css = ['tokens', 'reset', 'primitives']
+      .map((name) => readFileSync(resolve('src/renderer/src/styles', `${name}.css`), 'utf8'))
+      .join('\n');
+    await page.addStyleTag({ content: css });
+    await page.locator('#c').click();
+    await menu().waitFor();
+    await page.waitForFunction(`document.querySelector('[role="menu"]').getAnimations().length === 0`);
+    const rows = await page.evaluate<
+      Record<string, { labelLines: number; labelWidth: number; labelFull: number; sameLine: boolean; inside: boolean }>
+    >(`(() => {
+      const menu = document.querySelector('[role="menu"]');
+      const box = menu.getBoundingClientRect();
+      const out = {};
+      for (const row of menu.querySelectorAll('.menu-info')) {
+        const label = row.querySelector('.grow');
+        const hint = row.querySelector('.hint');
+        const l = label.getBoundingClientRect();
+        const h = hint.getBoundingClientRect();
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position: absolute; white-space: nowrap; visibility: hidden';
+        probe.textContent = label.textContent;
+        label.appendChild(probe);
+        const full = probe.getBoundingClientRect().width;
+        probe.remove();
+        out[row.id.split('-').pop() || row.id] = {
+          labelLines: Math.round(l.height / parseFloat(getComputedStyle(label).lineHeight)),
+          labelWidth: l.width,
+          labelFull: full,
+          sameLine: Math.abs(h.top - l.top) < 1,
+          inside: h.left >= box.left && h.right <= box.right && l.left >= box.left && l.right <= box.right
+        };
+      }
+      return { ...out, sideways: { overflow: menu.scrollWidth > menu.clientWidth } };
+    })()`);
+    expect((rows.sideways as unknown as { overflow: boolean }).overflow).toBe(false);
+    const facts = Object.entries(rows).filter(([k]) => k !== 'sideways');
+    expect(facts).toHaveLength(3);
+    for (const [, row] of facts) {
+      // The label reads on one line, at its own width.
+      expect(row.labelLines).toBe(1);
+      expect(row.labelWidth).toBeGreaterThanOrEqual(row.labelFull - 0.5);
+      expect(row.inside).toBe(true);
+    }
+    // A short value keeps its place beside the label; a long one takes the line below it.
+    expect(facts.map(([, r]) => r.sameLine)).toEqual([true, false, false]);
+  });
 });

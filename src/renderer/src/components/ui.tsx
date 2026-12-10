@@ -652,13 +652,15 @@ export function Menu({
       // readable as text for a reader that does not speak a menu's description.
       <div key={keyOf(it, i)} id={infoId(it, i)} className="menu-info">
         {lead && <span className="menu-lead" />}
-        <span className="grow">{it.label}</span>
-        {it.hint && (
-          <span className="hint">
-            <span className="sr-only">, </span>
-            {it.hint}
-          </span>
-        )}
+        <span className="menu-info-text">
+          <span className="grow">{it.label}</span>
+          {it.hint && (
+            <span className="hint">
+              <span className="sr-only">, </span>
+              {it.hint}
+            </span>
+          )}
+        </span>
         <span className="sr-only">.</span>
       </div>
     ) : (
