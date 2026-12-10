@@ -11,6 +11,8 @@ import { TEMPLATE_KINDS, TEMPLATE_NAMES, customTemplate, hasStorefront } from '@
 import { applyOps, useStore } from '../store';
 import { openComponentStudio } from '../lib/actions';
 import { guestEditorShown } from '../lib/remote-session';
+import { contentMode } from '../lib/content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { ChoiceField, SwitchRow } from '../components/ui';
 import { PagesGroup } from './PagesGroup';
 
@@ -29,6 +31,8 @@ const ABOUT: Record<CatalogueKind, string> = { product: 'Every product’s page'
 export function StorefrontTemplates({ state }: { state: ProjectState }) {
   // A guest's, or a copy editor's the author views the editor as (#5206).
   const guest = useStore(guestEditorShown);
+  // Content mode (#2403) protects the templates, which are designs (#5296).
+  const locked = useStore((s) => contentMode(s.snapshot));
   if (!hasStorefront(state.site)) return null;
   return (
     <PagesGroup
@@ -36,7 +40,13 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
       headId="pages-storefront-head"
       label="Shopify storefront"
       count={TEMPLATE_KINDS.length}
-      note={guest ? 'Only the host can change the storefront’s templates.' : undefined}
+      note={
+        guest
+          ? 'Only the host can change the storefront’s templates.'
+          : locked
+            ? `The storefront’s templates are part of the site’s design. ${CONTENT_MODE_UNLOCK}`
+            : undefined
+      }
       testId="pages-storefront"
     >
       {TEMPLATE_KINDS.map((kind) => (
@@ -52,7 +62,7 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
                 at <span className="pages-collection-path">/{CATALOGUE_FOLDERS[kind]}/…</span>
               </span>
             </span>
-            {!guest && (
+            {!guest && !locked && (
               <div className="pages-collection-buttons">
                 <button
                   type="button"

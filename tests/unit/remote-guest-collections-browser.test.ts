@@ -1,6 +1,7 @@
 /**
  * The Pages sidebar's Collections for a guest in another computer's live session (#2190), in a real browser: layouts
- * and collection settings are the host's, so a guest is told so and offered only View index.
+ * and collection settings are the host's, so a guest is told so and offered only View index. Content mode (#5296) holds
+ * them back from the author the same way, until design editing is unlocked.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -22,6 +23,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PagesPanel } from ${renderer('panels/PagesPanel')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { openLayout } from ${renderer('lib/actions')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const role = window.__role;',
@@ -32,6 +34,10 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null }));",
   'window.__mode = () => useStore.getState().mode;',
   'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
+  'window.__openLayout = openLayout;',
+  'window.__templateMode = () => useStore.getState().templateMode;',
+  // Content mode turned on or off, as saving the project's editing mode does.
+  'window.__setEditingMode = (editingMode) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode } } } }));',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(PagesPanel)));"
 ].join('\n');
 
@@ -102,6 +108,15 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
   let page: Page;
   let errors: string[];
   const state = project();
+  /** In Content mode, and connected to a store, so its templates show too. */
+  const inContentMode: ProjectState = {
+    ...state,
+    manifest: { ...state.manifest, editingMode: 'content' },
+    site: {
+      ...state.site,
+      shopify: { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' }
+    }
+  } as ProjectState;
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -115,8 +130,8 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     expect(errors).toEqual([]);
   });
 
-  /** `own`: admitted to a session while this computer's own project is the one shown. */
-  const load = async (role: Role, own = false) => {
+  /** `own`: admitted to a session while this computer's own project is the one shown. `content`: in Content mode. */
+  const load = async (role: Role, own = false, content = false) => {
     page = await (await browser.newContext({ viewport: { width: 320, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -128,7 +143,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__own = ${own};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(content ? inContentMode : state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__own = ${own};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -142,6 +157,11 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       )
     );
   const NOTE = 'Only the host can change collection layouts and settings.';
+  const templates = () => page.locator('[data-testid^="edit-template-"]').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')));
+  const STOREFRONT_NOTE =
+    'The storefront’s templates are part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.';
+  const CONTENT_NOTE =
+    'Collection layouts and settings are part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.';
 
   it.each(['collaborator', 'viewer', 'copy-editor'] as const)('offers a %s no layout or settings, and says why', async (role) => {
     await load(role);
@@ -180,5 +200,51 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     // The index settings left open come back open.
     expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(1);
     expect(await page.getByText(NOTE).count()).toBe(0);
+  });
+
+  it('offers the author no layout or settings in Content mode, says why, and offers them again once unlocked (#5296)', async () => {
+    await load(null, false, true);
+    expect(await buttons()).toEqual(['View index of News']);
+    // The index settings left open stay closed, and nothing in them can be changed.
+    expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(0);
+    expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
+    expect(await page.getByText(NOTE).count()).toBe(0);
+    expect(await page.locator('.pages-collections').getByText(CONTENT_NOTE).count()).toBe(1);
+    // The storefront's templates are designs too.
+    expect(await templates()).toEqual([]);
+    expect(await page.getByTestId('pages-storefront').getByText(STOREFRONT_NOTE).count()).toBe(1);
+    // Asked for another way (a link, a command), a layout still waits for design editing, and says why.
+    await page.evaluate("window.__openLayout('news')");
+    expect(await page.evaluate('window.__templateMode()')).toBeNull();
+    expect(await page.evaluate('window.__toasts()')).toEqual([
+      'A collection’s layout is part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.'
+    ]);
+    await page.evaluate("window.__setEditingMode('full')");
+    await page.getByRole('button', { name: 'Edit layout of News entries' }).waitFor();
+    const offered = await buttons();
+    for (const label of ['Index settings of News', 'Collection settings of News', 'Collection settings of Quotes'])
+      expect(offered).toContain(label);
+    // The index settings remembered open come back with the controls.
+    expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(1);
+    expect(await page.locator('.pages-collections').getByText(CONTENT_NOTE).count()).toBe(0);
+    expect(await templates()).toEqual(['Edit the Product template', 'Edit the Collection template']);
+    expect(await page.getByText(STOREFRONT_NOTE).count()).toBe(0);
+  });
+
+  it('closes collection settings and index settings that are open when Content mode comes on (#5296)', async () => {
+    await load(null);
+    // The gear sits past the narrow sidebar's edge here, so it is pressed rather than clicked at a point.
+    await page.getByRole('button', { name: 'Collection settings of Team' }).dispatchEvent('click');
+    await page.getByRole('dialog').waitFor();
+    expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(1);
+    await page.evaluate("window.__setEditingMode('content')");
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(0);
+    expect(await buttons()).toEqual(['View index of News']);
+    // Unlocking brings the controls back, never the settings that were closed.
+    await page.evaluate("window.__setEditingMode('full')");
+    await page.getByRole('button', { name: 'Collection settings of Team' }).waitFor();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await page.getByRole('dialog').count()).toBe(0);
   });
 });
