@@ -437,6 +437,17 @@ describe('full-length capture limits (#5140)', () => {
     }
     expect(captureFile('business', 'home', 'phone')).toBe('captures/phone.business.home.webp');
     expect(captureFile('business', 'home', 'phone').replace('captures/', 'covers/')).toBe(coverFile('business', 'home', 'phone'));
+    // In another style, named as its cover is, and never as the kit's own style's (#5283).
+    expect(captureFile('business', 'home', 'phone', 'night')).toBe('captures/phone-style.business.home.night.webp');
+    const long = ['k'.repeat(60), 'p'.repeat(60), 'v'.repeat(30)] as const;
+    for (const viewport of ['desktop', 'phone'] as const)
+      for (const variation of [undefined, long[2]]) {
+        const file = captureFile(long[0], long[1], viewport, variation);
+        expect(file.replace('captures/', 'covers/'), file).toBe(coverFile(long[0], long[1], viewport, variation));
+        // Shortened, and told apart by a hash of the whole of them.
+        expect(file, file).toMatch(/\.[0-9a-f]{24}\.webp$/);
+      }
+    expect(captureFile('business', 'home', 'phone', 'night')).not.toBe(captureFile('business', 'home', 'phone'));
   });
 
   it('cut a page taller than a capture may be at the last section that ends in the final quarter, else at the cap', () => {
@@ -456,7 +467,7 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const { pack, files, media } = foundation();
     const { covers: _drawn, ...kit } = pack.siteKits!.find((k) => k.id === 'business')!;
     void _drawn;
-    // In the kit's own style alone: a capture is drawn in no other, and its covers in other styles are tested above.
+    // In the kit's own style alone, so few are drawn: captures in another style are tested on their own (#5283).
     const styleVariations = (pack.styleVariations ?? []).filter((v) => v.id === kit.variation);
     return { pack: { ...pack, styleVariations, siteKits: [kit] }, kit, files, media };
   };
@@ -496,10 +507,7 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     for (const c of home)
       expect(c.height, c.file).toBeGreaterThan(CAPTURE_VIEWPORTS[c.viewport].height * CAPTURE_VIEWPORTS[c.viewport].deviceScaleFactor * 2);
     // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way (a cover is drawn at COVER_SCALE, #5210).
-    const top = await sharp(captures!.bytes.get(home[0].file)!)
-      .extract({ left: 0, top: 0, width: 2560, height: 1600 })
-      .raw()
-      .toBuffer();
+    const top = await sharp(captures!.bytes.get(home[0].file)!).extract({ left: 0, top: 0, width: 2560, height: 1600 }).raw().toBuffer();
     const cover = await sharp(covers!.bytes.get(covers!.siteKits![0].covers![0].file)!).raw().toBuffer();
     expect(top.length).toBe(cover.length);
     let off = 0;
@@ -577,6 +585,58 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(bytes.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
       expect([c.size, c.sha256], c.file).toEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')]);
     }
+    expect(readdirSync(join(out, 'captures')).sort()).toEqual(list.map((c) => c.file.slice('captures/'.length)).sort());
+  }, 240_000);
+
+  it("capture every kit page in each of the theme's other styles too, each under its own file and cache entry (#5283)", async () => {
+    const { pack, kit, files, media } = business();
+    const night = foundation().pack.styleVariations!.find((v) => v.id === 'night')!;
+    const styled = { ...pack, styleVariations: [...pack.styleVariations, night] };
+    const cache = emptyCache();
+    const { covers, captures } = await renderKitPictures(styled, files, cache, { require: true, media, covers: false, captures: true });
+    expect(covers).toBeNull();
+    const list = captures!.list;
+    // In the kit's own style, then again in Night, as its covers are.
+    expect(list.map((c) => `${c.variation ?? 'own'} ${c.page} ${c.viewport}`)).toEqual(
+      ['own', 'night'].flatMap((style) => kit.pages.flatMap((p) => [`${style} ${p.key} desktop`, `${style} ${p.key} phone`]))
+    );
+    for (const c of list) {
+      expect(c.file).toBe(captureFile(kit.id, c.page, c.viewport, c.variation));
+      expect('variation' in c, c.file).toBe(c.variation !== undefined);
+      const screen = CAPTURE_VIEWPORTS[c.viewport];
+      const webp = captures!.bytes.get(c.file)!;
+      const picture = await sharp(webp).metadata();
+      // Each style keeps its screen's density and limits (#5211).
+      expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', c.width, c.height]);
+      expect(c.width, c.file).toBe(screen.width * screen.deviceScaleFactor);
+      expect(c.height, c.file).toBeLessThanOrEqual(screen.maxHeight * screen.deviceScaleFactor);
+      expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
+    }
+    const home = (style?: string) => list.find((c) => c.page === kit.pages[0].key && c.viewport === 'desktop' && c.variation === style)!;
+    expect(home('night').alt).toMatch(
+      new RegExp(
+        `^Foundation: the (whole|top part of the) ${kit.pages[0].title} page of its Business site kit in its Night style, at desktop width\\.$`
+      )
+    );
+    expect(home().alt).not.toMatch(/style/);
+    // Night's pages are drawn in Night: its dark ground, where the kit's own is light.
+    const lightness = async (c: KitCapture) => (await sharp(captures!.bytes.get(c.file)!).stats()).channels[0].mean;
+    expect(await lightness(home('night'))).toBeLessThan((await lightness(home())) - 40);
+    // A cache entry for each capture, in each style: one style's is never found for another's.
+    expect(readdirSync(cache).filter((f) => f.endsWith('.capture')).length).toBe(list.length);
+    const own = await renderKitPictures(pack, files, cache, { require: true, media, covers: false, captures: true });
+    expect(own.captures!.drawn).toBe(0);
+    expect(own.captures!.list).toEqual(list.filter((c) => c.variation === undefined));
+    const cached = await renderKitPictures(styled, files, cache, { require: true, media, covers: false, captures: true });
+    expect([cached.captures!.drawn, cached.captures!.list]).toEqual([0, list]);
+    // captures.json lists each with its style.
+    const out = emptyCache();
+    writeCaptures(out, captures!, { id: pack.id, version: pack.version, digest: 'a'.repeat(64) });
+    const index = JSON.parse(readFileSync(join(out, CAPTURES_INDEX), 'utf8')) as {
+      captures: (KitCapture & { size: number; sha256: string })[];
+    };
+    expect(index.captures.map(({ size: _s, sha256: _h, ...c }) => c)).toEqual(list);
+    expect(index.captures.filter((c) => c.variation === 'night').length).toBe(kit.pages.length * 2);
     expect(readdirSync(join(out, 'captures')).sort()).toEqual(list.map((c) => c.file.slice('captures/'.length)).sort());
   }, 240_000);
 

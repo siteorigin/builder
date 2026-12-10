@@ -527,6 +527,29 @@ describe('discovery details (#5139)', () => {
     }
   });
 
+  it("take a render of each page in each of the release's styles, beside the kit's own (#5283)", () => {
+    const i = detailed();
+    const offers = newest(i);
+    offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fff8f0'] });
+    offers.covers.push(
+      ...offers.siteKits[0].pages.flatMap((p) =>
+        (['desktop', 'phone'] as const).map((viewport) => ({ ...offers.covers[0], page: p.key, viewport, variation: 'dawn' }))
+      )
+    );
+    offers.renders!.push(
+      ...offers.renders!.map((r) => ({ ...r, variation: 'dawn', sha256: digestOf('6'), url: r.url.replace('.webp', '-dawn.webp') }))
+    );
+    // As many as the covers a release may list: every page on each screen in each style.
+    expect(offers.renders!.length).toBe(4);
+    const v = verify(signed(i));
+    expect(v.ok && v.index).toEqual(i);
+    // Two renders of one page on one screen in one style are still one too many.
+    offers.renders!.push({ ...offers.renders![3], sha256: digestOf('5') });
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))?.reason).toMatch(
+      /renders\.4: .*second phone render of that page in that style/
+    );
+  });
+
   it('are refused when malformed, each at its place, by the verifier and the signer alike', () => {
     const at = 'themes.0.releases.1.offers';
     const cases: [CatalogueIndex, string, RegExp][] = [
@@ -575,7 +598,17 @@ describe('discovery details (#5139)', () => {
       [edit((i) => (newest(i).counts!.pageLayouts = -1)), `${at}.counts.pageLayouts`, />=0/],
       [edit((i) => (newest(i).counts!.patterns = -1)), `${at}.counts.patterns`, />=0/],
       [edit((i) => delete (newest(i).counts as Partial<CatalogueCounts>).patterns), `${at}.counts.patterns`, /expected number/],
-      [edit((i) => (newest(i).renders = Array.from({ length: 2001 }, () => render()))), `${at}.renders`, /<=2000/],
+      [edit((i) => (newest(i).renders = Array.from({ length: 4097 }, () => render()))), `${at}.renders`, /<=4096/],
+      [
+        edit((i) => newest(i).renders!.push({ ...newest(i).renders![1], variation: 'dawn' })),
+        `${at}.renders.2.variation`,
+        /style variation "dawn", which the release lacks/
+      ],
+      [
+        edit((i) => newest(i).renders!.push({ ...newest(i).renders![1], variation: newest(i).siteKits[0].variation })),
+        `${at}.renders.2.variation`,
+        /kit's own style variation/
+      ],
       [edit((i) => (i.featured = Array.from({ length: 1001 }, () => ({ theme: 'aurora', kit: 'business' })))), 'featured', /<=1000/],
       [
         edit((i) => (i.themes[0].kitDebuts = Array.from({ length: 1001 }, () => i.themes[0].kitDebuts![0]))),
