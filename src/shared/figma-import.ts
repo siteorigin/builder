@@ -17,6 +17,15 @@ import { MAX_GRID_TRACKS, MAX_ROW_SPAN, parseGridTemplate } from '@shared/styles
 /** Where the frame goes: a page's top level (parentId null), or inside an element or one of a placement's slots. */
 export type FigmaPlace = { owner: OwnerRef; parentId: string | null; slot?: string; index?: number };
 
+/** Where the frame came from: a saved export the author chose, or Figma's API by a link to it (#5378). */
+export type FigmaSource = 'file' | 'link';
+
+/** What a refusal tells the author to do instead, by where the frame came from. */
+const ADVICE: Record<FigmaSource, { frame: string; smaller: string }> = {
+  file: { frame: 'Export a frame to import.', smaller: 'Export a smaller frame.' },
+  link: { frame: 'Copy the link to a frame instead.', smaller: 'Copy the link to a smaller frame.' }
+};
+
 /** The most a saved export may weigh, read before it is parsed. */
 export const MAX_FIGMA_FILE_BYTES = 5 * 1024 * 1024;
 /** How deep a frame's layers may nest, and how many it may hold, before the import is refused as too large to edit. */
@@ -103,14 +112,14 @@ const kindWords = (type: unknown): string =>
  * frame of a whole file (`GET /v1/files/:key`), or a bare node. Anything else, or more than one frame, says what to
  * export instead.
  */
-export function figmaFrameOf(json: unknown): { ok: true; node: FigmaNode } | { ok: false; message: string } {
+export function figmaFrameOf(json: unknown, from: FigmaSource = 'file'): { ok: true; node: FigmaNode } | { ok: false; message: string } {
   const notFigma = { ok: false as const, message: 'That file isn’t a Figma node export. Save the JSON of one frame and choose it.' };
   if (!isObject(json)) return notFigma;
   if (isObject(json.nodes)) {
     const docs = Object.values(json.nodes)
       .map((v) => (isObject(v) && isObject(v.document) ? (v.document as FigmaNode) : null))
       .filter((v): v is FigmaNode => v !== null);
-    if (docs.length === 1) return frameOrRefusal(docs[0]);
+    if (docs.length === 1) return frameOrRefusal(docs[0], from);
     return docs.length
       ? { ok: false, message: `That export holds ${docs.length} frames. Export one frame at a time.` }
       : { ok: false, message: 'That export holds no frame. Export the frame to import.' };
@@ -119,19 +128,19 @@ export function figmaFrameOf(json: unknown): { ok: true; node: FigmaNode } | { o
     const frames = childrenOf(json.document as FigmaNode)
       .filter((c) => c.type === 'CANVAS' && shown(c))
       .flatMap((c) => childrenOf(c).filter((f) => shown(f) && typeof f.type === 'string' && CONTAINERS.has(f.type)));
-    if (frames.length === 1) return frameOrRefusal(frames[0]);
+    if (frames.length === 1) return frameOrRefusal(frames[0], from);
     return frames.length
       ? { ok: false, message: `That file holds ${frames.length} frames. Export the one frame to import.` }
       : { ok: false, message: 'That file holds no frame. Export the frame to import.' };
   }
-  if (typeof json.type === 'string') return frameOrRefusal(json as FigmaNode);
+  if (typeof json.type === 'string') return frameOrRefusal(json as FigmaNode, from);
   return notFigma;
 }
 
-function frameOrRefusal(node: FigmaNode): { ok: true; node: FigmaNode } | { ok: false; message: string } {
+function frameOrRefusal(node: FigmaNode, from: FigmaSource): { ok: true; node: FigmaNode } | { ok: false; message: string } {
   if (typeof node.type === 'string' && CONTAINERS.has(node.type)) return { ok: true, node };
   const name = nameOf(node);
-  return { ok: false, message: `${name ? `“${name}”` : 'That layer'} is ${kindWords(node.type)}, not a frame. Export a frame to import.` };
+  return { ok: false, message: `${name ? `“${name}”` : 'That layer'} is ${kindWords(node.type)}, not a frame. ${ADVICE[from].frame}` };
 }
 
 /** What the import left out or changed, by layer name, for the author to read. */
@@ -247,8 +256,8 @@ export function figmaTextTag(node: FigmaNode): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' 
  * with what was left out. A frame at a page's top level is a section element of its own, its fill and padding on the
  * section itself. Refused (inserting nothing) when the file holds no single frame, or one too deep or too large to edit.
  */
-export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
-  const frame = figmaFrameOf(json);
+export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource = 'file'): FigmaImport {
+  const frame = figmaFrameOf(json, from);
   if (!frame.ok) return frame;
   const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], strokes: [], mixed: [] };
   const ops: EditOperation[] = [];
@@ -309,11 +318,11 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
   const walk = (node: FigmaNode, parent: FigmaPlace, depth: number): string | null => {
     if (refusal) return null;
     if (depth > MAX_FIGMA_DEPTH) {
-      refusal = `That frame nests its layers more than ${MAX_FIGMA_DEPTH} deep. Export a smaller frame.`;
+      refusal = `That frame nests its layers more than ${MAX_FIGMA_DEPTH} deep. ${ADVICE[from].smaller}`;
       return null;
     }
     if (++layers > MAX_FIGMA_LAYERS) {
-      refusal = `That frame holds more than ${MAX_FIGMA_LAYERS} layers. Export a smaller frame.`;
+      refusal = `That frame holds more than ${MAX_FIGMA_LAYERS} layers. ${ADVICE[from].smaller}`;
       return null;
     }
     const name = nameOf(node);
@@ -399,7 +408,7 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
       if (auto && child.layoutPositioning === 'ABSOLUTE') {
         // Counted as a layer all the same, so no frame holds more than the most there can be of them.
         if (++layers > MAX_FIGMA_LAYERS) {
-          refusal = `That frame holds more than ${MAX_FIGMA_LAYERS} layers. Export a smaller frame.`;
+          refusal = `That frame holds more than ${MAX_FIGMA_LAYERS} layers. ${ADVICE[from].smaller}`;
           return null;
         }
         notes.skipped.push({ name: nameOf(child) || 'Unnamed layer', why: 'positioned freely over the others' });

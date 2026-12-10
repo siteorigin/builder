@@ -330,6 +330,7 @@ import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
 import { deployBaseline, printDigest, type DeployBaseline } from '../editorial/deploy';
 import type { PublishedAttest } from '../editorial/keys';
+import { figmaTokens } from '../figma';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -1732,7 +1733,8 @@ export class ExportCoordinator {
           ...(await this.git.remoteCredentials.values()),
           ...(await this.hosting.hostingCredentials.values()),
           ...(await this.hosting.webServerCredentials.values()),
-          ...(await this.peers.media.hosts.values())
+          ...(await this.peers.media.hosts.values()),
+          ...(await figmaTokens.values())
         ]
       };
     } catch (e) {

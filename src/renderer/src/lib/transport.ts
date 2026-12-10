@@ -18,7 +18,7 @@ import { perfHanded, perfMark } from './perf';
 const PROJECT_NAMESPACES = ['projects', 'project', 'ai', 'live', 'notes'] as const;
 type ProjectNamespace = (typeof PROJECT_NAMESPACES)[number];
 /** Every namespace of the API. */
-const NAMESPACES = ['app', 'edit', 'dialogs', 'dictation', ...PROJECT_NAMESPACES, 'remote'] as const;
+const NAMESPACES = ['app', 'edit', 'dialogs', 'figma', 'dictation', ...PROJECT_NAMESPACES, 'remote'] as const;
 type Namespace = (typeof NAMESPACES)[number];
 
 /**

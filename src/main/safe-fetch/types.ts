@@ -149,6 +149,11 @@ export interface SafeFetchFailure {
   host: string;
   /** The reply's status, for `http-status`. */
   status?: number;
+  /**
+   * How many seconds the server asked to be left before it is asked again, for an `http-status` of 429 or 503 that
+   * said so (`Retry-After` in seconds; a date or anything else is left out). Figma's can be days (#5378).
+   */
+  retryAfter?: number;
   /** Whether it failed at an address a redirect led to. */
   redirected: boolean;
 }

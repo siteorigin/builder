@@ -101,15 +101,29 @@ function loopbackOriginOf(origin: string | undefined): string | undefined {
 }
 
 /** What a failure says, and of which host. */
-function failure(code: SafeFetchErrorCode, u: URL | null, redirected: boolean, message?: string, status?: number): SafeFetchFailure {
+function failure(
+  code: SafeFetchErrorCode,
+  u: URL | null,
+  redirected: boolean,
+  message?: string,
+  status?: number,
+  retryAfter?: number
+): SafeFetchFailure {
   return {
     ok: false,
     code,
     message: message ?? SAFE_FETCH_MESSAGES[code],
     host: u ? hostName(u).slice(0, 253) : '',
     redirected,
-    ...(status !== undefined ? { status } : {})
+    ...(status !== undefined ? { status } : {}),
+    ...(retryAfter !== undefined ? { retryAfter } : {})
   };
+}
+
+/** A `Retry-After` in seconds, as a 429 or 503 may send it: a whole number of at most ten digits, else nothing. */
+function retryAfterOf(status: number, value: string | undefined): number | undefined {
+  if ((status !== 429 && status !== 503) || typeof value !== 'string' || !/^\s*\d{1,10}\s*$/.test(value)) return undefined;
+  return Number(value);
 }
 
 /** Why an error ended a hop, as one of the codes. */
@@ -339,7 +353,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
               u,
               hops > 0,
               `${SAFE_FETCH_MESSAGES['http-status'].replace(/\.$/, '')} (it answered ${status}).`,
-              status
+              status,
+              retryAfterOf(status, res.headers['retry-after'])
             );
           const contentType = String(res.headers['content-type'] ?? '').slice(0, 200);
           const etag = entityTag(res.headers.etag);

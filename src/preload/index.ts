@@ -96,6 +96,7 @@ const api: BuilderApi = {
   zoomFactor: () => webFrame.getZoomFactor(),
   app: { ...bridge.namespace('app'), releaseMemory: () => releaseGate.release() },
   edit: bridge.namespace('edit'),
+  figma: bridge.namespace('figma'),
   dialogs: { ...bridge.namespace('dialogs'), chooseImages: async () => [] },
   projects: {
     ...projects,
