@@ -2313,7 +2313,16 @@ describe('forking a conversation (#5166)', () => {
       await rename(env, 'Changed since');
       expect(env.session.branchNow()).toBe(env.parent);
       expect((await env.orch.shownConversation())?.checkout).toEqual(opened.checkout);
-      // Another show leaves nothing to say, and a design put on the site says what it did with its own answer only.
+      // The parent deleted, the saves are no conversation's: nothing said holds.
+      await env.orch.deleteConversation(env.parent);
+      expect(env.session.branchNow()).toBeNull();
+      expect(env.orch.conversation?.id).toBe(env.fork);
+      expect(await env.orch.shownConversation()).not.toHaveProperty('checkout');
+    });
+
+    it('says nothing with what it shows once another conversation shows, or after a design was put on the site', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork, { keepSite: true })).checkout?.status).toBe('blocked');
       await env.orch.openConversation(env.parent);
       expect(await env.orch.shownConversation()).not.toHaveProperty('checkout');
       expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');

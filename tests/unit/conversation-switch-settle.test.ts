@@ -59,7 +59,7 @@ const store = (await load('../../src/renderer/src/store')) as {
     conversation: Conversation | null;
     siteHeld: readonly string[];
     conversationsOpening: readonly string[];
-    toasts: { text: string; action?: { label: string; run: () => void } }[];
+    toasts: { id: number; text: string; kind: string; action?: { label: string; run: () => void } }[];
   };
   setState: (s: Record<string, unknown>) => void;
   openThread: (pick: Promise<Conversation> | ((current: () => boolean) => Promise<Conversation>), opening: string) => Promise<boolean>;
@@ -404,12 +404,40 @@ describe('opening another conversation with an edit on its way (#5403)', () => {
     const notice = store.getState().toasts.filter((t) => t.text === kept);
     expect(notice).toHaveLength(1);
     expect(notice[0].action?.label).toBe('Try again');
-    // The thread keeps nothing of it, and Try again opens it again.
+    // The thread keeps nothing of it. Try again lands edits first, as any move does: refused while one can't be saved.
     expect(store.getState().conversation).not.toHaveProperty('checkout');
-    pending.setDraft(pending.CODE_DRAFT, false);
     ai.openConversation.mockClear();
+    const last = Math.max(0, ...store.getState().toasts.map((t) => t.id));
+    notice[0].action!.run();
+    await vi.waitFor(() => expect(store.getState().toasts.some((t) => t.id > last && t.kind === 'error')).toBe(true));
+    expect(ai.openConversation).not.toHaveBeenCalled();
+    pending.setDraft(pending.CODE_DRAFT, false);
     notice[0].action!.run();
     await vi.waitFor(() => expect(ai.openConversation).toHaveBeenCalledWith('c_b'));
+  });
+
+  it('says what main now says of the conversation on screen when a move overtaking its open again fails', async () => {
+    // B on screen, read while the site was another's; picked again, main gives it the saves with its design unread.
+    store.setState({ conversation: conversation('c_b') });
+    mainShows = 'c_b';
+    const unread = { status: 'unchanged', message: 'This conversation’s saved design can’t be read.' } as const;
+    const answer = answeredLater();
+    const again = store.openThread(store.afterEditsOpen('c_b'), KEY);
+    await vi.waitFor(() => expect(ai.openConversation).toHaveBeenCalledWith('c_b'));
+    pending.setDraft(pending.CODE_DRAFT, true);
+    const toC = store.openThread(store.afterEditsOpen('c_c'), KEY);
+    ai.shownConversation.mockImplementation(async () => ({ ...(await shownNow()), checkout: unread }) as Conversation);
+    answer({ ...conversation('c_b'), checkout: unread } as Conversation);
+    expect(await again).toBe(false);
+    await expect(toC).rejects.toBeInstanceOf(store.EditsNotSaved);
+    const said = () => store.getState().toasts.filter((t) => t.text === unread.message);
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    expect(store.getState().conversation?.title).toBe('c_b');
+    // Said once: another refusal over it says nothing again.
+    await expect(store.openThread(store.afterEditsOpen('c_d'), KEY)).rejects.toBeInstanceOf(store.EditsNotSaved);
+    await vi.waitFor(() => expect(ai.shownConversation).toHaveBeenCalledTimes(2));
+    await wait(20);
+    expect(said()).toHaveLength(1);
   });
 
   it('shows what main opened for a move overtaken by one that is itself overtaken by a refused one', async () => {

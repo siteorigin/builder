@@ -5461,6 +5461,11 @@ export async function openConversationAfterEdits(
   }
 }
 
+/** What was said of the site with the conversation a move showed last (openThread), or by a recovery since (#5403). */
+let noticed: { opening: string; id: string; checkout?: ConversationCheckout } | null = null;
+const sameCheckout = (a: ConversationCheckout | undefined, b: ConversationCheckout) =>
+  a?.status === b.status && (a.status === 'applied' || a.message === (b as { message?: string }).message);
+
 /**
  * A move that failed, here or in main, may leave the screen on a conversation main no longer shows (#5403): one it
  * overtook may have been opened meanwhile, with its design. Once this failure has been said, what main shows after its
@@ -5474,8 +5479,14 @@ export function recoverOpened(opening: string, current: () => boolean) {
     const shown = await Promise.resolve()
       .then(() => api.ai.shownConversation(opening))
       .catch(() => null);
-    // What the move that opened it did to the site comes with it (shownConversation), while the site is as it left it.
-    if (!shown || !current() || getState().conversation?.id === shown.id) return;
+    if (!shown || !current()) return;
+    // Why the site is not its design comes with it (shownConversation): on screen already, that is said unless it was.
+    if (getState().conversation?.id === shown.id) {
+      const { checkout } = shown;
+      if (!checkout || (noticed?.opening === opening && noticed.id === shown.id && sameCheckout(noticed.checkout, checkout))) return;
+      noticed = { opening, id: shown.id, checkout };
+      return designNotice(checkout, shown.id, opening);
+    }
     await openThread(Promise.resolve(shown), opening).catch(() => false);
   };
   setTimeout(() => void recover());
@@ -5523,6 +5534,7 @@ export async function openThread(
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
   if (checkout) designNotice(checkout, c.id, opening);
+  noticed = { opening, id: c.id, checkout };
   // A read for the thread on screen that is still out is older than this: the thread it was for has been left.
   catchingUp = null;
   if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
