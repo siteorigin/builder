@@ -131,9 +131,7 @@ try {
   assert.equal(await markers().count(), 1);
   assert.match(await markers().first().getAttribute('aria-label'), /Make the heading shorter/);
   await bar().getByText('1 pin').waitFor();
-  await bar()
-    .getByRole('button', { name: 'Send 1 to AI' })
-    .waitFor();
+  await bar().getByRole('button', { name: 'Send 1 to AI' }).waitFor();
 
   step('Escape on a new pin takes it away again');
   await clickPreview(win, frame.getByText(/designs homes and small workplaces/).first());
