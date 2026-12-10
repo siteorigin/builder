@@ -1058,6 +1058,12 @@ export interface State {
    * `runStatus` reads.
    */
   aiRuns: Record<string, RunState>;
+  /**
+   * How the last request filed in each conversation ended in this opening of the project (#5402), by conversation ID,
+   * until another is filed there: what a Design Variations artboard says of its branch once its request has gone from
+   * `aiRuns`, so one that failed or was stopped never passes for one that finished.
+   */
+  aiRunEnds: Record<string, RunEnd>;
   runStatus: RunStatus | null;
   activeRunId: string | null;
   /** What kind of request is running, while `runStatus` is set: a question never holds the project. */
@@ -1433,6 +1439,7 @@ const live = create<State>((set) => ({
   variantStyle: null,
   conversation: null,
   aiRuns: {},
+  aiRunEnds: {},
   runStatus: null,
   activeRunId: null,
   runMode: null,
@@ -4953,6 +4960,30 @@ export const detachedRun = (): Partial<State> => {
   return ids.length ? projectRuns(Object.fromEntries(ids.map((id) => [id, { ...runs[id], conversationId: '' }]))) : {};
 };
 
+/**
+ * How a request ended (State.aiRunEnds, #5402): its run, its status, and the summary its turn's result gave, once that
+ * is told (just after the status).
+ */
+export interface RunEnd {
+  runId: string;
+  status: RunStatus;
+  summary?: string;
+}
+
+/**
+ * `ends` after status event `e` of a request (`was`: how it was tracked): its end recorded against its conversation
+ * (`terminal`), or, as another request is filed in that conversation, the end before it let go of. A request filed in no
+ * conversation (its project closed) changes nothing.
+ */
+function runEndsAfter(ends: Record<string, RunEnd>, e: AiEvent, terminal: boolean, was: RunState | null): Record<string, RunEnd> {
+  const id = e.conversationId;
+  if (!id || was?.conversationId === '') return ends;
+  if (terminal) return { ...ends, [id]: { runId: e.runId, status: e.status! } };
+  if (!Object.hasOwn(ends, id)) return ends;
+  const { [id]: _replaced, ...rest } = ends;
+  return rest;
+}
+
 /** Requests that have ended, newest last: nothing they send after their end (their final message aside) runs them again. */
 const endedRuns: string[] = [];
 const ENDED_KEPT = 20;
@@ -4977,14 +5008,22 @@ export function applyAiEvent(e: AiEvent) {
     const runs = { ...trackedRuns(s) };
     const was = Object.hasOwn(runs, e.runId) ? runs[e.runId] : (droppedRuns.get(e.runId) ?? null);
     droppedRuns.delete(e.runId);
+    // How it ended, kept for its conversation; or another request filed there, which the end before it no longer speaks for.
+    const before = s.aiRunEnds ?? {};
+    const after = runEndsAfter(before, e, terminal, was);
+    const ends = after !== before ? { aiRunEnds: after } : {};
     if (terminal) {
       endedRuns.push(e.runId);
       if (endedRuns.length > ENDED_KEPT) endedRuns.shift();
       // The end of a request this window does not track ends none of those it does: each request ends only itself. Its
-      // thread still has something new to read (one that ended before a reloaded window heard of it, #5169).
+      // thread still has something new to read (one that ended before a reloaded window heard of it, #5169), and it is
+      // still how that thread's last request ended.
       if (!was && Object.keys(runs).length) {
-        if (e.status !== 'cancelled' && e.conversationId && e.conversationId !== s.conversation?.id)
-          setState({ chatUnread: { ...s.chatUnread, [e.conversationId]: true } });
+        const unread =
+          e.status !== 'cancelled' && e.conversationId && e.conversationId !== s.conversation?.id
+            ? { chatUnread: { ...s.chatUnread, [e.conversationId]: true as const } }
+            : {};
+        if (Object.keys(unread).length || Object.keys(ends).length) setState({ ...unread, ...ends });
         return;
       }
     }
@@ -5031,6 +5070,7 @@ export function applyAiEvent(e: AiEvent) {
         : {};
     setState({
       ...projectRuns(runs),
+      ...ends,
       ...(terminal
         ? { ...ended, ...unread, ...(ask || draft || detached || neverStarted ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
         : stopped !== s.chatQueue
@@ -5043,6 +5083,14 @@ export function applyAiEvent(e: AiEvent) {
     return;
   }
   const conv = s.conversation;
+  // Why a request ended, as its turn's result says (#5402), whichever conversation shows: kept with that end while it is
+  // still its conversation's last.
+  if (e.kind === 'message' && e.message?.role === 'assistant' && e.message.result) {
+    const end = s.aiRunEnds?.[e.conversationId];
+    const summary = typeof e.message.result.summary === 'string' ? e.message.result.summary.trim() : '';
+    if (end && end.runId === e.runId && summary && end.summary !== summary)
+      setState({ aiRunEnds: { ...s.aiRunEnds, [e.conversationId]: { ...end, summary } } });
+  }
   // The conversation is still being read for (showConversation): what it says now is read again once it shows.
   if (showing && e.conversationId === showing.id) showing.missed = true;
   // A run's messages belong to the conversation it was filed in: one shown in any other thread (or from a project
@@ -5336,10 +5384,17 @@ function catchUpConversation(id: string, opening: string | undefined) {
     });
 }
 
-// A conversation is read once it shows (#4546), and what was unread in one project is nothing to the next.
+// A conversation is read once it shows (#4546), and what was unread in one project is nothing to the next; nor is how its
+// requests ended (#5402).
 useStore.subscribe((s, prev) => {
   const key = s.snapshot?.workspaceKey;
-  if (key !== prev.snapshot?.workspaceKey && Object.keys(s.chatUnread).length) return void setState({ chatUnread: {} });
+  if (key !== prev.snapshot?.workspaceKey) {
+    const cleared = {
+      ...(Object.keys(s.chatUnread).length ? { chatUnread: {} } : {}),
+      ...(Object.keys(s.aiRunEnds ?? {}).length ? { aiRunEnds: {} } : {})
+    };
+    if (Object.keys(cleared).length) return void setState(cleared);
+  }
   const id = s.conversation?.id;
   if (id && id !== prev.conversation?.id && s.chatUnread[id]) {
     const { [id]: _read, ...rest } = s.chatUnread;

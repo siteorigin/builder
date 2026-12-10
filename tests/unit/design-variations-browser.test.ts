@@ -60,7 +60,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { DesignVariations } from ${renderer('panels/DesignVariations')};`,
   `import { designVariationsShown } from ${renderer('lib/design-variations')};`,
-  `import { getConfirm, setState, useStore } from ${renderer('store')};`,
+  `import { applyAiEvent, getConfirm, setState, useStore } from ${renderer('store')};`,
+  // The store hears each request's events first, as the app's own listener does (App.tsx), then the stage.
+  "window.builder.on('ai:event', applyAiEvent);",
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
   'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
@@ -131,6 +133,8 @@ const BRIDGE = `
               }
               return window.__open(id);
             }
+          : key === 'providers'
+            ? async () => []
           : key === 'newConversation'
             ? async () => (window.__opened.push('new'), { id: 'c_new', title: 'New conversation', createdAt: '2026-12-10T00:00:00.000Z', messages: [] })
             : any('ai.' + String(key))
@@ -254,22 +258,21 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     );
     for (const i of waiting) await answer(i, 'ok', key);
   };
-  /** A variation's request (#5176) filed in conversation `id`, going or waiting its turn, as the store tracks it. */
-  const startRun = (runId: string, id: string, status = 'running') =>
+  /** A variation's request (#5176) in conversation `id` at `status` (going, or waiting its turn), as main tells it. */
+  const tellRun = (runId: string, id: string, status: string) =>
     page.evaluate(
-      `window.setState({ aiRuns: { ${JSON.stringify(runId)}: { runId: ${JSON.stringify(runId)}, status: ${JSON.stringify(status)}, mode: 'edit', conversationId: ${JSON.stringify(id)}, target: 'draft' } } })`
+      `window.__emit('ai:event', { runId: ${JSON.stringify(runId)}, conversationId: ${JSON.stringify(id)}, kind: 'status', status: ${JSON.stringify(status)}, mode: 'edit', target: 'draft', ...(${JSON.stringify(status)} === 'queued' ? { position: 1 } : {}) })`
     );
-  /**
-   * Request `runId` ending as main tells it: the store lets go of it as its end is heard (the app's own listener, first),
-   * and then its turn's result is sent.
-   */
-  const endRun = (runId: string, id: string, status: string, summary: string) =>
-    page.evaluate(`
-      const tell = { runId: ${JSON.stringify(runId)}, conversationId: ${JSON.stringify(id)} };
-      window.setState({ aiRuns: {} });
-      window.__emit('ai:event', { ...tell, kind: 'status', status: ${JSON.stringify(status)}, mode: 'edit', target: 'draft' });
-      window.__emit('ai:event', { ...tell, kind: 'message', message: { id: 'm_' + tell.runId, role: 'assistant', text: '', time: '2026-12-10T00:00:00.000Z', runId: tell.runId, result: { status: ${JSON.stringify(status)}, summary: ${JSON.stringify(summary)}, changes: [], validation: [], canUndo: false } } });
-    `);
+  /** The result of request `runId`'s turn, as main sends it just after the request's end. */
+  const tellResult = (runId: string, id: string, status: string, summary: string) =>
+    page.evaluate(
+      `window.__emit('ai:event', { runId: ${JSON.stringify(runId)}, conversationId: ${JSON.stringify(id)}, kind: 'message', message: { id: 'm_${runId}', role: 'assistant', text: '', time: '2026-12-10T00:00:00.000Z', runId: ${JSON.stringify(runId)}, result: { status: ${JSON.stringify(status)}, summary: ${JSON.stringify(summary)}, changes: [], validation: [], canUndo: false } } })`
+    );
+  /** Request `runId` ending as main tells it: its end, then its turn's result. */
+  const endRun = async (runId: string, id: string, status: string, summary: string) => {
+    await tellRun(runId, id, status);
+    await tellResult(runId, id, status, summary);
+  };
   /** Each artboard's frame: its address, width, transform and whether it is a measuring frame. */
   const frameFacts = () =>
     page.evaluate<Array<[string, string, string, boolean]>>(
@@ -791,27 +794,36 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
   it('says a variation’s request failed rather than that the AI finished with it, until another starts (#5402)', async () => {
     await shown();
     const coastal = card('c_coastal');
-    await startRun('r1', 'c_coastal');
+    await tellRun('r1', 'c_coastal', 'running');
     await expect.poll(() => coastal.getAttribute('data-run')).toBe('running');
     expect(await coastal.locator('.variations-working').textContent()).toBe('Being made. Updates when the AI finishes.');
-    await endRun('r1', 'c_coastal', 'failed', 'The design could not be kept, because this branch moved meanwhile.');
-    // Its page is prepared again (the head did not move), and the card says how the request ended, never that it is done.
+    // Its end alone: the card says it failed at once, before its turn's result says why.
+    await tellRun('r1', 'c_coastal', 'failed');
     await expect.poll(() => coastal.getAttribute('data-ended')).toBe('failed');
+    const status = coastal.getByRole('status').first();
+    expect(await status.textContent()).toContain('“Coastal”: the AI’s request in this branch failed');
+    expect(await coastal.locator('.variations-ended').textContent()).toBe('The AI’s request failed. Its chat says why.');
+    // Its page is prepared again (the head did not move), and the card never says it is done.
+    await answerWaiting('c_coastal', 'k1');
+    await tellResult('r1', 'c_coastal', 'failed', 'The design could not be kept, because this branch moved meanwhile.');
+    await expect
+      .poll(() => coastal.locator('.variations-ended').textContent())
+      .toBe('The design could not be kept, because this branch moved meanwhile.');
+    await page.waitForTimeout(400);
     await answerWaiting('c_coastal', 'k1');
     await page.waitForTimeout(300);
-    await answerWaiting('c_coastal', 'k1');
-    const status = coastal.getByRole('status').first();
-    await expect.poll(() => status.textContent()).toContain('“Coastal”: the AI’s request in this branch failed');
     expect(await status.textContent()).not.toContain('has finished');
     expect(await coastal.locator('.variations-card-badges .badge').allTextContents()).toContain('Failed');
-    expect(await coastal.locator('.variations-ended').textContent()).toContain(
-      'The design could not be kept, because this branch moved meanwhile.'
-    );
+    // The other branches say nothing of it.
+    expect(await page.locator('.variations-ended').count()).toBe(1);
+    expect(await card('c_root').getByRole('status').first().textContent()).toBe('');
     // Its chat says what happened and can send it again.
     expect(await coastal.getByRole('button', { name: 'Open “Coastal” in chat' }).isVisible()).toBe(true);
     expect(await coastal.getAttribute('data-state')).toBe('ready');
+    // Its whole design can still be used or handed on, as it is.
+    expect(await coastal.getByRole('button', { name: 'Use “Coastal” on the canvas' }).isVisible()).toBe(true);
     // Sent again, it is being made; once it is, the card says so.
-    await startRun('r2', 'c_coastal');
+    await tellRun('r2', 'c_coastal', 'running');
     await expect.poll(() => coastal.getAttribute('data-run')).toBe('running');
     expect(await coastal.getAttribute('data-ended')).toBeNull();
     expect(await coastal.locator('.variations-ended').count()).toBe(0);
@@ -824,20 +836,32 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await coastal.locator('.variations-card-badges .badge').allTextContents()).not.toContain('Failed');
   });
 
-  it('says a variation’s request was stopped, one cancelled while it waited its turn included (#5402)', async () => {
+  it('says a variation’s request was stopped, one cancelled while it waited its turn with the stage closed included (#5402)', async () => {
     await shown();
     const root = card('c_root');
-    await startRun('r1', 'c_root', 'queued');
+    await tellRun('r1', 'c_root', 'queued');
     await expect.poll(() => root.getAttribute('data-run')).toBe('queued');
-    await endRun('r1', 'c_root', 'cancelled', 'Stopped before it started.');
+    // Stopped while the stage is closed, before it started: the stage opened again says so.
+    await page.getByRole('button', { name: 'Close Design Variations' }).click();
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    await tellRun('r1', 'c_root', 'cancelled');
+    await page.evaluate("window.setState({ designVariations: { opening: 'w1', family: 'c_root' } })");
+    await page.getByTestId('design-variations').waitFor();
     await expect.poll(() => root.getAttribute('data-ended')).toBe('cancelled');
-    await answerWaiting('c_root', 'k0');
-    await page.waitForTimeout(300);
-    await answerWaiting('c_root', 'k0');
     const status = root.getByRole('status').first();
-    await expect.poll(() => status.textContent()).toContain('“Brand refresh”: the AI’s request in this branch was stopped');
-    expect(await status.textContent()).not.toContain('has finished');
+    expect(await status.textContent()).toContain('“Brand refresh”: the AI’s request in this branch was stopped');
     expect(await root.locator('.variations-card-badges .badge').allTextContents()).toContain('Stopped');
+    expect(await root.locator('.variations-ended').textContent()).toBe('The AI’s request was stopped before it finished.');
+    await tellResult('r1', 'c_root', 'cancelled', 'Stopped before it started.');
+    await expect.poll(() => root.locator('.variations-ended').textContent()).toBe('Stopped before it started.');
+    // Another request filed there speaks for it from then: the one before's result, late, changes nothing.
+    await tellRun('r2', 'c_root', 'running');
+    await expect.poll(() => root.getAttribute('data-run')).toBe('running');
+    await tellResult('r1', 'c_root', 'cancelled', 'Stopped before it started.');
+    await page.waitForTimeout(200);
+    expect(await root.getAttribute('data-ended')).toBeNull();
+    expect(await root.locator('.variations-ended').count()).toBe(0);
+    expect(await status.textContent()).not.toContain('stopped');
   });
 
   it('offers to try again on an artboard whose page could not be prepared or shown, and shows it once it is (#5402)', async () => {
@@ -866,12 +890,25 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => bold.getAttribute('data-state')).toBe('problem');
     expect(await bold.getByRole('alert').textContent()).toContain('Home threw as it mounted.');
     const before = await bold.locator('iframe').getAttribute('name');
+    // A save prepares every branch again; tried again meanwhile, the reply already on its way is no use.
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    await expect.poll(async () => (await asked()).length).toBe(7);
     await bold.getByRole('button', { name: 'Try again to show “Bold”' }).click();
-    await expect.poll(async () => (await asked()).length).toBe(5);
-    await answer(4, 'ok', 'k2-broken');
+    await expect.poll(() => bold.getAttribute('data-state')).toBe('loading');
+    expect(await bold.locator('iframe').count()).toBe(0);
+    await answer(6, 'ok', 'k-stale');
+    await expect.poll(async () => (await asked()).length).toBe(8);
+    // Prepared afresh, without the handle it let go of.
+    expect((await asked())[7]!.request).toEqual({ source: { conversationId: 'c_bold', at: 'head' }, page: { pageId: 'p_home' } });
+    expect(await released()).toContain('h2@w1');
+    await answer(7, 'ok', 'k2-broken');
     await expect.poll(() => bold.getAttribute('data-state')).toBe('ready');
     expect(await bold.locator('iframe').getAttribute('name')).not.toBe(before);
     expect(await bold.locator('iframe').getAttribute('src')).toContain('/k2-broken/');
+    // The frame it replaced failing late says nothing of the new one.
+    await page.evaluate(`window.__emit('preview:load-failed', { frame: ${JSON.stringify(before)} })`);
+    await page.waitForTimeout(200);
+    expect(await bold.getAttribute('data-state')).toBe('ready');
     expect(await page.locator('.variations-card [role="alert"]').count()).toBe(0);
   });
 });
