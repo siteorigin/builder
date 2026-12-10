@@ -281,8 +281,9 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
  * Whether a style row's trace is too plain to offer the provenance popover (#4605): nothing else takes part, or one
  * value of a layer that cannot be opened from here, under this one at the same size and state (which the row's
  * placeholder or reset already says). A value that can be gone to always offers the way there, except an untouched
- * part of the Text style set on this same layer, size and state (#5220): the Text style row above names it already,
- * so every one of its parts repeating the way there only fills the panel.
+ * part of the Text style set on this same layer, size and state while the Text style row shows (#5220): that row names
+ * it already, so every one of its parts repeating the way there only fills the panel. `unset` says the edited layer
+ * stores nothing for the row there, a value the trace cannot read (a binding) included.
  */
 export function quietTrace(
   trace: ProvenanceEntry[],
@@ -291,8 +292,18 @@ export function quietTrace(
     ownLayer,
     scope,
     state,
-    canOpen
-  }: { prop: string; ownLayer: number; scope: StyleScope; state: StyleState | null; canOpen: (layer: number) => boolean }
+    canOpen,
+    textStyleRow,
+    unset
+  }: {
+    prop: string;
+    ownLayer: number;
+    scope: StyleScope;
+    state: StyleState | null;
+    canOpen: (layer: number) => boolean;
+    textStyleRow: boolean;
+    unset: boolean;
+  }
 ): boolean {
   const others = trace.filter((e) => !e.current);
   if (!others.length) return true;
@@ -308,6 +319,8 @@ export function quietTrace(
     );
   // The row is unset (its whole trace is the Text style) and takes the Text style's value where it is read.
   return (
+    textStyleRow &&
+    unset &&
     trace.length === 1 &&
     other.prop === 'textStyle' &&
     STYLE_SHORTHANDS.textStyle.includes(prop) &&

@@ -1245,7 +1245,15 @@ export function StyleControls({
     // at the same size and state (which the row's placeholder or reset already says).
     const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
     // Plain: nothing the row's placeholder or the Text style row does not already say (see quietTrace).
-    const plain = quietTrace(trace, { prop: p.id, ownLayer, scope, state, canOpen: (layer) => !!traceInfo[layer]?.open });
+    const plain = quietTrace(trace, {
+      prop: p.id,
+      ownLayer,
+      scope,
+      state,
+      canOpen: (layer) => !!traceInfo[layer]?.open,
+      textStyleRow: props.some((q) => q.id === 'textStyle'),
+      unset: traced[ownLayer]?.styles?.[at(scope)]?.[p.id] === undefined
+    });
     // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
     const offersTrace = p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet));
     const showProvenance = (trigger: HTMLElement) => {

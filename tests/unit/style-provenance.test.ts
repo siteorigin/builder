@@ -517,17 +517,31 @@ describe('quietTrace', () => {
   const quiet = (
     prop: string,
     layers: StyleLayer[],
-    opts: { scope?: StyleScope; state?: StyleState | null; own?: number; canOpen?: (layer: number) => boolean } = {}
+    opts: { scope?: StyleScope; state?: StyleState | null; own?: number; canOpen?: (layer: number) => boolean; textStyleRow?: boolean } = {}
   ) => {
-    const { scope = 'base', state = null, own = layers.length - 1, canOpen = () => false } = opts;
-    return quietTrace(trace(prop, layers, { scope, state, own }), { prop, ownLayer: own, scope, state, canOpen });
+    const { scope = 'base', state = null, own = layers.length - 1, canOpen = () => false, textStyleRow = true } = opts;
+    const key = state ? `${scope}:${state}` : scope;
+    const unset = (layers[own]?.styles as Record<string, Record<string, unknown>> | undefined)?.[key]?.[prop] === undefined;
+    return quietTrace(trace(prop, layers, { scope, state, own }), { prop, ownLayer: own, scope, state, canOpen, textStyleRow, unset });
   };
 
   it('keeps an untouched part of the Text style set here quiet, as the Text style row names it (#5220)', () => {
     const layers = [{ styles: { base: { textStyle: body } } as ResponsiveStyles, strength: OWN }];
-    for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textTransform', 'fontFeatureSettings'])
+    for (const prop of [
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+      'textTransform',
+      'fontFeatureSettings',
+      'fontVariationSettings'
+    ])
       expect(quiet(prop, layers), prop).toBe(true);
     expect(quiet('textStyle', layers)).toBe(true);
+    // A Text style for the size being edited names its parts there just the same.
+    const desktop = [{ styles: { desktop: { textStyle: body } } as ResponsiveStyles, strength: OWN }];
+    expect(quiet('fontSize', desktop, { scope: 'desktop' })).toBe(true);
     // In a state, the resting Text style shows through from rest, so the way there is offered.
     expect(quiet('fontSize', layers, { state: 'hover' })).toBe(false);
   });
@@ -545,6 +559,11 @@ describe('quietTrace', () => {
     // A design under the element setting the same part takes part too.
     const design = { styles: { base: { fontFamily: 'serif' } } as ResponsiveStyles, strength: 1 };
     expect(quiet('fontFamily', [design, own])).toBe(false);
+    // With no Text style row (an element offered Text size but not Text style), the trace is the only explanation.
+    expect(quiet('fontSize', [own], { textStyleRow: false })).toBe(false);
+    // A part bound to a component property writes no CSS the trace reads, but it is set here, so it is traced.
+    const bound = { styles: { base: { textStyle: body, fontFamily: { $prop: 'bodyFont' } } } as ResponsiveStyles, strength: OWN };
+    expect(quiet('fontFamily', [bound])).toBe(false);
     // The Text style of a design layer is not this one's: its way there is offered when it can be opened.
     expect(quiet('fontSize', [own, { styles: {}, strength: OWN }], { canOpen: (l) => l === 0 })).toBe(false);
   });
@@ -555,6 +574,8 @@ describe('quietTrace', () => {
       { styles: {}, strength: OWN }
     ];
     expect(quiet('color', layers)).toBe(true);
+    // Editing Desktop, the default for All sizes under it is still the one value there.
+    expect(quiet('color', layers, { scope: 'desktop' })).toBe(true);
     expect(quiet('color', layers, { canOpen: (l) => l === 0 })).toBe(false);
     expect(quiet('color', [{ styles: {}, strength: OWN }])).toBe(true);
   });
