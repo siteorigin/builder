@@ -338,4 +338,64 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     await page.getByRole('button', { name: 'Snappy spring' }).click();
     await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring-snappy']]);
   });
+
+  it('tunes a spring with Damping and Frequency, redrawing it live and saving once let go (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring-bouncy', transitionDuration: 400 } });
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    const frequency = page.getByRole('slider', { name: 'Easing spring frequency' });
+    expect(await damping.inputValue()).toBe('0.3');
+    expect(await frequency.inputValue()).toBe('17');
+    const curve = () => page.locator('.easing-graph .easing-curve').getAttribute('d');
+    const keyframe = () =>
+      page.evaluate<string>(`document.querySelector('.easing-runner').getAnimations()[0].effect.getKeyframes()[0].easing`);
+    const before = await curve();
+    // Held down, the curve and the preview change at once, and nothing is saved yet.
+    await damping.focus();
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(curve).not.toBe(before);
+    expect(await keyframe()).toMatch(/^linear\(/);
+    expect(await sets()).toEqual([]);
+    // Let go, it is saved once, as the spring it now is.
+    await page.keyboard.up('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.31, 17)']]);
+    await expect.poll(() => toggle().getAttribute('aria-label')).toBe('Easing: spring(0.31, 17)');
+    // Frequency dragged with a pointer: saved once, as the pointer is released.
+    const box = (await frequency.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 4 });
+    expect((await sets()).length).toBe(1);
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 4);
+    await page.mouse.up();
+    await expect.poll(() => sets().then((s) => s.length)).toBe(2);
+    expect((await sets())[1][1]).toMatch(/^spring\(0\.31, (3\d|40)(\.\d+)?\)$/);
+  });
+
+  it('draws a spring that would not settle without saving it, until it is moved back or Escape puts it back (#5374)', async () => {
+    await open({ base: { transitionDuration: 400 } }, { base: { transitionEasing: 'spring(0.4, 14)' } });
+    expect(await toggle().getAttribute('aria-label')).toMatch(/^Easing: spring\(0\.4, 14\)/);
+    await toggle().click();
+    // Shown through from the style under it, tuned like one of its own.
+    const frequency = page.getByRole('slider', { name: 'Easing spring frequency' });
+    expect(await frequency.inputValue()).toBe('14');
+    await frequency.focus();
+    await page.keyboard.press('Home');
+    const problem = page.getByRole('status').filter({ hasText: 'still moving' });
+    await expect.poll(() => problem.count()).toBe(1);
+    expect(await problem.textContent()).toContain('spring(0.4, 4)');
+    expect(await frequency.getAttribute('aria-invalid')).toBe('true');
+    expect(await sets()).toEqual([]);
+    // Escape puts the spring shown back, and leaves the popover open.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => problem.count()).toBe(0);
+    expect(await frequency.inputValue()).toBe('14');
+    expect(await dialog().count()).toBe(1);
+    expect(await sets()).toEqual([]);
+    // Moved to one that settles, it is saved here.
+    await page.keyboard.press('Home');
+    await expect.poll(() => problem.count()).toBe(1);
+    await page.keyboard.press('End');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.4, 40)']]);
+  });
 });

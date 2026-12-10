@@ -5,6 +5,7 @@ import type { StyleValue } from '@shared/types';
 import {
   EASING_PRESET_GROUPS,
   EASING_Y_LIMIT,
+  SPRING_LIMITS,
   bezierCss,
   canonicalEasing,
   describeEasing,
@@ -14,7 +15,12 @@ import {
   easingSamples,
   easingNumber,
   easingRange,
-  type Bezier
+  easingSpring,
+  sampleSpring,
+  springError,
+  springText,
+  type Bezier,
+  type Spring
 } from '@shared/easing';
 import { Tooltip } from '../components/Tooltip';
 import { DraftInput, openMenus, type DraftHandle } from '../components/ui';
@@ -124,6 +130,92 @@ function EasingPreview({ css, duration, label }: { css: string; duration: number
 }
 
 type Handle = 'p1' | 'p2';
+
+/** How far each spring slider moves a step (Shift and Page keys move it further, as a range does). */
+const SPRING_STEP = { zeta: 0.01, omega: 0.1 } as const;
+
+/**
+ * A spring's Damping and Frequency: moving either redraws the graph and the preview at once, and the spring is saved
+ * once let go (a pointer released anywhere, a key let go, or focus leaving). A spring that would not settle is drawn but
+ * not saved, its problem said, until either is moved to one that does; Escape puts the saved spring back.
+ */
+function SpringFields({
+  label,
+  spring,
+  problem,
+  problemId,
+  onDraft,
+  onRelease
+}: {
+  label: string;
+  spring: Spring;
+  problem: string | null;
+  problemId: string;
+  onDraft: (next: Spring) => void;
+  onRelease: () => void;
+}) {
+  const id = useId();
+  const release = useRef(onRelease);
+  release.current = onRelease;
+  // The pointer holding a slider: its release, wherever it lands, ends the drag.
+  const held = useRef<(() => void) | null>(null);
+  useEffect(() => () => held.current?.(), []);
+  const hold = (down: React.PointerEvent) => {
+    held.current?.();
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
+      go();
+      release.current();
+    };
+    const go = () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      held.current = null;
+    };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    held.current = go;
+  };
+  const field = (key: 'zeta' | 'omega', name: string) => {
+    const { min, max } = SPRING_LIMITS[key];
+    const value = spring[key];
+    return (
+      <div className="easing-spring-field">
+        <label className="style-piece-name" htmlFor={`${id}-${key}`}>
+          {name}
+        </label>
+        <input
+          id={`${id}-${key}`}
+          type="range"
+          className="style-transition-range"
+          min={min}
+          max={max}
+          step={SPRING_STEP[key]}
+          value={Math.min(max, Math.max(min, value))}
+          aria-label={`${label} spring ${name.toLowerCase()}`}
+          aria-valuetext={String(value)}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
+          data-testid={`easing-spring-${key}`}
+          onChange={(e) => onDraft({ ...spring, [key]: easingNumber(Number(e.target.value)) })}
+          onPointerDown={hold}
+          // A key let go while a pointer holds the slider (a modifier) does not end the drag.
+          onKeyUp={(e) => held.current || e.key === 'Escape' || release.current()}
+          onBlur={() => held.current || release.current()}
+        />
+        <output className="easing-spring-value muted" htmlFor={`${id}-${key}`}>
+          {value}
+        </output>
+      </div>
+    );
+  };
+  return (
+    <div className="easing-spring" role="group" aria-label={`${label} spring`}>
+      {field('zeta', 'Damping')}
+      {field('omega', 'Frequency')}
+    </div>
+  );
+}
 
 /**
  * The Easing style (#4524): a row naming the easing with a drawing of its curve, which opens a popover of preset curves
@@ -268,10 +360,15 @@ function EasingPopover({
   const box = useRef<HTMLDivElement>(null);
   const pad = useRef<HTMLDivElement>(null);
   const field = useRef<DraftHandle | null>(null);
+  // A spring being tuned, not yet saved: drawn and previewed as it is, saved once its slider is let go.
+  const [springDraft, setSpringDraft] = useState<Spring | null>(null);
+  const springDraftRef = useRef(springDraft);
+  springDraftRef.current = springDraft;
   // A curve chosen here (a preset, a nudge, a drag) is newer than any CSS typed and not yet saved: that text is settled
   // first, so a save of it waiting behind another is never sent after this choice and kept as a conflict with it.
   const commit = (next: string | null, expectedRevision?: number) => {
     field.current?.discard();
+    setSpringDraft(null);
     save(next, expectedRevision);
   };
   const close = useRef(onClose);
@@ -284,8 +381,22 @@ function EasingPopover({
   const saved = easingCurve(set ? own : under) ?? (set ? null : easingCurve('ease'));
   const [draft, setDraft] = useState<Bezier | null>(null);
   const points = draft ?? saved;
+  const savedSpring = easingSpring(set ? own : under);
+  const tuning = springDraft ?? savedSpring;
+  const springProblem = springDraft ? springError(springDraft) : null;
+  // A value saved or shown through anew (an undo, another window, a preset) calls off a spring being tuned.
+  const underKey = JSON.stringify(under ?? null);
+  useEffect(() => setSpringDraft(null), [savedKey, underKey]);
   // A spring is drawn through its samples, with no control points to drag.
-  const spring = draft ? null : easingSamples(set ? own : under);
+  const spring = draft ? null : springDraft ? sampleSpring(springDraft) : easingSamples(set ? own : under);
+  /** A spring let go is saved when it settles and differs from the one saved; one that would not settle waits. */
+  const releaseSpring = () => {
+    const next = springDraftRef.current;
+    if (!next || springError(next)) return;
+    setSpringDraft(null);
+    if (savedSpring && springText(next) === springText(savedSpring)) return;
+    commit(springText(next));
+  };
   // The range the graph is drawn in, held still while a point is dragged so the point stays under the pointer.
   const [held, setHeld] = useState<{ low: number; high: number } | null>(null);
   const [active, setActive] = useState<Handle | null>(null);
@@ -390,6 +501,11 @@ function EasingPopover({
     const escape = (e: KeyboardEvent) => {
       // A held key repeating after it called a drag off never closes the popover too.
       if (e.key !== 'Escape' || e.repeat || gesture.current) return;
+      // A spring being tuned goes back to the one saved first.
+      if (springDraftRef.current) {
+        e.preventDefault();
+        return setSpringDraft(null);
+      }
       // A field refusing what was typed takes its own Escape, putting the saved text back; with focus gone from it, the
       // first Escape goes back to it.
       if (e.target instanceof HTMLInputElement && e.target.getAttribute('aria-invalid') === 'true') return;
@@ -523,8 +639,13 @@ function EasingPopover({
   const H = 100;
   const sx = (v: number) => v * W;
   const sy = (v: number) => H - ((v - range.low) / (range.high - range.low)) * H;
-  const css = spring ? String(set ? own : under) : points ? bezierCss(points) : null;
-  const previewCss = draft ? bezierCss(draft) : (easingCss(set ? own : under) ?? 'ease');
+  const css = springDraft ? springText(springDraft) : spring ? String(set ? own : under) : points ? bezierCss(points) : null;
+  const previewCss = draft
+    ? bezierCss(draft)
+    : spring && springDraft
+      ? `linear(${spring.join(', ')})`
+      : (easingCss(set ? own : under) ?? 'ease');
+  const springProblemId = `${id}-spring-problem`;
   const pct = (v: number, axis: 'x' | 'y') => `${axis === 'x' ? sx(v) : sy(v)}%`;
 
   return createPortal(
@@ -631,9 +752,24 @@ function EasingPopover({
             {set && !points
               ? 'The easing saved here can’t be drawn. Choose a preset, or correct its CSS below.'
               : spring
-                ? 'A spring has no control points. Choose a curve preset to edit one.'
+                ? 'Tune the spring with Damping and Frequency, or choose a curve preset to drag control points.'
                 : 'Drag a point, or move it with the arrow keys (Shift for bigger steps). Escape cancels a drag.'}
           </p>
+          {tuning && !draft && (
+            <SpringFields
+              label={label}
+              spring={tuning}
+              problem={springProblem}
+              problemId={springProblemId}
+              onDraft={setSpringDraft}
+              onRelease={releaseSpring}
+            />
+          )}
+          {springProblem && (
+            <div className="field-error style-custom-error" id={springProblemId} role="status">
+              {springProblem} <span className="field-saved">Not saved.</span>
+            </div>
+          )}
           <EasingPreview css={previewCss} duration={duration} label={label} />
         </div>
       </div>
