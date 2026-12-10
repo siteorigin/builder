@@ -1128,13 +1128,19 @@ describe('flattenStyles', () => {
     expect(flattenStyles([weak('transition: inherit'), strong()], { tooMuch }).base?.customCss).toBe('transition-behavior: inherit');
     // A variable's behaviour cannot be read, so nothing is made up for it.
     expect(flattenStyles([weak('transition: var(--so-motion)'), strong()], { tooMuch }).base?.customCss).toBeUndefined();
-    // Each declaration short enough on its own, but too long together: the behaviour is kept the same way.
+    // A nested component kept beneath with a transition of its own: the shorthand goes, leaving it in force.
+    const kept: StyleLayer = { styles: { base: { customCss: 'transition: all 1s allow-discrete' } }, strength: 0 };
+    expect(flattenStyles([kept, weak('transition: all 1s'), strong()], { tooMuch, beneath: 1 }).base?.customCss).toBeUndefined();
+    // Each declaration short enough on its own, but too long together: refused as too much, as ever.
     const together = { transitions: [{ property: 'movement', duration: '300ms', easing: 'spring(0.3, 24)' }] };
-    const joined = flattenStyles(
-      [weak('transition: all 1s allow-discrete'), { styles: { base: { transition: together } }, strength: 3, wideColumns: true }],
-      { tooMuch }
-    );
-    expect(joined.base?.customCss).toBe('transition-behavior: allow-discrete');
+    expect(() =>
+      flattenStyles(
+        [weak('transition: all 1s allow-discrete'), { styles: { base: { transition: together } }, strength: 3, wideColumns: true }],
+        {
+          tooMuch
+        }
+      )
+    ).toThrow('too much');
     // What it gives is custom CSS of its own, so it can be pasted and checked like any.
     expect(parseCustomCss('transition-behavior: normal, allow-discrete').error).toBeNull();
     // A stronger layer's own shorthand after it still wins, written after it.

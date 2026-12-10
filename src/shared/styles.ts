@@ -4132,6 +4132,9 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
     // Custom CSS from every layer applies, the stronger written later. A declaration a stronger property also sets
     // goes; one that sets more than a stronger property (a shorthand) stays, with that property's own after it.
     const written: string[] = [];
+    const keptTransition = custom.some(
+      (d) => !own(d) && parseCustomCss(String(d.value)).decls.some((x) => /^transition(-behavior)?:/.test(x))
+    );
     for (const c of custom) {
       if (!own(c)) continue;
       const stronger = named.filter((n) => beats(n, c));
@@ -4150,20 +4153,15 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
           .filter((d) => !d.startsWith('--') && !d.startsWith('display'));
         const refusals = replayed.map((d) => parseCustomCss(d).error);
         const again = replayed.filter((_, i) => !refusals[i]);
-        // Too long to write again, one declaration or all of them together (a spring's timing list).
-        const overLong = [decl, ...again].join('; ').length > MAX_CUSTOM_CSS;
-        if (again.length < replayed.length || overLong) {
-          // A transition list too long to write again: the list sets every longhand of a transition shorthand beneath
-          // it but its behaviour, so that alone is written, as the shorthand left it.
+        if (again.length < replayed.length) {
+          // A transition list too long to write again (a spring's timing): the list sets every longhand of a transition
+          // shorthand beneath it but its behaviour, so that alone is written, as the shorthand left it. Not when a nested
+          // component kept beneath sets a transition of its own, which the shorthand's going leaves in force.
           const tooLong = refusals.every((e) => !e || e === CUSTOM_CSS_TOO_LONG);
-          const behaviour = tooLong ? transitionBehaviourLeft(decl, under.flatMap(names)) : null;
-          if (behaviour) {
-            written.push(behaviour);
-            continue;
-          }
+          const behaviour = tooLong && !keptTransition ? transitionBehaviourLeft(decl, under.flatMap(names)) : null;
+          if (behaviour) written.push(behaviour);
           // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
-          if (again.length < replayed.length) continue;
-          // Each fits but not all together: written as ever, for the whole to be refused as too much below.
+          continue;
         }
         written.push(decl, ...again);
       }
