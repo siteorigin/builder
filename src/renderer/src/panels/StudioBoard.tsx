@@ -223,10 +223,16 @@ export function StudioBoard({
   // (#5237): a grid wider than the board scrolls sideways under its sticky names instead. Never wider than the editor's
   // width drawn at full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
   // frames scroll as one, both ways, so the same part of each option stays side by side.
-  const least = Math.max(MIN_CARD, Math.ceil(viewport * MIN_SCALE));
+  const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
   const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
   const across = grid ? inner - ROW_HEAD - GAP : inner;
-  const fitCard = Math.min(viewport, Math.max(grid ? least : MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
+  const fitCard = Math.min(
+    viewport,
+    Math.max(
+      grid ? Math.max(MIN_CARD, Math.ceil(viewport * MIN_SCALE)) : MIN_CARD,
+      Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)
+    )
+  );
   const fitScale = Math.min(1, fitCard / viewport);
   const card = zoom === 'fit' ? fitCard : Math.round(viewport * zoom);
   const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
@@ -467,13 +473,13 @@ export function StudioBoard({
             </li>
             {grid.columns.map((c) => (
               <li key={`head:${c.option}`} className={`studio-board-colhead${c.current ? ' current' : ''}`} aria-hidden="true">
-                {c.label}
+                <span className="studio-board-name">{c.label}</span>
               </li>
             ))}
             {/* One flat list, so a frame keeps its preview when swapping the variants moves it to another row. */}
             {grid.rows.flatMap((r, i) => [
               <li key={`row:${r.option}`} className={`studio-board-rowhead${r.current ? ' current' : ''}`} aria-hidden="true">
-                {r.label}
+                <span className="studio-board-name">{r.label}</span>
               </li>,
               ...board.frames.slice(i * grid.columns.length, (i + 1) * grid.columns.length).map(frame)
             ])}
@@ -605,6 +611,9 @@ function BoardFrame({
         type="button"
         className="studio-board-choose"
         onClick={onChoose}
+        // Sticky past the rows' names, the button stays in view while its card is panned off: focus brings the card,
+        // and its ring, clear of the names (the list's scroll padding).
+        onFocus={inGrid ? (e) => e.currentTarget.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
         aria-label={frame.current ? `${named}, on the canvas now` : `Show ${named} on the canvas`}
       >
         {!inGrid && <span className="studio-board-label">{named}</span>}

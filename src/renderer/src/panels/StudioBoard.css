@@ -169,14 +169,11 @@
   .studio-board-badge {
     flex: none;
   }
-  /* A grid's frame is named by its row and column, which stay in view: its button is the card's width, under them as
-     the grid pans, showing only the On canvas badge. */
+  /* A grid's frame is named by its row and column, which stay in view: its button shows only the On canvas badge,
+     kept clear of the rows' names as the grid pans (past ROW_HEAD and a GAP), and passes under them with its card. */
   .studio-board-grid .studio-board-choose {
-    position: relative;
-    left: auto;
+    left: calc(112px + 16px - 6px);
     z-index: auto;
-    align-self: stretch;
-    margin-left: 0;
   }
   /* A grid's names: the variant across over its columns, the one down the side at the start of each row (#5237).
      They stay in view as a grid wider or taller than the board scrolls, the column names along its top and the row
@@ -189,7 +186,7 @@
   .studio-board-rowhead {
     position: sticky;
     min-width: 0;
-    overflow: hidden;
+    overflow: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
@@ -201,15 +198,15 @@
     left: -16px;
     z-index: 3;
     align-self: end;
-    margin: -16px -8px -16px -16px;
-    padding: 16px 8px 16px 16px;
+    margin: -16px -8px -8px -16px;
+    padding: 16px 8px 8px 16px;
   }
   .studio-board-colhead {
     top: -16px;
     z-index: 2;
     align-self: end;
-    margin: -16px -8px -16px;
-    padding: 16px 8px 16px;
+    margin: -16px -8px -8px;
+    padding: 16px 8px 8px;
     font-weight: 600;
     color: var(--text);
   }
@@ -223,6 +220,23 @@
     color: var(--text);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* A name stays in view while any of its column or row does: past the rows' names (ROW_HEAD and a GAP), and under
+     the columns' names (their line and the GAP round it). Its own box clips (not hides), so the list stays the one
+     scroller it sticks in. */
+  .studio-board-name {
+    position: sticky;
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  .studio-board-colhead .studio-board-name {
+    left: calc(112px + 16px);
+  }
+  .studio-board-rowhead .studio-board-name {
+    top: 48px;
   }
   .studio-board-colhead.current,
   .studio-board-rowhead.current {

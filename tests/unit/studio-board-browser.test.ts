@@ -318,26 +318,36 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await expect.poll(async () => (await asked()).length).toBe(9);
     for (const i of [3, 4, 5, 6, 7, 8]) await answer(i);
     await expect.poll(() => frames().count()).toBe(6);
-    /** Where each of the board's parts is, against the list's own box. */
+    /** Each of the board's parts, against the list's own box: its left, top, right and bottom. */
     const at = () =>
-      page.evaluate<Record<string, { x: number; y: number }>>(`(() => {
+      page.evaluate<Record<string, { x: number; y: number; r: number; b: number }>>(`(() => {
         const list = document.querySelector('.studio-board-grid').getBoundingClientRect();
-        const of = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left - list.left), y: Math.round(r.top - list.top) }; };
-        return { corner: of('.studio-board-corner'), col: of('.studio-board-colhead'), row: of('.studio-board-rowhead'), card: of('.studio-board-card') };
+        const of = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left - list.left), y: Math.round(r.top - list.top), r: Math.round(r.right - list.left), b: Math.round(r.bottom - list.top) }; };
+        return {
+          corner: of('.studio-board-corner'), col: of('.studio-board-colhead'), colName: of('.studio-board-colhead .studio-board-name'),
+          row: of('.studio-board-rowhead'), rowName: of('.studio-board-rowhead .studio-board-name'), card: of('.studio-board-card'),
+          badge: of('.studio-board-badge')
+        };
       })()`);
     expect(
       await page.evaluate(`(() => { const l = document.querySelector('.studio-board-grid'); return l.scrollWidth > l.clientWidth; })()`)
     ).toBe(true);
     const before = await at();
+    expect([before.corner.x, before.corner.y, before.row.x, before.col.y]).toEqual([0, 0, 0, 0]);
     await page.evaluate(`document.querySelector('.studio-board-grid').scrollTo(200, 120)`);
     await expect.poll(async () => (await at()).card.x).toBe(before.card.x - 200);
     const panned = await at();
     // The corner stays where it was; the column's name keeps the top and follows its column; the row's keeps the start
     // and follows its row.
     expect(panned.corner).toEqual(before.corner);
-    expect(panned.col).toEqual({ x: before.col.x - 200, y: before.col.y });
-    expect(panned.row).toEqual({ x: before.row.x, y: before.row.y - 120 });
-    expect([before.corner.x, before.corner.y, before.row.x, before.col.y]).toEqual([0, 0, 0, 0]);
+    expect([panned.col.x, panned.col.y]).toEqual([before.col.x - 200, before.col.y]);
+    expect([panned.row.x, panned.row.y]).toEqual([before.row.x, before.row.y - 120]);
+    // The first column, half under the rows' names, still shows its name, and the frame on the canvas its badge, clear
+    // of them; the first row its name, clear of the columns'.
+    expect(panned.card.r).toBeGreaterThan(panned.row.r);
+    expect(panned.colName.x).toBeGreaterThanOrEqual(panned.row.r);
+    expect(panned.badge.x).toBeGreaterThanOrEqual(panned.row.r);
+    expect(panned.rowName.y).toBeGreaterThanOrEqual(panned.col.b);
     // Frames pass under the names and the gaps between them: what shows at the list's top and start is a name.
     const under = (x: number, y: number) =>
       page.evaluate<string>(`(() => {
@@ -345,16 +355,24 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
         return document.elementFromPoint(list.left + ${x}, list.top + ${y})?.className ?? '';
       })()`);
     expect(await under(4, 4)).toContain('studio-board-corner');
-    expect(await under(250, 4)).toContain('studio-board-colhead');
-    expect(await under(4, 200)).toContain('studio-board-rowhead');
+    expect(await under(panned.card.r + 8, panned.col.b - 2)).toContain('studio-board-colhead');
+    expect(await under(panned.row.r - 2, panned.col.b + 40)).toContain('studio-board-rowhead');
+    // A frame focused under the names scrolls clear of them, ring and all.
+    await page.getByRole('button', { name: /^Show Plain, Medium on the canvas/ }).focus();
+    const focused = await at();
+    expect(focused.card.y - 6).toBeGreaterThanOrEqual(focused.col.b);
+    expect(focused.card.x - 6).toBeGreaterThanOrEqual(focused.row.r);
     // The heading's title and pickers share its first line, with the close button at its end.
-    const tops = await page.evaluate<number[]>(`[
+    const line = await page.evaluate<Array<{ mid: number; right: number }>>(`[
       document.querySelector('.studio-board-title'),
       document.querySelector('label[for$="-axis"]'),
       document.querySelector('label[for$="-across"]'),
-      document.querySelector('[aria-label="Close the board"]')
-    ].map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2))`);
-    for (const top of tops) expect(Math.abs(top - tops[0])).toBeLessThanOrEqual(6);
+      document.querySelector('[aria-label="Close the board"]'),
+      document.querySelector('.studio-board-head')
+    ].map((el) => { const r = el.getBoundingClientRect(); return { mid: Math.round(r.top + r.height / 2), right: Math.round(r.right) }; })`);
+    const [title, down, across, close, head] = line;
+    for (const el of [down, across, close]) expect(Math.abs(el.mid - title.mid)).toBeLessThanOrEqual(6);
+    expect(head.right - close.right).toBeLessThanOrEqual(12);
   });
 
   it('keeps focus on the board when the frame it was on goes (#4534)', async () => {
