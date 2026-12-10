@@ -116,6 +116,8 @@ export function createStartupChat(deps: StartupChatDeps) {
   let sequence = 0;
   /** The last run that failed with `share`: the model it named and the conversation as it was. */
   let asked: { runId: string; model: StartupChatModel; messages: StartupChatMessage[] } | null = null;
+  /** Each exchange answered on this computer (by its run) and the models elsewhere it has gone to, with agreement. */
+  const sharedWith = new Map<string, Set<string>>();
   let counter = 0;
   const newId = deps.newId ?? (() => `startup-${Date.now().toString(36)}-${++counter}`);
 
@@ -250,8 +252,13 @@ export function createStartupChat(deps: StartupChatDeps) {
     const current: CanonicalItem = { kind: 'user', text: run.user.text };
     const history = replayed(tools, room, current, constrained, !!caps.sharedSchemas);
     // What was answered on this computer leaves it only when the author has been told where, and agreed: to that model,
-    // with the conversation as it was then.
-    if (model.leavesComputer && carriesLocal(history.answers, model)) {
+    // with the conversation as it was then. An exchange that has gone to this model before asks nothing again; one a
+    // request to it left out (the window was smaller) still does.
+    const to = modelKey(model);
+    const unshared = model.leavesComputer
+      ? history.answers.filter((a) => !a.model.leavesComputer && !sharedWith.get(a.runId)?.has(to))
+      : [];
+    if (unshared.length) {
       const agreed = asked && asked.runId === run.share && asked.messages === messages && sameModel(asked.model, model);
       if (!agreed) {
         asked = { runId: run.id, model, messages };
@@ -260,6 +267,8 @@ export function createStartupChat(deps: StartupChatDeps) {
           message: `Earlier messages in this chat stayed on this computer. Sending this one to ${model.label} sends them there too.`
         });
       }
+      asked = null;
+      for (const a of unshared) sharedWith.set(a.runId, new Set(sharedWith.get(a.runId)).add(to));
     }
     const items: CanonicalItem[] = [...history.items, current];
 
@@ -432,6 +441,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       }
       messages = [];
       asked = null;
+      sharedWith.clear();
       // A snapshot of its own, after every one read before it.
       sequence++;
       const now = state();
@@ -446,20 +456,11 @@ export function createStartupChat(deps: StartupChatDeps) {
 /** An outcome as a result with no project behind it: the same fields, with no revision. */
 /** Two names for one model: the same provider and model, on the same server. */
 function sameModel(a: StartupChatModel, b: StartupChatModel): boolean {
-  return a.source === b.source && a.id === b.id && (a.localServer ?? null) === (b.localServer ?? null);
+  return modelKey(a) === modelKey(b);
 }
 
-/**
- * Whether `answers` (oldest first) carry an exchange answered on this computer to `model` that it has not had: back
- * from the newest, until the newest it answered itself, which already carried everything before it (as the editor's
- * composer reads a conversation, #3866).
- */
-function carriesLocal(answers: readonly StartupChatAssistantMessage[], model: StartupChatModel): boolean {
-  for (let i = answers.length - 1; i >= 0; i--) {
-    if (sameModel(answers[i].model, model)) return false;
-    if (!answers[i].model.leavesComputer) return true;
-  }
-  return false;
+function modelKey(m: StartupChatModel): string {
+  return JSON.stringify([m.source, m.id, m.localServer ?? null]);
 }
 
 function unrevised(outcome: ToolOutcome): UnrevisedResult {

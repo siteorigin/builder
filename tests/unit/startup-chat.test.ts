@@ -634,11 +634,15 @@ describe('the model a startup chat run goes to', () => {
     for (const share of ['made-up', '']) {
       expect(await h.ended(await started(h.chat, 'Tell me more', undefined, share))).toMatchObject({ error: { code: 'share' } });
     }
-    // Agreed to the model named, after Settings name another: asked again, and nothing goes to either.
+    // Agreed to the model named, after Settings name another (of the same provider, then of another): asked again,
+    // and nothing goes to any of them.
     const named = await started(h.chat, 'Tell me more');
     await h.ended(named);
+    o.recipient = { provider: 'openai', model: 'gpt-6.2-astra' };
+    const sibling = await started(h.chat, 'Tell me more', undefined, named);
+    expect(await h.ended(sibling)).toMatchObject({ type: 'failed', error: { code: 'share' } });
     o.recipient = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
-    const moved = await started(h.chat, 'Tell me more', undefined, named);
+    const moved = await started(h.chat, 'Tell me more', undefined, sibling);
     expect(await h.ended(moved)).toMatchObject({ type: 'failed', error: { code: 'share' } });
     expect(configured.requests).toEqual([]);
 
@@ -655,6 +659,39 @@ describe('the model a startup chat run goes to', () => {
     // Another model elsewhere has not, and the exchange answered here is still among those it would carry.
     o.recipient = { provider: 'openai', model: 'gpt-6.2-sol' };
     expect(await h.ended(await started(h.chat, 'And the fonts?'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
+  });
+
+  it('asks again for an exchange a request to that model left out, once one would carry it', async () => {
+    const answerText = `A studio kit suits it. ${'word '.repeat(700)}`.trim();
+    const user = (text: string): CanonicalItem => ({ kind: 'user', text });
+    const tools = startupDesignToolDefinitions();
+    const base = estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [user('Tell me more')]);
+    const exchange =
+      estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [
+        user('A photography portfolio'),
+        { kind: 'assistant', text: answerText, toolCalls: [] },
+        user('Tell me more')
+      ]) - base;
+    const maxOutputTokens = 1024;
+    // First too small a window for the exchange answered here, then a larger one, for the same model.
+    const narrow = new FakeAdapter([said('Hosted, without it.')], {
+      contextWindowTokens: Math.ceil((base + exchange * 0.5 + maxOutputTokens) / 0.75),
+      maxOutputTokens
+    });
+    const wide = new FakeAdapter([said('never')]);
+    const adapters = [narrow, wide];
+    const h = harness({
+      bundled: { adapter: new FakeAdapter([said(answerText)]), state: 'ready' },
+      open: async (want) => ({ adapter: adapters.shift()!, model: want.model ?? 'm', provider: want.provider })
+    });
+    await h.ended(await started(h.chat, 'A photography portfolio'));
+    h.runtime!.set('warming');
+    // Left out, it isn't sent, so nothing is asked.
+    expect((await h.ended(await started(h.chat, 'Tell me more'))).type).toBe('answer');
+    expect(narrow.requests[0].items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['Tell me more']);
+    // Now it would be: asked, though that model answered the newest exchange.
+    expect(await h.ended(await started(h.chat, 'And more'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
+    expect(wide.requests).toEqual([]);
   });
 
   it('takes an agreement only for the conversation it was given in', async () => {
@@ -1113,6 +1150,7 @@ describe('the startup chat’s IPC contract', () => {
       [{ text: 'A blog', model: 'frontier' }],
       [{ text: 'A blog', model: { provider: 'x' } }],
       [{ text: 'A blog', shareHistory: true }],
+      [{ text: 'A blog', shareHistory: null }],
       [{ text: 'A blog', shareHistory: 1 }]
     ])
       expect(() => checkIpcArgs('ai:startupChatSend', bad)).toThrow(IpcPayloadError);
