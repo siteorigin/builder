@@ -12,8 +12,8 @@ export type HistoryOwner = 'project' | 'text' | 'none';
 
 /**
  * What has focus in the editor window. `text`: a control in the editor document that takes typing.
- * `canvas`: the site preview frame. `component`: a theme component shown from the Components tab (#3470). `frame`:
- * any other frame. `other`: anything else (a Layers row, a button, the page itself).
+ * `canvas`: the site preview frame. `component`: a theme component shown from the Components tab (#3470), or an
+ * artboard of Design Variations (#5175), each a visitor's page of its own. `frame`: any other frame. `other`: anything else (a Layers row, a button, the page itself).
  */
 export type FocusedSurface = 'text' | 'canvas' | 'frame' | 'component' | 'other';
 
@@ -71,8 +71,10 @@ export function focusedSurface(
   if ((el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
   if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text')))
     return 'text';
-  // A theme component shown from the Components tab (#3470) in a frame of its own: the author's to scroll and try.
-  if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : el.closest?.('.cmp-preview-frame') ? 'component' : 'frame';
+  // A theme component shown from the Components tab (#3470) in a frame of its own, or a branch's page on Design
+  // Variations (#5175): the author's to scroll and try, and Escape leaves it.
+  if (el.tagName === 'IFRAME')
+    return el.closest?.('.frame-box') ? 'canvas' : el.closest?.('.cmp-preview-frame, .variations-frame') ? 'component' : 'frame';
   return 'other';
 }
 

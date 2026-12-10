@@ -42,7 +42,7 @@ import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
 import { useEditorDirection } from '../lib/i18n';
-import { holdBoardZoom } from '../lib/board-zoom';
+import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
 
 /** The narrowest a frame is drawn on screen. */
 const MIN_CARD = 180;
@@ -58,22 +58,6 @@ const LABEL = 30;
 const ROW_HEAD = 112;
 /** The room kept free under the last frames for the zoom bar floating over the board's foot. */
 const BAR_ROOM = 52;
-/** The scales the board's zoom bar steps through. */
-export const BOARD_ZOOM_LEVELS = [0.25, 0.5, 0.75, 1, 1.25, 1.5] as const;
-/** The board's zoom: every frame fitted to it, or drawn at a scale the author set. */
-export type BoardZoom = number | 'fit';
-
-/**
- * The scale a step in (`1`) or out (`-1`) of the board's zoom goes to: the nearest of BOARD_ZOOM_LEVELS past the scale
- * the frames are drawn at now (`scale`, Fit's included). Null where there is none further that way.
- */
-export function boardZoomStep(scale: number, dir: 1 | -1): number | null {
-  const levels: readonly number[] = BOARD_ZOOM_LEVELS;
-  // A hair of slack, so a fitted scale a rounding away from a level steps past it rather than to it.
-  const next = dir > 0 ? levels.find((z) => z > scale + 0.005) : levels.findLast((z) => z < scale - 0.005);
-  return next ?? null;
-}
-
 /** The backdrops the board offers (StudioView.boardSurface), by name, after "studio": what the canvas shows (unset). */
 const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
   ['site', 'Site default'],

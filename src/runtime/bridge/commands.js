@@ -419,6 +419,14 @@ export function installCommands() {
             }
             commitEdit();
             break;
+          case 'syncScroll': {
+            // Design Variations' artboards scrolled together (#5175): this page follows the one the author scrolls, to
+            // as far down as it goes. Asked about a page this frame has since left, it moves nothing here.
+            const y = Number(m.payload.y);
+            if (!Number.isFinite(y) || leftBehind(m)) break;
+            window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+            break;
+          }
           case 'scrollBy': {
             // A drag from the editor's Insert panel turns the wheel over the page into a scroll of the page, which counts as
             // the author's own scrolling (see the wheel listener): nothing waiting scrolls the page back afterwards.

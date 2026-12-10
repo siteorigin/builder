@@ -77,6 +77,8 @@ import {
   type Workspace
 } from './lib/workspace';
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
+import { assetsExpandedShown } from './lib/asset-view';
+import { familyOf } from './lib/design-variations';
 import { earlyPending } from './lib/early-selection';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
@@ -720,6 +722,12 @@ export interface State {
    * closes or the project changes, and by the panel itself when it leaves the project's images (lib/asset-view).
    */
   assetsExpanded: string | null;
+  /**
+   * Design Variations open over the centre (#5175), by the opening it was opened in and the family of conversations it
+   * compares (lib/design-variations familyOf): let go of as the project changes, the chat moves to another family, or
+   * another workspace or Assets widened covers the canvas.
+   */
+  designVariations: { opening: string; family: string } | null;
   componentPreview: {
     opening: string;
     id: string;
@@ -1291,6 +1299,7 @@ const live = create<State>((set) => ({
   componentsStudio: null,
   componentPreview: null,
   assetsExpanded: null,
+  designVariations: null,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -1919,6 +1928,19 @@ export const setState = (p: Partial<State>) => {
       ('mode' in p && p.mode !== before.mode))
   )
     p = { ...p, assetsExpanded: null };
+  // Design Variations goes as the project changes, as the chat moves to a conversation of another family, and as a
+  // workspace or Assets widened takes the centre (#5175).
+  if (before.designVariations && !('designVariations' in p)) {
+    const after = { ...before, ...p };
+    if (
+      after.snapshot?.workspaceKey !== before.designVariations.opening ||
+      !after.conversation ||
+      familyOf(after.conversation) !== before.designVariations.family ||
+      canvasCovered(activeWorkspace(after)) ||
+      assetsExpandedShown(after)
+    )
+      p = { ...p, designVariations: null };
+  }
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';

@@ -75,6 +75,8 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
 import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
+import { designVariationsShown } from './lib/design-variations';
+import { DesignVariations } from './panels/DesignVariations';
 import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
@@ -147,6 +149,7 @@ import {
   importIntoSite,
   askAiAbout,
   askAiAboutComponent,
+  closeDesignVariations,
   deleteLayers,
   duplicateLayers,
   leaveLayout,
@@ -274,7 +277,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // What is selected on the page under the post writer or the SEO view is out of sight: no key changes it, copies it or
   // asks the AI about it until that page shows again (#578, #700).
   // Assets widened over the canvas (#4637) puts it out of sight the same way.
-  const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
+  // Design Variations over the centre (#5175) too: its artboards are other designs, never the page's.
+  const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s) || designVariationsShown(s);
   // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach of every key
   // that changes or copies it, as Component Studio's board does. What is selected there still shows in the Inspector,
   // so Edit with AI is still about it.
@@ -403,7 +407,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) {
       assetsCollapsing();
       setState({ assetsExpanded: null });
-    } else if (covered) return true;
+    }
+    // Design Variations goes back to the single canvas (#5175), keeping the page's selection under it.
+    else if (designVariationsShown(s) && !openMenus.count && !openDialogs.length) closeDesignVariations();
+    else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
       if (s.openPin) closePin(true);
@@ -966,7 +973,9 @@ export function Editor() {
   // Assets widened over the canvas (#4637): the sidebar keeps its room, and its Assets view reaches across to the right
   // side, over the canvas, which stays loaded underneath and out of reach as under the SEO view.
   const assetsWide = useStore(assetsExpandedShown);
-  const covered = canvasCovered(workspace) || assetsWide;
+  // Design Variations (#5175) takes the centre the same way, the chat beside it.
+  const comparing = useStore(designVariationsShown);
+  const covered = canvasCovered(workspace) || assetsWide || comparing;
   // Focus writing mode (#3028): the rails and the side panels are out of sight, still mounted and as they were, and the
   // writer takes the window's width.
   const focusing = useStore(focusWritingShown);
@@ -1814,6 +1823,17 @@ export function Editor() {
           <PanelFailure name="Canvas" resetKey={opening}>
             <Canvas />
           </PanelFailure>
+        </div>
+        <div
+          className="variations-holder"
+          style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
+          hidden={!comparing}
+        >
+          {comparing && (
+            <PanelFailure name="Design Variations" resetKey={opening}>
+              <DesignVariations />
+            </PanelFailure>
+          )}
         </div>
         <div
           className="post-writer-holder"
