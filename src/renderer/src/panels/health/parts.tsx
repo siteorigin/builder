@@ -158,7 +158,8 @@ export function useRowBatches() {
     setFocus(null);
     const row = focus.find();
     if (!row) return;
-    row.tabIndex = -1;
+    // A row is made focusable for this; a button already is, and keeps its place in the Tab order.
+    if (!row.matches('button, a[href], input, select, textarea, [tabindex]')) row.tabIndex = -1;
     row.focus();
   }, [focus]);
   return {

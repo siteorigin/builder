@@ -98,7 +98,11 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
   const shown = groups.reduce((n, g) => n + g.findings.length, 0) + noteCount;
   const readiness = seoReadiness(findings);
   const runsOf = (list: typeof groups) => list.reduce((n, g) => n + sharedRuns(g.findings).length, 0);
-  const cut = runsOf(groups) > batches.limit('due') || runsOf(noteGroups) > batches.limit('notes');
+  const cut =
+    runsOf(groups) > batches.limit('due') ||
+    runsOf(noteGroups) > batches.limit('notes') ||
+    // A shared description lists its first pages too.
+    [...groups, ...noteGroups].some((g) => sharedRuns(g.findings).some((run) => run.length > ROWS_AT_ONCE));
   /** A list by area: its first rows, and the rest on request (#5315), each area's under its name. */
   const pillarList = (list: typeof groups, key: string) => {
     const limit = batches.limit(key);

@@ -1048,7 +1048,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       // A page moves among the folder's pages; the order saved holds no folder, and About's pages keep their slots.
       await row(page, 'Journal').focus();
       await page.keyboard.press('Control+Shift+ArrowUp');
-      await expect.poll(moves).toEqual([['Home', 'Journal', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus'].map(idOf)]);
+      // Journal and Contact trade slots; About and its pages, saved between them, stay where they are.
+      await expect.poll(moves).toEqual([['Home', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact'].map(idOf)]);
       await expect.poll(() => titles(page)).toEqual(['Home', '/work/', 'Journal', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus']);
       // The folder moves with all of its pages, past About and its pages, from the keyboard.
       await folder.focus();

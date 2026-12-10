@@ -533,9 +533,14 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await expect.poll(() => items().count()).toBe(0);
 
     // One finding said of a great many elements of a page is one row, listing its first places and the rest on request.
-    const homePage = state.pages[state.site.homePageId];
-    const nodes = Object.keys(homePage.nodes).slice(1, 31);
-    expect(nodes.length).toBeGreaterThan(20);
+    // Thirty sections on the Home page, each a copy of its first.
+    const big = structuredClone(state);
+    const homePage = big.pages[big.site.homePageId];
+    const first = homePage.nodes[homePage.rootIds[0]];
+    const nodes = Array.from({ length: 30 }, (_, i) => `n_repeat${i + 1}`);
+    for (const [i, id] of nodes.entries()) homePage.nodes[id] = { ...structuredClone(first), id, name: `Section ${i + 1}` };
+    homePage.rootIds.push(...nodes);
+    await page.evaluate(`window.__project = ${json(big)}`);
     const same = nodes.map((nodeId) => ({
       severity: 'warning',
       code: 'NODE_REPEATED_TEST',

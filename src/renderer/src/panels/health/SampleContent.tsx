@@ -141,11 +141,14 @@ export function SampleContent({
   // Back where the author left off (from the summary's Sample content): that place open, and the item they went to, or
   // the one now in its place once it was replaced or kept, or the place itself once it has none left.
   const landing = useRef<{ area: string; key: string; index: number } | null>(null);
+  // How many renders the landing has waited for its place and item to be drawn: a few at most (#5315).
+  const waited = useRef(0);
   resume.current = () => {
     const at = review?.at;
     const area = at && areas.find((a) => a.key === at.area);
     if (!at || !area) return false;
     landing.current = at;
+    waited.current = 0;
     // The item may be past what the place lists at first: as far as it, or where it was, is drawn.
     const items = area.sections.flatMap((sec) => sec.items);
     const now = items.findIndex((it) => keptSampleKey(it.d) === at.key);
@@ -156,16 +159,19 @@ export function SampleContent({
   };
   function land() {
     const at = landing.current;
-    const place = at && listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
-    if (!at || !place) return;
-    const rows = [...place.querySelectorAll<HTMLElement>('.health-row')];
-    // Until the place is open and drawn as far as the item (resume asks for both), the landing waits for that render.
+    if (!at) return;
+    // Until the place is open and drawn as far as the item (resume asks for both), the landing waits for that render;
+    // past a few, the list changed meanwhile, and it lands on what there is, or not at all once the place is gone.
+    const place = listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
+    const rows = place ? [...place.querySelectorAll<HTMLElement>('.health-row')] : [];
     const area = areas.find((a) => a.key === at.area);
-    if (area && !rows.some((r) => r.dataset.sample === at.key)) {
-      const now = area.sections.flatMap((sec) => sec.items).findIndex((it) => keptSampleKey(it.d) === at.key);
-      if (rows.length <= Math.min(now >= 0 ? now : at.index, area.count - 1)) return;
-    }
+    const now = area ? area.sections.flatMap((sec) => sec.items).findIndex((it) => keptSampleKey(it.d) === at.key) : -1;
+    const reached =
+      !area || rows.some((r) => r.dataset.sample === at.key) || rows.length > Math.min(now >= 0 ? now : at.index, area.count - 1);
+    const waiting = !place || !reached;
+    if (waiting && ++waited.current <= 3) return;
     landing.current = null;
+    if (!place) return;
     const row = rows.find((r) => r.dataset.sample === at.key) ?? rows[at.index] ?? rows[rows.length - 1];
     const target = row?.querySelector<HTMLElement>('.health-actions .btn') ?? place.querySelector<HTMLElement>('.sample-area-toggle');
     target?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

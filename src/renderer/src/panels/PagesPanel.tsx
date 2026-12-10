@@ -1574,7 +1574,7 @@ export function PagesPanel() {
             : undefined
         }
         // A folder moves among the rows beside it with all of its pages, as a page moves with its subpages.
-        draggable={arrange && !finding && !selecting}
+        draggable={arrange && !renaming && !finding && !selecting}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move';
           setPeek(null);

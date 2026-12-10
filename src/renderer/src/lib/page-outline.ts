@@ -3,7 +3,7 @@
  * (panels/PagesPanel.tsx). A page is drawn under the page its address is inside (shared/page-tree.ts), whatever the
  * saved order holds between them; the saved order only says how siblings follow one another.
  */
-import { pageRows } from '@shared/page-tree';
+import { pageRows, parentFirstOrder } from '@shared/page-tree';
 import type { PageDoc } from '@shared/types';
 
 /** All the outline reads of a project: each page's address. */
@@ -85,10 +85,11 @@ export function outline(st: Sited, saved: readonly string[]): Outline {
 
 /**
  * The saved order for a move whose listed order is `next` (#5315). Folder rows draw pages together that the saved
- * order may hold apart, so only the pages that change places are rearranged: the page moved and the siblings it went
- * past, each with what is drawn under it, take one another's slots in the saved order in their new order, and every
- * other page keeps its slot (a header menu that follows page order keeps its order). Without folder rows, or where
- * that would not draw `next`, the listed order is saved, as it always was.
+ * order may hold apart, so as few pages as can be change places: first the page moved and the siblings it went past,
+ * each with what is drawn under it, taking one another's slots in their new order; else the fewest of the moved
+ * row's own pages, at the nearest place in the saved order that draws the move. Every other page keeps its slot, so a header
+ * menu that follows page order keeps its order. Each is saved as the project saves an order, subpages straight after
+ * their page. Without folder rows, or where neither draws `next`, the listed order is saved, as it always was.
  */
 export function savedOrderFor(
   st: Sited,
@@ -100,18 +101,36 @@ export function savedOrderFor(
 ): string[] {
   const listed = pagesOf(next);
   if (!order.some(isFolder)) return listed;
+  const draws = (o: string[]) => {
+    const as = parentFirstOrder(o, (x) => st.pages[x]?.route) ?? o;
+    const drawn = outline(st, as).order;
+    return drawn.length === next.length && drawn.every((x, j) => x === next[j]) ? as : null;
+  };
+  const known = saved.filter((x) => Object.hasOwn(st.pages, x));
   const parent = place.get(id)?.parent;
   const was = order.filter((x) => place.get(x)?.parent === parent);
   const now = next.filter((x) => place.get(x)?.parent === parent);
   const before = (list: string[], x: string) => list.indexOf(x) < list.indexOf(id);
   const passed = was.filter((x) => x !== id && before(was, x) !== before(now, x));
   const moving = new Set([id, ...passed].flatMap((x) => pagesOf(blockOf(order, place, x))));
-  const known = saved.filter((x) => Object.hasOwn(st.pages, x));
   const into = listed.filter((x) => moving.has(x));
   let k = 0;
-  const out = known.map((x) => (moving.has(x) ? into[k++] : x));
-  const drawn = outline(st, out).order;
-  return drawn.length === next.length && drawn.every((x, j) => x === next[j]) ? out : listed;
+  const swapped = draws(known.map((x) => (moving.has(x) ? into[k++] : x)));
+  if (swapped) return swapped;
+  // The fewest of the block's pages, in saved order, that draw it where it goes: a folder is drawn where its first page
+  // is, and a page's subpages follow it however they are saved.
+  const block = known.filter((x) => pagesOf(blockOf(order, place, id)).includes(x));
+  const from = known.indexOf(block[0]);
+  for (let n = 1; n <= block.length; n++) {
+    const go = new Set(block.slice(0, n));
+    const rest = known.filter((x) => !go.has(x));
+    const at = Array.from({ length: rest.length + 1 }, (_, j) => j).sort((x, y) => Math.abs(x - from) - Math.abs(y - from));
+    for (const j of at) {
+      const alone = draws([...rest.slice(0, j), ...go, ...rest.slice(j)]);
+      if (alone) return alone;
+    }
+  }
+  return listed;
 }
 
 /** A page and the pages drawn under it: they move together. */

@@ -1019,7 +1019,8 @@ export function HealthModal() {
   const repeatedRow = (items: { d: Diagnostic; i: number }[], rest?: string, review = false, unit?: string) => {
     const first = items[0].d;
     const targets = items.map(({ d }) => elementOf(d)!);
-    const rowId = `${recoveryNote}-r${items[0].i}`;
+    // Each list numbers its items from the first, so the list is part of the row's name.
+    const rowId = `${recoveryNote}-${review ? 'review' : first.severity}-r${items[0].i}`;
     const names = targets.map((t) => {
       const crumbs = breadcrumb(st, t!);
       return (crumbs[1] ?? crumbs[crumbs.length - 1]).label;
