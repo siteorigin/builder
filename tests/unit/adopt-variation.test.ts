@@ -955,6 +955,9 @@ describe('what only the whole design changes (#5407)', () => {
     const paragraphs = structuredClone(plain);
     paragraphs.tokens.elementDefaults = { p: { textStyle: { token: 'text.small' } } };
     expect(wholeOnly(plain, paragraphs)).toEqual([{ kind: 'styles' }]);
+    const body = structuredClone(paragraphs);
+    body.tokens.elementDefaults = { p: { textStyle: { token: 'text.body' } } };
+    expect(wholeOnly(paragraphs, body)).toEqual([{ kind: 'styles' }]);
   });
 
   it('leaves out what offered pages could bring when a style beside them can’t be taken', () => {

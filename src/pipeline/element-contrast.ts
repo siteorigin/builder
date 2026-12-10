@@ -153,6 +153,8 @@ interface Paint {
   px: number | null | undefined;
   /** The weight set on the way; undefined for the theme's own, null for one this can't read. */
   weight: number | null | undefined;
+  /** The size is the one the site's text style for its tag gives it, nothing of its own setting one (#5386). */
+  sized?: boolean;
   /** The placement's site style property the text colour comes from, inside a managed design. */
   fgProp?: string;
   /** The placement's site style property the background comes from, inside a managed design. */
@@ -428,12 +430,13 @@ function richHeading(n: TextView): boolean {
 }
 
 /**
- * Whether text may be large enough to need only 3:1. Rich text holding a heading may be, unless `headsLarge` says one of
- * its headings is sized small (by its tag's site text style): then it is held to small text's, whatever size is set
- * around the heading, which its own rule sizes.
+ * Whether text may be large enough to need only 3:1. Rich text holding a heading is held to one measure: large only
+ * while every part of it that shows words may be. Its headings may be unless `headsLarge` says one is sized small (by its
+ * tag's site text style), whatever size is set around them, which their own rule sizes. Its paragraphs may be, as before,
+ * unless `body` says the site's text style for paragraphs sizes them: then they are read at that size.
  */
-function mayBeLarge(n: TextView, p0: Paint, headsLarge = true): boolean {
-  if (richHeading(n)) return headsLarge;
+function mayBeLarge(n: TextView, p0: Paint, headsLarge = true, body = false): boolean {
+  if (richHeading(n) && (!headsLarge || !body || !p0.sized)) return headsLarge;
   // Bold words in rich text are bold, whatever weight is set around them.
   const p = n.rich && JSON.stringify(n.text ?? null).includes('"strong":true') ? { ...p0, weight: null } : p0;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
@@ -1038,6 +1041,7 @@ function treeContrast(
             next.fgProp = undefined;
           }
         }
+        next.sized = false;
         if (at.textStyle !== undefined && (at.fontSize !== undefined || at.fontWeight !== undefined)) {
           // Which of them wins depends on where each is set: the size and weight are not known.
           next.px = null;
@@ -1051,7 +1055,7 @@ function treeContrast(
           next.weight = m ? m.weight : undefined;
         } else {
           if (at.fontSize !== undefined) next.px = maxPx(at.fontSize);
-          else if (typed) next.px = maxPx(typed.size);
+          else if (typed) [next.px, next.sized] = [maxPx(typed.size), true];
           if (at.fontWeight !== undefined) {
             const w = Number(at.fontWeight);
             next.weight = Number.isFinite(w) ? w : 700;
@@ -1092,7 +1096,8 @@ function treeContrast(
       const px = m ? maxPx(m.size) : null;
       return !m || px === null || px >= 24 || (px >= 18.66 && m.weight >= 700);
     };
-    // Rich text holding headings is held to large text's measure only while every one of them may be large.
+    // Rich text holding headings is held to large text's measure only while every one of them may be large, and its
+    // paragraphs too (mayBeLarge).
     const headsLarge = !blocks || [...blocks.heads].every(largeHead);
     /** Rich text's colours: its paragraphs' (the wrapper's), and each heading's, its tag's site default where it has one. */
     const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<Rgba | null> => [
@@ -1118,7 +1123,7 @@ function treeContrast(
         if (!worst || measured.ratio < worst.ratio) worst = { fg, ...measured };
       }
       if (!worst) continue;
-      const min = mayBeLarge(view, p, headsLarge) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
+      const min = mayBeLarge(view, p, headsLarge, blocks?.body) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
       const { fg, ratio, at: where } = worst;
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);

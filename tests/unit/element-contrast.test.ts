@@ -1480,6 +1480,16 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       { type: 'token.setElementDefault', tag: 'h3', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
     ]);
     expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+    // With paragraphs beside it, which the section's own rules size, the site's style for paragraphs isn't read there.
+    s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#808080');
+    (home(s).nodes.n_sec as InstanceNode).props.body = [
+      { type: 'p', spans: [{ text: 'Open every day' }] },
+      { type: 'h3', spans: [{ text: 'Opening hours' }] }
+    ];
+    s = apply(s, [
+      { type: 'token.setElementDefault', tag: 'p', patch: { textStyle: { token: 'text.small' } } } as unknown as EditOperation
+    ]);
+    expect(found(s)).toEqual([]);
   });
 
   /** A section of another theme placed at the top of Home, as installing copies it. */
@@ -1870,6 +1880,16 @@ describe("the site's default colour for headings and paragraphs (#5386)", () => 
     const prose = { p: 'color.custom-grey' };
     expect(lows(rich([P], prose, {}, { fontSize: '32px' }))).toEqual([]);
     expect(lows(rich([P], prose, { p: 'text.small' }, { fontSize: '32px' }))).toEqual([[LOW, 'n_rich']]);
+    // A size of the rich text's own wins over the site's style for paragraphs.
+    expect(lows(rich([P], prose, { p: 'text.small' }, {}, big))).toEqual([]);
+    // Small paragraphs beside a large heading are small: the site's style for paragraphs sizes them, as it does alone.
+    const ink = { h3: 'color.custom-grey', p: 'color.custom-grey' };
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1' }))).toEqual([]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.h1' }))).toEqual([]);
+    expect(lows(rich([P, H3], ink, { h3: 'text.h1', p: 'text.small' }, {}, big))).toEqual([]);
+    // Headings alone take nothing from the site's style for paragraphs.
+    expect(lows(rich([H3], ink, { h3: 'text.h1', p: 'text.small' }))).toEqual([]);
   });
 
   it('measures a heading with no text style of its own at the size of its tag’s site text style', () => {
