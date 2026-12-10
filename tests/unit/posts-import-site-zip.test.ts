@@ -22,7 +22,8 @@ const temp = () => {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 type Entry = { name: string; data: Buffer };
-const page = (title: string) => Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
+const page = (title: string) =>
+  Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
 
 /** Each central directory entry of `zip`, by name: where it starts and where its local header does. */
 function directory(zip: Buffer): Map<string, { at: number; local: number }> {
@@ -49,7 +50,12 @@ async function zipFile(entries: Entry[], patch?: (zip: Buffer, at: ReturnType<ty
 const filesIn = (dir: string) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) => join(e.parentPath, e.name).slice(dir.length + 1).split(/[\\/]/).join('/'))
+    .map((e) =>
+      join(e.parentPath, e.name)
+        .slice(dir.length + 1)
+        .split(/[\\/]/)
+        .join('/')
+    )
     .sort();
 
 describe('extracting a website’s ZIP file for its review (#5391)', () => {
@@ -121,7 +127,10 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     const abort = new AbortController();
     const stopped = await zipFile(site);
     await expect(
-      extractSiteZip(stopped.file, { root: '', stamp: stopped.stamp }, parent, { signal: abort.signal, onProgress: (d) => d === 1 && abort.abort() })
+      extractSiteZip(stopped.file, { root: '', stamp: stopped.stamp }, parent, {
+        signal: abort.signal,
+        onProgress: (d) => d === 1 && abort.abort()
+      })
     ).rejects.toThrow();
     expect(readdirSync(parent)).toEqual([]);
   });

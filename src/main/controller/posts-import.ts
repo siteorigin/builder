@@ -571,18 +571,7 @@ export class PostsImport {
       backup: kind.kind === 'wordpress' ? kind.backup : undefined,
       siteZip: kind.kind === 'static-site' ? kind.zip : undefined
     };
-    const r = await this.readForReview(
-      read.kind,
-      opening,
-      to,
-      path,
-      requestId,
-      read.zip,
-      read.dump,
-      read.backup,
-      undefined,
-      read.siteZip
-    );
+    const r = await this.readForReview(read.kind, opening, to, path, requestId, read.zip, read.dump, read.backup, undefined, read.siteZip);
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {

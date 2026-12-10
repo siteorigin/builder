@@ -106,9 +106,13 @@ export async function extractSiteZip(
       }
       try {
         await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-        await pipeline(archive.open(m, { signal, maxBytes: MAX_SITE_FILE_BYTES }), createWriteStream(target, { flags: 'wx', mode: 0o600 }), {
-          signal
-        });
+        await pipeline(
+          archive.open(m, { signal, maxBytes: MAX_SITE_FILE_BYTES }),
+          createWriteStream(target, { flags: 'wx', mode: 0o600 }),
+          {
+            signal
+          }
+        );
       } catch (e) {
         signal?.throwIfAborted();
         const code = (e as NodeJS.ErrnoException).code;

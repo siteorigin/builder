@@ -271,7 +271,12 @@ async function webflowZip(name = 'riverside-bakery.webflow.zip'): Promise<string
     { name: 'images/loaf.jpg', data: await picture(120) },
     { name: 'images/hero.jpg', data: await picture(200) },
     { name: 'images/band.jpg', data: await picture(40) },
-    { name: 'images/favicon.png', data: await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer() },
+    {
+      name: 'images/favicon.png',
+      data: await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+        .png()
+        .toBuffer()
+    },
     { name: 'documents/menu.pdf', data: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n') }
   ];
   const at = join(temp('webflow'), name);
@@ -399,4 +404,3 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     expect(extractedFolders()).toEqual([]);
   });
 });
-

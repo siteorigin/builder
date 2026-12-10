@@ -140,7 +140,8 @@ describe('identifyImport (#3695)', () => {
   });
 
   it('knows a plain website packed in a ZIP file, a Webflow code export, at its top or in its one folder (#5391)', async () => {
-    const page = (title: string) => Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
+    const page = (title: string) =>
+      Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
     const webflow = [
       { name: 'index.html', data: page('Bakery') },
       { name: 'about.html', data: page('About') },
@@ -170,13 +171,19 @@ describe('identifyImport (#3695)', () => {
       ])
     );
     expect(await identifyImport(jekyll)).toMatchObject({ kind: 'other', looks: expect.stringMatching(/^“jekyll\.zip” is a ZIP file of/) });
-    const template = write('template.zip', await zipEntries([{ name: 'index.html', data: Buffer.from('---\ntitle: Home\n---\n<p>Hi</p>') }]));
+    const template = write(
+      'template.zip',
+      await zipEntries([{ name: 'index.html', data: Buffer.from('---\ntitle: Home\n---\n<p>Hi</p>') }])
+    );
     expect(await identifyImport(template)).toMatchObject({ kind: 'other' });
     // Pages with no home page at the top, or deeper than the one folder, are no website either.
     const deep = write('deep.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `a/b/${f.name}` }))));
     expect(await identifyImport(deep)).toMatchObject({ kind: 'other' });
     const loose = write('loose.zip', await zipEntries([{ name: 'about.html', data: page('About') }]));
-    expect(await identifyImport(loose)).toMatchObject({ kind: 'other', looks: '“loose.zip” is a ZIP file of 1 web page, with no WordPress export.' });
+    expect(await identifyImport(loose)).toMatchObject({
+      kind: 'other',
+      looks: '“loose.zip” is a ZIP file of 1 web page, with no WordPress export.'
+    });
   });
 
   it('knows a spreadsheet and a JSON file of records by their contents', async () => {
