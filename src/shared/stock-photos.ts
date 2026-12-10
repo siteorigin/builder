@@ -72,7 +72,8 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
 
 /** A collection's name, as a credit gives it. */
 export function stockSourceName(source: string): string {
-  const known = SOURCE_NAMES[source.toLowerCase()];
+  const key = source.toLowerCase();
+  const known = Object.hasOwn(SOURCE_NAMES, key) ? SOURCE_NAMES[key] : undefined;
   if (known) return known;
   const words = source.replace(/[_-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Openverse';

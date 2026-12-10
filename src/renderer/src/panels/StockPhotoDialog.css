@@ -9,6 +9,9 @@
     gap: 12px;
     min-height: 420px;
   }
+  .stock-subtitle {
+    white-space: normal;
+  }
   .stock-search {
     display: flex;
     gap: 8px;
@@ -61,7 +64,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    max-height: min(460px, calc(100vh - 300px));
+    /* Never so short it hides the photos: in a small window the dialog's body scrolls instead. */
+    max-height: max(180px, min(460px, calc(100vh - 300px)));
     overflow-y: auto;
     /* Room for the chosen photo's ring, drawn outside its tile. */
     padding: 4px;

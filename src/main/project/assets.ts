@@ -1964,7 +1964,9 @@ export async function storeLibraryWebCopy(
     ...(stored.animated ? { animated: stored.animated } : {}),
     ...(record.description ? { description: record.description } : {}),
     ...(record.altSuggestion ? { altSuggestion: record.altSuggestion } : {}),
-    ...(altUnchecked(record) ? { altSuggestionUnchecked: true as const } : {})
+    ...(altUnchecked(record) ? { altSuggestionUnchecked: true as const } : {}),
+    // The same photo, made smaller: its stock credit (#5205) goes with it.
+    ...(record.stockSource ? { stockSource: record.stockSource } : {})
   };
   return { record: copy, existing: false };
 }

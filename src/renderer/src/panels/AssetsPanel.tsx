@@ -1243,7 +1243,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Stock photos (#5205), open for the project opening it was opened in.
   const [stock, setStock] = useState<string | null>(null);
   const openStock = () => {
-    const opening = getState().snapshot?.workspaceKey;
+    const snapNow = getState().snapshot;
+    const opening = snapNow?.workspaceKey;
+    // Nothing to download a photo for: the project takes no images now.
+    if (snapNow?.readOnly) return toast(`Images can’t be added: ${snapNow.readOnly.reason.replace(/\.$/, '')}.`, 'error');
     if (pasting.current) return toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
     if (opening) setStock(opening);
   };
@@ -3985,11 +3988,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <button className="link-btn" onClick={openUrlImport} disabled={importing}>
             import from a URL
           </button>
-          , such as an image on your current website, or{' '}
-          <button className="link-btn" onClick={openStock} disabled={importing}>
-            search free stock photos
-          </button>
-          .
+          , such as an image on your current website
+          {remoteShell ? (
+            '.'
+          ) : (
+            <>
+              , or{' '}
+              <button className="link-btn" onClick={openStock} disabled={importing}>
+                search free stock photos
+              </button>
+              .
+            </>
+          )}
         </p>
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
@@ -4220,7 +4230,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </button>
           </Tooltip>
         )}
-        {!hosted && browsing && section === 'images' && (
+        {!hosted && !remoteShell && browsing && section === 'images' && (
           <Tooltip side="right" label="Stock photos" state="Search royalty-free photos and copy one into this project">
             <button className="icon-btn md asset-lib" onClick={openStock} disabled={importing} aria-label="Stock photos">
               <Images />

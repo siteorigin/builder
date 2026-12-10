@@ -117,13 +117,17 @@ export function readStockResult(r: unknown): FoundPhoto | null {
   // Only a file served over HTTPS is downloaded, and only one whose own page can be linked to.
   const url = httpsAddress(o.url);
   const landingUrl = httpsAddress(o.foreign_landing_url);
-  const licenseUrl = httpsAddress(o.license_url) ?? defaultLicenseUrl(license as StockSource['license']);
+  // The deed of the licence the photo is offered under, whatever address the result gives: CC0 and the Public Domain
+  // Mark each have one version, and a result's own address may name the other.
+  const licenseUrl = LICENSE_DEEDS[license as StockSource['license']];
   if (!url || !landingUrl) return null;
   const size = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 && (v as number) < 1_000_000 ? (v as number) : undefined);
   const version = plain(o.license_version, 10);
   const creator = plain(o.creator, 200);
   const creatorUrl = creator ? httpsAddress(o.creator_url) : undefined;
   const source = plain(o.source, 60) || plain(o.provider, 60);
+  // A photo is credited to the collection it came from: one with none can't be.
+  if (!/[\p{L}\p{N}]/u.test(source)) return null;
   const width = size(o.width);
   const height = size(o.height);
   return {
@@ -144,8 +148,13 @@ export function readStockResult(r: unknown): FoundPhoto | null {
   };
 }
 
-const defaultLicenseUrl = (license: StockSource['license']) =>
-  license === 'cc0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : 'https://creativecommons.org/publicdomain/mark/1.0/';
+const LICENSE_DEEDS: Readonly<Record<StockSource['license'], string>> = {
+  cc0: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  pdm: 'https://creativecommons.org/publicdomain/mark/1.0/'
+};
+
+/** A name Windows keeps for a device, whatever follows its first dot: no file can be called it. */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 
 /** A search's answer as Openverse gives it: the photos it offers, in its order, and how many there are. */
 export function readStockResults(json: unknown): { found: FoundPhoto[]; total: number; pages: number } | null {
@@ -201,7 +210,7 @@ export function stockFileName(photo: StockPhoto, ext: string): string {
       .replace(/^[.\s-]+|[.\s]+$/g, '')
       .slice(0, 80)
       .trim() || 'Stock photo';
-  return `${stem}${ext}`;
+  return `${WINDOWS_DEVICE.test(stem.split('.')[0].trim()) ? `Stock photo ${stem}` : stem}${ext}`;
 }
 
 /** The record an asset keeps of where its photo came from. */
@@ -257,8 +266,11 @@ export class StockPhotos {
   private session = new AbortController();
   private thumbsRunning = 0;
   private readonly thumbTurns: Array<() => void> = [];
-  /** Until when nothing is asked of Openverse: it said this computer has asked too often (429). */
-  private busyUntil = 0;
+  /**
+   * Until when nothing more is asked of Openverse: it said this computer has asked too often (429). Searches and
+   * thumbnails are counted apart by Openverse, so each waits only for its own.
+   */
+  private readonly busyUntil = { search: 0, thumb: 0 };
 
   constructor(private readonly opts: StockPhotosOptions = {}) {}
 
@@ -270,21 +282,21 @@ export class StockPhotos {
     return (this.opts.now ?? Date.now)();
   }
 
-  /** Whether Openverse said it is getting too many requests from this computer and the wait isn't over. */
-  private resting(): boolean {
-    return this.now < this.busyUntil;
+  /** Whether Openverse said it is getting too many of these requests from this computer and the wait isn't over. */
+  private resting(kind: 'search' | 'thumb'): boolean {
+    return this.now < this.busyUntil[kind];
   }
 
-  /** Note an answer that says too many requests: nothing more is asked for a while. */
-  private noteBusy(f: SafeFetchFailure): void {
-    if (f.code === 'http-status' && f.status === 429) this.busyUntil = this.now + STOCK_COOLDOWN_MS;
+  /** Note an answer that says too many requests: no more of them are asked for a while. */
+  private noteBusy(kind: 'search' | 'thumb', f: SafeFetchFailure): void {
+    if (f.code === 'http-status' && f.status === 429) this.busyUntil[kind] = this.now + STOCK_COOLDOWN_MS;
   }
 
   /** One page of photos for `query`, or why there are none. */
   async search(query: unknown): Promise<StockSearchResult> {
     const q = readStockQuery(query);
     if (!q) return { ok: false, message: 'Type what the photo should show.' };
-    if (this.resting()) return { ok: false, message: BUSY };
+    if (this.resting('search')) return { ok: false, message: BUSY };
     const signal = this.session.signal;
     const got = await this.fetch(stockSearchUrl(q), {
       maxBytes: SEARCH_MAX_BYTES,
@@ -297,7 +309,7 @@ export class StockPhotos {
       statuses: 'ok'
     });
     if (!got.ok) {
-      this.noteBusy(got);
+      this.noteBusy('search', got);
       return { ok: false, ...searchFailure(got) };
     }
     // Called off as it arrived: a newer search's photos are the ones kept.
@@ -320,12 +332,12 @@ export class StockPhotos {
 
   /** A found photo's thumbnail from Openverse, as a data URL the editor can show, or null when it can't be had. */
   async thumbnail(id: unknown): Promise<string | null> {
-    if (typeof id !== 'string' || !this.known.has(id) || this.resting()) return null;
+    if (typeof id !== 'string' || !this.known.has(id) || this.resting('thumb')) return null;
     const signal = this.session.signal;
     if (!(await this.claimThumb(signal))) return null;
     try {
       // Openverse said too many while this one waited its turn.
-      if (this.resting()) return null;
+      if (this.resting('thumb')) return null;
       const got = await this.fetch(`${OPENVERSE_IMAGES}${encodeURIComponent(id)}/thumb/`, {
         maxBytes: THUMB_MAX_BYTES,
         timeoutMs: THUMB_TIMEOUT_MS,
@@ -339,7 +351,7 @@ export class StockPhotos {
         expect: ['jpeg', 'png', 'webp', 'gif']
       });
       if (!got.ok) {
-        this.noteBusy(got);
+        this.noteBusy('thumb', got);
         return null;
       }
       if (!got.bytes?.length) return null;
@@ -392,8 +404,6 @@ export class StockPhotos {
     if (!found) return { url: '', problem: 'This photo is no longer in the results. Search again, then choose it.' };
     const [got] = await downloadUrlImages([found.url], dir, signal, this.opts.download);
     if (!got || !('path' in got)) return got ?? { url: found.url, problem: 'The photo could not be downloaded.' };
-    // Released as it arrived: its folder is going, and nothing will import it.
-    if (signal.aborted) return { url: found.url, problem: 'Canceled.' };
     // Named by what it shows, so Assets lists it so.
     const named = join(dirname(got.path), stockFileName(found.photo, extname(got.path)));
     let path = got.path;
@@ -405,6 +415,7 @@ export class StockPhotos {
         // The file keeps the name its address gave it.
       }
     }
+    // Released as it arrived: its folder is going, and nothing will import it, so no credit is kept for it.
     if (signal.aborted) return { url: found.url, problem: 'Canceled.' };
     this.credits.set(path, { batch, source: stockSourceOf(found.photo), alt: altFromTitle(found.photo.title) });
     while (this.credits.size > CREDITS_MAX) this.credits.delete(this.credits.keys().next().value!);

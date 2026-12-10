@@ -752,7 +752,10 @@ export function ImagesPicker({
           addLabel="Add photo"
           onClose={() => setStock(null)}
           onDownloaded={(path, release) => {
+            const opening = stock;
             setStock(null);
+            // Only into the project it was searched for: another opened meanwhile has nothing of it.
+            if (getState().snapshot?.workspaceKey !== opening) return release();
             // Joins the choice as an image imported here does.
             void importFiles([path]).finally(release);
           }}

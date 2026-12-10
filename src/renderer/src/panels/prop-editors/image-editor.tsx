@@ -17,6 +17,7 @@ import { chosen, labels } from './asset-labels';
 import { MOVE_PENDING_MS, type FieldAction } from './shared';
 import { ImageBrowser } from './image-browser';
 import { StockPhotoDialog } from '../StockPhotoDialog';
+import { isRemoteShell } from '../../lib/remote-session';
 import { ImagePlaceContext, ImagePlaceItem, useAltWriter } from '../../components/AltWriter';
 
 /**
@@ -116,6 +117,7 @@ export function ImageEditor({
       !!(value?.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId].kind === 'image'));
   // The project as this editor shows it: an import checks its placement against it.
   const snapshot = useStore((s) => s.snapshot);
+  const guest = useStore(isRemoteShell);
   const altId = useId();
   const titleId = useId();
   // Where this image sits in the project, so a description refused for being too long waits for it there.
@@ -504,7 +506,8 @@ export function ImageEditor({
             importing={importing}
             onImport={copyOnly ? undefined : () => void importAndPick()}
             onStock={
-              copyOnly
+              // Never for a live session's guest, whose stock photos would be the host's computer's, or a read-only project.
+              copyOnly || guest || snapshot?.readOnly
                 ? undefined
                 : () => {
                     const opening = snapshot?.workspaceKey;
@@ -605,9 +608,17 @@ export function ImageEditor({
             requestAnimationFrame(() => chooseBtn.current?.focus());
           }}
           onDownloaded={(path, release) => {
+            const opening = stock;
             setStock(null);
+            // Only into the project it was searched for: another opened meanwhile has nothing of it.
+            if (useStore.getState().snapshot?.workspaceKey !== opening) return release();
             // Into this field as it is now, as an image imported from the browser goes (importAndPick).
-            void importAndPick([path]).finally(release);
+            void importAndPick([path]).finally(() => {
+              release();
+              // The import's review cancelled, or the photo refused: focus left with the dialogs comes back to the field.
+              const at = document.activeElement;
+              if (alive.current && (!at || at === document.body)) chooseBtn.current?.focus();
+            });
           }}
         />
       )}

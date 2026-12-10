@@ -56,7 +56,8 @@ export function StockPhotoDialog({
   const [photos, setPhotos] = useState<StockPhoto[]>([]);
   const [paging, setPaging] = useState({ page: 0, pages: 0, total: 0 });
   const [searching, setSearching] = useState<'new' | 'more' | null>(null);
-  const [failure, setFailure] = useState<{ message: string; offline: boolean } | null>(null);
+  // What failed, and which page Try again asks for again.
+  const [failure, setFailure] = useState<{ message: string; offline: boolean; page: number } | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const [chosen, setChosen] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -68,7 +69,16 @@ export function StockPhotoDialog({
   const generation = useRef(0);
   /** The download this dialog is waiting for: released if it closes first. */
   const batch = useRef<string | null>(null);
+  /** The thumbnails this dialog has had, by photo: a search seen again shows them without asking Openverse again. */
+  const thumbCache = useRef(new Map<string, string>());
   const release = (id: string) => void api.project.releasePastedImages(id).catch(() => undefined);
+  /** Closing: what is on its way is called off now, so a download that finishes as the dialog goes is never handed on. */
+  const close = () => {
+    generation.current++;
+    if (batch.current) release(batch.current);
+    batch.current = null;
+    onClose();
+  };
   useEffect(
     () => () => {
       generation.current++;
@@ -81,13 +91,17 @@ export function StockPhotoDialog({
 
   /** The thumbnails of `found`, a few at a time as the main process fetches them, while this search is the latest. */
   const loadThumbs = (found: StockPhoto[], gen: number) => {
+    const had = found.filter((p) => thumbCache.current.has(p.id));
+    if (had.length) setThumbs((all) => ({ ...all, ...Object.fromEntries(had.map((p) => [p.id, thumbCache.current.get(p.id)!])) }));
     for (const p of found)
-      void api.project
-        .stockPhotoThumbnail(p.id)
-        .catch(() => null)
-        .then((url) => {
-          if (gen === generation.current) setThumbs((all) => ({ ...all, [p.id]: url }));
-        });
+      if (!thumbCache.current.has(p.id))
+        void api.project
+          .stockPhotoThumbnail(p.id)
+          .catch(() => null)
+          .then((url) => {
+            if (url) thumbCache.current.set(p.id, url);
+            if (gen === generation.current) setThumbs((all) => ({ ...all, [p.id]: url }));
+          });
   };
 
   const search = async (query: Sent, page: number) => {
@@ -117,7 +131,7 @@ export function StockPhotoDialog({
     if (!r.ok) {
       // A search called off by a newer one says nothing.
       if (r.message === 'Canceled.') return;
-      setFailure({ message: r.message, offline: !!r.offline });
+      setFailure({ message: r.message, offline: !!r.offline, page });
       setSaid(r.message);
       return;
     }
@@ -125,7 +139,8 @@ export function StockPhotoDialog({
     const fresh = r.photos.filter((p) => !known.has(p.id));
     setPhotos((all) => (page === 1 ? fresh : [...all, ...fresh]));
     setPaging({ page: r.page, pages: r.pages, total: r.total });
-    if (page === 1 && fresh.length) setChosen(fresh[0].id);
+    // The first photo there is to add is chosen, on whichever page it came.
+    if (fresh.length) setChosen((was) => (page === 1 || !was ? fresh[0].id : was));
     loadThumbs(fresh, gen);
     setSaid(
       page === 1
@@ -180,15 +195,28 @@ export function StockPhotoDialog({
   };
 
   const more = paging.page > 0 && paging.page < paging.pages;
-  const empty = !!sent && !searching && !failure && photos.length === 0;
+  const moreButton = more && (
+    <button
+      type="button"
+      className="btn btn-sm stock-more"
+      onClick={() => sent && void search(sent, paging.page + 1)}
+      disabled={!!searching || downloading}
+    >
+      {searching === 'more' ? 'Loading…' : 'Show more photos'}
+    </button>
+  );
+  const empty = !!sent && searching !== 'new' && !failure && photos.length === 0;
 
   return (
     <Modal
       title="Stock photos"
-      subtitle="Royalty-free photos from Openverse. Openverse doesn’t endorse or certify SiteOrigin Builder."
+      // Wrapped rather than cut short: Openverse asks that the app say it doesn't endorse it.
+      subtitle={
+        <span className="stock-subtitle">Royalty-free photos from Openverse. Openverse doesn’t endorse or certify SiteOrigin Builder.</span>
+      }
       icon={<Images />}
       wide
-      onClose={onClose}
+      onClose={close}
       // A photo on its way in ends only by Stop, Cancel, Escape or the close button.
       dismissOnBackdrop={!downloading && !sent}
       footer={
@@ -208,7 +236,7 @@ export function StockPhotoDialog({
               Stop
             </button>
           ) : (
-            <button className="btn" onClick={onClose}>
+            <button className="btn" onClick={close}>
               Cancel
             </button>
           )}
@@ -242,6 +270,8 @@ export function StockPhotoDialog({
             className="select stock-shape"
             aria-label="Shape"
             value={shape}
+            // Changing it searches again, which waits until the photo on its way in has arrived or stopped.
+            disabled={downloading}
             onChange={(e) => {
               const next = e.target.value as StockOrientation;
               setShape(next);
@@ -267,12 +297,7 @@ export function StockPhotoDialog({
               <p>{failure.message}</p>
               {failure.offline && <p className="faint">Images already in Assets keep working as usual.</p>}
               {sent && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => void search(sent, photos.length ? paging.page + 1 : 1)}
-                  disabled={downloading}
-                >
+                <button type="button" className="btn btn-sm" onClick={() => void search(sent, failure.page)} disabled={downloading}>
                   Try again
                 </button>
               )}
@@ -291,11 +316,18 @@ export function StockPhotoDialog({
             <Spinner decorative /> Searching Openverse…
           </p>
         )}
-        {empty && sent && (
+        {empty && sent && !more && (
           <p className="stock-note faint" data-testid="stock-empty">
             No public-domain photos match “{sent.q}”{sent.orientation !== 'any' ? ` in that shape` : ''}. Try other words
             {sent.orientation !== 'any' ? ', or any shape' : ''}.
           </p>
+        )}
+        {/* Every photo of the pages shown so far was one this search can't offer: there may be more after them. */}
+        {empty && sent && more && (
+          <div className="stock-note faint" data-testid="stock-empty">
+            <p>None of the photos found so far can be added here.</p>
+            {moreButton}
+          </div>
         )}
 
         {photos.length > 0 && (
@@ -330,16 +362,7 @@ export function StockPhotoDialog({
                   );
                 })}
               </ul>
-              {more && (
-                <button
-                  type="button"
-                  className="btn btn-sm stock-more"
-                  onClick={() => sent && void search(sent, paging.page + 1)}
-                  disabled={!!searching || downloading}
-                >
-                  {searching === 'more' ? 'Loading…' : 'Show more photos'}
-                </button>
-              )}
+              {moreButton}
             </div>
             {photo && (
               <aside className="stock-detail" aria-label="Chosen photo" data-testid="stock-detail">

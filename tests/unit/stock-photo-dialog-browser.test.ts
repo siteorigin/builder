@@ -44,6 +44,7 @@ const BRIDGE = `
   window.opened = [];
   window.offline = false;
   window.holds = [];
+  window.thumbs = [];
   const photo = (id, title, creator, extra) => ({
     id, title, creator, creatorUrl: 'https://stocksnap.io/author/' + id, license: 'cc0', licenseVersion: '1.0',
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', landingUrl: 'https://stocksnap.io/photo/' + id,
@@ -56,6 +57,10 @@ const BRIDGE = `
       const held = window.holds.shift();
       if (held) await held;
       if (window.offline) return { ok: false, offline: true, message: 'Stock photos can’t be reached right now. Check your internet connection and try again.' };
+      if (query.q === 'rare')
+        return query.page === 1
+          ? { ok: true, photos: [], total: 21, page: 1, pages: 2 }
+          : { ok: true, photos: [photo('rare-1', 'A heron in the reeds', 'Jo')], total: 21, page: 2, pages: 2 };
       const photos = query.q === 'tea'
         ? [photo('tea-1', 'Green tea in a glass', 'Mei Lin')]
         : query.page === 1
@@ -63,7 +68,11 @@ const BRIDGE = `
           : [photo('coffee-3', 'Latte art', 'Sam')];
       return { ok: true, photos, total: 3, page: query.page, pages: query.q === 'tea' ? 1 : 2 };
     },
-    stockPhotoThumbnail: async () => '${PIXEL}',
+    // Each photo's own thumbnail, told apart by what follows the picture.
+    stockPhotoThumbnail: async (id) => {
+      window.thumbs.push(id);
+      return '${PIXEL}#' + id;
+    },
     cancelStockPhotos: async () => void window.cancels++,
     downloadStockPhoto: async (batch, id) => {
       window.downloads.push([batch, id]);
@@ -155,6 +164,10 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     expect(await page.getByTestId('stock-credit').textContent()).toBe('Photo by Ana Ruiz on StockSnap ');
     expect(await page.getByTestId('stock-license').textContent()).toBe('CC0 1.0, dedicated to the public domain');
     await expect.poll(() => page.locator('.stock-tile img').count()).toBe(2);
+    // Each tile shows its own photo's thumbnail.
+    expect(
+      await page.locator('.stock-tile img').evaluateAll((els) => els.map((el) => (el as unknown as { src: string }).src.split('#')[1]))
+    ).toEqual(['coffee-1', 'coffee-2']);
     await page.getByTestId('stock-credit').getByRole('button', { name: 'Ana Ruiz' }).click();
     await page.getByTestId('stock-license').getByRole('button', { name: 'CC0 1.0' }).click();
     expect(await page.evaluate('window.opened')).toEqual([
@@ -200,6 +213,58 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     await failure.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(tiles).toHaveLength(2);
     expect(await page.getByTestId('stock-failure').count()).toBe(0);
+    // A later page that fails is the page tried again, under the photos already shown.
+    await page.evaluate('window.offline = true');
+    await page.getByRole('button', { name: 'Show more photos' }).click();
+    await expect.poll(() => failure.count()).toBe(1);
+    await page.evaluate('window.offline = false');
+    await failure.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(tiles).toHaveLength(3);
+    expect(await page.evaluate('window.searches.at(-1)')).toEqual({ q: 'coffee', orientation: 'any', page: 2 });
+  });
+
+  it('looks further when the first page has nothing it can offer, and asks once for a thumbnail it has had', async () => {
+    await open();
+    await searchFor('rare');
+    await expect.poll(() => page.getByTestId('stock-empty').textContent()).toContain('None of the photos found so far');
+    // The next page failing is the one tried again, though nothing is shown yet.
+    await page.evaluate('window.offline = true');
+    await page.getByRole('button', { name: 'Show more photos' }).click();
+    await expect.poll(() => page.getByTestId('stock-failure').count()).toBe(1);
+    await page.evaluate('window.offline = false');
+    await page.getByTestId('stock-failure').getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(tiles).toEqual(['A heron in the reeds, by Jo']);
+    // The first photo there is to add is chosen, with its credit.
+    expect(await page.getByTestId('stock-credit').textContent()).toBe('Photo by Jo on StockSnap ');
+    await searchFor('coffee');
+    await expect.poll(() => page.locator('.stock-tile img').count()).toBe(2);
+    await searchFor('tea');
+    await expect.poll(() => page.locator('.stock-tile img').count()).toBe(1);
+    await searchFor('coffee');
+    await expect.poll(() => page.locator('.stock-tile img').count()).toBe(2);
+    expect(await page.evaluate('window.thumbs')).toEqual(['rare-1', 'coffee-1', 'coffee-2', 'tea-1']);
+  });
+
+  it('stops a download and stays on the photo, its shape kept as searched meanwhile', async () => {
+    await open();
+    await searchFor('coffee');
+    await expect.poll(tiles).toHaveLength(2);
+    await page.evaluate('void (window.downloadHold = new Promise((r) => (window.finishDownload = r)))');
+    await page.getByTestId('stock-add').click();
+    await expect.poll(() => page.evaluate('window.downloads.length')).toBe(1);
+    // A shape can't be chosen while a photo is on its way: it would search again.
+    expect(await page.getByRole('combobox', { name: 'Shape' }).isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Stop' }).click();
+    const [[batch]] = await page.evaluate<Array<[string, string]>>('window.downloads');
+    expect(await page.evaluate('window.released')).toEqual([batch]);
+    expect(await page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(1);
+    expect(await page.getByTestId('stock-add').isDisabled()).toBe(false);
+    expect(await page.getByRole('combobox', { name: 'Shape' }).isDisabled()).toBe(false);
+    // The download finishing after it was stopped hands nothing on.
+    await page.evaluate('window.finishDownload()');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.downloaded')).toEqual([]);
+    expect(await page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(1);
   });
 
   it('drops the answer to a search the author has moved on from, and narrows a search by shape at once', async () => {

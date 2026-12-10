@@ -162,6 +162,32 @@ describe('importing a stock photo (#5205)', () => {
     expect(added.altSuggestion).toBeUndefined();
   });
 
+  it('goes with the picture’s web-sized copy', async () => {
+    const { c, s } = await openProject();
+    const big = join(temp('files'), 'A harbour at dawn.png');
+    const raw = await sharp({
+      create: { width: 3000, height: 2000, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 50 } }
+    })
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    writeFileSync(big, raw);
+    const r = await c.importAssets([big], 'image', undefined, undefined, new Map([[big, { source: SOURCE, alt: 'A harbour at dawn' }]]));
+    expect(r.ok).toBe(true);
+    const made = await c.makeWebCopy(r.assetIds[0], { replace: false, opening: c.openingKey! });
+    expect(made.ok).toBe(true);
+    expect(s.state.assets.assets[made.assetId!]).toMatchObject({ stockSource: SOURCE, altSuggestion: 'A harbour at dawn' });
+  }, 60_000);
+
+  it('refuses a credit a live session guest claims', async () => {
+    const { s } = await openProject();
+    const claimed = await s.apply(
+      { operations: [{ type: 'asset.add', asset: { ...picture('a-guest'), stockSource: SOURCE } }] },
+      { label: 'Edit (Sam)', source: 'user', guest: true, guestName: 'Sam' }
+    );
+    expect(claimed.error?.code).toBe('SCOPE_MISMATCH');
+    expect('a-guest' in s.state.assets.assets).toBe(false);
+  });
+
   it('refuses a credit the assistant claims', async () => {
     const { s } = await openProject();
     const claimed = await s.apply(
@@ -243,7 +269,9 @@ describe('a source export’s stock photo credits (#5205)', () => {
         title: undefined,
         creator: '[Click](https://x.example) *me*',
         license: 'pdm',
-        source: 'flickr'
+        licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+        landingUrl: 'https://flickr.com/photos/a b>c',
+        source: '**museum**'
       }
     });
     state.assets.assets.a_own = picture('a_own');
@@ -261,11 +289,16 @@ describe('a source export’s stock photo credits (#5205)', () => {
     expect(text).toBe(stockPhotoCredits(shippedStockPhotos(dest, state)));
     expect(text).toMatch(/^# Stock photo credits\n/);
     expect(text).toContain('public domain');
+    // The Public Domain Mark is said for what it is: a mark, not a dedication.
+    expect(text).toContain('marked with the Public Domain Mark 1.0 as free of known copyright restrictions');
     expect(text).toContain(
       '- `static/assets/a-coffee.jpg`: "A cup of coffee on a wooden table", photo by Ana Ruiz on StockSnap (CC0 1.0). Source: <https://stocksnap.io/photo/coffee-ABC123>. License: <https://creativecommons.org/publicdomain/zero/1.0/>.'
     );
-    // A credit's own words never become Markdown of their own.
-    expect(text).toContain('photo by \\[Click\\]\\(https://x.example\\) \\*me\\* on Flickr (Public Domain Mark 1.0)');
+    // A credit's own words never become Markdown of their own, the collection's name included, and an address is
+    // written as the URL parser writes it, so it never ends its link early.
+    expect(text).toContain(
+      'photo by \\[Click\\]\\(https://x.example\\) \\*me\\* on \\*\\*museum\\*\\* (Public Domain Mark 1.0). Source: <https://flickr.com/photos/a%20b%3Ec>.'
+    );
     expect(text).not.toContain('a-own');
     // A read-only file from an earlier pass is replaced.
     chmodSync(join(dest, STOCK_PHOTO_CREDITS_FILE), 0o444);

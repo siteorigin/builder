@@ -3022,6 +3022,16 @@ export async function writeSamplePicturesNotice(dir: string, state: ProjectState
 export const STOCK_PHOTO_CREDITS_FILE = 'STOCK-PHOTO-CREDITS.md';
 
 /** Text from a photo's credit as Markdown shows it, never as Markdown or HTML of its own. */
+/** An https address as a Markdown autolink holds it, percent-encoded by the URL parser (no space, < or >), or ''. */
+const linkText = (s: string): string => {
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' && !/[\s<>]/.test(u.href) ? u.href : '';
+  } catch {
+    return '';
+  }
+};
+
 const creditText = (s: string) => s.replace(/[\\`*_{}[\]()#+!|<>~]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
 
 /**
@@ -3044,14 +3054,17 @@ export function stockPhotoCredits(photos: readonly AssetRecord[]): string {
     if (!s) return [];
     const title = s.title?.trim() ? `"${creditText(s.title.trim())}", ` : '';
     const by = s.creator?.trim() ? `photo by ${creditText(s.creator.trim())} on ` : 'photo from ';
+    const link = linkText(s.landingUrl);
+    const license = linkText(s.licenseUrl);
     return [
-      `- \`${record.file}\`: ${title}${by}${stockSourceName(s.source)} (${stockLicenseName(s.license, s.licenseVersion)}). ` +
-        `Source: <${s.landingUrl}>. License: <${s.licenseUrl}>.`
+      `- \`${record.file}\`: ${title}${by}${creditText(stockSourceName(s.source))} (${creditText(stockLicenseName(s.license, s.licenseVersion))}).` +
+        (link ? ` Source: <${link}>.` : '') +
+        (license ? ` License: <${license}>.` : '')
     ];
   });
   return `# Stock photo credits
 
-These photos were added with SiteOrigin Builder's stock photo search, from Openverse (https://openverse.org). Each is in the public domain, dedicated under CC0 1.0 or marked with the Public Domain Mark 1.0, so the website may use them without asking or giving credit. The credits are kept here as a record, and as a courtesy to the people who made them.
+These photos were added with SiteOrigin Builder's stock photo search, from Openverse (https://openverse.org). Each was offered free to use: dedicated to the public domain under CC0 1.0, or marked with the Public Domain Mark 1.0 as free of known copyright restrictions. Neither asks for credit. The credits are kept here as a record, and as a courtesy to the people who made them.
 
 ${lines.join('\n')}
 `;

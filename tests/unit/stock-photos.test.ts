@@ -12,6 +12,17 @@ import type { SafeFetch, SafeFetchOptions, SafeFetchResult } from '../../src/mai
 import type { ImageFetcher } from '../../src/main/sources/run';
 import { STOCK_PAGE_SIZE, stockCredit, stockLicenseName, stockSourceName } from '@shared/stock-photos';
 
+// What happens as a downloaded photo is renamed: the moment between its download and its credit being kept.
+const renaming = vi.hoisted(() => ({ hook: null as null | (() => void) }));
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  const rename: typeof real.rename = async (from, to) => {
+    renaming.hook?.();
+    return real.rename(from, to);
+  };
+  return { ...real, default: { ...real, rename }, rename };
+});
+
 // The importer's checks load the media worker's module, which this process stands in for.
 vi.mock('electron', async () => {
   const { InlineMediaWorker } = await import('./inline-media-worker');
@@ -145,7 +156,16 @@ describe('a stock photo search', () => {
     });
     // The file's own address never leaves the main process.
     expect(JSON.stringify(photo)).not.toContain('cdn.stocksnap.io');
-    expect(readStockResult(result({ license: 'pdm' }))?.photo.license).toBe('pdm');
+    // The licence's own deed, whatever address the result gives: the Public Domain Mark never links to CC0's.
+    expect(readStockResult(result({ license: 'pdm' }))?.photo).toMatchObject({
+      license: 'pdm',
+      licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/'
+    });
+    expect(readStockResult(result({ license_url: 'https://example.com/anything' }))?.photo.licenseUrl).toBe(
+      'https://creativecommons.org/publicdomain/zero/1.0/'
+    );
+    // A collection's name is the result's own, never something every object has.
+    expect(readStockResult(result({ source: 'constructor', provider: 'constructor' }))?.photo.sourceName).toBe('Constructor');
     for (const bad of [
       { license: 'by' },
       { license: 'by-sa' },
@@ -155,7 +175,10 @@ describe('a stock photo search', () => {
       { url: undefined },
       { foreign_landing_url: 'http://stocksnap.io/photo/1' },
       { id: '../../etc' },
-      { mature: true }
+      { mature: true },
+      // No collection to credit it to.
+      { source: '', provider: '' },
+      { source: ' - ', provider: undefined }
     ])
       expect(readStockResult(result(bad)), JSON.stringify(bad)).toBeNull();
     // A creator's page that isn't HTTPS is left out, and the credit still names them.
@@ -208,6 +231,48 @@ describe('a stock photo search', () => {
     now += 31_000;
     expect(await stock.search(query)).toMatchObject({ ok: true });
     expect(net.asked).toHaveLength(2);
+  });
+
+  it('waits after too many thumbnails only for thumbnails, and after too many searches only for searches', async () => {
+    let now = 1_000;
+    let busy: 'search' | 'thumb' | null = 'thumb';
+    const tooMany: SafeFetchResult = {
+      ok: false,
+      code: 'http-status',
+      status: 429,
+      message: 'x',
+      host: 'api.openverse.org',
+      redirected: false
+    };
+    const net = network((url) => {
+      const thumb = url.includes('/thumb/');
+      if (busy === (thumb ? 'thumb' : 'search')) return tooMany;
+      return thumb ? ok(Buffer.from([0xff, 0xd8, 0xff]), { sniffed: 'jpeg' }) : json(page([result()]));
+    });
+    const stock = new StockPhotos({ fetch: net.fetch, now: () => now });
+    const query = { q: 'coffee', orientation: 'any', page: 1 } as const;
+    expect(await stock.search(query)).toMatchObject({ ok: true });
+    expect(await stock.thumbnail(ID)).toBeNull();
+    busy = null;
+    // Thumbnails wait their minute; searches go on.
+    expect(await stock.thumbnail(ID)).toBeNull();
+    expect(await stock.search(query)).toMatchObject({ ok: true });
+    now += 61_000;
+    expect(await stock.thumbnail(ID)).toMatch(/^data:image\/jpeg;base64,/);
+    // And the other way about.
+    busy = 'search';
+    expect(await stock.search(query)).toMatchObject({ ok: false, message: expect.stringMatching(/too many searches/) });
+    busy = null;
+    expect(await stock.search(query)).toMatchObject({ ok: false, message: expect.stringMatching(/too many searches/) });
+    expect(await stock.thumbnail(ID)).toMatch(/^data:image\/jpeg;base64,/);
+    expect(net.asked.map((a) => (a.url.includes('/thumb/') ? 'thumb' : 'search'))).toEqual([
+      'search',
+      'thumb',
+      'search',
+      'thumb',
+      'search',
+      'thumb'
+    ]);
   });
 
   it('calls off a search and thumbnails under way once it is canceled', async () => {
@@ -326,19 +391,31 @@ describe('downloading a stock photo', () => {
     const released = new AbortController();
     const stock = new StockPhotos({
       fetch: network(() => json(page([result()]))).fetch,
-      download: {
-        fetchImage: async () => {
-          // Released just as the file arrives.
-          queueMicrotask(() => released.abort());
-          await new Promise((r) => setTimeout(r, 5));
-          return { bytes: body, mime: 'image/jpeg' };
-        }
-      }
+      download: { fetchImage: async () => ({ bytes: body, mime: 'image/jpeg' }) }
     });
     await stock.search({ q: 'coffee', orientation: 'any', page: 1 });
-    const dir = temp();
-    expect(await stock.download('b', ID, dir, released.signal)).toMatchObject({ problem: 'Canceled.' });
+    // Released once the file is down, as it is given its name.
+    renaming.hook = () => released.abort();
+    try {
+      expect(await stock.download('b', ID, temp(), released.signal)).toMatchObject({ problem: 'Canceled.' });
+    } finally {
+      renaming.hook = null;
+    }
     expect(stock['credits'].size).toBe(0);
+  });
+
+  it('forgets a batch’s credit when that batch is released, and keeps the others’', async () => {
+    const body = await jpeg();
+    const stock = new StockPhotos({
+      fetch: network(() => json(page([result(), result({ id: ID2, title: 'Latte art on a flat white' })]))).fetch,
+      download: { fetchImage: async () => ({ bytes: body, mime: 'image/jpeg' }) }
+    });
+    await stock.search({ q: 'coffee', orientation: 'any', page: 1 });
+    const one = await stock.download('one', ID, temp(), new AbortController().signal);
+    const two = await stock.download('two', ID2, temp(), new AbortController().signal);
+    const [a, b] = [one, two].map((g) => ('path' in g ? g.path : ''));
+    stock.release('one');
+    expect(stock.creditsFor([a, b])).toEqual(new Map([[b, expect.objectContaining({ alt: 'Latte art on a flat white' })]]));
   });
 
   it('forgets everything once the editor that searched is gone', async () => {
@@ -382,6 +459,9 @@ describe('a stock photo’s words', () => {
     expect(stockFileName(photo, '.jpg')).toBe('A cup of coffee on a wooden table.jpg');
     expect(stockFileName({ ...photo, title: 'IMG_2231' }, '.jpg')).toBe('StockSnap photo.jpg');
     expect(stockFileName({ ...photo, title: 'Coffee: a / love story?' }, '.png')).toBe('Coffee a love story.png');
+    // Never a name Windows keeps for a device, whatever follows its first dot.
+    expect(stockFileName({ ...photo, title: 'CON. Mountain lake' }, '.jpg')).toBe('Stock photo CON. Mountain lake.jpg');
+    expect(stockFileName({ ...photo, title: 'Aux cables on a desk' }, '.jpg')).toBe('Aux cables on a desk.jpg');
   });
 
   it('credits a photo by its creator, its collection and its licence', () => {
