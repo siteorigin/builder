@@ -690,10 +690,16 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       await page.setContent(
         site(Array.from({ length: 6 }, () => `<section style="height:400px;background:url(${url})"></section>`).join(''))
       );
-      const whole = await capturePage(page, { ...screen, maxHeight: 4000 });
+      // Allowed all it weighs (more than 4 MB at twice its CSS pixels), it is kept whole at the first quality.
+      const whole = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: 64 * 1024 * 1024 });
       expect(whole.height).toBe(whole.pageHeight);
       // The whole page at each quality, as the capture encodes it.
-      const png = await page.screenshot({ fullPage: true, type: 'png' });
+      const png = await page.screenshot({
+        fullPage: true,
+        type: 'png',
+        clip: { x: 0, y: 0, width: screen.width, height: whole.pageHeight },
+        scale: 'device'
+      });
       const at = await Promise.all([80, 72, 64, 56].map((quality) => sharp(png).webp({ quality, effort: 6 }).toBuffer()));
       expect(at[0].length).toBeGreaterThan(at[1].length);
       expect(whole.webp.equals(at[0])).toBe(true);
