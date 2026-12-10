@@ -468,6 +468,23 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       expect(await commit()).toEqual([p('A trap near end'), p('Day Workshop')]);
     });
 
+    it('puts in the words of a paste carrying a section copied in Webflow, and hands the editor no ⌘V meanwhile (#5387)', async () => {
+      const webflow = JSON.stringify({ type: '@webflow/XscpData', payload: { nodes: [{ _id: 'a', type: 'Heading', tag: 'h2', children: [] }] } });
+      await editAt('h', 'Lane');
+      await page.keyboard.press('ControlOrMeta+A');
+      const before = (await messages()).length;
+      await frame.evaluate(`(() => {
+        const key = { key: 'v', code: 'KeyV', bubbles: true, cancelable: true, [navigator.platform.startsWith('Mac') ? 'metaKey' : 'ctrlKey']: true };
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', key));
+        const dt = new DataTransfer();
+        dt.setData('application/json', ${JSON.stringify(webflow)});
+        dt.setData('text/plain', 'Gardens that grow');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      })()`);
+      expect(await commit()).toBe('Gardens that grow');
+      expect((await messages()).slice(before).filter((m) => m.type === 'key')).toEqual([]);
+    });
+
     it('rebuilds markup the browser has not cleaned, keeping only what the text can hold', async () => {
       // A paste event can carry markup straight from another app, unsanitized.
       await editAt('r', 'word');

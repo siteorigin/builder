@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ElementRef, OwnerRef } from '@shared/types';
+import type { ProjectSnapshot } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { listThemes } from '@catalogue/index';
+import { WEBFLOW_LIMITS, WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
+import { ProjectSession } from '../../src/main/project/session';
+import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
+import { readWebflowClipboard } from '../../src/main/webflow-clipboard';
+import { forwardsKey } from '../../src/main/history-keys';
+
+// ⌘V on the canvas, or on the page in the preview frame, with a section copied in Webflow's Designer on the system
+// clipboard (#5387): the editor's own key handling, clipboard and Insert modules, run against a real project session,
+// the app's clipboard and the main process's reading of the system clipboard, behind a stand-in for the preload bridge.
+// The system clipboard is a stand-in too, holding what Chromium puts there when Designer copies (its web custom data).
+const FIXTURES = join(__dirname, 'fixtures/webflow');
+const DESIGNER = readFileSync(join(FIXTURES, 'designer-section.json'), 'utf8');
+const PICKLED = new Uint8Array(readFileSync(join(FIXTURES, 'designer-section.web-custom-data.bin')));
+const CUSTOM = 'electron application/osclipboard;format="org.chromium.web-custom-data"';
+
+/** The system clipboard: one entry, its kinds read as Electron's clipboard reads them. */
+let system: Record<string, Uint8Array | string> = {};
+const board = {
+  read: async () => [{ types: Object.keys(system), getType: async (type: string) => new Blob([system[type] as BlobPart]) }]
+};
+/** Designer copies the fixture's section, as a browser puts it on the clipboard. */
+const copyInWebflow = () => (system = { 'text/plain': 'Gardens that grow with you', [CUSTOM]: PICKLED });
+
+let session: ProjectSession;
+const opening = 'opening#webflow-canvas-paste';
+const dir = '/sites/gardens';
+let app: AppClipboard;
+const clipboardReads = vi.fn(() => readWebflowClipboard(board));
+let pending: Promise<unknown> = Promise.resolve();
+const track = <T>(p: Promise<T>) => ((pending = p), p);
+const bridge = {
+  project: {
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
+      track(session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh)),
+    undo: () => track(session.undo().then(refresh)),
+    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) =>
+      app.copy(
+        () =>
+          key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' }),
+        (r) => (r.ok ? { kind: 'element', dir, projectId: session.state.manifest.projectId } : null)
+      ),
+    copyComponent: (definitionId: string, key: string) =>
+      app.copy(
+        () => (key === opening ? componentCopy(session.state, dir, definitionId) : { ok: false as const, message: 'Closed.' }),
+        (r) => (r.ok ? r.copy : null)
+      ),
+    saveLocalState: async () => {}
+  },
+  // As main answers them (main/index.ts app:heldCopy, edit:webflowClipboard and edit:webflowStamp).
+  app: { heldCopy: () => app.getStamped() },
+  edit: { webflowClipboard: clipboardReads, webflowStamp: () => readWebflowClipboard(board).then((c) => c.stamp) },
+  ai: { stop: async () => {} },
+  platform: 'darwin',
+  on: () => () => {}
+};
+vi.stubGlobal('window', { builder: bridge, addEventListener: () => {}, removeEventListener: () => {} });
+
+interface EditorState {
+  toasts: Array<{ text: string; kind: string }>;
+  snapshot: ProjectSnapshot | null;
+  selection: ElementRef | null;
+  layerSet: unknown;
+  slotTarget: unknown;
+  pageId: string | null;
+  mode: 'edit' | 'preview';
+  definitionMode: unknown;
+  templateMode: unknown;
+  modal: unknown;
+  runStatus: string | null;
+}
+const load = (path: string) => import(/* @vite-ignore */ path);
+let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
+let clipboard: {
+  copySelection: () => boolean;
+  copyComponent: (definitionId: string) => boolean;
+  pasteFromMenu: () => void;
+  restoreHeldCopy: () => void;
+};
+let editor: { handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean };
+let history: {
+  forwardedKeyRuns: (c: Record<string, unknown>, key: string, mod: boolean) => boolean;
+};
+let insert: { webflowPlace: () => { at: unknown } };
+const getState = () => store.getState();
+const setState = (p: Partial<EditorState>) => store.setState(p);
+
+function refresh<T>(r: T): T {
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir
+    } as unknown as ProjectSnapshot
+  });
+  return r;
+}
+
+/** The editor's modules, loaded afresh: an editor window loaded again (restoreHeldCopy) starts from them. */
+async function loadEditor() {
+  const packs = listThemes();
+  vi.resetModules();
+  (await load('../../src/catalogue/index')).registerPacks(packs);
+  store = await load('../../src/renderer/src/store');
+  clipboard = await load('../../src/renderer/src/lib/clipboard');
+  editor = await load('../../src/renderer/src/Editor');
+  history = await load('../../src/renderer/src/lib/history');
+  insert = await load('../../src/renderer/src/lib/webflow-paste');
+}
+
+const dirs: string[] = [];
+beforeEach(async () => {
+  const d = mkdtempSync(join(tmpdir(), 'so-webflow-canvas-paste-'));
+  dirs.push(d);
+  session = await ProjectSession.create(d, createStarterState('business', 'Gardens', false));
+  system = { 'text/plain': 'Nothing of Webflow’s' };
+  app = new AppClipboard(() => readWebflowClipboard(board).then((c) => c.stamp));
+  clipboardReads.mockClear();
+  await loadEditor();
+  setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    slotTarget: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    templateMode: null,
+    modal: null,
+    runStatus: null,
+    mode: 'edit'
+  });
+  refresh(null);
+});
+afterEach(async () => {
+  await pending;
+  await session.close();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+const homeId = () => session.state.site.homePageId;
+const home: () => OwnerRef = () => ({ kind: 'page', id: homeId() });
+const ref = (nodeId: string): ElementRef => ({ owner: home(), instancePath: [], nodeId });
+const roots = () => session.state.pages[homeId()].rootIds;
+const entries = () => session.historyInfo().entries.filter((e) => e.applied);
+const lastToast = () => getState().toasts.at(-1);
+/** Every text on Home, in no particular order. */
+const texts = () =>
+  Object.values(session.state.pages[homeId()].nodes).flatMap((n) => (n.kind === 'text' && typeof n.text === 'string' ? [n.text] : []));
+/** The words the Designer fixture's heading holds, once its section has been pasted. */
+const pastedWebflow = () => texts().some((t) => t.includes('Gardens that grow with you'));
+/** ⌘V, as the editor's key handler hands it on from the canvas and from the preview frame. */
+const pressPaste = () => editor.handleShortcut('v', true, false);
+
+/** Select the first section on Home and Copy it in the editor, then wait for the app to hold it. */
+async function copySection(): Promise<string> {
+  const first = roots()[0];
+  setState({ selection: ref(first) });
+  expect(clipboard.copySelection()).toBe(true);
+  await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Copied /));
+  return first;
+}
+
+/** The section pasted from Webflow: added after the selection as one step, with its own entry and its Undo. */
+async function expectWebflowPasted(before: number) {
+  await vi.waitFor(() => expect(pastedWebflow()).toBe(true));
+  await pending;
+  expect(entries()).toHaveLength(before + 1);
+  expect(entries().at(-1)?.label).toMatch(/^Insert Webflow section/);
+  await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Added Webflow section/));
+}
+
+describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
+  it('adds it from the canvas where Insert puts a section now, as one change with an Undo', async () => {
+    copyInWebflow();
+    const first = roots()[0];
+    setState({ selection: ref(first) });
+    const planned = insert.webflowPlace().at;
+    const count = roots().length;
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await expectWebflowPasted(before);
+    // In a new section of its own just after the selected one, as Insert's Paste from Webflow puts it.
+    expect(planned).toMatchObject({ owner: home(), parentId: null, index: 1 });
+    expect(roots()).toHaveLength(count + 1);
+    expect(roots()[0]).toBe(first);
+    await bridge.project.undo();
+    expect(roots()).toHaveLength(count);
+    expect(pastedWebflow()).toBe(false);
+  });
+
+  it('adds it from the page in the preview frame, whose ⌘V main hands to the editor', async () => {
+    copyInWebflow();
+    // The real key press main sees while the frame has focus, passed on to the editor, which runs it from the page.
+    expect(forwardsKey({ key: 'v', code: 'KeyV', meta: true, ctrl: false, shift: false, alt: false }, '', true)).toBe(true);
+    const page = { editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' };
+    expect(history.forwardedKeyRuns(page, 'v', true)).toBe(true);
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await expectWebflowPasted(before);
+  });
+
+  it('leaves ⌘V in text being edited on the page to the browser’s own paste', async () => {
+    copyInWebflow();
+    // Inline text being edited keeps its keys (the frame's bridge hands on none), and main's press never runs there.
+    const editing = { editor: true, mode: 'edit', inlineEdit: true, frameText: true, overlay: false, focus: 'canvas' };
+    expect(history.forwardedKeyRuns(editing, 'v', true)).toBe(false);
+    // Nor in a field the site's own page has, or in Preview.
+    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false }, 'v', true)).toBe(false);
+    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false, frameText: false, mode: 'preview' }, 'v', true)).toBe(false);
+  });
+
+  it('pastes a Copy made here after the Webflow copy, not the older Webflow copy still on the clipboard', async () => {
+    copyInWebflow();
+    const first = await copySection();
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
+    expect(entries().at(-1)?.label).toMatch(/^Paste /);
+    expect(session.state.pages[homeId()].nodes[roots()[1]]).toMatchObject({ kind: session.state.pages[homeId()].nodes[first].kind });
+  });
+
+  it('pastes a Webflow copy made after the latest Copy here, in its place', async () => {
+    await copySection();
+    copyInWebflow();
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await expectWebflowPasted(before);
+    expect(entries().at(-1)?.label).not.toMatch(/^Paste /);
+  });
+
+  it('tells a component copied before the editor loaded again from a Webflow copy made since', async () => {
+    const placed = session.state.pages[homeId()].nodes[roots()[0]];
+    expect(placed.kind).toBe('instance');
+    copyInWebflow();
+    expect(clipboard.copyComponent((placed as { definitionId: string }).definitionId)).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Copied /));
+    // The editor loads again: the app still holds the component, copied after the Webflow copy.
+    await loadEditor();
+    setState({ toasts: [], selection: null, pageId: homeId(), mode: 'edit', modal: null, runStatus: null });
+    refresh(null);
+    clipboard.restoreHeldCopy();
+    await new Promise((r) => setTimeout(r, 10));
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
+    // Copied in Webflow again since (shared as text this time): that copy is the newer one.
+    system = { 'text/plain': DESIGNER.replace('Gardens that grow with you', 'Gardens that grow with you, again') };
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(texts()).toContain('Gardens that grow with you, again'));
+    await pending;
+    expect(entries()).toHaveLength(before + 1);
+  });
+
+  it('pastes the Copy made here when the clipboard holds nothing of Webflow’s', async () => {
+    await copySection();
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(entries().at(-1)?.label).toMatch(/^Paste /);
+  });
+
+  it('says what holds it while the project is read-only or the AI is making changes, and adds nothing', async () => {
+    copyInWebflow();
+    const before = entries().length;
+    const snap = getState().snapshot!;
+    setState({ snapshot: { ...snap, aiBusy: true } });
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()).toEqual(expect.objectContaining({ text: 'The AI is making changes. You can paste it once it finishes.' })));
+    setState({ snapshot: { ...snap, readOnly: { reason: 'This version is open to look at. Restore it to edit it.' } } as ProjectSnapshot });
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('This version is open to look at. Restore it to edit it.'));
+    expect(entries()).toHaveLength(before);
+    expect(pastedWebflow()).toBe(false);
+  });
+
+  it('says a Webflow copy too large to paste is too large', async () => {
+    system = {
+      'text/plain': `{"type":"@webflow/XscpData","payload":{"nodes":[],"pad":"${'x'.repeat(WEBFLOW_LIMITS.chars)}"}}`
+    };
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()).toEqual(expect.objectContaining({ text: WEBFLOW_TOO_LARGE, kind: 'error' })));
+    expect(entries()).toHaveLength(before);
+  });
+
+  it('leaves ⌘V to the Copy made here in Content mode, where sections are protected, never reading the clipboard', async () => {
+    await copySection();
+    copyInWebflow();
+    const snap = getState().snapshot!;
+    setState({
+      snapshot: { ...snap, state: { ...snap.state, manifest: { ...snap.state.manifest, editingMode: 'content' } } } as ProjectSnapshot
+    });
+    clipboardReads.mockClear();
+    pressPaste();
+    await new Promise((r) => setTimeout(r, 20));
+    await pending;
+    expect(clipboardReads).not.toHaveBeenCalled();
+    expect(pastedWebflow()).toBe(false);
+  });
+
+  it('leaves the menus’ Paste to the Copy made here, which they name', async () => {
+    await copySection();
+    copyInWebflow();
+    const count = roots().length;
+    clipboard.pasteFromMenu();
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
+    expect(clipboardReads).not.toHaveBeenCalled();
+  });
+});
