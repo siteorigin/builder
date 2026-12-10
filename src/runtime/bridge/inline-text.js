@@ -309,7 +309,8 @@ export function carryEdit() {
   if (!e || e.el.isConnected || markMoved(e) || e.composing || bridge.linkEditor || e.nth < 0) return false;
   const all = findAll(e.desc);
   const next = all.length === e.copies ? all[e.nth] : null;
-  if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable')) return false;
+  if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
+    return false;
   if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
   const old = e.el;
   const toolbar = !!bridge.toolbar;
