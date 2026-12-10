@@ -1790,8 +1790,10 @@ controller.onSessionOpened = async (s) => {
     const workspaceKey = controller.openingKey;
     void orchestrator.followSite(s, id).then(
       (conversation) => {
-        if (conversation && workspaceKey && controller.session === s && controller.openingKey === workspaceKey)
-          controller.send('ai:followSite', { workspaceKey, conversation });
+        if (!conversation || !workspaceKey || controller.session !== s || controller.openingKey !== workspaceKey) return;
+        // The one a reload of the editor restores, before the editor has heard of it.
+        controller.saveLocalState({ chatConversation: conversation.id }, workspaceKey);
+        controller.send('ai:followSite', { workspaceKey, conversation });
       },
       () => undefined
     );

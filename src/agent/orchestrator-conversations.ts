@@ -511,33 +511,34 @@ export abstract class ConversationStore {
   /**
    * History put conversation `id`'s design on the site (#5397), or a design that is no conversation's (null): an Undo or
    * Redo of a switch, or Retry finishing one. The editor shows that conversation, and the author's saves are its
-   * branch's already, so nothing is put on the site. A move between conversations asked for before it gives way; one asked
-   * for after it, or a design put on the site meanwhile, wins. The conversation now shown, or null when nothing changed.
+   * branch's already, so nothing is put on the site. A move between conversations asked for before it gives way (its
+   * open is refused); one shown after it began, a later step's, or a design put on the site meanwhile wins. A new
+   * conversation with nothing in it yet stays shown: it has no design of its own, and takes the site's as it is. The
+   * conversation now shown, or null when nothing changed.
    */
   async followSite(session: RunSession, id: string | null): Promise<Conversation | null> {
     if (this.deps.session() !== session) return null;
     const opening = this.opening;
-    const pick = ++this.picks;
+    ++this.picks;
     const mine = {};
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.
     this.following = mine;
     try {
-      const shown = this.conversation;
-      if (id === null) {
-        // One with nothing in it yet stays: it has no design of its own to claim the site.
-        if (!shown || (!shown.messages.length && !this.runThread(shown.id))) return null;
-        this.show(this.freshConversation());
-        return this.conversation;
+      const was = this.conversation;
+      if (!was || (!was.messages.length && !this.runThread(was.id)) || was.id === id) return null;
+      let c: Conversation | null;
+      if (id === null) c = this.freshConversation();
+      else {
+        const dir = this.chatDir();
+        if (!dir || this.gone(id)) return null;
+        c = this.runThread(id) ?? (await this.queueFileChange(() => this.readStoredConversation(dir, id)).catch(() => null));
       }
-      if (shown?.id === id) return null;
-      const dir = this.chatDir();
-      if (!dir || this.gone(id)) return null;
-      const c = this.runThread(id) ?? (await this.queueFileChange(() => this.readStoredConversation(dir, id)).catch(() => null));
-      if (!c || pick !== this.picks || this.deps.session() !== session || this.opening !== opening || this.gone(id)) return null;
-      // Another conversation's design put on the site meanwhile: the conversation shown is that one's.
-      if (session.branchNow && session.branchNow() !== id) return null;
-      this.show(this.read(c));
-      return this.conversation;
+      if (!c || this.following !== mine || this.conversation !== was || this.deps.session() !== session || this.opening !== opening)
+        return null;
+      // Deleted meanwhile, or another conversation's design put on the site: the conversation shown is the site's.
+      if (id !== null && (this.gone(id) || (session.branchNow && session.branchNow() !== id))) return null;
+      this.show(id === null ? c : this.read(c));
+      return c;
     } finally {
       if (this.following === mine) this.following = null;
     }

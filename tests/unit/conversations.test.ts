@@ -2360,6 +2360,33 @@ describe('forking a conversation (#5166)', () => {
       expect(env.session.state.site.name).toBe('In the parent');
     });
 
+    it('still follows an Undo when a conversation asked for meanwhile cannot be opened', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const release = hold(env.orch);
+      expect((await env.session.undo()).ok).toBe(true);
+      const opening = env.orch.openConversation('c_missing');
+      release();
+      await expect(opening).rejects.toThrow();
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      expect(followed).toEqual([env.parent]);
+    });
+
+    it('leaves a new conversation with nothing in it shown, taking whichever design Undo puts back', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const fresh = await env.orch.newConversation();
+      expect((await env.session.undo()).ok).toBe(true);
+      await new Promise((r) => setTimeout(r, 20));
+      expect([env.orch.conversation, followed]).toEqual([fresh, []]);
+      // Sent in it, it goes on the site as it is.
+      expect(await env.orch.send('Make it bold', env.ctx, fresh.id)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the request to finish');
+      expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['In the parent', fresh.id]);
+    });
+
     it('lets a conversation opened while the chat follows an Undo show, with its design', async () => {
       const env = await diverged();
       const followed = follow(env);
@@ -2372,8 +2399,9 @@ describe('forking a conversation (#5166)', () => {
       release();
       expect((await opening).id).toBe(other.id);
       await new Promise((r) => setTimeout(r, 20));
+      // Followed first, as main reads the threads in turn, then opened: the one asked for last is the one shown.
+      expect(followed).toEqual([env.parent]);
       expect(env.orch.conversation?.id).toBe(other.id);
-      expect(followed).toEqual([]);
       expect(env.session.branchNow()).toBe(other.id);
     });
 

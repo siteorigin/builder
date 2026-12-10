@@ -1743,6 +1743,8 @@ describe('checking out a conversation’s design (#5170)', () => {
   it('gives the site back to the conversation a stopped switch left when Retry finds nothing to finish', async () => {
     const { dir, s } = await diverged();
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(open(s, 'c_b')).rejects.toThrow(/ENOSPC/);
     rmSync(join(dir, '.siteorigin', 'journal.json'));
     // What the site keeps whichever design it holds changes meanwhile: its project name, its brief.
@@ -1751,6 +1753,8 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Edited in A');
     expect(ownerOf(s)).toBe('c_a');
+    // The design it held kept: the editor's chat stays as it is (#5397).
+    expect(told).toEqual([]);
   });
 
   it('gives the site, once Retry finishes an Undo of a switch that stopped after its journal, to the conversation it went back to', async () => {
@@ -1776,11 +1780,14 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect((await open(s, 'c_b')).status).toBe('applied');
     expect((await s.undo()).ok).toBe(true);
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(s.redo()).rejects.toThrow(/ENOSPC/);
     expect(ownerOf(s)).toBeNull();
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Branches');
     expect(ownerOf(s)).toBe('c_b');
+    expect(told).toEqual(['c_b']);
     expect(s.branchNow()).toBe('c_b');
   });
 

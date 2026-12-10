@@ -7,8 +7,8 @@ import {
   detachedRun,
   getState,
   memoryRelease,
+  followSite,
   noteUnread,
-  openThread,
   persistChatState,
   persistPlaces,
   projectHistory,
@@ -321,10 +321,8 @@ export function App() {
         else applyAiEvent(e);
       }),
       // History put another conversation's design on the site (#5397): main has that conversation open now, and so does
-      // the chat, over any move between conversations still on its way (main let that one go).
-      api.on('ai:followSite', ({ workspaceKey, conversation }) => {
-        if (getState().snapshot?.workspaceKey === workspaceKey) void openThread(Promise.resolve(conversation), workspaceKey);
-      }),
+      // the chat.
+      api.on('ai:followSite', followSite),
       // An AI request saved a component to the personal library (#1970): an Insert panel open now lists it.
       api.on('library:changed', () => setState({ libraryVersion: getState().libraryVersion + 1 })),
       // The assistant's set_preview (#1405), answered whatever happens: an editor whose code could not be loaded says so,

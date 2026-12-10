@@ -51,6 +51,7 @@ const store = (await load('../../src/renderer/src/store')) as {
   detachedRun: () => Partial<ChatState>;
   showConversation: (fallback: Conversation, opening: string, current: () => boolean) => Promise<void>;
   openThread: (pick: Promise<Conversation>, opening: string) => Promise<boolean>;
+  followSite: (followed: { workspaceKey: string; conversation: Conversation }) => void;
   openRunThread: (id?: string | null) => Promise<boolean>;
   setPageOpener: (open: (pageId: string) => void) => void;
   setEditorOpener: (open: (opening: EditorOpening, still: () => boolean) => void) => void;
@@ -1001,6 +1002,46 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow('Unknown conversation.');
     // Another opening by the time it answers.
     expect(await store.openThread(Promise.resolve(b), 'w0')).toBe(false);
+    expect(store.getState().conversation?.id).toBe('c_a');
+  });
+});
+
+describe('the conversation main follows as History puts its design on the site (#5397)', () => {
+  const time = '2026-12-10T00:00:00.000Z';
+  const a: Conversation = { id: 'c_a', title: 'A', createdAt: time, messages: [] };
+  const b: Conversation = { id: 'c_b', title: 'B', createdAt: time, messages: [] };
+  const c: Conversation = { id: 'c_c', title: 'C', createdAt: time, messages: [] };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('shows at once with no move waiting, and only in the opening it is for', async () => {
+    store.setState({ conversation: b, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.followSite({ workspaceKey: 'w0', conversation: a });
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_b');
+    store.followSite({ workspaceKey: 'w1', conversation: a });
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_a');
+  });
+
+  it('gives way to a move waiting for main that main opens, and shows once one main refuses has failed', async () => {
+    store.setState({ conversation: b, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    // Asked for before main heard of the step, answered after: main opened it after following, so it shows.
+    let answerC!: (c: Conversation) => void;
+    const toC = store.openThread(new Promise<Conversation>((r) => (answerC = r)), 'w1');
+    store.followSite({ workspaceKey: 'w1', conversation: a });
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_b');
+    answerC(c);
+    expect(await toC).toBe(true);
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_c');
+    // Refused, as main refuses an open the step overtook: the conversation main followed shows.
+    let failB!: (e: Error) => void;
+    const toB = store.openThread(new Promise<Conversation>((_, f) => (failB = f)), 'w1');
+    store.followSite({ workspaceKey: 'w1', conversation: a });
+    failB(new Error('Another conversation was opened meanwhile.'));
+    await expect(toB).rejects.toThrow();
+    await settle();
     expect(store.getState().conversation?.id).toBe('c_a');
   });
 });
