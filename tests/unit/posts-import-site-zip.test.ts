@@ -130,17 +130,21 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
 
   it('takes a folder’s spelling only once it is made, and passes over a folder whose name can’t be used', async () => {
     const long = 'a'.repeat(300);
+    // The member whose deeper folder can't be made comes first, and makes `Docs` on its way.
     const { file, stamp } = await zipFile([
-      { name: 'Docs/other.html', data: page('Other') },
       { name: `Docs/${long}/page.html`, data: page('Deep') },
       { name: 'docs/good.html', data: page('Good') },
-      { name: 'index.html', data: page('Home') }
+      { name: 'index.html', data: page('Home') },
+      // A file and a folder whose names a disk that ignores spelling takes as one.
+      { name: 'site', data: Buffer.from('a file') },
+      { name: '\u017fite/page.html', data: page('Page') }
     ]);
     const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
     // `Docs` was made first, so it keeps its spelling; the folder this computer can't make is passed over alone.
-    expect(filesIn(got.dir)).toEqual(['Docs/other.html', 'index.html']);
+    expect(filesIn(got.dir)).toEqual(['index.html', 'site']);
+    expect(readdirSync(got.dir).sort()).toEqual(['Docs', 'index.html', 'site']);
     expect(got.skipped).toEqual([
-      '1 file in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (docs/good.html).',
+      '2 files in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (docs/good.html, \u017fite/page.html).',
       `1 file in the ZIP file whose names can’t be used on this computer (Docs/${long}/page.html).`
     ]);
   });

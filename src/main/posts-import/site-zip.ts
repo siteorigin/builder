@@ -38,6 +38,8 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en
 /** A folder extracted: its name as the ZIP file spells it, and the folders and files made in it, by foldName. */
 interface Folder {
   spelling: string;
+  /** Where it was made. */
+  path: string;
   children: Map<string, Folder>;
   files?: Set<string>;
 }
@@ -105,7 +107,7 @@ export async function extractSiteZip(
     // spelling compares it (foldName), with its spelling: two that differ only so would be one there (a page's folder
     // another page's), so the second is passed over, on every computer alike. A folder is made, and taken, only once
     // it is on the disk.
-    const top: Folder = { spelling: '', children: new Map() };
+    const top: Folder = { spelling: '', path: dir, children: new Map() };
     const unusable: string[] = [];
     /** Why a name can't be given here (EINVAL, too long, `?` on Windows, which says it isn't there), while `dir` is. */
     const nameRefused = async (e: unknown) => {
@@ -121,16 +123,16 @@ export async function extractSiteZip(
       const name = parts.pop()!;
       // Its folders, made one at a time, each where the first of its spellings was made.
       let at = top;
-      let path = dir;
       for (const part of parts) {
-        path = join(path, part);
         const key = foldName(part);
         let next = at.children.get(key);
-        if (next && next.spelling !== part) {
+        // Another spelling of a folder made, or a file's name.
+        if ((next && next.spelling !== part) || at.files?.has(key)) {
           clash.push(rel);
           continue members;
         }
         if (!next) {
+          const path = join(at.path, part);
           try {
             await fs.mkdir(path, { mode: 0o700 });
           } catch (e) {
@@ -141,7 +143,7 @@ export async function extractSiteZip(
             else throw e;
             continue members;
           }
-          next = { spelling: part, children: new Map() };
+          next = { spelling: part, path, children: new Map() };
           at.children.set(key, next);
         }
         at = next;
@@ -151,7 +153,7 @@ export async function extractSiteZip(
         clash.push(rel);
         continue;
       }
-      const target = join(path, name);
+      const target = join(at.path, name);
       // Checked as it was indexed; checked again here, where it is written.
       const inside = relative(dir, target);
       if (!inside || inside.startsWith(`..${sep}`) || inside === '..') {

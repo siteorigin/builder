@@ -215,6 +215,8 @@ describe('identifyImport (#3695)', () => {
     // A folder or file named as Builder's scripts are, holding none, is a hand-made site's.
     const appless = write('appless.zip', await zipEntries([...webflow, { name: '_app/', data: Buffer.alloc(0) }]));
     expect(await identifyImport(appless)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
+    const appFile = write('app-file.zip', await zipEntries([...webflow, { name: '_app', data: Buffer.from('notes') }]));
+    expect(await identifyImport(appFile)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
     // A website SiteOrigin Builder exported, in its folder with an empty one beside it, is still no hand-made one.
     const builder = write(
       'builder.zip',
