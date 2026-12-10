@@ -201,12 +201,15 @@ const REPLACED_BY = [
   'sha1',
   'sha256',
   'size',
+  'filesize',
   'width',
   'height',
   'updatedAt',
   'updated_at',
   'modified',
-  'modifiedAt'
+  'modifiedAt',
+  'modified_on',
+  'uploaded_on'
 ] as const;
 
 /** The values of REPLACED_BY a file's object gives, by name, each text or a number: what says it was replaced. */

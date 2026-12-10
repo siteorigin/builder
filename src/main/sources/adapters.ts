@@ -644,6 +644,58 @@ function directusRefusal(e: unknown, collection: string, sort: string): unknown 
 
 const CHANGED = 'Directus’s records changed while they were read. Sync again';
 
+const SYSTEM_USERS: ReadonlySet<string> = new Set(['user_created', 'user_updated']);
+
+const DIRECTUS_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `f` is a Directus file's own object, not any object that has an `id`. */
+function isDirectusFile(f: Record<string, unknown>): boolean {
+  // Every Directus file has the names it is stored and downloaded under; an object with only an `id` and a `type` may be anyone's.
+  return (
+    typeof f.id === 'string' &&
+    DIRECTUS_UUID.test(f.id) &&
+    typeof f.url !== 'string' &&
+    (typeof f.filename_disk === 'string' || typeof f.filename_download === 'string')
+  );
+}
+
+/** A Directus file as a mapping reads a picture by: its public address (never signed) and what Directus knows of it. */
+function directusFile(base: string, id: string, file: Record<string, unknown> = {}): Record<string, unknown> {
+  const name = typeof file.filename_download === 'string' ? file.filename_download : undefined;
+  return {
+    ...file,
+    id,
+    url: under(base, `assets/${encodeURIComponent(id)}`).href,
+    ...(name ? { filename: name } : {})
+  };
+}
+
+/**
+ * A Directus record as a mapping reads it. A file field holds the file's ID (`fields=*` sends only that) or, when it is
+ * expanded, the file's own object; neither says where the file is. An expanded file gains its public `/assets/{id}`
+ * address under the Directus address (its path prefix kept), so mapping the field reads it as a picture, its
+ * description as the alt text and its size and dates as what tells a replaced file. Every field that holds a file ID, or
+ * a file, is also given under `$files` by its name (`$files.cover`), as that picture: an ID alone says nothing of the
+ * file, so a file put in its place under the same ID is not told from the old one. A record's own key, who made it,
+ * and a `$files` it has of its own are left as they are. Files only a token may read are out of reach: a sync fetches
+ * pictures without the source's credentials.
+ */
+export function directusView(base: string, item: unknown, key: string = 'id'): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  const o = item as Record<string, unknown>;
+  const files: Record<string, unknown> = {};
+  const view: Record<string, unknown> = { ...o };
+  for (const [k, v] of Object.entries(o)) {
+    if (k === key || k === 'id' || k === '$files' || SYSTEM_USERS.has(k)) continue;
+    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) files[k] = directusFile(base, v);
+    else if (v && typeof v === 'object' && !Array.isArray(v) && isDirectusFile(v as Record<string, unknown>)) {
+      const f = v as Record<string, unknown>;
+      files[k] = view[k] = directusFile(base, f.id as string, f);
+    }
+  }
+  return o.$files === undefined && Object.keys(files).length ? { ...view, $files: files } : view;
+}
+
 const directus: SourceAdapter = {
   origin: (config) => originOf(config.url),
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
@@ -718,7 +770,10 @@ const directus: SourceAdapter = {
         keys.add(id);
         last = id;
       }
-      gather(out, fresh);
+      gather(
+        out,
+        fresh.map((item) => directusView(config.url!, item, sort))
+      );
       offset += fresh.length;
     }
   }

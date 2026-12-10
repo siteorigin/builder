@@ -60,7 +60,7 @@ const send = (res: ServerResponse, body: unknown, headers: Record<string, string
 async function run(
   req: Partial<SyncRequest> & Pick<SyncRequest, 'adapter' | 'config'>,
   env: { contentful?: string; sanity?: string } = {}
-): Promise<SyncReply> {
+): Promise<SyncReply & { fetched: string[] }> {
   const fetched: string[] = [];
   const reply = await runSync(
     { id: 1, secrets: {}, known: {}, ...req },
@@ -1235,6 +1235,108 @@ describe('Sanity, Strapi and WordPress sources', () => {
           r.url.searchParams.get('sort') === 'id'
       )
     ).toBe(true);
+  });
+
+  it('Directus: downloads a mapped file field from its public asset address under its path prefix, as an ID or an expanded file', async () => {
+    const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
+    const B = '9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+    let modified = '2026-01-01T00:00:00Z';
+    let uploaded = '2026-01-01T00:00:00Z';
+    const records = () => [
+      { id: 1, title: 'ID', cover: A, other: null, author: null, $files: undefined },
+      {
+        id: 2,
+        title: 'Expanded',
+        cover: null,
+        other: {
+          id: B,
+          type: 'image/png',
+          filename_download: 'b.png',
+          description: 'A cow',
+          filesize: '10',
+          modified_on: modified,
+          uploaded_on: uploaded
+        },
+        author: null
+      },
+      { id: 3, title: 'None', cover: null, other: null, author: { id: A, type: 'image/png', src: 'https://cdn.example/a.png' } }
+    ];
+    const api = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: records().slice(offset, offset + 100), meta: { filter_count: 3 } });
+    });
+    const cms = `${api.origin}/team/cms/`;
+    const at = (id: string) => `${api.origin}/team/cms/assets/${id}`;
+    const sync = (featuredImageUrl: string) =>
+      run({
+        adapter: 'directus',
+        config: { url: cms, resource: 'articles' },
+        mapping: { externalId: 'id', title: 'title', featuredImageUrl }
+      });
+
+    // A file's ID names no address, so it is read as `$files.<field>`, from the public asset address under the path prefix.
+    const byId = await sync('$files.cover');
+    expect(byId.ok).toBe(true);
+    if (!byId.ok) return;
+    expect(byId.fetched).toEqual([at(A)]);
+    expect(byId.records.map((r) => r.featuredImage?.$image.url)).toEqual([at(A), undefined, undefined]);
+    // The picture arrives as bytes, so the entry needs the server no more; none was asked with a token, and no file lookup is made.
+    expect(byId.images).toHaveLength(1);
+    expect(byId.images[0].bytes?.length).toBe(3);
+    expect(api.seen.every((r) => r.headers.authorization === undefined && r.url.pathname === '/team/cms/items/articles')).toBe(true);
+    // An expanded file is read where it is, and by `$files`, with its description as the alt text.
+    const expanded = await sync('other');
+    expect(expanded.ok && expanded.fetched).toEqual([at(B)]);
+    expect(expanded.ok && expanded.records[1].featuredImage?.$image.alt).toBe('A cow');
+    expect(((await sync('$files.other')) as { fetched: string[] }).fetched).toEqual([at(B)]);
+    // An object that merely has an ID and a type is no file: its own address stays.
+    const foreign = await sync('author.src');
+    expect(foreign.ok && foreign.fetched).toEqual(['https://cdn.example/a.png']);
+    // Replacing an expanded file under the same ID, or uploading it again, changes what the picture is known by.
+    const before = expanded.ok ? expanded.records[1].featuredImage?.$image.id : undefined;
+    modified = '2026-02-02T00:00:00Z';
+    const after = await sync('other');
+    expect(after.ok).toBe(true);
+    expect(after.ok && after.records[1].featuredImage?.$image.id).not.toBe(before);
+    uploaded = '2026-03-03T00:00:00Z';
+    const reuploaded = await sync('other');
+    expect(reuploaded.ok).toBe(true);
+    expect(reuploaded.ok && reuploaded.records[1].featuredImage?.$image.id).not.toBe(
+      after.ok ? after.records[1].featuredImage?.$image.id : undefined
+    );
+  });
+
+  it('Directus: never takes a record’s own key or its authors for a file, and keeps a $files it has of its own', async () => {
+    const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
+    const B = '9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+    const records = [
+      { id: A, title: 'Mine', cover: B, user_created: B },
+      { id: B, title: 'Own', cover: A, $files: { caption: 'Kept' } }
+    ];
+    const api = await server((req, res) =>
+      send(res, { data: records.slice(Number(req.url.searchParams.get('offset'))), meta: { filter_count: records.length } })
+    );
+    const sync = (title: string, featuredImageUrl: string) =>
+      run({
+        adapter: 'directus',
+        config: { url: api.origin, resource: 'articles' },
+        mapping: { externalId: 'id', title, featuredImageUrl }
+      });
+    const files = await sync('title', '$files.cover');
+    // The first record's cover is its file; its key is still its key, and the second keeps the `$files` it has.
+    expect(files.ok && files.records.map((r) => r.externalId)).toEqual([A, B]);
+    expect(files.ok && files.fetched).toEqual([`${api.origin}/assets/${B}`]);
+    const authors = await sync('title', '$files.user_created');
+    expect(authors.ok && authors.fetched).toEqual([]);
+    // A record's own `$files` is read as it is, and a file ID beside it is not added to it.
+    records.splice(0, 1);
+    const kept = await run({
+      adapter: 'directus',
+      config: { url: api.origin, resource: 'articles' },
+      mapping: { externalId: 'id', title: '$files.caption', featuredImageUrl: '$files.cover' }
+    });
+    expect(kept.ok && kept.records[0].title).toBe('Kept');
+    expect(kept.ok && kept.fetched).toEqual([]);
   });
 
   it('Directus: signs in with its token, keeps the path it is served under, and asks again from where a capped page ended', async () => {
