@@ -12,7 +12,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { runSeoAudit } from '@pipeline/seo-audit';
 
-const options = { focus: vi.fn() };
+// On screen: a button the sidebar shows (one put away for a table has no boxes and is passed over, #5308).
+const options = { focus: vi.fn(), getClientRects: () => [{}] };
 vi.stubGlobal('window', {
   builder: { project: { saveLocalState: async () => undefined } },
   platform: 'darwin',

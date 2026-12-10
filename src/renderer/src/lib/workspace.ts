@@ -80,3 +80,32 @@ export const rememberPanelBefore = (w: 'seo' | 'site', from: string) => {
 };
 export const panelAfter = (w: 'seo' | 'site') => panelBefore[w];
 export const panelAfterSeo = () => panelAfter('seo');
+
+/**
+ * Whether the sidebar gives its width to the Table view (#5308): while Content's main area shows a collection's entries
+ * as a table, the sidebar's list of the same entries is put away, still mounted and as it was, and comes back with List,
+ * an entry opened, Content's collections, another sidebar view or another workspace. Asked for again (its rail button,
+ * the sidebar's shortcut), it shows beside the table until the table is next shown (sidebarBesideTable).
+ */
+export function entryTableTakesSidebar(s: {
+  entryTableShown: string | null;
+  snapshot: { workspaceKey: string } | null;
+  leftTab: string | null;
+  post: PostRef | null;
+  contentIndex: boolean;
+  workspace: string | null;
+  postView: 'write' | 'preview';
+  mode: 'edit' | 'preview';
+}): boolean {
+  return (
+    !!s.snapshot &&
+    s.entryTableShown === s.snapshot.workspaceKey &&
+    s.leftTab === 'posts' &&
+    !s.post &&
+    !s.contentIndex &&
+    activeWorkspace(s) === 'write'
+  );
+}
+
+/** The sidebar asked for while the Table view has put it away: it shows again beside the table, until that is next shown. */
+export const sidebarBesideTable = { entryTableShown: null };

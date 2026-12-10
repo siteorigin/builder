@@ -1328,12 +1328,16 @@ export function PostsPanel() {
       const now = document.activeElement;
       if (now && now !== document.body && now !== from) return;
       const panel = document.querySelector('.posts-panel');
+      // One put away with the sidebar (a collection shown as a table takes its width: #5308) is passed over.
+      const shown = (el: HTMLElement | null | undefined) => (el && el.getClientRects().length ? el : null);
       (
-        panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
-        panel?.querySelector<HTMLElement>('.posts-empty .btn') ??
+        shown(panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')) ??
+        shown(panel?.querySelector<HTMLElement>('.posts-empty .btn')) ??
         // An empty one's actions are the centre's while it lists it.
-        document.querySelector<HTMLElement>(EMPTY_LIST_ACTIONS) ??
-        panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back')
+        shown(document.querySelector<HTMLElement>(EMPTY_LIST_ACTIONS)) ??
+        // The table in the sidebar's place: its way in.
+        shown(document.querySelector<HTMLElement>('.post-writer-holder:not([hidden]) .entry-table [tabindex="0"]')) ??
+        shown(panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back'))
       )?.focus();
     });
   /** Open a post, once the one being written is saved; never over text that could not be (the writer says why). */

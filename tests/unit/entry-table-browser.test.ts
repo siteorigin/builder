@@ -32,7 +32,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { toggleSidebar, useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { settleEdits } from ${src('renderer/src/lib/leave')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
@@ -62,6 +62,15 @@ const ENTRY = [
   '  change: (op) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [op]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null,',
+  // The opening whose table has the sidebar put away (#5308).
+  '  tableShown: () => useStore.getState().entryTableShown,',
+  '  toggleSidebar: () => toggleSidebar(),',
+  // A new entry begun in the sidebar, its title typed there.
+  "  sidebarDraft: (title) => useStore.setState({ newEntry: { opening: 'w', collectionId: 'team', title, at: 'sidebar', busy: false, id: 99, seq: 1 } }),",
+  // A section's jump to its drafts in Content (#3018).
+  "  askDrafts: () => useStore.setState({ contentRequest: { opening: 'w', collectionId: 'team', kind: 'drafts', seq: 7 } }),",
+  '  request: () => useStore.getState().contentRequest,',
+  '  panels: (p) => useStore.setState(p),',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -557,5 +566,95 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await batches()).toEqual([]);
     await page.keyboard.press('Enter');
     await expect.poll(() => so('post')).toBe(ORDER[0]);
+  });
+
+  it('comes back to the table from an entry by the collection’s crumb, even when the choice could not be kept (#5308)', async () => {
+    // Storage that refuses every write: the table is chosen for this showing only.
+    await page.evaluate(() => {
+      (globalThis as unknown as { Storage: { prototype: { setItem(): void } } }).Storage.prototype.setItem = () => {
+        throw new Error('QuotaExceededError');
+      };
+    });
+    await mount();
+    await toTable();
+    // The sidebar gives the table its width while it shows, and gets it back with List.
+    expect(await so('tableShown')).toBe('w');
+    await page.locator(`tr[data-entry="${ORDER[2]}"] .entry-table-open button`).click();
+    await expect.poll(() => so('post')).toBe(ORDER[2]);
+    expect(await so('tableShown')).toBeNull();
+    await page.locator('.post-crumbs button', { hasText: 'Team' }).click();
+    await grid().waitFor();
+    await expect.poll(() => so('post')).toBeNull();
+    expect(await page.locator('[role="option"]').count()).toBe(0);
+    expect(await so('tableShown')).toBe('w');
+    // Its row's way in has focus, so the keyboard carries on from there.
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: 0, editor: false });
+    await page.getByRole('radio', { name: 'List' }).click();
+    await page.locator('[role="option"]').first().waitFor();
+    expect(await so('tableShown')).toBeNull();
+  });
+
+  it('shows a new entry begun in the sidebar in the table’s list, takes a jump’s drafts, and gives the sidebar back when asked (#5308)', async () => {
+    await mount();
+    await so('sidebarDraft', 'Kiln notes');
+    // The sidebar shows its own form while List shares the pane with it.
+    expect(await page.locator('.entry-list-add').count()).toBe(0);
+    await toTable();
+    await expect.poll(() => page.locator('.entry-list-add input, .entry-list-add textarea').first().inputValue()).toBe('Kiln notes');
+    // A jump to the collection's drafts filters the table, the sidebar being put away.
+    await so('askDrafts');
+    await expect.poll(() => page.getByRole('radio', { name: /^Drafts/ }).getAttribute('aria-checked')).toBe('true');
+    expect(await so('request')).toBeNull();
+    await expect.poll(async () => (await drawnRows()).every((r) => Number(r!.slice(4)) % 25 === 0)).toBe(true);
+    // Asked for (the shortcut, its rail button), the sidebar shows beside the table, its draft back there.
+    await so('toggleSidebar');
+    expect(await so('tableShown')).toBeNull();
+    await expect.poll(() => page.locator('.entry-list-add').count()).toBe(0);
+    await grid().waitFor();
+  });
+
+  it('shows a sidebar hidden before or while the table shows the first time it is asked for again (#5308)', async () => {
+    await mount();
+    await so('panels', { leftTab: null });
+    await toTable();
+    // Hidden before the table came: nothing is put away, so showing the sidebar shows it at once.
+    expect(await so('tableShown')).toBeNull();
+    await so('panels', { leftTab: 'posts' });
+    expect(await so('tableShown')).toBeNull();
+    // Put away by the table, then hidden some other way (its shortcut, a small window giving the right side its room):
+    // nothing is put away any longer, so the next time it is asked for, it shows.
+    await page.getByRole('radio', { name: 'List' }).click();
+    await page.getByRole('radio', { name: 'Table' }).click();
+    expect(await so('tableShown')).toBe('w');
+    await so('panels', { leftTab: null });
+    expect(await so('tableShown')).toBeNull();
+    await so('panels', { leftTab: 'posts' });
+    expect(await so('tableShown')).toBeNull();
+    await grid().waitFor();
+  });
+
+  it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    const cue = (entry: string, col: number) =>
+      cell(entry, col)
+        .locator('.entry-cell-cue')
+        .evaluateAll((els) =>
+          els.map((e) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(e).opacity)
+        );
+    expect(await cue(ORDER[1], role)).toEqual(['0']);
+    await cell(ORDER[1], role).hover();
+    await expect.poll(() => cue(ORDER[1], role)).toEqual(['1']);
+    // By keyboard: the cell moved to says so too.
+    await cell(ORDER[3], role).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toEqual({ entry: ORDER[4], col: role, editor: false });
+    await expect.poll(() => cue(ORDER[4], role)).toEqual(['1']);
+    await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
+    // Synced: nothing is changed here, so no cell says it is.
+    await mount(team(true));
+    await toTable();
+    expect(await cell(ORDER[0], role).locator('.entry-cell-cue').count()).toBe(0);
   });
 });

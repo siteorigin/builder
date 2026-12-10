@@ -16,7 +16,7 @@ import { aiShown, shownDockView } from './right-rail';
 import { canOpenInBrowser, openPreviewInBrowser } from './open-in-browser';
 import { perfMark } from './perf';
 import { runPhase } from './savestate';
-import { activeWorkspace, canvasCovered } from './workspace';
+import { activeWorkspace, canvasCovered, entryTableTakesSidebar } from './workspace';
 import { pageCanvasCovered } from './asset-view';
 
 /**
@@ -84,6 +84,8 @@ export function editorViewMenuSnapshot(
     | 'snapshot'
     | 'remote'
     | 'leftTab'
+    | 'entryTableShown'
+    | 'contentIndex'
     | 'assetsExpanded'
     | 'workspace'
     | 'dockOpen'
@@ -103,7 +105,8 @@ export function editorViewMenuSnapshot(
   const focusing = focusWritingShown(s);
   return {
     target: s.snapshot.workspaceKey,
-    sidebar: s.leftTab !== null && !focusing,
+    // Put away for a collection's Table view (#5308): not showing, and choosing it shows it.
+    sidebar: s.leftTab !== null && !focusing && !entryTableTakesSidebar(s),
     // Checked as the right rail presses its buttons (#2965): what the window shows.
     rightPanel: shownDockView(s) !== null && !focusing,
     ai: aiShown(s) && !focusing,

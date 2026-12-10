@@ -111,6 +111,8 @@ let left: {
   view?: { entryId: string | null; top: number; scroll: number };
   /** The Table view's sort (#5202). */
   sort?: EntrySort | null;
+  /** List or Table, as it was shown: the way back shows it so again, whether or not the choice could be kept (#5308). */
+  shownAs?: EntryView;
 } | null = null;
 // A covered list's place is for showing it again as it was: an entry opened meanwhile (the command menu, the sidebar, a
 // new entry made) is shown by the list starting afresh, never under a find or filter that may leave it out.
@@ -141,9 +143,18 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const [query, setQuery] = useState(back?.query ?? '');
   const [schema, setSchema] = useState(false);
   const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
+  // What a jump from a section on the page asks of the collection's list (#3018), its drafts: shown here as in the
+  // sidebar, which may be put away for the Table view (#5308). Taken once, as the sidebar takes it.
+  const request = useStore((s) => s.contentRequest);
+  useEffect(() => {
+    if (!request || request.opening !== opening || request.collectionId !== collection.settings.id) return;
+    if (getState().contentRequest?.seq === request.seq) setState({ contentRequest: null });
+    setQuery('');
+    setStatus('drafts');
+  }, [request?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   /** List or Table (#5202), as this collection was last shown here. */
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
-  const [shownAs, setShownAs] = useState<EntryView>(() => rememberedEntryView(projectId, collection.settings.id));
+  const [shownAs, setShownAs] = useState<EntryView>(() => back?.shownAs ?? rememberedEntryView(projectId, collection.settings.id));
   const showAs = (to: EntryView) => {
     setShownAs(to);
     rememberEntryView(projectId, collection.settings.id, to);
@@ -188,13 +199,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The row the list showed first when it went, drawn until it is back in its place. */
   const [hold, setHold] = useState(back?.view?.entryId ?? null);
   /** What the list shows now, for where it is when it goes. */
-  const shows = useRef({ opening, id, query, status, focused, sort, tabled });
-  shows.current = { opening, id, query, status, focused, sort, tabled };
+  const shows = useRef({ opening, id, query, status, focused, sort, tabled, shownAs });
+  shows.current = { opening, id, query, status, focused, sort, tabled, shownAs };
   // Covered without an entry opened from it (another workspace, the canvas): where it was is kept for when it shows
   // again. Measured while it is still laid out: the views around it hide after it is gone.
   useLayoutEffect(
     () => () => {
-      const { opening, id, query, status, focused, sort, tabled } = shows.current;
+      const { opening, id, query, status, focused, sort, tabled, shownAs } = shows.current;
       if (!opening || (left && left.opening === opening && left.collectionId === id)) return;
       const s = getState();
       if (
@@ -221,7 +232,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         }
       }
       const inList = !!list && list.contains(document.activeElement);
-      left = { opening, collectionId: id, query, status, entryId: inList ? focused : null, view, sort };
+      left = { opening, collectionId: id, query, status, entryId: inList ? focused : null, view, sort, shownAs };
     },
     []
   );
@@ -376,6 +387,23 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     });
     return () => cancelAnimationFrame(raf);
   }, [shownRows, focused]);
+  // The Table view on screen, with rows to show (an empty collection's start shows none): the sidebar, which lists the
+  // same entries, gives it its width while it does (#5308). Let go of with List, and with this list. Only a sidebar
+  // showing as the table comes is put away: one hidden then, and shown again later, shows beside the table.
+  const wide = tabled && !!state && view.totals.all > 0;
+  useLayoutEffect(() => {
+    if (!opening || !wide || getState().leftTab !== 'posts') return;
+    setState({ entryTableShown: opening });
+    // The sidebar hidden some other way meanwhile (its shortcut, a small window giving its room to the right side):
+    // nothing is put away any longer, so asking for the sidebar again shows it at once.
+    const off = useStore.subscribe((s) => {
+      if (s.entryTableShown === opening && s.leftTab !== 'posts') setState({ entryTableShown: null });
+    });
+    return () => {
+      off();
+      if (getState().entryTableShown === opening) setState({ entryTableShown: null });
+    };
+  }, [opening, wide]);
   if (!state) return null;
 
   const language = state.site.language;
@@ -409,7 +437,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const from = document.activeElement;
     void openInContent(id, entryId).then((opened) => {
       if (!opened) return;
-      if (opening) left = { opening, collectionId: id, query, status, entryId, sort };
+      if (opening) left = { opening, collectionId: id, query, status, entryId, sort, shownAs };
       requestAnimationFrame(() => {
         const now = document.activeElement;
         if (now && now !== document.body && now !== from && now.isConnected) return;

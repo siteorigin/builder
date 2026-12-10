@@ -10,7 +10,7 @@ import {
   type Ref,
   type RefObject
 } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Pencil } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
 import { commitOps, confirmDialog, copyTextAction, getState, markDraft, toast } from '../store';
@@ -876,7 +876,15 @@ export function EntryTable({
                 if (c.editor !== 'boolean') startEdit(r.id, col);
               }}
             >
-              {editingHere ? editor(r, c, editingHere) : <span className="entry-cell-text">{shown(r, c)}</span>}
+              {editingHere ? (
+                editor(r, c, editingHere)
+              ) : (
+                <>
+                  <span className="entry-cell-text">{shown(r, c)}</span>
+                  {/* Changed in place: said on hover and focus, as a field's pencil is (a yes/no's box is its own cue). */}
+                  {editable && c.editor !== 'boolean' && <Pencil className="entry-cell-cue" aria-hidden="true" />}
+                </>
+              )}
             </td>
           );
         })}

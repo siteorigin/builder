@@ -56,7 +56,7 @@ import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
-import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
+import { activeWorkspace, canvasCovered, entryTableTakesSidebar, viewChoice, workspaceFor } from './lib/workspace';
 import { focusWritingShown } from './lib/focus-writing';
 import { chosenLeftTab } from './lib/preview-panels';
 import { holdingWriterPlace } from './lib/writer-place';
@@ -519,7 +519,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
 /** Each side's preferred width, or null while it is closed: the right side's one width while the dock or the AI shows (#3021). */
 function panelPrefs(): PanelPrefs {
   const s = getState();
-  return { left: s.leftTab ? s.leftWidth : null, right: s.dockOpen || (s.aiOpen && aiChatOffered(s)) ? s.rightWidth : null };
+  return {
+    left: s.leftTab && !entryTableTakesSidebar(s) ? s.leftWidth : null,
+    right: s.dockOpen || (s.aiOpen && aiChatOffered(s)) ? s.rightWidth : null
+  };
 }
 
 /** The store's preferred width for each side. */
@@ -908,6 +911,9 @@ export function Editor() {
     };
   }, [reducedMotion]);
   const leftTab = useStore((s) => s.leftTab);
+  // A collection's Table view takes the sidebar's width while it shows the same entries (#5308).
+  const tableWide = useStore(entryTableTakesSidebar);
+  const sidebarShown = !!leftTab && !tableWide;
   const heldWorkspace = useStore((s) => s.workspace);
   const rightTab = useStore((s) => s.rightTab);
   const aiOpen = useStore((s) => s.aiOpen);
@@ -1046,7 +1052,7 @@ export function Editor() {
   if (aiShown) lastRight.current = 'ai';
   else if (dockOpen) lastRight.current = 'right';
   const rightSeam = aiShown ? 'ai' : dockOpen || !aiOffered ? 'right' : lastRight.current;
-  const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
+  const prefs: PanelPrefs = { left: sidebarShown ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
   const shown = fitPanels(windowWidth, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
   // view while its panel shows (#700). The canvas stays loaded under either, out of reach.
@@ -1736,7 +1742,7 @@ export function Editor() {
 
   return (
     <div
-      className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${leftTab ? '' : ' no-sidebar'}${dockOpen || aiShown ? '' : ' no-right'}`}
+      className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${sidebarShown ? '' : ' no-sidebar'}${dockOpen || aiShown ? '' : ' no-right'}`}
       inert={leaving || undefined}
     >
       <Toolbar />
@@ -1879,7 +1885,7 @@ export function Editor() {
         <aside
           id="editor-sidebar"
           className={`side-panel${shown.left < 250 && !assetsWide ? ' narrow' : ''}${assetsWide ? ' assets-wide' : ''}`}
-          style={{ width: shown.left, display: leftTab ? undefined : 'none' }}
+          style={{ width: shown.left, display: sidebarShown ? undefined : 'none' }}
           aria-label="Sidebar"
         >
           {leftTabs.map(({ id: t, label }) => (
@@ -1916,7 +1922,7 @@ export function Editor() {
           ))}
         </aside>
         {/* Assets widened over the canvas has no edge here to drag: it goes back to the sidebar to be resized. */}
-        {!assetsWide && (
+        {!assetsWide && !tableWide && (
           <Seam
             side="left"
             width={shown.left}

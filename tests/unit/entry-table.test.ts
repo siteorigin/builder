@@ -8,6 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
+import { entryTableTakesSidebar } from '../../src/renderer/src/lib/workspace';
 import {
   cellEditable,
   cellPlan,
@@ -110,6 +111,111 @@ describe('the collection table view', () => {
     // An article collection's date is its publication.
     const posts = run(s, [{ type: 'collection.create', collectionId: 'posts' }]).collections.posts;
     expect(entryColumns(posts).find((c) => c.key === 'date')?.label).toBe('Published');
+  });
+
+  it('shows an article’s byline, categories and tags, read here and sorted by their text (#5308)', () => {
+    const s = run(site(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Homes', termId: 'homes' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Advice', termId: 'zz-advice' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Calm', termId: 'calm' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Light', termId: 'light' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        title: 'One',
+        authors: [{ credit: 'Zoe Hart' }],
+        terms: { categories: ['zz-advice'], tags: ['light', 'calm'] }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_two',
+        title: 'Two',
+        authors: [{ credit: 'Ada Lee' }],
+        terms: { categories: ['homes'] }
+      },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_three', title: 'Three', authors: null }
+    ] as EditOperation[]);
+    const posts = s.collections.posts;
+    const cols = entryColumns(posts);
+    expect(cols.map((c) => [c.key, c.label, c.editor])).toEqual([
+      ['title', 'Title', 'text'],
+      ['status', 'Status', 'status'],
+      ['date', 'Published', 'date'],
+      ['author', 'Author', null],
+      ['terms.categories', 'Categories', null],
+      ['terms.tags', 'Tags', null]
+    ]);
+    const at = (key: string) => cols.find((c) => c.key === key)!;
+    const text = (id: string, key: string) => cellText(s, posts, posts.entries[id], at(key));
+    expect(text('en_one', 'author')).toBe('Zoe Hart');
+    expect(text('en_one', 'terms.categories')).toBe('Advice');
+    expect(text('en_one', 'terms.tags')).toBe('Light, Calm');
+    expect(text('en_three', 'author')).toBe('');
+    expect(text('en_three', 'terms.tags')).toBe('');
+    // Changed in the entry's editor, never in place, whoever looks.
+    expect(cellEditable('host', at('author'), posts.entries.en_one)).toBe(false);
+    expect(cellEditable('host', at('terms.tags'), posts.entries.en_one)).toBe(false);
+    expect(cellPlan(s, 'posts', 'en_one', 'author', 'Someone').ok).toBe(false);
+    const rows = entryListView(posts, '', 'all', s.collections).rows;
+    const order = (column: string, dir: 'asc' | 'desc') => sortEntryRows(s, posts, rows, cols, { column, dir }).map((r) => r.id);
+    // By the byline's text, an entry crediting no one last either way.
+    expect(order('author', 'asc')).toEqual(['en_two', 'en_one', 'en_three']);
+    expect(order('author', 'desc')).toEqual(['en_one', 'en_two', 'en_three']);
+    // By the labels, not the terms' IDs ("zz-advice" after "homes").
+    expect(order('terms.categories', 'asc')).toEqual(['en_one', 'en_two', 'en_three']);
+    expect(order('terms.categories', 'desc')).toEqual(['en_two', 'en_one', 'en_three']);
+    // A record has no byline column, credited or not, so its columns never come and go with a credit; the menu has no
+    // groupings until it is given one, which then shows under its name.
+    const credited = run(s, [
+      { type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', authors: [{ credit: 'Chef' }] } as EditOperation
+    ]);
+    expect(entryColumns(credited.collections.menu).some((c) => c.kind === 'author' || c.kind === 'terms')).toBe(false);
+    const grouped = run(credited, [
+      { type: 'collection.createTerm', collectionId: 'menu', taxonomyId: 'categories', label: 'Hot', termId: 'hot' },
+      { type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', terms: { categories: ['hot'] } }
+    ] as EditOperation[]);
+    const menuCols = entryColumns(grouped.collections.menu);
+    expect(menuCols.map((c) => c.key).slice(0, 5)).toEqual(['title', 'status', 'date', 'terms.categories', 'field.dish']);
+    expect(cellText(grouped, grouped.collections.menu, grouped.collections.menu.entries.en_soup, menuCols[3])).toBe('Hot');
+  });
+
+  it('shows Foundation’s Journal with its author, categories and tags beside the title, status and date (#5308)', () => {
+    const s = createStarterState('journal', 'Test Journal', false, 'foundation');
+    const journal = s.collections.journal;
+    const cols = entryColumns(journal);
+    expect(cols.map((c) => c.label)).toEqual(['Title', 'Status', 'Published', 'Author', 'Categories', 'Tags']);
+    const kitchen = Object.values(journal.entries).find((e) => e.title === 'Three questions to ask before you plan a kitchen')!;
+    expect(cols.slice(3).map((c) => cellText(s, journal, kitchen, c))).toEqual(['Hannah Wells', 'Planning', 'Kitchens, Lighting']);
+  });
+
+  it('gives the sidebar’s width to the table only while it shows in Content, with nothing open over it (#5308)', () => {
+    const base = {
+      snapshot: { workspaceKey: 'w' },
+      entryTableShown: 'w',
+      leftTab: 'posts',
+      post: null,
+      contentIndex: false,
+      workspace: 'posts',
+      postView: 'write',
+      mode: 'edit'
+    } as Parameters<typeof entryTableTakesSidebar>[0];
+    expect(entryTableTakesSidebar(base)).toBe(true);
+    // List, another opening's table, another sidebar view, an entry open, the collections, the page: the sidebar shows.
+    expect(entryTableTakesSidebar({ ...base, entryTableShown: null })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, entryTableShown: 'other' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, leftTab: 'pages' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, leftTab: null })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, leftTab: 'layers' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, post: { collectionId: 'menu', entryId: 'en_soup' } })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, contentIndex: true })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, workspace: null })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, workspace: 'seo' })).toBe(false);
+    // A post previewed over the writer, no project open: the sidebar shows.
+    expect(entryTableTakesSidebar({ ...base, postView: 'preview' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, snapshot: null })).toBe(false);
   });
 
   it('says each cell as the entry shows it, a field left out by its default', () => {

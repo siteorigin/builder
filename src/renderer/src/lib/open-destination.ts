@@ -162,7 +162,19 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     // dialog: claimed only as the dialog closes on the way, so a jump that can't go leaves the dialog and its focus be.
     const from = document.activeElement;
     const options = `.posts-panel [data-testid="collection-options-${CSS.escape(dest.collectionId)}"]`;
-    return void openCollectionFromDialog(dest.collectionId, claimDialogFocus).then((opened) => opened && focusWhenShown(options, from));
+    // The sidebar put away for the Table view (#5308): the bar over its entries holds its settings too.
+    return void openCollectionFromDialog(dest.collectionId, claimDialogFocus).then(
+      (opened) =>
+        opened &&
+        focusWhenShown(
+          [
+            options,
+            '.post-writer-holder:not([hidden]) .post-bar-actions .btn',
+            '.post-writer-holder:not([hidden]) .entry-table [tabindex="0"]'
+          ],
+          from
+        )
+    );
   }
   if (dest.kind === 'element') return void showElement(snap.state, dest, sidebar);
   if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest, sidebar);
@@ -575,12 +587,15 @@ export const POST_FIELDS: Record<string, string> = {
  * Focus a control once it shows, within REVEAL_FRAMES frames; nothing when it never does, or once the author has put
  * focus somewhere other than where it was (`from`, gone with its dialog).
  */
-function focusWhenShown(selector: string, from: Element | null) {
+/** The first of `selectors` on screen once it is, in their order: one put away (a hidden sidebar) is passed over. */
+function focusWhenShown(selectors: string | string[], from: Element | null) {
   let frames = 0;
   const step = () => {
     const now = document.activeElement;
     if (now && now !== document.body && now !== from) return;
-    const el = document.querySelector<HTMLElement>(selector);
+    const el = (Array.isArray(selectors) ? selectors : [selectors])
+      .map((s) => document.querySelector<HTMLElement>(s))
+      .find((e) => !!e && e.getClientRects().length > 0);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
     el.focus();
   };
