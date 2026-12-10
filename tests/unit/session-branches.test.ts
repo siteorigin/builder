@@ -406,6 +406,27 @@ describe('design states (#5168)', () => {
     expect(await again.turnDesignState('run_1')).toEqual({ unavailable: 'state-unreadable' });
   });
 
+  it('refuses a fork asked for with its design when its turn’s state is gone, recording nothing, and says which turns are kept (#5173)', async () => {
+    const { dir, s } = await make();
+    for (let i = 0; i <= HISTORY_LIMIT; i++) await s.noteTurnState(`run_${i}`);
+    expect(await s.keptTurnDesigns(['run_0', 'run_1', `run_${HISTORY_LIMIT}`, 'run_never'])).toEqual(
+      new Set(['run_1', `run_${HISTORY_LIMIT}`])
+    );
+    const before = history(dir).branches;
+    const start = await s.forkStart('c_a');
+    await expect(s.forkRecord(start, 'c_a', 'c_old', { runId: 'run_0' }, null, true)).rejects.toThrow(/no longer kept/);
+    await s.forkAbandon(start, 'c_a', 'c_old');
+    expect(history(dir).branches?.c_old).toBeUndefined();
+    expect(history(dir).branches).toEqual(before);
+    // A reply with no run has no state either.
+    const norun = await s.forkStart('c_a');
+    await expect(s.forkRecord(norun, 'c_a', 'c_norun', {}, null, true)).rejects.toThrow(/no longer kept/);
+    await s.forkAbandon(norun, 'c_a', 'c_norun');
+    // One still kept, and the latest reply, record as before.
+    const kept = await fork(s, 'c_a', 'c_kept', { runId: 'run_1' });
+    expect(kept.baseStateRef).toBe(history(dir).turnStates![0].ref);
+  });
+
   it('keeps a branch’s states from a sweep until the branch goes, and then lets go of what only it kept', async () => {
     const { dir, s } = await make();
     await s.ownBranch('c_a');
@@ -1073,6 +1094,20 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect((await open(s, 'c_b')).status).toBe('applied');
     expect(s.state.site.name).toBe('Branches');
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Mid-run');
+  });
+
+  it('forks a conversation read beside another’s request from its own design, never the one on the site (#5173)', async () => {
+    const { dir, s } = await diverged();
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    await rename(s, 'Mid-run', { runId: 'run_1', source: 'ai', history: false });
+    expect((await open(s, 'c_b', { running: { id: 'c_a', title: 'Launch' } })).status).toBe('blocked');
+    // B is open to read while A's request holds the site: a fork of B starts from B's own head.
+    const child = await fork(s, 'c_b', 'c_b_child');
+    expect(siteName(dir, child.baseStateRef!)).toBe('Branches');
+    // A fork of the request's own conversation starts from what it has kept, never its work in progress.
+    const twin = await fork(s, 'c_a', 'c_a_child');
+    expect(siteName(dir, twin.baseStateRef!)).toBe('Edited in A');
+    expect(await s.completeRun('AI: rename')).toBe(true);
   });
 
   it('opens a conversation to be read when its design can’t be put on the site, and says why', async () => {

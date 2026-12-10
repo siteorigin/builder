@@ -7,6 +7,7 @@ import {
   type Conversation,
   type ConversationCheckout,
   type ConversationDesignState,
+  type ConversationForkPoints,
   type ConversationState,
   type ConversationRun,
   type ConversationSummary,
@@ -14,7 +15,7 @@ import {
 } from '@shared/api';
 import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-summary';
 import { byRecentActivity, cleanTitle, CONVERSATION_ID, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
-import { forkOf, forkPoint, readForkOptions } from '@shared/conversation-fork';
+import { forkOf, forkPoint, readForkOptions, settledReplies } from '@shared/conversation-fork';
 import { newId } from '@shared/ids';
 import { normalizeOrganization, type ConversationOrganization } from '@shared/conversation-organization';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
@@ -761,7 +762,7 @@ export abstract class ConversationStore {
     if (!session || !dir) throw new Error('No project open');
     if (session.readOnly) throw new Error(session.readOnly.reason);
     if (typeof id !== 'string' || !CONVERSATION_ID.test(id) || this.gone(id)) throw new Error('Unknown conversation.');
-    const { throughMessageId, title } = readForkOptions(options);
+    const { throughMessageId, title, requireDesign } = readForkOptions(options);
     const { opening, deleted } = this;
     const changed = () => this.deps.session() !== session || this.opening !== opening || !current();
     // Why it can't go now: checked when it is asked for, when its turn comes, and before it is put in place.
@@ -821,8 +822,17 @@ export abstract class ConversationStore {
           const through = fork.messages[fork.messages.length - 1];
           const parentRunId = source.messages.find((m) => m?.id === latest)?.runId ?? null;
           recorded = fork.id;
-          designState = await session.forkRecord(start, id, fork.id, through.id === latest ? null : { runId: through.runId }, parentRunId);
-        }
+          designState = await session.forkRecord(
+            start,
+            id,
+            fork.id,
+            through.id === latest ? null : { runId: through.runId },
+            parentRunId,
+            !!requireDesign
+          );
+        } else if (requireDesign && fork.messages[fork.messages.length - 1]?.id !== forkPoint(source.messages))
+          // With no design state to record, an earlier reply's design can't be had: refused, as the session would.
+          throw new Error('The site’s design at that reply is no longer kept, so the conversation can’t be forked from there.');
         // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
         const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
         try {
@@ -839,6 +849,27 @@ export abstract class ConversationStore {
       if (held) await session.forkAbandon?.(held, id, recorded).catch(() => undefined);
       throw e;
     }
+  }
+
+  /**
+   * Where conversation `id` can be forked from with its design (#5173), read as readConversation reads it, without
+   * opening it: its latest settled reply (from the design it has now), and each earlier one while the design its turn
+   * left is kept.
+   */
+  async forkPoints(id: unknown): Promise<ConversationForkPoints> {
+    const session = this.deps.session();
+    const { conversation } = await this.readConversation(id);
+    const replies = settledReplies(conversation.messages);
+    const latest = replies.at(-1) ?? null;
+    const earlier = replies.slice(0, -1);
+    const runs = earlier.flatMap((r) => (r.runId ? [r.runId] : []));
+    const kept = runs.length && session?.keptTurnDesigns ? await session.keptTurnDesigns(runs) : new Set<string>();
+    if (this.deps.session() !== session) throw new Error('The project changed while its conversation was loading.');
+    const points: ConversationForkPoints['replies'] = {};
+    for (const r of earlier)
+      points[r.id] = r.runId && kept.has(r.runId) ? { available: true } : { available: false, reason: 'history-pruned' };
+    if (latest) points[latest.id] = { available: true };
+    return { latestMessageId: latest?.id ?? null, replies: points };
   }
 
   /**

@@ -853,6 +853,24 @@ export async function turnDesign(session: BranchesHost, runId: string): Promise<
   return manifest ? { ref: turn.ref } : { unavailable: 'state-unreadable' };
 }
 
+/** Why a fork asked for with its design (#5173) was refused: the design its reply's turn left can't be had. */
+export function forkDesignRefusal(why: 'history-pruned' | 'state-unreadable'): string {
+  return why === 'history-pruned'
+    ? 'The site’s design at that reply is no longer kept, so the conversation can’t be forked from there.'
+    : 'The site’s design at that reply couldn’t be read, so the conversation can’t be forked from there.';
+}
+
+/**
+ * Which of chat turns `runIds` still have the design state they left kept (#5173), in turn with the saves queued before
+ * the question: those a fork can start from.
+ */
+export function keptTurnDesigns(session: BranchesHost, runIds: readonly string[]): Promise<Set<string>> {
+  return session.serialize(async () => {
+    const kept = new Set((session.history.turnStates ?? []).map((t) => t.runId));
+    return new Set(runIds.filter((id) => kept.has(id)));
+  }, false);
+}
+
 /**
  * The design state chat turn `runId` left, in turn with the saves queued before the question (see turnDesign).
  */
@@ -870,8 +888,11 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
   return session.serialize(async () => {
     const why = await recordRefusal(session);
     if (why) throw new Error(why);
-    const start: ForkStart = { ref: await session.designStateOf(session.committedDocs()), enrolled: null, checkouts: session.checkouts };
     const owns = session.branchOwner === parentId || session.activeRun?.conversationId === parentId;
+    // A parent the site doesn't hold now (another conversation's design is on it, its own read beside it, #5173) forks
+    // from its own branch's head: the design it has, never the one on the site.
+    const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
+    const start: ForkStart = { ref: head ?? (await session.designStateOf(session.committedDocs())), enrolled: null, checkouts: session.checkouts };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
         session,
@@ -898,7 +919,8 @@ export function forkRecord(
   parentId: string,
   childId: string,
   turn: { runId?: string } | null,
-  parentRunId: string | null
+  parentRunId: string | null,
+  requireDesign = false
 ): Promise<ConversationDesignState> {
   return session.serialize(async () => {
     try {
@@ -906,6 +928,8 @@ export function forkRecord(
       if (why) throw new Error(why);
       const at: TurnDesign =
         turn === null ? { ref: start.ref } : turn.runId ? await session.turnDesign(turn.runId) : { unavailable: 'history-pruned' };
+      // Asked for with its design (#5173): one that can't be had is refused before anything is recorded.
+      if (requireDesign && 'unavailable' in at) throw new Error(forkDesignRefusal(at.unavailable));
       const child: BranchState = 'ref' in at ? { base: at.ref, head: at.ref } : { base: null, head: null };
       const branches = { ...session.history.branches, [childId]: child };
       let enrolled: string | null = null;

@@ -32,6 +32,7 @@ import type {
   ConflictChoice,
   DescribeImageResult,
   ExportNotesConsent,
+  ForkConversationOptions,
   ImportChoices,
   InspectLayoutOptions,
   PostImportChoices,
@@ -3535,6 +3536,16 @@ function registerIpc() {
     if (key !== controller.openingKey) throw new Error(changed);
     return read;
   });
+  // Where a conversation can be forked from with its design (#5173): read as a conversation is, in its own opening.
+  handle('ai:forkPoints', async (id: unknown, key?: unknown) => {
+    const changed = 'The project changed, so the conversation was not read.';
+    if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
+    const points = await orchestrator.forkPoints(id).catch((e: unknown) => {
+      throw key === controller.openingKey ? e : new Error(changed);
+    });
+    if (key !== controller.openingKey) throw new Error(changed);
+    return points;
+  });
   // Renamed or deleted only in the opening of the project the author did it in; a read-only view changes neither.
   handle('ai:renameConversation', (id: string, title: unknown, key?: string) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
@@ -3574,7 +3585,7 @@ function registerIpc() {
   });
   // Forked only in the opening of the project the author asked in (#5166), and answered only while it lasts; a
   // read-only view keeps no conversation. A fork the opening's end overtook is not put in place.
-  handle('ai:forkConversation', (id: string, key: string, options?: { throughMessageId?: string; title?: string }) =>
+  handle('ai:forkConversation', (id: string, key: string, options?: ForkConversationOptions) =>
     forkInOpening(key, {
       openingKey: () => controller.openingKey,
       readOnlyReason,

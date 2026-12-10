@@ -1895,6 +1895,46 @@ describe('forking a conversation (#5166)', () => {
       expect(history(env.dir).branches![fork.id]).toEqual({ base: null, head: null });
     });
 
+    it('says which replies can be forked with their design, and refuses one that can’t when asked for it, making nothing (#5173)', async () => {
+      const env = await setup();
+      env.write(three('c_parent'));
+      // Written by an earlier session: no turn of it has a design kept, but its latest reply forks from the site now.
+      expect(await env.orch.forkPoints('c_parent')).toEqual({
+        latestMessageId: 'm_c_parenta2',
+        replies: {
+          m_c_parenta0: { available: false, reason: 'history-pruned' },
+          m_c_parenta1: { available: false, reason: 'history-pruned' },
+          m_c_parenta2: { available: true }
+        }
+      });
+      const before = env.orch.loadConversations().then((r) => r.list.map((c) => c.id));
+      await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta0', requireDesign: true })).rejects.toThrow(
+        /no longer kept/
+      );
+      expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(await before);
+      // No branch was recorded for it (no History was written at all).
+      const historyFile = join(env.dir, '.siteorigin', 'history', 'history.json');
+      expect(existsSync(historyFile) ? (history(env.dir).branches ?? {}) : {}).toEqual({});
+      // The latest reply always can.
+      const latest = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta2', requireDesign: true });
+      expect(latest.designState?.baseStateRef).toMatch(/^[a-f0-9]{64}$/);
+
+      await expect(env.orch.forkPoints('c_missing')).rejects.toThrow(/Unknown conversation/);
+    });
+
+    it('can fork every reply of a conversation made here from the design its turn left (#5173)', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      await env.ask('Add a footer');
+      const replies = env.stored(id).messages.filter((m) => m.role === 'assistant');
+      expect(await env.orch.forkPoints(id)).toEqual({
+        latestMessageId: replies[1].id,
+        replies: { [replies[0].id]: { available: true }, [replies[1].id]: { available: true } }
+      });
+      const early = await env.orch.forkConversation(id, { throughMessageId: replies[0].id, requireDesign: true });
+      expect(early.designState?.baseStateRef).toMatch(/^[a-f0-9]{64}$/);
+    });
+
     it('lists each fork with its design at a glance when asked for designs (#5171), and none otherwise', async () => {
       const env = await setup();
       const id = await env.ask('Make a launch checklist');
