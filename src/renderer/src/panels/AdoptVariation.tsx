@@ -7,7 +7,7 @@
  * The list is the review main made (api.project.reviewVariation), compared again as the canvas changes while it is
  * open, keeping what is still ticked. A review that moved on before Apply is compared again and says so.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { CircleAlert } from 'lucide-react';
 import type { TokenChange } from '@shared/design-diff';
 import { otherThemeRefusal, type AdoptVariationResult, type VariationReview } from '@shared/variation-adopt';
@@ -192,7 +192,6 @@ export function AdoptVariation({
       subtitle="Tick what to apply to the design on the canvas. The branch stays as it is."
       onClose={onClose}
       busy={busy}
-      wide
       opener={opener}
       footer={footer}
     >
@@ -391,7 +390,7 @@ function Values({ change }: { change: TokenChange }) {
       <span className="adopt-none">none</span>
     ) : (
       <>
-        {change.group === 'color' && <span className="adopt-swatch" style={{ background: v }} aria-hidden="true" />}
+        {change.group === 'color' && <span className="adopt-swatch" style={{ '--chip': v } as CSSProperties} aria-hidden="true" />}
         <span className={family ? undefined : 'mono'}>{family ?? v}</span>
       </>
     );

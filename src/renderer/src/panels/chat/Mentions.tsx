@@ -238,13 +238,24 @@ export function MentionMenu({
                     id={optionId(i)}
                     role="option"
                     aria-selected={i === active}
-                    className={`menu-item mention-row${i === active ? ' focused' : ''}`}
+                    className={`menu-item mention-row${r.mention.kind === 'conversation' ? ' described' : ''}${i === active ? ' focused' : ''}`}
                     onMouseMove={() => i !== active && onHover(i)}
                     onClick={() => onPick(r)}
                   >
                     {r.swatch !== undefined && <TokenSwatch color={r.swatch} />}
-                    <span className="grow">{r.label}</span>
-                    {r.detail && <span className="hint">{r.detail}</span>}
+                    {r.mention.kind === 'conversation' ? (
+                      // A conversation's name is what the author matches: it keeps its line, and how it is related and
+                      // what its design changed go under it rather than cutting it short (#5180).
+                      <span className="menu-text">
+                        <span>{r.label}</span>
+                        {r.detail && <span className="menu-desc">{r.detail}</span>}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="grow">{r.label}</span>
+                        {r.detail && <span className="hint">{r.detail}</span>}
+                      </>
+                    )}
                   </div>
                 );
               })}

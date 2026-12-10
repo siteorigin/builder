@@ -260,8 +260,8 @@ try {
   await stage().waitFor();
   await eventually(async () => assert.equal(await readyCards(), 3), 90000);
   assert.equal(await canvasHas(PLUM), true, 'Bold’s plum on the canvas');
-  // The branch on the canvas has nothing to take onto it.
-  assert.equal(await card(boldId).locator('[data-variations-adopt]').getAttribute('aria-disabled'), 'true');
+  // The branch on the canvas has nothing to take onto it: its card offers no Use, its badge says it is on the canvas.
+  assert.equal(await card(boldId).locator('[data-variations-adopt]').count(), 0);
   const before = heads();
   await use(coastalId, /Apply whole design/);
   await page().getByRole('button', { name: 'Apply design' }).click();

@@ -79,7 +79,8 @@
     --checker-a: #e6e9ee;
     --checker-b: #d3d8df;
     --checker: conic-gradient(var(--checker-b) 25%, var(--checker-a) 0 50%, var(--checker-b) 0 75%, var(--checker-a) 0);
-    --swatch-edge: rgb(0 0 0 / 0.18);
+    /* A colour chip's edge: the text colour at 28%, as the header says, so white and black chips keep their shape. */
+    --swatch-edge: color-mix(in srgb, var(--text) 28%, transparent);
     --text: #1c2742;
     --text-2: #3f4b66;
     --text-3: #5c677d;
@@ -202,7 +203,7 @@
     --border-control: #717d96;
     --checker-a: #9aa2b0;
     --checker-b: #8a93a2;
-    --swatch-edge: rgb(255 255 255 / 0.2);
+    --swatch-edge: color-mix(in srgb, var(--text) 28%, transparent);
     --text: #e7ecf4;
     --text-2: #aeb9ca;
     --text-3: #94a0b3;

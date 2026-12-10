@@ -7,13 +7,19 @@
  * through this context, so the turns themselves stay as they were memoized. Without it (a reply shown elsewhere) the
  * cards are shown alone.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Columns3, GitBranch, MessagesSquare } from 'lucide-react';
-import type { ChatMessage, DesignDirection } from '@shared/api';
+import type { ChatMessage, DesignDirection, RunState } from '@shared/api';
 import { storedDirections, swatchLabel } from '@shared/design-directions';
-import { toast } from '../../store';
+import { toast, useStore } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
+import { Spinner } from '../../components/ui';
 import { directionKey } from '../../lib/design-directions';
+import { runLabel } from '../../lib/conversations';
+import { RunBadge } from './RunBadge';
+
+/** No request going: one object, so the store's selector returns the same value each time it is asked. */
+const NO_RUNS: Record<string, RunState> = {};
 
 export interface TurnDirections {
   /** The conversation branched for each card, by `directionKey`, as the project's conversations list them. */
@@ -88,6 +94,18 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
   const made = actions?.branches.get(key) ?? null;
   const busy = !!actions?.busy.has(key);
   const titleId = `direction-${m.id}-${d.id}`;
+  // Its branch's request while one is filed (#5180): the card says the variation is still being made, as the stage and
+  // the switcher do, rather than offering Open branch as if it were done.
+  const run = useStore((s) => (made ? (Object.values(s.aiRuns ?? NO_RUNS).find((r) => r.conversationId === made) ?? null) : null));
+  const working = made && run ? runLabel(made, run) : null;
+  // Heard once its branch's request ends, as the badge just goes.
+  const wasWorking = useRef(!!working);
+  const [finished, setFinished] = useState(false);
+  useEffect(() => {
+    if (working) setFinished(false);
+    else if (wasWorking.current) setFinished(true);
+    wasWorking.current = !!working;
+  }, [working]);
   const press = () => {
     if (!actions) return;
     if (made) return actions.open(made);
@@ -97,9 +115,16 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
   };
   return (
     <li className="direction" data-direction-id={d.id} aria-labelledby={titleId}>
-      <h4 className="direction-title" id={titleId}>
-        {d.title}
-      </h4>
+      <div className="direction-head">
+        <h4 className="direction-title" id={titleId}>
+          {d.title}
+        </h4>
+        {made && working && <RunBadge id={made} run={run} />}
+        {/* Said aloud as it changes, with the direction's name, in a region that stays put so every change is heard. */}
+        <span className="sr-only" role="status">
+          {made && working ? `${d.title}: ${working}` : finished ? `${d.title}: the AI has finished with this branch` : ''}
+        </span>
+      </div>
       <p className="direction-rationale">{d.rationale}</p>
       <ul className="direction-palette" aria-label={`Colors of ${d.title}`}>
         {d.palette.map((s, i) => (
@@ -126,7 +151,9 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
         <Tooltip
           state={
             made
-              ? `Open the conversation “${d.title}” was branched into`
+              ? working
+                ? `${working}. Open the conversation “${d.title}” was branched into`
+                : `Open the conversation “${d.title}” was branched into`
               : busy
                 ? `“${d.title}” is being branched`
                 : (actions.blocked ?? `Try “${d.title}” as a variation, in a conversation of its own`)
@@ -140,7 +167,7 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
             aria-busy={busy || undefined}
             onClick={press}
           >
-            {made ? <MessagesSquare aria-hidden="true" /> : <GitBranch aria-hidden="true" />}
+            {made ? <MessagesSquare aria-hidden="true" /> : busy ? <Spinner decorative /> : <GitBranch aria-hidden="true" />}
             {made ? 'Open branch' : busy ? 'Branching…' : 'Branch variation'}
           </button>
         </Tooltip>
