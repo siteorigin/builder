@@ -56,15 +56,17 @@ export const isSavedStyleId = (id: unknown): id is string => typeof id === 'stri
 /** The longest name a saved style is given. */
 export const SAVED_STYLE_NAME_MAX = 60;
 
-/** A style's ID as one can be written: a group, a dot and a name. */
-const TOKEN_ID = /^[a-z]+\.[A-Za-z0-9_.-]{1,100}$/;
+/** A style's ID as a theme can write one (main/packs/manifest-schema.ts): dotted lowercase names. */
+const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
 const MAX_OVERRIDES = 400;
 const MAX_CUSTOM = 200;
 const MAX_VALUE = 2000;
 const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations'] as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const isTokenId = (v: unknown): v is string => typeof v === 'string' && TOKEN_ID.test(v);
+const isTokenId = (v: unknown): v is string => typeof v === 'string' && v.length <= 120 && TOKEN_ID.test(v);
+/** One of the author's own styles' IDs, as token.create makes them: never one a theme or the generator could write. */
+const isCustomId = (id: string, group: TokenGroup) => id.length <= 120 && new RegExp(`^${group}\\.custom-[a-z0-9-]+$`).test(id);
 const isGroup = (v: unknown): v is TokenGroup => typeof v === 'string' && (TOKEN_GROUPS as string[]).includes(v);
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 /** Keys a record may have: never one that changes what an object is. */
@@ -89,9 +91,10 @@ function readValue(v: unknown): TokenValue | null {
       if (fl) out.family = fl;
       else if (text(x, 400)) out.family = x;
       else return null;
-    } else if (k === 'weight') {
-      if (typeof x === 'number' && Number.isFinite(x)) out.weight = x;
-      else if (text(x, 20)) out.weight = x;
+    } else if (k === 'weight' || k === 'size' || k === 'lineHeight' || k === 'tracking') {
+      // A number is a value a metric is set to as well (token.set keeps it as given).
+      if (typeof x === 'number' && Number.isFinite(x)) out[k] = x;
+      else if (text(x, k === 'weight' ? 20 : MAX_VALUE)) out[k] = x;
       else return null;
     } else if (text(x, MAX_VALUE)) out[k] = x;
     else return null;
@@ -136,7 +139,8 @@ export function readPresetStyles(v: unknown): PresetStyles | null {
   const custom: TokenDef[] = [];
   const ids = new Set<string>();
   for (const t of v.custom) {
-    if (!isRecord(t) || !isTokenId(t.id) || ids.has(t.id) || !isGroup(t.group) || !text(t.label, 60) || !t.label.trim()) return null;
+    if (!isRecord(t) || !isGroup(t.group) || typeof t.id !== 'string' || !isCustomId(t.id, t.group) || ids.has(t.id)) return null;
+    if (!text(t.label, 60) || !t.label.trim()) return null;
     if (t.description !== undefined && !text(t.description, 200)) return null;
     const value = readValue(t.value);
     if (value === null) return null;

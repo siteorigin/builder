@@ -192,9 +192,11 @@ describe('applying saved styles', () => {
 
   it('lets in a light link that loops through the dark palette until a dark colour it brings breaks the loop', () => {
     // B's dark accent follows its brand; the saved brand follows the accent, and the saved dark accent is a colour.
+    // Its dark brand has no colour of its own, so in the dark palette it follows its light link.
     const b = run(
       fresh(),
       { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', value: null, scheme: 'dark' },
       { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' }, scheme: 'dark' }
     );
     const styles: PresetStyles = {
@@ -204,11 +206,157 @@ describe('applying saved styles', () => {
       colorSchemeMode: 'system',
       darkOverrides: { 'color.accent': '#8ab4f8' }
     };
+    // The light link alone loops through the dark palette.
+    const alone = previewStylePreset(b, { ...styles, darkOverrides: {} });
+    expect(alone.skipped.map((x) => x.id)).toEqual(['color.brand']);
+    expect(alone.skipped[0].reason).toMatch(/loop/);
     const plan = previewStylePreset(b, styles);
     expect(plan.skipped).toEqual([]);
     const after = apply(b, styles).state;
     expect(after.tokens.overrides['color.brand']).toEqual({ token: 'color.accent' });
     expect(after.tokens.darkOverrides?.['color.accent']).toBe('#8ab4f8');
+  });
+
+  it('lets two links in together when each alone loops and together they do not', () => {
+    // Light: focus → accent → surface → brand → muted. Dark (brand and accent following their light links):
+    // border → brand → muted → accent → surface.
+    const b = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.muted' } },
+      { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.surface' } },
+      { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' } },
+      { type: 'token.set', tokenId: 'color.surface', value: { token: 'color.brand' } },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', value: null, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.accent', value: null, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.border', value: { token: 'color.brand' }, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.muted', value: { token: 'color.accent' }, scheme: 'dark' }
+    );
+    const link = (id: string, to: string): PresetStyles => ({
+      overrides: { [id]: { token: to } },
+      themeTokens: { [id]: { group: 'color', label: id } },
+      custom: []
+    });
+    // Brand → focus loops in the light palette, accent → border in the dark one.
+    expect(previewStylePreset(b, link('color.brand', 'color.focus')).skipped).toHaveLength(1);
+    expect(previewStylePreset(b, link('color.accent', 'color.border')).skipped).toHaveLength(1);
+    const both: PresetStyles = {
+      overrides: { 'color.brand': { token: 'color.focus' }, 'color.accent': { token: 'color.border' } },
+      themeTokens: { 'color.brand': { group: 'color', label: 'Brand' }, 'color.accent': { group: 'color', label: 'Accent' } },
+      custom: []
+    };
+    expect(previewStylePreset(b, both).skipped).toEqual([]);
+    const after = apply(b, both).state;
+    expect(after.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
+    expect(after.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
+  });
+
+  it('brings a style with the same light colour but another dark one in beside the site’s own', () => {
+    const a = run(
+      fresh(),
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.custom-sea', value: '#4fd1e4', scheme: 'dark' }
+    );
+    const b = run(
+      fresh(),
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.custom-sea', value: '#002233', scheme: 'dark' }
+    );
+    const plan = previewStylePreset(b, captureStylePreset(a));
+    expect(plan.reused).toEqual([]);
+    const after = apply(b, captureStylePreset(a)).state;
+    expect(after.tokens.darkOverrides?.['color.custom-sea']).toBe('#002233');
+    expect(after.tokens.darkOverrides?.['color.custom-sea-2']).toBe('#4fd1e4');
+    // The same dark colour too is the same style.
+    const same = run(b, { type: 'token.set', tokenId: 'color.custom-sea', value: '#4fd1e4', scheme: 'dark' });
+    expect(previewStylePreset(same, captureStylePreset(a)).reused.map((r) => r.id)).toEqual(['color.custom-sea']);
+  });
+
+  it('points a variable read with a fallback, or as VAR(), at a moved style', () => {
+    const a = run(
+      fresh(),
+      { type: 'token.create', group: 'color', label: 'Line', value: '#0a7a8f' },
+      { type: 'token.create', group: 'border', label: 'Rule', value: '1px solid var(--so-color-custom-line, #000)' },
+      { type: 'token.create', group: 'border', label: 'Edge', value: '2px solid VAR(--so-color-custom-line)' }
+    );
+    const b = run(fresh(), { type: 'token.create', group: 'color', label: 'Line', value: '#ff0000' });
+    const after = apply(b, captureStylePreset(a)).state;
+    expect(custom(after, 'border.custom-rule')?.value).toBe('1px solid var(--so-color-custom-line-2, #000)');
+    expect(custom(after, 'border.custom-edge')?.value).toBe('2px solid VAR(--so-color-custom-line-2)');
+  });
+
+  it('leaves out CSS that reads a style this theme lacks, has as another kind, or that was left out', () => {
+    const styles: PresetStyles = {
+      overrides: {},
+      themeTokens: { 'color.highlight': { group: 'color', label: 'Highlight' }, 'space.md': { group: 'color', label: 'Medium' } },
+      custom: [
+        { id: 'border.custom-glow', label: 'Glow', group: 'border', value: '1px solid var(--so-color-highlight)' },
+        { id: 'border.custom-odd', label: 'Odd', group: 'border', value: '1px solid var(--so-space-md)' }
+      ]
+    };
+    const plan = previewStylePreset(fresh(), styles);
+    expect(plan.added).toEqual([]);
+    const why = Object.fromEntries(plan.skipped.map((x) => [x.id, x.reason]));
+    expect(why['border.custom-glow']).toMatch(/uses "Highlight", which .* doesn't have/);
+    expect(why['border.custom-odd']).toMatch(/different kind of style/);
+
+    // A style reading one the project had no room for is left out with it.
+    let full = fresh();
+    full = run(
+      full,
+      ...Array.from({ length: 200 }, (_, i): EditOperation => ({
+        type: 'token.create',
+        group: 'space',
+        label: `Step ${i}`,
+        value: `${i}px`
+      }))
+    );
+    const capped = previewStylePreset(full, {
+      overrides: { 'shadow.sm': '0 1px 2px var(--so-color-custom-ink)' },
+      themeTokens: { 'shadow.sm': { group: 'shadow', label: 'Small' } },
+      custom: [{ id: 'color.custom-ink', label: 'Ink', group: 'color', value: '#111111' }]
+    });
+    expect(capped.skipped.map((x) => x.id).sort()).toEqual(['color.custom-ink', 'shadow.sm']);
+    expect(capped.skipped.find((x) => x.id === 'shadow.sm')?.reason).toBe('It uses "Ink", which was left out.');
+  });
+
+  it('applies a text style whole, so what the saved one leaves out is cleared, not kept from the site', () => {
+    const a = fresh();
+    expect((effectiveTokens(a).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>).transform).toBeUndefined();
+    const saved = run(a, { type: 'token.set', tokenId: 'text.h1', value: { size: '41px' } });
+    expect((saved.tokens.overrides['text.h1'] as unknown as Record<string, unknown>).transform).toBeUndefined();
+    const b = run(fresh(), { type: 'token.set', tokenId: 'text.h1', value: { transform: 'uppercase', features: '"smcp" 1' } });
+    const after = apply(b, captureStylePreset(saved)).state;
+    const got = after.tokens.overrides['text.h1'] as Record<string, unknown>;
+    expect(got.size).toBe('41px');
+    expect(got.transform ?? 'none').not.toBe('uppercase');
+    expect(got.features).toBeUndefined();
+  });
+
+  it('keeps a metric given as a number, as token.set does', () => {
+    const a = run(fresh(), { type: 'token.set', tokenId: 'text.h1', value: { lineHeight: 1.4, tracking: 0 } });
+    const styles = roundTrip(captureStylePreset(a));
+    expect(styles).not.toBeNull();
+    expect((styles.overrides['text.h1'] as unknown as Record<string, unknown>).lineHeight).toBe(1.4);
+  });
+
+  it('takes only the author’s own style IDs token.create could make', () => {
+    const one = (id: string, group = 'container') =>
+      readPresetStyles({ overrides: {}, themeTokens: {}, custom: [{ id, label: 'X', group, value: '4' }] });
+    expect(one('grid.columns-phone')).toBeNull();
+    expect(one('container.columns')).toBeNull();
+    expect(one('color.custom-x')).toBeNull();
+    expect(one('container.custom-x')).not.toBeNull();
+  });
+
+  it('keeps a toggle palette and font loading when it saves', () => {
+    const s = run(projectA(), { type: 'token.setColorScheme', mode: 'toggle' });
+    const styles = captureStylePreset(s);
+    expect(styles.colorSchemeMode).toBe('toggle');
+    expect(readPresetStyles({ ...styles, fontDisplay: { 'Brand Sans': 'optional' } })?.fontDisplay).toEqual({ 'Brand Sans': 'optional' });
+    expect(readPresetStyles({ ...styles, fontDisplay: { 'Brand Sans': 'sometimes' } })).toBeNull();
   });
 
   it('leaves a dark-palette site’s palettes as they are for saved styles from a site with one', () => {

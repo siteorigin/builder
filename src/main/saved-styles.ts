@@ -44,8 +44,8 @@ export async function findSavedStyle(root: string, id: string): Promise<SavedSty
   }
 }
 
-/** The saved styles, by name, damaged ones left out. */
-export async function listSavedStyles(root: string): Promise<SavedStyle[]> {
+/** The saved styles, by name, damaged ones left out: at most `limit` of them (the list shown), or all (a name check). */
+export async function listSavedStyles(root: string, limit = MAX_LISTED): Promise<SavedStyle[]> {
   let names: string[];
   try {
     names = await fs.readdir(root);
@@ -54,7 +54,7 @@ export async function listSavedStyles(root: string): Promise<SavedStyle[]> {
   }
   const out: SavedStyle[] = [];
   for (const name of names) {
-    if (out.length >= MAX_LISTED) break;
+    if (out.length >= limit) break;
     if (!name.endsWith(SUFFIX)) continue;
     const found = await findSavedStyle(root, name.slice(0, -SUFFIX.length));
     if (found) out.push(found);
@@ -90,7 +90,7 @@ export function saveStyle(
     const name = savedStyleName(input.name);
     if (!name) throw new Error('give them a name.');
     const key = name.toLowerCase();
-    const same = (await listSavedStyles(root)).find((s) => s.name.toLowerCase() === key);
+    const same = (await listSavedStyles(root, Infinity)).find((s) => s.name.toLowerCase() === key);
     const style: SavedStyle = {
       id: same?.id ?? `ss_${randomBytes(12).toString('hex')}`,
       name,
@@ -110,7 +110,7 @@ export function renameSavedStyle(root: string, id: string, name: string): Promis
     const n = savedStyleName(name);
     const style = await findSavedStyle(root, id);
     if (!style || !n) return 'gone';
-    if ((await listSavedStyles(root)).some((s) => s.id !== id && s.name.toLowerCase() === n.toLowerCase())) return 'taken';
+    if ((await listSavedStyles(root, Infinity)).some((s) => s.id !== id && s.name.toLowerCase() === n.toLowerCase())) return 'taken';
     if (style.name !== n) await write(root, { ...style, name: n });
     return 'renamed';
   });

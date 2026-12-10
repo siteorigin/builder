@@ -44,8 +44,10 @@ describe('the personal style library', () => {
     expect((await listSavedStyles(root)).map((s) => s.name)).toEqual(['Alpine', 'Coast brand']);
     expect(await findSavedStyle(root, coast.style.id)).toEqual(coast.style);
 
-    const again = await saveStyle(root, { name: 'coast BRAND', styles, theme });
+    const other = { ...styles, overrides: { 'color.brand': '#222222' } };
+    const again = await saveStyle(root, { name: 'coast BRAND', styles: other, theme });
     expect(again).toMatchObject({ replaced: true, style: { id: coast.style.id, name: 'coast BRAND' } });
+    expect((await findSavedStyle(root, coast.style.id))?.styles.overrides['color.brand']).toBe('#222222');
     expect(await listSavedStyles(root)).toHaveLength(2);
 
     expect(await renameSavedStyle(root, alpine.style.id, 'Coast Brand')).toBe('taken');

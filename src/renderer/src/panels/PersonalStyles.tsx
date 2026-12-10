@@ -35,7 +35,7 @@ function valueText(v: TokenValue | null): string | null {
     .split(',')[0]
     .replace(/["']/g, '')
     .trim();
-  return `${family || 'Inherited font'}, ${v.size}`;
+  return `${family || 'Inherited font'}, ${v.size}, weight ${v.weight}`;
 }
 
 function Value({ v, color }: { v: TokenValue | null; color: boolean }) {
@@ -101,7 +101,9 @@ function Review({ style, plan, theme }: { style: SavedStyle; plan: PresetPlan; t
       )}
       {!plan.changed && (
         <p className="ps-note" role="status">
-          Nothing to apply: this site already has these styles.
+          {plan.skipped.length
+            ? 'Nothing to apply: this site already has the styles it can take, and the rest are left out.'
+            : 'Nothing to apply: this site already has these styles.'}
         </p>
       )}
       {changes.length > 0 && (
@@ -195,10 +197,11 @@ function LibraryRow({
   };
   const remove = async () => {
     setBusy(true);
-    await api.project.removeSavedStyle(style.id).catch(() => 'gone');
+    const r = await api.project.removeSavedStyle(style.id).catch((e: Error) => e);
     setBusy(false);
     libraryChanged();
-    toast(`Removed ${style.name} from your library.`, 'info');
+    if (r instanceof Error) toast(`${style.name} couldn’t be removed from your library: ${r.message}`, 'error');
+    else toast(r === 'removed' ? `Removed ${style.name} from your library.` : `${style.name} was no longer in your library.`, 'info');
   };
   if (mode === 'rename')
     return (
@@ -288,6 +291,7 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
   const plan = useMemo(() => (style ? previewStylePreset(state, style.styles) : null), [state, style]);
   const revision = snap?.revision;
   const readOnly = !!snap?.readOnly;
+  const aiBusy = !!snap?.aiBusy;
   const theme = getTheme(state.site.themeId);
   const save = async () => {
     const opening = snap?.workspaceKey;
@@ -296,6 +300,8 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
     const r = await api.project.saveStyleToLibrary(name, opening).catch((e: Error) => ({ ok: false, message: e.message }) as const);
     setBusy(false);
     if (!r.ok) return toast(r.message ?? 'The styles were not saved to your library.', 'error');
+    // Saved over the one under review: that copy is gone, so it can't be applied from what was shown.
+    if (r.replaced && r.id === chosen) setChosen(null);
     libraryChanged();
     const text = `${r.replaced ? 'Updated' : 'Saved'} ${r.name} in your library. Any project can apply them from Site styles.`;
     say(text);
@@ -320,7 +326,7 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!style || !plan?.changed || busy || readOnly}
+        disabled={!style || !plan?.changed || busy || readOnly || aiBusy}
         onClick={() => void apply()}
         data-saved-style-apply
       >
