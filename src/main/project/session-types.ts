@@ -267,6 +267,16 @@ export interface GeneratedManifest {
   pending?: Record<string, string>;
 }
 
+/**
+ * A variation's draft as ProjectSession.apply checks a batch against it (#5176): the site it holds and its revision,
+ * and, once a batch lands, the state it leaves and the batch's results, for the draft to take.
+ */
+export interface DraftBase {
+  readonly state: ProjectState;
+  readonly revision: number;
+  landed?: { state: ProjectState; results: unknown[] };
+}
+
 export interface CommitOptions {
   label: string;
   source?: 'user' | 'ai' | 'system';

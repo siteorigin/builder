@@ -130,6 +130,7 @@ export interface BranchesHost {
     live?: boolean
   ) => Promise<HistoryFile | null>;
   turnDesign: (runId: string) => Promise<TurnDesign>;
+  runDesignState: (h: HistoryFile, runId: string, conversationId: string | null, docs: ReadonlyMap<string, string>) => Promise<HistoryFile>;
   readonly revision: number;
   state: ProjectState;
   coreOf: (state: ProjectState) => CoreValidation;
@@ -1159,4 +1160,153 @@ export function unpinDesign(session: BranchesHost, pin: DesignPin, sweep = true)
     [...session.designPins].some((p) => p.ref === ref) ||
     Object.values(session.history.branches ?? {}).some((b) => b.head === ref || b.base === ref);
   if (!held(pin.ref) && !session.readOnly) session.sweepSoon();
+}
+
+// -------------------------------------------------------------------------
+// Variations on drafts (#5176)
+// -------------------------------------------------------------------------
+
+/** Said when variations of a conversation can't start because no design of its own can be had. */
+export const VARIATIONS_NO_DESIGN =
+  'The site shows another conversation’s design right now, and this one has none of its own yet, so variations can’t start from it. Try again once the other request finishes.';
+/** Said of a variation whose conversation was deleted, or lost its design, while it was being tried. */
+export const VARIATION_GONE = 'This conversation was deleted while the variation was being tried, so nothing was kept.';
+/** Said of a variation whose conversation's design changed while it was being tried. */
+export const VARIATION_MOVED =
+  'This conversation’s design changed while the variation was being tried, so the variation wasn’t kept. Try it again.';
+/** Said of a variation whose conversation's design was put on the site while it was being tried. */
+export const VARIATION_ON_SITE =
+  'This conversation’s design was put on the site while the variation was being tried, so the variation wasn’t kept. Try it again.';
+
+/**
+ * The design variations of conversation `parentId` start from (#5176), as the reply `runId` that says they are being
+ * tried is added to it: the site as its committed changes leave it while the site is the parent's (the parent becomes a
+ * branch at it, as a fork's parent does, so a change it commits meanwhile is its own), else the parent's own head. Held
+ * from any sweep until the variations are recorded (recordVariations) or given up (forkAbandon), and recorded as the
+ * design state turn `runId` left, so a fork from that reply later starts from it too. Throws, saying why, when the
+ * project can't be written here or the parent has no design to start from.
+ */
+export function variationSeed(session: BranchesHost, parentId: string, runId: string): Promise<ForkStart> {
+  return session.serialize(async () => {
+    const why = await recordRefusal(session);
+    if (why) throw new Error(why);
+    const owns = session.branchOwner === parentId && !session.ownerUnknown;
+    const branch = branchOf(session.history, parentId);
+    let ref: string;
+    let enrolled: string | null = null;
+    if (owns) {
+      ref = await session.designStateOf(session.committedDocs());
+      if (!branch) enrolled = ref;
+    } else {
+      if (!branch?.head) throw new Error(VARIATIONS_NO_DESIGN);
+      if (!(await session.designManifest(branch.head).catch(() => null))) throw new Error(BRANCH_STATE_DAMAGED);
+      ref = branch.head;
+    }
+    const branches = enrolled ? { ...session.history.branches, [parentId]: { base: null, head: enrolled } } : session.history.branches;
+    await installOrUndo(session, withTurnState(withBranches(session.history, branches ?? {}), runId, ref));
+    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts };
+    session.designPins.add(start);
+    return start;
+  });
+}
+
+/**
+ * Record variations `childIds` of conversation `parentId` (#5176), forked as `start` (variationSeed): each a branch whose
+ * base and head are the design they start from. Recorded before their files are written; a variation whose file then
+ * fails is dropped (dropBranches), and so is the parent's branch the seed made (forkAbandon).
+ */
+export function recordVariations(session: BranchesHost, start: ForkStart, childIds: readonly string[]): Promise<void> {
+  return session.serialize(async () => {
+    try {
+      const why = await recordRefusal(session);
+      if (why) throw new Error(why);
+      const branches = { ...session.history.branches };
+      for (const id of childIds) branches[id] = { base: start.ref, head: start.ref };
+      await installOrUndo(session, withBranches(session.history, branches));
+    } finally {
+      session.designPins.delete(start);
+    }
+  });
+}
+
+/** The head of conversation `id`'s branch (#5168), or null when it has no design of its own. */
+export function branchHead(session: BranchesHost, id: string): string | null {
+  return branchOf(session.history, id)?.head ?? null;
+}
+
+/**
+ * A variation's draft (#5176): the site conversation `id`'s branch head holds, every document of it read from History's
+ * blob store (the ones no page shows too, so the draft keeps them as they are when it is committed), as the project
+ * reads its folder with nothing taken from the folder or the open site. Pinned as it is read (DesignPin), until the draft
+ * lets go of it (unpinDesign). Never writes.
+ */
+export function draftSeed(session: BranchesHost, id: string): Promise<BranchSite> {
+  return session.serialize(async (): Promise<BranchSite> => {
+    const ref = branchOf(session.history, id)?.head ?? null;
+    if (!ref) return { ok: false, message: BRANCH_STATE_GONE };
+    const stored = new Map<string, string>();
+    try {
+      const manifest = await session.designManifest(ref);
+      if (!manifest) return { ok: false, message: BRANCH_STATE_DAMAGED };
+      for (const [path, hash] of manifest) stored.set(path, await session.getBlob(hash));
+    } catch {
+      return { ok: false, message: BRANCH_STATE_DAMAGED };
+    }
+    let state: ProjectState;
+    try {
+      state = (await readProject(session.dir, { only: stored })).state;
+    } catch (e) {
+      return { ok: false, message: `That design can’t be worked on: ${(e as Error).message}` };
+    }
+    for (const def of Object.values(state.components))
+      if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
+    let fatal: { message: string } | undefined;
+    try {
+      fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+    } catch {
+      return { ok: false, message: BRANCH_STATE_DAMAGED };
+    }
+    if (fatal) return { ok: false, message: `That design can’t be worked on: ${fatal.message}` };
+    const pin: DesignPin = { ref };
+    session.designPins.add(pin);
+    return { ok: true, ref, state, pin };
+  }, false);
+}
+
+/** How a variation's draft was committed (commitDraft): kept, or why not. `cancelled`: it was no longer wanted. */
+export type DraftCommit = { ok: true; ref: string } | { ok: false; message: string; cancelled?: true };
+
+/**
+ * Keep variation run `runId`'s draft (#5176): its documents (`docs`) stored as a design state, which conversation `id`'s
+ * branch head moves to, and the state the run's turn left. Only while the branch's head is still the design the draft
+ * started from (`startRef`), and the site is not that conversation's (its design put on the site meanwhile is the
+ * author's to edit, which the draft would leave behind): otherwise nothing is kept, and the answer says why. Nothing of
+ * the site changes, nor its History steps or revision. `stillWanted` is asked as its turn comes and just before History
+ * is written: false keeps nothing (`cancelled`).
+ */
+export function commitDraft(
+  session: BranchesHost,
+  id: string,
+  startRef: string,
+  runId: string,
+  docs: ReadonlyMap<string, string>,
+  stillWanted?: () => boolean
+): Promise<DraftCommit> {
+  return session.serialize(async (): Promise<DraftCommit> => {
+    const stopped: DraftCommit = { ok: false, message: 'Stopped.', cancelled: true };
+    if (stillWanted && !stillWanted()) return stopped;
+    const why = await recordRefusal(session);
+    if (why) return { ok: false, message: why };
+    const branch = branchOf(session.history, id);
+    if (!branch) return { ok: false, message: VARIATION_GONE };
+    if (branch.head !== startRef) return { ok: false, message: VARIATION_MOVED };
+    if (session.branchOwner === id) return { ok: false, message: VARIATION_ON_SITE };
+    const next = await session.runDesignState(session.history, runId, id, docs);
+    // Asked again with nothing more awaited before History is written: from there, the variation is kept.
+    if (stillWanted && !stillWanted()) return stopped;
+    if (branchOf(session.history, id)?.head !== startRef || session.branchOwner === id)
+      return { ok: false, message: VARIATION_MOVED };
+    await installOrUndo(session, next);
+    return { ok: true, ref: branchOf(next, id)!.head! };
+  });
 }

@@ -104,6 +104,7 @@ import type {
   Attempt,
   CommitOptions,
   Conflict,
+  DraftBase,
   DroppedRun,
   GeneratedManifest,
   HistoryEntry,
@@ -275,6 +276,11 @@ const namesTemplate = (v: unknown, depth = 0): boolean =>
     Object.values(v as Record<string, unknown>).some((x) => namesTemplate(x, depth + 1)));
 /** Why an edit saved while the AI waits (#1281) waits for the request to end after all, said first. */
 const EARLY_SAVE_WAITS = 'Your edit can be saved once the AI request ends.';
+/** Why a change that is not an AI request's own is refused in a variation's draft (#5176). */
+const DRAFT_REFUSED = 'That change can’t be made in a variation’s draft.';
+/** Why a variation's draft never changes what only the author may allow (#1128, #2048, #2269, #3615), on the site itself. */
+const DRAFT_FORM_ROUTING =
+  'A variation can’t change where a contact form sends, the site’s head code, where Site search sends searches or how the site asks visitors for consent: only the author can allow that, on the site they are working on. Leave it as it is in this variation.';
 
 /**
  * Why the author's held edit (`ops`, made where each field it writes held `base`) cannot be saved while the AI waits
@@ -2038,8 +2044,18 @@ export class ProjectSession extends EventEmitter {
        * batch: no grant, run, idempotency key or held edit goes with it.
        */
       checkOnly?: boolean;
+      /**
+       * A variation's draft (#5176, DraftBase): the batch is checked against the draft as if it were the project, every
+       * refusal answered as it would be, and the state it would leave is handed back in `draft.landed` instead of saved.
+       * Nothing of the project changes, and the AI request holding the project, if any, is not asked about it.
+       */
+      draft?: DraftBase;
     }
   ): Promise<ApplyResult> {
+    // A variation's draft (#5176): every check below reads the draft as the project, and nothing is saved.
+    const draft = opts.draft ?? null;
+    const base = (): ProjectState => draft?.state ?? this.state;
+    const rev = (): number => draft?.revision ?? this.revision;
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
     const routingGrant = opts.formRouting ? this.routingGrants.take(opts.formRouting) : null;
     // A batch the engine can't read is refused at once (#4566): it never waits its turn, or takes the project's files
@@ -2052,14 +2068,14 @@ export class ProjectSession extends EventEmitter {
     } catch {
       return Promise.resolve({
         ok: false,
-        revision: this.revision,
+        revision: rev(),
         error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false }
       });
     }
     const decoding = perf.span('session.validateOperations', { operations: batch.operations.length });
     const read = readOperations(batch.operations);
     decoding();
-    if (!read.ok) return Promise.resolve({ ok: false, revision: this.revision, error: read.error });
+    if (!read.ok) return Promise.resolve({ ok: false, revision: rev(), error: read.error });
     const ops = read.ops;
     // Reading it is the edit's own work too, though done before it waits (edits.queueWait).
     const checkMs = perf.on ? perfNow() - checking : 0;
@@ -2069,42 +2085,62 @@ export class ProjectSession extends EventEmitter {
         'session.apply',
         async (): Promise<ApplyResult> => {
           const refused = opts.guard?.(null);
-          if (refused) return { ok: false, revision: this.revision, error: refused };
-          if (opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
+          if (refused) return { ok: false, revision: rev(), error: refused };
+          // A draft takes an AI request's own changes alone: nothing the editor, a guest, a sync or a review lands.
+          if (
+            draft &&
+            (opts.source !== 'ai' ||
+              opts.asking ||
+              opts.steps ||
+              opts.checkOnly ||
+              opts.sourceSync ||
+              opts.editorialSync ||
+              opts.componentImport ||
+              opts.formRouting ||
+              opts.guest ||
+              opts.guestName ||
+              opts.amendHistory)
+          )
+            return {
+              ok: false,
+              revision: rev(),
+              error: { code: 'SCOPE_MISMATCH', message: DRAFT_REFUSED, recoverable: false }
+            };
+          if (!draft && opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
             const prior = this.idempotency.get(opts.idempotencyKey)!;
             if (prior.fingerprint === fingerprint) return prior.result;
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'INVALID_ARGUMENT', message: 'That tool call ID was already used for a different request.', recoverable: true }
             };
           }
-          if (opts.runId && this.activeRun?.id !== opts.runId)
+          if (!draft && opts.runId && this.activeRun?.id !== opts.runId)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'CANCELLED', message: 'That AI request is no longer running.', recoverable: false }
             };
           const asking = opts.asking && !opts.runId && opts.source !== 'ai' ? opts.asking : null;
           if (opts.asking && (!asking || this.activeRun?.id !== asking.runId))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'CANCELLED', message: 'The AI request is no longer waiting for your answer.', recoverable: true }
             };
-          if (this.activeRun && opts.runId !== this.activeRun.id && !asking)
+          if (!draft && this.activeRun && opts.runId !== this.activeRun.id && !asking)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
             };
-          if (batch.expectedRevision !== undefined && batch.expectedRevision !== this.revision)
+          if (batch.expectedRevision !== undefined && batch.expectedRevision !== rev())
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'STALE_REVISION',
-                message: `Expected revision ${batch.expectedRevision} but the project is at ${this.revision}. Read the latest state and try again.`,
+                message: `Expected revision ${batch.expectedRevision} but the project is at ${rev()}. Read the latest state and try again.`,
                 recoverable: true
               }
             };
@@ -2112,11 +2148,11 @@ export class ProjectSession extends EventEmitter {
           if (blocked) return blocked;
           // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
           // collection's entries alone (sourceSyncRefusal), which is content.
-          const protectedDesign = opts.sourceSync ? null : contentModeRefusal(this.state, ops);
+          const protectedDesign = opts.sourceSync ? null : contentModeRefusal(base(), ops);
           if (protectedDesign)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: protectedDesign.message, recoverable: true }
             };
           // A batch saved as steps is the editor's own, with a key for each of its operations, made at the revision it was
@@ -2138,7 +2174,7 @@ export class ProjectSession extends EventEmitter {
           )
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'INVALID_ARGUMENT', message: 'That change could not be saved as separate steps.', recoverable: false }
             };
           // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
@@ -2146,9 +2182,9 @@ export class ProjectSession extends EventEmitter {
           if (asking) {
             const refusal =
               'imports' in asking
-                ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops)
-                : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
-            if (refusal) return { ok: false, revision: this.revision, error: refusal };
+                ? answerImportRefusal(base(), this.activeRun!.beforeState, ops)
+                : heldRefusal(base(), this.activeRun!.beforeState, ops, asking.base);
+            if (refusal) return { ok: false, revision: rev(), error: refusal };
           }
           // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
           const importing = ops.some((o) => o.type === 'component.import');
@@ -2157,7 +2193,7 @@ export class ProjectSession extends EventEmitter {
           if (importing && (opts.source === 'ai' || opts.runId) && !opts.componentImport)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message: 'Only the editor can import a component package. Ask the user to import it from the component library.',
@@ -2172,7 +2208,7 @@ export class ProjectSession extends EventEmitter {
           )
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'INVALID_ARGUMENT',
                 message: 'A component package is imported as a change of its own, with only its images.',
@@ -2192,9 +2228,9 @@ export class ProjectSession extends EventEmitter {
             // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
             // an earlier operation of the batch may install or refresh one.
             if (ops.some((o) => o.type === 'theme.apply')) {
-              const targets = new Set([this.state.site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
+              const targets = new Set([base().site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
               const switching = [
-                ...Object.values(this.state.components).filter((d) => d.owner === 'theme'),
+                ...Object.values(base().components).filter((d) => d.owner === 'theme'),
                 ...listThemes()
                   .filter((t) => targets.has(t.id))
                   .flatMap((t) => t.components)
@@ -2216,7 +2252,7 @@ export class ProjectSession extends EventEmitter {
           if (opts.sourceSync && opts.source === 'ai')
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false }
             };
           const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
@@ -2224,7 +2260,7 @@ export class ProjectSession extends EventEmitter {
           if ((opts.sourceSync || opts.editorialSync) && opts.stillWanted && !opts.stillWanted())
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'CANCELLED',
                 message: opts.sourceSync ? 'The sync was stopped.' : 'The decision was stopped.',
@@ -2232,7 +2268,7 @@ export class ProjectSession extends EventEmitter {
               }
             };
           if (syncRefusal)
-            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };
+            return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };
           // A contributor's proposal lands only as the host's own decision, from the main process: never an AI run's batch,
           // a guest's, a sync's or steps of an edit, and only the entry and pictures it was granted.
           if (opts.editorialSync) {
@@ -2246,9 +2282,9 @@ export class ProjectSession extends EventEmitter {
               opts.guard ||
               opts.steps
                 ? 'Only the host’s decision lands a contributor’s proposal.'
-                : editorialSyncRefusal(this.state, ops, opts.editorialSync);
+                : editorialSyncRefusal(base(), ops, opts.editorialSync);
             if (editorial)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: editorial, recoverable: false } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: editorial, recoverable: false } };
           }
           const context = {
             clipboards: this.clipboards,
@@ -2260,54 +2296,54 @@ export class ProjectSession extends EventEmitter {
             author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const),
             ...(opts.guest || opts.guestName ? { guest: true } : {})
           };
-          const code = opts.codeAllowed === false ? developerModeRefusal(this.state, ops, context) : null;
+          const code = opts.codeAllowed === false ? developerModeRefusal(base(), ops, context) : null;
           if (code)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: `${code} Turn on Developer mode in Settings to work with code.`, recoverable: true }
             };
           // Paste places what the editor copied; an AI run never sends it.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true }
             };
           // A lock is the author's (#2404): only the editor locks or unlocks a section, never an AI run.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setLocked'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.', recoverable: true }
             };
           // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
           // as its brief tool composed, when the author asked (#1407).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {
             const refused = opts.briefWrite
-              ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief)
+              ? briefWriteRefusal(ops, opts.briefWrite, base().brief)
               : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
             if (refused)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // The site's author directory (#4325): a run changes it only as its author tool or replace_site_text composed (#4332).
           if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp)) {
             const refused = authorWriteRefusal(ops, opts.authorWrite);
             if (refused)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // Project health's rules (#4553) are the team's choice of what to be told about: changed in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'health.setRule'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'Project health checks can only be changed in the editor.', recoverable: true }
             };
           // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'The handover note can only be changed in the editor.', recoverable: true }
             };
           // The project's to-do list is the author's (#1927): the assistant changes it only as its task tool composed, when
@@ -2317,42 +2353,42 @@ export class ProjectSession extends EventEmitter {
               ? taskWriteRefusal(ops, opts.taskWrite)
               : 'The project’s to-do list can only be changed in the editor, or with update_project_tasks when the author asks for it.';
             if (refused)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
           // mapping or converter the assistant's source tool tested (#680), as it tested it.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
             const refused = opts.sourceConnect
-              ? sourceConnectRefusal(ops, opts.sourceConnect, this.state.sources)
+              ? sourceConnectRefusal(ops, opts.sourceConnect, base().sources)
               : opts.sourceRemove
-                ? sourceRemoveRefusal(ops, opts.sourceRemove, this.state.sources)
+                ? sourceRemoveRefusal(ops, opts.sourceRemove, base().sources)
                 : opts.sourceWrite
-                  ? sourceWriteRefusal(ops, opts.sourceWrite, this.state.sources)
+                  ? sourceWriteRefusal(ops, opts.sourceWrite, base().sources)
                   : 'External sources can only be changed in the editor.';
             if (refused)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store, apart
           // from the one change an assistant's Shopify tool composed once it tested the demo store or read the product (#3222).
           if ((opts.source === 'ai' || opts.runId) && (ops.some(isShopifyOp) || opts.shopifyWrite)) {
             const refused = opts.shopifyWrite
-              ? shopifyGrantRefusal(this.state, ops, opts.shopifyWrite)
+              ? shopifyGrantRefusal(base(), ops, opts.shopifyWrite)
               : 'The site’s Shopify connection can only be changed in Site settings > Shopify.';
             if (refused)
-              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // A product or collection an assistant's batch names is one its bind tool read from the store, or one the project
           // has already (#3222): never one the model made up.
           if (opts.source === 'ai' || opts.runId) {
             const made = unverifiedShopifyBindings(
-              this.state,
+              base(),
               ops,
               opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined
             );
             if (made.length)
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'SCOPE_MISMATCH',
                   message: `The ${made[0].kind} “${made[0].handle.slice(0, 80)}” was not read from the connected Shopify store. Choose it with bind_shopify_${made[0].kind === 'product' ? 'product' : 'collection'}, which looks it up first, or copy one a placement on this site already shows.`,
@@ -2365,13 +2401,13 @@ export class ProjectSession extends EventEmitter {
           // shared/collection-grant). Any other collection change
           // is the editor's.
           const ai = opts.source === 'ai' || !!opts.runId;
-          const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
+          const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, base().collections) : null;
           if (granted)
-            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
+            return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
           if (ai && !opts.collectionWrite && !opts.sourceSync && ops.some(isCollectionOperation))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message:
@@ -2388,7 +2424,7 @@ export class ProjectSession extends EventEmitter {
           const inLayouts =
             ai && !opts.collectionWrite && ops.some(reachesLayouts)
               ? walkOperations(
-                  this.state,
+                  base(),
                   ops,
                   (draft, o) => {
                     if (
@@ -2405,12 +2441,12 @@ export class ProjectSession extends EventEmitter {
                 )
               : null;
           if (inLayouts)
-            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
+            return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
           // A library image's file is only ever one the importer checked and wrote.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.',
@@ -2421,14 +2457,14 @@ export class ProjectSession extends EventEmitter {
           if (opts.source !== 'system' && ops.some((o) => o.type === 'asset.fillAlt' && o.pending))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.', recoverable: true }
             };
           // Alt text a bulk run wrote is the author's to accept, in its review (#4266).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.fillAlt'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message:
@@ -2440,7 +2476,7 @@ export class ProjectSession extends EventEmitter {
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.convert'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message: 'Only the editor can convert an image. Ask the user to do it in Assets, with Convert format.',
@@ -2451,7 +2487,7 @@ export class ProjectSession extends EventEmitter {
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message: 'Only the editor can crop or turn an image. Ask the user to do it in Assets, with Crop and rotate.',
@@ -2462,7 +2498,7 @@ export class ProjectSession extends EventEmitter {
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message:
@@ -2481,7 +2517,7 @@ export class ProjectSession extends EventEmitter {
           )
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message:
@@ -2494,7 +2530,7 @@ export class ProjectSession extends EventEmitter {
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.add' && o.asset.sampleLicense !== undefined))
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message: 'Only a theme’s own sample pictures carry its sample license. Add the picture without one.',
@@ -2507,7 +2543,7 @@ export class ProjectSession extends EventEmitter {
           // A batch the user allowed lands as it was when they were shown it (#1129): made again, it would have new IDs, and
           // an item's ID is something a form's code may send by.
           const run = this.activeRun?.id ?? null;
-          const allowed = ai ? reviewed(routingGrant, this.state, this.revision, run, fingerprint) : null;
+          const allowed = ai ? reviewed(routingGrant, base(), rev(), run, fingerprint) : null;
           // Saved as steps: each operation is made on the project as the one before it left it, and that is its step.
           let stepStates: ProjectState[] | undefined;
           try {
@@ -2515,7 +2551,7 @@ export class ProjectSession extends EventEmitter {
               const made: ProjectState[] = [];
               const each: Array<Record<string, unknown>> = [];
               for (const op of ops) {
-                const r = applyOperations(made.at(-1) ?? this.state, [op], context);
+                const r = applyOperations(made.at(-1) ?? base(), [op], context);
                 made.push(r.state);
                 each.push(...r.results);
               }
@@ -2524,25 +2560,25 @@ export class ProjectSession extends EventEmitter {
             } else
               ({ state: next, results } = allowed
                 ? { state: allowed.state, results: allowed.results }
-                : applyOperations(this.state, ops, context));
+                : applyOperations(base(), ops, context));
           } catch (e) {
             applying({ ok: false });
             if (e instanceof EngineError)
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: { code: e.code, message: e.message, recoverable: true, details: e.details }
               };
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true }
             };
           }
           applying({ ok: true });
-          if (perf.on) perf.count('apply.docsCopied', docsCopied(this.state, next));
+          if (perf.on) perf.count('apply.docsCopied', docsCopied(base(), next));
           const pin = themePinProblem(next);
-          if (pin) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: pin, recoverable: false } };
+          if (pin) return { ok: false, revision: rev(), error: { code: 'CONFLICT', message: pin, recoverable: false } };
           // Any authored code that is new or changed must pass the safety checks before it can be saved. Imports
           // are followed into the components as they will be once this batch is saved, whichever order it made them in.
           const resolve = componentSources(next.components);
@@ -2557,7 +2593,7 @@ export class ProjectSession extends EventEmitter {
           if (strictCode && helpers.size)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'SCOPE_MISMATCH',
                 message:
@@ -2574,7 +2610,7 @@ export class ProjectSession extends EventEmitter {
             } catch (e) {
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'VALIDATION_FAILED',
                   message: `The package's components are damaged: ${(e as Error).message}`,
@@ -2597,7 +2633,7 @@ export class ProjectSession extends EventEmitter {
           const refuse = (refused: ApplyResult): CodeVerdict => ({ refused, warnings: [] });
           /** Whether a code component's code may land as it is in `next`: refused, or what the assistant is warned of in it. */
           const codeVerdict = async (def: ComponentDefinition): Promise<CodeVerdict> => {
-            const was = this.state.components[def.id];
+            const was = base().components[def.id];
             // What its code is held to of its manifest (a design's edited file takes what the design's file took: see
             // the generator's designCalled), checked alone against code that passed its other checks: unchanged code (a
             // theme refresh among them), or code the app ships.
@@ -2611,7 +2647,7 @@ export class ProjectSession extends EventEmitter {
               return errors.length
                 ? refuse({
                     ok: false,
-                    revision: this.revision,
+                    revision: rev(),
                     error: {
                       code: 'VALIDATION_FAILED',
                       message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
@@ -2650,7 +2686,7 @@ export class ProjectSession extends EventEmitter {
                 if (fresh.length)
                   return refuse({
                     ok: false,
-                    revision: this.revision,
+                    revision: rev(),
                     error: {
                       code: 'VALIDATION_FAILED',
                       message: `The code for "${def.name}" does not fit its new properties: ${fresh.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
@@ -2727,7 +2763,7 @@ export class ProjectSession extends EventEmitter {
             if (errors.length)
               return refuse({
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'VALIDATION_FAILED',
                   message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
@@ -2752,12 +2788,12 @@ export class ProjectSession extends EventEmitter {
                 (d) =>
                   d.kind === 'managed' &&
                   d.owner === 'project' &&
-                  (!Object.hasOwn(this.state.components, d.id) || d.id === opts.componentImport?.replace)
+                  (!Object.hasOwn(base().components, d.id) || d.id === opts.componentImport?.replace)
               ),
               built
             );
             if (problem)
-              return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
           }
           // A design built whole is generated here before it is saved: it must compile, for the server and the browser.
           const upserted = [
@@ -2780,7 +2816,7 @@ export class ProjectSession extends EventEmitter {
               problem = `The design can't be generated: ${(e as Error).message}`;
             }
             if (problem)
-              return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+              return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
           }
           // An import is checked place by place: a problem in what it brings is new even if another component has the same.
           let introduced: Diagnostic[];
@@ -2789,15 +2825,17 @@ export class ProjectSession extends EventEmitter {
           const validating = perf.span('session.validateState');
           try {
             introduced = importing
-              ? this.introducedProblems(next)
-              : introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next));
+              ? draft
+                ? introducedDiagnostics(this.savingProblems(base()), this.savingProblems(next), { byNode: true })
+                : this.introducedProblems(next)
+              : introducedDiagnostics(this.savingProblems(base()), this.savingProblems(next));
             // A property made required reports each placement already missing it, rather than refusing the change.
             const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
-            introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
+            introduced = introduced.filter((d) => !madeRequiredBy(base(), next, asked, d));
             // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
             for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) {
               introduced = introducedDiagnostics(
-                this.savingProblems(i ? stepStates[i - 1] : this.state),
+                this.savingProblems(i ? stepStates[i - 1] : base()),
                 this.savingProblems(stepStates[i])
               );
               refusedAt = stepStates[i];
@@ -2806,7 +2844,7 @@ export class ProjectSession extends EventEmitter {
             if (!importing) throw e;
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'VALIDATION_FAILED',
                 message: `The package's components are damaged: ${(e as Error).message}`,
@@ -2818,7 +2856,7 @@ export class ProjectSession extends EventEmitter {
           if (introduced.length)
             return {
               ok: false,
-              revision: this.revision,
+              revision: rev(),
               error: {
                 code: 'VALIDATION_FAILED',
                 message: refusalText(refusedAt, introduced),
@@ -2834,21 +2872,28 @@ export class ProjectSession extends EventEmitter {
           // something would still have waited for it (#3615): the same review asks about all four, so one answer allows the
           // whole batch.
           if (ai) {
-            const routing = formRoutingChanges(this.state, next);
+            const routing = formRoutingChanges(base(), next);
             const site = {
-              headCode: headCodeChange(this.state, next),
-              search: searchServiceChange(this.state, next),
-              consent: consentChange(this.state, next)
+              headCode: headCodeChange(base(), next),
+              search: searchServiceChange(base(), next),
+              consent: consentChange(base(), next)
             };
-            if (!admits(routingGrant, this.revision, run, fingerprint, routing, site)) {
-              const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, site, {
-                base: this.state,
+            if (!admits(routingGrant, rev(), run, fingerprint, routing, site)) {
+              // A draft is never reviewed: the author allows such a change only on the site they are looking at.
+              if (draft)
+                return {
+                  ok: false,
+                  revision: rev(),
+                  error: { code: 'SCOPE_MISMATCH', message: DRAFT_FORM_ROUTING, recoverable: true }
+                };
+              const review: FormRoutingReview = this.routingGrants.review(rev(), run, fingerprint, routing, site, {
+                base: base(),
                 state: next,
                 results
               });
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'SCOPE_MISMATCH',
                   message: formRoutingRefusal(routing, site),
@@ -2861,23 +2906,31 @@ export class ProjectSession extends EventEmitter {
           // Asked only whether it would land: it would, and nothing is saved, unless the Saved version a switch makes first
           // couldn't be (below). That holds the switch back without saying anything of the theme (not recoverable).
           if (opts.checkOnly) {
-            const blocked = next.site.themeId !== this.state.site.themeId && !opts.runId ? this.versions.problem : null;
+            const blocked = next.site.themeId !== base().site.themeId && !opts.runId ? this.versions.problem : null;
             return blocked
               ? {
                   ok: false,
-                  revision: this.revision,
+                  revision: rev(),
                   error: {
                     code: 'VALIDATION_FAILED',
                     message: `The site can’t be saved to Saved versions first, so its theme can’t be changed. ${blocked}`,
                     recoverable: false
                   }
                 }
-              : { ok: true, revision: this.revision };
+              : { ok: true, revision: rev() };
+          }
+          // A draft's batch lands in the draft: handed back, never saved, once the request's own guard (asked of the project
+          // as the batch would leave it) has no objection.
+          if (draft) {
+            const objection = opts.guard?.(next);
+            if (objection) return { ok: false, revision: rev(), error: objection };
+            draft.landed = { state: next, results };
+            return { ok: true, revision: rev() + 1, results, ...(codeWarnings.length ? { codeWarnings } : {}) };
           }
           // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there
           // already holding exactly that stands for it. If it can't be saved, the theme stays as it is. An AI request's own
           // switch is not saved so: its documents are provisional, and stopping it, or Undo, takes the whole request back.
-          if (next.site.themeId !== this.state.site.themeId && !opts.runId) {
+          if (next.site.themeId !== base().site.themeId && !opts.runId) {
             try {
               const blocked = this.versions.problem;
               if (blocked) throw new Error(blocked);
@@ -2885,7 +2938,7 @@ export class ProjectSession extends EventEmitter {
             } catch (e) {
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'VALIDATION_FAILED',
                   message: `The site could not be saved first, so the theme was not changed. ${(e as Error).message}`,
@@ -2905,7 +2958,7 @@ export class ProjectSession extends EventEmitter {
             } catch (e) {
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'CONFLICT',
                   message: `${EARLY_SAVE_WAITS} ${(e as Error).message}`,
@@ -2917,14 +2970,14 @@ export class ProjectSession extends EventEmitter {
             // Everything the edit changes, as it lands in either: the fields it names and what the engine changes with them (a
             // header that follows the site's name, the pages inside a moved one). Each must end up the same in both, or the
             // request touched something the edit changes, and stopping it would take part of the edit back.
-            const touched = new Set([...stateDelta(this.state, next).keys(), ...stateDelta(start, made).keys()]);
+            const touched = new Set([...stateDelta(base(), next).keys(), ...stateDelta(start, made).keys()]);
             const differs = [...touched].some((at) => !sameValue(valueAt(next, at), valueAt(made, at)));
             const problem = themePinProblem(made) ?? (differs ? 'The AI changed something this edit changes too, in this request.' : null);
             const introducedThere = problem ? [] : introducedDiagnostics(this.savingProblems(start), this.savingProblems(made));
             if (problem || introducedThere.length)
               return {
                 ok: false,
-                revision: this.revision,
+                revision: rev(),
                 error: {
                   code: 'CONFLICT',
                   message: `${EARLY_SAVE_WAITS} ${problem ?? introducedThere.map((d) => d.message).join(' ')}`,
@@ -2936,7 +2989,7 @@ export class ProjectSession extends EventEmitter {
           }
           // A task made from a pinned note, ticked off in the editor, resolves its note (#4040): a change of this step's own,
           // so undoing the tick opens the note again. An AI run's ticks resolve theirs as its turn is kept (commitRun).
-          const resolving = opts.history === false || opts.runId ? [] : this.tickResolutions(this.state, next);
+          const resolving = opts.history === false || opts.runId ? [] : this.tickResolutions(base(), next);
           const notesPending = resolving.length ? [{ id: pendingId(), changes: resolving, direction: 'forward' as const }] : [];
           let ev: SessionEvent;
           const persisting = perf.span('session.persist');
@@ -2954,9 +3007,9 @@ export class ProjectSession extends EventEmitter {
               wholeProject:
                 !!opts.sourceSync ||
                 !!opts.componentImport?.replace ||
-                ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
+                ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, base())),
               // Checked above, or a sync's entries alone.
-              contentMode: contentModeOn(this.state),
+              contentMode: contentModeOn(base()),
               // An editorial decision its project (or the trust it rests on, #4341) stopped wanting while it was saved is
               // asked again as its journal is about to take its place: the last moment it can be turned away whole.
               ...(opts.editorialSync && opts.stillWanted
@@ -2969,21 +3022,21 @@ export class ProjectSession extends EventEmitter {
                 : {})
             });
           } catch (e) {
-            if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-            if (e instanceof GuardRefusal) return { ok: false, revision: this.revision, error: e.refusal };
+            if (e instanceof DiskConflictError) return { ok: false, revision: rev(), error: this.diskConflict(e) };
+            if (e instanceof GuardRefusal) return { ok: false, revision: rev(), error: e.refusal };
             throw e;
           } finally {
             persisting();
           }
           // Nothing filed before this save can be granted or used now.
-          this.routingGrants.forget(this.revision);
+          this.routingGrants.forget(rev());
           this.emitNotes(notesPending);
           // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
           if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId)
             (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
           const result: ApplyResult = {
             ok: true,
-            revision: this.revision,
+            revision: rev(),
             results,
             changed: ev.changedDocs,
             entryId: ev.entryId,
@@ -2992,11 +3045,12 @@ export class ProjectSession extends EventEmitter {
           if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
           return result;
         },
-        (r) => ({ ok: r?.ok ?? false, revision: this.revision, checkMs })
+        (r) => ({ ok: r?.ok ?? false, revision: rev(), checkMs })
       ),
       // A check writes nothing: it waits its turn, so it reads the project as the edits before it leave it, but takes no
-      // write fence. Its ownership read holds the lock's claim only for that read, as a preview or an export does.
-      !opts.checkOnly
+      // write fence. Its ownership read holds the lock's claim only for that read, as a preview or an export does. Nor does
+      // a draft's batch, which lands in the draft alone.
+      !opts.checkOnly && !draft
     );
   }
   grantFormRouting(reviewId: string): FormRoutingGrant | null {
@@ -3293,6 +3347,32 @@ export class ProjectSession extends EventEmitter {
   /** Conversations `ids` were deleted (all, for null): their branches go. */
   dropBranches(ids: string[] | null): Promise<void> {
     return conversationBranches.dropBranches(this.host, ids);
+  }
+  /** The design variations of `parentId` start from, as its reply `runId` saying so is added (#5176): held until recorded. */
+  variationSeed(parentId: string, runId: string): Promise<ForkStart> {
+    return conversationBranches.variationSeed(this.host, parentId, runId);
+  }
+  /** Record variations `childIds`, each a branch at the design `start` holds (#5176). */
+  recordVariations(start: ForkStart, childIds: readonly string[]): Promise<void> {
+    return conversationBranches.recordVariations(this.host, start, childIds);
+  }
+  /** The head of conversation `id`'s branch, or null when it has no design of its own (#5168). */
+  branchHead(id: string): string | null {
+    return conversationBranches.branchHead(this.host, id);
+  }
+  /** A variation's draft: the site conversation `id`'s head holds, pinned until let go of (#5176). */
+  draftSeed(id: string): Promise<BranchSite> {
+    return conversationBranches.draftSeed(this.host, id);
+  }
+  /** Keep variation run `runId`'s draft as conversation `id`'s head, while it is still `startRef` and off the site (#5176). */
+  commitDraft(
+    id: string,
+    startRef: string,
+    runId: string,
+    docs: ReadonlyMap<string, string>,
+    stillWanted?: () => boolean
+  ): Promise<conversationBranches.DraftCommit> {
+    return conversationBranches.commitDraft(this.host, id, startRef, runId, docs, stillWanted);
   }
   private reconcileBranches(): Promise<void> {
     return conversationBranches.reconcileBranches(this.host);
