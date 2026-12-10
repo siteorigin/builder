@@ -195,7 +195,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     await answer('figma.fetchFrame', { ok: false, problem: 'token', message: 'Figma refused your access token for this file.' });
     await link.press('Enter');
     await expect.poll(() => dialog.getByLabel('Figma access token').getAttribute('aria-invalid')).toBe('true');
-    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.fetchFrame', LINK, TOKEN]]);
+    expect(await calls()).toEqual([['figma.tokenStatus'], ['figma.fetchFrame', LINK, TOKEN, 'w']]);
     await expect.poll(focusedId).toBe(await token.getAttribute('id'));
     expect(await roots()).toBe(before);
 
@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     await expect.poll(roots).toBe(before + 1);
-    expect((await calls()).at(-1)).toEqual(['figma.fetchFrame', LINK, `${TOKEN}-fixed`]);
+    expect((await calls()).at(-1)).toEqual(['figma.fetchFrame', LINK, `${TOKEN}-fixed`, 'w']);
     expect((await calls()).filter(([p]) => p === 'figma.setToken')).toEqual([]);
     expect(await page.evaluate(() => JSON.stringify((globalThis as unknown as Win).view()))).toContain('Plans');
   });
@@ -256,7 +256,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     });
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => dialog.locator('.figma-import-failed').textContent()).toContain('Try again in 2 days.');
-    expect((await calls()).filter(([p]) => p === 'figma.fetchFrame').at(-1)).toEqual(['figma.fetchFrame', LINK, TOKEN]);
+    expect((await calls()).filter(([p]) => p === 'figma.fetchFrame').at(-1)).toEqual(['figma.fetchFrame', LINK, TOKEN, 'w']);
     expect(await dialog.getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(LINK);
     expect(await dialog.getByLabel('Figma access token').count()).toBe(0);
 

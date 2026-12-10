@@ -111,7 +111,7 @@ import type {
 } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
-import type { FigmaNode } from './figma-import';
+import type { FigmaImages, FigmaNode } from './figma-import';
 import type { LocalProviderSettings } from './local';
 import type {
   CodeFileChange,
@@ -4252,9 +4252,12 @@ export type FigmaTokenStatus = { ok: true; saved: boolean } | { ok: false; messa
 export type FigmaFetchProblem = 'link' | 'token' | 'file' | 'frame' | 'busy' | 'large' | 'network' | 'reply';
 /**
  * A frame fetched from Figma by its link (#5378): its node as Figma's API gives it, or why there is none. `kept`, for a
- * token typed for the fetch: whether it is now the saved one.
+ * token typed for the fetch: whether it is now the saved one. `images`, for a frame fetched for an open project: the
+ * Asset each of its pictures was downloaded into (#5383), by imageRef, for the importer to place.
  */
-export type FigmaFrameFetch = ({ ok: true; node: FigmaNode } | { ok: false; problem: FigmaFetchProblem; message: string }) & {
+export type FigmaFrameFetch = (
+  { ok: true; node: FigmaNode; images?: FigmaImages } | { ok: false; problem: FigmaFetchProblem; message: string }
+) & {
   kept?: boolean;
 };
 
@@ -4488,9 +4491,10 @@ export interface BuilderApi {
     setToken(token: string | null): Promise<FigmaTokenStatus>;
     /**
      * Fetch the frame a pasted link names, one at a time: with `token` when one was just typed (kept once Figma takes
-     * it), or the saved token when it is null.
+     * it), or the saved token when it is null. With `opening`, the project open as the import began, its pictures are
+     * downloaded into that project's Assets too (#5383), to be added with the change that places the frame.
      */
-    fetchFrame(link: string, token: string | null): Promise<FigmaFrameFetch>;
+    fetchFrame(link: string, token: string | null, opening?: string): Promise<FigmaFrameFetch>;
     /** Call off the fetch under way, if any. */
     cancelFetch(): Promise<void>;
   };

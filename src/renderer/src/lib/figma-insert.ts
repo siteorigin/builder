@@ -1,12 +1,14 @@
 /**
  * Insert's Import from Figma (#5377, #5378): a frame from a saved JSON export the author chooses, or fetched from Figma
  * by its link with the author's saved access token, goes in where a section goes now, as editable Stacks, Rows,
- * headings and paragraphs, in one change with one Undo. What it left out is said beside the Undo, by layer name.
+ * headings, paragraphs and, for a frame fetched by its link, its pictures as Images and background pictures (#5383),
+ * in one change with one Undo that takes those pictures out of Assets again. What it left out is said beside the
+ * Undo, by layer name.
  */
 import { refuseLocked } from '@engine/locks';
 import type { ElementRef } from '@shared/types';
 import type { FigmaFetchProblem } from '@shared/api';
-import { figmaFeedback, figmaImportOps, type FigmaSource } from '@shared/figma-import';
+import { figmaFeedback, figmaImportOps, type FigmaImages, type FigmaSource } from '@shared/figma-import';
 import { placeRefusal } from '@shared/insert-at';
 import { api, commitOps, getState, setState, toast, undoAction } from '../store';
 import { followChange, insertionPoint } from './actions';
@@ -63,18 +65,20 @@ function placeProblem(): { message: string; kind: 'info' | 'error' } | null {
  * Plan `json`'s frame where a section goes now, as things stand (the author may have selected something else while it
  * was chosen or fetched), and commit it once against the revision it was planned on. Refused with why, inserting
  * nothing, when there is no place or the frame can't be imported. `ready` runs once it is planned, before the commit.
+ * `images` are the Assets its pictures were downloaded into, whose records the main process adds in the same change.
  */
 async function insertFrame(
   json: unknown,
   opening: string,
   from: FigmaSource,
-  ready?: () => void
+  ready?: () => void,
+  images?: FigmaImages
 ): Promise<{ ok: true; entryId?: string } | { ok: false; message: string; kind: 'info' | 'error'; place: boolean }> {
   const problem = placeProblem();
   if (problem) return { ok: false, ...problem, place: true };
   const snap = getState().snapshot!;
   const at = placeNow()!;
-  const plan = figmaImportOps(json, at, from);
+  const plan = figmaImportOps(json, at, from, images);
   if (!plan.ok) return { ok: false, message: plan.message, kind: 'error', place: false };
   ready?.();
   // What the author picks, or where they go, while it is saved stays theirs (as a pattern's insert keeps it), down to
@@ -173,14 +177,14 @@ export async function importFigmaLink(
   try {
     const got = await Promise.race([
       api.figma
-        .fetchFrame(link, token)
+        .fetchFrame(link, token, opening)
         .catch(() => ({ ok: false as const, problem: 'network' as const, message: 'Figma couldn’t be reached. Try again.' })),
       gone
     ]);
     fetching = false;
     if (!got || signal.aborted || getState().snapshot?.workspaceKey !== opening) return { ok: false, problem: 'gone' };
     if (!got.ok) return got;
-    const done = await insertFrame(got.node, opening, 'link', ready);
+    const done = await insertFrame(got.node, opening, 'link', ready, got.images);
     return done.ok
       ? done
       : { ok: false, problem: done.place ? 'place' : 'frame', message: done.message, ...(got.kept ? { kept: true } : {}) };

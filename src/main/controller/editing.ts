@@ -224,12 +224,15 @@ export class EditingCoordinator {
         })
       );
     };
-    // A page layout or pattern showing sample pictures the library lacks adds them in the same change (#4055). A batch
-    // saved as steps keeps one operation to a step, and adds none.
     // The edit's own guard, asked with any the save adds.
     const own = opts.guard;
     const saveHeld = (b: EditBatch, guard?: CommitOptions['guard']) =>
       save(b, own && guard ? (next) => guard(next) ?? own(next) : (guard ?? own));
+    // A frame from Figma placing the pictures it brought adds their records in the same change (#5383), as a page layout
+    // or pattern showing sample pictures the library lacks adds them (#4055). A batch saved as steps keeps one operation
+    // to a step, and adds none.
+    if (!opts.steps && this.peers.library.figmaImagesWanted(session, batch.operations))
+      return this.peers.library.saveWithFigmaImages(session, batch, saveHeld);
     return !opts.steps && samplesWanted(session.state, batch.operations).length
       ? this.peers.library.saveWithSamples(session, batch, saveHeld)
       : saveHeld(batch);

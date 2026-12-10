@@ -139,6 +139,8 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import type { ImageFetcher } from './sources/run';
+import type { FigmaImageDownload } from './figma/client';
+import type { FigmaImages } from '@shared/figma-import';
 import type { SafeFetch } from './safe-fetch';
 import type { WordPressBackup, ZipExport } from './posts-import/source';
 import type { PhotoDecoder } from './project/photo-convert';
@@ -1510,6 +1512,10 @@ export class Controller {
 
   agentImages(): AgentImages | null {
     return this.library.agentImages();
+  }
+
+  stageFigmaImages(opening: string, images: FigmaImageDownload[], signal: AbortSignal): Promise<FigmaImages> {
+    return this.library.stageFigmaImages(opening, images, signal);
   }
 
   openThemeId(): string | null {

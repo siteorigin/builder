@@ -261,6 +261,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'addLibraryFont',
       'agentFontLibrary',
       'agentImages',
+      'stageFigmaImages',
       'openThemeId',
       'whileProjectQuiet',
       'themeIdsInUse',
