@@ -147,7 +147,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('.pages-collections').waitFor();
+    await page.getByRole('region', { name: 'Collections' }).waitFor();
   };
   const rows = () => page.locator('.pages-collection-name').allTextContents();
   const buttons = async () =>
