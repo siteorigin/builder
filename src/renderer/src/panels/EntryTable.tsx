@@ -43,6 +43,13 @@ export interface EntryTableApi {
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
 const NOT_SAVED = 'It wasn’t saved. Save again, or press Escape to put it back.';
 
+/**
+ * The cells with a save on its way, by collection, entry and column, across every table drawn meanwhile (the view
+ * switched away and back): not opened again on what they held before it, until it ends.
+ */
+const SAVING = new Set<string>();
+const savingKey = (collectionId: string, entryId: string, column: string) => `${collectionId}\n${entryId}\n${column}`;
+
 /** The header row's key among the grid's rows. */
 const HEAD = '';
 /** The first column: each row's way into its entry. */
@@ -178,8 +185,6 @@ export function EntryTable({
   /** A cell's text as a live session reads it unsent: one key for the open cell and its save, so it is offered once. */
   const unsentKey = (entryId: string, column: string) => `${draftKey}:${entryId}:${column}`;
   const tokens = useRef(0);
-  /** The cells with a save on its way: not opened again on what they held before it, until it ends. */
-  const saving = useRef(new Set<string>());
   /** The edits Escape put back: a save of one still trying again stops. */
   const putBack = useRef(new Set<number>());
   const live = useRef(true);
@@ -317,12 +322,12 @@ export function EntryTable({
             uncertain: true
           }))
         : () => {};
-    const at = `${entryId}\n${column}`;
-    saving.current.add(at);
+    const at = savingKey(collectionId, entryId, column);
+    SAVING.add(at);
     const p = trySave(entryId, column, input, expected, wanted, ask);
     void p
       .finally(() => {
-        saving.current.delete(at);
+        SAVING.delete(at);
         release();
         unsent();
       })
@@ -385,7 +390,7 @@ export function EntryTable({
 
   const startEdit = (entryId: string, col: number, seed?: string) => {
     const c = grid[col];
-    if (!c || !canEdit(entryId, c) || saving.current.has(`${entryId}\n${c.key}`)) return;
+    if (!c || !canEdit(entryId, c) || SAVING.has(savingKey(collectionId, entryId, c.key))) return;
     const e = entryOf(entryId)!;
     const from = cellStored(collection, e, c);
     // A choice opens on what it shows (its default when the entry has none); anything else on what the entry holds,
@@ -667,10 +672,13 @@ export function EntryTable({
       }
       if (e.key === 'Enter' && !(c.editor === 'multiline' && e.shiftKey) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        // A key held down saves once: its repeats never save again over a change just reported.
+        if (e.repeat) return;
         return void commit(e.shiftKey ? 'stay' : 'down');
       }
       if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        if (e.repeat) return;
         return void commit(e.shiftKey ? 'left' : 'right');
       }
     };
