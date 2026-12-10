@@ -2,7 +2,8 @@
 // low-contrast text in one card, overlapping boxes, text cut off by its box and a small tap target; the inspection
 // the assistant runs (main process → a hidden window of its own → measuring frame → bridge → main) reports each one
 // with the reference operations take, an operation given that reference fixes it, and the page inspected again reports
-// nothing. The page is measured outside the editor (#4279): its windows never show or take focus, the editor's own page
+// nothing. Project health's Check responsive layout (#5307) measures the same page at every width only when pressed,
+// never as the page is edited, and leads to the element it found at the width it was found at. The page is measured outside the editor (#4279): its windows never show or take focus, the editor's own page
 // never holds a measuring frame, and closing the project closes them.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -13,11 +14,14 @@ const { app, win, errors } = await launch(WORK);
 // Every window made from here on, as main makes it: the ones a page was measured in, and any time one was shown or took
 // focus, however briefly (a sample of the windows now and then would miss that).
 await app.evaluate(({ app: electron }) => {
-  const seen = (globalThis.__layoutWindows = { measuring: [], shown: [] });
+  const seen = (globalThis.__layoutWindows = { measuring: [], shown: [], loads: 0 });
   electron.on('browser-window-created', (_e, w) => {
     const id = w.id;
     w.webContents.on('did-navigate', (_e, url) => {
-      if (url.endsWith('/measure.html') && !seen.measuring.includes(id)) seen.measuring.push(id);
+      if (!url.endsWith('/measure.html')) return;
+      // Every page load measured, a window kept between checks included.
+      seen.loads++;
+      if (!seen.measuring.includes(id)) seen.measuring.push(id);
     });
     w.on('show', () => seen.shown.push(['show', id]));
     w.on('focus', () => seen.shown.push(['focus', id]));
@@ -233,6 +237,46 @@ try {
     Object.fromEntries(Object.entries(broken.checks).map(([k, c]) => [k, c.failed])),
     { contrast: 1, overlaps: 1, clippedText: 1, tapTargets: 1 },
     summary(broken)
+  );
+
+  step('Project health measures the page at every width only when asked, and shows the element found (#5307)');
+  await win.locator('.status-bar button.problems').click();
+  const health = win.getByRole('dialog', { name: 'Project health' });
+  await health.waitFor();
+  const responsive = health.getByTestId('health-responsive');
+  await responsive.waitFor();
+  // Open, and the page edited meanwhile: nothing is measured.
+  const loadsBefore = (await layoutWindows()).loads;
+  await apply([{ type: 'node.rename', owner, nodeId: storyBox, name: 'Story box' }], 'Name the story box');
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal((await layoutWindows()).loads, loadsBefore, 'opening Project health and editing measure nothing');
+  assert.equal(await responsive.locator('select').inputValue(), pageId, 'the page on the canvas is the one checked');
+  await responsive.getByRole('button', { name: 'Check responsive layout' }).click();
+  const leads = () => responsive.locator('.health-row strong').allTextContents();
+  await eventually(
+    async () => assert.ok((await leads()).includes('Too small to tap'), `the check listed its findings: ${JSON.stringify(await leads())}`),
+    120000,
+    250
+  );
+  for (const lead of ['Text is cut off', 'Overlaps another element', 'Text too close to its background'])
+    assert.ok((await leads()).includes(lead), `the check found “${lead}”: ${JSON.stringify(await leads())}`);
+  // Three widths measured, in the same hidden windows.
+  assert.ok((await layoutWindows()).loads >= loadsBefore + 3, 'the page was measured at phone, tablet and desktop widths');
+  const tapRow = responsive.locator('.health-row').filter({ has: win.locator('strong', { hasText: 'Too small to tap' }) });
+  // The button's height was set for phones alone: found at phone width only.
+  assert.match(await tapRow.locator('.health-hint').textContent(), /^At phone width: /);
+  await tapRow.getByRole('button', { name: 'Show on page' }).click();
+  await health.waitFor({ state: 'detached' });
+  await eventually(async () =>
+    assert.equal(
+      JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId,
+      button,
+      'the small button is selected'
+    )
+  );
+  // At the width it was found at.
+  await eventually(async () =>
+    assert.equal(await win.getByLabel('Preview width in pixels').inputValue(), '390', 'the canvas is at phone width')
   );
 
   step('fixed through the references it gave, the page reports nothing again');

@@ -4,12 +4,7 @@
  * for a project at a time: a second asked for calls the first off, and so do the author (Cancel, or closing Project
  * health) and the project closing, its windows with it. Pure but for what `deps` gives, so it is tested without Electron.
  */
-import {
-  RESPONSIVE_VIEWPORTS,
-  responsiveWidth,
-  responsiveWidthResult,
-  type ResponsiveCheckResult
-} from '@shared/responsive-check';
+import { RESPONSIVE_VIEWPORTS, responsiveWidth, responsiveWidthResult, type ResponsiveCheckResult } from '@shared/responsive-check';
 
 export interface ResponsiveCheckDeps {
   /** The opening of the project open now, ready to be measured; null while none is, or it is closing. */
@@ -41,8 +36,7 @@ export function createResponsiveChecks(deps: ResponsiveCheckDeps): ResponsiveChe
   const running = new Map<string, AbortController>();
   return {
     async check(opening, pageId) {
-      if (typeof opening !== 'string' || typeof pageId !== 'string' || deps.opening() !== opening)
-        return { ok: false, message: NOT_OPEN };
+      if (typeof opening !== 'string' || typeof pageId !== 'string' || deps.opening() !== opening) return { ok: false, message: NOT_OPEN };
       if (!deps.hasPage(pageId)) return { ok: false, message: NO_PAGE };
       running.get(opening)?.abort();
       const stop = new AbortController();

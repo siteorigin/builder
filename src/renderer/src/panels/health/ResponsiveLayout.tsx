@@ -42,7 +42,8 @@ export function measuredElement(state: ProjectState, ref: InspectionRef): Elemen
           ? state.site.shell[owner.id]
           : undefined;
     const node = tree && Object.hasOwn(tree.nodes, ref.nodeId) ? tree.nodes[ref.nodeId] : undefined;
-    const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    const def =
+      node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     const part = def && Object.hasOwn(def.parts ?? {}, ref.partId) ? def.parts[ref.partId] : undefined;
     if (part) {
       const inPart: ElementRef = {
@@ -174,7 +175,12 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   };
 
   return (
-    <section className="health-group responsive-layout quiet" aria-labelledby={headId} data-group="responsive" data-testid="health-responsive">
+    <section
+      className="health-group responsive-layout quiet"
+      aria-labelledby={headId}
+      data-group="responsive"
+      data-testid="health-responsive"
+    >
       <div className="health-group-head">
         <h3 id={headId} tabIndex={-1}>
           Responsive layout {measured && rows.length > 0 && <span className="health-count">{rows.length}</span>}
@@ -191,13 +197,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
         <label className="sr-only" htmlFor={pickId}>
           Page to check
         </label>
-        <select
-          id={pickId}
-          className="select sm"
-          value={pageId}
-          disabled={running}
-          onChange={(e) => setPicked(e.currentTarget.value)}
-        >
+        <select id={pickId} className="select sm" value={pageId} disabled={running} onChange={(e) => setPicked(e.currentTarget.value)}>
           {pages.map((id) => (
             <option key={id} value={id}>
               {state.pages[id].title || state.pages[id].route}
@@ -221,7 +221,15 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
         )}
       </div>
       <p className="sr-only" role="status">
-        {running ? 'Checking the page at phone, tablet and desktop widths.' : done ? (rows.length ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found.` : done.result.ok ? 'No layout problems found.' : '') : ''}
+        {running
+          ? 'Checking the page at phone, tablet and desktop widths.'
+          : done
+            ? rows.length
+              ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found.`
+              : done.result.ok
+                ? 'No layout problems found.'
+                : ''
+            : ''}
       </p>
       {done && (
         <>

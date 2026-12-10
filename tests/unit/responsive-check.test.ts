@@ -65,7 +65,11 @@ describe('the responsive layout check (#5307)', () => {
       return width === 1280 ? { error: 'The preview is not running.' } : { issues: [] };
     });
     const r = await checks.check('w1', 'p_home');
-    expect(r.ok && r.widths.map((w) => w.error)).toEqual([undefined, 'The preview did not respond in time.', 'The preview is not running.']);
+    expect(r.ok && r.widths.map((w) => w.error)).toEqual([
+      undefined,
+      'The preview did not respond in time.',
+      'The preview is not running.'
+    ]);
   });
 
   it('measures nothing for a project no longer open, or a page the site doesn’t have', async () => {

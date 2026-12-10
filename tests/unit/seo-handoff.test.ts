@@ -1077,7 +1077,12 @@ describe('the request for a Project health warning', () => {
     ] as const) {
       // What settles it may be around the element (the section behind the text, the clipping container, the grid), so
       // the page is the request's reach, one element or several.
-      expect(diagnosticHandoff(base, { ...at, code }), code).toMatchObject({ mode: 'edit', scope: 'page', pageId: about, text: expect.stringMatching(words) });
+      expect(diagnosticHandoff(base, { ...at, code }), code).toMatchObject({
+        mode: 'edit',
+        scope: 'page',
+        pageId: about,
+        text: expect.stringMatching(words)
+      });
       expect(diagnosticHandoff(base, { ...at, code }, 2)?.text, code).toContain('2 places on the “About” page');
     }
     // In the shared header, a change to the whole site; an element gone since, or a component's design, gets none.

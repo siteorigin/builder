@@ -1028,19 +1028,21 @@ function inspectLayout(
     if (!live()) throw new Error(RUN_PROJECT_GONE);
     return r;
   };
-  const answer = measureWhenPublished(published, (signal, admitted) =>
-    layoutInspector.inspect(
-      {
-        requestId,
-        pageId,
-        width,
-        ...(opts.targets ? { targets: opts.targets } : {}),
-        ...(opts.focus ? { focus: opts.focus } : {}),
-        ...(opts.scheme ? { scheme: opts.scheme } : {})
-      },
-      signal,
-      admitted
-    ),
+  const answer = measureWhenPublished(
+    published,
+    (signal, admitted) =>
+      layoutInspector.inspect(
+        {
+          requestId,
+          pageId,
+          width,
+          ...(opts.targets ? { targets: opts.targets } : {}),
+          ...(opts.focus ? { focus: opts.focus } : {}),
+          ...(opts.scheme ? { scheme: opts.scheme } : {})
+        },
+        signal,
+        admitted
+      ),
     undefined,
     cancel
   );

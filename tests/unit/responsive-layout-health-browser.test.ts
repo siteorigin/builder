@@ -155,7 +155,9 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
           { kind: 'horizontal-overflow', message: 'The page is 420px wide in a 390px viewport.' },
           { kind: 'element-overflow', message: 'Extends beyond the viewport (0–420px of 390px).', text: 'Book a visit', ref }
         ]),
-        width('tablet', 834, [{ kind: 'element-overflow', message: 'Extends beyond the viewport (0–900px of 834px).', text: 'Book a visit', ref }]),
+        width('tablet', 834, [
+          { kind: 'element-overflow', message: 'Extends beyond the viewport (0–900px of 834px).', text: 'Book a visit', ref }
+        ]),
         { ...width('desktop', 1280, []), error: 'The preview did not respond in time.' }
       ] as never
     };
