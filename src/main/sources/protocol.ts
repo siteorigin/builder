@@ -546,16 +546,24 @@ export function signedImageId(url: string): string | undefined {
   return unsigned === null ? undefined : derivedImageId('url', [unsigned]);
 }
 
+/** A web address in text (written whole, or starting `//`), up to what ends one in prose, HTML, Markdown or JSON. */
+const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
 /**
- * A web address in text (written whole, or starting `//`), up to what ends one in prose, HTML, Markdown or JSON. A
- * part of it in brackets, "garden(1).png", is its own: only a closing bracket with no opening one ends it.
+ * Text that is one web address and nothing else, or a picture in text's asset (TEXT_IMAGE) with its address: what a
+ * file is fetched from, its whole name its own, brackets and all ("garden (1).png"), where text around an address
+ * would end it there.
  */
-const URL_IN_TEXT = /(?:https?:)?\/\/(?:[^\s"'<>()[\]{}\\`]|\([^\s"'<>()[\]{}\\`]*\))+/gi;
+const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
 
-/** `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one left after it. */
+/**
+ * `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one
+ * left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
+ */
 export function unsignedText(text: string): string {
   if (!text.includes('//')) return text;
-  return text.replace(URL_IN_TEXT, (found) => {
+  const whole = WHOLE_ADDRESS.exec(text);
+  const unsigned = whole ? `${whole[1] ?? ''}${unsignedUrl(whole[2]) ?? whole[2]}` : text;
+  return unsigned.replace(URL_IN_TEXT, (found) => {
     // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
     let cut = found.length;
     while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;

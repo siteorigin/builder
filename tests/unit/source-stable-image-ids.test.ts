@@ -456,7 +456,7 @@ describe('a picture in text that says who it is (#5369)', () => {
   it('is fetched from its address and known by who it is, however that is spelled', () => {
     const url = 'https://cdn.example.test/a.png?w=800';
     // At most 512 characters as it is, however long escaping makes it.
-    for (const id of ['notion:abc', 'a:b%c/d e', 'x'.repeat(512), ':'.repeat(512)])
+    for (const id of ['notion:abc', 'a:b%c/d e', 'café/日本', 'x'.repeat(512), ':'.repeat(512)])
       expect(textImages([{ type: 'image', assetId: textImageAsset(url, id), alt: 'A' }])).toEqual([{ url, id, alt: 'A' }]);
     // One that says nothing of who it is is written and read as before.
     expect(textImageAsset(url)).toBe(`$image:${url}`);
@@ -491,6 +491,7 @@ describe('a picture in text that says who it is (#5369)', () => {
     // What is said of it is part of the record: only its address is not.
     expect(recordHash(record(2, undefined, 'Ours'))).toBe(recordHash(record(1, undefined, 'Ours')));
     expect(recordHash(record(1, undefined, 'Ours'))).not.toBe(recordHash(record(1)));
+    expect(recordHash(record(1, undefined, 'Theirs'))).not.toBe(recordHash(record(1, undefined, 'Ours')));
     // Kept as given in what is written (it is where the picture is fetched from), and without its signature in what is shown.
     expect(withoutTextSignatures(record(1)).body).toEqual([block(1)]);
     const shown = withoutSignedUrls(record(1));
@@ -498,14 +499,21 @@ describe('a picture in text that says who it is (#5369)', () => {
     expect((shown.body![0] as { assetId: string }).assetId).toBe(
       '$image:id:notion%3Aabc:https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t.png?x-id=GetObject'
     );
-    // A file named with brackets in its address too.
-    const bracketed = notionFile('file-t', 1).file.url.replace('file-t.png', 'file-t(1).png');
-    expect(withoutSignedUrls({ assetId: textImageAsset(bracketed, 'notion:abc') })).toEqual({
-      assetId: '$image:id:notion%3Aabc:https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t(1).png?x-id=GetObject'
+    // A file named with brackets in its address too, where it is fetched from: an address alone, or a picture's asset.
+    const bracketed = notionFile('file-t', 1).file.url.replace('file-t.png', 'file-t (1)[2].png'.replace(' ', '%20'));
+    const unsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t%20(1)[2].png?x-id=GetObject';
+    expect(
+      withoutSignedUrls({ assetId: textImageAsset(bracketed, 'notion:abc'), url: bracketed, plain: textImageAsset(bracketed) })
+    ).toEqual({
+      assetId: `$image:id:notion%3Aabc:${unsigned}`,
+      url: unsigned,
+      plain: `$image:${unsigned}`
     });
-    expect(withoutSignedUrls(`(see ${bracketed})`)).toBe(
-      '(see https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t(1).png?x-id=GetObject)'
-    );
+    // An address inside one, or beside it in text, still loses its own.
+    const inner = notionFile('file-i', 1).file.url;
+    const innerUnsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-i/file-i.png?x-id=GetObject';
+    expect(withoutSignedUrls(`https://docs.example/#photos(${inner})`)).toBe(`https://docs.example/#photos(${innerUnsigned})`);
+    expect(withoutSignedUrls(`See (${inner}) and ${inner}.`)).toBe(`See (${innerUnsigned}) and ${innerUnsigned}.`);
   });
 });
 

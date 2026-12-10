@@ -154,8 +154,12 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     expect(keys(2, 'file-9')[0]).not.toBe(keys(1)[0]);
     expect(keys(2, 'file-9').slice(1)).toEqual(keys(1).slice(1));
     expect(recordHash(record(2, 'file-9'))).not.toBe(recordHash(record(1)));
-    // The same file in another block is a picture of that block.
-    expect(textImages(notionBlocks([notionPicture('img-4', 'file-1', 1)])).map(imageKey)).not.toEqual([keys(1)[0]]);
+    // The same file in another block, said of in the same words, is a picture of that block; in the same block, the same.
+    const sameWords = [t('Our '), t('garden', { bold: true }), t(' ')];
+    const alone = (block: string, read: number) =>
+      textImages(notionBlocks([notionPicture(block, 'file-1', read, sameWords)])).map(imageKey);
+    expect(alone('img-1', 2)).toEqual([keys(1)[0]]);
+    expect(alone('img-4', 1)).not.toEqual([keys(1)[0]]);
   });
 
   it('puts the pictures inside a list’s items after the list, its numbering and depths kept, and cuts a long caption (#5369)', () => {
@@ -233,14 +237,17 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       at('g.jpg'),
       at('h.jpg')
     ]);
-    // A signed address in a caption loses its signature before the caption is cut, its brackets its own.
-    const signed = signedFile('file-c', 1).replace('garden.png', 'garden(1).png');
-    const [captioned] = notionBlocks([picture('c.jpg', [t(`From ${signed}, as sent`)])]) as Array<{ caption?: string }>;
-    expect(captioned.caption).toBe(
-      'From https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-c/garden(1).png?x-id=GetObject, as sent'
-    );
-    const [cut] = notionBlocks([picture('c.jpg', [t(`${'word '.repeat(55)}${signed}`)])]) as Array<{ caption?: string }>;
-    expect(cut.caption).not.toMatch(/X-Amz|deadbeef/);
+    // A signed address in a caption loses its signature, and before the caption is cut: cut first, what was left of it
+    // would no longer be known as one.
+    const captionOf = (words: string) => (notionBlocks([picture('c.jpg', [t(words)])]) as Array<{ caption?: string }>)[0].caption;
+    const unsigned = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-c/garden.png?x-id=GetObject';
+    expect(captionOf(`From ${signedFile('file-c', 1)}, as sent`)).toBe(`From ${unsigned}, as sent`);
+    const long = `${'x'.repeat(140)} ${signedFile('file-c', 1)}`;
+    expect(long.length).toBeGreaterThan(MAX_CAPTION);
+    expect(captionOf(long)).toBe(`${'x'.repeat(140)} ${unsigned}`);
+    // A caption that is only an address loses its signature whole, brackets in its name and all.
+    const bracketed = signedFile('file-c', 1).replace('garden.png', 'garden[1](2).png');
+    expect(captionOf(bracketed)).toBe(unsigned.replace('garden.png', 'garden[1](2).png'));
   });
 
   it('nests lists inside list items, keeps an item’s own paragraphs as its lines, and says whether a to-do is done', () => {
@@ -682,6 +689,7 @@ describe('a Notion source’s pages’ text', () => {
       { type: 'file', file: { expiry_time: '2026-12-10T01:00:00.000Z' } },
       { type: 'external', external: { url: 'notion://nowhere' } },
       { type: 'external', external: { url: 'https://' } },
+      { type: 'external', external: { url: 'https://?size=2' } },
       'image'
     ]) {
       tree(children, pageId(1), [['image', image as Record<string, unknown>]]);
