@@ -3315,8 +3315,9 @@ export async function toggleAddCollection(): Promise<void> {
   const open = start.post;
   if (open) {
     const saved = (await saveOpenPost()) && (await flushOpenPost());
-    // Something else chosen or shown meanwhile (another entry, the preview, another workspace or project), or the
-    // author back at the entry's text: that stands, and the entry stays open.
+    // Something else chosen or shown meanwhile (another entry, the preview, another workspace or project, a dialog), or
+    // the author back at the entry's text: that stands, and the entry stays open. Of two waiting on this save (Preview,
+    // say), the first to land wins.
     const s = getState();
     const writing = document.activeElement?.closest?.('.post-writer');
     if (
@@ -3327,7 +3328,8 @@ export async function toggleAddCollection(): Promise<void> {
       s.postView !== start.postView ||
       !s.contentIndex ||
       s.postOpening ||
-      writing
+      writing ||
+      dialogInTheWay()
     )
       return;
     if (!saved)
