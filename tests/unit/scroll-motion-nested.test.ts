@@ -301,7 +301,7 @@ describe('the stylesheets (#5379)', () => {
 });
 
 describe('a page served as plain HTML (#5379)', () => {
-  it('stays plain with its placements, slot and list moving: no script and no markup more, only the stylesheets’ rules', () => {
+  it('stays plain with its placements, slot and list moving: no script and no markup more, only the stylesheets’ rules and the route stylesheet’s import', () => {
     // Without the carousel, whose buttons need the page's script.
     const s = site();
     const tree = s.components[DEF].tree!;
@@ -323,8 +323,14 @@ describe('a page served as plain HTML (#5379)', () => {
     const after = generateProject(moving);
     expect(after.get(staticPageModule(moving.pages[HOME]))).toBe(STATIC_PAGE_JS);
     const changed = [...after.keys()].filter((p) => after.get(p) !== before.get(p)).sort();
-    expect(changed).toEqual(['src/lib/siteorigin/styles/components.css', 'src/lib/siteorigin/styles/site.css']);
-    expect([...before.keys()].sort()).toEqual([...after.keys()].sort());
+    // The page's own rules are in its route stylesheet, which its module then imports (the page still gets no script).
+    expect(changed).toEqual([
+      'src/lib/siteorigin/styles/components.css',
+      'src/lib/siteorigin/styles/route-page-pg_landing.css',
+      'src/routes/landing/+page.svelte'
+    ]);
+    expect([...after.keys()].filter((k) => !before.has(k))).toEqual(['src/lib/siteorigin/styles/route-page-pg_landing.css']);
+    expect([...before.keys()].filter((k) => !after.has(k))).toEqual([]);
   });
 });
 
