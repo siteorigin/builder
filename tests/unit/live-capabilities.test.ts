@@ -119,6 +119,7 @@ const HOST_ONLY_METHODS = [
   'dialogs.chooseImages',
   'dialogs.chooseTableFile',
   'dialogs.chooseFigmaFile',
+  'dialogs.chooseTokenFile',
   'projects.recents',
   'projects.open',
   'projects.close',
