@@ -256,6 +256,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
     expect(await focused()).toBe('about');
     // Nor after the author went to a link inside the pressed text itself.
+    const plain = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"] p').innerHTML`);
     await frame.evaluate(
       `document.querySelector('[data-so-node="copy"] p').insertAdjacentHTML('beforeend', ' <a data-so-test="inner" href="/x">more</a>')`
     );
@@ -269,7 +270,10 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       .poll(async () => (await flushed()).filter((m) => m.type === 'textCancel').map((m) => (m.payload as { editId?: unknown }).editId))
       .toEqual(['e-late-2']);
     expect(await frame.evaluate<string | null>(`document.activeElement.getAttribute('data-so-test')`)).toBe('inner');
-    await frame.evaluate(`document.querySelector('[data-so-node="about"]').focus()`);
+    await frame.evaluate(`(() => {
+      document.querySelector('[data-so-node="copy"] p').innerHTML = ${JSON.stringify(plain)};
+      document.querySelector('[data-so-node="about"]').focus();
+    })()`);
     // A press made with the keyboard already on the link (the press never moves it) still begins the edit it asks for.
     await page.mouse.click(words.x + 4, words.y + words.height / 2);
     const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
