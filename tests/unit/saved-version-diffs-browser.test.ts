@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('A saved version’s review, line by line (#4
     const fold = page.getByTestId('version-diffs').locator('details.version-diffs-details');
     expect(await fold.getAttribute('open')).toBeNull();
     // The fold is the house disclosure, not a file row: no row frame around it.
-    expect(await fold.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+    expect(await fold.evaluate((el) => (0, eval)('getComputedStyle')(el).boxShadow)).toBe('none');
     expect(await row(HOME.path).isVisible()).toBe(false);
     expect(await page.getByText(HOME.path).isVisible()).toBe(false);
     expect(await page.getByText('The 2 files that differ, line by line:').isVisible()).toBe(false);
