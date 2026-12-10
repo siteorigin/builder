@@ -222,8 +222,8 @@ describe('route stylesheets on the website (#5314)', () => {
     s = applyOperations(s, [style(page(ABOUT), 'n_aboutbox', 'paddingBlock', '96px')] as EditOperation[]).state;
     const files = generateProject(s, {}, cache);
     expect([...files]).toEqual([...generateProject(s)]);
-    expect(cache.made).toContain(`route-css:page:${ABOUT}`);
-    expect(cache.made).not.toContain(`route-css:page:${s.site.homePageId}`);
+    expect(cache.made).toContain(`route-css:page:${ABOUT}#clean`);
+    expect(cache.made).not.toContain(`route-css:page:${s.site.homePageId}#clean`);
     expect(cache.made).not.toContain('site.css#clean');
   });
 });

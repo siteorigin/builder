@@ -22,6 +22,7 @@ import { staticHtmlVerdict } from '@generator/static-pages';
 import { componentDetail } from '@agent/context';
 import { eagerCodeImage } from '@generator/checks';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 const HERO: AssetRecord = {
   id: 'a_hero',
@@ -142,8 +143,7 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     expect(framed(body)).toEqual({ boxes: [], images: [], layers: 0 });
     // The picture is still there: the image in the page, a background in the part's own rule.
     if (c.frame === 'image') expect(body).toContain('harbour.jpg');
-    else
-      expect(files.get(`${STYLES_DIR}/site.css`)).toContain('--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour.jpg") !important');
+    else expect(routeCss(files)).toContain('--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour.jpg") !important');
   });
 
   it('frames the picture of the one placement that turns Parallax on, in CSS alone, and keeps the page plain HTML', async () => {
@@ -154,8 +154,9 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     const page = files.get(pageFile(s.pages[s.site.homePageId]))!;
     // Only that placement is told which part to frame.
     expect(page.match(/so_px=\{[^}]*\}\}?/g)).toEqual([`so_px={${JSON.stringify({ [c.part]: true })}}`]);
-    const css = files.get(`${STYLES_DIR}/site.css`)!;
-    expect(css).toContain(PARALLAX_CSS);
+    expect(files.get(`${STYLES_DIR}/site.css`)).toContain(PARALLAX_CSS);
+    // The placement's own rules are in its page's stylesheet (#5314).
+    const css = routeCss(files);
     // The part's own rule sets the preset; a box's picture moves to its layer, painted by the box only while that is hidden.
     const cls = overrideClass(one.id, c.part);
     const rule = css.slice(css.indexOf(`.${cls}.${cls}.${cls} {`), css.indexOf('}', css.indexOf(`.${cls}.${cls}.${cls} {`)));
@@ -191,7 +192,7 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     const s = parallax(parallax(base, one.id, c.part, 'standard'), one.id, c.part, 'none', 'phone');
     const files = generateProject(s);
     expect(files.get(pageFile(s.pages[s.site.homePageId]))).toContain(`so_px={${JSON.stringify({ [c.part]: true })}}`);
-    const css = files.get(`${STYLES_DIR}/site.css`)!;
+    const css = routeCss(files);
     expect(css).toContain('--so-px-shift: 6% !important');
     expect(css).toContain('--so-px-shift: 0% !important');
     expect(css).toContain('--so-px-scale: 1 !important');

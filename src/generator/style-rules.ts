@@ -1990,6 +1990,16 @@ export function generateRouteCss(state: ProjectState, owner: RouteStyleOwner): s
     : '';
 }
 
+/**
+ * The project path of an owner's own stylesheet on the website (generateRouteCss), which its routes import, or
+ * undefined while the website has none for it. Worked out apart, so a route's module depends on whether its stylesheet
+ * is there and not on what it holds: a change to one element's styles makes the stylesheet again, not the page.
+ */
+export function routeStyles(state: ProjectState, owner: RouteStyleOwner): string | undefined {
+  const own = derived(state, `routeStyles:${owner.kind}:${owner.id}`, (s) => splitsRouteCss(s) && generateRouteCss(s, owner) !== '');
+  return own ? routeCssFile(owner) : undefined;
+}
+
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
 export const sortedBrokenCards = (state: ProjectState) => [...brokenCardKeys(state)].sort();
 

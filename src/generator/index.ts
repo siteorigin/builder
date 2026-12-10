@@ -175,7 +175,7 @@ import {
   generateSharedSiteCss,
   generateSiteCss,
   hasZoomFrames,
-  routeCssFile,
+  routeStyles,
   sortedDefs,
   splitsRouteCss,
   type RouteStyleOwner
@@ -197,6 +197,7 @@ export {
   LAYOUT_FILL_CSS,
   ROUTE_CSS_PREFIX,
   routeCssFile,
+  routeStyles,
   type RouteStyleOwner,
   sortedBrokenCards,
   splitsRouteCss
@@ -524,41 +525,34 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
   // On the website of a site with no Custom CSS, each page, and each collection layout, has its own rules in a
-  // stylesheet of its own, which its routes import (#5314, splitsRouteCss and generateRouteCss): written ahead of them,
-  // and only when it has rules. Its key is its owner's, so a change to one page's styles makes that page's stylesheet
-  // again and no other.
-  const routeSheets = new Map<string, string | undefined>();
-  const routeCss = (owner: RouteStyleOwner): string | undefined => {
-    if (opts.instrument || holding || !splitsRouteCss(state)) return undefined;
-    const key = `${owner.kind}:${owner.id}`;
-    if (routeSheets.has(key)) return routeSheets.get(key);
-    const css = file(`route-css:${key}`, (s) => generateRouteCss(s, owner));
-    const path = css ? routeCssFile(owner) : undefined;
-    if (path) files.set(path, css);
-    routeSheets.set(key, path);
-    return path;
+  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss), written once beside them
+  // while it has rules. Its key is its owner's, so a change to one page's styles makes that page's stylesheet again and
+  // no other.
+  const routeSheet = (owner: RouteStyleOwner) => {
+    const path = opts.instrument ? undefined : routeStyles(state, owner);
+    if (path && !files.has(path))
+      files.set(
+        path,
+        file(`route-css:${owner.kind}:${owner.id}${mode}`, (s) => generateRouteCss(s, owner))
+      );
   };
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
     if (!page) continue;
-    if (holding) {
-      files.set(pageFile(page), generateHoldingPage(state, 'home'));
-      continue;
-    }
-    const styles = routeCss({ kind: 'page', id });
+    if (!holding) routeSheet({ kind: 'page', id });
     files.set(
       pageFile(page),
-      file(`page:${id}${mode}${styles ? '+css' : ''}`, (s) => generatePage(s, s.pages[id], opts, styles))
+      holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))
     );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
   for (const { collection, entry, route } of siteEntries(state)) {
     const cid = collection.settings.id;
-    const styles = routeCss({ kind: 'template', id: cid });
+    routeSheet({ kind: 'template', id: cid });
     files.set(
       entryFile(route),
-      file(`entry:${cid}:${entry.id}${mode}${styles ? '+css' : ''}`, (s) => generateEntry(s, cid, entry.id, opts, styles))
+      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts))
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
@@ -599,12 +593,10 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   for (const { collectionId, route } of archivePages(state)) {
     archived.add(archiveFile(route));
     const layout = hasArchiveLayout(state.collections[collectionId].settings);
-    const styles = layout ? routeCss({ kind: 'archive', id: collectionId }) : undefined;
+    if (layout) routeSheet({ kind: 'archive', id: collectionId });
     files.set(
       archiveFile(route),
-      file(`archive:${collectionId}:${route}${layout ? mode : ''}${styles ? '+css' : ''}`, (s) =>
-        generateArchive(s, collectionId, route, opts, styles)
-      )
+      file(`archive:${collectionId}:${route}${layout ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts))
     );
   }
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see

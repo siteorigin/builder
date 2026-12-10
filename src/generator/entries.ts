@@ -37,13 +37,7 @@ import { collectionAlternateTags, collectionVersionsOf } from './route-languages
  * its collection (with its template), the entries listed beside it and the site settings say is read, so a change to
  * one post makes its page again, and a change to the template makes every entry's.
  */
-export function generateEntry(
-  state: ProjectState,
-  collectionId: string,
-  entryId: string,
-  opts: GenerateOptions = {},
-  styles?: string
-): string {
+export function generateEntry(state: ProjectState, collectionId: string, entryId: string, opts: GenerateOptions = {}): string {
   const collection = state.collections[collectionId];
   const entry = collection.entries[entryId];
   // Only an entry the site has a page for is written (see siteEntries), so it has an address.
@@ -100,7 +94,12 @@ export function generateEntry(
   if (ownFeed) head.push(ownFeed);
   const crumbs = breadcrumbContext(state, tree, (s) => documentTrail(s, { kind: 'entry', collectionId, entryId }));
   // The collection layout's own stylesheet on the website, first (see generateRouteCss).
-  const imports = [routeCssImport(file, styles), renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? '']
+  const imports = [
+    routeCssImport(state, file, { kind: 'template', id: collectionId }, opts),
+    renderImports(ctx.imports),
+    hero ? HERO_ASSET_IMPORT : '',
+    crumbs?.imports ?? ''
+  ]
     .filter(Boolean)
     .join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');

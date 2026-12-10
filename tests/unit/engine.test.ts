@@ -10,7 +10,7 @@ import { uniqueCopyName } from '@engine/definitions';
 import { pageIds, shellPageLinks } from '@generator/checks';
 import { EngineError, instancesOf } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
-import { generateProject, resolveInstanceProps } from '@generator/index';
+import { generateProject, generateSiteCss, resolveInstanceProps } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { defKey } from '@shared/component-paths';
 import { tokenUsageCounts } from '@engine/tokens';
@@ -123,7 +123,7 @@ describe('content operations', () => {
         value: { token: 'space.lg' }
       }
     ]).state;
-    const css = generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
+    const css = generateSiteCss(s);
     expect(css).toMatch(/@media \(max-width: 767\.98px\) \{[\s\S]*padding-block: var\(--so-space-lg\)/);
     expect(css.split('@media')[0]).not.toContain('padding-block');
     s = applyOperations(s, [
@@ -769,7 +769,7 @@ describe('follow-up regressions', () => {
       { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'eyebrow', scope: 'base', property: 'hidden', value: true },
       { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'eyebrow', scope: 'phone', property: 'hidden', value: false }
     ]).state;
-    const css = generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
+    const css = generateSiteCss(s);
     expect(css.split('@media')[0]).not.toContain('display: none');
     expect(css).toMatch(/min-width: 768px\) and \(max-width: 1023\.98px\) \{[\s\S]*display: none/);
     expect(css).not.toMatch(/max-width: 767\.98px\) \{[^@]*display: none/);

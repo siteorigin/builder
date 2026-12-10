@@ -18,7 +18,7 @@ import { EngineError } from '@engine/tree';
 import { contractConflicts } from '@engine/theme-updates';
 import { validateState } from '@pipeline/validate';
 import { authorityFor, checkAuthority } from '@agent/scope';
-import { generateProject } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { checkSvelteSource, codeContractNames } from '../../src/main/codecheck';
 import { descOf, isCodePart, itemStep, refExists, selectionFromChain } from '@shared/model';
 import { chainOf } from '../../src/renderer/src/lib/payload';
@@ -57,7 +57,7 @@ const PROPERTIES = {
 };
 
 const homeFile = 'src/routes/+page.svelte';
-const siteCss = (s: ProjectState) => generateProject(s, { instrument: false }).get('src/lib/siteorigin/styles/site.css')!;
+const siteCss = (s: ProjectState) => generateSiteCss(s);
 const page = (s: ProjectState, instrument = false) => generateProject(s, { instrument }).get(homeFile)!;
 const soOi = (file: string) =>
   JSON.parse(file.match(/so_oi=\{(\{.*?\}\})\}/)?.[1] ?? 'null') as Record<string, Record<string, string>> | null;

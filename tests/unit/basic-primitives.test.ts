@@ -24,6 +24,7 @@ import { BASICS, basicSpec, basicHay, searchItems } from '@shared/insert-search'
 import { insertOps, insertSelection, placeFor } from '@shared/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
 import { foundationDesign } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -576,7 +577,7 @@ describe('the exported site', () => {
     );
     // The wave's own color is its token's custom property, on the class its svg carries.
     expect(files.get(pageFile(s.pages[s.site.homePageId]))).toContain(`<svg class={["so-n-${wave}", "so-band", "so-band--wave"]}`);
-    expect(files.get(`${STYLES_DIR}/site.css`)).toContain(`.so-n-${wave} {\n\tcolor: var(--so-color-accent);`);
+    expect(routeCss(files)).toContain(`.so-n-${wave} {\n\tcolor: var(--so-color-accent);`);
     // The page's source names the shapes' drawings itself; no asset file holds one.
     const page = files.get(pageFile(s.pages[s.site.homePageId]))!;
     expect(page).toContain('viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice" aria-hidden="true"');

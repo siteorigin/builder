@@ -25,7 +25,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
-import { STYLES_DIR, generateProject, generateStandaloneComponent } from '@generator/index';
+import { STYLES_DIR, generateProject, generateSiteCss, generateStandaloneComponent } from '@generator/index';
 import { GRID_CLASS, placeGrid } from './fixtures/styles-designs';
 import { projectDesign } from './fixtures/packs';
 import { hoverPresetProblem } from '@shared/hover-presets';
@@ -41,7 +41,9 @@ const instanceOf = (s: ProjectState, componentId: string) =>
   Object.values(home(s).nodes).find(
     (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
   ) as InstanceNode;
-const css = (s: ProjectState, file: 'components' | 'site') => generateProject(s).get(`${STYLES_DIR}/${file}.css`)!;
+/** A stylesheet of the site's: components.css, or its whole site.css (the website splits it by route, see route-styles.test.ts). */
+const css = (s: ProjectState, file: 'components' | 'site') =>
+  file === 'site' ? generateSiteCss(s) : generateProject(s).get(`${STYLES_DIR}/${file}.css`)!;
 
 /** Every rule inside @media blocks for this query, or, for null, every rule outside any @media block. */
 function section(text: string, query: string | null): string {

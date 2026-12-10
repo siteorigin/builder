@@ -22,7 +22,7 @@ import {
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
-import { STYLES_DIR, generateProject } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { keepWeakerHides } from '@engine/design-styles';
 import { nodeClass, pageNodeClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
@@ -37,6 +37,7 @@ import { documentMarkdown } from '@generator/llms';
 import { containerSite, mediaCard } from './container-queries';
 import { projectDesign } from './fixtures/packs';
 import { SECTION } from './fixtures/insert-at-designs';
+import { routeCss } from './fixtures/route-css';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
@@ -478,8 +479,7 @@ describe('the stylesheet', () => {
 
   it('writes the host as container-type on the column and the slot holder', () => {
     const { s, split } = containerSite();
-    const files = generateProject(s);
-    const site = files.get(`${STYLES_DIR}/site.css`)!;
+    const site = routeCss(generateProject(s));
     for (const id of ['n_main', 'n_side']) expect(site).toMatch(new RegExp(`\\.${pageNodeClass(id)} \\{[^}]*container-type: inline-size`));
     for (const id of ['main', 'side'])
       expect(definitionCss(s, split)).toMatch(new RegExp(`\\.${nodeClass(split, id)} \\{[^}]*container-type: inline-size`));
@@ -531,7 +531,7 @@ describe('the stylesheet', () => {
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_side', scope: 'phone', property: 'hidden', value: true },
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_side', scope: 'cq-narrow', property: 'layout', value: 'row' }
     ]);
-    const site = () => generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const site = () => generateSiteCss(s);
     const sel = `.${pageNodeClass('n_side')}`;
     let narrow = rangeBlocks(site(), 'cq-narrow').find((b) => b.includes('flex-direction: row'))!;
     expect(narrow).toMatch(phoneHide(sel));
@@ -575,7 +575,7 @@ describe('the stylesheet', () => {
         value: 'row'
       }
     ]);
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const cls = `so-o-${site.columns.sideCard.id}-root`.replace(/[^a-zA-Z0-9_-]/g, '-');
     const medium = rangeBlocks(css, 'cq-medium').find((b) => b.includes(`.${cls}.${cls}`))!;
     expect(medium).toContain('display: grid');
@@ -597,7 +597,7 @@ describe('the stylesheet', () => {
         value: false
       }
     ]);
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const cls = `so-o-${site.columns.sideCard.id}-root`.replace(/[^a-zA-Z0-9_-]/g, '-');
     // The show writes the display the design's narrow stack writes, in the narrow range, over its own show.
     expect(rangeBlocks(css, 'cq-narrow').join('\n')).toMatch(new RegExp(`\\.${cls}\\.${cls} \\{\\s*display: flex;`));
@@ -613,7 +613,7 @@ describe('the stylesheet', () => {
         value: 'display: none'
       }
     ]);
-    const narrow = rangeBlocks(generateProject(t).get(`${STYLES_DIR}/site.css`)!, 'cq-narrow').join('\n');
+    const narrow = rangeBlocks(generateSiteCss(t), 'cq-narrow').join('\n');
     expect(narrow).toMatch(new RegExp(`\\.${cls}\\.${cls} \\{\\s*display: none;`));
     expect(narrow).not.toMatch(new RegExp(`\\.${cls}\\.${cls} \\{\\s*display: flex;`));
   });

@@ -11,6 +11,7 @@ import {
   STYLES_DIR,
   generateManagedComponent,
   generateProject,
+  generateSiteCss,
   js,
   packFileCopies,
   propLocals,
@@ -416,7 +417,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { grid: { base: { columns: 4, gap: '40px' } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const wide = css.slice(css.indexOf('@media (min-width: 768px)'));
     expect(wide).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))');
     expect(css.slice(0, css.indexOf('@media'))).toContain('gap: 40px');
@@ -427,7 +428,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { grid: { base: { columns: 4 }, phone: { columns: 2 } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const cls = `so-o-${grid.id}-grid`;
     const block = (query: string) => {
       const start = css.indexOf(`@media ${query} {`);
@@ -457,7 +458,7 @@ describe('responsive overrides', () => {
     const { def, footer } = managedFooter(s);
     def.tree!.nodes['brand-name'].styles = { base: { ...def.tree!.nodes['brand-name'].styles?.base, hidden: true } };
     footer.overrides = { brand: { base: { hidden: false } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     expect(css).toMatch(/so-o-[^{]+-brand[^{]*\{[^}]*display: revert/);
   });
 
@@ -535,7 +536,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { heading: { phone: { hidden: false }, tablet: { hidden: true } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     expect(css.slice(css.indexOf(`@media (min-width: 768px) and (max-width: 1023.98px)`))).toContain('display: none');
   });
 });

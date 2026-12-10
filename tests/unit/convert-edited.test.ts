@@ -13,6 +13,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { relocateSource, textOfBytes } from '../../src/main/project/edited-design';
 import { HERO, withConvertibleDesigns } from './fixtures/convert-edited-designs';
 import { withoutThemeMotion } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -255,7 +256,7 @@ describe('placements of a converted design file (#737)', () => {
     const css = files.get('src/lib/siteorigin/styles/components.css')!;
     expect(css).toContain('#123456');
     expect(css).toContain('#654321');
-    expect(files.get('src/lib/siteorigin/styles/site.css')).toMatch(/color: #abcdef !important/);
+    expect(routeCss(files)).toMatch(/color: #abcdef !important/);
   });
 
   it('is called as code once it no longer names the design it was made from', () => {

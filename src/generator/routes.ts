@@ -88,7 +88,7 @@ import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
 import { preloadUploadedFontFiles } from './tokens';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { appearPlumbing, SCRIPTS_CLASS, showsAtOwnSize } from './style-rules';
+import { appearPlumbing, routeStyles, SCRIPTS_CLASS, showsAtOwnSize, type RouteStyleOwner } from './style-rules';
 import {
   type EmitCtx,
   emitNodes,
@@ -347,20 +347,20 @@ export function breadcrumbContext(
   };
 }
 
-/**
- * A page's +page.svelte. `styles` is the project path of the page's own stylesheet on the website, which it imports
- * first (generateRouteCss); none in the editor's preview, whose site.css has every page's rules.
- */
-export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions, styles?: string): string {
-  return inGenerationRun(() => pageSource(state, page, opts, styles));
+export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
+  return inGenerationRun(() => pageSource(state, page, opts));
 }
 
-/** The import of a route's own stylesheet (see generateRouteCss) from the route's file, or '' without one. */
-export function routeCssImport(file: string, styles: string | undefined): string {
+/**
+ * The import of a route's own stylesheet on the website (routeStyles, generateRouteCss) from the route's file, first
+ * of its script, or '' without one. None in the editor's preview, whose site.css has every page's rules.
+ */
+export function routeCssImport(state: ProjectState, file: string, owner: RouteStyleOwner, opts: GenerateOptions): string {
+  const styles = opts.instrument ? undefined : routeStyles(state, owner);
   return styles ? `\timport ${js(relImport(file, styles))};` : '';
 }
 
-function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions, styles?: string): string {
+function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state });
   const ctx: EmitCtx = {
@@ -413,7 +413,12 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions, s
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   // The trail from Home, for a breadcrumb the page shows (intro.page's).
   const crumbs = breadcrumbContext(state, page, (s) => documentTrail(s, { kind: 'page', pageId: page.id }));
-  const imports = [routeCssImport(file, styles), renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? '']
+  const imports = [
+    routeCssImport(state, file, { kind: 'page', id: page.id }, opts),
+    renderImports(ctx.imports),
+    hero ? HERO_ASSET_IMPORT : '',
+    crumbs?.imports ?? ''
+  ]
     .filter(Boolean)
     .join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');

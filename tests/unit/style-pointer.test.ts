@@ -14,6 +14,7 @@ import { generateComponentsCss, generateProject, generateSiteCss } from '@genera
 import { EDITOR_POINTER_VAR } from '@generator/style-rules';
 import { GenerationCache } from '@generator/cache';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { routeCss } from './fixtures/route-css';
 
 const PROPS = ['cursor', 'pointerEvents'];
 const STATES: StyleState[] = ['hover', 'focus', 'active', 'selected', 'groupHover', 'groupFocus'];
@@ -119,7 +120,7 @@ describe('cursor and pointer events styles', () => {
     const clean = generateProject(s, {}, cache);
     const canvas = generateProject(s, { instrument: true }, cache);
     const site = [...clean].find(([path]) => path.endsWith('/site.css'))!;
-    expect(site[1]).toContain('pointer-events: none');
+    expect(routeCss(clean)).toContain('pointer-events: none');
     expect(site[1]).not.toContain(EDITOR_POINTER_VAR);
     expect(canvas.get(site[0])).toContain(EDITOR_NONE);
     expect(generateProject(s, {}, cache).get(site[0])).toBe(site[1]);
