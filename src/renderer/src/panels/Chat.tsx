@@ -3689,13 +3689,13 @@ export function Chat() {
     try {
       r = await api.ai.branchDirections(shown.id, opening, messageId, ids, composerRecipient());
     } catch (e) {
-      r = { ok: false, message: errorText(e) || 'Could not branch those directions.' };
+      r = { ok: false, message: errorText(e) || 'Could not try those directions.' };
     } finally {
       mark(false);
     }
     if (!stillOpen()) return;
     if (r.branches?.length) setState({ conversationsEdited: getState().conversationsEdited + 1 });
-    if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
+    if (!r.ok) return void toast(r.message ?? 'Could not try those directions.', 'error');
     const branches = r.branches ?? [];
     /**
      * Whether the author is where they asked from: only then does the answer take them anywhere. Choosing in the
@@ -3720,7 +3720,7 @@ export function Chat() {
       return;
     }
     if (!b.runId) return void toast(r.message ?? `A branch was made for ${named}, but its variation couldn’t be tried.`, 'error', open);
-    toast(`${named} is being tried as a variation, in its own branch of this conversation.`, 'success', open);
+    toast(`${named} is being tried as a variation, in a branch of its own.`, 'success', open);
   };
   branchDirectionsRef.current = branchDirections;
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */

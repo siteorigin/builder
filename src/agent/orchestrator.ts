@@ -1839,13 +1839,16 @@ export class Orchestrator extends ConversationStore {
             }));
         this.variationsSending.delete(conv.id);
         branches.push({ directionId, conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
-        if (!r.ok) notStarted.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
+        if (!r.ok)
+          notStarted.push(
+            `“${conv.title}” has a branch of its own, but its variation wasn’t started: ${r.message ?? 'it could not be sent.'}`
+          );
       }
     } finally {
       for (const id of claimed) this.variationsSending.delete(id);
     }
     const message = [
-      failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
+      failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be tried: ${failed}` : null,
       ...notStarted
     ]
       .filter(Boolean)

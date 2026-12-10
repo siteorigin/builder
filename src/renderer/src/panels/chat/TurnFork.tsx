@@ -1,7 +1,7 @@
 /**
  * Fork from here (#5173): a settled reply's own way to start a branch of the conversation from that point, with the
- * site's design as that reply's turn left it, or from the latest reply, with the design as it is now, edits made since
- * included (#5432). The chat says which replies can (main's fork points) and does the forking; each turn's foot offers
+ * site's design as that reply's turn left it, or from the latest reply, with the conversation's design as it is now,
+ * edits made to it since included (#5432). The chat says which replies can (main's fork points) and does the forking; each turn's foot offers
  * it through this context, so the turns themselves stay as they were memoized.
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
@@ -24,9 +24,13 @@ export interface TurnForks {
   fork: (messageId: string) => void;
 }
 
-/** What Fork from here makes, on the latest reply and on an earlier one (#5432). */
+/**
+ * What Fork from here makes, on the latest reply and on an earlier one (#5432). The latest starts from the
+ * conversation's own design as it stands (forkStart): the site's, edits since included, while the conversation holds
+ * it; its own branch's beside another's; and, with no design of its own, the one its latest reply left.
+ */
 export const FORK_HERE_LATEST =
-  'A new conversation from this reply, starting from the design as it is now, with any edits made since this reply';
+  'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
 export const FORK_HERE_EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
 
 export const TurnForkContext = createContext<TurnForks | null>(null);

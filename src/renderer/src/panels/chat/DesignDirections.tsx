@@ -157,7 +157,7 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
                 : `Open the variation of “${d.title}”, a branch of this conversation`
               : busy
                 ? `“${d.title}” is being started as a variation`
-                : (actions.blocked ?? `Try “${d.title}” as a variation, in its own branch of this conversation`)
+                : (actions.blocked ?? `Try “${d.title}” as a variation, in a branch of this conversation that starts at this reply`)
           }
         >
           <button

@@ -884,7 +884,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       '/findSearch this conversation',
       '/exportCopy the chat as Markdown',
       '/compareCompare this conversation’s variations side by side',
-      '/forkFork this conversation from its latest reply, with an optional name'
+      '/forkStart a new conversation from the last finished reply, with an optional name'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
@@ -967,7 +967,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         'Search this conversation',
         'Copy the chat as Markdown',
         'Compare this conversation’s variations side by side',
-        'Fork this conversation from its latest reply, with an optional name'
+        'Start a new conversation from the last finished reply, with an optional name'
       ]);
       expect(rows.filter((r) => r.cut || !r.inside)).toEqual([]);
       // The long ones take more lines rather than losing their ends.
@@ -1196,6 +1196,21 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate('so.shown()')).toBe('c_r');
     });
 
+    it('keeps `/compare` in the box and says how to make variations when there are none to compare yet (#5432)', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/compare');
+      await box.press('Enter');
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no variations'))");
+      // The chat is in Ask mode here, where Try variations isn't offered.
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
+        'This conversation has no variations to compare yet. To make some, ask the AI for design directions, or use Try variations beside Send in Edit mode.'
+      );
+      expect(await page.evaluate("so.draft('c_r')")).toBe('/compare');
+      expect(await page.evaluate('so.designVariations()')).toBeNull();
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    });
+
     it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
@@ -1237,7 +1252,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     });
 
     it('says the latest reply forks from the design as it is now, and an earlier one from the design it left (#5432)', async () => {
-      const LATEST = 'A new conversation from this reply, starting from the design as it is now, with any edits made since this reply';
+      const LATEST =
+        'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
       const EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
       await page.evaluate('so.done()');
       const latest = page.locator('[data-fork-from="m_a19"]');
@@ -1559,7 +1575,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Open variation');
       expect(await page.evaluate('so.shown()')).toBe('c_r');
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
-        '“Quiet Modernism” is being tried as a variation, in its own branch of this conversation.'
+        '“Quiet Modernism” is being tried as a variation, in a branch of its own.'
       );
 
       // Compare all directions: only the card with no branch yet is asked for, then every branch is shown beside it.

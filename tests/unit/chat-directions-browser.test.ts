@@ -224,7 +224,7 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     expect(await button('Warm Craft').textContent()).toBe('Open variation');
     // Plain words on the button (#5432), and the branch it lives in named where it is told.
     expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
-      'Try “Quiet Modernism Kaleidoscopicallyunbrokenwording” as a variation, in its own branch of this conversation'
+      'Try “Quiet Modernism Kaleidoscopicallyunbrokenwording” as a variation, in a branch of this conversation that starts at this reply'
     );
     expect(await button('Warm Craft').getAttribute('aria-description')).toBe(
       'Open the variation of “Warm Craft”, a branch of this conversation'

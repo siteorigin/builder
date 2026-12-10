@@ -1278,7 +1278,7 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
 
 /** Said when a reply's design directions can't branch because the design they would start from can't be had. */
 export const DIRECTIONS_NO_DESIGN =
-  'The site’s design at that reply is no longer kept, and this conversation has no design of its own, so its directions can’t be branched.';
+  'The site’s design at that reply is no longer kept, and this conversation has no design of its own, so its directions can’t be tried.';
 
 /**
  * The design a reply's design directions branch from (#5179), resolved once for every branch Try this direction or
