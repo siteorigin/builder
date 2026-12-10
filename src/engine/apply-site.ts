@@ -26,7 +26,7 @@ import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules';
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
-import { ELEMENT_DEFAULT_LABELS, elementFieldProblem, isElementDefaultTag } from '@shared/element-defaults';
+import { elementFieldProblem, isElementDefaultTag } from '@shared/element-defaults';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
 import { normalSettings } from '@shared/font-features';
@@ -72,10 +72,10 @@ import {
   declaredTokens,
   tokenUsageCounts,
   literalTokenUses,
+  elementDefaultUses,
   tokenPropUsageCounts,
   darkBlocksKeep,
   forEachTokenRef,
-  forEachElementDefaultRef,
   type TokenRefSite
 } from './tokens';
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
@@ -525,10 +525,7 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
     if (t.group === 'text') fail('A text style cannot be kept as a plain value. Choose a replacement text style.');
     // A token property always holds a token, so its uses can only move to another one.
     // So does the site's default for an element (#5386).
-    const elements: string[] = [];
-    forEachElementDefaultRef(state, (id, site) => {
-      if (id === t.id && !elements.includes(ELEMENT_DEFAULT_LABELS[site.tag])) elements.push(ELEMENT_DEFAULT_LABELS[site.tag]);
-    });
+    const elements = elementDefaultUses(state, t.id);
     if (elements.length)
       fail(`"${t.label}" is the site's default for ${elements.join(', ')}, which can only hold a site style. Choose a replacement style.`);
     const props = tokenPropUsageCounts(state)[t.id] ?? 0;

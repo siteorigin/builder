@@ -169,6 +169,13 @@ describe('adopting picked styles (#5177)', () => {
     expect(refusal(() => adoptPicked(mine, current, { tokens: ['color.mist'] }, 'Plain'))).toBe(
       "“Plain” has no “Mist” style, and here it is written into the site's custom CSS. Change those first."
     );
+    // Nor one an element's default holds, as taking it away here refuses (#5386).
+    const linked = structuredClone(current);
+    linked.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    linked.tokens.elementDefaults = { h2: { color: { token: 'color.mist' } }, a: { color: { token: 'color.mist' } } };
+    expect(refusal(() => adoptPicked(linked, current, { tokens: ['color.mist'] }, 'Plain'))).toBe(
+      "“Plain” has no “Mist” style, and here it is the site's default for Heading 2, Links. Change those first."
+    );
   });
 
   it('takes a style away with the section that was the last to write it into its CSS', () => {

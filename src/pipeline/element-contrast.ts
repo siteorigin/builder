@@ -1080,12 +1080,25 @@ function treeContrast(
     const base = { nodeId: at ? at.inst.id : n.id, view, kindName, ...(placed ? { placement: placed } : {}) };
     const site = (kind: string) => JSON.stringify(at ? [at.inst.id, n.id, ...(at.items.length ? [at.items] : []), kind] : [n.id, kind]);
     const blocks = view.rich ? richBlocks(view) : null;
-    /** Rich text's colours: its paragraphs' (the wrapper's), and each heading's, its tag's site default where it has one. */
-    const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<Rgba | null> => [
-      ...(b.body ? [p.fg] : []),
+    /**
+     * Whether a heading of rich text may be large: at the size of its tag's site text style where it has one (the site's
+     * rule sizes rich text's headings, #5386), outside a theme's own design, whose stylesheet may size it; else as the
+     * theme's rule for it sizes it, which may be large.
+     */
+    const largeHead = (h: string): boolean => {
+      const m = at?.def.owner === 'theme' ? undefined : typeOf.get(h);
+      const px = m ? maxPx(m.size) : null;
+      return !m || px === null || px >= 24 || (px >= 18.66 && m.weight >= 700);
+    };
+    /**
+     * Rich text's colours, each with whether it may be large: its paragraphs' (the wrapper's), and each heading's, its
+     * tag's site default where it has one.
+     */
+    const richColours = (b: NonNullable<typeof blocks>, p: Paint, scheme: PaletteScheme): Array<{ fg: Rgba | null; large: boolean }> => [
+      ...(b.body ? [{ fg: p.fg, large: mayBeLarge(view, p) }] : []),
       ...[...b.heads].map((h) => {
         const ink = inks.get(scheme)?.get(h);
-        return ink === undefined || p.handed ? p.fg : p.surface === undefined ? ink : p.surface;
+        return { fg: ink === undefined || p.handed ? p.fg : p.surface === undefined ? ink : p.surface, large: largeHead(h) };
       })
     ];
     for (const [key, p] of paints) {
@@ -1095,17 +1108,18 @@ function treeContrast(
         continue;
       }
       if (!p.ground) continue;
-      // The colours its words show in, the lowest measure of them counting: its own, or rich text's paragraphs' and each
-      // of its headings'.
-      let worst: { fg: Rgba; ratio: number; at: Worst } | undefined;
-      for (const fg of blocks ? richColours(blocks, p, key.split('|')[1] as PaletteScheme) : [p.fg]) {
+      // The colours its words show in, the one furthest under what its size needs counting: its own, or rich text's
+      // paragraphs' and each of its headings'.
+      let worst: { fg: Rgba; min: number; ratio: number; at: Worst } | undefined;
+      const shown = blocks ? richColours(blocks, p, key.split('|')[1] as PaletteScheme) : [{ fg: p.fg, large: mayBeLarge(view, p) }];
+      for (const { fg, large } of shown) {
         if (!fg) continue;
+        const min = large ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
         const measured = lowest(fg, p.ground);
-        if (!worst || measured.ratio < worst.ratio) worst = { fg, ...measured };
+        if (!worst || measured.ratio / min < worst.ratio / worst.min) worst = { fg, min, ...measured };
       }
       if (!worst) continue;
-      const min = mayBeLarge(view, p) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
-      const { fg, ratio, at: where } = worst;
+      const { fg, min, ratio, at: where } = worst;
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
       else {

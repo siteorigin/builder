@@ -139,6 +139,15 @@ interface ElementDefaultRefSite {
   replace: (next: unknown) => void;
 }
 
+/** The elements whose site default links style `tokenId` (#5386), by name, each once. */
+export function elementDefaultUses(state: ProjectState, tokenId: string): string[] {
+  const out: string[] = [];
+  forEachElementDefaultRef(state, (id, site) => {
+    if (id === tokenId && !out.includes(ELEMENT_DEFAULT_LABELS[site.tag])) out.push(ELEMENT_DEFAULT_LABELS[site.tag]);
+  });
+  return out;
+}
+
 /** Visit every style the site's element defaults link to (#5386), once per element and field. */
 export function forEachElementDefaultRef(state: ProjectState, fn: (tokenId: string, site: ElementDefaultRefSite) => void) {
   const map = state.tokens.elementDefaults as unknown;

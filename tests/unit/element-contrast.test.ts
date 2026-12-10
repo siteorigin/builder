@@ -1804,6 +1804,38 @@ describe("the site's default colour for headings and paragraphs (#5386)", () => 
     expect(lows(defaults(rich(blankCaption), { p: 'color.custom-slate', h3: 'color.text' }))).toEqual([]);
   });
 
+  it('holds rich text’s headings to the size their tag’s site text style gives them, its paragraphs as before', () => {
+    // A grey at 3.95:1 on white: enough for large text, not for small.
+    const s = slated();
+    s.tokens.custom.push({ id: 'color.custom-grey', label: 'Grey', group: 'color', value: '#808080' } as never);
+    const rich = (x: ProjectState) =>
+      page(
+        [
+          el('n_box', { base: { layout: 'stack', background: '#ffffff' } }, ['n_rich']),
+          text('n_rich', '', undefined, { tag: 'div', rich: true, text: [{ type: 'h3', spans: [{ text: 'Opening hours' }] }] } as never)
+        ],
+        x
+      );
+    const grey = defaults(rich(s), { h3: 'color.custom-grey' });
+    const sized = (x: ProjectState, token: string) =>
+      apply(x, [{ type: 'token.setElementDefault', tag: 'h3', patch: { textStyle: { token } } } as unknown as EditOperation]);
+    // As the theme's rule sizes it, it may be large.
+    expect(lows(grey)).toEqual([]);
+    // The site's Small makes it small: it needs 4.5:1.
+    expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
+    // Its Heading 1 keeps it large.
+    expect(lows(sized(grey, 'text.h1'))).toEqual([]);
+    // Paragraphs beside it in a lighter grey (3.36:1) still pass at 3:1, as rich text holding a heading did: the small
+    // heading, though darker, is the one that falls short.
+    const both = rich(s);
+    const block = both.pages[both.site.homePageId].nodes.n_rich as unknown as { text: unknown[] };
+    block.text = [{ type: 'p', spans: [{ text: 'Fresh bread every morning' }] }, ...block.text];
+    both.tokens.custom.push({ id: 'color.custom-light', label: 'Light grey', group: 'color', value: '#8c8c8c' } as never);
+    const mixed = defaults(both, { h3: 'color.custom-grey', p: 'color.custom-light' });
+    expect(lows(mixed)).toEqual([]);
+    expect(lows(sized(mixed, 'text.small'))).toEqual([[LOW, 'n_rich']]);
+  });
+
   it('measures a heading with no text style of its own at the size of its tag’s site text style', () => {
     // A grey at 3.95:1 on white: enough for large text, not for small.
     const s = page([text('n_head', 'Opening hours', { base: { color: '#808080' } }, { tag: 'h2' })]);
