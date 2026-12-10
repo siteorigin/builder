@@ -1,0 +1,312 @@
+/**
+ * A collection's Table view in Content's main area, in a real browser (#5202): chosen beside List and kept for the
+ * collection, only the rows near the view drawn, sorted by a heading, moved over by the arrows, and a cell changed in
+ * place with Enter, saved as one `entry.update` (focus moving down), put back with Escape, and refused beside the cell
+ * when the value is not one the field takes. A synced collection's table changes nothing.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { entryListView } from '../../src/renderer/src/lib/entry-list';
+import { appCss } from './control-heights';
+// Imported only so a change to the table reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). The page bundles them for the browser below.
+import '../../src/renderer/src/panels/EntryList.tsx?raw';
+import '../../src/renderer/src/panels/EntryTable.tsx?raw';
+import '../../src/renderer/src/lib/entry-table.ts?raw';
+import '../../src/renderer/src/components/WindowedRows.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://entry-table.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
+  'let root = null;',
+  'window.batches = [];',
+  'window.mount = (state) => {',
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    leftTab: 'posts', workspace: 'posts', post: null, postView: 'write', contentCollection: 'team', contentIndex: false",
+  '  }));',
+  "  root ??= createRoot(document.getElementById('root'));",
+  "  flushSync(() => root.render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
+  '};',
+  'window.unmount = () => flushSync(() => root.render(null));',
+  // Main's side of an edit: applied by the engine, the project sent on.
+  'window.edit = async (batch) => {',
+  '  window.batches.push(batch.operations);',
+  '  const s = useStore.getState().snapshot;',
+  '  const r = applyOperations(s.state, batch.operations);',
+  '  const revision = s.revision + 1;',
+  '  useStore.setState({ snapshot: { ...s, state: r.state, revision } });',
+  '  return { ok: true, revision, results: r.results };',
+  '};',
+  'window.so = {',
+  '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
+  '  post: () => useStore.getState().post?.entryId ?? null',
+  '};'
+].join('\n');
+
+const BRIDGE = `
+  const answers = {
+    'project.apply': (batch) => window.edit(batch)
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (answers[path] ? answers[path](...args) : path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+const FRAME = `#root, #writer { width: 1000px; height: 640px; display: flex; flex-direction: column; } .post-writer { min-height: 0; }`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'entry-table',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The writer did not bundle');
+  return chunk.code;
+}
+
+const RECORDS = 300;
+const id = (n: number) => `en_r${String(n).padStart(4, '0')}`;
+/** A Team of RECORDS members, each with a role, years and whether they lead; every 25th a draft. */
+function team(synced = false): ProjectState {
+  const ops: EditOperation[] = [
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      singularName: 'Team member',
+      route: '/team/',
+      fields: {
+        role: { type: 'string', label: 'Role', default: '' },
+        years: { type: 'number', label: 'Years', default: 0, min: 0 },
+        lead: { type: 'boolean', label: 'Lead', default: false }
+      }
+    } as EditOperation
+  ];
+  for (let n = 1; n <= RECORDS; n++)
+    ops.push({
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: id(n),
+      title: `Member ${n}`,
+      draft: n % 25 === 0,
+      values: { role: n % 2 ? 'Potter' : 'Glazer', years: (n * 7) % 40 }
+    } as EditOperation);
+  const state = applyOperations(createStarterState('business', 'Riverside Studio', false), ops).state;
+  if (synced) state.collections.team.settings = { ...state.collections.team.settings, sourceId: 'src_sheet' } as never;
+  return state;
+}
+
+describe.skipIf(!browserInstalled)("a collection's Table view in Content's main area (#5202)", { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const state = team();
+  const ORDER = entryListView(state.collections.team, '', 'all', state.collections, { authors: state.authors }).rows.map((r) => r.id);
+
+  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> =>
+    page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [
+      name,
+      arg
+    ] as const) as Promise<R>;
+  const mount = (s: ProjectState = state) => page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), s as unknown);
+  const batches = () => page.evaluate(() => (globalThis as unknown as { batches: unknown[][] }).batches);
+  const grid = () => page.locator('table[role="grid"]');
+  const cell = (entry: string, col: number) => page.locator(`tr[data-entry="${entry}"] > [data-col="${col}"]`);
+  /** The column of a heading, by its label. */
+  const colOf = (label: string) =>
+    page
+      .locator('thead th', { hasText: label })
+      .first()
+      .evaluate((th) => Number((th as unknown as { dataset: Record<string, string> }).dataset.col));
+  /** Where keyboard focus is: the row and column of the cell holding it, and whether it is a cell's editor. */
+  const focused = () =>
+    page.evaluate(() => {
+      const el = (globalThis as unknown as { document: { activeElement: { closest(s: string): { dataset: Record<string, string> } | null } | null } })
+        .document.activeElement;
+      return {
+        entry: el?.closest('tr')?.dataset.entry ?? null,
+        col: Number(el?.closest('[data-col]')?.dataset.col ?? -1),
+        editor: !!el?.closest('[data-editor]')
+      };
+    });
+  /** The records of the rows drawn, in the page's order. */
+  const drawnRows = () =>
+    page.locator('tr[data-entry]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.entry));
+  const toTable = async () => {
+    await page.getByRole('radio', { name: 'Table' }).click();
+    await grid().waitFor();
+  };
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(10_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const css = `${appCss('panels/PostsPanel.css', 'panels/EntryList.css')}\n${FRAME}`;
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  it('is chosen beside List and kept for the collection, drawing only the rows near its view', async () => {
+    await mount();
+    await page.locator('[role="option"]').first().waitFor();
+    await toTable();
+    expect(await page.locator('thead th').allInnerTexts()).toEqual(['Open', 'Title', 'Status', 'Updated', 'Role', 'Years', 'Lead']);
+    expect(await grid().getAttribute('aria-rowcount')).toBe(String(RECORDS + 1));
+    await expect.poll(async () => (await drawnRows()).length).toBeLessThan(80);
+    expect((await drawnRows())[0]).toBe(ORDER[0]);
+    // Shown again: still a table.
+    await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
+    await mount();
+    await grid().waitFor();
+    expect(await page.locator('[role="option"]').count()).toBe(0);
+    await page.getByRole('radio', { name: 'List' }).click();
+    await page.locator('[role="option"]').first().waitFor();
+  });
+
+  it('sorts by a heading, ascending, descending, then the list’s own order', async () => {
+    await mount();
+    await toTable();
+    const years = await colOf('Years');
+    const sortBy = page.locator(`thead th[data-col="${years}"] button`);
+    const yearsOf = (n: number) => (n * 7) % 40;
+    const by = (sign: number) =>
+      [...ORDER].sort((a, b) => sign * (yearsOf(Number(a.slice(4))) - yearsOf(Number(b.slice(4)))) || ORDER.indexOf(a) - ORDER.indexOf(b));
+    const byYears = by(1);
+    // Rows alike keep the list's order either way.
+    const byYearsDown = by(-1);
+    await sortBy.click();
+    expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBe('ascending');
+    await expect.poll(async () => (await drawnRows())[0]).toBe(byYears[0]);
+    await sortBy.click();
+    expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBe('descending');
+    await expect.poll(async () => (await drawnRows())[0]).toBe(byYearsDown[0]);
+    await sortBy.click();
+    expect(await page.locator(`thead th[data-col="${years}"]`).getAttribute('aria-sort')).toBeNull();
+    await expect.poll(async () => (await drawnRows())[0]).toBe(ORDER[0]);
+  });
+
+  it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {
+    await mount();
+    await toTable();
+    const years = await colOf('Years');
+    await page.locator('input[aria-label^="Find "]').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toEqual({ entry: ORDER[0], col: 0, editor: false });
+    // Up from the first row reaches the headings, and up again the find.
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(focused).toEqual({ entry: null, col: 0, editor: false });
+    await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < years; i++) await page.keyboard.press('ArrowRight');
+    await expect.poll(focused).toEqual({ entry: ORDER[0], col: years, editor: false });
+    // Enter changes it; typed and saved with Enter, focus goes down a row, on the same column.
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toEqual({ entry: ORDER[0], col: years, editor: true });
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('12');
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toEqual({ entry: ORDER[1], col: years, editor: false });
+    expect(await so('value', { entryId: ORDER[0], field: 'years' })).toBe(12);
+    expect(await batches()).toEqual([[{ type: 'entry.update', collectionId: 'team', entryId: ORDER[0], values: { years: 12 } }]]);
+    expect(await cell(ORDER[0], years).innerText()).toBe('12');
+    // Typing over a cell starts changing it with what is typed; Escape puts it back, sending nothing.
+    await page.keyboard.type('9');
+    await expect.poll(focused).toEqual({ entry: ORDER[1], col: years, editor: true });
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toEqual({ entry: ORDER[1], col: years, editor: false });
+    expect(await batches()).toHaveLength(1);
+    // A value the field does not take is said beside the cell, which stays open with it; nothing is sent.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('many');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(ORDER[1], years).locator('[role="alert"]').count()).toBe(1);
+    expect(await cell(ORDER[1], years).locator('input').getAttribute('aria-invalid')).toBe('true');
+    expect(await batches()).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    // A yes/no changes with Space at once.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press(' ');
+    await expect.poll(() => so('value', { entryId: ORDER[1], field: 'lead' })).toBe(true);
+    // Enter on the first column opens the entry.
+    await page.keyboard.press('Home');
+    await expect.poll(focused).toEqual({ entry: ORDER[1], col: 0, editor: false });
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('post')).toBe(ORDER[1]);
+  });
+
+  it('changes nothing in place in a collection synced from a source, whose cells open the entry', async () => {
+    const synced = team(true);
+    await mount(synced);
+    await toTable();
+    const role = await colOf('Role');
+    expect(await grid().getAttribute('aria-readonly')).toBe('true');
+    expect(await cell(ORDER[0], role).getAttribute('aria-readonly')).toBe('true');
+    await cell(ORDER[0], role).focus();
+    await page.keyboard.press('F2');
+    await page.keyboard.type('x');
+    await expect.poll(focused).toEqual({ entry: ORDER[0], col: role, editor: false });
+    expect(await batches()).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('post')).toBe(ORDER[0]);
+  });
+});
