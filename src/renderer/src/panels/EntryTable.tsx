@@ -19,7 +19,7 @@ import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
-import { isSettling, reportRefused, trackApply } from '../lib/pending';
+import { isSettling, registerUnsent, reportRefused, trackApply } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -192,6 +192,8 @@ export function EntryTable({
       const ed = editingRef.current;
       if (!ed || ed.busy || (ed.value === ed.initial && !ed.error)) return;
       const { save, lost } = latest.current;
+      // The project itself gone (closed, a live session ended): its leaving asked about the cell, or offered its text back.
+      if (getState().snapshot?.workspaceKey !== opening) return;
       if (ed.conflicted) return lost(ed, ed.error);
       void save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }).then((r) => r.reason && lost(ed, r.reason));
     },
@@ -313,7 +315,10 @@ export function EntryTable({
       if (!s || s.workspaceKey !== opening) return { done: false, reason: NOT_SAVED };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
       if (!plan.ok) {
-        if (plan.gone) toast(plan.reason, 'error');
+        if (plan.gone) {
+          toast(plan.reason, 'error');
+          if (isSettling()) reportRefused(plan.reason);
+        }
         return { done: false, reason: plan.gone ? undefined : plan.reason, conflict: plan.conflict };
       }
       if (!plan.ops.length) return { done: true };
@@ -334,8 +339,13 @@ export function EntryTable({
       }
       tries++;
       const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
-      // Refused by the project (said in its own words, in a toast): the value stays to try again.
-      if (!r) return { done: false, reason: NOT_SAVED };
+      // Refused by the project (said in its own words, in a toast): the value stays to try again. Unless it landed all the
+      // same (written, with what follows from it failing): the cell holds it, so nothing is left to save.
+      if (!r) {
+        const now = getState().snapshot;
+        const again = now?.workspaceKey === opening ? cellPlan(now.state, collectionId, entryId, column, input) : null;
+        return again?.ok && !again.ops.length ? { done: true } : { done: false, reason: NOT_SAVED };
+      }
       if (r.ok) return { done: true };
       // The renderer's copy of the project may trail the one that refused: planned again once it has moved on.
       for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++)
@@ -384,8 +394,24 @@ export function EntryTable({
    * wherever it went. Left as it opened, nothing is sent.
    */
   /** This drawing's save and words, for the table's last moment (its unmount), which only the first drawing's effect sees. */
-  const latest = useRef({ save, lost });
-  latest.current = { save, lost };
+  /** What a cell's change is for, as the session's offer to copy names it: "Edit Role of Member 3". */
+  const labelOf = (ed: Editing) => {
+    const title = entryOf(ed.entryId)?.title;
+    return `Edit ${columns.find((c) => c.key === ed.column)?.label ?? 'a cell'}${title ? ` of ${title}` : ''}`;
+  };
+  const latest = useRef({ save, lost, labelOf });
+  latest.current = { save, lost, labelOf };
+  // A live session the host ends reads what the cell holds unsaved, to offer it back to copy, as any field's text.
+  useEffect(
+    () =>
+      registerUnsent(() => {
+        const ed = editingRef.current;
+        if (!ed || (ed.value === ed.initial && !ed.error)) return null;
+        const label = latest.current.labelOf(ed);
+        return { key: `${draftKey}:${ed.entryId}:${ed.column}`, label, text: ed.value, ...(ed.busy ? { uncertain: true } : {}) };
+      }),
+    [draftKey]
+  );
 
   const commit = async (move: 'down' | 'right' | 'left' | 'stay' | 'none') => {
     const ed = editingRef.current;
@@ -403,8 +429,10 @@ export function EntryTable({
       if (!live.current || editingRef.current?.token !== ed.token) return void (r.reason && lost(ed, r.reason));
       if (r.reason) {
         // Refused, its value kept to correct; changed meanwhile, saving again (Enter, Tab) replaces what it holds now. Left
-        // while it was saving, it is put aside as a blur would.
-        const gone = away || !document.activeElement?.closest('[data-editor]');
+        // for somewhere else while it was saving, it is put aside as a blur would (not for a question asked meanwhile, or
+        // focus on its way back from one).
+        const at = document.activeElement;
+        const gone = away || (!!at && at !== document.body && !at.closest('[data-editor], [role="dialog"], [role="alertdialog"]'));
         const kept = {
           ...ed,
           busy: false,

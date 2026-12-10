@@ -66,7 +66,9 @@ const ENTRY = [
   '  drafts: () => useStore.getState().drafting,',
   "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text),",
   // What saving the project (Cmd+S) says could not be saved, the field typed in left as a save leaves it.
-  '  settle: async () => { const r = await settleEdits(); r.finish(); return r.problems; }',
+  '  settle: async () => { const r = await settleEdits(); r.finish(); window.refused = r.refused; return r.problems; },',
+  // Keep editing: back to the field the settle found refusing.
+  '  keepEditing: () => window.refused?.focus()',
   '};'
 ].join('\n');
 
@@ -357,6 +359,17 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so<string[]>('settle')).toHaveLength(1);
     expect(await cell(second, years).locator('input').inputValue()).toBe('many');
     expect(await so('drafts')).toBe(1);
+    // Keep editing goes back to it.
+    await page.locator('input[aria-label^="Find "]').focus();
+    await so('keepEditing');
+    await expect.poll(focused).toEqual({ entry: second, col: years, editor: true });
+    await page.keyboard.press('Escape');
+    // Refused again, then left for List: put back, and said so.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('many');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(second, years).locator('[role="alert"]').count()).toBe(1);
     await page.getByRole('radio', { name: 'List' }).click();
     await expect.poll(() => grid().count()).toBe(0);
     expect((await so<string[]>('errors')).some((t) => /^Your change to Years for “Member \d+” wasn’t saved/.test(t))).toBe(true);
