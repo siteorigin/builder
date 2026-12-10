@@ -30,12 +30,13 @@ export const viewAsRole = (s: Pick<State, 'snapshot'> & Partial<Pick<State, 'vie
 
 /**
  * Why the author can't view the editor as another role now, or null when they can: only this computer's own project,
- * open to edit, with no live session hosted or joined and no AI request making changes. Not from a design being edited
+ * open to edit, with no live session hosted or joined, and nothing the preview would hold back still under way (an AI
+ * request or one queued, a conversation's design, a restore, a publish). Not from a design being edited
  * (a component, a collection's layout) or Design Variations either, which neither role opens: the preview would close
  * them, and the author's way back would not find them again.
  */
 export function viewAsUnavailable(
-  s: Pick<State, 'snapshot' | 'remote' | 'live' | 'leaving' | 'definitionMode' | 'templateMode' | 'mode' | 'designVariations'>
+  s: Pick<State, 'snapshot' | 'remote' | 'live' | 'leaving' | 'definitionMode' | 'templateMode' | 'mode' | 'designVariations' | 'chatQueue'>
 ): string | null {
   const snap = authorSnapshot(s.snapshot);
   if (!snap?.workspaceKey || isRemoteOpening(snap.workspaceKey) || s.remote.phase !== 'idle' || s.leaving)
@@ -43,7 +44,10 @@ export function viewAsUnavailable(
   if (snap.readOnly) return 'The project is open read-only.';
   if (liveFor(s.live, snap.workspaceKey).phase !== 'idle') return 'Not while a live session is running.';
   if (snap.aiBusy) return 'Not while the AI is making changes.';
-  if (checkouts > 0) return 'Not while a conversation is opening.';
+  // An AI request, a conversation's design, a restore or a publish still under way, or requests queued to go next.
+  const opening = snap.workspaceKey;
+  if (busyIn(opening) || Object.values(s.chatQueue ?? {}).some((q) => q.workspaceKey === opening && q.items.length && !q.paused))
+    return 'Not while the AI or another change to the project is under way.';
   if (s.definitionMode || (s.templateMode && s.mode === 'edit')) return 'Leave the component or layout you’re editing first.';
   if (s.designVariations) return 'Close Design Variations first.';
   return null;
@@ -275,19 +279,58 @@ const AI_OPEN: ReadonlySet<string> = new Set([
   'bundledModel',
   'cancelPersonalize'
 ]);
-/**
- * The AI's methods that can check a conversation's design out onto the site (#5170): one under way when a preview would
- * begin holds it back, so the design never changes under it.
- */
-const CHECKOUTS: ReadonlySet<string> = new Set(['newConversation', 'openConversation', 'forkConversation']);
-let checkouts = 0;
-
 /** The projects' methods that would change the open project itself: repairing it, or deleting a WordPress start. */
 const PROJECTS_CHANGES: ReadonlySet<string> = new Set(['repair', 'discardWordPressStart']);
 /** A live session hosted from the preview would hand the project over as the author's. */
 const LIVE_CHANGES: ReadonlySet<string> = new Set(['start']);
 /** The project's notes a copy editor leaves as they are (lib/notes.ts noteRights): a client in Content mode has them. */
 const NOTE_CHANGES: ReadonlySet<string> = new Set(['add', 'resolve', 'edit', 'delete']);
+
+/** Whether a preview would hold this call back (`viewAsCall`): one that changes the project, publishes it or asks the AI. */
+function heldInPreview(ns: string, name: string): boolean {
+  switch (ns) {
+    case 'project':
+      return !PROJECT_OPEN.has(name) && !PROJECT_KEPT.has(name);
+    case 'ai':
+      return !AI_OPEN.has(name);
+    case 'projects':
+      return PROJECTS_CHANGES.has(name);
+    case 'live':
+      return LIVE_CHANGES.has(name);
+    default:
+      return false;
+  }
+}
+
+/**
+ * The calls of that kind the author's own editor has under way, by the opening they were made in: an AI request, a
+ * conversation putting its design on the site (#5170), a restore, a publish. A preview begins only once none is, so
+ * nothing one of them does lands under it.
+ */
+const underWay = new Map<string, number>();
+const busyIn = (opening: string) => (underWay.get(opening) ?? 0) > 0;
+
+/** `target`, counted under way in `opening` from when it is called (at once, in the order it was asked) until it settles. */
+function counted(opening: string, target: Call): Call {
+  return (...args: unknown[]) => {
+    underWay.set(opening, (underWay.get(opening) ?? 0) + 1);
+    const done = () => {
+      const left = (underWay.get(opening) ?? 1) - 1;
+      if (left > 0) underWay.set(opening, left);
+      else underWay.delete(opening);
+    };
+    let result: unknown;
+    try {
+      result = target(...args);
+    } catch (e) {
+      done();
+      throw e;
+    }
+    if (result instanceof Promise) return result.finally(done);
+    done();
+    return result;
+  };
+}
 
 /** A desktop font file, or one of a collection: the files an import makes fonts of. */
 const FONT_FILE = /\.(woff2?|ttf|otf|ttc|otc)$/i;
@@ -386,14 +429,9 @@ export function viewAsCall(ns: string, name: string, target: Call): Call | null 
   const view = s.viewAs;
   const role = viewAsRole(s);
   if (!view || !role) {
-    if (ns !== 'ai' || !CHECKOUTS.has(name)) return null;
-    // Counted while under way, so no preview begins meanwhile (viewAsUnavailable).
-    return (...args: unknown[]) => {
-      checkouts++;
-      return Promise.resolve()
-        .then(() => target(...args))
-        .finally(() => checkouts--);
-    };
+    // The author's own editor's: counted while under way, so no preview begins meanwhile (viewAsUnavailable).
+    const opening = authorSnapshot(s.snapshot)?.workspaceKey;
+    return opening && !isRemoteOpening(opening) && heldInPreview(ns, name) ? counted(opening, target) : null;
   }
   const refuse: Call = () => Promise.reject(new ViewAsRefused(role));
   switch (ns) {

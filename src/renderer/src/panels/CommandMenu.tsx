@@ -189,14 +189,16 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
-/** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing and saved versions. */
+/** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing, History and importing a site. */
 const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
   'export',
   'publish-changes',
   'client-review',
   'share',
   'history',
-  'save-version'
+  'change-history',
+  'save-version',
+  'import'
 ]);
 
 interface Cmd {

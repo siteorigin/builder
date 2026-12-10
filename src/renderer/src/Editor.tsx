@@ -237,6 +237,8 @@ import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
 
+/** The dialogs a View as preview (#5206) holds for Author view: Publish, and History with its saved versions. */
+const PREVIEW_HELD_MODALS: ReadonlySet<string> = new Set(['export', 'history']);
 /** The app menu's commands a View as preview (#5206) holds for Author view: publishing, importing and saved versions. */
 const PREVIEW_HELD_MENU: ReadonlySet<string> = new Set([
   'publish',
@@ -917,14 +919,18 @@ export function Editor() {
   const definitionModeOn = useStore((s) => !!s.definitionMode);
   const templateModeOn = useStore((s) => !!s.templateMode);
   const editMode = useStore((s) => s.mode === 'edit');
-  const modal = guestRules && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
+  // The role the author views the editor as (#5206): Publish and History wait for Author view, however they were asked for.
+  const viewing = useStore(viewAsRole);
+  const modal =
+    storedModal && ((guestRules && !REMOTE_MODALS.has(storedModal.kind)) || (viewing && PREVIEW_HELD_MODALS.has(storedModal.kind)))
+      ? null
+      : storedModal;
   // Content mode (#2403) protects the site's design: nothing to insert, no Site styles, and no Site settings, whose
   // changes it refuses too.
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  // The role the author views the editor as (#5206), whose band offers the way back in Unlock's place.
-  const viewing = useStore(viewAsRole);
+  // `viewing`, above, has the band offer the way back in Unlock's place.
   const leftTabs = offeredTabs(guestRules ? remoteLeft : null, contentOn);
   const rightTabs = guestRules
     ? RIGHT_TABS.filter((t) => remoteTabs.has(t))
@@ -933,6 +939,14 @@ export function Editor() {
       : RIGHT_TABS;
   // A component copied before the editor last loaded is still the app's to paste (#3467).
   useEffect(() => restoreHeldCopy(), []);
+  // Publish or History asked for in a View as preview (#5206), by a key or a link: said, and closed, so it never opens
+  // over the author's editor once they are back.
+  useEffect(() => {
+    if (viewing && storedModal && PREVIEW_HELD_MODALS.has(storedModal.kind)) {
+      setState({ modal: null });
+      toast(viewAsRefusal(viewing), 'info');
+    }
+  }, [viewing, storedModal]);
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
     if (!guestRole) return;

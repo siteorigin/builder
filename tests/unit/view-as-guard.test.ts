@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { viewAsGuard } from '../../src/main/controller/view-as-guard';
 import { ProjectSession } from '../../src/main/project/session';
+import { importChoices } from '../../src/main/import-choices';
 import { HERO, heroDesign } from './fixtures/live-copy-editor-designs';
 
 /** A blank site with the copy editor's split hero placed once on Home. */
@@ -116,5 +117,19 @@ describe('the History steps an edit made in a preview', () => {
         .map((e) => e.preview)
     ).toEqual([undefined, 'p1', 'p2', undefined]);
     await s.close();
+  });
+});
+
+describe('the files an author adds in a preview', () => {
+  it('keep the preview’s name on their way from the editor, and nothing that is not one', () => {
+    expect(importChoices({ opening: 'k', files: [], preview: 'p1' })).toEqual({ opening: 'k', files: [], preview: 'p1' });
+    expect(importChoices({ opening: 'k', files: [], preview: 7 })).toEqual({ opening: 'k', files: [] });
+    expect(importChoices({ opening: 'k', files: [], preview: '' })).toEqual({ opening: 'k', files: [] });
+    expect(importChoices({ opening: 'k', files: [], preview: 'p1', answering: { runId: 'r', questionId: 'q' } })).toEqual({
+      opening: 'k',
+      files: [],
+      preview: 'p1',
+      answering: { runId: 'r', questionId: 'q' }
+    });
   });
 });

@@ -54,7 +54,11 @@ const projects = { discardWordPressStart: vi.fn(async () => undefined), recents:
 
 // The editor's store reads the preload's API; loaded untyped, as other tests load it, so the node project's type check
 // never takes in the renderer's own files.
-vi.stubGlobal('window', { builder: { project, ai, live, notes, projects, on: () => () => undefined } });
+vi.stubGlobal('window', {
+  builder: { project, ai, live, notes, projects, on: () => () => undefined },
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
 vi.stubGlobal('document', { activeElement: null });
 vi.stubGlobal('HTMLElement', class {});
 const load = (path: string) => import(/* @vite-ignore */ path);
@@ -413,20 +417,71 @@ describe('a preview’s calls to the project', () => {
     expect(project.importAssets).toHaveBeenLastCalledWith(['/tmp/photo.jpg']);
   });
 
-  it('waits for a conversation being opened, which can put its design on the site, before a preview begins', async () => {
-    let opened!: (v: unknown) => void;
-    ai.openConversation.mockImplementationOnce(() => new Promise((r) => (opened = r)));
-    const opening = api.ai.openConversation('c1');
-    expect(viewAs.viewAsUnavailable(getState())).toMatch(/conversation is opening/);
+  it('waits for what the author’s own editor has under way that a preview would hold back, in that opening only', async () => {
+    const pending = () => {
+      let settle!: (v: unknown) => void;
+      return { promise: new Promise((r) => (settle = r)), settle: (v?: unknown) => settle(v) };
+    };
+    // An AI request on its way, called at once rather than after a turn, so it goes in the order it was asked.
+    const sent = pending();
+    ai.send.mockReturnValueOnce(sent.promise);
+    const sending = api.ai.send({});
+    expect(ai.send).toHaveBeenCalledTimes(1);
+    expect(viewAs.viewAsUnavailable(getState())).toMatch(/under way/);
     expect(await viewAs.setViewAs('content')).toBe(false);
     expect(viewAs.viewAsRole(getState())).toBeNull();
-    opened({ id: 'c1' });
+    // A conversation's design on its way to the site, or a restore, holds it back as well, until the last is done.
+    const opened = pending();
+    ai.openConversation.mockReturnValueOnce(opened.promise);
+    const restored = pending();
+    project.restoreVersion.mockReturnValueOnce(restored.promise);
+    const opening = api.ai.openConversation('c1');
+    const restoring = api.project.restoreVersion('v1');
+    sent.settle();
+    await sending;
+    opened.settle({ id: 'c1' });
     await opening;
+    expect(viewAs.viewAsUnavailable(getState())).toMatch(/under way/);
+    restored.settle(ok());
+    await restoring;
     expect(viewAs.viewAsUnavailable(getState())).toBeNull();
-    // One that fails lets go of it too.
+    // One that fails lets go of it too; a read under way never held it.
     ai.newConversation.mockRejectedValueOnce(new Error('no'));
     await expect(api.ai.newConversation()).rejects.toThrow('no');
+    const read = pending();
+    ai.providers.mockReturnValueOnce(read.promise);
+    const reading = api.ai.providers();
+    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
+    read.settle([]);
+    await reading;
+    // Another project's, left under way when it closed, never holds this one's back.
+    const other = pending();
+    ai.send.mockReturnValueOnce(other.promise);
+    setState({ snapshot: snapshot(undefined, { workspaceKey: '/Users/ana/Sites/other#1' }) });
+    void api.ai.send({});
+    setState({ snapshot: snapshot() });
+    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
     expect(await viewAs.setViewAs('content')).toBe(true);
+    other.settle();
+  });
+
+  it('waits for AI requests queued to go next, unless the author paused them', async () => {
+    const queue = (paused?: string) => ({
+      c1: { workspaceKey: KEY, conversationId: 'c1', items: [{ id: 'q1', text: 'Next' }], afterRunId: 'r1', ...(paused ? { paused } : {}) }
+    });
+    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue() })).toMatch(/under way/);
+    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('Stopped') })).toBeNull();
+    setState({ chatQueue: queue() });
+    expect(await viewAs.setViewAs('copy-editor')).toBe(false);
+    setState({ chatQueue: {} });
+  });
+
+  it('starts no publish of the site from a preview, however it is asked for', async () => {
+    const { publishChanges } = (await load('../../src/renderer/src/lib/publish-changes')) as { publishChanges: () => void };
+    await viewAs.setViewAs('content');
+    publishChanges();
+    expect(getState().modal).toBeNull();
+    expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/Go back to Author view/);
   });
 
   it('ends with the opening: another project’s snapshot is the author’s own', async () => {

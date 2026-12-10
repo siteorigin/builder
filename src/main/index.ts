@@ -33,7 +33,6 @@ import type {
   DescribeImageResult,
   ExportNotesConsent,
   ForkConversationOptions,
-  ImportChoices,
   InspectLayoutOptions,
   PostImportChoices,
   ProviderConnectResult,
@@ -303,6 +302,7 @@ import { recordedAdapter, type ChatRecord } from '@agent/learning';
 import { newId } from '@shared/ids';
 import { devServerUrl, editorAddress } from './editor-address';
 import { historyChanges, openLearning, type HistoryStep, type LearningRecorder } from './learning';
+import { importChoices } from './import-choices';
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { declareCodeNames } from '@engine/definitions';
@@ -1828,27 +1828,6 @@ function exportNotesConsent(v: unknown): ExportNotesConsent | undefined {
   return { workspaceKey: c.workspaceKey, brief: c.brief === true, tasks: c.tasks === true };
 }
 
-/** An import review's confirmed choices from the renderer, kept only as far as they are well formed. */
-function importChoices(v: unknown): ImportChoices | undefined {
-  const c = v as { opening?: unknown; files?: unknown; answering?: { runId?: unknown; questionId?: unknown } | null } | null | undefined;
-  // An answer's image is never added as an ordinary import, however malformed the rest: no project opening matches ''.
-  if (c && typeof c === 'object' && c.answering !== undefined && (typeof c.opening !== 'string' || !Array.isArray(c.files)))
-    return { opening: '', files: [], answering: { runId: '', questionId: '' } };
-  if (!c || typeof c.opening !== 'string' || !Array.isArray(c.files)) return undefined;
-  const files = c.files.flatMap((f: { path?: unknown; fingerprint?: unknown; webCopy?: unknown }) =>
-    f && typeof f.path === 'string' && typeof f.fingerprint === 'string'
-      ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }]
-      : []
-  );
-  if (c.answering === undefined) return { opening: c.opening, files };
-  // A malformed one still names a question, which none matches: the image is never added as an ordinary import.
-  const { runId, questionId } = c.answering && typeof c.answering === 'object' ? c.answering : {};
-  return {
-    opening: c.opening,
-    files,
-    answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' }
-  };
-}
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
 controller.onSessionClosing = () => {
   // A picture's description is the project's: none is waited for, or kept, once it closes.
