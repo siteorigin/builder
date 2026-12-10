@@ -3,7 +3,7 @@
  * reflects, then the tool's own fields beside them on success, or why it failed. A model handles every tool's failure
  * the same way: read `ok`, look at `error.code`, and try again only when `error.recoverable` is true.
  */
-import type { EditorOpening, FieldLocation } from '@shared/api';
+import type { DesignDirection, EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { ToolImage } from './types';
 
@@ -25,6 +25,8 @@ export type ToolResult = ToolSuccessResult | ToolFailureResult;
 interface Landed {
   /** A field locate_field found, for the answer's "Open in inspector". */
   location?: FieldLocation;
+  /** The design directions propose_design_directions made into cards for the reply (#5179). */
+  directions?: DesignDirection[];
   /** The page open_page resolved, for the editor to show (#1357). Nothing in the site changes. */
   openPage?: string;
   /** The entry, section or editor view open_in_editor resolved, for the editor to show (#1406). Nothing in the site changes. */

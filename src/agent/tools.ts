@@ -396,6 +396,7 @@ import {
   SEARCH_CONTENT_DESCRIPTION
 } from './content-tools';
 import { checkDownloadContent, DOWNLOAD_FORMATS, downloadFileName, type DownloadFormat } from '@shared/chat-downloads';
+import { DIRECTION_LIMITS, makeDirections, MAX_DIRECTIONS, MAX_SWATCHES, MIN_DIRECTIONS, MIN_SWATCHES } from '@shared/design-directions';
 import {
   INSPECT_WEBSITE_ARGS,
   INSPECT_WEBSITE_BRIEF,
@@ -913,6 +914,41 @@ export const TOOL_ARGS = {
     format: z.enum(DOWNLOAD_FORMATS).describe('md (Markdown), csv, json or txt (plain text).'),
     content: z.string().min(1).describe('The whole file, exactly as it should be saved.')
   }),
+  propose_design_directions: z.object({
+    directions: z
+      .array(
+        z.object({
+          title: z.string().min(1).max(DIRECTION_LIMITS.title).describe('Its name, a few words: the branch made from it is called this.'),
+          rationale: z
+            .string()
+            .min(1)
+            .max(DIRECTION_LIMITS.rationale)
+            .describe('Why it suits this site and its audience, in one or two sentences.'),
+          palette: z
+            .array(
+              z.object({
+                color: z
+                  .string()
+                  .regex(/^#[0-9a-fA-F]{6}$/)
+                  .describe('Six-digit hex, like #1f3a5c.'),
+                name: z.string().max(DIRECTION_LIMITS.swatchName).optional().describe('What it is called or used for, like "Ink" or "Accent".')
+              })
+            )
+            .min(MIN_SWATCHES)
+            .max(MAX_SWATCHES)
+            .describe(`Its colours, ${MIN_SWATCHES} to ${MAX_SWATCHES}, the main ones first.`),
+          headingFont: z.string().min(1).max(DIRECTION_LIMITS.font).describe('The font for headings, by name.'),
+          bodyFont: z.string().min(1).max(DIRECTION_LIMITS.font).describe('The font for body text, by name.'),
+          emphasis: z
+            .string()
+            .min(1)
+            .max(DIRECTION_LIMITS.emphasis)
+            .describe('The layout and sections it puts weight on, in a sentence: what it changes about how the site is laid out.')
+        })
+      )
+      .min(MIN_DIRECTIONS)
+      .max(MAX_DIRECTIONS)
+  }),
   step_history: z.object({
     direction: z.enum(['undo', 'redo']),
     steps: z.number().int().min(1).max(MAX_HISTORY_STEPS).optional().describe('How many History steps, 1 unless the user asks for more.')
@@ -1036,6 +1072,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   map_website: MAP_WEBSITE_DESCRIPTION,
   create_download:
     "Make a file the author can save (a checklist, a CSV table, a copy deck, records as JSON) when they ask for something to download, export or keep as a file: Markdown (md), CSV (csv), JSON (json) or plain text (txt). It is attached to your reply with a Save button and changes nothing on the site. Write the whole file as content, from what you read of the project (never invent it); keep the reply to a sentence saying what the file holds, and never repeat its content there. Returns the file's name and size.",
+  propose_design_directions:
+    'Show the author two or three distinct design directions for the site as cards on your reply, when they ask for directions, looks, styles or design ideas to choose between. Each card has a title, a rationale, a palette, a heading and body font and the layout or sections it emphasises, and lets the author branch it into a variation tried on its own copy of the site, or compare them all side by side. Make them clearly different from each other and grounded in what you read of the site. Call it once, with every direction, instead of describing them in your reply or asking which the author prefers; it changes nothing on the site. Then keep your reply to a sentence or two introducing them, never repeating what the cards say.',
   step_history:
     "Undo or redo the author's recent changes in the editor's History, exactly as the toolbar's Undo and Redo do: undo takes back the latest change (the author's own or an AI request's), redo puts back the latest undone one; steps takes several at once. <editor_context> history says which change each would step now: when the user names a different change, do not call it, and say which change Undo would take back. Call it only when the user asks to undo, redo, revert or put back a change, before changing anything else, and once per request. Returns the step's label and the revision it leaves, for any change asked for after it. To take back an older change with later ones left in place, do not use it: make that change again with the editing tools.",
   ...SELECTION_DESCRIPTIONS,
@@ -1152,6 +1190,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   map_website: MAP_WEBSITE_BRIEF,
   create_download:
     'Make a file the author asked to download or keep (md, csv, json or txt), the whole file as content: it is attached to your reply with a Save button. Changes nothing on the site; say in a sentence what it holds.',
+  propose_design_directions:
+    'Two or three distinct design directions as cards on your reply (title, rationale, palette, heading and body font, layout emphasis), when the author asks for directions or looks to choose between. Once, instead of describing them; changes nothing. Then a sentence introducing them.',
   step_history: "The toolbar's Undo or Redo, when the user asks to undo or redo: before any other change, once per request.",
   ...SELECTION_BRIEFS,
   ...DEFINITION_BRIEFS
@@ -1666,6 +1706,8 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
+/** Design directions as cards (#5179): offered by toolsForRun when the author asks for distinct looks to choose between. */
+const DIRECTION_TOOLS: ToolName[] = ['propose_design_directions'];
 /** A public website's design (#3273): offered by toolsForRun when the author's own message names a page, never to a guest. */
 const WEBSITE_TOOLS: ToolName[] = ['inspect_website'];
 /** A library picture described for its alt text (#4267): offered by toolsForRun when the run has an image describer. */
@@ -1689,6 +1731,7 @@ const TASK_TOOLS = new Set<ToolName>([
   ...ATTACHED_FILE_TOOLS,
   ...WEB_PAGE_TOOLS,
   ...DOWNLOAD_TOOLS,
+  ...DIRECTION_TOOLS,
   ...WEBSITE_TOOLS,
   ...DESCRIBE_TOOLS,
   ...VARIATION_TOOLS,
@@ -2187,6 +2230,11 @@ export function toolsForRun(
     /** The author has named a web page this run may read (#3270). */
     webPages?: boolean;
     downloadRequest?: boolean;
+    /**
+     * The author asks for distinct design directions to choose between (#5179): propose_design_directions is offered,
+     * never to a guest, a dedicated task or a small model's focused set, whose window and schema it would cost.
+     */
+    directionsRequest?: boolean;
     /** The run has a host for the site's own API endpoints (#1974): Developer mode is on and it is the author's own. */
     endpoints?: boolean;
     /** The request asks about endpoints (see asksForEndpoint): only then are their tools offered, whatever the window. */
@@ -2244,8 +2292,13 @@ export function toolsForRun(
     opts.webPages && !opts.delegated ? { ...files, tools: [...files.tools, plainTool('fetch_web_page'), plainTool('map_website')] } : files;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.
   // Never a collaborator's, whose turn has nowhere to offer it.
-  const saved =
+  const filed =
     opts.downloadRequest && !opts.delegated && !read.task ? { ...read, tools: [...read.tools, plainTool('create_download')] } : read;
+  // So are design directions to choose between (#5179), as cards: a question's too, as they change nothing on the site.
+  const saved =
+    opts.directionsRequest && !opts.delegated && !filed.task && !filed.focused
+      ? { ...filed, tools: [...filed.tools, ...DIRECTION_TOOLS.map(plainTool)] }
+      : filed;
   // A website the author named (#3273), whatever the task, as fetch_web_page: it reads another site and changes nothing. Never a
   // collaborator's, whose request would open pages from the host's computer.
   const website = opts.websiteRequest && !opts.delegated ? { ...saved, tools: [...saved.tools, ...WEBSITE_TOOLS.map(plainTool)] } : saved;
@@ -5348,6 +5401,20 @@ async function runTool(
       return runWriteComponentCode(args as WriteComponentCodeArgs, host, callId, (tool, landed) =>
         runTool(tool, JSON.stringify(landed), host, callId, revision)
       );
+    case 'propose_design_directions': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['propose_design_directions']>;
+      const made = makeDirections(a.directions);
+      if ('error' in made) return toolError('INVALID_ARGUMENT', made.error);
+      return {
+        ok: true,
+        directions: made.list,
+        content: {
+          revision: host.revision(),
+          shown: made.list.map((d) => d.title),
+          note: 'The cards are on your reply, each with a way to branch it into a variation and all of them to compare. Introduce them in a sentence or two; never repeat what they say.'
+        }
+      };
+    }
     case 'create_download': {
       const a = args as z.infer<(typeof TOOL_ARGS)['create_download']>;
       if (!host.makeDownload)

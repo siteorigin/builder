@@ -12,6 +12,7 @@ import {
   TYPED_YES,
   type SavedInsertPlace,
   type SaveToLibraryResult,
+  type BranchDirectionsResult,
   type ChatActivity,
   type ChatChange,
   type ChatCheck,
@@ -23,6 +24,7 @@ import {
   type ChatMode,
   type ChatReviewEdition,
   type ChatSteer,
+  type DesignDirection,
   type EditorOpening,
   type FieldLocation,
   type FormRoutingPrompt,
@@ -52,6 +54,8 @@ import {
   withArticle
 } from '@shared/collections';
 import { autoTitle } from '@shared/conversations';
+import { settledReplies } from '@shared/conversation-fork';
+import { MAX_DIRECTIONS, storedDirections } from '@shared/design-directions';
 import type { ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlSettings } from '@shared/preview-control';
 import { newId } from '@shared/ids';
@@ -64,6 +68,7 @@ import {
   type DownloadFormat
 } from '@shared/chat-downloads';
 import { asksForDownload } from './downloads';
+import { asksForDirections } from './directions';
 import { canCarryOn, summaryNow, turnState } from '@shared/turns';
 import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@pipeline/validate';
 import type {
@@ -387,7 +392,16 @@ import {
   withAttachments
 } from './orchestrator-prompts';
 import { ConversationStore, privateFolder } from './orchestrator-conversations';
-import { draftable, draftTools, variationAsk, variationsReply, variationTitle } from './variations';
+import {
+  directionAsk,
+  directionContext,
+  directionsIntro,
+  draftable,
+  draftTools,
+  variationAsk,
+  variationsReply,
+  variationTitle
+} from './variations';
 export { repeatedFailureSummary, plainFailure, LIMITS, addUsage, endpointGuidance, guestRunLabel } from './orchestrator-shared';
 export type {
   RunSession,
@@ -1614,6 +1628,173 @@ export class Orchestrator extends ConversationStore {
   }
 
   /**
+   * Branch design directions (#5179): for each card `directionIds` of settled reply `messageId` in the open conversation
+   * `conversationId`, the conversation branched for it. One made before and still there (its lineage names the reply and
+   * the card) is given back as it is, never made again; each other is made now as a fork of that reply, named after its
+   * direction, and sent the direction's brief as a variation is (#5176): on a draft of its own design, while the site
+   * stays as it is. Every branch one call makes starts from one design, the reply's as Fork from here takes it
+   * (directionSeed). Calls for the same reply go one after another, so a second click, or Compare all directions after
+   * Branch variation, finds the branches the first made. Resolves with every branch there is for the cards asked for;
+   * what could not be made or started is said in `message`.
+   */
+  async branchDirections(
+    conversationId: unknown,
+    messageId: unknown,
+    directionIds: unknown,
+    recipient?: unknown
+  ): Promise<BranchDirectionsResult> {
+    const opening = this.opening;
+    const generation = this.generation;
+    const clears = this.clears;
+    if (this.switchingNow) await this.switched();
+    const unreadable = { ok: false, message: 'Those design directions could not be read. Try again.' };
+    if (typeof conversationId !== 'string' || typeof messageId !== 'string' || !Array.isArray(directionIds)) return unreadable;
+    const ids = [...new Set(directionIds)];
+    if (!ids.length || ids.length > MAX_DIRECTIONS || !ids.every((id): id is string => typeof id === 'string')) return unreadable;
+    const session = this.deps.session();
+    if (!session) return { ok: false, message: 'Open a project first.' };
+    if (this.closing) return { ok: false, message: 'The project is closing.' };
+    if (!this.conversation) await this.loadConversations();
+    const parent = this.conversation;
+    const notOpen = { ok: false as const, message: 'That conversation is no longer open, so no direction was branched.' };
+    if (!parent || parent.id !== conversationId || this.deps.session() !== session || this.opening !== opening) return notOpen;
+    const reply = parent.messages.find((m) => m?.id === messageId);
+    const cards = reply?.role === 'assistant' && typeof reply.result?.status === 'string' ? storedDirections(reply.result.directions) : [];
+    const wanted = ids.map((id) => cards.find((d) => d.id === id));
+    if (!reply || !wanted.every((d) => !!d)) return { ok: false, message: 'That reply no longer has those design directions.' };
+    // One call for this reply at a time: a second waits, then finds what the first made.
+    const key = `${parent.id}\n${reply.id}`;
+    const before = this.directionsBranching.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const mine = before.then(() => new Promise<void>((done) => (release = done)));
+    this.directionsBranching.set(key, mine);
+    await before;
+    try {
+      return await this.branchDirectionsNow(session, parent, reply, wanted as NonNullable<(typeof wanted)[number]>[], recipient, {
+        opening,
+        generation,
+        clears
+      });
+    } finally {
+      release();
+      if (this.directionsBranching.get(key) === mine) this.directionsBranching.delete(key);
+    }
+  }
+
+  /** branchDirections, once no other call for the same reply is going: see there. */
+  private async branchDirectionsNow(
+    session: RunSession,
+    parent: Conversation,
+    reply: ChatMessage,
+    wanted: ReturnType<typeof storedDirections>,
+    recipient: unknown,
+    asked: { opening: object; generation: number; clears: number }
+  ): Promise<BranchDirectionsResult> {
+    const { opening, generation, clears } = asked;
+    const changed = () =>
+      this.closing
+        ? 'The project is closing.'
+        : this.clears !== clears || this.clearing
+          ? 'The conversation history was cleared, so no direction was branched.'
+          : this.deps.session() !== session || this.opening !== opening
+            ? 'The project changed, so no direction was branched.'
+            : this.goneNow(parent.id)
+              ? 'That conversation was deleted, so no direction was branched.'
+              : null;
+    const first = changed();
+    if (first) return { ok: false, message: first };
+    // The branches made before, still there: each opened again rather than made twice.
+    const listed = await this.loadConversations().catch(() => null);
+    if (!listed) return { ok: false, message: 'This project’s conversations could not be read, so no direction was branched.' };
+    const branches: NonNullable<BranchDirectionsResult['branches']> = [];
+    const missing: typeof wanted = [];
+    for (const d of wanted) {
+      const made = listed.list
+        .filter((c) => c.lineage?.parentId === parent.id && c.lineage.throughMessageId === reply.id && c.lineage.directionId === d.id)
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0];
+      if (made && !this.goneNow(made.id)) branches.push({ directionId: d.id, conversationId: made.id, existing: true });
+      else missing.push(d);
+    }
+    if (!missing.length) return { ok: true, branches };
+    const refuse = (message: string): BranchDirectionsResult =>
+      branches.length ? { ok: true, message, branches } : { ok: false, message };
+    const late = changed();
+    if (late) return refuse(late);
+    if (session.readOnly) return refuse(session.readOnly.reason);
+    if (!this.deps.variation || !session.directionSeed || !session.branchNow)
+      return refuse('Design directions can’t be branched in this project.');
+    if (this.generation !== generation) return refuse('The AI was stopped, so no direction was branched.');
+    if (this.runIn(parent.id) || this.variationsSending.has(parent.id))
+      return refuse('The AI is working on a request in this conversation. Branch the direction once it finishes.');
+    const asking = (() => {
+      const at = parent.messages.indexOf(reply);
+      for (let i = at - 1; i >= 0; i--) if (parent.messages[i]?.role === 'user') return parent.messages[i];
+      return undefined;
+    })();
+    const context = directionContext(asking?.context, session.state);
+    const latest = settledReplies(parent.messages).at(-1)?.id === reply.id;
+    let seed: ForkStart;
+    try {
+      seed = await session.directionSeed(parent.id, { ...(reply.runId ? { runId: reply.runId } : {}), latest });
+    } catch (e) {
+      return refuse(e instanceof Error ? e.message : String(e));
+    }
+    /** Whether the fan-out still goes on: never into a history cleared, a project closed or a Stop asked for since. */
+    const going = () => !changed() && this.generation === generation;
+    const children: Array<{ conv: Conversation; directionId: string; brief: string }> = [];
+    let failed: string | null = null;
+    try {
+      for (const d of missing) {
+        if (!going()) throw new Error(changed() ?? 'The AI was stopped.');
+        const made = await this.forkConversation(
+          parent.id,
+          { throughMessageId: reply.id, title: d.title },
+          () => this.opening === opening,
+          seed,
+          d.id
+        );
+        // Its design is its branch's, kept in the project's History: the conversation's file names none. Being tried
+        // from now, it opens to be read until its request is admitted, or turned away (as Try variations' are).
+        const { designState: _designState, ...conv } = made;
+        this.variationsSending.set(conv.id, conv);
+        children.push({ conv, directionId: d.id, brief: directionAsk(d) });
+      }
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (children.length) session.unpinDesign?.(seed);
+      else await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
+    }
+    const unsent: string[] = [];
+    try {
+      for (const { conv, directionId, brief } of children) {
+        // A Stop asked for during the fan-out stops the directions not sent yet too.
+        const r = !going()
+          ? { ok: false, message: 'The AI was stopped, so it was not sent.', runId: undefined }
+          : await this.send(brief, structuredClone(context), undefined, recipient, undefined, { conv }).catch((e: unknown) => ({
+              ok: false,
+              message: e instanceof Error ? e.message : String(e),
+              runId: undefined
+            }));
+        this.variationsSending.delete(conv.id);
+        branches.push({ directionId, conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
+        if (!r.ok) unsent.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
+      }
+    } finally {
+      for (const { conv } of children) this.variationsSending.delete(conv.id);
+    }
+    const message = [
+      failed ? `${children.length ? `Only ${children.length} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
+      ...unsent
+    ]
+      .filter(Boolean)
+      .join(' ');
+    // In the order the cards were asked for.
+    branches.sort((a, b) => wanted.findIndex((d) => d.id === a.directionId) - wanted.findIndex((d) => d.id === b.directionId));
+    return { ok: branches.length > 0, ...(message ? { message } : {}), branches };
+  }
+
+  /**
    * Request `run` starts (pump): from here it holds what it needs (the project for an edit, this computer's model for a
    * local one) until it has ended, and a local one's conversation is what that model holds next.
    */
@@ -1992,6 +2173,8 @@ export class Orchestrator extends ConversationStore {
     const changedHere = () => !ask && session.runChanged();
     /** Fields located for the answer, one per field, the latest finding kept. */
     const locations = new Map<string, FieldLocation>();
+    /** The design directions the reply carries as cards (#5179): the last set the run proposed. */
+    let directions: DesignDirection[] | null = null;
     /**
      * The answer a question gave before it was sent back to link the places it names (#1949): it stands unless the
      * check links something with an answer of its own, however the check ends.
@@ -2199,6 +2382,8 @@ export class Orchestrator extends ConversationStore {
         ...(extra.pendingLinks?.length ? { pendingLinks: extra.pendingLinks.map((l) => ({ ...l })) } : {}),
         ...(ask ? { ask: true } : {}),
         ...(extra.locations?.length ? { locations: extra.locations } : {}),
+        // Cards on a reply that ended with an answer; a failed or stopped one offers nothing to branch.
+        ...(directions?.length && (status === 'completed' || status === 'partial' || status === 'no-changes') ? { directions } : {}),
         ...(extra.repair ? { repair: extra.repair } : {}),
         ...(extra.resend ? { resend: true } : {}),
         ...(extra.needs ? { needs: extra.needs } : {}),
@@ -2617,6 +2802,12 @@ export class Orchestrator extends ConversationStore {
     };
     /** The request as the gates read it: an item the message names with `@` (#1999) is read as its kind alone. */
     const masked = maskMentions(gateText);
+    /**
+     * The author asks for distinct design directions to choose between (#5179): offered as cards in a question or an
+     * edit of the author's own, never in a guest's request, a variation's (which tries one) or Content mode (the
+     * design is not the AI's to change), nor to a small model (smallRun), whose window and schema it would cost.
+     */
+    const directionsAsked = !run.delegation && run.target !== 'draft' && !contentModeOn(session.state) && asksForDirections(masked);
     /** The author's words for the library asked for in a "continue" too: the request it carries on is theirs. */
     const libraryAsked = (asks: (text: string) => boolean) =>
       asks(masked) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate)));
@@ -3090,6 +3281,7 @@ export class Orchestrator extends ConversationStore {
                 ...(open('review_editions') ? { reviewRequest: true } : {}),
                 ...(open('capture_review_edition') ? { captureRequest: true } : {}),
                 ...(open('download') ? { downloadRequest: true } : {}),
+                ...(directionsAsked && !smallRun() ? { directionsRequest: true } : {}),
                 ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
                 // Another conversation the request or a message sent into the run names (#5178): its design can be read exactly.
                 ...(branchSources.size && !delegation ? { variationRequest: true } : {}),
@@ -6264,6 +6456,8 @@ export class Orchestrator extends ConversationStore {
             // Asked to link its directions, an answer that found nothing gives way to the one it was asked about: the
             // check only offered links, and never takes the guidance back.
             if (unlinked && (!locations.size || !finalText)) finalText = unlinked;
+            // Cards that came with no words of their own (#5179) are introduced, so the reply is never empty.
+            if (!finalText && directions?.length) finalText = directionsIntro(directions.length);
             msg.text = finalText;
             if (!finalText)
               await finish('failed', 'The AI finished without an answer. Try asking again.', { usage, error: 'empty answer' });
@@ -7060,6 +7254,7 @@ export class Orchestrator extends ConversationStore {
             this.deps.emit({ runId, conversationId: run.conversationId, kind: 'open-editor', opening: outcome.openEditor });
           }
           if (call.name === 'locate_field') lookedUp = true;
+          if (outcome.ok && outcome.directions?.length) directions = outcome.directions;
           if (outcome.ok && outcome.location) {
             const l = outcome.location;
             // One place once, however often it was located: the destination's IDs, never the labels found on the way.
