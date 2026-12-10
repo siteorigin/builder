@@ -614,6 +614,33 @@ describe('conversations in the @ menu (#5174)', () => {
     expect(rows('editorial dark')).toEqual([]);
   });
 
+  it('ranks the open conversation’s family ahead of better matches from elsewhere, and never lets them crowd it out', () => {
+    const crowd = [
+      ...Array.from({ length: 8 }, (_, i) => summary(`c_w${i}`, `Warm newsletter ${i}`)),
+      summary('c_open', 'Editorial Dark', { lineage: lineage('c_root', 'Site refresh', 2) }),
+      // A word inside its title matches, where the others' titles start with it.
+      summary('c_sib', 'Editorial Warm Grid', { lineage: lineage('c_root', 'Site refresh', 2) }),
+      summary('c_root', 'Site refresh')
+    ];
+    const found = mentionOptions(state, 'warm', { conversations: crowd, conversationId: 'c_open' }).filter(
+      (o) => o.group === 'Conversations'
+    );
+    expect(found[0].key).toBe('conversation:c_sib');
+    expect(found.length).toBeGreaterThan(1);
+  });
+
+  it('tells two conversations of one name apart by their IDs', () => {
+    const twins = [
+      summary('c_open', 'Editorial Dark', { lineage: lineage('c_root', 'Site refresh', 2) }),
+      summary('c_a', 'Warm Grid', { lineage: lineage('c_root', 'Site refresh', 2) }),
+      summary('c_b', 'Warm Grid', { lineage: lineage('c_root', 'Site refresh', 2) })
+    ];
+    const found = mentionOptions(state, 'warm', { conversations: twins, conversationId: 'c_open' }).filter(
+      (o) => o.group === 'Conversations'
+    );
+    expect(found.map((o) => o.detail)).toEqual(['Sibling branch, c_a', 'Sibling branch, c_b']);
+  });
+
   it('lists none without the conversations, and the rest of the menu as before', () => {
     expect(mentionOptions(state, 'warm').some((o) => o.group === 'Conversations')).toBe(false);
     const named = mentionOptions(state, 'solar calc', { conversations: list, conversationId: 'c_open' });

@@ -186,6 +186,7 @@ describe('a conversation named with @ (#5174)', () => {
     const sources = new Map<string, BranchSource>([['c_dark', { conversation: branch('c_dark', 'Editorial Dark'), diff: diff() }]]);
     const a = conversationDigests([mention('c_dark')], sources, { detail: 'full' });
     const b = conversationDigests([mention('c_dark')], new Map(sources), { detail: 'full' });
+    expect(a.get('c_dark')).toMatchObject({ title: 'Editorial Dark', design: { compared: true } });
     expect(JSON.stringify([...a])).toBe(JSON.stringify([...b]));
   });
 
@@ -257,5 +258,84 @@ describe('a conversation named with @ (#5174)', () => {
     expect(single.tokens[0]).toEqual({ id: 'font.display', before: 'Inter, sans-serif', after: '"Fraunces", serif' });
     expect(single.sections[0]).toMatchObject({ id: 'n_hero', change: 'modified', props: [{ name: 'heading' }] });
     expect(single.sections[0]).not.toHaveProperty('label');
+  });
+
+  it('tells a fork’s own requests only, the whole font pairing, and the variant and props a placement was set to', () => {
+    const c = branch('c_one', 'One');
+    // The parent's two requests, then one of its own.
+    c.lineage = { ...c.lineage!, throughMessageId: 'm_4', turnNumber: 2 };
+    const pairing = diff({
+      fontFamilies: [
+        { id: 'font.display', label: 'Display font', before: 'Inter', after: 'Fraunces' },
+        { id: 'font.body', label: 'Body font', before: 'Inter', after: 'Inter' }
+      ]
+    });
+    const d = (pairing as Extract<DesignDiffResult, { ok: true }>).diff;
+    d.pages[0].sections[1].components[0].variantChoices = [{ name: 'layout', after: '"grid"' }];
+    d.pages[0].sections[0].components[0].variantChoices = [{ name: 'tone', before: '"light"', after: '"dark"' }];
+    const out = conversationDigests([mention('c_one')], new Map([['c_one', { conversation: c, diff: pairing }]]), { detail: 'full' });
+    const one = out.get('c_one')!;
+    expect(one.recent).toEqual([expect.objectContaining({ request: 'Swap the call to action for a card grid' })]);
+    const design = one.design as Record<string, any>;
+    expect(design.fonts).toEqual([
+      { role: 'Display font', tokenId: 'font.display', before: 'Inter', after: 'Fraunces' },
+      { role: 'Body font', tokenId: 'font.body', before: 'Inter', after: 'Inter', unchanged: true }
+    ]);
+    expect(design.sections[0].variants).toEqual([{ axis: 'tone', before: '"light"', after: '"dark"' }]);
+    expect(design.sections[1]).toMatchObject({
+      definitionId: 'cards.grid',
+      props: [{ name: 'columns', after: '3' }],
+      variants: [{ axis: 'layout', before: null, after: '"grid"' }]
+    });
+  });
+
+  it('keeps concrete values for some branches rather than none, and never passes the bound however many are named', () => {
+    const one = (i: number): DesignDiffResult =>
+      diff({
+        tokens: {
+          color: [{ id: `color.c${i}`, label: 'Brand', group: 'color', before: '#000000', after: '#ffffff' }],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [],
+        counts: { ...counts, color: 1 }
+      });
+    const long = (i: number) => `${'A long branch title that names its direction in full '.slice(0, 70)} ${i}`;
+    const at = (n: number) => {
+      const ids = Array.from({ length: n }, (_, i) => `c_b${i}`);
+      const sources = new Map<string, BranchSource>(
+        ids.map((id, i) => {
+          const c = branch(id, long(i));
+          c.lineage = { ...c.lineage!, parentTitle: long(99) };
+          return [id, { conversation: c, diff: one(i) }];
+        })
+      );
+      return { ids, sources, mentions: ids.map((id, i) => mention(id, long(i))) };
+    };
+    // Six in short: the bound holds every one, and some keep their values.
+    const six = at(6);
+    const compact = conversationDigests(six.mentions, six.sources, { detail: 'compact' });
+    expect(JSON.stringify([...compact.values()]).length).toBeLessThanOrEqual(DIGEST_CHARS.compact);
+    const valued = [...compact.values()].filter((d) => (d.design as Record<string, any>)?.tokens?.length);
+    expect(valued.length).toBeGreaterThan(0);
+    // The first named keep theirs longest.
+    expect((compact.get('c_b0')!.design as Record<string, any>).tokens).toEqual([{ id: 'color.c0', before: '#000000', after: '#ffffff' }]);
+    // Twenty, in full and in short: within the bound, the last named by name alone.
+    const twenty = at(20);
+    for (const detail of ['full', 'compact'] as const) {
+      const out = conversationDigests(twenty.mentions, twenty.sources, { detail });
+      expect(JSON.stringify([...out.values()]).length, detail).toBeLessThanOrEqual(DIGEST_CHARS[detail]);
+      expect(out.size).toBe(20);
+      expect(out.get('c_b19')).toMatchObject({ conversationId: 'c_b19', omitted: expect.anything() });
+      expect(out.get('c_b0')).not.toHaveProperty('omitted');
+    }
+  });
+
+  it('says a fork’s design could not be compared when its base has gone, never that it was not forked', () => {
+    const out = conversationDigests([mention('c_old')], new Map([['c_old', { conversation: branch('c_old', 'Old'), diff: null }]]), {
+      detail: 'full'
+    });
+    expect(out.get('c_old')!.design).toEqual({ compared: false, why: expect.stringMatching(/not available/) });
   });
 });

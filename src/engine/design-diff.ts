@@ -258,11 +258,9 @@ function settingsOf(node: InstanceNode): Record<string, unknown> {
   return rest;
 }
 
-/** What differs between two placements of components with the same ID; null when nothing that is theirs does. */
-function instanceChange(a: InstanceNode, b: InstanceNode, label: string): ComponentChange | null {
-  const pa = record(a.props) ? a.props : {};
-  const pb = record(b.props) ? b.props : {};
-  const props: PropChange[] = [];
+/** The values of two records that differ, by key, each side in short (absent: not set there). */
+function valueChanges(pa: Record<string, unknown>, pb: Record<string, unknown>): PropChange[] {
+  const out: PropChange[] = [];
   for (const name of [...new Set([...Object.keys(pb), ...Object.keys(pa)])]) {
     const has = (p: Record<string, unknown>) => Object.hasOwn(p, name) && p[name] !== undefined;
     if (!has(pa) && !has(pb)) continue;
@@ -270,8 +268,34 @@ function instanceChange(a: InstanceNode, b: InstanceNode, label: string): Compon
     const change: PropChange = { name };
     if (has(pa)) change.before = propText(pa[name]);
     if (has(pb)) change.after = propText(pb[name]);
-    props.push(change);
+    out.push(change);
   }
+  return out;
+}
+
+/**
+ * A placement's properties and variant choices as an added (`side` after) or removed (`side` before) one shows them
+ * (#5174): what it was set to, at most PROP_PREVIEWS properties.
+ */
+function placedWith(n: InstanceNode, side: 'before' | 'after'): Pick<ComponentChange, 'props' | 'moreProps' | 'variantChoices'> {
+  const none = {};
+  const props =
+    side === 'after' ? valueChanges(none, record(n.props) ? n.props : none) : valueChanges(record(n.props) ? n.props : none, none);
+  const choices =
+    side === 'after'
+      ? valueChanges(none, record(n.variants) ? n.variants : none)
+      : valueChanges(record(n.variants) ? n.variants : none, none);
+  return {
+    ...(props.length ? { props: props.slice(0, PROP_PREVIEWS) } : {}),
+    ...(props.length > PROP_PREVIEWS ? { moreProps: props.length - PROP_PREVIEWS } : {}),
+    ...(choices.length ? { variantChoices: choices } : {})
+  };
+}
+
+/** What differs between two placements of components with the same ID; null when nothing that is theirs does. */
+function instanceChange(a: InstanceNode, b: InstanceNode, label: string): ComponentChange | null {
+  const props = valueChanges(record(a.props) ? a.props : {}, record(b.props) ? b.props : {});
+  const choices = valueChanges(record(a.variants) ? a.variants : {}, record(b.variants) ? b.variants : {});
   const variants = !sameValue(a.variants ?? {}, b.variants ?? {});
   const styles =
     !sameValue(a.overrides ?? {}, b.overrides ?? {}) ||
@@ -286,6 +310,7 @@ function instanceChange(a: InstanceNode, b: InstanceNode, label: string): Compon
     if (props.length > PROP_PREVIEWS) out.moreProps = props.length - PROP_PREVIEWS;
   }
   if (variants) out.variants = true;
+  if (choices.length) out.variantChoices = choices;
   if (styles) out.styles = true;
   if (settings) out.settings = true;
   if (replaced) out.replaced = { from: a.definitionId };
@@ -331,12 +356,24 @@ function sectionInside(r: Reach, rootId: string, before: DesignSide, after: Desi
   let edits = 0;
   const added = (n: GraphNode) => {
     if (n.kind === 'instance')
-      components.push({ id: n.id, label: nodeLabel(n, after.components), definitionId: n.definitionId, change: 'added' });
+      components.push({
+        id: n.id,
+        label: nodeLabel(n, after.components),
+        definitionId: n.definitionId,
+        change: 'added',
+        ...placedWith(n, 'after')
+      });
     else edits++;
   };
   const removed = (n: GraphNode) => {
     if (n.kind === 'instance')
-      components.push({ id: n.id, label: nodeLabel(n, before.components), definitionId: n.definitionId, change: 'removed' });
+      components.push({
+        id: n.id,
+        label: nodeLabel(n, before.components),
+        definitionId: n.definitionId,
+        change: 'removed',
+        ...placedWith(n, 'before')
+      });
     else edits++;
   };
   for (const id of r.nodesB.get(rootId) ?? []) {
@@ -497,6 +534,26 @@ function definitionChanges(before: DesignSide, after: DesignSide): DefinitionCha
   return out;
 }
 
+/**
+ * Every font token's family on both sides (#5174), changed or not: the pairing a branch moved to, its body font kept
+ * beside a display font it changed. Only worked out when a family changed.
+ */
+function familiesOf(before: DesignSide, after: DesignSide): NonNullable<DesignDiff['fontFamilies']> {
+  const a = tokensOf(before, 'light');
+  const b = tokensOf(after, 'light');
+  const byIdA = new Map(a.map((t) => [t.id, t]));
+  const out: NonNullable<DesignDiff['fontFamilies']> = [];
+  for (const tb of b) {
+    if (tb.group !== 'font') continue;
+    const ta = byIdA.get(tb.id);
+    out.push({ id: tb.id, label: tb.label || tb.id, before: ta ? resolved(a, ta).family : null, after: resolved(b, tb).family });
+  }
+  for (const ta of a)
+    if (ta.group === 'font' && !b.some((t) => t.id === ta.id))
+      out.push({ id: ta.id, label: ta.label || ta.id, before: resolved(a, ta).family, after: null });
+  return out;
+}
+
 /** The structural design diff of `before` (a branch's base, say) and `after` (its head). */
 export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
   const tokens = Object.fromEntries(DESIGN_DOMAINS.map((d) => [d, [] as TokenChange[]])) as Record<DesignDomain, TokenChange[]>;
@@ -505,13 +562,16 @@ export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
     before.tokens === after.tokens &&
     str(before.site?.themeId) === str(after.site?.themeId) &&
     (before.themeTokens ?? null) === (after.themeTokens ?? null);
+  let fontFamilies: DesignDiff['fontFamilies'];
   if (!sameTokens) {
     for (const t of tokenChanges(before, after, 'light')) tokens[tokenDomain(t.group)].push(t);
     if (schemeMode(before) !== 'single' || schemeMode(after) !== 'single')
       for (const t of tokenChanges(before, after, 'dark')) tokens.color.push(t);
+    if (tokens.typography.some((t) => t.family && t.family.before !== t.family.after)) fontFamilies = familiesOf(before, after);
   }
   const diff: DesignDiff = {
     tokens,
+    ...(fontFamilies?.length ? { fontFamilies } : {}),
     pages: pageChanges(before, after),
     definitions: definitionChanges(before, after),
     counts: { color: 0, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }

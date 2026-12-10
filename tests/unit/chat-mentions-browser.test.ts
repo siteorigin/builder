@@ -787,6 +787,17 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     const [[, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
     expect(ctx.mentions).toEqual([{ kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' }]);
 
+    // A branch deleted since: the next @, even at the same place in the same conversation, lists them afresh.
+    await page.evaluate(
+      (l) => ((globalThis as unknown as { bridge: { conversations: unknown } }).bridge.conversations = { list: l, active: null }),
+      list.filter((r) => r.id !== 'c_warm') as unknown[]
+    );
+    await box().pressSequentially('Take the palette from @warm');
+    await menu().waitFor();
+    await expect.poll(() => rows.allInnerTexts()).toEqual([expect.stringMatching(/^Warm newsletter\s*Conversation$/)]);
+    expect(await calls('ai.conversations')).toHaveLength(2);
+    await box().fill('');
+
     // A sent message's chip opens the conversation it names.
     await page.evaluate((m) => (globalThis as unknown as { so: { addMessage(m: unknown): void } }).so.addMessage(m), {
       id: 'm1',

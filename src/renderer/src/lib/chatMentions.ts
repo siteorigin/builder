@@ -211,7 +211,7 @@ function rank(q: string[], label: string, detail: string): number | null {
  */
 function withTwinIds(
   rows: Array<Omit<MentionOption, 'group'>>,
-  field: 'definitionId' | 'assetId' | 'tokenId',
+  field: 'definitionId' | 'assetId' | 'tokenId' | 'conversationId',
   /** What rows must share besides their name to read the same: a token's kind, which its detail starts with. */
   kin: (row: Omit<MentionOption, 'group'>) => string = () => ''
 ): Array<Omit<MentionOption, 'group'>> {
@@ -263,14 +263,20 @@ export function branchChange(c: ConversationSummary): string {
 
 /**
  * The conversations an `@` can name (#5174), as mention rows: every one but the open one, its own branches and
- * siblings (its family) first, then the rest, each in the list's order (the most recently active first).
+ * siblings (its family) first, then the rest, each in the list's order (the most recently active first). `family`
+ * collects the keys of the family's rows, which rank ahead of the rest whatever is typed.
  */
-function conversationRows(list: ConversationSummary[], openId: string | null | undefined): Array<Omit<MentionOption, 'group'>> {
+function conversationRows(
+  list: ConversationSummary[],
+  openId: string | null | undefined,
+  family: Set<string>
+): Array<Omit<MentionOption, 'group'>> {
   const open = list.find((c) => c.id === openId);
   const others = list.filter((c) => c && typeof c.id === 'string' && c.id !== openId && c.id.length <= 200);
-  const family = open ? familyOf(open) : null;
-  const ordered = [...others.filter((c) => familyOf(c) === family), ...others.filter((c) => familyOf(c) !== family)];
-  return ordered.map((c) => {
+  const root = open ? familyOf(open) : null;
+  const ordered = [...others.filter((c) => familyOf(c) === root), ...others.filter((c) => familyOf(c) !== root)];
+  for (const c of ordered) if (familyOf(c) === root) family.add(`conversation:${c.id}`);
+  const rows = ordered.map((c): Omit<MentionOption, 'group'> => {
     const label = text(c.title, 'Untitled conversation');
     const change = branchChange(c);
     const swatch = c.design?.colors.find((x) => x.changed)?.value;
@@ -284,6 +290,8 @@ function conversationRows(list: ConversationSummary[], openId: string | null | u
       mention: { kind: 'conversation', conversationId: c.id, label }
     };
   });
+  // Two branches of one name are told apart by their IDs.
+  return withTwinIds(rows, 'conversationId');
 }
 
 /**
@@ -421,7 +429,10 @@ export function mentionOptions(
     )
   );
 
-  if (opts.conversations?.length) add('Conversations', conversationRows(opts.conversations, opts.conversationId));
+  // The open conversation's family ranks first among them, whatever matches best (#5174).
+  const family = new Set<string>();
+  if (opts.conversations?.length) add('Conversations', conversationRows(opts.conversations, opts.conversationId, family));
+  const tier = (r: Omit<MentionOption, 'group'>) => (family.has(r.key) ? 0 : 1);
 
   const out: MentionOption[] = [];
   for (const { group, rows } of groups) {
@@ -429,7 +440,7 @@ export function mentionOptions(
       const score = rank(q, r.label, r.detail);
       return score === null ? [] : [{ r, score, i }];
     });
-    ranked.sort((a, b) => a.score - b.score || a.i - b.i);
+    ranked.sort((a, b) => tier(a.r) - tier(b.r) || a.score - b.score || a.i - b.i);
     for (const { r } of ranked.slice(0, cap)) out.push({ ...r, group });
   }
   return out.slice(0, MAX_OPTIONS);

@@ -114,8 +114,24 @@ function tokenRows(diff: DesignDiff): TokenChange[] {
     .map(({ t }) => t);
 }
 
-/** The font families its fonts and text styles changed between, each once: the pairing it moved to. */
+/**
+ * The fonts it pairs, each by its family on both sides: every font token when its diff has them all (a body font it
+ * kept beside a display font it changed), else those its fonts and text styles changed between, each change once.
+ */
 function fontRows(diff: DesignDiff, level: Level): Array<Record<string, unknown>> {
+  // Four in full, the changed one and its partner in short, the changed one alone at the least.
+  const max = level.tokens >= 8 ? 4 : level.tokens >= 3 ? 2 : 1;
+  if (diff.fontFamilies?.length)
+    // The fonts it changed first, then those it kept beside them.
+    return [...diff.fontFamilies.filter((f) => f.before !== f.after), ...diff.fontFamilies.filter((f) => f.before === f.after)]
+      .slice(0, max)
+      .map((f) => ({
+        ...(level.labels ? { role: f.label } : {}),
+        tokenId: f.id,
+        before: f.before,
+        after: f.after,
+        ...(f.before === f.after ? { unchanged: true } : {})
+      }));
   const seen = new Set<string>();
   const out: Array<Record<string, unknown>> = [];
   for (const t of diff.tokens.typography ?? []) {
@@ -125,16 +141,22 @@ function fontRows(diff: DesignDiff, level: Level): Array<Record<string, unknown>
     seen.add(key);
     out.push({ ...(level.labels ? { role: t.label } : {}), tokenId: t.id, before: t.family.before, after: t.family.after });
   }
-  return out.slice(0, Math.max(level.tokens ? 4 : 2, 0));
+  return out.slice(0, max);
 }
 
 /** What changed of a placed component: which it is, the properties that differ with both values, and the rest flagged. */
 function componentFields(c: ComponentChange, level: Level): Record<string, unknown> {
   const props = (c.props ?? []).slice(0, level.props);
+  const choices = (c.variantChoices ?? []).slice(0, Math.max(level.props, 1));
   return {
     definitionId: c.definitionId,
     ...(props.length ? { props: props.map((p) => ({ name: p.name, before: p.before ?? null, after: p.after ?? null })) } : {}),
-    ...(c.variants ? { variants: true } : {}),
+    // Its variant choices by axis with both values, as many as its properties; flagged alone when none fit.
+    ...(choices.length
+      ? { variants: choices.map((p) => ({ axis: p.name, before: p.before ?? null, after: p.after ?? null })) }
+      : c.variants
+        ? { variants: true }
+        : {}),
     ...(c.moved ? { moved: true } : {}),
     ...(c.replaced ? { replaced: c.replaced } : {})
   };
@@ -172,8 +194,14 @@ function sectionRow(page: PageChange, s: SectionChange, level: Level): Record<st
 }
 
 /** What a branch's design changed, at `level`: concrete values first, with how many rows of each kind were left out. */
-function designOf(result: DesignDiffResult | null, level: Level): Record<string, unknown> {
-  if (!result) return { compared: false, why: 'it has no design of its own to compare: it was never forked' };
+function designOf(result: DesignDiffResult | null, level: Level, forked: boolean): Record<string, unknown> {
+  if (!result)
+    return {
+      compared: false,
+      why: forked
+        ? 'the design state it was forked at is not available: that turn had aged out of History, or could not be read'
+        : 'it has no design of its own to compare: it was never forked'
+    };
   if (!result.ok)
     return {
       compared: false,
@@ -250,28 +278,50 @@ function digestAt(
     title: c.title,
     ...(lineage ? { lineage } : { lineage: 'not forked: a conversation of its own' }),
     ...(turns.length ? { recent: turns } : {}),
-    design: designOf(source?.diff ?? null, level)
+    design: designOf(source?.diff ?? null, level, !!c.lineage)
   };
 }
 
 /**
- * Every conversation a message names, as the run is told them (#5174): each at the most detail that keeps all of them
- * within DIGEST_CHARS together, the same level for every branch, so none is told in more detail than another. In
- * short (`compact`) from the start once the window has no room for them in full. A conversation no longer in the
- * project is `removed`, and the one the request is in is only named, so neither fails the run.
+ * A branch named without its digest, once the bound has no room for it: the request's own text already names it by its
+ * title, and the run can be asked about it again on its own.
+ */
+const withoutDigest = (m: ConversationMention, source: BranchSource | undefined): Record<string, unknown> => ({
+  kind: m.kind,
+  conversationId: m.conversationId,
+  ...(source && !source.conversation ? { removed: true } : {}),
+  omitted: true
+});
+
+/**
+ * Every conversation a message names, as the run is told them (#5174), within DIGEST_CHARS together: each starts at
+ * the most detail (or in short, `compact`, once the window has no room for them in full), and while they are too long
+ * the most detailed one steps down, the last named first among equals, so every branch keeps concrete values as long
+ * as any does. Past the least detail, the last named are named without their digests. A conversation no longer in the project is
+ * `removed`, and the one the request is in is only named, so neither fails the run. The same every time for the same
+ * inputs.
  */
 export function conversationDigests(
   mentions: ConversationMention[],
   sources: ReadonlyMap<string, BranchSource>,
   opts: { detail: DigestDetail; currentId?: string | null }
 ): Map<string, Record<string, unknown>> {
-  const start = opts.detail === 'compact' ? COMPACT_LEVEL : 0;
-  let out = new Map<string, Record<string, unknown>>();
-  for (let i = start; i < LEVELS.length; i++) {
-    out = new Map(mentions.map((m) => [m.conversationId, digestAt(m, sources.get(m.conversationId), LEVELS[i], opts.currentId ?? null)]));
-    if (JSON.stringify([...out.values()]).length <= DIGEST_CHARS[opts.detail]) break;
+  const cap = DIGEST_CHARS[opts.detail];
+  const current = opts.currentId ?? null;
+  const levels = mentions.map(() => (opts.detail === 'compact' ? COMPACT_LEVEL : 0));
+  const rows = mentions.map((m, i) => digestAt(m, sources.get(m.conversationId), LEVELS[levels[i]], current));
+  const size = () => JSON.stringify(rows).length;
+  while (size() > cap) {
+    // The most detailed branch that has less to give, the last named first among equals.
+    let at = -1;
+    for (let i = 0; i < mentions.length; i++) if (levels[i] < LEVELS.length - 1 && (at < 0 || levels[i] <= levels[at])) at = i;
+    if (at < 0) break;
+    levels[at]++;
+    rows[at] = digestAt(mentions[at], sources.get(mentions[at].conversationId), LEVELS[levels[at]], current);
   }
-  return out;
+  for (let i = mentions.length - 1; i >= 0 && size() > cap; i--)
+    rows[i] = withoutDigest(mentions[i], sources.get(mentions[i].conversationId));
+  return new Map(mentions.map((m, i) => [m.conversationId, rows[i]]));
 }
 
 /** The conversations a request's mentions name, each once. */

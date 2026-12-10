@@ -2563,6 +2563,8 @@ export class Orchestrator extends ConversationStore {
       steers.flatMap((s) => conversationMentions(messageMentions(s.text)).map((m) => m.conversationId));
     const requestBranches = conversationMentions(userMsg.context?.mentions);
     await readBranches([...requestBranches.map((m) => m.conversationId), ...steerBranches(turnSteers(msg))]);
+    /** The branches the model has been told of (#5174): a message that names one again only names it. */
+    const toldBranches = new Set(requestBranches.map((m) => m.conversationId));
     /** How the request's branches are told: in full, until the window has no room for that (see the fitting below). */
     let branchDetail: DigestDetail = 'full';
     let branchDigests: { detail: DigestDetail; digests: Map<string, Record<string, unknown>> } | null = null;
@@ -3104,16 +3106,21 @@ export class Orchestrator extends ConversationStore {
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
     const steerItem = (s: ChatSteer): CanonicalItem => {
       const named = messageMentions(s.text);
-      // The conversations it names are told in short (#5174): a message added mid-run never crowds out the request's own.
+      // The conversations it names are told in short (#5174), so a message added mid-run never crowds out the request's
+      // own; one the model was already told of, by the request or an earlier message, is named, never told again.
       const branches = conversationMentions(named);
-      const digests = branches.length
-        ? conversationDigests(branches, branchSources, { detail: 'compact', currentId: run.conversationId })
-        : null;
+      const fresh = branches.filter((m) => !toldBranches.has(m.conversationId));
+      const digests = fresh.length ? conversationDigests(fresh, branchSources, { detail: 'compact', currentId: run.conversationId }) : null;
+      for (const m of fresh) toldBranches.add(m.conversationId);
       const text = steerText(
         s.text,
-        mentionedNow(readState(), named, (m) => digests?.get(m.conversationId))
+        mentionedNow(
+          readState(),
+          named,
+          (m) => digests?.get(m.conversationId) ?? { kind: m.kind, conversationId: m.conversationId, name: m.label, toldAbove: true }
+        )
       );
-      return { kind: 'user', text: branches.length ? `${text}\n${CONVERSATION_MENTION_NOTE}` : text };
+      return { kind: 'user', text: fresh.length ? `${text}\n${CONVERSATION_MENTION_NOTE}` : text };
     };
     /**
      * An address the author's message names is one they named (#3270), as one typed in an answer is: never one inside a
@@ -5313,6 +5320,8 @@ export class Orchestrator extends ConversationStore {
         // A step that goes ahead takes the author's messages again, after hearing those sent since the last (#4540).
         run.steerable = true;
         await readSteerBranches();
+        // Stopped, or the project closed, while they were read: nothing more is sent.
+        if (signal.aborted) throw new Error('Canceled');
         hearSteers();
         current = runTools();
         /**
@@ -5386,7 +5395,8 @@ export class Orchestrator extends ConversationStore {
         }
         // Still too long: the conversations the request names (#5174) are told in short, their latest requests and labels
         // left out and fewer rows of their changes kept, before any of the page's sections go.
-        if (budget.overflow && firstFit && caps.contextWindowKnown && branchDetail === 'full' && requestBranches.length) {
+        // Only the request's context changes, so on any step.
+        if (budget.overflow && caps.contextWindowKnown && branchDetail === 'full' && requestBranches.length) {
           branchDetail = 'compact';
           requestItem.text = requestMessage();
           budget = fit();
@@ -5643,18 +5653,19 @@ export class Orchestrator extends ConversationStore {
             this.emitText(run, msg);
             continue outer;
           }
-          if (tooLong && changedHere()) {
-            await stopAtLimit("the model's context limit", 'context limit');
-            return;
-          }
-          // The conversations the request names are told in short (#5174), and the same step is asked again.
-          if (tooLong && firstFit && branchDetail === 'full' && requestBranches.length) {
+          // Then the conversations the request names, told in short (#5174), and the same step asked again: only the
+          // request's context changes, so nothing is lost, whatever the run has changed.
+          if (tooLong && branchDetail === 'full' && requestBranches.length) {
             branchDetail = 'compact';
             requestItem.text = requestMessage();
             turns--;
             msg.text = finalText;
             this.emitText(run, msg);
             continue outer;
+          }
+          if (tooLong && changedHere()) {
+            await stopAtLimit("the model's context limit", 'context limit');
+            return;
           }
           // The first request's attached files show less of their text (a quarter, then none), the rest one
           // read_attached_file away, and the same step is asked again (#1925).
@@ -5778,6 +5789,7 @@ export class Orchestrator extends ConversationStore {
           // What the author sent while this reply was written is heard before the run may end (#4540); with nothing
           // sent, the run takes no more from this tick on, so nothing is taken that no step would hear.
           await readSteerBranches();
+          if (signal.aborted) throw new Error('Canceled');
           if (hearSteers()) continue outer;
           run.steerable = false;
           finalText = done.text.trim();

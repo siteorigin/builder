@@ -830,15 +830,23 @@ export function Chat() {
   const [mentionThreads, setMentionThreads] = useState<{ key: string; list: ConversationSummary[] } | null>(null);
   /** The listing the `@` being typed wants (set as the menu is worked out below), and the one last asked for. */
   const threadsWanted = useRef<string | null>(null);
-  const threadsAsked = useRef<string | null>(null);
+  const threadsAsked = useRef<{ key: string } | null>(null);
   useEffect(() => {
     const key = threadsWanted.current;
-    if (!key || threadsAsked.current === key) return;
-    threadsAsked.current = key;
+    // An `@` put away lets go of its listing: the next one lists them afresh, deleted and new ones as they are then.
+    if (!key) {
+      threadsAsked.current = null;
+      if (mentionThreads) setMentionThreads(null);
+      return;
+    }
+    if (threadsAsked.current?.key === key) return;
+    // Only the latest asking is shown, even one for the same `@` asked again.
+    const asked = { key };
+    threadsAsked.current = asked;
     void api.ai
       .conversations({ design: true })
       .then((r) => {
-        if (threadsAsked.current === key && Array.isArray(r?.list)) setMentionThreads({ key, list: r.list });
+        if (threadsAsked.current === asked && Array.isArray(r?.list)) setMentionThreads({ key, list: r.list });
       })
       // Without the list the menu names the project's items alone.
       .catch(() => {});
