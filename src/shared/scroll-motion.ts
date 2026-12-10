@@ -22,9 +22,9 @@
  * and content it gives a placement inside it included). A slide needs the page's clip around it, so only an ordinary
  * container takes one. A design's outer root never takes scroll motion: it is the element a placement's entrance plays
  * on, so the two would both move it. Each element drawn has a view timeline of its own, so every placement of a design
- * and every item of a list moves as it alone scrolls into view; one inside something that scrolls on its own (a
- * carousel's track) follows that scroll instead, as CSS has it. A collection's layout and the shared header or footer
- * take none.
+ * and every item of a list moves as it alone scrolls into view; one inside something that scrolls on its own follows
+ * that up-and-down scroll instead, as CSS has it, so in a carousel's track, which scrolls sideways, it holds still. A
+ * collection's layout and the shared header or footer take none.
  */
 import type { GraphNode, NodeTree } from './types';
 import { slotFallback } from './types';

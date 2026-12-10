@@ -23,7 +23,8 @@
  * clip that holds it in, and `:dir()`, so it never runs the wrong way on a right-to-left page. Anywhere else (an older browser, print, reduced motion) the container sits still where the
  * author put it. It holds still too while it holds the keyboard's focus, or the card link wrapped around it does, so
  * what a visitor is tabbing through never moves under them, and, in the editor's preview only, in Edit
- * (`html[data-so-editing]`), so what the author is selecting stays put.
+ * (`html[data-so-editing]`), so what the author is selecting stays put. A design converted to code keeps the website's
+ * rules (`global`), with no Edit hold: the editor never rewrites authored code.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
