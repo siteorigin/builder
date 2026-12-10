@@ -255,7 +255,13 @@ describe('a found photo’s thumbnail', () => {
     expect(most).toBeLessThanOrEqual(4);
     const asked = net.asked.filter((a) => a.url.includes('/thumb/'));
     expect(asked[0].url).toBe(`https://api.openverse.org/v1/images/${found.photos[0].id}/thumb/`);
-    expect(asked[0].o).toMatchObject({ httpsOnly: true, redirects: 'refuse', expect: expect.arrayContaining(['jpeg']) });
+    // Asking for a JPEG: Openverse answers 406 to image/* or WebP first for a thumbnail it makes on request.
+    expect(asked[0].o).toMatchObject({
+      httpsOnly: true,
+      redirects: 'refuse',
+      accept: 'image/jpeg,*/*;q=0.8',
+      expect: expect.arrayContaining(['jpeg'])
+    });
     // An ID no search found is never asked for.
     const before = net.asked.length;
     expect(await stock.thumbnail(ID2)).toBeNull();
@@ -355,6 +361,8 @@ describe('a stock photo’s words', () => {
     expect(altFromTitle('  woman   reading in a café ')).toBe('Woman reading in a café');
     expect(altFromTitle('File:Golden_Gate_Bridge_at_sunset.jpg')).toBe('Golden Gate Bridge at sunset');
     expect(altFromTitle('mountain-lake-reflection')).toBe('Mountain lake reflection');
+    expect(altFromTitle('Whiteface Mountain - Lake Placid - New York -')).toBe('Whiteface Mountain - Lake Placid - New York');
+    expect(altFromTitle(' – Harbour at dawn: ')).toBe('Harbour at dawn');
     for (const none of [
       '',
       'IMG_4821',

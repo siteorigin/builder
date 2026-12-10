@@ -178,7 +178,11 @@ export function altFromTitle(title: string): string {
     .replace(EXTENSION, '');
   // A name written with underscores or hyphens for spaces, as a file's often is.
   if (!/\s/.test(t) && /[_-]/.test(t)) t = t.replace(/[_-]+/g, ' ');
-  t = t.replace(/\s+/g, ' ').trim();
+  // A separator left at either end ("Lake Placid - New York -") says nothing.
+  t = t
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—:;,|/·•]+|[\s\-–—:;,|/·•]+$/g, '')
+    .trim();
   if (!t || FILE_LIKE.test(t)) return '';
   const words = t.split(' ').filter((w) => /\p{L}{2,}/u.test(w));
   // Words, not a code: at least two of them, mostly letters.
@@ -328,7 +332,9 @@ export class StockPhotos {
         signal,
         httpsOnly: true,
         redirects: 'refuse',
-        accept: 'image/webp,image/jpeg,image/png;q=0.9',
+        // Openverse makes a thumbnail it hasn't yet only for a request that takes a JPEG or anything: one asking for
+        // image/* or WebP first is answered 406.
+        accept: 'image/jpeg,*/*;q=0.8',
         checkHop: (u) => (u.hostname === OPENVERSE_HOST ? null : 'Thumbnails come only from Openverse.'),
         expect: ['jpeg', 'png', 'webp', 'gif']
       });
