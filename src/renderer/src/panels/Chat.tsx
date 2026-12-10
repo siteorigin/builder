@@ -843,6 +843,8 @@ export function Chat() {
     // Only the latest asking is shown, even one for the same `@` asked again.
     const asked = { key };
     threadsAsked.current = asked;
+    // What an earlier asking listed is let go of too: the new one lists them as they are now.
+    if (mentionThreads) setMentionThreads(null);
     void api.ai
       .conversations({ design: true })
       .then((r) => {

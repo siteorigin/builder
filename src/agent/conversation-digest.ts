@@ -115,32 +115,26 @@ function tokenRows(diff: DesignDiff): TokenChange[] {
 }
 
 /**
- * The fonts it pairs, each by its family on both sides: every font token when its diff has them all (a body font it
- * kept beside a display font it changed), else those its fonts and text styles changed between, each change once.
+ * The fonts it pairs: the font families its fonts and text styles changed between, each change once and its fonts
+ * first, then the fonts it kept beside them, when its diff has them all (a body font it kept beside a display font it
+ * changed).
  */
 function fontRows(diff: DesignDiff, level: Level): Array<Record<string, unknown>> {
   // Four in full, the changed one and its partner in short, the changed one alone at the least.
   const max = level.tokens >= 8 ? 4 : level.tokens >= 3 ? 2 : 1;
-  if (diff.fontFamilies?.length)
-    // The fonts it changed first, then those it kept beside them.
-    return [...diff.fontFamilies.filter((f) => f.before !== f.after), ...diff.fontFamilies.filter((f) => f.before === f.after)]
-      .slice(0, max)
-      .map((f) => ({
-        ...(level.labels ? { role: f.label } : {}),
-        tokenId: f.id,
-        before: f.before,
-        after: f.after,
-        ...(f.before === f.after ? { unchanged: true } : {})
-      }));
   const seen = new Set<string>();
   const out: Array<Record<string, unknown>> = [];
-  for (const t of diff.tokens.typography ?? []) {
+  const typography = diff.tokens.typography ?? [];
+  for (const t of [...typography.filter((x) => x.group === 'font'), ...typography.filter((x) => x.group !== 'font')]) {
     if (!t.family || t.family.before === t.family.after) continue;
     const key = `${t.family.before}\n${t.family.after}`;
-    if (t.group === 'text' && seen.has(key)) continue;
+    if (t.group !== 'font' && seen.has(key)) continue;
     seen.add(key);
     out.push({ ...(level.labels ? { role: t.label } : {}), tokenId: t.id, before: t.family.before, after: t.family.after });
   }
+  for (const f of diff.fontFamilies ?? [])
+    if (f.before === f.after)
+      out.push({ ...(level.labels ? { role: f.label } : {}), tokenId: f.id, before: f.before, after: f.after, unchanged: true });
   return out.slice(0, max);
 }
 

@@ -332,6 +332,42 @@ describe('a conversation named with @ (#5174)', () => {
     }
   });
 
+  it('keeps a text style moved to another font beside fonts that stayed as they were', () => {
+    const moved = diff({
+      tokens: {
+        color: [],
+        typography: [
+          {
+            id: 'text.h1',
+            label: 'Heading 1',
+            group: 'text',
+            before: 'Fraunces 600 2rem',
+            after: 'Inter 600 2rem',
+            family: { before: 'Fraunces', after: 'Inter' }
+          }
+        ],
+        spacing: [],
+        shape: []
+      },
+      fontFamilies: [
+        { id: 'font.display', label: 'Display font', before: 'Fraunces', after: 'Fraunces' },
+        { id: 'font.body', label: 'Body font', before: 'Inter', after: 'Inter' }
+      ],
+      pages: [],
+      counts: { ...counts, typography: 1 }
+    });
+    for (const detail of ['full', 'compact'] as const) {
+      const out = conversationDigests([mention('c_one')], new Map([['c_one', { conversation: branch('c_one', 'One'), diff: moved }]]), {
+        detail
+      });
+      expect((out.get('c_one')!.design as Record<string, any>).fonts[0], detail).toMatchObject({
+        tokenId: 'text.h1',
+        before: 'Fraunces',
+        after: 'Inter'
+      });
+    }
+  });
+
   it('says a fork’s design could not be compared when its base has gone, never that it was not forked', () => {
     const out = conversationDigests([mention('c_old')], new Map([['c_old', { conversation: branch('c_old', 'Old'), diff: null }]]), {
       detail: 'full'

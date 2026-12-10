@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatContext, ChatMention } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
@@ -671,7 +671,7 @@ describe('a conversation named with @ (#5174)', () => {
     expect(env.adapter.requests.length).toBe(before + 1);
   });
 
-  it('tells a branch once when several messages name it, and names it after that', async () => {
+  it('tells a branch once when several messages name it, and names it after that, whatever the request told', async () => {
     const env = await setup();
     expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
     const root = env.orch.conversation!.id;
@@ -685,8 +685,10 @@ describe('a conversation named with @ (#5174)', () => {
       expect(env.orch.steer(env.orch.runId!, `Use the brand of ${token}`)).toMatchObject({ ok: true });
       expect(env.orch.steer(env.orch.runId!, `And the spacing of ${token}`)).toMatchObject({ ok: true });
     };
-    expect(await env.send('Refresh the hero', env.base)).toMatchObject({ ok: true });
-    const heard = userTexts(env.adapter.requests.at(-1)!).filter((t) => t.includes(token));
+    // The request names it too: its digest there can be told in short or left out later, so the first message tells it.
+    const mentions = [named(dark, 'Editorial Dark')];
+    expect(await env.send(`Refresh the hero like ${token}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const heard = userTexts(env.adapter.requests.at(-1)!).filter((t) => t.includes(token) && !t.includes('<editor_context>'));
     expect(heard).toHaveLength(2);
     expect(heard.filter((t) => t.includes(CONVERSATION_MENTION_NOTE))).toHaveLength(1);
     expect(heard[0]).toContain('"design":');
