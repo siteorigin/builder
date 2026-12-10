@@ -241,6 +241,22 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     expect((await picks()).map((m) => [m.payload.chain?.[0]?.node, m.payload.fromEdit])).toEqual([['copy', undefined]]);
   });
 
+  it('leaves the keyboard on a link the author went to before a held press was answered (#5297)', async () => {
+    await editText('e-held');
+    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [hop] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    // The editor held the press for a save; meanwhile the author took the keyboard to the header's link.
+    await frame.evaluate(`document.querySelector('[data-so-node="about"]').focus()`);
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-late', hit: hop.payload.hit });
+    await expect
+      .poll(async () => (await flushed()).filter((m) => m.type === 'textCancel').map((m) => (m.payload as { editId?: unknown }).editId))
+      .toEqual(['e-late']);
+    expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+    expect(await focused()).toBe('about');
+  });
+
   it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
     const title = frame.locator('[data-so-node="title"]');
     await editText('e-carry');
@@ -328,22 +344,22 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
   });
 
-  it('keeps the caret on an empty line already there through an update that renders the same rich text again (#5297)', async () => {
+  it('keeps the caret on an empty line already there through an update that renders the same rich text again, with its anchors (#5297)', async () => {
     const copy = frame.locator('[data-so-node="copy"]');
     const html = '<p>First line</p><p><br></p>';
-    const render = () =>
+    const render = (anchors = false) =>
       frame.evaluate(`(() => {
         const fresh = document.createElement('div');
         fresh.className = 'so-rich';
         fresh.setAttribute('data-so-node', 'copy');
         fresh.setAttribute('data-so-ctx', 'page:p');
-        fresh.innerHTML = ${JSON.stringify(html)};
+        fresh.innerHTML = ${JSON.stringify(anchors ? `<!---->${html.replace('</p><p>', '</p><!----><p>')}` : html)};
         document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
       })()`);
     await render();
     await editText('e-empty', 'copy');
     await page.keyboard.press('ControlOrMeta+End');
-    await render();
+    await render(true);
     await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
     await page.keyboard.type('Y');
     expect(await frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="copy"] p')].map((p) => p.textContent)`)).toEqual([

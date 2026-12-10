@@ -127,6 +127,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     while (clicked && !named(clicked)) clicked = clicked.parentElement;
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
+    // A press answered late (the editor held it while the page caught up) after the author took the keyboard to a link,
+    // a button or a field on the page: the keyboard stays there. Text the press focused (inside a link) is the text's.
+    const at = document.activeElement;
+    if (hit.click && at && at !== document.body && at !== document.documentElement && !at.contains(clicked) && !clicked.contains(at))
+      return send('textCancel', { desc, editId });
   }
   // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
   // before an eyebrow above it (#4948), while it still is that text inside the selection; else the first copy that
@@ -308,28 +313,35 @@ function noteCaret() {
   // And the way to them through the text's markup, for the same markup rendered again (an empty line already there).
   e.caretPath = [pathTo(e.el, s.anchorNode), s.anchorOffset, pathTo(e.el, s.focusNode), s.focusOffset];
 }
-/** The child indexes from `el` down to `node`, inside it. */
+/** The children of `n` that are its text and markup: not the comments a framework marks its place with. */
+const kids = (n) => [...n.childNodes].filter((c) => c.nodeType !== Node.COMMENT_NODE);
+/** The markup of `el` as kids sees it. */
+const markup = (el) => el.innerHTML.replace(/<!--[\s\S]*?-->/g, '');
+/** The child indexes (kids) from `el` down to `node`, inside it. */
 function pathTo(el, node) {
   const path = [];
-  for (let n = node; n !== el; n = n.parentNode) path.unshift([...n.parentNode.childNodes].indexOf(n));
+  for (let n = node; n !== el; n = n.parentNode) path.unshift(kids(n.parentNode).indexOf(n));
   return path;
 }
 /** The place a path (pathTo) and an offset name inside `el`, when `el` has it. */
 function atPath(el, path, offset) {
   let n = el;
-  for (const i of path) n = n && n.childNodes[i];
-  const max = !n ? -1 : n.nodeType === Node.TEXT_NODE ? n.length : n.childNodes.length;
+  for (const i of path) n = n && kids(n)[i];
+  const max = !n ? -1 : n.nodeType === Node.TEXT_NODE ? n.length : kids(n).length;
   return n && offset <= max ? [n, offset] : null;
 }
-/** The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. */
-function restoreCaret(e) {
+/**
+ * The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. `was`: the
+ * markup of the element they were noted in.
+ */
+function restoreCaret(e, was) {
   if (!e.caret) return;
   const r = document.createRange();
   const at = e.caretAt;
   const moved = at && e.el.contains(at[0]) && e.el.contains(at[2]);
-  // The same markup rendered again: the same places in it. Otherwise as far into the words as they were.
+  // The same markup rendered again: the same places in it (an empty line). Otherwise as far into the words as they were.
   const p = e.caretPath;
-  const same = !moved && p && e.el.innerHTML === e.original ? [atPath(e.el, p[0], p[1]), atPath(e.el, p[2], p[3])] : null;
+  const same = !moved && p && markup(e.el) === was ? [atPath(e.el, p[0], p[1]), atPath(e.el, p[2], p[3])] : null;
   const [anchor, focus] = moved ? [at.slice(0, 2), at.slice(2)] : same && same[0] && same[1] ? same : e.caret.map((c) => placeAt(e.el, c));
   const s = getSelection();
   s.removeAllRanges();
@@ -385,6 +397,7 @@ export function carryEdit() {
     return false;
   }
   const old = e.el;
+  const was = markup(old);
   const toolbar = !!bridge.toolbar;
   if (toolbar) closeToolbar();
   listen(old, false);
@@ -403,7 +416,7 @@ export function carryEdit() {
   e.el = next;
   e.original = own;
   listen(next, true);
-  restoreCaret(e);
+  restoreCaret(e, was);
   if (toolbar) openToolbar();
   scheduleRects();
   return true;
