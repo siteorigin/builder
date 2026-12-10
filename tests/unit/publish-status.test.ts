@@ -225,4 +225,76 @@ describe('publishStatus', () => {
     expect(publishVersionName('Git', 'https://github.com/books/site.git', 'git')).toBe('Published to Git, github.com/books/site');
     expect(publishVersionName('Git', `https://git.example/${'a'.repeat(200)}.git`, 'git')).toHaveLength(VERSION_NAME_MAX);
   });
+
+  it('says what changed since the last publish there, and where History stood as it was taken (#5310)', () => {
+    const then = {
+      site: { h: 'one' },
+      'page:home': { h: '1', n: 'Home' },
+      'page:old': { h: '1', n: 'Old offer' },
+      'entry:e1': { h: '1', n: 'Hello', c: 'blog' },
+      styles: { h: 's' }
+    };
+    const now = {
+      site: { h: 'two' },
+      'page:home': { h: '2', n: 'Home' },
+      'page:new': { h: '1', n: 'Contact' },
+      'entry:e1': { h: '1', n: 'Hello', c: 'blog' },
+      styles: { h: 's' }
+    };
+    const history = { id: 'h1', revision: 7 };
+    const host = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', print: then, history });
+    const said = status(targets, { host }, now);
+    const changes = {
+      pages: [
+        { id: 'home', title: 'Home' },
+        { id: 'old', title: 'Old offer', removed: true },
+        { id: 'new', title: 'Contact', added: true }
+      ],
+      entries: [],
+      shared: [{ kind: 'site' }]
+    };
+    expect(said).toMatchObject({ state: 'changes', by: 'host', changes, history });
+    expect(said?.hostTarget).toMatchObject({ state: 'changes', changes, history });
+    // The hand-written files changed alone: said as such, with nothing else.
+    expect(status(targets, { host: record({ ...host, print: now }) }, now, 'y')?.hostTarget?.changes).toEqual({
+      pages: [],
+      entries: [],
+      shared: [],
+      authored: true
+    });
+    // Hand-written files not known now, or then: nothing said of them.
+    expect(status(targets, { host: record({ ...host, print: now }) }, now, null)?.hostTarget).not.toHaveProperty('changes');
+    expect(status(targets, { host: record({ ...host, print: now, authored: null }) }, now, 'y')?.hostTarget).not.toHaveProperty('changes');
+    // Up to date: nothing changed, and History is still marked.
+    const live = status(targets, { host: record({ ...host, print: now }) }, now)?.hostTarget;
+    expect(live).toMatchObject({ state: 'live', history });
+    expect(live).not.toHaveProperty('changes');
+    // Nothing applied as it was taken: marked before every change.
+    expect(status(targets, { host: { ...host, history: null } }, now)?.hostTarget?.history).toBeNull();
+    // Unknown when what is there may not be what the record says: a publish since not heard to finish, a later delivery.
+    const unsure = status(targets, { host: { ...host, unconfirmed: true } }, now)?.hostTarget;
+    expect(unsure).not.toHaveProperty('changes');
+    expect(unsure).not.toHaveProperty('history');
+    const later = { ...targets, host: { ...targets.host!, last: { delivery: 'd2', at: '2026-06-01T10:00:00.000Z' } } };
+    expect(status(later, { host }, now)?.hostTarget).not.toHaveProperty('changes');
+    // A host bound and a Git repository published to since: the host's changes, whatever the repository has.
+    const git = record({ publishedAt: '2026-06-02T10:00:00.000Z', print: now, history: { id: 'h9', revision: 9 } });
+    const both = status(targets, { host, git }, now);
+    expect(both).toMatchObject({ by: 'git', state: 'live', history: { id: 'h9', revision: 9 } });
+    expect(both).not.toHaveProperty('changes');
+    expect(both?.hostTarget).toMatchObject({ state: 'changes', changes, history });
+  });
+
+  it('keeps where History stood when a record is written and read back (#5310)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-publish-records-'));
+    try {
+      const path = join(dir, 'publish-history.json');
+      const host = record({ bindingId: 'hb_1', history: { id: 'habc', revision: 12 } });
+      const git = record({ history: null });
+      expect(await writePublishRecords(path, { host, git })).toBe(true);
+      expect((await readPublishRecords(path)).records).toEqual({ host, git });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

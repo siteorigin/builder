@@ -183,6 +183,11 @@
     color: var(--text);
   }
   /* Production and each named destination (#4559), as sections of the site view. */
+  /* What changed since the last publish (#5310), under the site as it stands. */
+  .publish-popover .publish-popover-changes {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
   .publish-popover .publish-popover-section {
     margin: 0;
     font-size: 11px;

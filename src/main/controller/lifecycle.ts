@@ -6321,6 +6321,9 @@ export class ProjectLifecycle {
     if (this.localDirty) await this.flushLocalState();
     // Drafts the editor kept for it are written before it goes, so its next opening finds them (#3839).
     await this.keptDrafts?.settled();
+    // Whether its publish target has its edits, for its Welcome card (#5310): read again first, while it is still the
+    // open project, so a file saved a moment ago is in it; a read that takes too long leaves what the card said.
+    const editsWaiting = s.readOnly ? null : await this.peers.exports.editsWaitingAtClose(s);
     // A picture of the page under way, or asked for, gets a moment to be kept for the next opening (#1766), while the
     // project and its preview are still as the editor left them and the editor's saves to it are no longer taken.
     if (this.kept?.busy) await this.kept.flush(s.dir);
@@ -6361,7 +6364,7 @@ export class ProjectLifecycle {
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
-      if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state)).catch(() => undefined);
+      if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state), editsWaiting).catch(() => undefined);
       // And with the release of its theme it uses now (#5350), whatever a write while it was open left recorded.
       if (!s.readOnly) await setRecentThemeRelease(s.dir, lockPin(s.state)).catch(() => undefined);
     } finally {

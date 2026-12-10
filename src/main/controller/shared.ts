@@ -19,7 +19,7 @@ import { canonicalDir } from '../../runtime/policy';
 export const READ_ONLY = 'This project is read-only.';
 
 /** What a publish keeps of the website it sends (#2649), taken as the project is copied. */
-export type PublishCapture = Pick<PublishRecord, 'print' | 'authored'> & { milestone?: ExportedVersion };
+export type PublishCapture = Pick<PublishRecord, 'print' | 'authored' | 'history'> & { milestone?: ExportedVersion };
 
 /**
  * Why a review capture or a website export was called off when the author stopped it (Controller.stopReviewCapture,

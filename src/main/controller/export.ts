@@ -435,6 +435,8 @@ type SourceSnapshot =
       state: ProjectState;
       milestone?: ExportedVersion;
       authored?: string | null;
+      /** History's newest applied change as the copy was taken, or null with none applied (#5310). */
+      history: { id: string; revision: number } | null;
       unsaved?: string;
       drafts?: Map<string, string>;
       review?: { state: ProjectState; shown: ReviewShown };
@@ -442,6 +444,12 @@ type SourceSnapshot =
       day: string;
     }
   | { ok: false; message: string };
+
+/** History's newest applied change, by ID and revision, or null while none is applied (#5310). */
+function appliedHistory(s: ProjectSession): { id: string; revision: number } | null {
+  const last = s.shownHistory().entries.findLast((e) => e.applied);
+  return last ? { id: last.id, revision: last.revision } : null;
+}
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
@@ -1684,6 +1692,7 @@ export class ExportCoordinator {
       publishing.sent = {
         print: websitePrint(snap.state),
         authored: snap.authored ?? null,
+        history: snap.history,
         ...(snap.milestone ? { milestone: snap.milestone } : {})
       };
       // The website the push delivers, whose addresses it records once it lands (#3093): none while it is held.
@@ -2121,6 +2130,7 @@ export class ExportCoordinator {
           epoch: this.context.changeEpochs.get(s) ?? 0,
           state: s.state,
           day,
+          history: appliedHistory(s),
           ...(milestone ? { milestone } : {}),
           ...(authored !== undefined ? { authored } : {}),
           ...(unsaved ? { unsaved } : {}),
@@ -2926,6 +2936,7 @@ export class ExportCoordinator {
         const sent: PublishCapture = {
           print: websitePrint(snap.state),
           authored: snap.authored ?? null,
+          history: snap.history,
           ...(snap.milestone ? { milestone: snap.milestone } : {})
         };
         const checkPages = async () => {
@@ -3742,6 +3753,24 @@ export class ExportCoordinator {
     return publishStatus ? { publishStatus } : {};
   }
 
+  /**
+   * Whether the project being closed has edits its publish target doesn't (#5310), as the toolbar's state last said it:
+   * the host's when one is bound, else the target published to last. Read again first, for at most `waitMs`; null when
+   * that is not known (never read, or not read in time).
+   */
+  async editsWaitingAtClose(s: ProjectSession, waitMs = 2000): Promise<boolean | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = await Promise.race([
+      this.refreshPublishing(s).then(() => true),
+      new Promise<false>((done) => (timer = setTimeout(() => done(false), waitMs)))
+    ]);
+    clearTimeout(timer);
+    if (!read || this.publishState?.session !== s) return null;
+    const status = this.publishStatusOf(s);
+    if (!status) return false;
+    return (status.hostTarget ?? status).state === 'changes';
+  }
+
   /** Whether the open project's live site is up to date (#2649), from what was last read of its targets. */
   private publishStatusOf(s: ProjectSession) {
     const known = this.publishState;
@@ -3964,6 +3993,8 @@ export class ExportCoordinator {
         dir: canonicalDir(s.dir),
         print: sent.print,
         authored: sent.authored,
+        // Sent again, the delivery keeps where History stood as it was first taken, as it keeps its time.
+        ...(again && old!.history !== undefined ? { history: old!.history } : sent.history !== undefined ? { history: sent.history } : {}),
         ...(listed ? {} : { unlisted: true as const })
       };
       return { ...records, [slot]: record };

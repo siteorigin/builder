@@ -1,7 +1,7 @@
 import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import { publishedState } from '@engine/published-state';
-import type { UnexportedChanges } from '@shared/api';
+import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
 
@@ -177,7 +177,7 @@ export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
  * knows: the pages and entries by title (those gone from the website said to be), and the rest by what it is. Null when
  * nothing a visitor gets has changed, as after an edit is undone.
  */
-export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<UnexportedChanges, 'exportedAt' | 'path' | 'format'> | null {
+export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): WebsiteChanges | null {
   const keys = changedParts(then, now);
   if (!keys.length) return null;
   const pages: UnexportedChanges['pages'] = [];

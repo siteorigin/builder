@@ -405,4 +405,39 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       await close();
     }
   });
+
+  it('says on a project’s card what waits in it, beside its name and as its description (#5310)', async () => {
+    const waiting = { ...project(2), editsWaiting: true as const, openTasks: 2, openNotes: 1 };
+    const { page, errors, close } = await open([project(1), waiting, project(3)]);
+    try {
+      await page.locator('.recent-card').first().waitFor();
+      const badges = page.locator(`.recent-card[data-dir="${waiting.dir}"] [data-testid="recent-badges"]`);
+      expect(await badges.locator('.badge').allInnerTexts()).toEqual(['Edits waiting', '2 tasks to do', '1 note open']);
+      const card = page.locator(`.recent-card[data-dir="${waiting.dir}"]`);
+      const described = await card.getAttribute('aria-describedby');
+      expect(described).toMatch(/^recent-status-/);
+      expect(await page.locator(`[id="${described}"]`).textContent()).toBe('Edits waiting, 2 tasks to do, 1 note open');
+      // Said once, as the description: the badges themselves are hidden from the card's name.
+      expect(await badges.getAttribute('aria-hidden')).toBe('true');
+      expect(await card.getAttribute('aria-label')).toBeNull();
+      // The name keeps its one line, the badges beside it: the card is as tall as one with none.
+      const height = (dir: string) =>
+        page.evaluate<number>(`document.querySelector('.recent-card[data-dir="${dir}"]').getBoundingClientRect().height`);
+      expect(await height(waiting.dir)).toBe(await height(project(3).dir));
+      // Down to the smallest window at 200% zoom, the name and every badge stay whole: the badges go under the name.
+      const cut = `(() => { const card = document.querySelector('.recent-card[data-dir="${waiting.dir}"]'); const box = card.getBoundingClientRect(); const name = card.querySelector('.recent-head > :first-child'); const strip = card.querySelector('.recent-badges'); return { name: name.scrollWidth - name.clientWidth, shown: name.getBoundingClientRect().width, strip: strip.scrollWidth - strip.clientWidth, badges: [...strip.querySelectorAll('.badge')].filter((b) => { const r = b.getBoundingClientRect(); return b.scrollWidth > b.clientWidth || r.width < 20 || r.right > box.right + 0.5; }).length }; })()`;
+      for (const width of [1280, 760, 560]) {
+        await page.setViewportSize({ width, height: 860 });
+        const seen = await page.evaluate<{ name: number; shown: number; strip: number; badges: number }>(cut);
+        expect(seen.badges, `at ${width}px`).toBe(0);
+        expect(seen.strip, `at ${width}px`).toBeLessThanOrEqual(0);
+        expect(seen.name, `at ${width}px`).toBeLessThanOrEqual(0);
+        expect(seen.shown, `at ${width}px`).toBeGreaterThan(0);
+      }
+      expect(await page.locator(`.recent-card[data-dir="${project(3).dir}"] [data-testid="recent-badges"]`).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
 });

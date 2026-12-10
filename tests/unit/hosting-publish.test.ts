@@ -5162,9 +5162,12 @@ describe('whether the live site is up to date (#2649)', () => {
         provider: 'netlify',
         state: 'live',
         publishedAt: first.receipt.publishedAt,
-        entries: {}
+        entries: {},
+        // Published before any change in History (#5310).
+        history: null
       },
       publishedAt: first.receipt.publishedAt,
+      history: null,
       liveVersion: { id: expect.any(String), by: 'host', site: 'bookshop.netlify.app' }
     });
     expect(published(c)).toEqual([ROW]);
@@ -5177,6 +5180,8 @@ describe('whether the live site is up to date (#2649)', () => {
 
     await rename(c, 'Bookshop & Café');
     expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
+    // What changed since is listed, and History is still marked where the publish was (#5310).
+    expect(status(c)?.hostTarget).toMatchObject({ history: null, changes: { pages: expect.any(Array), shared: expect.any(Array) } });
     // Changed since: still what the host has, and no longer what the site is, from the very next snapshot on.
     expect(live()).toBe(original.id);
     expect(matching() ?? []).not.toContain(original.id);

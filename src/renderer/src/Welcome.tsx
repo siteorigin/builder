@@ -51,6 +51,7 @@ import { NewProjectModal, SitePickerModal, TrustProjectModal } from './component
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
 import { ltrText, useI18n } from './lib/i18n';
+import { recentStatus } from './lib/recent-status';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
@@ -658,6 +659,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const where = labels.get(r.dir) ?? r.dir;
     // The description is said as the card's description, not as part of its name, which stays short.
     const descId = r.description ? `recent-desc-${(recents ?? []).indexOf(r)}` : undefined;
+    // What waits in the project as it was last left (#5310): edits not published yet, tasks to do, notes open.
+    const status = r.missing ? [] : recentStatus(r);
+    const statusId = status.length ? `recent-status-${(recents ?? []).indexOf(r)}` : undefined;
     const when = timeAgo(r.openedAt);
     // An icon file that cannot be drawn (cut short, say) gives way to the initials, never a broken image.
     const icon = r.icon && !r.missing && !brokenIcons.has(r.dir) ? r.icon : undefined;
@@ -681,7 +685,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             data-warm={r.missing ? undefined : r.dir}
             disabled={!!opening}
             aria-busy={busy || undefined}
-            aria-describedby={descId}
+            aria-describedby={[descId, statusId].filter(Boolean).join(' ') || undefined}
             onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}
           >
             {isLatest ? (
@@ -720,21 +724,38 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             )}
             <span className="recent-meta">
               {/* The site's own icon beside its name, from the first frame, whether its picture comes or not. */}
-              {isLatest && icon ? (
-                <span className="recent-title">
-                  <img
-                    className="recent-favicon"
-                    src={icon}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))}
-                  />
+              <span className="recent-head">
+                {isLatest && icon ? (
+                  <span className="recent-title">
+                    <img
+                      className="recent-favicon"
+                      src={icon}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))}
+                    />
+                    <strong>{r.name}</strong>
+                  </span>
+                ) : (
                   <strong>{r.name}</strong>
-                </span>
-              ) : (
-                <strong>{r.name}</strong>
-              )}
+                )}
+                {/* Beside the name, so a card is as tall with them as without; said as the card's description. */}
+                {statusId && (
+                  <span className="recent-badges" data-testid="recent-badges" aria-hidden="true">
+                    {status.map((b) => (
+                      <span key={b.key} className={`badge${b.key === 'edits' ? ' accent' : ''}`} data-badge={b.key}>
+                        {b.text}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {statusId && (
+                  <span id={statusId} hidden>
+                    {status.map((b) => b.text).join(', ')}
+                  </span>
+                )}
+              </span>
               {/* The project brief's description (#518): the author's own words for what the project is, cut short to fit. */}
               {r.description && (
                 <span className="desc" id={descId} aria-hidden="true">

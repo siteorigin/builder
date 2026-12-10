@@ -40,6 +40,7 @@ import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
 import { CredentialsLockedError, readCredentialFile, unreadableCredentials, writeCredentialFile } from './credential-protection';
 import { atomicWrite, readIfExists } from './project/fsutil';
+import { openWork } from './recent-work';
 import { canonicalDir } from '../runtime/policy';
 import { PROVIDER_MODELS } from '@agent/models';
 import type { LocalEndpoint } from '@agent/local';
@@ -601,13 +602,16 @@ export async function addRecent(
   const same = s.recents.filter((r) => r.dir === dir || canonicalDir(r.dir) === real);
   let rest = s.recents.filter((r) => !same.includes(r));
   const folderId = folderIdentity(dir);
+  // What its card said of its publish target (#5310) stays until it is closed again: its project's, in this folder.
+  const waiting = same.some((r) => r.editsWaiting === true && r.projectId === projectId);
   const entry: RecentEntry = {
     dir,
     name,
     openedAt: new Date().toISOString(),
     projectId,
     ...(folderId ? { folderId } : {}),
-    ...(themeRelease ? { themeRelease: { id: themeRelease.id, digest: themeRelease.digest } } : {})
+    ...(themeRelease ? { themeRelease: { id: themeRelease.id, digest: themeRelease.digest } } : {}),
+    ...(waiting ? { editsWaiting: true as const } : {})
   };
   // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it.
   let pinned = same.some((r) => r.pinned === true && r.projectId === projectId);
@@ -701,15 +705,22 @@ export async function pinRecent(dir: string, pinned: boolean): Promise<boolean> 
 
 /**
  * Gives the recent entry of a project folder its site's current name (#31), keeping its place and the time it was
- * opened: a rename is no new opening. A folder not on the list stays off it.
+ * opened: a rename is no new opening. A folder not on the list stays off it. `editsWaiting`, as a project is closed: whether
+ * its publish target had its edits then (#5310), kept for its Welcome card; null or left out keeps what the entry said.
  */
-export async function renameRecent(dir: string, name: string) {
+export async function renameRecent(dir: string, name: string, editsWaiting?: boolean | null) {
   const s = await loadSettings();
   const real = canonicalDir(dir);
   const at = s.recents.findIndex((r) => r.dir === dir || canonicalDir(r.dir) === real);
   if (at < 0) return;
-  if (s.recents[at].name !== name) {
-    s.recents = s.recents.map((r, i) => (i === at ? { ...r, name } : r));
+  const was = s.recents[at];
+  const waiting = editsWaiting ?? was.editsWaiting === true;
+  if (was.name !== name || (was.editsWaiting === true) !== waiting) {
+    s.recents = s.recents.map((r, i) => {
+      if (i !== at) return r;
+      const { editsWaiting: _was, ...rest } = r;
+      return { ...rest, name, ...(waiting ? { editsWaiting: true as const } : {}) };
+    });
     renames++;
   }
   // Nothing to write, or wait for, once every rename is on disk: closing a project never waits on the disk for nothing
@@ -838,18 +849,22 @@ export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
   return Promise.all(
-    s.recents.map(async ({ folderId: _kept, themeRelease: _release, ...r }) => {
+    s.recents.map(async ({ folderId: _kept, themeRelease: _release, editsWaiting, openTasks: _tasks, openNotes: _notes, ...r }) => {
       const missing = await listedMissing(r.dir);
       // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
-      const [description, icon, layout] = missing
-        ? ['', '', null]
-        : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir)]);
+      const [description, icon, layout, work] = missing
+        ? ['', '', null, null]
+        : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir), openWork(r.dir)]);
       return {
         ...withPin(r, r.pinned === true),
         missing,
         ...(description ? { description } : {}),
         ...(icon ? { icon } : {}),
-        ...(layout ? { layout } : {})
+        ...(layout ? { layout } : {}),
+        // Only a flag given as one counts, and only for a folder still there.
+        ...(editsWaiting === true && !missing ? { editsWaiting: true as const } : {}),
+        ...(work?.tasks ? { openTasks: work.tasks } : {}),
+        ...(work?.notes ? { openNotes: work.notes } : {})
       };
     })
   );

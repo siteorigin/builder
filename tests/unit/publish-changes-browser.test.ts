@@ -494,6 +494,40 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().count()).toBe(0);
   });
 
+  it('lists what changed since the last publish from the state, each page a click away, without publishing (#5310)', async () => {
+    const made = createStarterState('business', 'Test Studio', false);
+    const about = made.site.pageOrder.find((id) => id !== made.site.homePageId)!;
+    const title = made.pages[about].title;
+    const changes = {
+      pages: [
+        { id: about, title },
+        { id: 'gone', title: 'Old offer', removed: true }
+      ],
+      entries: [],
+      shared: [{ kind: 'header' }]
+    };
+    await load({ ...BOUND, hostTarget: { ...TARGET, changes } }, JSON.stringify(made).replace(/</g, '\\u003c'));
+    await page.getByTestId('publish-state').click();
+    const list = page.getByTestId('published-changes');
+    await list.waitFor();
+    expect(await list.getByRole('heading').innerText()).toBe('Changed since the last publish 3');
+    // A removed page is said, and leads nowhere; the header is said, as what the pages share.
+    expect(await list.getByRole('button', { name: 'Old offer' }).count()).toBe(0);
+    expect(await list.locator('li[data-key="page:gone"]').innerText()).toMatch(/Old offer\s*Page\s*Removed/);
+    expect(await list.locator('li[data-key="header"]').innerText()).toMatch(/Header/);
+    await list.getByRole('button', { name: title }).click();
+    expect(await popover().count()).toBe(0);
+    await expect.poll(() => page.evaluate('window.__store.getState().pageId')).toBe(about);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Up to date, there is nothing to list, whatever an older status still carried.
+    await page.evaluate(
+      `window.set({ snapshot: { ...window.__store.getState().snapshot, publishStatus: { ...window.__status, state: 'live', hostTarget: { ...window.__status.hostTarget, state: 'live' } } } })`
+    );
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    expect(await list.count()).toBe(0);
+  });
+
   it('lists Production first, then each named destination with its own state, address and Publish (#4559)', async () => {
     await load({
       ...BOUND,
