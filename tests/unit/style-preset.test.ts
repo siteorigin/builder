@@ -271,6 +271,16 @@ describe('applying saved styles', () => {
     const mixed = apply(b, more).state;
     expect(mixed.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
     expect(mixed.tokens.overrides['space.button-secondary-edge']).toEqual(b.tokens.overrides['space.button-secondary-edge']);
+
+    // A link that loops with the site's own goes in with neither, even when all of them together are refused.
+    const looped = run(b, { type: 'token.set', tokenId: 'color.error-on-inverse', value: { token: 'color.error' } });
+    const three: PresetStyles = {
+      ...both,
+      overrides: { ...both.overrides, 'color.error': { token: 'color.error-on-inverse' } },
+      themeTokens: { ...both.themeTokens, 'color.error': { group: 'color', label: 'Error' } }
+    };
+    expect(previewStylePreset(looped, three).skipped.map((x) => x.id)).toEqual(['color.error']);
+    expect(apply(looped, three).state.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
   });
 
   it('brings a style with the same light colour but another dark one in beside the site’s own', () => {
@@ -412,6 +422,41 @@ describe('applying saved styles', () => {
     expect(after.tokens.darkOverrides?.['color.brand']).not.toEqual(madeDarkPalette(old)['color.brand']);
   });
 
+  it('remakes the whole first palette after a late link, adding and dropping colours, but never into a loop', () => {
+    // Staged: dark Sea follows Focus. Focus following Sea, or Accent, loops through it until the palette is made.
+    for (const [mode, to] of [
+      ['system', 'color.custom-sea'],
+      ['toggle', 'color.custom-sea'],
+      ['system', 'color.accent']
+    ] as const) {
+      const b = run(
+        fresh(),
+        { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+        { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-sea' } }
+      );
+      b.tokens.darkOverrides = { 'color.custom-sea': { token: 'color.focus' } };
+      b.tokens.darkPending = true;
+      const styles: PresetStyles = {
+        overrides: { 'color.focus': { token: to } },
+        themeTokens: { 'color.focus': { group: 'color', label: 'Focus' }, 'color.accent': { group: 'color', label: 'Accent' } },
+        custom: [{ id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#0a7a8f' }],
+        colorSchemeMode: mode,
+        darkOverrides: {}
+      };
+      const plan = previewStylePreset(b, styles);
+      expect(plan.skipped, `${mode} ${to}`).toEqual([]);
+      const after = apply(b, styles).state;
+      expect(after.tokens.overrides['color.focus']).toEqual({ token: to });
+      const made = madeDarkPalette(after);
+      const dark = after.tokens.darkOverrides ?? {};
+      for (const id of new Set([...Object.keys(made), ...Object.keys(dark)])) {
+        if (id === 'color.custom-sea') continue;
+        // Each made colour is the palette made now: Focus following Accent has none of its own.
+        expect(dark[id], `${mode} ${to} ${id}`).toEqual(made[id]);
+      }
+    }
+  });
+
   it('brings in, rather than reuses, a style whose dark link points at one of its own that moved', () => {
     // Sea's dark colour follows Ink in both, but the Inks differ, so the saved Sea is not the site's.
     const sea = (ink: string) =>
@@ -427,6 +472,50 @@ describe('applying saved styles', () => {
     expect(after.tokens.darkOverrides?.['color.custom-sea']).toEqual({ token: 'color.custom-ink' });
     expect(after.tokens.darkOverrides?.['color.custom-sea-2']).toEqual({ token: 'color.custom-ink-2' });
     expect(custom(after, 'color.custom-ink-2')?.value).toBe('#111111');
+  });
+
+  it('reuses on a second apply styles that follow a theme style, or read each other across the palettes', () => {
+    // Badge → Sea → the theme's Brand; Pen follows Ink in the light palette and Ink follows Pen in the dark one.
+    const a = run(
+      fresh(),
+      { type: 'token.create', group: 'color', label: 'Sea', value: { token: 'color.brand' } },
+      { type: 'token.create', group: 'color', label: 'Badge', value: { token: 'color.custom-sea' } },
+      { type: 'token.create', group: 'color', label: 'Ink', value: '#111111' },
+      { type: 'token.create', group: 'color', label: 'Pen', value: { token: 'color.custom-ink' } },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.custom-pen', value: '#eeeeee', scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.custom-ink', value: { token: 'color.custom-pen' }, scheme: 'dark' }
+    );
+    const styles = captureStylePreset(a);
+    const once = apply(fresh(), styles).state;
+    const plan = previewStylePreset(once, styles);
+    expect(plan.added).toEqual([]);
+    expect(plan.reused.map((r) => r.id).sort()).toEqual(['color.custom-badge', 'color.custom-ink', 'color.custom-pen', 'color.custom-sea']);
+    expect(plan.changed).toBe(false);
+  });
+
+  it('keeps a variable reading one text style’s metric when another is named like it', () => {
+    // `text.caption-size` writes only its metrics, so `--so-text-caption-size` is Caption's size and nothing else.
+    const styles: PresetStyles = {
+      overrides: {},
+      themeTokens: {},
+      custom: [
+        {
+          id: 'text.caption',
+          label: 'Caption',
+          group: 'text',
+          value: { family: 'system-ui', size: '18px', lineHeight: '1.4', weight: 400, tracking: '0' }
+        },
+        {
+          id: 'text.caption-size',
+          label: 'Caption size',
+          group: 'text',
+          value: { family: 'system-ui', size: '12px', lineHeight: 'var(--so-text-caption-size, 1rem)', weight: 400, tracking: '0' }
+        }
+      ]
+    };
+    const after = apply(fresh(), styles).state;
+    expect((custom(after, 'text.caption-size')?.value as Record<string, unknown>).lineHeight).toBe('var(--so-text-caption-size, 1rem)');
   });
 
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {

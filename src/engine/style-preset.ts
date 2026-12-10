@@ -15,7 +15,7 @@
  */
 import type { ProjectState, TokenDef, TokenGroup, TokenValue, TokensDoc } from '@shared/types';
 import type { PresetStyles } from '@shared/style-preset';
-import { TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
+import { TEXT_VAR_SUFFIXES, tokenVar, tokenVarNames } from '@shared/styles';
 import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
 import { sameValue } from '@shared/same';
 import { getTheme } from '@catalogue/index';
@@ -99,14 +99,10 @@ function refsOf(v: unknown, varIds: ReadonlyMap<string, string>): string[] {
   return out;
 }
 
-/** Every variable a style writes, mapped to its ID: a text style writes one per metric. */
+/** Every variable a style writes, mapped to its ID: a text style writes one per metric and none of its own (tokenVarNames). */
 function varsOf(tokens: ReadonlyArray<Pick<TokenDef, 'id' | 'group'>>): Map<string, string> {
   const out = new Map<string, string>();
-  for (const t of tokens) {
-    const name = tokenVar(t.id);
-    out.set(name, t.id);
-    if (t.group === 'text') for (const k of TEXT_VAR_SUFFIXES) out.set(`${name}-${k}`, t.id);
-  }
+  for (const t of tokens) for (const name of tokenVarNames([t])) out.set(name, t.id);
   return out;
 }
 
@@ -115,8 +111,8 @@ function remapValue<T>(v: T, ids: ReadonlyMap<string, string>, groups: ReadonlyM
   const vars = new Map<string, string>();
   for (const [from, to] of ids) {
     if (from === to) continue;
-    vars.set(tokenVar(from), tokenVar(to));
     if (groups.get(from) === 'text') for (const k of TEXT_VAR_SUFFIXES) vars.set(`${tokenVar(from)}-${k}`, `${tokenVar(to)}-${k}`);
+    else vars.set(tokenVar(from), tokenVar(to));
   }
   const walk = (x: unknown): unknown => {
     if (typeof x === 'string')
@@ -170,23 +166,44 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
   const claimed = new Set<string>();
   const darks = styles.colorSchemeMode ? (styles.darkOverrides ?? {}) : {};
   const ownVars = varsOf(styles.custom);
+  const darkOf = (t: TokenDef) => (Object.hasOwn(darks, t.id) ? darks[t.id] : undefined);
+  /** The saved style's own styles `t` reads, light or dark, besides itself. */
+  const reads = (t: TokenDef) => refsOf([t.value, darkOf(t)], ownVars).filter((r) => r !== t.id && groups.has(r));
+  /** `t` is the site's style `cand` already, with the saved style's own placed as `map` says. */
+  const same = (t: TokenDef, cand: string, map: ReadonlyMap<string, string>) => {
+    const mine = state.tokens.custom.find((c) => c.id === cand);
+    if (!mine || mine.group !== t.group) return false;
+    // Compared as it would be written there: what it reads of itself is read from `cand`.
+    const here = new Map(map).set(t.id, cand);
+    const raw = darkOf(t);
+    // Its dark colour counts too: writing another over the site's own would change every dark use of it.
+    const theirs =
+      state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
+    return (
+      sameValue(mine.value, remapValue(t.value, here, groups)) && (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
+    );
+  };
+  // The site has them already, under the same IDs (an earlier apply): those that are the same as they are, reading only
+  // others that are, stay. This holds for styles that read each other in a loop too.
+  const kept = new Set(styles.custom.filter((t) => same(t, t.id, new Map())).map((t) => t.id));
+  for (let dropped = true; dropped;) {
+    dropped = false;
+    for (const t of styles.custom) if (kept.has(t.id) && reads(t).some((r) => !kept.has(r))) dropped = kept.delete(t.id);
+  }
+  for (const id of kept) {
+    ids.set(id, id);
+    reused.add(id);
+    claimed.add(id);
+  }
   for (const t of linkOrder(styles.custom, darks)) {
-    const raw = Object.hasOwn(darks, t.id) ? darks[t.id] : undefined;
+    if (kept.has(t.id)) continue;
     // One that reads another of the saved style's own with no place yet (a loop) can't be shown to be the same.
-    const open = refsOf([t.value, raw], ownVars).some((r) => r !== t.id && !ids.has(r));
+    const open = reads(t).some((r) => !ids.has(r));
     for (let i = 1; i < 1000; i++) {
       const cand = i === 1 ? t.id : `${t.id}-${i}`;
       if (claimed.has(cand)) continue;
-      const mine = state.tokens.custom.find((c) => c.id === cand);
-      if (mine) {
-        // Compared as it would be written there: what it reads of itself is read from `cand`.
-        const here = new Map(ids).set(t.id, cand);
-        const value = remapValue(t.value, here, groups);
-        const dark = raw === undefined ? undefined : remapValue(raw, here, groups);
-        // Its dark colour counts too: writing another over the site's own would change every dark use of it.
-        const theirs =
-          state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
-        if (!open && mine.group === t.group && sameValue(mine.value, value) && (dark === undefined || sameValue(theirs, dark))) {
+      if (state.tokens.custom.some((c) => c.id === cand)) {
+        if (!open && same(t, cand, ids)) {
           ids.set(t.id, cand);
           reused.add(t.id);
           claimed.add(cand);
@@ -456,21 +473,30 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   pending = settle([...pending, ...rest]);
   // Links still refused may go in together: each put in place beside the others and checked there by its own setter.
   // Those its setter still refuses are dropped, and the rest tried again, while two or more are left.
-  let links = pending.filter((e) => e.loose);
-  while (links.length > 1) {
-    const group = links;
+  // When every one is refused (a loop the whole makes), each is left out in turn.
+  const together = (group: Entry[]) => {
     const failed = new Set<Entry>();
     const why = attempt(() => {
       for (const e of group) e.loose!();
       for (const e of group) if (attempt(e.run) !== null) failed.add(e);
       if (failed.size) refuse('Not all of them fit together.');
     });
-    if (why === null) {
-      for (const e of group) landed.add(e.key);
-      pending = pending.filter((e) => !group.includes(e));
-      break;
+    return why === null ? null : failed;
+  };
+  let links = pending.filter((e) => e.loose);
+  while (links.length > 1) {
+    const failed = together(links);
+    if (failed && failed.size < links.length) {
+      links = links.filter((e) => !failed.has(e));
+      continue;
     }
-    links = failed.size === group.length ? [] : group.filter((e) => !failed.has(e));
+    const all = links;
+    const fit = !failed ? all : all.length > 2 ? all.map((_, i) => all.filter((_, j) => j !== i)).find((g) => !together(g)) : undefined;
+    if (fit) {
+      for (const e of fit) landed.add(e.key);
+      pending = pending.filter((e) => !fit.includes(e));
+    }
+    break;
   }
   // A light colour that went in after the palette was made: the made dark colours are made again from the light ones as
   // they now are, all but those the saved style gave or the site had staged.
@@ -479,13 +505,19 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       ...[...darkIds].filter(([key]) => landed.has(key)).map(([, id]) => id),
       ...(beforeTokens.darkPending ? Object.keys(beforeTokens.darkOverrides ?? {}) : [])
     ]);
-    attempt(() => {
-      const fresh = madeDarkPalette(state);
-      const dark = state.tokens.darkOverrides ?? {};
-      for (const [id, v] of Object.entries(madeAt))
-        if (!keep.has(id) && Object.hasOwn(fresh, id) && sameValue(dark[id], v)) dark[id] = fresh[id];
-      assertNoTokenCycles(state);
-    });
+    const fresh = madeDarkPalette(state);
+    for (const id of new Set([...Object.keys(madeAt), ...Object.keys(fresh)])) {
+      if (keep.has(id)) continue;
+      // Each on its own, kept as made when remaking it would loop.
+      attempt(() => {
+        const dark = (state.tokens.darkOverrides ??= {});
+        // Only a made one still as it was made, or one the palette makes now that nothing else set.
+        if (Object.hasOwn(madeAt, id) ? !sameValue(dark[id], madeAt[id]) : Object.hasOwn(dark, id)) return;
+        if (Object.hasOwn(fresh, id)) dark[id] = fresh[id];
+        else delete dark[id];
+        assertNoTokenCycles(state);
+      });
+    }
   }
   for (const e of pending)
     skipped.push({ id: e.id, label: e.label, ...(e.scheme ? { scheme: e.scheme } : {}), reason: refusal.get(e.key)! });
