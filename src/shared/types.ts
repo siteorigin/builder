@@ -1995,7 +1995,8 @@ export interface SiteDoc {
   identity?: SiteIdentity;
   /**
    * The author's own markup for the <head> of every page of the published website (src/shared/site-code.ts): <meta>,
-   * <link>, <script> and <style> elements, kept as typed. Never in the editor's preview. Absent: none.
+   * <link>, <script>, <style> and <noscript> elements, kept as typed (a <noscript> fallback with an image or frame goes
+   * at the start of the body). Never in the editor's preview. Absent: none.
    */
   headCode?: string;
   /** The author's own stylesheet, loaded after every other on every page, in the preview too. Absent: none. */

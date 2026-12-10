@@ -258,7 +258,7 @@ export function SiteCodeFields({
         id="site-head-code"
         label="Head code"
         language="HTML"
-        info="Added to the <head> of every published page, never in the editor, so your own visits are never counted. While the site asks for consent, its scripts and outside resources wait until visitors accept. Verification codes go in Search engine verification."
+        info="Added to the <head> of every published page, never in the editor, so your own visits are never counted. A <noscript> fallback with an image or frame goes at the start of each page’s body instead. While the site asks for consent, its scripts and outside resources wait until visitors accept. Verification codes go in Search engine verification."
         example={
           <>
             For example, <code>{'<link rel="preconnect" href="https://…">'}</code>

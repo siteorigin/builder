@@ -21,9 +21,18 @@ import { checkHeld, readField, readFields, shownField, typedText } from '@shared
 import { validateState } from '@pipeline/validate';
 import { generateProject, GLOBAL_CSS_FILE, STYLES_DIR } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
+import { js } from '@generator/primitives';
 import { formEventsScript } from '@generator/form-events';
 import { linkEventsScript } from '@generator/link-events';
-import { globalCssProblem, headCodeProblem, headCodeWithoutComments, HEAD_CODE_MAX, siteGlobalCss, siteHeadCode } from '@shared/site-code';
+import {
+  globalCssProblem,
+  headCodeByPlace,
+  headCodeProblem,
+  headCodeWithoutComments,
+  HEAD_CODE_MAX,
+  siteGlobalCss,
+  siteHeadCode
+} from '@shared/site-code';
 import { addedIntegrations, integrationSettings, quietRequest } from '@shared/integrations';
 
 const fathomSiteId = (site: ProjectState['site']) => integrationSettings(site, 'fathom')?.siteId ?? null;
@@ -51,6 +60,26 @@ const GA = `<!-- Google tag (gtag.js) -->
   gtag('config', 'G-ABC123');
 </script>`;
 
+/** Meta Pixel's snippet as Meta gives it, with its fallback image for visitors without scripts (#5208). */
+const META_PIXEL = `<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '1234567890');
+fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none"
+src="https://www.facebook.com/tr?id=1234567890&ev=PageView&noscript=1"
+/></noscript>
+<!-- End Meta Pixel Code -->`;
+/** Matomo's, from a server of the site's own. */
+const MATOMO = `<script>var _paq = window._paq = window._paq || []; _paq.push(['trackPageView']);</script>
+<noscript><p><img referrerpolicy="no-referrer-when-downgrade" src="/matomo.php?idsite=1&amp;rec=1" style="border:0;" alt="" /></p></noscript>`;
+/** Google Tag Manager's fallback frame. */
+const GTM_FRAME = `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC123"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
+
 describe('head code', () => {
   it('keeps what a <head> holds: meta, link, script and style elements, and comments', () => {
     for (const ok of [
@@ -70,12 +99,71 @@ describe('head code', () => {
       expect(headCodeProblem(ok), ok).toBeNull();
   });
 
+  it('keeps a <noscript> fallback of what a head holds, or a tracking snippet’s image or frame (#5208)', () => {
+    for (const ok of [
+      META_PIXEL,
+      MATOMO.replace('<p>', '').replace('</p>', ''),
+      GTM_FRAME,
+      '<noscript><style>.needs-js { display: none }</style></noscript>',
+      '<NOSCRIPT >\n  <link rel=stylesheet href="/no-js.css">\n  <!-- for visitors without scripts -->\n  <meta name="x" content="y">\n</NOSCRIPT >',
+      '<noscript></noscript>',
+      '<noscript><img src="/p.gif" alt="a > b"></noscript>'
+    ])
+      expect(headCodeProblem(ok), ok).toBeNull();
+  });
+
+  it('refuses a <noscript> that is not closed, or holds what it cannot, and one read differently with scripts and without', () => {
+    const cases: Array<[string, RegExp]> = [
+      // Matomo's own snippet wraps its image in a paragraph, which no head holds.
+      [MATOMO, /<p> cannot go in a <noscript>/],
+      ['<noscript><img src="/p.gif">', /never closed with <\/noscript>/],
+      ['<noscript/>', /does not close in HTML/],
+      ['<noscript>Turn on JavaScript</noscript>', /Text cannot go in a <noscript>/],
+      ['<noscript><div><img src="/p.gif"></div></noscript>', /<div> cannot go in a <noscript>/],
+      ['<noscript><script>track()</script></noscript>', /a <script> in it never would/],
+      ['<noscript><noscript></noscript></noscript>', /another <noscript>/],
+      ['<noscript><title>Mine</title></noscript>', /<title> cannot go in a <noscript>/],
+      ['<noscript><base href="/"></noscript>', /<base> cannot go in a <noscript>/],
+      ['<noscript><meta charset="utf-8"></noscript>', /character set/],
+      ['<noscript><meta name="viewport" content="width=1"></noscript>', /viewport/],
+      ['<noscript><img src="/p.gif"/ alt=""></noscript>', /“\/” in a tag/],
+      ['<noscript><img src=/p.gif"></noscript>', /needs quotes/],
+      ['<noscript><iframe src="/x"/></noscript>', /does not close in HTML/],
+      ['<noscript><iframe src="/x">Hi</iframe></noscript>', /holds nothing/],
+      ['<noscript><iframe srcdoc="<p>x</p>"></iframe></noscript>', /srcdoc/],
+      ['<noscript><iframe src="/x"></noscript>', /never closed with <\/iframe>/],
+      ['<noscript></noscript x>', /holds nothing but its name/],
+      ['<noscript></noscript>Text', /Text cannot go in the head/],
+      ['<noscript></div></noscript>', /Text cannot go in a <noscript>/],
+      // Where scripts run, a <noscript> ends at its first "</noscript", wherever that is: in a value, a comment or a style.
+      ['<noscript><img src="/p.gif" alt="</noscript>"></noscript>', /never closed with its "/],
+      ['<noscript><!-- </noscript> --></noscript>', /never closed with -->/],
+      ['<noscript><style>a::after { content: "</noscript>" }</style></noscript>', /never closed with <\/style>/],
+      ['<noscript><!----></noscript>', /empty comment/]
+    ];
+    for (const [code, message] of cases) expect(headCodeProblem(code)?.message, code).toMatch(message);
+    expect(headCodeProblem('<meta name="a" content="b">\n<noscript>\n  <span></span>\n</noscript>')).toMatchObject({ line: 3, column: 3 });
+  });
+
+  it('puts a <noscript> with an image or frame at the start of the body, where it leaves the head whole', () => {
+    const script = META_PIXEL.slice(META_PIXEL.indexOf('<script>'), META_PIXEL.indexOf('</script>') + 9);
+    const pixel = META_PIXEL.slice(META_PIXEL.indexOf('<noscript>'), META_PIXEL.indexOf('</noscript>') + 11);
+    const styles = '<noscript><style>.needs-js { display: none }</style></noscript>';
+    expect(headCodeByPlace(`${META_PIXEL}\n${styles}\n${GTM_FRAME}`)).toEqual({
+      head: `${script}\n${styles}`,
+      body: `${pixel}\n${GTM_FRAME}`
+    });
+    // Without one, the head code is written as headCodeWithoutComments gives it, and nothing goes in the body.
+    expect(headCodeByPlace(`${GA}\n${styles}`)).toEqual({ head: headCodeWithoutComments(`${GA}\n${styles}`), body: '' });
+    expect(headCodeByPlace('<noscript><img src="x">')).toEqual({ head: '', body: '' });
+    expect(headCodeByPlace('')).toEqual({ head: '', body: '' });
+  });
+
   it('refuses what would leave the head, break the page or end Svelte’s {@html} early, saying where', () => {
     const cases: Array<[string, RegExp]> = [
       ['<div>Hi</div>', /<div> cannot go in the head/],
       ['<title>Mine</title>', /title/],
       ['<base href="/">', /<base>/],
-      ['<noscript><img src="x"></noscript>', /noscript/],
       ['<head><meta name="a" content="b"></head>', /without the <head> tag/],
       ['<script>let a = 1;', /never closed with <\/script>/],
       ['<script>document.write("</script>")</script>', /Text follows <\/script>/],
@@ -342,7 +430,7 @@ describe('site.update', () => {
   it('refuses code that does not pass its check, saying where, and changes nothing in the batch', () => {
     const s = fresh();
     expect(refusal(s, { type: 'site.update', headCode: '<meta name="a" content="b">\n<div>' })).toBe(
-      'Head code, line 2, column 1: <div> cannot go in the head. Head code holds only <meta>, <link>, <script> and <style> elements, and comments.'
+      'Head code, line 2, column 1: <div> cannot go in the head. Head code holds only <meta>, <link>, <script>, <style> and <noscript> elements, and comments.'
     );
     expect(refusal(s, { type: 'site.update', globalCss: 'a {\n  color red;\n}' })).toMatch(
       /^Custom CSS, line 2, column 3: “color” needs a colon/
@@ -538,6 +626,27 @@ describe('the website and the editor’s preview', () => {
     const literal = /\{@html ("(?:[^"\\]|\\.)*")\}/.exec(clean)![1];
     expect(literal).not.toContain('<');
     expect(JSON.parse(literal)).toBe(s.site.headCode);
+  });
+
+  it('writes a tracking snippet’s fallback image at the start of the published body, under the production flag (#5208)', () => {
+    const s = run(fresh(), { type: 'site.update', headCode: `${META_PIXEL}\n${GTM_FRAME}` });
+    const clean = generateProject(s).get(LAYOUT)!;
+    for (const generate of ['server', 'client'] as const)
+      expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
+    const { head, body } = headCodeByPlace(s.site.headCode!);
+    const html = [...clean.matchAll(/\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/g)].map((m) => JSON.parse(m[1]) as string);
+    expect(html).toEqual([head, body]);
+    expect(body).toContain('facebook.com/tr');
+    expect(head).not.toContain('<noscript>');
+    // In the head, the fallbacks; in the body, before the skip link, the image and the frame.
+    expect(clean.indexOf(js(head))).toBeLessThan(clean.indexOf('</svelte:head>'));
+    expect(clean).toContain(`</svelte:head>\n\n{#if !dev}{@html ${js(body)}}{/if}\n<a class="so-skip-link"`);
+    // The editor's preview has neither.
+    expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain('facebook.com');
+    // A site that asks for consent holds them back with the rest: nothing goes in the body.
+    const asked = generateProject(run(s, { type: 'site.update', privacyConsent: true })).get(LAYOUT)!;
+    expect(asked).not.toContain('{@html ' + js(body));
+    expect(asked).toContain('</svelte:head>\n\n<a class="so-skip-link"');
   });
 
   it('loads the custom CSS after every other stylesheet, in the website and the preview', () => {

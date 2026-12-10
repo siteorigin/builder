@@ -1,7 +1,7 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { CONSENT_CHOICE_ATTR, asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
-import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeByPlace, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
 import { formEventsScript } from './form-events';
@@ -53,15 +53,20 @@ export const consentStorageKey = (state: ProjectState): string => `so-consent:${
 
 /**
  * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
- * (nothing, for a site that does not ask). Head code that does not pass its check, or an integration whose settings
- * cannot be used, is in neither.
+ * (nothing, for a site that does not ask); and what it adds at the start of every page's body: the head code's
+ * <noscript> fallbacks with an image or frame in them (see headCodeByPlace), on a site that does not ask, as on one that
+ * does they wait with the rest. Head code that does not pass its check, or an integration whose settings cannot be
+ * used, is in none of them.
  */
-export function publishedHeadParts(site: SiteDoc): { now: string; waits: string } {
+export function publishedHeadParts(site: SiteDoc): { now: string; waits: string; body: string } {
   // The services' tags, then what tells them of each form sent, which needs them (./form-events).
   const integrations = [integrationHead(site), formEventsScript(site)].filter(Boolean).join('\n');
-  if (!asksConsent(site)) return { now: [integrations, headCodeWithoutComments(siteHeadCode(site))].filter(Boolean).join('\n'), waits: '' };
+  if (!asksConsent(site)) {
+    const code = headCodeByPlace(siteHeadCode(site));
+    return { now: [integrations, code.head].filter(Boolean).join('\n'), waits: '', body: code.body };
+  }
   const code = headCodeByConsent(siteHeadCode(site));
-  return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n') };
+  return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n'), body: '' };
 }
 
 /**
@@ -234,6 +239,8 @@ export function consentScript(key: string, policy: string, cookies: string, deni
 		const later = [];
 		for (const source of held ? [...held.content.children] : []) {
 			if (choice !== 'accept') return;
+			// A fallback for visitors without scripts is never theirs to load: this one has them.
+			if (source.localName === 'noscript') continue;
 			if (source.localName !== 'script') {
 				await after(source);
 				continue;
