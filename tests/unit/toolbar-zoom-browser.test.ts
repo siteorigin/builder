@@ -453,10 +453,12 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // Lined up with them, its right edge with the chevron's, even with a page filling the canvas under it (#5197): it
     // never moves off beside the page, far from what opened it.
     const splitBox = (await bar.locator('.column-grid-split').boundingBox())!;
-    await expect.poll(async () => {
-      const b = (await popover.boundingBox())!;
-      return Math.round(b.x + b.width - (splitBox.x + splitBox.width));
-    }).toBe(0);
+    await expect
+      .poll(async () => {
+        const b = (await popover.boundingBox())!;
+        return Math.round(b.x + b.width - (splitBox.x + splitBox.width));
+      })
+      .toBe(0);
     const opened = (await popover.boundingBox())!;
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
@@ -593,10 +595,12 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const zoomBox = (await zoom.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
     // Lined up with it, its right edge with the trigger's (#5197).
-    await expect.poll(async () => {
-      const b = (await popover.boundingBox())!;
-      return Math.round(b.x + b.width - (zoomBox.x + zoomBox.width));
-    }).toBe(0);
+    await expect
+      .poll(async () => {
+        const b = (await popover.boundingBox())!;
+        return Math.round(b.x + b.width - (zoomBox.x + zoomBox.width));
+      })
+      .toBe(0);
     // Escape puts it away, with focus back on Zoom's trigger.
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
