@@ -1,9 +1,10 @@
 /**
  * The project's own site styles nothing uses (#5307, token-uses' unusedStyles), listed in Project health for reference:
- * no page, shared part, component, other style or component property links to one, and no CSS names it. Each can be
- * removed here at once, which changes nothing the site shows, with an Undo in the dialog's footer; or shown in Site
- * styles. Read-only, a live session's guest, and a project still opening see the list and change nothing. With the
- * design locked (Content mode), Project health lists none.
+ * no page, shared part, component, other style or component property links to one, and no CSS the project's documents
+ * hold names it (custom CSS, head code, a code component's source; a code file of the project's own is not read). Each
+ * can be removed here at once, with an Undo in the dialog's footer, or shown in Site styles. Read-only, a live
+ * session's guest, and a project still opening see the list and change nothing. With the design locked (Content mode),
+ * Project health lists none.
  */
 import { Palette } from 'lucide-react';
 import type { TokenDef } from '@shared/types';
@@ -66,8 +67,8 @@ export function UnusedStyles({
       anchor="unused-styles"
       note={
         styles.length === 1
-          ? 'Nothing on the site uses this style of your own, and no CSS names it. Removing it changes nothing on the site.'
-          : 'Nothing on the site uses these styles of your own, and no CSS names them. Removing one changes nothing on the site.'
+          ? 'Nothing on the site uses this style of your own, and no CSS in Site settings or a component names it.'
+          : 'Nothing on the site uses these styles of your own, and no CSS in Site settings or a component names them.'
       }
     >
       {styles.map((t, i) => (
