@@ -2810,10 +2810,13 @@ const altWords = (image: ImageValue): string => (typeof image.alt === 'string' ?
 
 /**
  * Whether a value is read from a computed list's row: an item field inside a post card, or what a design is handed
- * from a connected list or one of its rows.
+ * from a connected list or one of its rows, or from its own entry feed (#5299).
  */
 export function fromRow(b: unknown, scope: Scope): boolean {
-  return isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)));
+  return (
+    isBinding(b) &&
+    ((!!scope.computed && '$item' in b) || ('$prop' in b && (!!scope.fedLists?.has(b.$prop) || !!scope.feedProps?.has(b.$prop))))
+  );
 }
 
 /**
