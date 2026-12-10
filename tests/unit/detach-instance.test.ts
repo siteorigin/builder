@@ -1129,8 +1129,18 @@ describe('flattenStyles', () => {
     // A variable's behaviour cannot be read, so nothing is made up for it.
     expect(flattenStyles([weak('transition: var(--so-motion)'), strong()], { tooMuch }).base?.customCss).toBeUndefined();
     // A nested component kept beneath with a transition of its own: the shorthand goes, leaving it in force.
-    const kept: StyleLayer = { styles: { base: { customCss: 'transition: all 1s allow-discrete' } }, strength: 0 };
-    expect(flattenStyles([kept, weak('transition: all 1s'), strong()], { tooMuch, beneath: 1 }).base?.customCss).toBeUndefined();
+    const kept = (styles: StyleLayer['styles']): StyleLayer => ({ styles, strength: 0 });
+    for (const styles of [
+      { base: { customCss: 'transition: all 1s allow-discrete' } },
+      { base: { customCss: 'transition-behavior: allow-discrete' } },
+      { tablet: { customCss: 'transition: all 1s allow-discrete' } }
+    ]) {
+      expect(flattenStyles([kept(styles), weak('transition: all 1s'), strong()], { tooMuch, beneath: 1 }).base?.customCss).toBeUndefined();
+    }
+    // Two transitions in one custom CSS, the later one a variable's: neither is read, and both go.
+    expect(
+      flattenStyles([weak('transition: all 1s allow-discrete; transition: var(--so-motion)'), strong()], { tooMuch }).base?.customCss
+    ).toBeUndefined();
     // Each declaration short enough on its own, but too long together: refused as too much, as ever.
     const together = { transitions: [{ property: 'movement', duration: '300ms', easing: 'spring(0.3, 24)' }] };
     expect(() =>
@@ -1143,12 +1153,12 @@ describe('flattenStyles', () => {
     ).toThrow('too much');
     // What it gives is custom CSS of its own, so it can be pasted and checked like any.
     expect(parseCustomCss('transition-behavior: normal, allow-discrete').error).toBeNull();
-    // A stronger layer's own shorthand after it still wins, written after it.
+    // A stronger layer's own shorthand after it wins on its own, as it did.
     expect(
       flattenStyles([weak('transition: all 1s ease allow-discrete'), strong({ customCss: 'transition: opacity 200ms linear' })], {
         tooMuch
       }).base?.customCss
-    ).toBe('transition-behavior: allow-discrete; transition: opacity 200ms linear');
+    ).toBe('transition: opacity 200ms linear');
     // A list short enough to write again keeps the shorthand, with the list's own longhands after it.
     const short: StyleLayer = {
       styles: { base: { transition: { transitions: [{ property: 'opacity', duration: '200ms', easing: 'spring(0.5, 12)' }] } } },

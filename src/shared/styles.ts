@@ -3972,6 +3972,12 @@ const SHORTHAND_SETS: Record<string, string[]> = {
   columns: ['column-count', 'column-width']
 };
 
+/** Every custom CSS text in a set of styles, at whatever size, state or container width it is set. */
+function customCssIn(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => (k === 'customCss' && typeof v === 'string' ? [v] : customCssIn(v)));
+}
+
 /** The keywords any CSS property takes, which a shorthand passes to every one of its longhands. */
 const CSS_WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
 /** The longhands of a transition other than its behaviour: what a transition list writes. */
@@ -4104,6 +4110,12 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
   const { decls, beats, winners } = cascadeOf(layers, { inertShows: false });
   const beneath = opts.beneath ?? 0;
   const own = (d: CascadeDecl) => d.index >= beneath;
+  // Whether a single transition is set in custom CSS, in any layer, at any size, state or container width.
+  const loneTransition =
+    layers
+      .flatMap((l) => customCssIn(l.styles))
+      .flatMap((css) => parseCustomCss(css).decls)
+      .filter((d) => /^transition(-behavior)?:/.test(d)).length === 1;
   // What a declaration sets besides display, which is decided on its own below.
   const names = (d: CascadeDecl) => (opts.link && d.prop === 'background' ? [] : cssNames(d.prop, d.value)).filter((n) => n !== 'display');
   const bySize = {} as Record<Size, StyleProps>;
@@ -4132,9 +4144,6 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
     // Custom CSS from every layer applies, the stronger written later. A declaration a stronger property also sets
     // goes; one that sets more than a stronger property (a shorthand) stays, with that property's own after it.
     const written: string[] = [];
-    const keptTransition = custom.some(
-      (d) => !own(d) && parseCustomCss(String(d.value)).decls.some((x) => /^transition(-behavior)?:/.test(x))
-    );
     for (const c of custom) {
       if (!own(c)) continue;
       const stronger = named.filter((n) => beats(n, c));
@@ -4155,10 +4164,10 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         const again = replayed.filter((_, i) => !refusals[i]);
         if (again.length < replayed.length) {
           // A transition list too long to write again (a spring's timing): the list sets every longhand of a transition
-          // shorthand beneath it but its behaviour, so that alone is written, as the shorthand left it. Not when a nested
-          // component kept beneath sets a transition of its own, which the shorthand's going leaves in force.
+          // shorthand beneath it but its behaviour, so that alone is written, as the shorthand left it. Only when it is the
+          // one transition any custom CSS sets, so nothing else's behaviour (a nested component's, another size's) is in play.
           const tooLong = refusals.every((e) => !e || e === CUSTOM_CSS_TOO_LONG);
-          const behaviour = tooLong && !keptTransition ? transitionBehaviourLeft(decl, under.flatMap(names)) : null;
+          const behaviour = tooLong && loneTransition ? transitionBehaviourLeft(decl, under.flatMap(names)) : null;
           if (behaviour) written.push(behaviour);
           // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
           continue;
