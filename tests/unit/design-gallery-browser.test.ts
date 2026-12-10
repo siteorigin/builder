@@ -69,7 +69,8 @@ const BRIDGE = `
   window.__calls = [];
   window.__listeners = {};
   window.__emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
-  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  // A picture with something drawn to its foot, when the showcase sketches its pages from them (flat, a section is empty).
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/>' + (window.__showcase ? '<rect y="150" width="320" height="50" fill="#222222"/>' : '') + '</svg>');
   const answer = (path, args) => {
     switch (path) {
       case 'app.info': return { dev: !!window.__showcase };
