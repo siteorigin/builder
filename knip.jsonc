@@ -21,6 +21,8 @@
     "tests/e2e/fixtures/data-theme.ts",
     // Run by path through tsx from tests/e2e/packaged.mjs, to write Foundation's published release as a theme file.
     "tests/e2e/fixtures/published-theme.ts",
+    // Run by path through tsx from tests/e2e/gallery-catalogue.mjs, to write the large signed catalogue the gallery shares.
+    "tests/e2e/fixtures/gallery-catalogue.ts",
     ".agents/skills/{release,screencast}/scripts/*.mjs",
     // The editor's project worker (#4277): its questions are found by import.meta.glob, which Knip does not follow, and
     // the editor's side of it is for the surfaces that ask (#4298-#4301).

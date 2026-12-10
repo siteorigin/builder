@@ -395,7 +395,7 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
 
 ## The theme catalogue index
 
-Every published release is listed in one signed catalogue index (#4979), which builder-themes' Catalogue workflow writes
+The published releases are listed in one signed catalogue index (#4979), which builder-themes' Catalogue workflow writes
 and signs and the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`;
 reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its
 `builder/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
@@ -425,6 +425,27 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
 - **Discovery.** An index is used to browse and install themes only until it expires, and not while the computer's
   clock reads more than five minutes before the index was issued, since it can't then tell whether it has expired
   (`discoveryProblem`). Either way the index is still accepted, for its revocations.
+
+### What builder-themes publishes
+
+The format takes more than builder-themes publishes today. This is what the app can count on from the production
+catalogue at `https://themes.siteorigin.com/`:
+
+- **One address changes.** `index.json` is the only file that is ever replaced, and it is cached for 60 seconds. It is
+  signed with `siteorigin-catalogue-2026`, and signed again each week, so it is never left to expire.
+- **The current release alone.** The index lists each theme's current release, never an archived one. A version is
+  published once and versions only rise, so a new release replaces the one before it in the index. A project pinned to
+  an older release falls back to the newest one that runs here (`releaseForPin`).
+- **Everything else is named by its SHA-256** and never changes, so it is cached for a year: archives at
+  `releases/<id>/<version>/<sha256>.sopack`, covers at `covers/<sha256>.webp` and full-length captures at
+  `renders/<sha256>.webp`. A file the index stops naming is deleted 14 days later, so an app holding a slightly older
+  index can still fetch it.
+- **A release can gain pictures and counts but never lose them.** Publishing the same release again may add counts and
+  captures it lacked. It never changes the archive or the covers, and never replaces a capture already listed.
+- **Withdrawals** come only from builder-themes' reviewed `catalogue/revoked.json`, and a revocation is never dropped.
+- **Releases** are built and signed by `/release` in builder-themes, on GitHub Actions from its `develop`: each theme is
+  built twice, the two builds must come out byte for byte the same, and the release key signs the result. The Catalogue
+  workflow then publishes exactly what was signed, without building it again.
 
 ### Discovery details
 

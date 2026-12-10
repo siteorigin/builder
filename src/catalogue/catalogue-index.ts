@@ -87,7 +87,10 @@ export interface CatalogueTheme {
   /** SPDX identifier of its components' licence. */
   license: string;
   tags: string[];
-  /** Every published release of it, newest or not, in any order. */
+  /**
+   * Its releases, in any order. The format takes any number, listed or archived; builder-themes publishes each theme's
+   * current release alone, so a new release replaces the one before it (docs/themes.md, "What builder-themes publishes").
+   */
   releases: CatalogueRelease[];
   /**
    * When it first appeared in the catalogue, ISO 8601 in UTC (#5139): unlike a release's `publishedAt`, a fix release
