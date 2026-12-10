@@ -5776,7 +5776,11 @@ export function Chat() {
               // While this conversation's request runs, the message is queued to go after it (#1998), or sent into it
               // to steer it (#4540).
               <>
-                <Tooltip state={dropping ? 'Available once the dropped files are added' : 'Sends after this request, in order'}>
+                {/* Named in the tooltip while a narrow composer shows only the icons (#5304). */}
+                <Tooltip
+                  clipped=".queue-btn-text"
+                  state={dropping ? 'Available once the dropped files are added' : 'Sends after this request, in order'}
+                >
                   <button
                     className="send-btn queue-btn"
                     disabled={!draft.trim() || (!command && (sending || steering || waiting || dropping))}
@@ -5787,10 +5791,11 @@ export function Chat() {
                       queueDraft();
                     }}
                   >
-                    <Clock aria-hidden="true" /> Queue
+                    <Clock aria-hidden="true" /> <span className="queue-btn-text">Queue</span>
                   </button>
                 </Tooltip>
                 <Tooltip
+                  clipped=".queue-btn-text"
                   state={
                     waiting
                       ? 'Answer the question first'
@@ -5815,7 +5820,7 @@ export function Chat() {
                       void steerDraft();
                     }}
                   >
-                    <ArrowUp aria-hidden="true" /> Steer
+                    <ArrowUp aria-hidden="true" /> <span className="queue-btn-text">Steer</span>
                   </button>
                 </Tooltip>
               </>

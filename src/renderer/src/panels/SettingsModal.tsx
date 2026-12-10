@@ -157,7 +157,18 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
 
 /** Scrolls one provider's open setup into view once it has rendered, so its key field, note and any recovery action are not left below the fold. */
 function revealProvider(p: ProviderId) {
-  setTimeout(() => document.getElementById(`settings-provider-${p}`)?.scrollIntoView?.({ block: 'nearest' }), 0);
+  setTimeout(() => {
+    const body = document.getElementById(`settings-provider-${p}`);
+    if (!body) return;
+    // A setup taller than the panel shows its start, where its status and that status's action are (#5304). Its nearest
+    // edge can be its bottom one (a row opened from the keyboard while scrolled out of sight above), which would leave
+    // the status cut off above the panel.
+    const panel = body.closest('.settings-panel');
+    const pad = panel ? getComputedStyle(panel) : null;
+    const room =
+      panel && pad ? panel.clientHeight - (parseFloat(pad.scrollPaddingTop) || 0) - (parseFloat(pad.scrollPaddingBottom) || 0) : Infinity;
+    body.scrollIntoView?.({ block: body.getBoundingClientRect().height > room ? 'start' : 'nearest' });
+  }, 0);
 }
 
 export function SettingsModal() {
