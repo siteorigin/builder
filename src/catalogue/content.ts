@@ -195,9 +195,9 @@ export interface SiteKit extends ContentCard {
   pages: KitPage[];
   collections?: KitCollection[];
   /**
-   * Covers a release built before they left it lists (the committed Foundation 0.1.0): the loader still checks them,
-   * and nothing reads them. A release carries no pictures of its kits now: the pack build writes them beside it
-   * (writeCovers), and the app takes them from the catalogue (kit-covers.ts). Goes once no committed release has any.
+   * The covers a release carries of its kit (the committed Foundation 0.1.0 does), which the loader checks and an
+   * installed kit is pictured by first (installedKitCovers, #5301), with no catalogue needed. The pack build writes a
+   * release's covers beside it (writeCovers), and the catalogue publishes them for every theme it lists.
    */
   covers?: Omit<KitCover, 'kit'>[];
   /**

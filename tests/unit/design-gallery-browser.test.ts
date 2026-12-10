@@ -167,8 +167,8 @@ const HARBOR: ThemeCatalogueEntry = {
 };
 
 /**
- * What the catalogue lists of the installed Foundation's release, which its kits are pictured by: a release carries no
- * pictures of its own (kit-covers.ts). Each kit's pages get a cover on a desktop and a phone in each of `styles(kit)`
+ * What the catalogue lists of the installed Foundation's release, which its kits are pictured by in a style its release
+ * carries no covers in (kit-covers.ts installedKitCovers, #5301). Each kit's pages get a cover on a desktop and a phone in each of `styles(kit)`
  * (`undefined` for the kit's own style), each picture's SHA-256 naming its kit, page, screen and style.
  */
 function foundationEntry(theme: ThemePack, styles: (kit: string) => (string | undefined)[]): ThemeCatalogueEntry {
@@ -621,6 +621,47 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
   });
 
+  it('pictures each installed starter on its card and its stage by its release’s own covers with no catalogue to ask (#5301)', async () => {
+    const offline = { ...VIEW, state: 'unavailable', reason: 'Off.', index: null, themes: [] } as unknown as ThemeCatalogueView;
+    await open(1280, 800, offline, kitNames.length);
+    // The picture a data URL from main stands for: the release's file named in it.
+    const pictured = (within: string) =>
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll(${JSON.stringify(within)})].map((i) => decodeURIComponent(i.src).match(/<desc>([^<]*)</)?.[1] ?? '')`
+      );
+    for (const kit of foundation.siteKits!) {
+      const own = (key: string, viewport: 'desktop' | 'phone') =>
+        kit.covers!.find((c) => c.page === key && c.viewport === viewport && !c.variation)!.file;
+      const home = kit.pages.find((p) => p.route === '/')!;
+      const card = page.locator('.design-grid').getByRole('button', { name: kit.name, exact: true });
+      // Its card shows its Home page as the release drew it, not pages sketched from the theme's section thumbnails.
+      await card.locator('.kit-cover img').waitFor();
+      expect(await pictured(`.design-card[data-design$="${kit.id}"] .kit-cover img`)).toEqual([own(home.key, 'desktop')]);
+      expect(await card.locator('.sheet').count()).toBe(0);
+      await card.click();
+      await page.getByRole('heading', { name: kit.name }).waitFor();
+      // The stage shows its pages in the style it is offered in, never the specimen of a style with no pictures.
+      await page.locator('.np-stage .kit-stage .kit-cover img').first().waitFor();
+      expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
+      expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+      const shown = () => pictured('.np-stage .kit-stage-layer:not([data-hidden]) .kit-cover img');
+      await expect.poll(shown).toEqual([own(home.key, 'desktop')]);
+      // Each other page is its own picture, each page's file another.
+      for (const other of kit.pages.filter((p) => p.route !== '/')) {
+        await page.locator('.np-stage-page select').selectOption(other.key);
+        await expect.poll(shown).toEqual([own(other.key, 'desktop')]);
+      }
+      expect(new Set(kit.pages.map((p) => own(p.key, 'desktop'))).size).toBe(kit.pages.length);
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+    }
+    // Every cover was read from the installed release, by its theme and the digest of the release loaded.
+    const reads = await page.evaluate<string[][]>(
+      `window.__calls.filter((c) => c[0] === 'app.packPreview' && String(c[2]).startsWith('covers/'))`
+    );
+    expect(reads.length).toBeGreaterThan(0);
+    for (const [, pack, , release] of reads) expect([pack, release]).toEqual(['foundation', foundation.digest]);
+  });
+
   it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {
     // The catalogue pictures the installed release's Journal in its own style only.
     const pictured = { ...VIEW, themes: [HARBOR, foundationEntry(foundation, () => [undefined])] } as ThemeCatalogueView;
@@ -630,11 +671,15 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.locator('.design-grid').getByRole('button', { name: journal.name, exact: true }).click();
     await page.getByRole('heading', { name: journal.name }).waitFor();
     await page.locator('.np-stage .kit-stage').waitFor();
-    // Its pictures are the catalogue's, fetched by their SHA-256: none is read from the installed release.
+    // Its first screens in its own style are the ones its release carries, read from the release (#5301).
     const home = journal.pages.find((p) => p.route === '/')!.key;
+    const homeCover = journal.covers!.find((c) => c.page === home && c.viewport === 'desktop' && !c.variation)!.file;
     await expect
-      .poll(() => page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === 'app.catalogueImage').map((c) => c[1])`))
-      .toContain(foundationShot('journal', home, 'desktop'));
+      .poll(() => page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === 'app.packPreview').map((c) => c[2])`))
+      .toContain(homeCover);
+    expect(await page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === 'app.catalogueImage').map((c) => c[1])`)).not.toContain(
+      foundationShot('journal', home, 'desktop')
+    );
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: night.name }).click();
     // Night is shown by what it is made of, as large as the stage fits it, not by a page sketched from thumbnails.
     await page

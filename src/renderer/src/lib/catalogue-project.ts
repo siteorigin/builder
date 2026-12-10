@@ -15,6 +15,7 @@ import { findTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import {
+  installedReleaseListed,
   installedReleaseOffers,
   type ThemeCatalogueEntry,
   type ThemeCatalogueRelease,
@@ -28,10 +29,11 @@ import type { CreateProjectOptions, ProgressEvent, StarterRefusal } from '@share
 /**
  * A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install.
  * An installed theme's `offers` are what the catalogue lists of its release (installedReleaseOffers), which its kits are
- * pictured by, since a release carries no pictures of its own: absent when the catalogue offers none of the theme.
+ * pictured by where the release carries no covers of its own (#5301): absent when the catalogue offers none of the
+ * theme. `exact` when they are the catalogue's copy of the very release installed, not its newest.
  */
 export type ProjectThemeChoice =
-  | { kind: 'installed'; theme: ThemePack; offers?: CatalogueOffers }
+  | { kind: 'installed'; theme: ThemePack; offers?: CatalogueOffers; exact?: true }
   | { kind: 'available'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
 
 /**
@@ -75,7 +77,8 @@ export function projectThemeChoices(view: ThemeCatalogueView, installed: readonl
   const own = installed.filter((t) => !t.devOnly);
   const choices: ProjectThemeChoice[] = own.map((theme) => {
     const offers = installedReleaseOffers(view, theme);
-    return { kind: 'installed', theme, ...(offers ? { offers } : {}) };
+    const exact = !!offers && installedReleaseListed(view, theme);
+    return { kind: 'installed', theme, ...(offers ? { offers } : {}), ...(exact ? { exact: true as const } : {}) };
   });
   const listed = view.state === 'fresh' || view.state === 'stale';
   if (listed) {

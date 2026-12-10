@@ -107,7 +107,11 @@ export function usePreviewExtent(packId: string | undefined, file: string | unde
  */
 export type PackPreviewState = { state: 'loading' } | { state: 'ready'; url: string } | { state: 'missing' };
 
-export function usePackPreviewState(packId: string | undefined, file: string | undefined): PackPreviewState {
+/**
+ * `ask` false: one main has already given is shown, and nothing is asked of main for one it hasn't (a gallery card not
+ * near the screen yet, #5301): it stays `loading` until asked for.
+ */
+export function usePackPreviewState(packId: string | undefined, file: string | undefined, ask = true): PackPreviewState {
   // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now, and a preview main
   // couldn't give before is asked for again.
   const packs = useStore((s) => s.packs);
@@ -115,7 +119,7 @@ export function usePackPreviewState(packId: string | undefined, file: string | u
   // The answer is kept with the preview it is for, so a tile that now shows another preview never shows the last one's.
   const [got, setGot] = useState<{ key: string; url: string | null } | null>(null);
   useEffect(() => {
-    if (!packId || !file || !key || ready.has(key)) return;
+    if (!ask || !packId || !file || !key || ready.has(key)) return;
     let live = true;
     void load(packId, file).then((url) => {
       if (live) setGot({ key, url });
@@ -123,7 +127,7 @@ export function usePackPreviewState(packId: string | undefined, file: string | u
     return () => {
       live = false;
     };
-  }, [packId, file, key, packs]);
+  }, [packId, file, key, packs, ask]);
   if (!key) return { state: 'missing' };
   const url = ready.get(key) ?? (got?.key === key ? got.url : null);
   if (url) return { state: 'ready', url };

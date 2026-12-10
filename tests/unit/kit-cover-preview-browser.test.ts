@@ -1,7 +1,7 @@
 /**
  * A site kit pictured by its covers (#4990, renderer/src/components/KitCoverPreview.tsx), in a real browser with its
  * styles: at a glance, an installed theme's Home desktop cover as the catalogue lists it for the release installed
- * (installedReleaseOffers: a release carries no pictures), in the style named beside it (#5133), the drawn starter in
+ * (installedReleaseOffers, for a release that carries no pictures of its own), in the style named beside it (#5133), the drawn starter in
  * its place when the catalogue offers none of the theme, and why in the card when its picture can't be had;
  * inspected, each page on a desktop and a phone, the pictures from the catalogue going from loading to offline to
  * failed to drawn as each is asked for again, and following the style chosen without showing another's under its name.
@@ -40,6 +40,8 @@ const ENTRY = [
   'const installed = installedReleaseOffers({ themes: [{ id: theme.id, releases: [{ digest: theme.digest, offers: window.__installed }] }] }, theme);',
   // A theme the catalogue offers none of has no pictures.
   'const unlisted = defaultKitCovers(theme, installedReleaseOffers({ themes: [] }, theme));',
+  // The same theme as a release that carries its own covers (#5301): My themes and Site styles picture it by them.
+  'window.__ownDefault = defaultKitCovers(window.__release, null);',
   'function Styled() {',
   '  const [style, setStyle] = useState(undefined);',
   '  window.__style = (s) => flushSync(() => setStyle(s));',
@@ -73,7 +75,7 @@ const ENTRY = [
 /**
  * The preload bridge. A catalogue picture naming its SHA-256 is answered with `window.__answers[sha256]`, taken in turn,
  * each ask recorded. An ask with no answer left waits until `window.__answer(sha256, answer)` gives it one. A read of
- * a release's own file is recorded too: no kit picture is ever read from a release.
+ * a release's own file is recorded too: no kit picture is read from a release that carries none.
  */
 const BRIDGE = `
   window.__releaseAsks = [];
@@ -323,7 +325,10 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const foundation = getTheme('foundation');
+  // The installed Foundation as a release that carries no covers of its own, so every kit here is pictured by the
+  // catalogue (a release's own covers come first, #5301: kit-covers.test.ts, design-gallery-browser.test.ts).
+  const release = getTheme('foundation');
+  const foundation: ThemePack = { ...release, siteKits: release.siteKits?.map((k) => ({ ...k, covers: undefined })) };
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -360,7 +365,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -412,6 +417,20 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => broken.getAttribute('data-state')).toBe('failed');
     expect(await broken.innerText()).toContain('The picture couldn’t be drawn.');
     expect(await page.locator('#broken button').count()).toBe(0);
+  });
+
+  it('pictures an installed theme’s default kit by the covers its release carries, with no catalogue to ask (#5301)', async () => {
+    await open({});
+    const kit = release.siteKits!.find((k) => k.id === release.defaults?.siteKit) ?? release.siteKits![0];
+    const home = kit.pages.find((p) => p.route === '/')!.key;
+    const shown = await page.evaluate<{ kit: { id: string }; pages: Array<{ desktop?: { source: unknown } }> } | null>(
+      'window.__ownDefault'
+    );
+    expect(shown?.kit.id).toBe(kit.id);
+    expect(shown?.pages[0].desktop?.source).toEqual({
+      pack: 'foundation',
+      file: kit.covers!.find((c) => c.page === home && c.viewport === 'desktop' && !c.variation)!.file
+    });
   });
 
   it('asks for the inspected kit’s and the chosen design’s pictures ahead of a gallery card’s (#5144)', async () => {

@@ -323,6 +323,18 @@ export type MissingThemeInstallResult =
     };
 
 /**
+ * Whether the catalogue lists the very release installed (its manifest digest), rather than only a newer one of its
+ * theme: then what it pictures of it is that release's (installedKitCovers keeps its full-length renders, #5301).
+ */
+export function installedReleaseListed(
+  view: Pick<ThemeCatalogueView, 'themes'> | null | undefined,
+  theme: { id: string; digest?: string }
+): boolean {
+  if (theme.digest === undefined) return false;
+  return !!view?.themes.find((t) => t.id === theme.id)?.releases.some((r) => r.digest === theme.digest);
+}
+
+/**
  * What the catalogue says an installed release offers, for its pictures (kit-covers.ts): the catalogue's copy of that
  * very release (its manifest digest), else, since the catalogue lists only a theme's current release, the newest one it
  * offers of the theme, whose kits picture the installed ones by kit and page. Null when the catalogue offers none of

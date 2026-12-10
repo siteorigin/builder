@@ -17,11 +17,19 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
-import { installedKitCovers, leadCover, withFirstScreens, type StageDevice } from '@catalogue/kit-covers';
+import {
+  coverSourceKey,
+  installedKitCovers,
+  leadCover,
+  withFirstScreens,
+  type KitCoverSource,
+  type StageDevice
+} from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
+import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import type { CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useNearView } from '../lib/near-view';
@@ -80,7 +88,25 @@ interface CoverProps {
 }
 
 /**
- * A cover from the catalogue. In a card it is drawn and asked for only while it is on screen or about to be (#5143), so
+ * One cover's picture as it stands, from wherever its source names (#5301): the catalogue's, asked for as `active` and
+ * `priority` say (useCatalogueImage), or the installed release's own file, read from main as `active` says
+ * (usePackPreviewState), with no Try again: a release's files never change.
+ */
+function useCoverImage(source: KitCoverSource, active: boolean | null, priority: 'gallery' | 'open'): CoverState & { retry?: () => void } {
+  const sha256 = 'sha256' in source ? source.sha256 : null;
+  const file = 'sha256' in source ? null : source;
+  const catalogue = useCatalogueImage(sha256, sha256 ? active : false, priority);
+  // A gallery card's is read only once it is near the screen, as a catalogue picture is asked for; one already read is
+  // drawn at once.
+  const own = usePackPreviewState(file?.pack, file?.file, active === true);
+  if (!file) return catalogue;
+  if (own.state === 'ready') return { state: 'ready', url: own.url };
+  if (own.state === 'loading') return { state: 'loading' };
+  return { state: 'failed', reason: 'The theme’s own picture of this page couldn’t be read.' };
+}
+
+/**
+ * A cover, from the catalogue or its release. In a card it is drawn and asked for only while it is on screen or about to be (#5143), so
  * a gallery of many kits loads as it is scrolled and holds only the pictures near the screen; one the editor already
  * has is drawn as soon as the card mounts, before it is placed. Inspected, it is asked for at once.
  */
@@ -89,7 +115,7 @@ function Cover(props: CoverProps) {
   const frame = useRef<HTMLSpanElement>(null);
   const near = useNearView(frame, !!props.card);
   // A gallery card's picture waits behind the open design's (#5144).
-  const { retry, ...cover } = useCatalogueImage(source.sha256, props.card ? near : true, props.card && !props.open ? 'gallery' : 'open');
+  const { retry, ...cover } = useCoverImage(source, props.card ? near : true, props.card && !props.open ? 'gallery' : 'open');
   return <CoverFrame {...props} cover={cover} retry={retry} frameRef={frame} />;
 }
 
@@ -102,7 +128,7 @@ function CoverFrame({
   frameRef,
   onDrawn,
   onPending
-}: CoverProps & { cover: CoverState; retry: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
+}: CoverProps & { cover: CoverState; retry?: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
   // A picture that came but can't be drawn: one to ask the catalogue for again.
   const [broken, setBroken] = useState<string | null>(null);
   const cover: CoverState =
@@ -143,7 +169,7 @@ function CoverFrame({
       ) : (
         <span className="kit-cover-note" role={decorative ? undefined : 'status'}>
           <span>{cover.state === 'offline' && !decorative ? `${cover.reason} Try again once you’re online.` : cover.reason}</span>
-          {!decorative && (cover.state === 'offline' || cover.state === 'failed') && (
+          {!decorative && retry && (cover.state === 'offline' || cover.state === 'failed') && (
             <button
               type="button"
               className="btn btn-sm"
@@ -183,7 +209,7 @@ export function VariationNote({ variation }: { variation: ShownVariation }) {
   );
 }
 
-const coverKey = (shot: KitCoverShot) => shot.source.sha256;
+const coverKey = (shot: KitCoverShot) => coverSourceKey(shot.source);
 
 /** Whether a kit has a cover to be shown by at a glance; without one a picker draws it some other way. */
 export const hasCovers = (pages: readonly KitCoverPage[]) => leadCover(pages) !== undefined;
@@ -193,10 +219,10 @@ export const hasCovers = (pages: readonly KitCoverPage[]) => leadCover(pages) !=
  * what the catalogue lists of its release (`offers`, useInstalledThemeOffers); null for a theme without kits, or when the
  * catalogue has no covers of that kit (or offers none of the theme).
  */
-export function defaultKitCovers(theme: Pick<ThemePack, 'siteKits' | 'defaults'>, offers: CatalogueOffers | null) {
+export function defaultKitCovers(theme: Pick<ThemePack, 'id' | 'siteKits' | 'defaults'>, offers: CatalogueOffers | null) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
   if (!kit) return null;
-  const pages = installedKitCovers(offers, kit);
+  const pages = installedKitCovers(offers, kit, undefined, { pack: theme.id });
   return hasCovers(pages) ? { kit, pages } : null;
 }
 
@@ -311,7 +337,12 @@ function useWarmCovers(pages: readonly KitCoverPage[]) {
   latest.current = shots;
   useEffect(() => {
     const all = latest.current;
-    const cancels = all.map((s) => prefetchCatalogueImage(s.source.sha256));
+    const cancels = all.map((s) => {
+      if ('sha256' in s.source) return prefetchCatalogueImage(s.source.sha256);
+      // A release's own cover is read from disk, and kept by the release it came from: nothing to let go of.
+      void warmPackPreview(s.source.pack, s.source.file);
+      return () => undefined;
+    });
     return () => {
       for (const cancel of cancels) cancel();
     };
@@ -320,7 +351,7 @@ function useWarmCovers(pages: readonly KitCoverPage[]) {
 
 /** The state of one picture as the stage shows it, handed to `children`. */
 function ShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
-  const { retry, ...cover } = useCatalogueImage(shot.source.sha256, true, 'open');
+  const { retry, ...cover } = useCoverImage(shot.source, true, 'open');
   return <>{children(cover, retry)}</>;
 }
 

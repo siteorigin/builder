@@ -102,6 +102,20 @@ describe('the themes a picker offers for a new project', () => {
     expect(choices[2]).toMatchObject({ kind: 'available', release: { version: '2.0.0', digest: DIGEST } });
   });
 
+  it('says when an installed theme’s pictures are the catalogue’s copy of the very release installed, not a newer one’s (#5301)', () => {
+    const view = fresh([entry('meadow', { installed: { state: 'update-available', version: '1.0.0', source: 'user' } })]);
+    const exact = (digest?: string) => {
+      const [choice] = projectThemeChoices(view, [pack('meadow', digest ? { digest } : {})]).choices;
+      return choice.kind === 'installed' ? [choice.offers?.defaultKit, choice.exact ?? false] : null;
+    };
+    // Listed by its digest: its own offers, its very release's.
+    expect(exact('e'.repeat(64))).toEqual([undefined, true]);
+    expect(exact(DIGEST)).toEqual(['studio', true]);
+    // Not listed, or with no digest: the newest release's offers, which aren't its own.
+    expect(exact('f'.repeat(64))).toEqual(['studio', false]);
+    expect(exact()).toEqual(['studio', false]);
+  });
+
   it('keeps a fresh catalogue’s themes on offer, downloadable, while it is checked again, and says nothing of the check (#5137)', () => {
     for (const installed of [[pack('meadow'), pack('lantern')], []]) {
       const { choices, canDownload, notice } = projectThemeChoices(fresh([entry('aurora')]), installed, true);

@@ -3,20 +3,25 @@
  * it on a desktop and on a phone screen (#5058), in the style chosen: the kit's own, or another of its theme's style
  * variations (#5133), and with the whole page from top to bottom where the catalogue lists one (#5139).
  *
- * Every one of them comes from the theme catalogue, whether the theme is installed or not: a release carries none of
- * its pictures, which are published beside it (themes.siteorigin.com), and the main process fetches each by its
- * SHA-256 and checks it against the index (#5062). An installed theme is pictured by the catalogue's copy of its
- * release, or when the catalogue no longer lists that one, by its newest release (installedReleaseOffers).
+ * They come from the theme catalogue, whether the theme is installed or not: a release's pictures are published beside
+ * it (themes.siteorigin.com), and the main process fetches each by its SHA-256 and checks it against the index
+ * (#5062). An installed theme is pictured by the catalogue's copy of its release, or when the catalogue no longer lists
+ * that one, by its newest release (installedReleaseOffers); and first by the covers the release carries itself, where
+ * it carries any (#5301), which need no catalogue at all.
  *
  * Like catalogue-index.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
 import type { CatalogueOffers, CataloguePicture } from './catalogue-index';
-import type { CoverViewport } from './content';
+import type { CoverViewport, KitCover } from './content';
 
-/** Where one cover's picture comes from: the catalogue picture of this SHA-256. */
-export interface KitCoverSource {
-  sha256: string;
-}
+/**
+ * Where one cover's picture comes from: the catalogue picture of this SHA-256, or a file of the installed release
+ * `pack` (its `covers/` folder), which main reads from the release itself (#5301).
+ */
+export type KitCoverSource = { sha256: string } | { pack: string; file: string };
+
+/** One cover's picture, named so two of them are told apart: its digest, or its release's file. */
+export const coverSourceKey = (source: KitCoverSource) => ('sha256' in source ? source.sha256 : `${source.pack}\n${source.file}`);
 
 /** One cover: its picture, its size in pixels and what it shows, in words. */
 export interface KitCoverShot {
@@ -90,22 +95,66 @@ export function catalogueKitCovers(
   });
 }
 
+/** An installed kit as its covers are worked out: its ID, its style, its pages and the covers its release carries. */
+export interface InstalledCoverKit {
+  id: string;
+  variation?: string;
+  pages: readonly { key: string; title?: string; route?: string }[];
+  covers?: readonly Omit<KitCover, 'kit'>[];
+}
+
 /**
- * An installed kit's covers in style `shown` (none: the kit's own), from what the catalogue lists of its release
- * (`offers`, installedReleaseOffers): catalogueKitCovers, held to what the installed kit is. When the catalogue lists
- * another release than the one installed (only its newest), a page the installed kit doesn't have is left out, and a
- * kit the catalogue lists as made in another style than the installed one has no pictures, since its own style's would
- * be another style's under this one's name. None without offers.
+ * The covers an installed release carries of its kit in style `shown` (none: the kit's own), read from release `pack`
+ * (#5301): its pages with Home first, each with its desktop and phone covers in that style, and only the pages that
+ * have one. None when the release drew none in that style, or carries no covers at all.
+ */
+export function releaseKitCovers(pack: string, kit: InstalledCoverKit, shown?: string): KitCoverPage[] {
+  const variation = coverVariation(kit.variation, shown);
+  const drawn = (kit.covers ?? []).filter((c) => c.variation === variation);
+  if (!drawn.length) return [];
+  const ordered = [...kit.pages.filter((p) => p.route === '/'), ...kit.pages.filter((p) => p.route !== '/')];
+  return ordered.flatMap((p) => {
+    const shot = (viewport: CoverViewport): KitCoverShot | undefined => {
+      const c = drawn.find((x) => x.page === p.key && x.viewport === viewport);
+      return c && { source: { pack, file: c.file }, width: c.width, height: c.height, alt: c.alt };
+    };
+    const desktop = shot('desktop');
+    const phone = shot('phone');
+    if (!desktop && !phone) return [];
+    return [{ key: p.key, title: p.title ?? p.key, ...(desktop ? { desktop } : {}), ...(phone ? { phone } : {}) }];
+  });
+}
+
+/**
+ * An installed kit's covers in style `shown` (none: the kit's own). The covers its release `pack` carries come first
+ * (#5301): they picture exactly the release installed, and are there with no catalogue to ask (a launch that reads
+ * none, an index expired, a theme the catalogue doesn't list). Each such page keeps the catalogue's full-length renders
+ * of it only when `offers` are of that very release (`exact`): a newer release's would replace the installed page's
+ * first screen with another release's page on the stage. Without covers of its own in that style, the kit is pictured by what the
+ * catalogue lists of its release (`offers`, installedReleaseOffers): catalogueKitCovers, held to what the installed
+ * kit is. When the catalogue lists another release than the one installed (only its newest), a page the installed kit
+ * doesn't have is left out, and a kit the catalogue lists as made in another style than the installed one has no
+ * pictures from it, since its own style's would be another style's under this one's name.
  */
 export function installedKitCovers(
   offers: Pick<CatalogueOffers, 'siteKits' | 'covers' | 'renders'> | null | undefined,
-  kit: { id: string; variation?: string; pages: readonly { key: string }[] },
-  shown?: string
+  kit: InstalledCoverKit,
+  shown?: string,
+  { pack, exact = false }: { pack?: string; exact?: boolean } = {}
 ): KitCoverPage[] {
   const listed = offers?.siteKits.find((k) => k.id === kit.id);
-  if (!offers || !listed || listed.variation !== kit.variation) return [];
   const keys = new Set(kit.pages.map((p) => p.key));
-  return catalogueKitCovers(offers, kit.id, shown).filter((p) => keys.has(p.key));
+  const catalogue =
+    !offers || !listed || listed.variation !== kit.variation
+      ? []
+      : catalogueKitCovers(offers, kit.id, shown).filter((p) => keys.has(p.key));
+  const own = pack === undefined ? [] : releaseKitCovers(pack, kit, shown);
+  if (!own.length) return catalogue;
+  if (!exact) return own;
+  return own.map((p) => {
+    const full = catalogue.find((c) => c.key === p.key)?.full;
+    return full ? { ...p, full } : p;
+  });
 }
 
 /** What the stage shows a page on: a desktop, a phone, or both side by side. */
