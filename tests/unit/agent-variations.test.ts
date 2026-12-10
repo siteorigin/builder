@@ -108,7 +108,7 @@ async function setup() {
   const adapters: AgentModelAdapter[] = [];
   const events: AiEvent[] = [];
   const disposed: string[] = [];
-  const prepared: Array<{ key: string; heading: unknown }> = [];
+  const prepared: Array<{ key: string; heading: unknown; conversationId: string }> = [];
   const released: string[] = [];
   const measured: Array<{ conversationId: string; heading: unknown }> = [];
   let pages = 0;
@@ -141,7 +141,7 @@ async function setup() {
             return { ok: false, message: 'The preview is not running.' };
           }
           const key = `page${++pages}`;
-          prepared.push({ key, heading: hero(state).props.heading });
+          prepared.push({ key, heading: hero(state).props.heading, conversationId });
           return { ok: true, key, path: `/__component/${key}/` };
         },
         release: async (key) => void released.push(key),
@@ -278,7 +278,7 @@ describe('Try variations (#5176)', () => {
     const measure = (id: string) => call(id, 'inspect_layout', { pageId: home, viewport: 'desktop' });
     const restarted = new Gate();
     env.adapters.push(
-      new ScriptAdapter([measure('m1'), measure('m2'), [restarted, ...measure('m3')], done('Measured it.')]),
+      new ScriptAdapter([measure('m1'), measure('m2'), measure('m2b'), [restarted, ...measure('m3')], done('Measured it.')]),
       takes(env.session.state, 'Second', null)
     );
     // The first try finds the preview down.
@@ -288,14 +288,16 @@ describe('Try variations (#5176)', () => {
     const first = made.variations![0].conversationId;
     await until(() => restarted.reached, 'the second measurement');
     const once = env.prepared.length;
-    // Measured once it could be prepared: the failure was not kept.
-    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(1);
+    // Measured once it could be prepared (the failure was not kept), then again from the same page, still there.
+    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(2);
+    expect(env.prepared.filter((p) => p.conversationId === first)).toHaveLength(1);
     // The preview server restarts, taking every prepared page with it.
     for (const p of env.prepared) env.ctl.gone.add(p.key);
     restarted.release();
     await until(() => !env.orch.busy, 'both variations to end');
     // Measured again, from a page prepared again.
-    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(2);
+    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(3);
+    expect(env.prepared.filter((p) => p.conversationId === first)).toHaveLength(2);
     expect(env.prepared.length).toBeGreaterThan(once);
   });
 
@@ -307,6 +309,7 @@ describe('Try variations (#5176)', () => {
     const stuck = new Gate();
     env.adapters.push(
       new ScriptAdapter([
+        call('m1', 'inspect_layout', { pageId: home, viewport: 'desktop' }),
         call('c1', 'apply_operations', {
           expectedRevision: 1,
           scope: { kind: 'page', targetIds: [home] },
@@ -331,6 +334,9 @@ describe('Try variations (#5176)', () => {
     await env.orch.stopRun(stopped.runId!);
     // Stopped means its draft and pages are gone already.
     expect(env.disposed).toContain(stopped.conversationId);
+    const itsPages = env.prepared.filter((p) => p.conversationId === stopped.conversationId).map((p) => p.key);
+    expect(itsPages.length).toBeGreaterThan(0);
+    for (const key of itsPages) expect(env.released).toContain(key);
     await until(() => !env.orch.busy, 'both variations to end');
     const ended = (await env.orch.readConversation(stopped.conversationId)).conversation.messages.at(-1)!;
     expect(ended.result?.status).toBe('cancelled');
@@ -453,8 +459,18 @@ describe('Try variations (#5176)', () => {
     expect((await env.orch.openConversation(held!)).checkout?.status).toBe('blocked');
     expect(env.session.branchNow()).toBe(parent);
     admit();
-    expect(await trying).toMatchObject({ ok: true });
+    const r = await trying;
+    expect(r).toMatchObject({ ok: true });
+    expect(r.variations!.every((v) => v.runId)).toBe(true);
     await until(() => !env.orch.busy, 'the variations to end');
+    // Opened before its request was admitted, it is the thread its request wrote to: its turn is there, and saved with
+    // the next message it is sent.
+    const open = env.orch.conversation!;
+    expect(open.id).toBe(held);
+    const itsRun = r.variations!.find((v) => v.conversationId === held)!.runId;
+    const reply = open.messages.at(-1)!;
+    expect(reply.runId).toBe(itsRun);
+    expect(reply.result?.status).toBe('completed');
   });
 
   it('brings back no conversation the history was cleared of while the variations were being sent', async () => {
@@ -498,6 +514,8 @@ describe('Try variations (#5176)', () => {
     expect(r).toMatchObject({ ok: false });
     expect(r.variations?.every((v) => !v.runId)).toBe(true);
     expect(env.orch.busy).toBe(false);
+    // The one whose draft was made as the Stop came is let go of; the other was never asked for.
+    expect(env.disposed).toHaveLength(1);
     // Each draft made for a request turned away is let go of.
     expect(env.session.branchNow()).toBe(parent);
     expect(r.conversation?.messages.at(-1)?.result?.status).toBe('failed');
@@ -512,6 +530,7 @@ describe('Try variations (#5176)', () => {
     ).toMatchObject({ ok: false, message: expect.stringContaining('page, an element of it or the whole site') });
     expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 4, parent)).toMatchObject({ ok: false });
     expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 1, parent)).toMatchObject({ ok: false });
+    expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 2.5, parent)).toMatchObject({ ok: false });
     expect(await env.orch.tryVariations('   ', env.ctx(), 2, parent)).toMatchObject({ ok: false });
     expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
   });

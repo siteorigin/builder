@@ -78,10 +78,11 @@ export abstract class ConversationStore {
   /** Clear-history calls asked for so far: one since a step began means the conversations it read are gone. */
   protected clears = 0;
   /**
-   * Variations made by Try variations whose requests are still being sent (#5176): each is being tried, and stays off
-   * the site, from the moment it is made, not only once its request is admitted.
+   * Variations made by Try variations whose requests are still being sent (#5176), by ID, as the fan-out holds them:
+   * each is being tried, and stays off the site, from the moment it is made, not only once its request is admitted, and
+   * opened meanwhile it is that same thread (runThread), so its turn is never lost to a copy read from its file.
    */
-  protected readonly variationsSending = new Set<string>();
+  protected readonly variationsSending = new Map<string, Conversation>();
   /** Clear-history calls in progress: nothing is renamed or deleted meanwhile, or it would come back after the clear. */
   private clearingAll = 0;
   /**
@@ -394,7 +395,7 @@ export abstract class ConversationStore {
    */
   private runThread(id: string): Conversation | null {
     const run = this.openingRuns().find((r) => r.transcript.conv.id === id);
-    return run ? run.transcript.conv : (this.unsaved.get(id)?.conv ?? null);
+    return run ? run.transcript.conv : (this.variationsSending.get(id) ?? this.unsaved.get(id)?.conv ?? null);
   }
 
   /** Clear history replaces the open conversation when it is done: nothing else is opened meanwhile. */

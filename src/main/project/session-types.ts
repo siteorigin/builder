@@ -95,6 +95,11 @@ export interface HistoryEntry {
      * back, the switch gives the site to it, so one that took the site as it was after the switch keeps its later steps.
      */
     back?: string;
+    /**
+     * The conversations a variation was kept in since (#5176): their heads have moved on from the designs this step
+     * moves between, so it is never taken back or put back for them, which would put the older design back as theirs.
+     */
+    kept?: string[];
   };
   /**
    * The conversation whose branch the step was saved as (#5170). Taken back or put back while another holds the site

@@ -2914,6 +2914,10 @@ export class ProjectSession extends EventEmitter {
           if (draft) {
             const objection = opts.guard?.(next);
             if (objection) return { ok: false, revision: rev(), error: objection };
+            // Content mode turned on while the batch was checked (a draft's batch never waits for the project's turn)
+            // holds for it too: asked again as it lands.
+            const late = opts.sourceSync ? null : contentModeRefusal(withEditingMode(base(), this.state), ops);
+            if (late) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: late.message, recoverable: true } };
             draft.landed = { state: next, results };
             return { ok: true, revision: rev() + 1, results, ...(codeWarnings.length ? { codeWarnings } : {}) };
           }

@@ -1270,6 +1270,21 @@ export function draftSeed(session: BranchesHost, id: string): Promise<BranchSite
   }, false);
 }
 
+/**
+ * `h` with every switch to or from conversation `id` marked as one a variation was kept in since (#5176,
+ * HistoryEntry.switched.kept): Undo and Redo never cross it for that conversation again.
+ */
+function keptSince(h: HistoryFile, id: string): HistoryFile {
+  let marked = false;
+  const entries = h.entries.map((e) => {
+    const s = e.switched;
+    if (!s || (s.from !== id && s.to !== id && s.back !== id) || s.kept?.includes(id)) return e;
+    marked = true;
+    return { ...e, switched: { ...s, kept: [...(s.kept ?? []), id] } };
+  });
+  return marked ? { ...h, entries } : h;
+}
+
 /** How a variation's draft was committed (commitDraft): kept, or why not. `cancelled`: it was no longer wanted. */
 export type DraftCommit = { ok: true; ref: string } | { ok: false; message: string; cancelled?: true };
 
@@ -1299,6 +1314,7 @@ export function commitDraft(
     // A turn that changed nothing records the design it started from as its own, and moves no head: stored again, the
     // same documents could hash to another state (the theme's tokens read as they are now).
     if (docs === null) {
+      if (stillWanted && !stillWanted()) return stopped;
       await installOrUndo(session, withTurnState(session.history, runId, startRef));
       return { ok: true, ref: startRef };
     }
@@ -1308,7 +1324,7 @@ export function commitDraft(
     // Asked again with nothing more awaited before History is written: from there, the variation is kept.
     if (stillWanted && !stillWanted()) return stopped;
     if (branchOf(session.history, id)?.head !== startRef || session.branchOwner === id) return { ok: false, message: VARIATION_MOVED };
-    await installOrUndo(session, next);
+    await installOrUndo(session, keptSince(next, id));
     return { ok: true, ref: branchOf(next, id)!.head! };
   });
 }

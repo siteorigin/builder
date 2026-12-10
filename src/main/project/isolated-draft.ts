@@ -190,12 +190,12 @@ export class DraftSession implements RunSession {
     // One that changed nothing records its turn at the design it started from, and moves no head.
     const kept = await this.owner.commitDraft(this.conversationId, this.startRef, runId, changed ? docs : null, stillWanted);
     if (!kept.ok) {
+      // A request no longer wanted is cancelled, its draft rolled back; any other is not kept, and says why.
+      if (kept.cancelled) throw new Error('Canceled');
       if (!changed) {
         this.runId = null;
         return false;
       }
-      // A request no longer wanted is cancelled, its draft rolled back; any other is not kept, and says why.
-      if (kept.cancelled) throw new Error('Canceled');
       throw new Error(kept.message);
     }
     this.runId = null;

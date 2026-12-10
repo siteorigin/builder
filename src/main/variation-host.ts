@@ -104,7 +104,10 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
     held.readers++;
     measuring++;
     try {
-      const made = await held.made;
+      const made = await held.made.catch((e: unknown) => ({
+        ok: false as const,
+        message: `The variation’s page could not be prepared: ${e instanceof Error ? e.message : String(e)}`
+      }));
       // One that could not be prepared is not kept: the next measurement prepares it again.
       if (!made.ok) {
         if (pages.get(key) === held) pages.delete(key);

@@ -283,7 +283,6 @@ export interface SavedVersionsHost {
   stoppedSwitch: StoppedSwitch | null;
   stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
   conversationKept: (id: string) => Promise<boolean>;
-  headIsDesign: (id: string, docs: ReadonlyMap<string, string>) => Promise<boolean>;
   readonly cloudCopies: CloudCopy[];
   aiTurnReview: (entryId: string, keys?: readonly string[]) => Promise<{ error: string } | AiTurnReviewed>;
   captureAuto: (name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>) => Promise<SavedVersion>;
@@ -2779,8 +2778,9 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
         ? arrives
         : null;
   // A variation kept while the site held another design (#5176) moved that conversation's head on from the design this
-  // step gives back: taken across, the step would put the older design on the site as its own, and its head back.
-  if (crossed && owner && session.history.branches?.[owner]?.head && !(await session.headIsDesign(owner, docs)))
+  // step gives back (HistoryEntry.switched.kept): taken across, the step would put the older design on the site as its
+  // own, and its head back.
+  if (crossed && owner && crossed.kept?.includes(owner))
     return {
       ok: false,
       revision: session.revision,

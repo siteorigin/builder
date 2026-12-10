@@ -206,6 +206,11 @@ describe('a variation’s draft (#5176)', () => {
     expect(other.ok).toBe(false);
     expect(other.error?.code).toBe('INVALID_ARGUMENT');
     expect(d.state.site.name).toBe('Once');
+    // Another call landing first leaves the earlier call's answer as it was.
+    const second = await d.apply({ operations: [{ type: 'site.update', name: 'Twice' }] }, { ...opts, idempotencyKey: 'call_2' });
+    expect(second.ok).toBe(true);
+    expect(await d.apply({ operations: [{ type: 'site.update', name: 'Once' }], expectedRevision: 0 }, opts)).toEqual(first);
+    expect(d.state.site.name).toBe('Twice');
     d.release();
   });
 
@@ -257,6 +262,33 @@ describe('a variation’s draft (#5176)', () => {
     expect(s.branchHead('c_v1')).toBe(kept);
     expect(siteName(dir, kept)).toBe('Kept variation');
     expect(s.branchNow()).toBe('c_parent');
+    expect(s.state.site.name).toBe('Parent moved on');
+  });
+
+  it('is not put back over a variation kept since by Redo of a switch to it', async () => {
+    const { dir, s } = await family(['c_v1']);
+    for (const id of ['c_parent', 'c_v1']) {
+      mkdirSync(join(dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
+      writeFileSync(
+        join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`),
+        JSON.stringify({ id, title: id, createdAt: '', messages: [] })
+      );
+    }
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Parent moved on' }] }, { label: 'Rename' })).ok).toBe(true);
+    // The variation put on the site, and taken off again by Undo: the switch to it is there to redo.
+    expect((await s.checkoutBranch('c_v1', { title: 'c_v1', running: null }))?.status).toBe('applied');
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.branchNow()).toBe('c_parent');
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    await rename(d, 'Kept variation', 'run_v1');
+    expect(await d.completeRun('Rename')).toBe(true);
+    const kept = s.branchHead('c_v1')!;
+    d.release();
+    const redone = await s.redo();
+    expect(redone.ok).toBe(false);
+    expect(redone.error?.code).toBe('CONFLICT');
+    expect(s.branchHead('c_v1')).toBe(kept);
     expect(s.state.site.name).toBe('Parent moved on');
   });
 

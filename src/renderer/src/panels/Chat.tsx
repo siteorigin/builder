@@ -3091,6 +3091,13 @@ export function Chat() {
     setSending(false);
     if (!r.ok) {
       if (sent.current?.id === conversationId) sent.current = null;
+      // Variations made, none of them started: the request and the reply saying so are in the conversation now, and the
+      // variations in the list, so both are shown.
+      if (opts?.variations && r.conversation) {
+        const now = getState();
+        const here = now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
+        setState({ conversationsEdited: now.conversationsEdited + 1, ...(here ? { conversation: r.conversation } : {}) });
+      }
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
     }
     if (r.runId) opts?.started?.({ runId: r.runId, conversationId });
@@ -3099,10 +3106,11 @@ export function Chat() {
       // compared with it side by side.
       const now = getState();
       const here = !!r.conversation && now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
+      // The choice to try variations goes once they are tried, in the conversation it was made in: one made since in
+      // another conversation stays.
       setState({
-        chatVariations: null,
-        conversationsEdited: now.conversationsEdited + 1,
-        ...(here ? { conversation: r.conversation } : {})
+        ...(here ? { chatVariations: null, conversation: r.conversation } : {}),
+        conversationsEdited: now.conversationsEdited + 1
       });
       if (r.message) toast(r.message, 'info');
       // Compared only where they were asked for: with that conversation still open, in the same opening of the project.

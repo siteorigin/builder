@@ -1547,7 +1547,7 @@ export class Orchestrator extends ConversationStore {
         // Its design is its branch's, kept in the project's History: the conversation's file names none. Being tried
         // from now, it opens to be read until its request is admitted, or turned away (draftingIn).
         const { designState: _designState, ...conv } = made;
-        this.variationsSending.add(conv.id);
+        this.variationsSending.set(conv.id, conv);
         children.push(conv);
       }
     } catch (e) {
