@@ -19,6 +19,8 @@ import type { ConsentChange } from '@engine/consent-review';
 
 /** What the head code's held part is called in a review. */
 export const CONSENT_HEAD_CODE = 'the head code’s scripts and outside resources';
+/** What the head code's <noscript> fallbacks, left out while the site asks (headCodeLeftOut), are called in a review. */
+export const CONSENT_HEAD_FALLBACKS = 'the head code’s fallbacks for visitors without JavaScript';
 /** What a form's Turnstile check is called in a review. */
 export const CONSENT_TURNSTILE = 'Cloudflare Turnstile’s check on forms';
 /**
@@ -35,7 +37,8 @@ export function consentChange(before: ProjectState, after: ProjectState): Consen
   if (!waits && !turnstile && !left) return null;
   const loads = [
     ...usableIntegrations(after.site).map(({ integration }) => integration.name),
-    ...(headCodeByConsent(siteHeadCode(after.site)).waits || left ? [CONSENT_HEAD_CODE] : []),
+    ...(headCodeByConsent(siteHeadCode(after.site)).waits ? [CONSENT_HEAD_CODE] : []),
+    ...(left ? [CONSENT_HEAD_FALLBACKS] : []),
     ...(turnstile ? [CONSENT_TURNSTILE] : [])
   ];
   return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left])}` };

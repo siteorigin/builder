@@ -127,6 +127,7 @@ describe('head code', () => {
       // In the body, a tabindex could put it before the skip link.
       ['<noscript><img src="/p.gif" alt="" tabindex="1"></noscript>', /tabindex/],
       ['<noscript><iframe src="/x" tabindex="0"></iframe></noscript>', /tabindex/],
+      ['<noscript tabindex="-1"><img src="/p.gif" alt=""></noscript>', /tabindex/],
       ['<noscript><script>track()</script></noscript>', /a <script> in it never would/],
       ['<noscript><noscript></noscript></noscript>', /another <noscript>/],
       ['<noscript><title>Mine</title></noscript>', /<title> cannot go in a <noscript>/],
@@ -665,7 +666,9 @@ describe('the website and the editor’s preview', () => {
     expect(alone).toContain(`{#if !dev}{@html ${js(GTM_FRAME)}}{/if}`);
     expect(() => compile(alone, { generate: 'client', filename: '+layout.svelte' })).not.toThrow();
     // The editor's preview has neither.
-    expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain('facebook.com');
+    const preview = generateProject(s, { instrument: true }).get(LAYOUT)!;
+    expect(preview).not.toContain('facebook.com');
+    expect(preview).not.toContain('googletagmanager.com');
     // A site that asks for consent leaves them out: a visitor without scripts cannot say yes.
     const asked = generateProject(run(s, { type: 'site.update', privacyConsent: true })).get(LAYOUT)!;
     expect(asked).not.toContain('facebook.com/tr');

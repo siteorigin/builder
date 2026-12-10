@@ -18,7 +18,7 @@ vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: fal
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { formRoutingPrompt, formRoutingQuestion, formRoutingRefusal, formRoutingReview } = await import('@engine/form-routing');
-const { consentChange, CONSENT_HEAD_CODE, CONSENT_TURNSTILE } = await import('@pipeline/consent-review');
+const { consentChange, CONSENT_HEAD_CODE, CONSENT_HEAD_FALLBACKS, CONSENT_TURNSTILE } = await import('@pipeline/consent-review');
 const { ProjectSession } = await import('../../src/main/project/session');
 
 const dirs: string[] = [];
@@ -200,9 +200,18 @@ describe('consent changes', () => {
     const pixel = (id: string) => `<noscript><img src="https://px.example.net/tr?id=${id}" alt=""></noscript>`;
     const off = (state: ProjectState) => applyOperations(state, [OFF]).state;
     const alone = asking([{ type: 'site.update', headCode: pixel('1') }]);
-    expect(consentChange(alone, off(alone))).toMatchObject({ loads: [CONSENT_HEAD_CODE] });
-    const withFathom = asking([{ type: 'site.update', integrations: FATHOM, headCode: pixel('1') }]);
-    expect(consentChange(withFathom, off(withFathom))).toMatchObject({ loads: ['Fathom Analytics', CONSENT_HEAD_CODE] });
+    expect(consentChange(alone, off(alone))).toMatchObject({ loads: [CONSENT_HEAD_FALLBACKS] });
+    const withFathom = asking([{ type: 'site.update', integrations: FATHOM, headCode: `${SCRIPT}\n${pixel('1')}` }]);
+    expect(consentChange(withFathom, off(withFathom))).toMatchObject({
+      loads: ['Fathom Analytics', CONSENT_HEAD_CODE, CONSENT_HEAD_FALLBACKS]
+    });
+    // What the batch leaves is what counts: one that also removes the fallback releases nothing of it.
+    expect(consentChange(alone, applyOperations(alone, [{ type: 'site.update', headCode: '' }, OFF]).state)).toBeNull();
+    // One that adds it releases it.
+    const bare = asking();
+    expect(consentChange(bare, applyOperations(bare, [{ type: 'site.update', headCode: pixel('1') }, OFF]).state)).toMatchObject({
+      loads: [CONSENT_HEAD_FALLBACKS]
+    });
     // Another pixel is another change.
     const other = asking([{ type: 'site.update', headCode: pixel('2') }]);
     expect(consentChange(other, off(other))!.key).not.toBe(consentChange(alone, off(alone))!.key);

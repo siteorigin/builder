@@ -461,6 +461,9 @@ function readElement(
   close.lastIndex = i;
   const m = close.exec(src);
   if (!m) throw new Refusal(`This <${name}> is never closed with </${name}>.`, at);
+  // Its fallback may go in the body (headCodeByPlace), where a tabindex could put it before the skip link.
+  if (name === 'noscript' && attrs.has('tabindex'))
+    throw new Refusal('A <noscript> is never focused by keyboard: leave out its tabindex.', at);
   const comments: Array<[number, number]> = [];
   const inner = name === 'noscript' ? readNoscript(src.slice(0, m.index), i, comments) : undefined;
   // One that goes at the start of the body (headCodeByPlace) takes what it holds there, after the head's own styles.
