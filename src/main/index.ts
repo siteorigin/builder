@@ -1785,6 +1785,17 @@ controller.onSessionOpened = async (s) => {
   orchestrator.reset();
   // Another app took the project over: stop the requests working on it (the session already refuses their writes).
   s.on('lock-lost', () => orchestrator.stop(s));
+  // History put a conversation's design on the site (#5397): the chat shows that conversation, here and in the editor.
+  s.on('site-conversation', (id: string | null) => {
+    const workspaceKey = controller.openingKey;
+    void orchestrator.followSite(s, id).then(
+      (conversation) => {
+        if (conversation && workspaceKey && controller.session === s && controller.openingKey === workspaceKey)
+          controller.send('ai:followSite', { workspaceKey, conversation });
+      },
+      () => undefined
+    );
+  });
 };
 /** A read-only project (newer format, or another app is editing it) refuses anything that writes to it. */
 const readOnlyReason = () => controller.session?.readOnly?.reason ?? null;

@@ -162,6 +162,8 @@ export abstract class ConversationStore {
    * gives way to it, so the thread main sends to is the one the editor shows last.
    */
   private picks = 0;
+  /** Set while the editor's chat follows a design History put on the site (followSite). */
+  private following: object | null = null;
 
   constructor(protected deps: OrchestratorDeps) {}
 
@@ -506,6 +508,41 @@ export abstract class ConversationStore {
     return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }
 
+  /**
+   * History put conversation `id`'s design on the site (#5397), or a design that is no conversation's (null): an Undo or
+   * Redo of a switch, or Retry finishing one. The editor shows that conversation, and the author's saves are its
+   * branch's already, so nothing is put on the site. A move between conversations asked for before it gives way; one asked
+   * for after it, or a design put on the site meanwhile, wins. The conversation now shown, or null when nothing changed.
+   */
+  async followSite(session: RunSession, id: string | null): Promise<Conversation | null> {
+    if (this.deps.session() !== session) return null;
+    const opening = this.opening;
+    const pick = ++this.picks;
+    const mine = {};
+    // A message being sent in the conversation shown until now is not checked against the site meanwhile.
+    this.following = mine;
+    try {
+      const shown = this.conversation;
+      if (id === null) {
+        // One with nothing in it yet stays: it has no design of its own to claim the site.
+        if (!shown || (!shown.messages.length && !this.runThread(shown.id))) return null;
+        this.show(this.freshConversation());
+        return this.conversation;
+      }
+      if (shown?.id === id) return null;
+      const dir = this.chatDir();
+      if (!dir || this.gone(id)) return null;
+      const c = this.runThread(id) ?? (await this.queueFileChange(() => this.readStoredConversation(dir, id)).catch(() => null));
+      if (!c || pick !== this.picks || this.deps.session() !== session || this.opening !== opening || this.gone(id)) return null;
+      // Another conversation's design put on the site meanwhile: the conversation shown is that one's.
+      if (session.branchNow && session.branchNow() !== id) return null;
+      this.show(this.read(c));
+      return this.conversation;
+    } finally {
+      if (this.following === mine) this.following = null;
+    }
+  }
+
   /** Conversation `c`, opened: whatever ended in it while it was not open has been seen (#5169). */
   private read(c: Conversation): Conversation {
     this.unread.delete(c.id);
@@ -528,7 +565,8 @@ export abstract class ConversationStore {
         running: null,
         keepSite,
         reading,
-        current: () => this.conversation === conv && this.deps.session() === session
+        // Nor while the chat follows a design History put on the site (#5397): that design is the one kept.
+        current: () => this.conversation === conv && !this.following && this.deps.session() === session
       })
     );
     if (!r) return 'That conversation is no longer open, so your message was not sent. It is still in the message box.';

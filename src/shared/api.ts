@@ -5900,6 +5900,11 @@ export interface BuilderApi {
   /** A code workspace check moved on or ended (BuilderApi.project.runCheck). */
   on(channel: 'project-check:update', cb: (run: ProjectCheckRun) => void): () => void;
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
+  /**
+   * History put conversation `conversation`'s design on the site of opening `workspaceKey` (#5397), an Undo or Redo of a
+   * switch: main has it open now, and the chat shows it.
+   */
+  on(channel: 'ai:followSite', cb: (followed: { workspaceKey: string; conversation: Conversation }) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
   /** The editor's language as saved, and the locale it reads in, when either changes (#4565). */

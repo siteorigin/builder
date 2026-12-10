@@ -1028,7 +1028,11 @@ describe('checking out a conversation’s design (#5170)', () => {
 
     // Undo takes the switch back: the site as A left it, and A's again, each branch's design kept.
     const marked = s.checkouts;
+    // The editor's chat is told whose design each step across the switch puts on the site (#5397), and no other's.
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await ok(s.undo());
+    expect(told).toEqual(['c_a']);
     expect(s.state.site.name).toBe('By the AI');
     expect(diskName(dir)).toBe('By the AI');
     expect(s.branchNow()).toBe('c_a');
@@ -1037,6 +1041,7 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('By the AI');
     // Redo puts B's back, and B's saves with it.
     await ok(s.redo());
+    expect(told).toEqual(['c_a', 'c_b']);
     expect(s.state.site.name).toBe('Branches');
     expect(s.branchNow()).toBe('c_b');
     expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
@@ -1046,6 +1051,7 @@ describe('checking out a conversation’s design (#5170)', () => {
     await ok(s.undo());
     await ok(s.undo());
     expect(s.state.site.name).toBe('Edited in A');
+    expect(told).toEqual(['c_a', 'c_b', 'c_a']);
     expect(standing()).toBe(false);
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
     expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
@@ -1751,11 +1757,16 @@ describe('checking out a conversation’s design (#5170)', () => {
     const { dir, s } = await diverged();
     expect((await open(s, 'c_b')).status).toBe('applied');
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(s.undo()).rejects.toThrow(/ENOSPC/);
     expect(ownerOf(s)).toBeNull();
+    // The chat follows once Retry has put the design there (#5397), not before.
+    expect(told).toEqual([]);
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Edited in A');
     expect(ownerOf(s)).toBe('c_a');
+    expect(told).toEqual(['c_a']);
     await rename(s, 'Back in A');
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Back in A');
   });

@@ -8,6 +8,7 @@ import {
   getState,
   memoryRelease,
   noteUnread,
+  openThread,
   persistChatState,
   persistPlaces,
   projectHistory,
@@ -318,6 +319,11 @@ export function App() {
         pinRunEvent(e);
         if (perfOn) perfWork('chat.aiEvent', () => applyAiEvent(e), { kind: e.kind });
         else applyAiEvent(e);
+      }),
+      // History put another conversation's design on the site (#5397): main has that conversation open now, and so does
+      // the chat, over any move between conversations still on its way (main let that one go).
+      api.on('ai:followSite', ({ workspaceKey, conversation }) => {
+        if (getState().snapshot?.workspaceKey === workspaceKey) void openThread(Promise.resolve(conversation), workspaceKey);
       }),
       // An AI request saved a component to the personal library (#1970): an Insert panel open now lists it.
       api.on('library:changed', () => setState({ libraryVersion: getState().libraryVersion + 1 })),

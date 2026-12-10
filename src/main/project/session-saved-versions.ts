@@ -2877,6 +2877,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       else {
         session.checkouts++;
         if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
+        session.emit('site-conversation', owner);
       }
     }
     if (e instanceof DiskConflictError) {
@@ -2890,6 +2891,8 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   // Another conversation's design is on the site, whoever's it is: a request sent before it does not start on it.
   if (crossed) session.checkouts++;
   if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
+  // The editor's chat follows: it opens the conversation whose design the step put on the site, or one of none (#5397).
+  if (crossed) session.emit('site-conversation', owner);
   session.emitNotes(notes);
   const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
   // One saved outside the app in the moment before it moved is the author's: left, and said.
