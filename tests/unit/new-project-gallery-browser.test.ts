@@ -518,6 +518,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       height: number;
       stageWidth: number;
       stageHeight: number;
+      above: number;
+      below: number;
       sideways: boolean;
     }>(`(() => {
       const stage = document.querySelector('.np-stage');
@@ -761,8 +763,16 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       .getByRole('group', { name: `${other.name} style` })
       .waitFor();
     expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
-    // And its colours and fonts in the details, the fonts it sets headings and text in named in themselves (#5150).
-    const specimen = page.locator('.np-details').getByRole('group', { name: `${other.name} style` });
+    // Its colours and fonts, the fonts it sets headings and text in named in themselves (#5150), on the stage at its
+    // size, and the same in the details.
+    const specimen = page.locator('.np-stage').getByRole('group', { name: `${other.name} style` });
+    expect(await specimen.getAttribute('data-large')).toBe('');
+    expect(
+      await page
+        .locator('.np-details')
+        .getByRole('group', { name: `${other.name} style` })
+        .count()
+    ).toBe(1);
     const typed = variationFonts(styled.tokens, styled.fonts, other);
     expect(typed.length).toBeGreaterThan(0);
     expect(await specimen.locator('.np-specimen-font').allInnerTexts()).toEqual(

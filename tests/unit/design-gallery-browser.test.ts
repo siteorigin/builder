@@ -566,6 +566,13 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       .waitFor();
     expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
     expect(await page.locator('.np-stage .sheet-shot').count()).toBe(0);
+    // In Night's own colours, those its choice shows, not the theme's default ones.
+    const colors = (within: string) =>
+      page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(within)})].map((i) => getComputedStyle(i).backgroundColor)`);
+    const nightColors = await colors('.np-style[aria-checked="true"] .np-swatches i');
+    expect(nightColors.length).toBeGreaterThan(0);
+    expect(await colors('.np-stage .np-specimen-colors i')).toEqual(nightColors);
+    expect(await colors('.np-style:first-child .np-swatches i')).not.toEqual(nightColors);
     // Back in its own style, its covers again.
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').first().click();
     await page.locator('.np-stage .kit-stage').waitFor();
@@ -576,15 +583,39 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.getByRole('button', { name: 'Component showcase' }).click();
     await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
     await page.locator('.np-stage .starter-art.showcase:not([data-loading]) .sheet-shot img').first().waitFor();
-    const shots = await page.evaluate<Array<{ shown: number; drawn: number }>>(`(async () => {
-      const imgs = [...document.querySelectorAll('.np-stage .sheet-shot img')];
+    const shown = await page.evaluate<{
+      shots: Array<{ shown: number; drawn: number; home: boolean }>;
+      width: number;
+      height: number;
+      left: number;
+      right: number;
+      above: number;
+      below: number;
+    }>(`(async () => {
+      const stage = document.querySelector('.np-stage');
+      const room = stage.getBoundingClientRect();
+      const box = stage.firstElementChild.getBoundingClientRect();
+      const imgs = [...stage.querySelectorAll('.sheet-shot img')];
       await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
-      return imgs.map((i) => ({ shown: i.getBoundingClientRect().width, drawn: i.naturalWidth }));
+      return {
+        shots: imgs.map((i) => ({ shown: i.getBoundingClientRect().width, drawn: i.naturalWidth, home: !!i.closest('.sheet.home') })),
+        width: box.width,
+        height: box.height,
+        left: box.left - room.left,
+        right: room.right - box.right,
+        above: box.top - room.top,
+        below: room.bottom - box.bottom
+      };
     })()`);
-    expect(shots.length).toBeGreaterThan(0);
-    for (const s of shots) {
-      expect(s.drawn).toBeGreaterThan(0);
+    expect(shown.shots.some((s) => s.home)).toBe(true);
+    for (const s of shown.shots) {
+      expect(s.drawn).toBe(320);
       expect(s.shown * 2).toBeLessThanOrEqual(s.drawn + 2);
     }
+    // A card's size, in the middle of the stage.
+    expect(shown.width).toBeCloseTo(300, 0);
+    expect(Math.abs(shown.height - shown.width / 1.6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.left - shown.right)).toBeLessThanOrEqual(2);
+    expect(Math.abs(shown.above - shown.below)).toBeLessThanOrEqual(2);
   });
 });
