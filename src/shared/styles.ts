@@ -2513,13 +2513,14 @@ const CUSTOM_CSS_PROPS = new Set(
     'padding-inline padding-inline-end padding-inline-start place-content place-items place-self rotate row-gap scale ' +
     'text-align text-decoration text-decoration-color text-decoration-line text-decoration-style text-decoration-thickness ' +
     'text-indent text-overflow text-shadow text-transform text-underline-offset text-wrap transform transform-origin transition ' +
-    'transition-delay transition-duration transition-property transition-timing-function translate vertical-align ' +
+    'transition-behavior transition-delay transition-duration transition-property transition-timing-function translate vertical-align ' +
     'white-space width word-break word-spacing writing-mode'
   ).split(' ')
 );
 const CUSTOM_CSS_VALUE_RE = /^[0-9a-z.,%+\-*/_ ()#]+$/i;
 const NO_VARIABLE_PROPS = new Set(['filter', 'backdrop-filter', 'clip-path']);
 const MAX_CUSTOM_CSS = 2000;
+const CUSTOM_CSS_TOO_LONG = 'Custom CSS is too long.';
 const MAX_CUSTOM_DECLS = 24;
 
 /** Whether every function in a value is allowed, and every var() names a site token. */
@@ -2554,7 +2555,7 @@ export function isValidGradient(raw: string): boolean {
 export function parseCustomCss(text: string): { decls: string[]; error: string | null } {
   const bad = (error: string) => ({ decls: [], error });
   const source = text.trim();
-  if (source.length > MAX_CUSTOM_CSS) return bad('Custom CSS is too long.');
+  if (source.length > MAX_CUSTOM_CSS) return bad(CUSTOM_CSS_TOO_LONG);
   if (!isSafeCssValue(source.replace(/;/g, ' ')))
     return bad('Custom CSS can only hold property declarations: no braces, comments, escapes, at-rules or url().');
   const parts = source
@@ -3971,6 +3972,46 @@ const SHORTHAND_SETS: Record<string, string[]> = {
   columns: ['column-count', 'column-width']
 };
 
+/** Every custom CSS text in a set of styles, at whatever size, state or container width it is set. */
+function customCssIn(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => (k === 'customCss' && typeof v === 'string' ? [v] : customCssIn(v)));
+}
+
+/** The keywords any CSS property takes, which a shorthand passes to every one of its longhands. */
+const CSS_WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
+/** The longhands of a transition other than its behaviour: what a transition list writes. */
+const TRANSITION_TIMED = ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay'];
+
+/**
+ * What a custom `transition` shorthand still sets once stronger declarations set the rest (`names`): its
+ * `transition-behavior`, one entry for each of its transitions as written, so CSS pairs them with the properties as it
+ * did. Null when it is not a transition shorthand, or something besides its behaviour would still show through.
+ */
+function transitionBehaviourLeft(decl: string, names: string[]): string | null {
+  const at = decl.indexOf(':');
+  if (decl.slice(0, at) !== 'transition' || !TRANSITION_TIMED.every((n) => names.includes(n))) return null;
+  // A variable's own value cannot be read here, so its behaviour cannot be either.
+  if (/var\(/i.test(decl)) return null;
+  // A CSS-wide keyword sets the behaviour the same way.
+  const whole = decl
+    .slice(at + 1)
+    .trim()
+    .toLowerCase();
+  if (CSS_WIDE.has(whole)) return `transition-behavior: ${whole}`;
+  // Its transitions, split at the commas between them, not those inside a function such as cubic-bezier().
+  const items: string[] = [''];
+  let depth = 0;
+  for (const ch of decl.slice(at + 1)) {
+    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+    if (ch === ',' && depth === 0) items.push('');
+    else items[items.length - 1] += ch;
+  }
+  // The keyword as a word of its own: after a space or a function's closing bracket, before nothing more of a name.
+  const each = items.map((t) => (/(^|[\s)])allow-discrete(?![\w-])/i.test(t.trim()) ? 'allow-discrete' : 'normal'));
+  return `transition-behavior: ${each.join(', ')}`;
+}
+
 /** Whether CSS shorthand `short` also sets `long` (`padding` sets `padding-inline-start`; `gap` sets `row-gap`). */
 function covers(short: string, long: string): boolean {
   if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short].includes(long);
@@ -4053,6 +4094,11 @@ export interface FlattenOptions {
    * generator's `unhider`).
    */
   shownDisplay?: (size: Size) => string | null;
+  /**
+   * A stylesheet the layers do not show styles the element too (a code component's own): nothing it could have set is
+   * made up in place of what goes.
+   */
+  unseen?: boolean;
   /** Called when the custom CSS of every layer together is more than one element's custom CSS can hold. */
   tooMuch?: () => never;
 }
@@ -4069,6 +4115,13 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
   const { decls, beats, winners } = cascadeOf(layers, { inertShows: false });
   const beneath = opts.beneath ?? 0;
   const own = (d: CascadeDecl) => d.index >= beneath;
+  // Whether a single transition is set in custom CSS, in any layer, at any size, state or container width.
+  const loneTransition =
+    !opts.unseen &&
+    layers
+      .flatMap((l) => customCssIn(l.styles))
+      .flatMap((css) => parseCustomCss(css).decls)
+      .filter((d) => /^transition(-behavior)?:/.test(d)).length === 1;
   // What a declaration sets besides display, which is decided on its own below.
   const names = (d: CascadeDecl) => (opts.link && d.prop === 'background' ? [] : cssNames(d.prop, d.value)).filter((n) => n !== 'display');
   const bySize = {} as Record<Size, StyleProps>;
@@ -4113,9 +4166,18 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         const replayed = under
           .flatMap((n) => literalCss(n.prop, n.value, won))
           .filter((d) => !d.startsWith('--') && !d.startsWith('display'));
-        const again = replayed.filter((d) => !parseCustomCss(d).error);
-        // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
-        if (again.length < replayed.length) continue;
+        const refusals = replayed.map((d) => parseCustomCss(d).error);
+        const again = replayed.filter((_, i) => !refusals[i]);
+        if (again.length < replayed.length) {
+          // A transition list too long to write again (a spring's timing): the list sets every longhand of a transition
+          // shorthand beneath it but its behaviour, so that alone is written, as the shorthand left it. Only when it is the
+          // one transition any custom CSS sets, so nothing else's behaviour (a nested component's, another size's) is in play.
+          const tooLong = refusals.every((e) => !e || e === CUSTOM_CSS_TOO_LONG);
+          const behaviour = tooLong && loneTransition ? transitionBehaviourLeft(decl, under.flatMap(names)) : null;
+          if (behaviour) written.push(behaviour);
+          // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
+          continue;
+        }
         written.push(decl, ...again);
       }
     }
