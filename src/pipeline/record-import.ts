@@ -1,7 +1,8 @@
 /**
  * Records from a spreadsheet or JSON file, into a collection (#1917), and a collection's entries out to a spreadsheet.
  *
- * The author maps each of the file's columns to an entry's title, slug, excerpt, status (published or draft),
+ * The author maps each of the file's columns to an entry's title, slug, excerpt, status (published or draft, or
+ * archived, which makes it a draft, as a Webflow CMS export says so: #5393),
  * publication or revision date or byline (its credits between semicolons, the site's authors as `@` and their ID or
  * slug), to one of the collection's groupings (its terms named between commas, each
  * matched by name or ID and made when the grouping has none of that name), or to one of the collection's custom fields

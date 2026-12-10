@@ -153,6 +153,7 @@ describe('mapping a file’s columns', () => {
       'slug',
       'excerpt',
       'status',
+      'archived',
       'publishedAt',
       'updatedAt',
       'author',
@@ -913,11 +914,12 @@ describe('groupings, dates, authors and status (#2129)', () => {
 
   it('offers each grouping and the publishing details, and suggests them by the names other spreadsheets use', () => {
     const c = filed().collections.courses;
-    expect(recordTargets(c).slice(0, 10)).toEqual([
+    expect(recordTargets(c).slice(0, 11)).toEqual([
       'title',
       'slug',
       'excerpt',
       'status',
+      'archived',
       'publishedAt',
       'updatedAt',
       'author',
@@ -1527,12 +1529,12 @@ describe('a Webflow CMS export (#5393)', () => {
 
   it('keeps Webflow’s columns for its details when the collection has fields or other columns of those names', () => {
     const s = journal();
-    s.collections.journal.settings.fields.status = { type: 'string', label: 'Workflow', default: '' };
+    s.collections.journal.settings.fields.date = { type: 'date', label: 'Event date', default: '' };
     const columns = [...table().columns, 'Title', 'Status', 'Date'];
     const mapped = suggestMapping(s.collections.journal, columns);
     expect(mapped.slice(0, 10)).toEqual(['title', 'slug', null, null, null, 'archived', 'status', null, null, 'publishedAt']);
-    // A field of the collection's own keeps its name's column; a column only like a detail Webflow's columns fill is left out.
-    expect(mapped.slice(-3)).toEqual([null, 'field:status', null]);
+    // A column only like a detail Webflow's columns fill is left out; a field of the collection's own keeps its name's column.
+    expect(mapped.slice(-3)).toEqual([null, null, 'field:date']);
   });
 
   it('imports published items published, and drafts, archived items and items never yet published as drafts', () => {
@@ -1614,12 +1616,18 @@ describe('a Webflow CMS export (#5393)', () => {
       'events.csv',
       csvText([
         ['Name', 'Published On', 'Held on'],
-        ['Late', 'Sun Dec 31 2023 23:30:00 GMT-0500 (Eastern Standard Time)', 'Sat Mar 09 2024 19:30:00 GMT+1300 (New Zealand Daylight Time)'],
+        [
+          'Late',
+          'Sun Dec 31 2023 23:30:00 GMT-0500 (Eastern Standard Time)',
+          'Sat Mar 09 2024 19:30:00 GMT+1300 (New Zealand Daylight Time)'
+        ],
         ['Bad', 'Sun Dec 32 2023 10:00:00 GMT+0000', '']
       ])
     );
     const p = planRecordImport(s, 'journal', t, ['title', 'publishedAt', 'field:held'], 'skip');
-    expect(p.problems).toEqual(['Row 3, Published On: “Sun Dec 32 2023 10:00:00 GMT+0000” is not a date written YYYY-MM-DD, such as 2026-11-18.']);
+    expect(p.problems).toEqual([
+      'Row 3, Published On: “Sun Dec 32 2023 10:00:00 GMT+0000” is not a date written YYYY-MM-DD, such as 2026-11-18.'
+    ]);
     const ok = planRecordImport(s, 'journal', { ...t, rows: t.rows.slice(0, 1) }, ['title', 'publishedAt', 'field:held'], 'skip');
     expect(ok.problems).toEqual([]);
     expect(ok.records[0].op).toMatchObject({ publishedAt: '2023-12-31', values: { held: '2024-03-09T19:30' } });
