@@ -9,9 +9,10 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, OwnerRef, ProjectState, TextStyleValue } from '@shared/types';
-import { adoptPicked, adoptWhole } from '@engine/adopt-variation';
+import { adoptPicked, adoptWhole, wholeOnlyChanges } from '@engine/adopt-variation';
+import { diffDesign } from '@engine/design-diff';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { otherThemeRefusal } from '@shared/variation-adopt';
+import { offeredPick, otherThemeRefusal } from '@shared/variation-adopt';
 import { MAX_STYLE_PRESETS } from '@shared/element-presets';
 import { tokenVar } from '@shared/styles';
 import { getTheme } from '@catalogue/index';
@@ -577,5 +578,397 @@ describe('adopting a whole design (#5177)', () => {
     expect(next.brief).toEqual(current.brief);
     expect(next.tasks).toEqual(current.tasks);
     expect(next.handover).toBeUndefined();
+  });
+});
+
+describe('what only the whole design changes (#5407)', () => {
+  /** What applying `source`'s whole design to `current` changes that picking all Choose changes offers doesn't. */
+  const wholeOnly = (current: ProjectState, source: ProjectState) =>
+    wholeOnlyChanges(current, source, offeredPick(diffDesign(side(current), side(source))));
+  const side = (s: ProjectState) => ({
+    site: s.site,
+    tokens: s.tokens,
+    themeLock: s.themeLock,
+    pages: s.pages,
+    components: s.components
+  });
+
+  it('is nothing for styles and pages the list offers, with the component and image a new page brings and its place among the pages', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const defId = made.results[0].definitionId as string;
+    const source = withImage(
+      apply(made.state, [
+        { type: 'asset.add', asset: image('a_tide') },
+        { type: 'token.set', tokenId: 'color.brand', value: '#112233' },
+        { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' },
+        { type: 'node.insert', owner: { kind: 'page', id: 'pg_pricing' }, parentId: null, newNodeId: 'n_promo', definitionId: defId }
+      ]),
+      'n_omega',
+      'a_tide',
+      'n_photo'
+    );
+    expect(wholeOnly(base, source)).toEqual([]);
+    expect(wholeOnly(base, base)).toEqual([]);
+    // A theme component a new section installs is pinned in the branch's theme lock: picked, the section brings both.
+    const installed = apply(base, [
+      { type: 'node.insert', owner: owner(base), parentId: null, newNodeId: 'n_cta', componentId: 'cta.banner' }
+    ]);
+    const defId2 = (installed.pages[installed.site.homePageId].nodes.n_cta as { definitionId: string }).definitionId;
+    expect(base.themeLock.components[defId2]).toBeUndefined();
+    expect(installed.themeLock.components[defId2]).toBeDefined();
+    expect(wholeOnly(base, installed)).toEqual([]);
+    // A pin the branch has that no pick can bring is its component's change.
+    const pinned = structuredClone(installed);
+    pinned.themeLock.components[defId2] = { ...pinned.themeLock.components[defId2], hash: 'sha256:0' };
+    expect(wholeOnly(installed, pinned)).toEqual([{ kind: 'components', names: [installed.components[defId2].name] }]);
+  });
+
+  it('names a shared header and custom CSS a branch changed, which no style or page row offers', () => {
+    const current = site();
+    const source = structuredClone(apply(current, [{ type: 'site.update', globalCss: '.so-button { border-radius: 0; }' }]));
+    const header = source.site.shell.header;
+    const first = header.rootIds[0];
+    expect(first).toBeTruthy();
+    header.nodes[first] = { ...header.nodes[first], name: 'Top bar' } as (typeof header.nodes)[string];
+    expect(diffDesign(side(current), side(source)).pages).toEqual([]);
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'header' }, { kind: 'globalCss' }]);
+    const footed = structuredClone(current);
+    const footer = footed.site.shell.footer;
+    const last = footer.rootIds[0];
+    expect(last).toBeTruthy();
+    footer.nodes[last] = { ...footer.nodes[last], name: 'Bottom bar' } as (typeof footer.nodes)[string];
+    expect(wholeOnly(current, footed)).toEqual([{ kind: 'footer' }]);
+  });
+
+  it('names the pages a branch removed, and an order of the pages that placing its new ones doesn’t give', () => {
+    const current = apply(site(), [
+      { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' },
+      { type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' }
+    ]);
+    const added = apply(current, [{ type: 'page.create', pageId: 'pg_faq', title: 'FAQ', route: '/faq/' }]);
+    expect(wholeOnly(current, added)).toEqual([]);
+    const swap = (id: string) => (id === 'pg_about' ? 'pg_contact' : id === 'pg_contact' ? 'pg_about' : id);
+    const swapped = apply(added, [{ type: 'page.reorder', pageIds: added.site.pageOrder.map(swap) }]);
+    expect(swapped.site.pageOrder).not.toEqual(added.site.pageOrder);
+    expect(wholeOnly(current, swapped)).toEqual([{ kind: 'pageOrder' }]);
+    const removed = apply(current, [{ type: 'page.remove', pageId: 'pg_about' } as EditOperation]);
+    expect(wholeOnly(current, removed)).toEqual([{ kind: 'removedPages', names: ['About'] }]);
+  });
+
+  it('names a component the branch changed, and one it added that nothing it offers places', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const defId = made.results[0].definitionId as string;
+    // Added and placed nowhere: only the whole design brings it.
+    expect(wholeOnly(base, made.state)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+    // Changed in the branch: picking never overwrites the site's.
+    const changed = structuredClone(made.state);
+    changed.components[defId] = { ...changed.components[defId], description: 'Changed in the branch' };
+    expect(wholeOnly(made.state, changed)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+  });
+
+  it('leaves the styles of a branch on another theme to the list’s own note, and names its theme', () => {
+    const current = site();
+    const source = structuredClone(current);
+    source.site.themeId = 'another-theme';
+    expect(wholeOnly(current, source).map((c) => c.kind)).toEqual(['theme']);
+  });
+
+  it('names the settings of a page the list doesn’t offer, and the site’s own settings', () => {
+    const current = site();
+    const source = structuredClone(current);
+    source.site.headCode = '<meta name="theme-color" content="#0b3d2e">';
+    const home = source.pages[source.site.homePageId];
+    home.seo = { ...home.seo, description: 'A new description' };
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'pageSettings', names: ['Home'] }, { kind: 'settings' }]);
+  });
+
+  it('names only what no pick does when what the list offers can’t all be taken', () => {
+    const base = structuredClone(
+      apply(site(), [
+        { type: 'asset.add', asset: image('a_old') },
+        { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }
+      ])
+    );
+    base.published = { pages: { '/about/': 'pg_about' }, entries: {} } as unknown as ProjectState['published'];
+    base.site.redirects = [{ from: '/team/', pageId: base.site.homePageId, custom: true }];
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const promo = made.results[0].definitionId as string;
+    const current = apply(made.state, [
+      { type: 'node.insert', owner: owner(base), parentId: null, index: 0, newNodeId: 'n_promo', definitionId: promo }
+    ]);
+    const withCard = applyOperations(current, [{ type: 'component.create', name: 'Card', primitive: 'section' } as EditOperation]);
+    const card = withCard.results[0].definitionId as string;
+    const source = structuredClone(
+      withImage(
+        apply(withCard.state, [
+          { type: 'asset.add', asset: image('a_tide') },
+          { type: 'node.insert', owner: owner(base), parentId: null, newNodeId: 'n_card', definitionId: card }
+        ]),
+        'n_omega',
+        'a_tide',
+        'n_photo'
+      )
+    );
+    // Promo is different in the branch, so Home can't be taken, and so nothing offered is.
+    source.components[promo] = { ...source.components[promo], description: 'Changed in the branch' };
+    expect(refusal(() => adoptPicked(current, source, offeredPick(diffDesign(side(current), side(source))), 'Bold'))).toMatch(
+      /different in “Bold” and here/
+    );
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+    // What no pick does is still named: an image taken out of the library. What an offered page could bring (Card, the
+    // Tide image, the old address kept for a moved page, the one it takes over where it moves) is not.
+    delete source.assets.assets.a_old;
+    source.pages.pg_about.route = '/team/';
+    source.site.redirects = [];
+    expect(wholeOnly(current, source)).toEqual([
+      { kind: 'components', names: ['Promo'] },
+      { kind: 'media', names: ['a_old'] }
+    ]);
+    // Nor is an image the branch adds, which a page could bring. An old address the branch keeps working itself is
+    // named, even at the address a moved page leaves.
+    source.assets.assets.a_spare = image('a_spare');
+    source.site.redirects = [{ from: '/about/', pageId: source.site.homePageId, custom: true }];
+    expect(wholeOnly(current, source)).toEqual([
+      { kind: 'components', names: ['Promo'] },
+      { kind: 'media', names: ['a_old'] },
+      { kind: 'settings' }
+    ]);
+  });
+
+  it('takes the pages alone when a style beside them can’t be taken, with the address a new one takes over', () => {
+    const plain = structuredClone(site());
+    plain.site.redirects = [{ from: '/work/', pageId: plain.site.homePageId }];
+    const mine = structuredClone(plain);
+    mine.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    mine.site.globalCss = `.note { color: var(${tokenVar('color.mist')}); }`;
+    const source = apply(plain, [{ type: 'page.create', pageId: 'pg_work', title: 'Work', route: '/work/' }]);
+    expect(source.site.redirects ?? []).toEqual([]);
+    expect(adoptPicked(mine, source, { pages: ['pg_work'] }, 'Bold').state.site.redirects ?? []).toEqual([]);
+    expect(wholeOnly(mine, source)).toEqual([{ kind: 'globalCss' }]);
+    // A font a style row would bring can't be told from one only the whole design adds: neither is named.
+    const font = structuredClone(source);
+    font.assets.assets.a_face = image('a_face');
+    expect(wholeOnly(mine, font)).toEqual([{ kind: 'globalCss' }]);
+  });
+
+  it('leaves the order out when a refused pick places a new page, and an old address a moved page uncovers', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const promo = made.results[0].definitionId as string;
+    const current = structuredClone(
+      apply(made.state, [
+        { type: 'node.insert', owner: owner(base), parentId: null, index: 0, newNodeId: 'n_promo', definitionId: promo },
+        { type: 'page.create', pageId: 'pg_team', title: 'Team', route: '/team/' },
+        { type: 'page.create', pageId: 'pg_other', title: 'Other', route: '/other/' },
+        { type: 'page.create', pageId: 'pg_ann', title: 'Ann', route: '/ann/' },
+        { type: 'page.create', pageId: 'pg_q', title: 'Q', route: '/q/' },
+        { type: 'page.create', pageId: 'pg_p', title: 'P', route: '/old/' }
+      ])
+    );
+    // Q was exported at /old/ and moved since, and P took /old/ over without another export.
+    current.published = { pages: { '/old/': 'pg_q' }, entries: {} } as unknown as ProjectState['published'];
+    const refused = (s: ProjectState) => {
+      s.components[promo] = { ...s.components[promo], description: 'Changed in the branch' };
+      s.pages[s.site.homePageId].title = 'Welcome';
+      return s;
+    };
+    // Ann moves below Team and Work takes her address: placing Work regroups every page, as the whole design has them.
+    const regrouped = refused(
+      structuredClone(
+        apply(current, [
+          { type: 'page.update', pageId: 'pg_ann', route: '/team/ann/' },
+          { type: 'page.create', pageId: 'pg_work', title: 'Work', route: '/ann/' }
+        ] as EditOperation[])
+      )
+    );
+    expect(wholeOnly(current, regrouped)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+    // P moves on: the address Q was exported at works for Q again, as picking P would leave it too.
+    const uncovered = refused(structuredClone(current));
+    uncovered.pages.pg_p.route = '/new/';
+    expect(wholeOnly(current, uncovered)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+  });
+
+  it('names a new order of the pages below a refused page that was there already', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const promo = made.results[0].definitionId as string;
+    const current = apply(made.state, [
+      { type: 'node.insert', owner: owner(base), parentId: null, index: 0, newNodeId: 'n_promo', definitionId: promo },
+      { type: 'page.create', pageId: 'pg_team', title: 'Team', route: '/team/' },
+      { type: 'page.create', pageId: 'pg_ann', title: 'Ann', route: '/team/ann/' },
+      { type: 'page.create', pageId: 'pg_bob', title: 'Bob', route: '/team/bob/' }
+    ]);
+    const swap = (id: string) => (id === 'pg_ann' ? 'pg_bob' : id === 'pg_bob' ? 'pg_ann' : id);
+    const source = structuredClone(apply(current, [{ type: 'page.reorder', pageIds: current.site.pageOrder.map(swap) }]));
+    expect(source.site.pageOrder).not.toEqual(current.site.pageOrder);
+    // Team is renamed, and Home uses Promo, which is different in the branch: nothing offered can be taken. Picking
+    // Team, there already, would leave Ann and Bob where they are.
+    source.pages.pg_team.title = 'Our team';
+    source.components[promo] = { ...source.components[promo], description: 'Changed in the branch' };
+    source.pages[source.site.homePageId].title = 'Welcome';
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'components', names: ['Promo'] }, { kind: 'pageOrder' }]);
+  });
+
+  it('leaves the pages a refused new page would gather below its address out of the order', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const promo = made.results[0].definitionId as string;
+    const current = apply(made.state, [
+      { type: 'node.insert', owner: owner(base), parentId: null, index: 0, newNodeId: 'n_promo', definitionId: promo },
+      { type: 'page.create', pageId: 'pg_one', title: 'One', route: '/work/one/' },
+      { type: 'page.create', pageId: 'pg_other', title: 'Other', route: '/other/' },
+      { type: 'page.create', pageId: 'pg_two', title: 'Two', route: '/work/two/' }
+    ]);
+    const source = structuredClone(apply(current, [{ type: 'page.create', pageId: 'pg_work', title: 'Work', route: '/work/' }]));
+    const existing = (s: ProjectState) => s.site.pageOrder.filter((id) => ['pg_one', 'pg_other', 'pg_two'].includes(id));
+    // Work gathers One and Two below it.
+    expect(existing(source)).not.toEqual(existing(current));
+    // Home is changed and uses Promo, which is different in the branch: nothing offered can be taken.
+    source.components[promo] = { ...source.components[promo], description: 'Changed in the branch' };
+    source.pages[source.site.homePageId].title = 'Welcome';
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+  });
+
+  it('carries a theme component’s pin with it when a picked section brings it', () => {
+    const current = site();
+    const source = apply(current, [
+      { type: 'node.insert', owner: owner(current), parentId: null, newNodeId: 'n_cta', componentId: 'cta.banner' }
+    ]);
+    const defId = (source.pages[source.site.homePageId].nodes.n_cta as { definitionId: string }).definitionId;
+    const { state, carried } = adoptPicked(
+      current,
+      source,
+      { sections: [{ pageId: current.site.homePageId, sectionId: 'n_cta' }] },
+      'Bold'
+    );
+    expect(carried.components).toContain(defId);
+    expect(state.themeLock.components[defId]).toEqual(source.themeLock.components[defId]);
+  });
+
+  it('reads a collection the same whatever order its entries were made or read in', () => {
+    const current = structuredClone(site());
+    const entry = (id: string, title: string) => ({ id, title, slug: id, status: 'published', body: '' });
+    current.collections = {
+      posts: {
+        settings: { schemaVersion: 1, id: 'posts', name: 'Posts' },
+        entries: { en_z: entry('en_z', 'Zed'), en_a: entry('en_a', 'Ay') }
+      }
+    } as unknown as ProjectState['collections'];
+    const source = structuredClone(current);
+    const { en_a, en_z } = structuredClone(current.collections.posts.entries);
+    source.collections.posts.entries = { en_a, en_z };
+    expect(Object.keys(source.collections.posts.entries)).not.toEqual(Object.keys(current.collections.posts.entries));
+    expect(wholeOnly(current, source)).toEqual([]);
+    (source.collections.posts.entries.en_a as { title: string }).title = 'Changed';
+    expect(wholeOnly(current, source)).toEqual([{ kind: 'collections', names: ['Posts'] }]);
+  });
+
+  it('leaves out an old address a picked page keeps working, and names one the branch keeps working itself', () => {
+    const current = structuredClone(apply(site(), [{ type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }]));
+    current.published = { pages: { '/about/': 'pg_about' }, entries: {} } as unknown as ProjectState['published'];
+    // Moved in the branch before it was ever published there: picking it here keeps /about/ working for it.
+    const moved = structuredClone(current);
+    delete moved.published;
+    moved.pages.pg_about.route = '/team/';
+    expect(adoptPicked(current, moved, { pages: ['pg_about'] }, 'Bold').state.site.redirects).toEqual([
+      { from: '/about/', pageId: 'pg_about' }
+    ]);
+    expect(wholeOnly(current, moved)).toEqual([]);
+    const kept = structuredClone(current);
+    kept.site.redirects = [{ from: '/old-about/', pageId: 'pg_about' }];
+    expect(wholeOnly(current, kept)).toEqual([{ kind: 'settings' }]);
+    // The same record written in another order is the same; one the site has that the branch dropped is a change.
+    const reordered = structuredClone(kept);
+    reordered.site.redirects = [{ pageId: 'pg_about', from: '/old-about/' }];
+    expect(wholeOnly(kept, reordered)).toEqual([]);
+    expect(wholeOnly(kept, current)).toEqual([{ kind: 'settings' }]);
+    // A file's old address is as it is spelled; a folder's is one whatever its case, as the website keeps them.
+    const file = (from: string) => {
+      const s = structuredClone(current);
+      s.site.redirects = [{ from, pageId: 'pg_about' }];
+      return s;
+    };
+    expect(wholeOnly(file('/old/Brochure.pdf'), file('/old/brochure.pdf'))).toEqual([{ kind: 'settings' }]);
+    expect(wholeOnly(file('/Old-About/'), file('/old-about/'))).toEqual([]);
+  });
+
+  it('names style settings no row offers even when a style the list offers can’t be taken', () => {
+    const plain = site();
+    const mine = structuredClone(plain);
+    mine.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    mine.site.globalCss = `.note { color: var(${tokenVar('color.mist')}); }`;
+    // Taking Mist away is refused while the CSS reads it: its row says so, and nothing else of the styles is named.
+    expect(wholeOnly(mine, plain)).toEqual([{ kind: 'globalCss' }]);
+    const moving = structuredClone(plain);
+    moving.tokens.motion = { entrance: 'fade', speed: 'brisk' };
+    expect(wholeOnly(mine, moving)).toEqual([{ kind: 'globalCss' }, { kind: 'styles' }]);
+    const loading = structuredClone(plain);
+    loading.tokens.fontDisplay = { inter: 'optional' };
+    expect(wholeOnly(mine, loading)).toEqual([{ kind: 'globalCss' }, { kind: 'styles' }]);
+  });
+
+  it('leaves out what offered pages could bring when a style beside them can’t be taken', () => {
+    const plain = site();
+    const mine = structuredClone(plain);
+    mine.tokens.custom.push({ id: 'color.mist', label: 'Mist', group: 'color', value: '#eeeeee' });
+    mine.site.globalCss = `.note { color: var(${tokenVar('color.mist')}); }`;
+    const pageOwner = (id: string): OwnerRef => ({ kind: 'page', id });
+    const source = structuredClone(
+      apply(plain, [
+        { type: 'asset.add', asset: image('a_tide') },
+        { type: 'page.create', pageId: 'pg_a', title: 'Alpha', route: '/alpha/' },
+        { type: 'page.create', pageId: 'pg_b', title: 'Beta', route: '/beta/' },
+        { type: 'node.insert', owner: pageOwner('pg_a'), parentId: null, newNodeId: 'n_a', componentId: 'layout.section' },
+        { type: 'node.insert', owner: pageOwner('pg_b'), parentId: null, newNodeId: 'n_b', componentId: 'layout.section' },
+        { type: 'node.insert', owner: pageOwner('pg_a'), parentId: 'n_a', slot: 'content', newNodeId: 'n_shot', primitive: 'image' },
+        { type: 'node.setContent', owner: pageOwner('pg_a'), nodeId: 'n_shot', field: 'image', value: { assetId: 'a_tide', alt: 'Shore' } }
+      ])
+    );
+    const link = (page: string, node: string, to: string) => {
+      const n = source.pages[page].nodes[node] as unknown as { props?: Record<string, unknown> };
+      n.props = { ...n.props, next: { type: 'page', target: to } };
+    };
+    link('pg_a', 'n_a', 'pg_b');
+    link('pg_b', 'n_b', 'pg_a');
+    // Neither page can be taken without the other, and Mist can't be taken away while the CSS here reads it.
+    expect(refusal(() => adoptPicked(mine, source, { pages: ['pg_a'] }, 'Bold'))).toMatch(/links to the “Beta” page/);
+    expect(refusal(() => adoptPicked(mine, source, { tokens: ['color.mist'] }, 'Bold'))).toMatch(/no “Mist” style/);
+    // Nothing offered can be taken with Mist, and the image the pages would bring is theirs: only the CSS is named.
+    expect(wholeOnly(mine, source)).toEqual([{ kind: 'globalCss' }]);
+  });
+
+  it('names only the changed component however many offered pages can’t be taken', () => {
+    const base = site();
+    const made = applyOperations(base, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation]);
+    const promo = made.results[0].definitionId as string;
+    const ids = Array.from({ length: 20 }, (_, i) => i);
+    const current = structuredClone(
+      apply(
+        made.state,
+        ids.flatMap((i): EditOperation[] => [
+          { type: 'page.create', pageId: `pg_${i}`, title: `Page ${i}`, route: `/page-${i}/` },
+          { type: 'node.insert', owner: { kind: 'page', id: `pg_${i}` }, parentId: null, newNodeId: `n_${i}`, definitionId: promo }
+        ])
+      )
+    );
+    const beach: OwnerRef = { kind: 'page', id: 'pg_beach' };
+    const source = structuredClone(
+      apply(current, [
+        { type: 'asset.add', asset: image('a_tide') },
+        { type: 'page.create', pageId: 'pg_beach', title: 'Beach', route: '/beach/' },
+        { type: 'node.insert', owner: beach, parentId: null, newNodeId: 'n_sand', componentId: 'layout.section' },
+        { type: 'node.insert', owner: beach, parentId: 'n_sand', slot: 'content', newNodeId: 'n_tide', primitive: 'image' },
+        { type: 'node.setContent', owner: beach, nodeId: 'n_tide', field: 'image', value: { assetId: 'a_tide', alt: 'Shore' } }
+      ])
+    );
+    // Every Promo section is changed, and so is Promo, so none of those pages can be taken: Beach's image is its own.
+    for (const i of ids) source.pages[`pg_${i}`].nodes[`n_${i}`] = { ...source.pages[`pg_${i}`].nodes[`n_${i}`], name: `Offer ${i}` };
+    source.components[promo] = { ...source.components[promo], description: 'Changed in the branch' };
+    const offered = offeredPick(diffDesign(side(current), side(source)));
+    expect(offered.pages).toHaveLength(21);
+    expect(offered.pages?.at(-1)).toBe('pg_beach');
+    expect(wholeOnlyChanges(current, source, offered)).toEqual([{ kind: 'components', names: ['Promo'] }]);
   });
 });

@@ -1086,7 +1086,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
         ],
         definitions: [],
         counts: { color: 2, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 1, components: 0 }
-      }
+      },
+      wholeOnly: []
     };
     const adopted = { ok: true, revision: 2, entryId: 'e1', carried: { components: [], media: ['shore'], styles: [] } };
     await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__adopted = ${JSON.stringify(adopted)};`);
@@ -1099,12 +1100,18 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
     expect(await use('Bold').count()).toBe(0);
     await use('Coastal').click();
-    await page
-      .getByRole('menu', { name: 'Use “Coastal”' })
-      .getByRole('menuitem', { name: /Choose changes/ })
-      .click();
+    // Both ways of using it name the branch they change: the one open in the chat (#5407).
+    const useMenu = page.getByRole('menu', { name: 'Use “Coastal”' });
+    expect(await useMenu.textContent()).toContain('Its styles, pages and components replace those of “Bold”');
+    expect(await useMenu.textContent()).toContain('Pick styles, pages or sections to apply to “Bold”');
+    await useMenu.getByRole('menuitem', { name: /Choose changes/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
     await dialog.getByText('Pricing table').waitFor();
+    expect(await dialog.textContent()).toContain('Tick what to apply to “Bold”, the branch open in the chat. “Coastal” stays as it is.');
+    // A changed section says what changed in it, apart from its name (#5407).
+    expect(await dialog.locator('[data-adopt-section="n_pricing"] [data-adopt-hint]').textContent()).toBe('1 edit');
+    expect(await dialog.getByRole('checkbox', { name: 'Pricing table', exact: true }).getAttribute('aria-describedby')).toBeTruthy();
+    expect(await dialog.locator('[data-adopt-whole-only]').count()).toBe(0);
     expect(await page.evaluate('window.__reviews')).toEqual([['c_coastal', 'c_bold', 'w1']]);
     const apply = dialog.locator('[data-adopt-apply]');
     expect(await apply.isDisabled()).toBe(true);
@@ -1204,6 +1211,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .getByRole('menuitem', { name: /Apply whole design/ })
       .click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    expect(await page.evaluate('window.getConfirm().body')).toBe(
+      'This replaces the design of “Bold”, the branch open in the chat, with the whole design of “Coastal”: its styles, pages, collections, components and media library.'
+    );
     await page.evaluate('window.getConfirm().resolve(true)');
     await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(4);
     expect(await page.evaluate('window.__adopts[3].selection')).toEqual({ whole: true });
@@ -1299,7 +1309,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
         pages: [{ id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] }],
         definitions: [],
         counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 0, components: 0 }
-      }
+      },
+      wholeOnly: [{ kind: 'theme' }]
     };
     // Compared first on the same theme, Brand and the page ticked; then the branch moves to another theme.
     await page.evaluate(
@@ -1316,6 +1327,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate(`window.__review = ${JSON.stringify(review)}`);
     await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }))');
     await dialog.getByText('is on another theme').waitFor();
+    // Its theme is said once, by the styles' own note (#5407).
+    expect(await dialog.locator('[data-adopt-whole-only]').count()).toBe(0);
     expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(false);
     // A legend's controls escape its fieldset's disabling: this one is disabled itself.
     expect(await dialog.getByRole('checkbox', { name: 'All colors' }).isDisabled()).toBe(true);
@@ -1512,5 +1525,99 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Its own end, heard after the read.
     await tellRun('r1', 'c_coastal', 'failed');
     await expect.poll(() => coastal.getAttribute('data-ended')).toBe('failed');
+  });
+
+  it('says what only the whole design changes instead of nothing to apply, and closes once the chat opens another branch (#5407)', async () => {
+    await shown();
+    const empty = { tokens: { color: [], typography: [], spacing: [], shape: [] }, fontFamilies: undefined };
+    const review = {
+      ok: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'c'.repeat(64), revision: 1 },
+      diff: {
+        ...empty,
+        globalCss: true,
+        pages: [],
+        definitions: [],
+        counts: { color: 0, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }
+      },
+      wholeOnly: [{ kind: 'header' }, { kind: 'globalCss' }, { kind: 'removedPages', names: ['About'] }]
+    };
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 };`);
+    const choose = async () => {
+      await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+      await page
+        .getByRole('menu', { name: 'Use “Coastal”' })
+        .getByRole('menuitem', { name: /Choose changes/ })
+        .click();
+      return page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    };
+    let dialog = await choose();
+    const said = dialog.locator('[data-adopt-whole-only]');
+    await said.waitFor();
+    expect(await said.textContent()).toBe(
+      'Nothing here can be picked on its own: “Coastal” changes the shared header and the custom CSS, and removes the “About” page. To apply those changes to “Bold”, choose Apply whole design… in its Use menu.'
+    );
+    expect(await dialog.getByText('Nothing to apply').count()).toBe(0);
+    expect(await dialog.locator('[data-adopt-apply]').isDisabled()).toBe(true);
+
+    // Beside what can be picked, it is said as well.
+    const mixed = {
+      ...review,
+      diff: {
+        ...review.diff,
+        pages: [{ id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] }],
+        counts: { ...review.diff.counts, pages: 1 }
+      }
+    };
+    await page.evaluate(`window.__review = ${JSON.stringify(mixed)}`);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }))');
+    await dialog.getByRole('checkbox', { name: 'FAQ' }).waitFor();
+    expect(await said.textContent()).toBe(
+      '“Coastal” also changes the shared header and the custom CSS, and removes the “About” page. Those changes can’t be picked here: to apply them to “Bold” with the rest, choose Apply whole design… in its Use menu.'
+    );
+
+    // Renamed as the chat renames it, the branch it applies to is named afresh, as its card is, and what is ticked stays.
+    await dialog.getByRole('checkbox', { name: 'FAQ' }).check();
+    await page.evaluate(
+      "window.__list = window.__list.map((c) => (c.id === 'c_bold' ? { ...c, title: 'Bolder' } : c)); window.store.setState((s) => ({ conversation: { ...s.conversation, title: 'Bolder' }, conversationsEdited: s.conversationsEdited + 1 }))"
+    );
+    await expect.poll(() => dialog.textContent()).toContain('Tick what to apply to “Bolder”, the branch open in the chat.');
+    expect(await said.textContent()).toContain('to apply them to “Bolder” with the rest');
+    expect(await dialog.getByRole('checkbox', { name: 'FAQ' }).isChecked()).toBe(true);
+
+    // Another branch opened in the chat while Apply is under way: the answer says what happened, not the switch.
+    await expect.poll(() => dialog.locator('[data-adopt-apply]').isDisabled()).toBe(false);
+    await page.evaluate('void (window.__adopted = new Promise((r) => (window.__finish = r)))');
+    await dialog.locator('[data-adopt-apply]').click();
+    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(1);
+    await page.evaluate("window.store.setState({ conversation: window.__open('c_root') })");
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_root');
+    expect(await dialog.count()).toBe(1);
+    expect(await page.evaluate('window.store.getState().toasts.map((t) => t.text)')).not.toContain(
+      'Another conversation is open in the chat now, so nothing was applied.'
+    );
+    await page.evaluate("window.__finish({ ok: false, stale: true, message: 'That changed since it was compared.' })");
+    // Refused, it closes then, saying nothing was applied: the ticks are never applied to the other branch.
+    await dialog.waitFor({ state: 'detached' });
+    await expect
+      .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('Another conversation is open in the chat now, so nothing was applied.');
+    expect(await page.evaluate('window.__adopts.length')).toBe(1);
+
+    // A Use menu open as the chat opens another branch closes: what it offers named the branch open before.
+    await page.evaluate("window.store.setState({ conversation: window.__open('c_bold') })");
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    const useMenu = page.getByRole('menu', { name: 'Use “Coastal”' });
+    await useMenu.waitFor();
+    await page.evaluate("window.store.setState({ conversation: window.__open('c_root') })");
+    await useMenu.waitFor({ state: 'hidden' });
+    await page.evaluate("window.store.setState({ conversation: window.__open('c_bold') })");
+
+    // With nothing between them at all, it says so, naming both.
+    await page.evaluate(
+      `window.__review = ${JSON.stringify({ ...review, diff: { ...review.diff, globalCss: undefined }, wholeOnly: [] })}`
+    );
+    dialog = await choose();
+    await dialog.getByText('Nothing to apply: “Bolder” already has the design of “Coastal”.').waitFor();
   });
 });

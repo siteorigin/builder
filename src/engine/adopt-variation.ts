@@ -12,14 +12,16 @@
  */
 import type { AssetRecord, ComponentDefinition, GraphNode, PageDoc, ProjectState, StylePreset, TokenDef, TokensDoc } from '@shared/types';
 import { linkedIds, MAX_STYLE_PRESETS, presetById, sitePresets } from '@shared/element-presets';
-import { otherThemeRefusal, type VariationPick } from '@shared/variation-adopt';
+import { otherThemeRefusal, pickedAnything, type VariationPick, type WholeOnlyChange, type WholeOnlyKind } from '@shared/variation-adopt';
 import { sameValue } from '@shared/same';
 import { findEntry } from '@shared/collections';
+import { redirectRecords } from '@shared/redirects';
 import { fontStackEntries, isGenericEntry, projectFontFamilies, stackEntryName } from '@shared/fonts';
 import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
 import { tokenVarIndex, type TokenVarTarget } from '@shared/token-refs';
 import { defFile } from '@shared/component-paths';
-import { fail, subtreeIds } from './tree';
+import { EngineError, fail, subtreeIds } from './tree';
+import { sameValue as sameJson } from './restore';
 import { clone } from './install';
 import { isDocumentLink, own } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
@@ -69,6 +71,164 @@ export function adoptWhole(current: ProjectState, source: ProjectState): Project
 
 /** The site's Site visibility settings (#2618): who can see it, its password, its holding page and search listing. */
 const SITE_VISIBILITY = ['visibility', 'password', 'holdingPage', 'noindex'] as const;
+
+/**
+ * What applying `source`'s whole design to `current` changes that picking everything Choose changes offers of it
+ * (`offered`, shared/variation-adopt.ts offeredPick) does not (#5407): the site as adoptWhole leaves it compared with
+ * the site as adoptPicked leaves it with all of that ticked, so whatever picked items bring with them (their components,
+ * media and styles, their place among the pages, the old addresses kept working for them) never counts. The pages and
+ * styles the list offers are never named here, whether or not they can be taken.
+ *
+ * When they can't all be taken together, the pages alone are; when those can't be either (one using a component that
+ * is different here, say), what an offered page could bring can't be told from what only the whole design brings, so
+ * that is left out and the rest named (a component or image changed or taken away, the shared header, the settings),
+ * and the list's own rows say why theirs can't be taken. The pick is adoptPicked's
+ * alone: what applying also checks of the site as a whole (a link to a section, a project that loads) the list says as
+ * each item is ticked.
+ */
+export function wholeOnlyChanges(
+  current: ProjectState,
+  source: ProjectState,
+  offered: VariationPick,
+  opts: AdoptOptions = {}
+): WholeOnlyChange[] {
+  const whole = adoptWhole(current, source);
+  // Everything offered, as the author would tick it all; else its pages without its styles (a style that can't be taken
+  // away here, say). Each pick copies the whole site, so there are never more than these two.
+  let picked = current;
+  const pick = (p: VariationPick) => {
+    try {
+      picked = adoptPicked(current, source, p, 'the variation', opts).state;
+      return true;
+    } catch (e) {
+      if (e instanceof EngineError) return false;
+      throw e;
+    }
+  };
+  const hasStyles = !!(offered.tokens?.length || offered.colorScheme);
+  const took =
+    !pickedAnything(offered) || pick(offered)
+      ? 'all'
+      : hasStyles && offered.pages?.length && pick({ pages: offered.pages })
+        ? 'pages'
+        : null;
+  // With the styles not taken, what they or a refused page would bring (a font in the library, a component) can't be
+  // told from what only the whole design adds, so only what the site has that the branch changes or takes away is named.
+  // Refused, so is what placing an offered page does: a new one regroups the whole list of pages, and one that moves or
+  // is new keeps the old addresses working that it leaves (as do those published there before it), and takes over the
+  // address it is at.
+  const listed = new Set(offered.pages ?? []);
+  const mine = (record: Record<string, unknown> | undefined, id: string) => took === 'all' || !!own(record ?? {}, id);
+  const routeIn = (s: ProjectState, id: string) => {
+    const route = own(s.pages, id)?.route;
+    return typeof route === 'string' ? route.toLowerCase() : null;
+  };
+  const placesNew = [...listed].some((id) => !own(current.pages, id));
+  const claimed = new Set([...listed].flatMap((id) => routeIn(whole, id) ?? []));
+  const touched = new Set([...claimed, ...[...listed].flatMap((id) => routeIn(current, id) ?? [])]);
+  // As documents, whatever order a record's keys were made or read in: a collection read back from History lists its
+  // entries by file, the open site in the order they were made.
+  const differs = (a: unknown, b: unknown) => !sameJson(a ?? null, b ?? null);
+  const out: WholeOnlyChange[] = [];
+  const add = (kind: WholeOnlyKind, names?: string[]) => out.push(names?.length ? { kind, names } : { kind });
+  /** The IDs of two records whose entries differ (or that `also` says do), each kept by `keep`, with each one's name. */
+  const changed = <T>(
+    a: Record<string, T> = {},
+    b: Record<string, T> = {},
+    name: (v: T, id: string) => string,
+    keep: (id: string) => boolean = () => true,
+    also: (id: string) => boolean = () => false
+  ) =>
+    [...new Set([...Object.keys(b), ...Object.keys(a)])]
+      .filter((id) => keep(id) && (differs(own(a, id), own(b, id)) || also(id)))
+      .map((id) => name((own(b, id) ?? own(a, id)) as T, id));
+
+  const { shell: shellA, globalCss: cssA, pageOrder: orderA, themeId: themeA, redirects: _a, ...siteA } = picked.site;
+  const { shell: shellB, globalCss: cssB, pageOrder: orderB, themeId: themeB, redirects: _b, ...siteB } = whole.site;
+  if (differs(shellA?.header, shellB?.header)) add('header');
+  if (differs(shellA?.footer, shellB?.footer)) add('footer');
+  if ((cssA ?? '') !== (cssB ?? '')) add('globalCss');
+  // The theme and its release. A component's pin goes with its definition (a picked one brings it), so it is told there.
+  const release = (lock: ProjectState['themeLock'] | undefined) => lock && { ...lock, components: undefined };
+  const otherTheme = themeA !== themeB || differs(release(picked.themeLock), release(whole.themeLock));
+  if (otherTheme) add('theme');
+  // On another theme, its styles go with it. Otherwise the style settings no row offers (motion, the style variation the
+  // site was set from, how fonts load), and the styles themselves when every one the list offers was taken: those that
+  // couldn't be are the list's to explain.
+  if (!otherTheme) {
+    const settings = (t: TokensDoc) => ({ motion: t.motion, variation: t.variation, fontDisplay: t.fontDisplay });
+    const values = ({ motion: _m, variation: _v, fontDisplay: _f, ...rest }: TokensDoc) => rest;
+    if (
+      differs(settings(picked.tokens), settings(whole.tokens)) ||
+      (took === 'all' && differs(values(picked.tokens), values(whole.tokens)))
+    )
+      add('styles');
+  }
+  const pins = (s: ProjectState) => s.themeLock?.components ?? {};
+  const components = changed(
+    picked.components,
+    whole.components,
+    (d, id) => str(d?.name) || id,
+    (id) => mine(current.components, id),
+    (id) => differs(own(pins(picked), id), own(pins(whole), id))
+  );
+  if (components.length) add('components', components);
+  const collections = changed(picked.collections, whole.collections, (c, id) => str(c?.settings?.name) || id);
+  if (collections.length) add('collections', collections);
+  const media = changed(
+    picked.assets?.assets,
+    whole.assets?.assets,
+    (a, id) => str(a?.name) || id,
+    (id) => mine(current.assets?.assets, id)
+  );
+  if (media.length || differs({ ...picked.assets, assets: null }, { ...whole.assets, assets: null })) add('media', media);
+  // Pages the list offers are taken whole when picked, so only the others' own settings (their search and sharing
+  // details, a page that hides the header) are changed by the whole design alone.
+  const settled = (p: PageDoc | undefined) => p && { ...p, translationReview: undefined };
+  const pageSettings = Object.keys(whole.pages)
+    .filter((id) => !listed.has(id) && own(picked.pages, id) && differs(settled(picked.pages[id]), settled(whole.pages[id])))
+    .map((id) => pageLabel(whole.pages[id]));
+  if (pageSettings.length) add('pageSettings', pageSettings);
+  const both = (id: string) => !!own(picked.pages, id) && !!own(whole.pages, id);
+  if ((took || !placesNew) && differs((orderA ?? []).filter(both), (orderB ?? []).filter(both))) add('pageOrder');
+  const removed = Object.keys(picked.pages)
+    .filter((id) => !own(whole.pages, id))
+    .map((id) => pageLabel(picked.pages[id]));
+  if (removed.length) add('removedPages', removed);
+  // The old addresses each keeps working, as the website gets them: one a picked page leaves is kept for it in the site's
+  // redirects, where the whole design keeps it through what the site has published, and the two are one. A folder's
+  // address is one whatever its case, as the website keeps them; a file's is as it is spelled.
+  const kept = (s: ProjectState) =>
+    new Set(
+      redirectRecords(s)
+        .filter(
+          (r) =>
+            !!took ||
+            !(
+              (r.from.endsWith('/') && claimed.has(r.from.toLowerCase())) ||
+              (!r.custom && ((r.pageId && listed.has(r.pageId)) || (r.from.endsWith('/') && touched.has(r.from.toLowerCase()))))
+            )
+        )
+        .map((r) =>
+          JSON.stringify(
+            Object.entries({ ...r, from: r.from.endsWith('/') ? r.from.toLowerCase() : r.from })
+              .filter(([, v]) => v !== undefined)
+              .sort(([a], [b]) => (a < b ? -1 : 1))
+          )
+        )
+    );
+  const [keptA, keptB] = [kept(picked), kept(whole)];
+  const redirects = keptA.size !== keptB.size || [...keptB].some((r) => !keptA.has(r));
+  if (redirects || differs(siteA, siteB)) add('settings');
+  if (differs(picked.sources, whole.sources)) add('sources');
+  if (differs(picked.authors, whole.authors)) add('authors');
+  return out;
+}
+
+/** A page's name for the list, whatever a document damaged by hand holds. */
+const pageLabel = (p: PageDoc) => str(p?.title) || str(p?.route) || 'Untitled page';
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 /** What adopting picked items may be told of the variation beyond its documents. */
 export interface AdoptOptions {
@@ -507,6 +667,11 @@ function takeComponent(ctx: Ctx, def: ComponentDefinition) {
     );
   ctx.next.components[def.id] = clone(def);
   ctx.carried.components.add(def.id);
+  // A theme component comes with its pin (#5407): the release it came from and the hash a theme update tells a
+  // changed copy by. Only from the site's own theme: another's pin means nothing here.
+  const pin = ctx.source.site.themeId === ctx.next.site.themeId ? own(ctx.source.themeLock?.components ?? {}, def.id) : undefined;
+  if (pin && !own(ctx.next.themeLock.components, def.id))
+    ctx.next.themeLock = { ...ctx.next.themeLock, components: { ...ctx.next.themeLock.components, [def.id]: clone(pin) } };
 }
 
 /**

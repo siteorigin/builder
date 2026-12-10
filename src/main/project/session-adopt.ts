@@ -12,13 +12,14 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
-import { adoptPicked, adoptWhole } from '@engine/adopt-variation';
+import { adoptPicked, adoptWhole, wholeOnlyChanges } from '@engine/adopt-variation';
 import { EngineError } from '@engine/tree';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { sameValue } from '@shared/same';
 import {
   MAX_PICKED,
   VARIATION_STALE,
+  offeredPick,
   type AdoptVariationResult,
   type VariationCarried,
   type VariationReview,
@@ -114,11 +115,15 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
     const read = await branchDesign(session, head);
     if (!read.ok) return { ok: false, message: unreadable(read.message) };
     const diff = diffDesign(sideOf(session.state), sideOf(read.state, read.themeTokens));
+    const otherTheme = read.state.site.themeId !== session.state.site.themeId;
+    // What only the whole design changes, so the list never says there is nothing to apply while the designs differ.
+    const wholeOnly = wholeOnlyChanges(session.state, read.state, offeredPick(diff, otherTheme), { themeTokens: read.themeTokens });
     return {
       ok: true,
       stamp: { conversationId, into, head, revision: session.revision },
       diff,
-      ...(read.state.site.themeId !== session.state.site.themeId ? { otherTheme: true as const } : {})
+      ...(otherTheme ? { otherTheme: true as const } : {}),
+      wholeOnly
     };
   }, false);
 }

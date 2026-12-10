@@ -6,12 +6,21 @@
 import {
   DESIGN_DOMAINS,
   type DesignDiff,
+  type ComponentChange,
   type DesignDomain,
   type PageChange,
   type SectionChange,
   type TokenChange
 } from '@shared/design-diff';
-import { pickablePages, pickableSections, pickableTokens, type VariationCarried, type VariationPick } from '@shared/variation-adopt';
+import {
+  pickablePages,
+  pickableSections,
+  pickableTokens,
+  type VariationCarried,
+  type VariationPick,
+  type WholeOnlyChange,
+  type WholeOnlyKind
+} from '@shared/variation-adopt';
 
 /** What each kind of style is called in the list. */
 export const DOMAIN_LABELS: Record<DesignDomain, string> = {
@@ -78,6 +87,120 @@ export function adoptRows(diff: DesignDiff): { styles: StyleGroup[]; pages: Page
       removed: page.change === 'modified' ? page.sections.filter((s) => s.change === 'removed') : []
     }))
   };
+}
+
+/** A count with its noun, one or many: `1 edit`, `3 edits`. */
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A property's or variant axis's name as words: `ctaLabel` is `cta label`. */
+const words = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/** Up to two names and how many more: `heading and image`, `heading, image and 3 more`. */
+function few(names: string[], total = names.length): string {
+  const shown = names.slice(0, total > 2 ? 2 : total);
+  return total > shown.length ? `${shown.join(', ')} and ${total - shown.length} more` : listed(shown);
+}
+
+/**
+ * What changed in a section the list offers (#5407), in a few words, so sections that share a name (“Section”, “Hero”)
+ * can be told apart: what of the placement it is changed (its properties by name, its variant, its styles), the
+ * components changed inside it by name, and how many other edits (text, images, styles). A move isn't said: picked on
+ * its own, a section's changes apply where it is here. Null for a section the review says nothing more of.
+ */
+export function sectionHint(sec: SectionChange): string | null {
+  const parts: string[] = [];
+  // A section that is one placed component is told by what changed of that placement, never by its own name again.
+  const own = sec.components.find((c) => c.id === sec.id);
+  if (own && own.change === 'modified') {
+    const props = own.props ?? [];
+    const choices = own.variantChoices ?? [];
+    // Its label is the section's own, so a swap is said as one.
+    if (own.replaced) parts.push('component replaced');
+    // One property's words, as it now reads, tell two sections with the same change apart.
+    const said = props.length === 1 && !own.moreProps ? /^"(.+)"$/.exec(props[0].after ?? '')?.[1] : undefined;
+    if (said) parts.push(`${words(props[0].name)} now “${said}”`);
+    else if (props.length)
+      parts.push(
+        `${few(
+          props.map((p) => words(p.name)),
+          props.length + (own.moreProps ?? 0)
+        )} changed`
+      );
+    else if (choices.length) parts.push(`${few(choices.map((c) => words(c.name)))} changed`);
+    else if (own.variants) parts.push('variant changed');
+    else if (own.styles) parts.push('styles changed');
+    else if (own.settings) parts.push('settings changed');
+  }
+  const inner = sec.components.filter((c) => c !== own);
+  const named = (pick: (c: ComponentChange) => boolean) => [...new Set(inner.filter(pick).map((c) => c.label))];
+  // Come from another section of the page with nothing of its own changed.
+  const onlyMoved = (c: ComponentChange) => !!c.moved && !c.props?.length && !c.variants && !c.styles && !c.settings && !c.replaced;
+  for (const [names, verb] of [
+    [named((c) => c.change === 'added'), 'added'],
+    [named((c) => c.change === 'modified' && !onlyMoved(c)), 'changed'],
+    [named((c) => c.change === 'modified' && onlyMoved(c)), 'moved here'],
+    [named((c) => c.change === 'removed'), 'removed']
+  ] as const)
+    if (names.length) parts.push(`${few(names)} ${verb}`);
+  if (sec.edits) parts.push(parts.length ? counted(sec.edits, 'other edit', 'other edits') : counted(sec.edits, 'edit', 'edits'));
+  if (!parts.length) return null;
+  const text = parts.join(', ');
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+/** Names in quotes, in a sentence. */
+const quotedList = (names: string[]) => listed(names.map((n) => `“${n}”`));
+/** `the “A” page`, `the “A” and “B” pages`. */
+const namedKind = (names: string[] | undefined, one: string, many: string, none: string) =>
+  !names?.length ? none : names.length === 1 ? `the “${names[0]}” ${one}` : `the ${quotedList(names)} ${many}`;
+
+/** What only the whole design changes, as a sentence's two lists: what it changes, and the pages it removes. */
+function wholeOnlyParts(changes: readonly WholeOnlyChange[]): { changes: string[]; removes: string[] } {
+  const of = (kind: WholeOnlyKind) => changes.find((c) => c.kind === kind);
+  const out: string[] = [];
+  const header = !!of('header');
+  const footer = !!of('footer');
+  if (header || footer) out.push(header && footer ? 'the shared header and footer' : header ? 'the shared header' : 'the shared footer');
+  if (of('globalCss')) out.push('the custom CSS');
+  if (of('theme')) out.push('the theme');
+  if (of('styles')) out.push('style settings');
+  const components = of('components');
+  if (components) out.push(namedKind(components.names, 'component', 'components', 'components'));
+  const collections = of('collections');
+  if (collections) out.push(namedKind(collections.names, 'collection', 'collections', 'collections'));
+  const media = of('media');
+  if (media) out.push(media.names?.length ? `${quotedList(media.names)} in the media library` : 'the media library');
+  const pageSettings = of('pageSettings');
+  if (pageSettings) out.push(`the settings of ${namedKind(pageSettings.names, 'page', 'pages', 'some pages')}`);
+  if (of('pageOrder')) out.push('the order of the pages');
+  if (of('settings')) out.push('site settings');
+  if (of('sources')) out.push('external data sources');
+  if (of('authors')) out.push('author profiles');
+  const removed = of('removedPages');
+  return { changes: out, removes: removed ? [namedKind(removed.names, 'page', 'pages', 'pages')] : [] };
+}
+
+/**
+ * What the list says of what only applying variation `from`'s whole design changes (#5407), with `into` the branch it
+ * would apply to: beside the changes it offers (`alone` false), or in place of them when it offers none. Null when
+ * picking can take all of it.
+ */
+export function wholeOnlyMessage(from: string, into: string, changes: readonly WholeOnlyChange[], alone: boolean): string | null {
+  const parts = wholeOnlyParts(changes);
+  if (!parts.changes.length && !parts.removes.length) return null;
+  // Every kind, never cut short: they are what the author decides on.
+  const all = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+  const changesText = parts.changes.length ? `changes ${all(parts.changes)}` : '';
+  const removesText = parts.removes.length ? `removes ${parts.removes[0]}` : '';
+  const what = changesText && removesText ? `${changesText}, and ${removesText}` : changesText || removesText;
+  return alone
+    ? `Nothing here can be picked on its own: “${from}” ${what}. To apply those changes to “${into}”, choose Apply whole design… in its Use menu.`
+    : `“${from}” also ${what}. Those changes can’t be picked here: to apply them to “${into}” with the rest, choose Apply whole design… in its Use menu.`;
 }
 
 /** What the author has ticked: styles by ID, the palettes, pages by ID, and sections by sectionKey. */
