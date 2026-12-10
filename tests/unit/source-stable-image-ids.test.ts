@@ -320,6 +320,8 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     const wrapped = (outer: string) =>
       key({ id: '1', name: 'A', img: { id: outer, asset: { id: 'a1', url: attachment('attW', 1).url, etag: 'e1' } } });
     expect(wrapped('w1')).not.toBe(wrapped('w2'));
+    // An ID that is itself a signed address is the same ID at every read.
+    expect(wrapped(notionFile('file-w', 2).file.url)).toBe(wrapped(notionFile('file-w', 1).file.url));
     const bare = (etag: string, read = 1) => key({ id: '1', name: 'A', img: { url: notionFile('file-b', read).file.url, etag } });
     expect(bare('e1', 2)).toBe(bare('e1', 1));
     expect(bare('e2')).not.toBe(bare('e1'));
