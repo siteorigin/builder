@@ -33,6 +33,7 @@ import { ColorTextInput } from './ColorTextInput';
 import { GradientEditor, type GradientHandle } from './GradientEditor';
 import { DraftInput, openMenus, Segmented } from './ui';
 import { Tooltip } from './Tooltip';
+import { placeColorPop, popoverRoom } from '../lib/popover-room';
 
 const LANDED_MS = 500; // how long a pick stays in flight after its save succeeds: the saved value arrives meanwhile (a save that changes nothing never sends one)
 /** A backstop for a pick whose save never reports back (the owner's `onPick` returns nothing to wait on): the swatch then goes back to the saved color. */
@@ -462,7 +463,8 @@ function ColorPopover({
     };
   }, []);
 
-  // Under the swatch, flipped above when the window has no room below, kept 8px inside it, and following the swatch as its panel scrolls.
+  // Under the swatch, flipped above when there is no room below, kept inside the editor's workspace (clear of the
+  // toolbar, the status bar and the rails, #5221), and following the swatch as its panel scrolls.
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
@@ -470,19 +472,11 @@ function ColorPopover({
       const a = anchor.getBoundingClientRect();
       // Gone, hidden, or turned read-only under it (someone else in a live session edits it now, #4647): closed.
       if (!anchor.isConnected || (!a.width && !a.height) || anchor.closest('[inert]')) return close.current(false);
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      const below = a.bottom + 6;
-      const fitsBelow = below + h <= innerHeight - 8;
-      const fitsAbove = a.top - 6 - h >= 8;
-      let top = fitsBelow ? below : fitsAbove ? a.top - 6 - h : Math.max(8, Math.min(a.top - 12, innerHeight - 8 - h));
-      let left = Math.max(8, Math.min(a.left, innerWidth - 8 - w));
-      // Neither below nor above: beside it (to its left in the right-hand dock), so the swatch stays in sight.
-      if (!fitsBelow && !fitsAbove) {
-        if (a.left - 8 - w >= 8) left = a.left - 8 - w;
-        else if (a.right + 8 + w <= innerWidth - 8) left = a.right + 8;
-        else top = Math.max(8, Math.min(below, innerHeight - 8 - h));
-      }
+      const room = popoverRoom(anchor);
+      // Taller than the room (the site's colours shown in a short window): it scrolls inside, never over the chrome.
+      const tall = `${Math.max(0, room.bottom - room.top)}px`;
+      if (el.style.maxHeight !== tall) el.style.maxHeight = tall;
+      const { left, top } = placeColorPop(a, { w: el.offsetWidth, h: el.offsetHeight }, room);
       setAt((p) => (p && p.left === left && p.top === top ? p : { left, top }));
     };
     place();
