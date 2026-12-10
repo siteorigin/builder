@@ -60,7 +60,7 @@ const send = (res: ServerResponse, body: unknown, headers: Record<string, string
 async function run(
   req: Partial<SyncRequest> & Pick<SyncRequest, 'adapter' | 'config'>,
   env: { contentful?: string; sanity?: string } = {}
-): Promise<SyncReply> {
+): Promise<SyncReply & { fetched: string[] }> {
   const fetched: string[] = [];
   const reply = await runSync(
     { id: 1, secrets: {}, known: {}, ...req },
