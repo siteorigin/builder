@@ -82,6 +82,14 @@ type RawNode = {
 /** Containers, by Webflow's node type: the ones that lay their children out in a line are Rows. */
 const STACKS = new Set(['Section', 'Container', 'Block', 'DivBlock', 'VFlex', 'Grid', 'Layout', 'Cell', 'Column', 'RichText', 'ListItem']);
 const ROWS = new Set(['Row', 'Columns', 'HFlex']);
+/**
+ * How Webflow's own flex layouts place their children before a class says otherwise: at the start, an H Flex's on one
+ * line. A Row in Builder starts centred and wrapping, so an H Flex says so; a class's own alignment or wrap wins.
+ */
+const FLEX_LAYOUTS: Record<string, Record<string, StyleValue>> = {
+  HFlex: { align: 'start', wrap: false },
+  VFlex: { align: 'start' }
+};
 /** Inline types whose text joins the line of text around them. */
 const INLINE = new Set(['Span', 'Strong', 'Emphasis', 'Superscript', 'Subscript', 'InlineCode', 'LineBreak', 'Link']);
 const EMBEDS = new Set([
@@ -216,8 +224,9 @@ export function readWebflow(input: unknown): WebflowReading {
     return looks.get(id);
   };
   const styled = (n: RawNode, kind: WebflowStyleKind): Styled => {
-    const look = lookOf(n);
-    const styles = look ? stylesFor(kind, look.styles) : {};
+    const t = typeOf(n);
+    const own = kind === 'element' && Object.hasOwn(FLEX_LAYOUTS, t) ? FLEX_LAYOUTS[t] : {};
+    const styles = stylesFor(kind, { ...own, ...lookOf(n)?.styles });
     return Object.keys(styles).length ? { styles } : {};
   };
   /** An Image's picture: the address it shows, or its asset's, by the asset ID Designer gives it. */

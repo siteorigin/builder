@@ -889,3 +889,31 @@ describe('inserting a pasted section’s styles and pictures (#5389)', () => {
     expect(all).toMatch(/column-gap:\s*24px/);
   });
 });
+
+describe('Webflow’s own flex layouts (#5389)', () => {
+  it('lays an H Flex’s children out at the start on one line, and a V Flex’s at the start, unless the class says otherwise', () => {
+    const r = readWebflow(
+      payload(
+        [
+          el('s', 'Section', ['h', 'v', 'c']),
+          el('h', 'HFlex', ['t1'], { tag: 'div' }),
+          el('v', 'VFlex', ['t2'], { tag: 'div' }),
+          { ...el('c', 'HFlex', ['t3'], { tag: 'div' }), classes: ['centred'] },
+          text('t1', 'One'),
+          text('t2', 'Two'),
+          text('t3', 'Three')
+        ],
+        { styles: [{ _id: 'centred', name: 'Centred', comb: '', styleLess: 'display: flex; align-items: center; flex-wrap: wrap;' }] }
+      )
+    );
+    if (!r.ok) throw new Error(r.error);
+    const [h, v, c] = (r.blocks[0] as Extract<WebflowBlock, { kind: 'container' }>).children;
+    expect(h).toMatchObject({ primitive: 'row', styles: { align: 'start', wrap: false } });
+    expect(v).toMatchObject({ primitive: 'stack', styles: { align: 'start' } });
+    expect(c).toMatchObject({ primitive: 'row', styles: { layout: 'row', align: 'center', wrap: true } });
+    const { state, owner, at } = homePage();
+    const out = applyOperations(state, webflowOps(state, at, r.blocks, 'n_webflowroot'));
+    const row = out.state.pages[owner.id].nodes[(out.state.pages[owner.id].nodes.n_webflowroot as ElementNode).children[0]] as ElementNode;
+    expect(row.styles?.base).toMatchObject({ layout: 'row', align: 'start', wrap: false });
+  });
+});
