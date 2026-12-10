@@ -2123,6 +2123,14 @@ function ThemedSiteStyles() {
   const onFrameFocus = useCallback((e: React.FocusEvent) => {
     focusedTab.current = (e.target as HTMLElement).getAttribute('role') === 'tab' ? (e.target as HTMLElement) : null;
   }, []);
+  // Focus that leaves a tab while it is still in the panel (for another control, or for nowhere, as a click on the canvas
+  // takes it) forgets it, so a later change of theme never pulls focus back into the strip.
+  const onFrameBlur = useCallback((e: React.FocusEvent) => {
+    const tab = e.target as HTMLElement;
+    setTimeout(() => {
+      if (focusedTab.current === tab && tab.isConnected && document.activeElement !== tab) focusedTab.current = null;
+    });
+  }, []);
   useLayoutEffect(() => {
     const gone = focusedTab.current;
     if (!gone || gone.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
@@ -4119,7 +4127,7 @@ function ThemedSiteStyles() {
 
   return (
     <SayContext.Provider value={say}>
-      <div ref={frameRef} className="side-panel-view ss-frame" onFocus={onFrameFocus}>
+      <div ref={frameRef} className="side-panel-view ss-frame" onFocus={onFrameFocus} onBlur={onFrameBlur}>
         <div className="sr-only" role="status" aria-live="polite">
           {contrastStatus}
         </div>
