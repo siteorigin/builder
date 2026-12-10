@@ -6,6 +6,7 @@ import { originOf } from '@shared/component-lineage';
 import { catalogueRole, definitionRole } from '@engine/insert-role';
 import { catalogueDefinition } from '@engine/install';
 import { placementInline } from '@engine/semantic-tags';
+import { WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { newId } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
@@ -28,7 +29,13 @@ export type ComponentCapture =
  */
 export class AppClipboard {
   private asked = 0;
-  private held: { seq: number; copy: HeldCopy; capture?: ComponentCapture } | null = null;
+  private held: { seq: number; copy: HeldCopy; stamp: Promise<string | null>; capture?: ComponentCapture } | null = null;
+
+  /**
+   * `stampNow`: the stamp of the Webflow copy on the system clipboard now (webflow-clipboard.ts), taken as each Copy is
+   * asked for, so a Paste in an editor loaded since can still tell a Webflow copy made after it (#5387).
+   */
+  constructor(private readonly stampNow: () => Promise<string | null> = () => Promise.resolve(null)) {}
 
   /**
    * Take a Copy in its place in line: `run` takes it, and `toHold` says what of its answer to hold (null when it was
@@ -40,12 +47,16 @@ export class AppClipboard {
     capture?: (answer: R) => ComponentCapture | undefined
   ): Promise<R> {
     const seq = ++this.asked;
+    // As it is asked for, not once it is taken: a Webflow copy made meanwhile is newer than this Copy.
+    const stamp = Promise.resolve()
+      .then(this.stampNow)
+      .catch(() => WEBFLOW_UNREAD);
     const answer = await run();
     const copy = toHold(answer);
     // One asked for after this one, and held already, stays.
     if (copy && !(this.held && this.held.seq > seq)) {
       const kept = capture?.(answer);
-      this.held = { seq, copy, ...(kept ? { capture: kept } : {}) };
+      this.held = { seq, copy, stamp, ...(kept ? { capture: kept } : {}) };
     }
     return answer;
   }
@@ -53,6 +64,12 @@ export class AppClipboard {
   /** What is held now, if anything. */
   get(): HeldCopy | null {
     return this.held?.copy ?? null;
+  }
+
+  /** What is held now, with the stamp of the Webflow copy on the system clipboard when it was asked for (#5387). */
+  async getStamped(): Promise<(HeldCopy & { stamp: string | null }) | null> {
+    const held = this.held;
+    return held ? { ...held.copy, stamp: await held.stamp } : null;
   }
 
   /** The component copy `id`, with what it captured, while it is the one held (#3475); null once anything else is. */

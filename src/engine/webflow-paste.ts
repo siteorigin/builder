@@ -48,6 +48,14 @@ export const WEBFLOW_LIMITS = {
   name: 60
 } as const;
 
+/** Why a payload larger than its characters allow isn't pasted. */
+export const WEBFLOW_TOO_LARGE = 'The copied Webflow content is too large to paste. Copy a smaller part of the page.';
+/**
+ * The stamp of a system clipboard that couldn't be read, or didn't answer in time, for ⌘V on the canvas (#5387): never a
+ * payload's stamp (those are hex). A Copy in the editor that took it stays the newer copy, as ⌘V had it before.
+ */
+export const WEBFLOW_UNREAD = 'unread';
+
 /** The base styles of an element's class that its kind takes, by Builder style ID (engine/webflow-styles). */
 type Styled = { styles?: Record<string, StyleValue> };
 
@@ -157,8 +165,7 @@ const refuse = (error: string): WebflowReading => ({ ok: false, error });
 export function readWebflow(input: unknown): WebflowReading {
   let data = input;
   if (typeof input === 'string') {
-    if (input.length > WEBFLOW_LIMITS.chars)
-      return refuse('The copied Webflow content is too large to paste. Copy a smaller part of the page.');
+    if (input.length > WEBFLOW_LIMITS.chars) return refuse(WEBFLOW_TOO_LARGE);
     try {
       data = JSON.parse(input);
     } catch {

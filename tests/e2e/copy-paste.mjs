@@ -2,10 +2,12 @@
 // pointer alone and pasted onto Contact; ⌘V works the instant the toolbar's page switcher or the command menu has
 // picked the page (focus is left on the switcher, outside every control the shortcut used to listen to); the same
 // items are in the chip's More actions, the Layers menu, the Inspector's actions and the command menu, Paste unavailable
-// until something is copied; and a section can be pasted inside a component edited everywhere.
+// until something is copied; and a section can be pasted inside a component edited everywhere. A section copied in
+// Webflow's Designer pastes with ⌘V from the canvas and the page, unless a Copy made here since is newer (#5387).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('copy-paste');
 const { app, win, errors } = await launch(WORK);
@@ -411,6 +413,110 @@ await eventually(async () =>
 assert.equal(await definitionCount(), definitionsBefore, 'and no new definition');
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gallery'), []));
+
+step('⌘V adds a section copied in Webflow’s Designer, from the canvas and from the page, and a Copy made here since wins (#5387)');
+// What a browser puts on the clipboard as Designer copies a section: its JSON in Chromium's web custom data, beside plain
+// text (unit/fixtures/webflow). The author's clipboard, every kind it holds, is kept in the app's main process and put back
+// afterwards.
+const PICKLED = readFileSync(new URL('../unit/fixtures/webflow/designer-section.web-custom-data.bin', import.meta.url)).toString('base64');
+await app.evaluate(async ({ clipboard }) => {
+  const kinds = async (item) =>
+    Object.fromEntries(
+      (
+        await Promise.all(
+          item.types.map((t) =>
+            item.getType(t).then(
+              (v) => [t, v],
+              () => null
+            )
+          )
+        )
+      ).filter(Boolean)
+    );
+  // Electron 45's clipboard answers asynchronously. A snapshot that can't be taken leaves the text to put back.
+  globalThis.__clipboardBefore = {
+    text: await clipboard.readText().catch(() => ''),
+    items: await clipboard.read().then(
+      (items) => Promise.all(items.map(kinds)),
+      () => null
+    )
+  };
+});
+const copyInWebflow = () =>
+  app.evaluate(async ({ clipboard, ClipboardItem }, bytes) => {
+    const name =
+      { darwin: 'org.chromium.web-custom-data', win32: 'Chromium Web Custom MIME Data Format' }[process.platform] ??
+      'chromium/x-web-custom-data';
+    await clipboard.write([
+      new ClipboardItem({
+        [`electron application/osclipboard;format="${name}"`]: new Blob([Buffer.from(bytes, 'base64')]),
+        'text/plain': 'Webflow section'
+      })
+    ]);
+  }, PICKLED);
+/** How many times the page called `title` holds the Designer section's heading. */
+const webflowOn = (title) =>
+  win.evaluate(async (t) => {
+    const s = await window.builder.project.snapshot();
+    const p = Object.values(s.state.pages).find((x) => x.title === t);
+    return Object.values(p.nodes).filter((n) => n.kind === 'text' && n.text === 'Gardens that grow with you').length;
+  }, title);
+const site = win.frameLocator('.frame-box iframe');
+try {
+  await site.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
+  await copyInWebflow();
+  // A section picked on the page, then the canvas focused: ⌘V is the canvas's.
+  await clickPreview(win, site.locator('main h1, main h2').first());
+  await win.locator('.canvas').first().focus();
+  await eventually(async () =>
+    assert.equal(await win.evaluate(() => !!document.activeElement?.classList.contains('canvas')), true, 'the canvas has the keyboard')
+  );
+  await win.keyboard.press(`${MOD}+v`);
+  await eventually(async () => assert.equal(await webflowOn('Contact'), 1, 'the Webflow section is added from the canvas'));
+  await win.locator('.toast', { hasText: 'Added Webflow section' }).first().waitFor();
+  await win.keyboard.press(`${MOD}+z`);
+  await eventually(async () => assert.equal(await webflowOn('Contact'), 0, 'one Undo takes it back'));
+  // With the page in the preview frame focused (a window never shown keeps focus where it was on a click), its keys reach
+  // the editor only as the main process hands them on, so they are sent as native input.
+  await win.locator('.frame-box iframe').focus();
+  assert.ok(await win.evaluate(() => document.activeElement instanceof HTMLIFrameElement), 'the page has the keyboard');
+  const nativeKey = async (key) =>
+    (await app.browserWindow(win)).evaluate(
+      ({ webContents: wc }, { key, mac }) => {
+        const modifiers = [mac ? 'meta' : 'control'];
+        wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
+        wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });
+      },
+      { key, mac: process.platform === 'darwin' }
+    );
+  await nativeKey('v');
+  await eventually(async () => assert.equal(await webflowOn('Contact'), 1, 'and from the page in the preview frame'));
+  await nativeKey('z');
+  await eventually(async () => assert.equal(await webflowOn('Contact'), 0));
+  // A section copied here after the Webflow copy is the newer one: ⌘V pastes it, never the Webflow section. Layers is
+  // still open from the step before.
+  const [first] = await sectionsOn('Contact');
+  const before = await count('Contact', first);
+  await row(first).click();
+  await win.keyboard.press(`${MOD}+c`);
+  await win
+    .locator('.toast', { hasText: `Copied ${first}` })
+    .last()
+    .waitFor();
+  await win.keyboard.press(`${MOD}+v`);
+  await eventually(async () => assert.equal(await count('Contact', first), before + 1, 'the Copy made here is pasted'));
+  assert.equal(await webflowOn('Contact'), 0, 'not the older Webflow section');
+  await win.keyboard.press(`${MOD}+z`);
+  await eventually(async () => assert.equal(await count('Contact', first), before));
+} finally {
+  await app.evaluate(async ({ clipboard, ClipboardItem }) => {
+    const { text, items } = globalThis.__clipboardBefore;
+    const kept = (items ?? []).filter((kinds) => Object.keys(kinds).length);
+    if (kept.length) await clipboard.write(kept.map((kinds) => new ClipboardItem(kinds))).catch(() => clipboard.writeText(text));
+    else if (text) await clipboard.writeText(text);
+    else if (items) await clipboard.clear();
+  });
+}
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

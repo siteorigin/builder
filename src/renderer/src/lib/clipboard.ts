@@ -13,7 +13,7 @@
  * The app holds the latest Copy of either kind (main/app-clipboard.ts), so a copy of content replaces a copied
  * component and the other way round.
  */
-import type { ComponentCopy, ProjectSnapshot } from '@shared/api';
+import type { ComponentCopy, ProjectSnapshot, WebflowClipboard } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { placedPanel } from './right-rail';
@@ -43,6 +43,10 @@ import type { InsertSpec } from '@shared/insert-search';
 import { refExists, refLabel, treeFor } from '@shared/model';
 import { newId } from '@shared/ids';
 import { findParent } from '@engine/tree';
+import { WEBFLOW_TOO_LARGE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
+import { projectBlock } from './blocked';
+import { pasteWebflow } from './webflow-paste';
+import { plural } from './storage';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
  *  The open project holds the content itself, taken when it was copied, so editing or deleting the original
@@ -61,6 +65,7 @@ type ElementCopied = {
   primary: number;
   anchor: number;
   clipboardId: Promise<string | null>;
+  stamp: Promise<string | null>;
   previous: Copied | null;
   refused?: boolean;
 };
@@ -76,9 +81,11 @@ type ComponentCopied = {
   travels: boolean;
   count: 1;
   copy: Promise<ComponentCopy | null>;
+  stamp: Promise<string | null>;
   previous: Copied | null;
   refused?: boolean;
 };
+/** Either kind. `stamp`: the stamp of the Webflow copy on the system clipboard when it was copied (stampNow, #5387). */
 type Copied = ElementCopied | ComponentCopied;
 let copied: Copied | null = null;
 /** The latest copy, once its project has closed or another has opened: kept only to say why a Paste there does
@@ -199,15 +206,18 @@ export function restoreHeldCopy() {
     .then(
       (held) => {
         if (held?.kind !== 'component' || copiedSinceLoad || copied) return;
+        const { stamp, ...copy } = held;
         copied = {
           kind: 'component',
-          dir: held.dir,
-          projectId: held.projectId,
-          definitionId: held.definitionId,
-          label: held.label,
-          travels: !held.stays,
+          dir: copy.dir,
+          projectId: copy.projectId,
+          definitionId: copy.definitionId,
+          label: copy.label,
+          travels: !copy.stays,
           count: 1,
-          copy: Promise.resolve(held),
+          copy: Promise.resolve(copy),
+          // What was on the system clipboard when it was copied, as the app took it then.
+          stamp: Promise.resolve(stamp ?? null),
           previous: null
         };
         publish();
@@ -218,6 +228,16 @@ export function restoreHeldCopy() {
 
 /** The opening of the project shown now, or null while none is (or one is closing). */
 const openingNow = () => getState().snapshot?.workspaceKey || null;
+
+/**
+ * The stamp of the Webflow copy on the system clipboard now (#5387), taken as a Copy is pressed: a Paste then tells a
+ * section copied in Webflow's Designer after that Copy from one already there. Null for none; unread when the clipboard
+ * couldn't be read.
+ */
+const stampNow = (): Promise<string | null> =>
+  Promise.resolve()
+    .then(() => api.edit.webflowStamp())
+    .catch(() => WEBFLOW_UNREAD);
 
 /** The Copies and Cuts asked for while the selection is a new element waiting for its save (actions' afterEarly), in
  *  the order asked: each copies once the project has the element (true), or not at all (false). A Paste asked for
@@ -242,9 +262,13 @@ function defer(run: () => unknown): true {
 /** Copy the selected section or element (the whole section when a part of one is selected), or the sections or
  *  elements selected together in Layers; or what `plan` names (a menu's, made as it opened). False when nothing is
  *  selected to copy. */
-export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
-  // A new element selected as the canvas shows it is copied once the project has it (actions' afterEarly).
-  if (waitsForEarly()) return defer(() => copySelection());
+export function copySelection(plan: LayersPlan | null = planLayers(), stamp?: Promise<string | null>): boolean {
+  // A new element selected as the canvas shows it is copied once the project has it (actions' afterEarly), after the
+  // Webflow copy on the clipboard as it is pressed.
+  if (waitsForEarly()) {
+    const pressed = stamp ?? stampNow();
+    return defer(() => copySelection(undefined, pressed));
+  }
   if (!plan) return false;
   const g = plan.group;
   if (g.owner.kind !== 'page') {
@@ -257,7 +281,7 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
     return true;
   }
   // A menu's plan from a project that has since closed copies nothing, and leaves this project's copy as it was.
-  if (plan.snap.workspaceKey && plan.snap.workspaceKey === openingNow()) takeCopy(plan, false);
+  if (plan.snap.workspaceKey && plan.snap.workspaceKey === openingNow()) takeCopy(plan, false, stamp);
   return true;
 }
 
@@ -279,8 +303,11 @@ async function cutsSettled(): Promise<void> {
  * cutting isn't the author's to do here (a live session's guest, a version being looked at, Preview, Content mode):
  * the menus never offer it then.
  */
-export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
-  if (waitsForEarly() && cutOffered(getState())) return defer(() => cutSelection());
+export function cutSelection(plan: LayersPlan | null = planLayers(), stamp?: Promise<string | null>): boolean {
+  if (waitsForEarly() && cutOffered(getState())) {
+    const pressed = stamp ?? stampNow();
+    return defer(() => cutSelection(undefined, pressed));
+  }
   if (!plan || !cutOffered(getState())) return false;
   const why = cutRefusal(plan);
   if (why) return (toast(why, 'error'), true);
@@ -288,7 +315,7 @@ export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
   if (!snap.workspaceKey || snap.workspaceKey !== openingNow()) return true;
   const key = [snap.workspaceKey, plan.group.owner.kind, plan.group.owner.id, ...plan.group.ids].join('\n');
   if (cutting.get(key)?.entry === copied) return true;
-  const entry = takeCopy(plan, true);
+  const entry = takeCopy(plan, true, stamp);
   const mine = {
     entry,
     run: entry.clipboardId
@@ -320,8 +347,9 @@ export function cutRefusal(plan: LayersPlan): string | null {
 }
 
 /** Take a copy of `plan`'s layers into the project, as the latest copy: said once it is taken, unless it is a Cut's,
- *  which says so once its layers have gone. */
-function takeCopy(plan: LayersPlan, cut: boolean): ElementCopied {
+ *  which says so once its layers have gone. `stamp`: the Webflow copy's on the clipboard as it was pressed, when that
+ *  was before now. */
+function takeCopy(plan: LayersPlan, cut: boolean, stamp = stampNow()): ElementCopied {
   const g = plan.group;
   const snap = plan.snap;
   const label = plan.several ? groupName(snap.state, g) : refLabel(snap.state, layerRef(g.owner, g.ids[0]));
@@ -349,6 +377,7 @@ function takeCopy(plan: LayersPlan, cut: boolean): ElementCopied {
     primary: at(plan.selection?.nodeId),
     anchor: at(plan.anchor),
     previous: copied,
+    stamp,
     clipboardId: api.project.copy(g.owner.id, plan.several ? g.ids : g.ids[0], snap.revision, snap.workspaceKey).then(
       (r) => {
         if (!r.ok || !r.clipboardId) return failed(r.message);
@@ -402,6 +431,7 @@ export function copyComponent(definitionId: string): boolean {
     travels: true,
     count: 1,
     previous: copied,
+    stamp: stampNow(),
     copy: api.project.copyComponent(definitionId, opening).then(
       (r) => {
         if (!r.ok) return failed(r.message);
@@ -428,10 +458,60 @@ export function copyComponent(definitionId: string): boolean {
   return true;
 }
 
+/**
+ * ⌘V on the canvas, or on the page in the preview frame (#5387): a section copied in Webflow's Designer since the copy
+ * a Paste would paste (or with none to paste) goes in where Insert puts things now, as Insert's Paste from Webflow adds
+ * it. Anything else is pasteCopy's. The clipboard is read as the key is pressed. Where the author can't add to the page's
+ * structure (a live session's viewer or copy editor, Content mode), the key is pasteCopy's alone.
+ */
+export function pasteShortcut(): boolean {
+  const s = getState();
+  if (!openingNow() || !s.snapshot || !structureOffered(s) || contentMode(s.snapshot)) return pasteCopy();
+  const clip = Promise.resolve()
+    .then(() => api.edit.webflowClipboard())
+    .catch(() => null);
+  return pasteCopy(focusInLayers(), clip);
+}
+
+/**
+ * Whether `clip` holds a section copied in Webflow's Designer after `entry` was copied (or with no entry to paste). An
+ * entry copied while the clipboard couldn't be read is taken as the newer copy, as ⌘V had it before.
+ */
+async function webflowNewer(clip: Promise<WebflowClipboard | null>, entry: Copied | null): Promise<boolean> {
+  const c = await clip;
+  if (!c || (!c.text && !c.tooLarge)) return false;
+  if (!entry) return true;
+  const was = await entry.stamp;
+  return was !== WEBFLOW_UNREAD && c.stamp !== was;
+}
+
+/** The opening a ⌘V paste of a Webflow section is under way in, while its pictures download (#5389). */
+let clipping: string | null = null;
+
+/** Paste the Webflow section `c` where Insert puts things now, only while the author is still where they were as `pressed`
+ *  had it (in `opening`, on `owner`): what holds it, or why it can't go in, is said. */
+async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed: State, owner: InsertAt['owner'] | null): Promise<void> {
+  if (!c || !unmovedSince(pressed, owner, opening)) return;
+  const s = getState();
+  const held = projectBlock(s.snapshot, 'paste it', s.runStatus);
+  if (held) return void toast(held.text, 'info');
+  if (!c.text) return void toast(WEBFLOW_TOO_LARGE, 'error');
+  // One at a time: a second one's pictures couldn't download beside the first's, and it would go in without them.
+  if (clipping === opening) return;
+  clipping = opening;
+  // No dialog says its pictures are downloading, so a toast does.
+  const onImages = (n: number) => void (n && toast(`Downloading ${plural(n, 'image', 'images')}`, 'info'));
+  const r = await pasteWebflow(c.text, { onImages }).finally(() => {
+    if (clipping === opening) clipping = null;
+  });
+  if (!r.added && r.error) toast(r.error, 'error');
+}
+
 /** Paste the latest copy of this project's, if there is one. One made in another project, or before this one was
  *  closed and opened again, is never pasted: the key is taken, nothing changes, and the author is told why.
- *  `follow`: keyboard focus goes on to the pasted layers (asked for from Layers; by default, when it is in Layers now). */
-export function pasteCopy(follow = focusInLayers()): boolean {
+ *  `follow`: keyboard focus goes on to the pasted layers (asked for from Layers; by default, when it is in Layers now).
+ *  `clip`: what of Webflow's the clipboard held as ⌘V was pressed (pasteShortcut), pasted instead when it is newer. */
+export function pasteCopy(follow = focusInLayers(), clip?: Promise<WebflowClipboard | null>): boolean {
   const opening = openingNow();
   if (!opening) return false;
   // A Copy or Cut asked for just before is pasted once it has been taken: not if it was dropped, or the author has
@@ -441,7 +521,7 @@ export function pasteCopy(follow = focusInLayers()): boolean {
     const owner = currentOwner();
     const d: Promise<boolean> = deferred
       .then((ok) => {
-        if (ok && unmovedSince(pressed, owner, opening)) pasteNow(opening, follow);
+        if (ok && unmovedSince(pressed, owner, opening)) pasteNow(opening, follow, clip);
         return ok;
       })
       .catch(() => false)
@@ -451,18 +531,33 @@ export function pasteCopy(follow = focusInLayers()): boolean {
     deferred = d;
     return true;
   }
-  return pasteNow(opening, follow);
+  return pasteNow(opening, follow, clip);
 }
 
 /** Paste now, the latest copy of this project's (see pasteCopy). */
-function pasteNow(opening: string, follow: boolean): boolean {
+function pasteNow(opening: string, follow: boolean, clip?: Promise<WebflowClipboard | null>): boolean {
   leaveOtherOpenings(opening);
   // A copy that was refused is not one to paste (it has said so); a refused latest one falls back to the copy before it.
   if (copied && latest()) {
-    void pasteCopied(copied, opening, follow);
+    void pasteCopied(copied, opening, follow, clip);
     return true;
   }
-  if (!left) return false;
+  // Nothing of this project's to paste: a Webflow section on the clipboard is pasted, or why nothing was is said.
+  if (clip) {
+    const pressed = getState();
+    const owner = currentOwner();
+    void webflowNewer(clip, null).then((newer) => {
+      if (newer) return clip.then((c) => pasteClipped(c, opening, pressed, owner));
+      sayLeft(opening);
+    });
+    return true;
+  }
+  return sayLeft(opening);
+}
+
+/** Why nothing was pasted in `opening`, when a copy was left behind by closing a project; false when none was. */
+function sayLeft(opening: string): boolean {
+  if (!left || openingNow() !== opening) return false;
   const dir = getState().snapshot?.dir;
   toast(
     left.dir === dir
@@ -526,7 +621,7 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  * the page. The place is taken when ⌘V is pressed, even if the copy is still being taken; the copies are selected
  * only while the author is still where they pressed it. A copied component goes as a fresh placement (pasteComponent).
  */
-async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
+async function pasteCopied(latest: Copied, opening: string, follow: boolean, clip?: Promise<WebflowClipboard | null>) {
   // Pasted beside a new element selected as the canvas shows it once the project has it (actions' afterEarly).
   if (waitsForEarly() && !(await afterEarly())) return;
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
@@ -552,8 +647,12 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   let entry: Copied | null = latest;
   let got: string | ComponentCopy | null = null;
   while (entry && !(got = await taken(entry))) entry = entry.previous;
-  // A copy that failed has said so; a project closed in the meantime (even if opened again) took its copies with it.
-  if (!entry || !got || openingNow() !== opening) return;
+  // A project closed in the meantime (even if opened again) took its copies with it.
+  if (openingNow() !== opening) return;
+  // A section copied in Webflow's Designer since the copy that pastes, or with none that does, goes in instead (#5387).
+  if (clip && (await webflowNewer(clip, entry && got ? entry : null))) return pasteClipped(await clip, opening, s, currentOwner(s));
+  // A copy that failed has said so.
+  if (!entry || !got) return;
   if (entry.kind === 'component') return pasteComponent(got as ComponentCopy, s, opening, follow);
   const clipboardId = got as string;
   if (entry.opening !== opening) return;
