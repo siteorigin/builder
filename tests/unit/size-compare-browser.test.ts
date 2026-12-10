@@ -1,0 +1,318 @@
+/**
+ * Compare sizes (#5380), in a real browser: the canvas's page at Desktop, Tablet and Phone, each a passive measuring
+ * frame at its own width beside the canvas; turned on and off without leaving a frame or a listener behind; edits
+ * reaching the frames without loading them again; a run of page changes loading only the last page; a new server or
+ * project never showing the last one's page; and the wheel, Show on canvas and a load that failed.
+ *
+ * The preview server is a stand-in: each page it serves says it is ready as the preview bridge does, at its own address,
+ * and records what the editor sends it.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { PROTOCOL } from '@shared/bridge';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://size-compare.test';
+const PREVIEW = 'http://preview.size-compare.test';
+const OTHER = 'http://other-preview.size-compare.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/SizeCompare.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SizeCompare } from ${renderer('panels/SizeCompare')};`,
+  `import { sizeCompareShown } from ${renderer('lib/size-compare')};`,
+  `import { toggleSizeCompare } from ${renderer('lib/canvas-commands')};`,
+  `import { useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {}, tokens: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, canvasAt: { opening: 'w1', url: window.__preview, path: '/' } }));",
+  'const App = () => { const shown = useStore(sizeCompareShown); return shown ? h(SizeCompare, { width: 360 }) : null; };',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '900px' } }, h(App))));",
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.get = (key) => useStore.getState()[key];',
+  'window.toggle = () => { let r; flushSync(() => { r = toggleSizeCompare(); }); return r; };'
+].join('\n');
+
+/**
+ * The preload bridge: every call answers nothing; the events the pane listens to can be sent (window.__emit), and how
+ * many listen is counted. Every window message listener added and removed is counted too.
+ */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__listeners = {};
+  const on = (channel, cb) => {
+    (window.__listeners[channel] ??= []).push(cb);
+    return () => (window.__listeners[channel] = window.__listeners[channel].filter((f) => f !== cb));
+  };
+  window.__emit = (channel, payload) => (window.__listeners[channel] ?? []).forEach((cb) => cb(payload));
+  window.builder = new Proxy({}, {
+    get: (_, key) => (key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key)))
+  });
+  window.__messageListeners = new Set();
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  window.addEventListener = (type, fn, opts) => (type === 'message' && window.__messageListeners.add(fn), add(type, fn, opts));
+  window.removeEventListener = (type, fn, opts) => (type === 'message' && window.__messageListeners.delete(fn), remove(type, fn, opts));
+`;
+
+/** A page of the stand-in preview server: says it is ready at its own address, and records what the editor sends. */
+const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><title>${path}</title>
+<style>body { margin: 0; } main { height: 4000px; }</style>
+<body><main>${path}</main><script>
+  const say = (type, payload) => parent.postMessage({ protocolVersion: ${PROTOCOL}, sessionId: window.name, navigationId: 'n1', revision: 0, type, payload }, '*');
+  window.__got = [];
+  addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || m.sessionId !== window.name) return;
+    window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
+  });
+  say('ready', { path: ${JSON.stringify(path)}, title: document.title });
+</script>`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'size-compare',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the pane did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  /** Every address the preview servers were asked for, in order. */
+  let loads: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  async function open(compareSizes = true) {
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    loads = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    for (const server of [PREVIEW, OTHER])
+      await page.route(`${server}/**`, (route) => {
+        const u = new URL(route.request().url());
+        loads.push(`${u.origin === OTHER ? 'other:' : ''}${u.pathname}`);
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(u.pathname) });
+      });
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${BRIDGE}window.__preview = ${JSON.stringify(PREVIEW)};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.waitForFunction('typeof window.set === "function"');
+    if (compareSizes) {
+      expect(await page.evaluate('window.toggle()')).toBe(true);
+      await ready(3);
+    }
+  }
+
+  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (window as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const arrive = (path: string, url = PREVIEW, opening = 'w1') => set({ canvasAt: { opening, url, path } });
+  const ready = (n: number) => expect.poll(() => page.locator('.size-compare-page[data-state="ready"]').count()).toBe(n);
+  /** Each frame: its size, address, laid-out width and scale, and whether it is a measuring frame. */
+  const frames = () =>
+    page.evaluate<Array<{ size: string; src: string; width: string; transform: string; measuring: boolean; name: string }>>(
+      `[...document.querySelectorAll('.size-compare-card')].flatMap((card) => [...card.querySelectorAll('iframe')].map((el) => ({ size: card.dataset.size, src: el.getAttribute('src'), width: el.style.width, transform: el.style.transform, measuring: (el.getAttribute('name') ?? '').startsWith('so-measure-'), name: el.getAttribute('name') })))`
+    );
+  /** What each size's page reports of itself: its laid-out width and what the editor sent it. */
+  const insides = async () =>
+    Promise.all(
+      (await frames()).map(async (f) => {
+        const frame = page.frame({ name: f.name });
+        if (!frame) throw new Error(`no frame ${f.name}`);
+        return { name: f.name, ...(await frame.evaluate('({ width: innerWidth, got: window.__got })')) } as {
+          name: string;
+          width: number;
+          got: string[];
+        };
+      })
+    );
+  /** The listeners left: window message listeners, and the preview's load failures listened to. */
+  const listening = () =>
+    page.evaluate<[number, number]>(`[window.__messageListeners.size, (window.__listeners['preview:load-failed'] ?? []).length]`);
+
+  it('shows the canvas’s page at Desktop, Tablet and Phone, each a measuring frame at its own width, as visitors see it', async () => {
+    await open();
+    const shown = await frames();
+    expect(shown.map((f) => [f.size, f.src, f.width, f.measuring])).toEqual([
+      ['desktop', `${PREVIEW}/`, '1280px', true],
+      ['tablet', `${PREVIEW}/`, '834px', true],
+      ['phone', `${PREVIEW}/`, '390px', true]
+    ]);
+    // Each in a session of its own, scaled down to the pane, never past actual size.
+    expect(new Set(shown.map((f) => f.name)).size).toBe(3);
+    for (const f of shown) expect(f.transform).toMatch(/^scale\(0\.\d+\)$/);
+    // Laid out at that width, so its own breakpoints apply, and told to show as visitors see it.
+    for (const inside of await insides()) expect(inside.got).toEqual(['mode:preview']);
+    expect((await insides()).map((i) => i.width)).toEqual([1280, 834, 390]);
+    // The names say each size and its width apart; the canvas's own size says so instead of offering itself.
+    expect(await page.locator('.size-compare-label').allInnerTexts()).toEqual([
+      expect.stringMatching(/^Desktop\s+1280\s*px\s+On the canvas$/),
+      expect.stringMatching(/^Tablet\s+834\s*px\s+Show on canvas$/),
+      expect.stringMatching(/^Phone\s+390\s*px\s+Show on canvas$/)
+    ]);
+    // Out of reach of the keyboard and screen readers: the pane's own buttons are.
+    for (const el of await page.locator('.size-compare iframe').all()) {
+      expect(await el.getAttribute('tabindex')).toBe('-1');
+      expect(await el.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('turns on and off, and leaves no frame or listener behind, however often', async () => {
+    await open(false);
+    const before = await listening();
+    expect(await page.locator('.size-compare').count()).toBe(0);
+    for (let i = 0; i < 3; i++) {
+      expect(await page.evaluate('window.toggle()')).toBe(true);
+      await ready(3);
+      expect(await listening()).toEqual([before[0] + 3, before[1] + 3]);
+      expect(await page.evaluate('window.get("compareSizes")')).toBe(true);
+      // Off from the pane's own button, or the toggle.
+      if (i % 2) expect(await page.evaluate('window.toggle()')).toBe(true);
+      else await page.getByRole('button', { name: 'Hide Compare sizes' }).click();
+      await expect.poll(() => page.locator('.size-compare iframe').count()).toBe(0);
+      expect(page.frames().filter((f) => f.url().startsWith(PREVIEW))).toHaveLength(0);
+      expect(await listening()).toEqual(before);
+    }
+    expect(loads).toEqual(Array(9).fill('/'));
+  });
+
+  it('gives way to Component Studio, and comes back with the canvas’s page, never asked for there', async () => {
+    await open();
+    await set({ definitionMode: { definitionId: 'c1', studio: { definitionId: 'c1' } } });
+    await expect.poll(() => page.locator('.size-compare').count()).toBe(0);
+    // Not turned on over it: the toggle does nothing.
+    await set({ compareSizes: false });
+    expect(await page.evaluate('window.toggle()')).toBe(false);
+    await set({ compareSizes: true });
+    await set({ definitionMode: null });
+    await ready(3);
+    expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/`));
+  });
+
+  it('takes each saved edit as the canvas does, without loading its frames again', async () => {
+    await open();
+    const sessions = (await frames()).map((f) => f.name);
+    for (const revision of [2, 3, 4]) await set({ snapshot: { ...(await page.evaluate('window.get("snapshot")')), revision } });
+    // The same page reported again by the canvas (a reload in place) is no new page either.
+    await arrive('/');
+    await page.waitForTimeout(400);
+    expect((await frames()).map((f) => f.name)).toEqual(sessions);
+    expect(loads).toEqual(Array(3).fill('/'));
+    // A page renamed: the canvas arrives at its new address, and the frames follow it.
+    await arrive('/about-us/');
+    await ready(3);
+    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/about-us/`));
+    expect((await frames()).some((f) => sessions.includes(f.name))).toBe(false);
+  });
+
+  it('loads only the last of a run of page changes, and keeps one frame and listener per size', async () => {
+    await open();
+    const before = await listening();
+    for (const path of ['/a/', '/b/', '/c/', '/d/']) await arrive(path);
+    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/d/`));
+    await ready(3);
+    expect(loads).toEqual([...Array(3).fill('/'), ...Array(3).fill('/d/')]);
+    expect(await page.locator('.size-compare iframe').count()).toBe(3);
+    expect(page.frames().filter((f) => f.url().startsWith(PREVIEW))).toHaveLength(3);
+    expect(await listening()).toEqual(before);
+    for (const inside of await insides()) expect(inside.got).toEqual(['mode:preview']);
+  });
+
+  it('never shows another server’s or project’s page while the canvas arrives on the new one', async () => {
+    await open();
+    // The preview server restarted on another address: the old page goes at once, before the canvas reports.
+    await set({ runtime: { state: 'ready', url: OTHER } });
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    expect(await page.locator('.size-compare-state').first().innerText()).toMatch(/Waiting for the page/);
+    await arrive('/', OTHER);
+    await ready(3);
+    expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${OTHER}/`));
+    // Another project opened on that server: nothing of this one's until its canvas arrives.
+    await set({ snapshot: { ...(await page.evaluate('window.get("snapshot")')), workspaceKey: 'w2' } });
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    await arrive('/', OTHER, 'w2');
+    await ready(3);
+    // The preview stopping takes every frame with it.
+    await set({ runtime: { state: 'starting' } });
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    expect(await page.locator('.size-compare-note').innerText()).toMatch(/Starting the preview/);
+  });
+
+  it('scrolls a size’s page with the wheel over it, at the page’s scale, and shows a size on the canvas', async () => {
+    await open();
+    const tablet = page.locator('.size-compare-card[data-size="tablet"] .size-compare-page');
+    const scale = Number((await frames())[1].transform.match(/scale\(([\d.]+)\)/)![1]);
+    await tablet.hover();
+    await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await insides())[1].got).toEqual(['mode:preview', `scrollBy:${Math.round(100 / scale)}`]);
+    // The other sizes are not scrolled.
+    expect((await insides())[0].got).toEqual(['mode:preview']);
+    await page.locator('.size-compare-card[data-size="tablet"]').getByRole('button', { name: 'Show on canvas' }).click();
+    expect(await page.evaluate('window.get("viewport")')).toBe(834);
+    expect(await page.locator('.size-compare-card[data-size="tablet"] .size-compare-on').innerText()).toBe('On the canvas');
+    // The sizes stay as they were: none is loaded again.
+    expect(loads).toEqual(Array(3).fill('/'));
+  });
+
+  it('says when a size’s page did not load, and only that size', async () => {
+    await open();
+    const [, tablet] = await frames();
+    await page.evaluate(
+      (frame) => (window as unknown as { __emit: (c: string, p: unknown) => void }).__emit('preview:load-failed', { url: '', frame }),
+      tablet.name
+    );
+    await expect.poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').count()).toBe(1);
+    expect(await page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').innerText()).toMatch(/did not load/);
+    expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
+    // A failure of a frame that is no size's is not the pane's.
+    await page.evaluate(() =>
+      (window as unknown as { __emit: (c: string, p: unknown) => void }).__emit('preview:load-failed', { url: '', frame: 'canvas' })
+    );
+    expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
+  });
+});
