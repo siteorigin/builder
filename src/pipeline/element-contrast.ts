@@ -10,6 +10,7 @@ import type {
   StyleValue,
   TokenDef
 } from '@shared/types';
+import { linkedPresets, presetRules } from '@shared/element-presets';
 import { TEXT_TAGS, conditionRef, isBinding, isStateRef, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
 import {
   cascadeStyles,
@@ -727,7 +728,13 @@ function treeContrast(
       anySize: fonts.site.anySize.reaches(siteClasses, siteTags),
       anyWeight: fonts.site.anyWeight.reaches(siteClasses, siteTags)
     };
-    const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
+    // The style presets it links (#5388) come first, as the stylesheet writes them: its own rules win over them.
+    const layers: StyleLayer[] = design
+      ? design.layers
+      : [
+          ...linkedPresets(state.tokens, n).map(({ preset }) => ({ styles: { base: presetRules(preset) }, strength: 1 })),
+          { styles: n.styles, strength: 1 }
+        ];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
     const custom = new Set<Size>();
     for (const layer of layers) {

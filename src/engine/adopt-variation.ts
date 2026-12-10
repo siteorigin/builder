@@ -10,7 +10,8 @@
  * the same ID but different (a component changed in either design, an image replaced) is never overwritten, since
  * everything else of the site that uses it would change too: the item is refused, saying why.
  */
-import type { AssetRecord, ComponentDefinition, GraphNode, PageDoc, ProjectState, TokenDef, TokensDoc } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, GraphNode, PageDoc, ProjectState, StylePreset, TokenDef, TokensDoc } from '@shared/types';
+import { linkedIds, MAX_STYLE_PRESETS, presetById, sitePresets } from '@shared/element-presets';
 import { otherThemeRefusal, type VariationPick } from '@shared/variation-adopt';
 import { sameValue } from '@shared/same';
 import { findEntry } from '@shared/collections';
@@ -476,6 +477,8 @@ function bringNeeds(ctx: Ctx, { label: item, nodes, extra = [], assets = [] }: I
     definitionIconTokens(source, def, (assetId) => takeAsset(ctx, assetId));
   }
   for (const id of assets) takeAsset(ctx, id);
+  // The style presets the brought elements link (#5388), with what their styles use.
+  for (const n of visit) for (const id of linkedIds(n)) settings.push(takePreset(ctx, id)?.styles);
 
   for (const n of visit) {
     walkRefs(ctx, n);
@@ -504,6 +507,34 @@ function takeComponent(ctx: Ctx, def: ComponentDefinition) {
     );
   ctx.next.components[def.id] = clone(def);
   ctx.carried.components.add(def.id);
+}
+
+/**
+ * Style preset `id` of the variation, in the site: added when it lacks it, refused when it has it but different, or has
+ * another preset of its name. Nothing when the variation lacks it too: the check of the site as a whole says so.
+ */
+function takePreset(ctx: Ctx, id: string): StylePreset | undefined {
+  const src = presetById(ctx.source.tokens, id);
+  if (!src) return undefined;
+  const here = presetById(ctx.next.tokens, id);
+  if (here) {
+    if (sameValue(here, src)) return src;
+    fail(
+      `${quoted(ctx.item ?? ctx.from)} uses the style preset ${quoted(src.name)}, which is different in ${quoted(ctx.from)} and here. Apply the whole design instead, or make the preset the same in both first.`
+    );
+  }
+  const name = src.name.trim().toLocaleLowerCase();
+  const other = Object.values(sitePresets(ctx.next.tokens)).find((p) => p?.name?.trim().toLocaleLowerCase() === name);
+  if (other)
+    fail(
+      `${quoted(ctx.item ?? ctx.from)} uses the style preset ${quoted(src.name)}, and this site has another preset of that name. Rename one first.`
+    );
+  if (Object.keys(sitePresets(ctx.next.tokens)).length >= MAX_STYLE_PRESETS)
+    fail(
+      `${quoted(ctx.item ?? ctx.from)} uses the style preset ${quoted(src.name)}, and this site has the most style presets it can keep (${MAX_STYLE_PRESETS}). Remove one first.`
+    );
+  ctx.next.tokens.stylePresets = { ...sitePresets(ctx.next.tokens), [id]: clone(src) };
+  return src;
 }
 
 /** Library item `id` of the variation, in the site: added when it lacks it, refused when it has it as another file. */

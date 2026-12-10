@@ -416,6 +416,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     return parts.length ? parts : [label];
   };
   const tokenLabel = (id: string) => [...declaredTokens(after), ...declaredTokens(before)].find((t) => t.id === id)?.label ?? id;
+  const presetLabel = (id: string) => after.tokens.stylePresets?.[id]?.name ?? before.tokens.stylePresets?.[id]?.name ?? id;
   const view = (v: ChatChangeView): Draft['link'] => ({ view: v });
   /** Site styles at a style, in the section it is edited in after the run (or before it, for one gone since). */
   const styleView = (tokenId: string, scheme?: 'light' | 'dark'): Draft['link'] =>
@@ -704,6 +705,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'node.resetStyles':
         return styleEdit(op, 'styles (reset)');
+      case 'node.setStylePresets':
+        return styleEdit(op, op.presetIds.length ? 'style presets' : 'style presets (removed)');
       case 'node.setHoverPreset':
         return styleEdit(op, `${inSentence(HOVER_PRESET_LABELS[op.preset])} hover (${op.on ? 'applied' : 'removed'})`);
       case 'node.setScrollMotion':
@@ -960,6 +963,27 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op,
           `Replaced the site style ${quoted(tokenLabel(op.tokenId))} with ${quoted(tokenLabel(op.withTokenId))}`,
           styleView(op.withTokenId)
+        );
+      // A preset is managed with the author's own styles.
+      case 'stylePreset.create':
+        return plain(op, `Added the style preset ${quoted(op.name)}`, view({ kind: 'siteStyles', section: 'tok-custom' }));
+      case 'stylePreset.setStyle':
+        return plain(
+          op,
+          `Changed ${inSentence(STYLE_PROPS.find((p) => p.id === op.property)?.label ?? op.property)} in the style preset ${quoted(presetLabel(op.presetId))}`,
+          view({ kind: 'siteStyles', section: 'tok-custom' })
+        );
+      case 'stylePreset.rename':
+        return plain(
+          op,
+          `Renamed the style preset ${quoted(before.tokens.stylePresets?.[op.presetId]?.name ?? op.presetId)} to ${quoted(op.name)}`,
+          view({ kind: 'siteStyles', section: 'tok-custom' })
+        );
+      case 'stylePreset.remove':
+        return plain(
+          op,
+          `Removed the style preset ${quoted(presetLabel(op.presetId))}`,
+          view({ kind: 'siteStyles', section: 'tok-custom' })
         );
       case 'redirect.add':
       case 'redirect.update': {

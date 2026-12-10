@@ -4035,6 +4035,8 @@ export function cssParts(short: string): readonly string[] | null {
  */
 const FLATTEN_COVERS: Record<string, string[]> = { truncate: ['whiteSpace'], underlineReveal: ['textDecorationLine'] };
 export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
+/** Every property another one also sets, by the one that sets it: its shorthand's parts and what it covers otherwise. */
+export const STYLE_COVERS: Readonly<Record<string, readonly string[]>> = { ...SHORTHANDS, ...FLATTEN_COVERS };
 
 export interface FlattenOptions {
   /** The single rule the result is written as: a placement's override (`true`) keeps multi-column values off phones. */

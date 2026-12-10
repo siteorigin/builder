@@ -63,6 +63,7 @@ export const COLLABORATOR_OPERATIONS = [
   'node.rename',
   'node.setStyle',
   'node.resetStyles',
+  'node.setStylePresets',
   'node.setHoverPreset',
   'node.setScrollMotion',
   'node.setContent',
@@ -88,6 +89,10 @@ export const COLLABORATOR_OPERATIONS = [
   'token.rename',
   'token.remove',
   'token.replace',
+  'stylePreset.create',
+  'stylePreset.setStyle',
+  'stylePreset.rename',
+  'stylePreset.remove',
   'theme.applyVariation',
   'component.detachInstance',
   'entry.create',
@@ -166,6 +171,8 @@ function beyondGuestGrant(op: EditOperation): string | null {
     if (owner && !(GUEST_OWNER_KINDS as readonly string[]).includes(owner.kind))
       return `Guests edit pages and the shared header and footer, not a ${owner.kind}.`;
   }
+  // Unlinking a style preset everywhere reaches collections' layouts and any element, wherever it is linked (#5388).
+  if (op.type === 'stylePreset.remove' && op.detach) return 'Only the host can unlink a style preset from every element it is linked to.';
   if ((op.type === 'instance.setProp' || op.type === 'instance.resetProp') && isHostOnlyProp(op.prop))
     return `Only the host can change "${op.prop}".`;
   // Nor bind one to each entry of a collection loop it is repeated in, which sets it as surely.

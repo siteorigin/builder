@@ -10,6 +10,8 @@ import { describeClipPath } from '@shared/clip-path';
 import { describeEasing } from '@shared/easing';
 import {
   Fragment,
+  createContext,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -381,6 +383,19 @@ function refWords(text: string, tokens: TokenDef[], index?: ReadonlyMap<string, 
 const propertyLabel = (name: string, properties?: Record<string, { label?: string }>) =>
   (properties && Object.hasOwn(properties, name) && properties[name].label) || name;
 
+/**
+ * The one size and state the style controls inside edit, whatever the editor shows (a style preset holds resting rules
+ * for all sizes alone, #5388): no size or state picker is offered. Null, as everywhere else: the editor's chosen size.
+ */
+export const FixedStyleScope = createContext<StyleScope | null>(null);
+
+/** The size the style controls edit: a fixed one (FixedStyleScope), or the editor's chosen one. */
+function useEditedScope(): StyleScope {
+  const fixed = useContext(FixedStyleScope);
+  const chosen = useStore((s) => s.styleScope);
+  return fixed ?? chosen;
+}
+
 function colorOf(tokens: TokenDef[], id: string): string {
   const v = resolved(tokens, id);
   return typeof v === 'string' ? v : 'transparent';
@@ -432,7 +447,7 @@ export function ScopePicker({
   contained?: boolean;
   stateControl?: (describedBy: string | undefined) => ReactNode;
 }) {
-  const scope = useStore((s) => s.styleScope);
+  const scope = useEditedScope();
   const selection = useStore((s) => s.selection);
   const query = useOverlay((o) => o.queryWidth);
   const ref = useRef<HTMLDivElement>(null);
@@ -652,6 +667,7 @@ export function StyleControls({
   orderedChild,
   layers,
   layerInfo,
+  inheritedFrom = 'the design',
   stored,
   states = true,
   measured = false,
@@ -733,6 +749,8 @@ export function StyleControls({
    * without one is named by its strength and cannot be gone to from here.
    */
   layerInfo?: Array<ProvenanceLayerInfo | undefined>;
+  /** Where `inherited` values come from, as a sentence names it ("From the design"); "a style preset" for an element's (#5388). */
+  inheritedFrom?: string;
   /** With `designSizesWin`, when `styles` hold only a design's changes: its rules as stored, which the CSS is written from. */
   stored?: ResponsiveStyles;
   /** False where these styles are not the selected element's own (Column layout edits a part inside it): no states. */
@@ -789,7 +807,8 @@ export function StyleControls({
    */
   layoutActions?: MenuItem[];
 }) {
-  const scope = useStore((s) => s.styleScope);
+  const scope = useEditedScope();
+  const fixedScope = useContext(FixedStyleScope) !== null;
   const chosenState = useStore((s) => s.styleState);
   const viewport = useStore((s) => s.viewport);
   // The changes, keyed as the styles are (a starting rule taken away kept as null): what every mark, count and reset
@@ -956,6 +975,8 @@ export function StyleControls({
   // Where a provenance row in this layer goes: its scope and state here, with its property's control focused.
   const goTo = (e: ProvenanceEntry) => {
     if (e.layer !== ownLayer) return traceInfo[e.layer]?.open?.({ scope: e.scope, ...(e.state ? { state: e.state } : {}), prop: e.prop });
+    // Controls fixed to one size and state (a style preset) leave the editor's own where they are.
+    if (fixedScope) return setState({ styleFocus: { prop: e.prop, at: Date.now(), owner: moreId } });
     setState({
       styleScope: e.scope,
       styleState: e.state ?? null,
@@ -1098,7 +1119,7 @@ export function StyleControls({
           : shows.from === 'size'
             ? `From ${SCOPE_LABEL[preview]}`
             : shows.from === 'design'
-              ? 'From the design'
+              ? `From ${inheritedFrom}`
               : shows.from === 'default'
                 ? 'From Default'
                 : undefined;
@@ -1128,7 +1149,8 @@ export function StyleControls({
         : undefined;
     };
     // A background image showing through says where it comes from inside its own card.
-    if (value === undefined && underFrom && p.kind !== 'media') lines.push({ text: underFrom, quiet: underFrom === 'From the design' });
+    if (value === undefined && underFrom && p.kind !== 'media')
+      lines.push({ text: underFrom, quiet: underFrom === `From ${inheritedFrom}` });
     for (const s of exceptions) lines.push(insteadAt(s) ?? uses(s, read.styles![at(s)]![p.id]!));
     // At one size, a value set here that a rival set here outranks.
     const outranked = scope !== 'base' && value !== undefined ? rivalAt(scope) : undefined;
@@ -1147,7 +1169,7 @@ export function StyleControls({
     if (skipsPhone)
       lines.push(
         designOnPhone !== undefined
-          ? uses('phone', designOnPhone, ' from the design')
+          ? uses('phone', designOnPhone, ` from ${inheritedFrom}`)
           : { text: 'Tablet and desktop only', previewed: preview === 'phone' }
       );
     if (state) {
@@ -1171,7 +1193,7 @@ export function StyleControls({
       designAtPreview !== undefined &&
       JSON.stringify(designAtPreview) !== JSON.stringify(read.inherited?.base?.[p.id])
     )
-      lines.push(uses(preview, designAtPreview, ' from the design'));
+      lines.push(uses(preview, designAtPreview, ` from ${inheritedFrom}`));
     // A size where only a rival is set (nothing of this property's own there) is named too.
     if (scope === 'base')
       for (const s of SIZES) {
@@ -1211,13 +1233,13 @@ export function StyleControls({
       const v = mine ?? read.inherited?.[key]?.[p.id];
       if (v !== undefined)
         lines.push({
-          text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) uses ${whole(v)}${mine === undefined ? ' from the design' : ''}`
+          text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) uses ${whole(v)}${mine === undefined ? ` from ${inheritedFrom}` : ''}`
         });
     }
     // A change for one size: what its reset brings back, when that is known and different.
     if (scope !== 'base' && value !== undefined && under !== undefined && JSON.stringify(under) !== JSON.stringify(value))
       lines.push({
-        text: `${shows.from === 'shorthand' ? 'Corner radius has' : underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}`
+        text: `${shows.from === 'shorthand' ? 'Corner radius has' : underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : `${inheritedFrom.charAt(0).toUpperCase()}${inheritedFrom.slice(1)} has`} ${whole(under)}`
       });
     // An outline draws nothing without a line style. The theme's keyboard focus ring brings its own.
     if (
@@ -1307,7 +1329,7 @@ export function StyleControls({
       startValue !== undefined
         ? ` to ${describeStyleValue(p, startValue, tokens, properties)}`
         : underText
-          ? ` to ${underText} ${shows.from === 'shorthand' ? 'from Corner radius' : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
+          ? ` to ${underText} ${shows.from === 'shorthand' ? 'from Corner radius' : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : `from ${inheritedFrom}`}`
           : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
@@ -1853,27 +1875,29 @@ export function StyleControls({
   return (
     <div className="style-controls" ref={root}>
       {groupMenu.node}
-      <ScopePicker
-        styles={marks}
-        state={state}
-        measured={measured}
-        contained={contained}
-        stateControl={
-          statesOffered
-            ? (describedBy) => (
-                <StatePicker
-                  styles={marks}
-                  state={state}
-                  scope={scope}
-                  part={statePart}
-                  grouped={groupOffered}
-                  offered={ownOffered}
-                  describedBy={describedBy}
-                />
-              )
-            : undefined
-        }
-      />
+      {!fixedScope && (
+        <ScopePicker
+          styles={marks}
+          state={state}
+          measured={measured}
+          contained={contained}
+          stateControl={
+            statesOffered
+              ? (describedBy) => (
+                  <StatePicker
+                    styles={marks}
+                    state={state}
+                    scope={scope}
+                    part={statePart}
+                    grouped={groupOffered}
+                    offered={ownOffered}
+                    describedBy={describedBy}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
       {provenance.node}
@@ -2024,7 +2048,7 @@ function Control({
 }) {
   // Choosing "Custom value…" opens an editor first; nothing is written until a value is entered, and the
   // stored value (a site style, a preset) stays in place until then.
-  const scope = useStore((s) => s.styleScope);
+  const scope = useEditedScope();
   // A font is chosen from the project's, the theme's, the library's and system fonts (#2328).
   const project = useStore((s) => (def.kind === 'font' ? s.snapshot?.state : undefined));
   const workspace = useStore((s) => (def.kind === 'font' ? s.snapshot?.workspaceKey : undefined));

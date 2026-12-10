@@ -14,6 +14,7 @@ import { isTransformValue, transformTexts } from '@shared/transforms';
 import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
 import { buttonOnlyIds, buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
+import { sitePresets } from '@shared/element-presets';
 
 export interface TokenRefSite {
   /** Where the reference is, in words ("Home", "Feature card", "Site styles"). */
@@ -52,10 +53,13 @@ function atStrengthOf(link: unknown, next: unknown): unknown {
   return typeof next === 'string' ? colorAtStrength(next.trim(), alpha) : next;
 }
 
+/** Where a style preset's rules are, in words. */
+const presetPlace = (name: unknown) => `the style preset "${typeof name === 'string' ? name : ''}"`;
+
 /**
  * Visit every `{ token }` reference held in project-owned data: page and shell node styles, instance overrides
- * (shared and per item), project component trees and variant rules, token overrides and custom token values
- * (including text-style families), and the dark palette's colours. Theme-owned definitions and theme defaults are
+ * (shared and per item), project component trees and variant rules, style presets' rules (linked or not), token
+ * overrides and custom token values (including text-style families), and the dark palette's colours. Theme-owned definitions and theme defaults are
  * fixed data, so they are not visited.
  */
 export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site: TokenRefSite) => void) {
@@ -89,6 +93,9 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
       if (n.kind === 'instance') for (const o of [...Object.values(n.overrides ?? {}), ...itemStyleRecords(n)]) styles(o, t.label);
     }
   }
+  // Each style preset's rules (#5388), which every element linked to it shows.
+  for (const p of Object.values(sitePresets(state.tokens)))
+    if (p?.styles && typeof p.styles === 'object') styles({ base: p.styles }, `Style preset "${typeof p.name === 'string' ? p.name : ''}"`);
   const groups = new Map(declaredTokens(state).map((t) => [t.id, t.group]));
   const tokenValue = (holder: Record<string, unknown>, key: string, id: string) => {
     const v = holder[key];
@@ -240,6 +247,8 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
       for (const o of itemStyleRecords(n)) styles(o, t.label);
     }
   }
+  for (const p of Object.values(sitePresets(state.tokens)))
+    if (p?.styles && typeof p.styles === 'object') styles({ base: p.styles }, presetPlace(p.name));
   const labels = new Map(declaredTokens(state).map((t) => [t.id, t.label]));
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
     // A text style's metrics are its own values, each of which can read another style's variable.
@@ -294,6 +303,8 @@ export interface TokenUsePlaces {
   styles: Map<string, string>;
   /** Colours whose dark-palette value follows it, by token id (kept while the dark palette is off too). */
   dark: Map<string, string>;
+  /** Style presets whose rules use it, by preset id (#5388). */
+  presets: Map<string, string>;
 }
 
 /**
@@ -306,7 +317,9 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   const uses = new Map<string, TokenUsePlaces>();
   const at = (id: string) =>
     uses.get(id) ??
-    uses.set(id, { pages: new Map(), shared: new Map(), components: new Map(), styles: new Map(), dark: new Map() }).get(id)!;
+    uses
+      .set(id, { pages: new Map(), shared: new Map(), components: new Map(), styles: new Map(), dark: new Map(), presets: new Map() })
+      .get(id)!;
   const markFor = (owner: OwnerRef, label: string) => (id: string) => {
     if (owner.kind === 'page') at(id).pages.set(owner.id, label);
     else if (owner.kind === 'component') at(id).components.set(owner.id, label);
@@ -332,6 +345,8 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
       if (n.kind === 'instance') for (const o of [...Object.values(n.overrides ?? {}), ...itemStyleRecords(n)]) scan(o, mark);
     }
   }
+  for (const [presetId, p] of Object.entries(sitePresets(state.tokens)))
+    if (p?.styles && typeof p.styles === 'object') scan({ base: p.styles }, (id) => at(id).presets.set(presetId, p.name));
   // A placement's token property (an accent colour, a spacing step) uses the style it chooses, as does a default.
   forEachTokenPropRef(state, (id, site) => markFor(site.owner, site.label)(id));
   // Styles that follow it, as `forEachTokenRef` finds them, so every one it counts is named.

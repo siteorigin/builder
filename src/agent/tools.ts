@@ -70,6 +70,7 @@ import type { Diagnostic } from '@pipeline/validate';
 import type { RebuildBrief } from './theme-rebuild';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { sitePresets } from '@shared/element-presets';
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { placementChoices, releasedSource, themeDesignReference } from './theme-design-reference';
@@ -4653,6 +4654,9 @@ async function runTool(
         out.tokens = tokensSummary(state);
         // Which palettes visitors get: "single", or a dark palette beside the light one ("system", "toggle").
         out.colorSchemeMode = colorSchemeMode(state.tokens);
+        // The style presets an element can link with node.setStylePresets (#5388).
+        const presets = Object.entries(sitePresets(state.tokens));
+        if (presets.length) out.stylePresets = presets.map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
       }
       if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state.site.themeId);
       if (a.sections?.includes('components'))

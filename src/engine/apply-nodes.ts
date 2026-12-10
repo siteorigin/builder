@@ -1,4 +1,5 @@
 /** Node operations (`node.*`), pattern insertion and component swaps. */
+import { dropMissingPresetLinks, presetLinksRefused } from '@shared/element-presets';
 import { propBindingSchema } from '@shared/bindings';
 import { isLinkedFileKind } from '@shared/document-files';
 import {
@@ -1363,11 +1364,15 @@ function placeCopy(
   if (op.toOwner.kind === 'component' && !op.parentId) fail('Paste inside the component, not beside its root.');
   if (op.toOwner.kind === 'component')
     refuseItemStylesInto(state, from, subtreeIds(from, nodeId), 'inside a component every placement shares its items.');
+  const linked = presetLinksRefused(state.tokens, op.toOwner.kind, from, subtreeIds(from, nodeId));
+  if (linked) fail(linked);
   if (op.slot && !op.parentId) fail('A slot needs the instance that has it as parentId.');
   const list = insertionList(to, op.parentId, op.slot, state);
   const landed = slotLanding(state, op.toOwner, to, op.parentId, list);
   const taken = anchorsInUse(state, op.toOwner);
   const nid = copySubtree(from, to, nodeId, state);
+  // A style preset removed since the content was copied links nothing.
+  dropMissingPresetLinks(state.tokens, to, subtreeIds(to, nid));
   for (const id of subtreeIds(to, nid)) {
     const n = to.nodes[id];
     // A pasted copy in a component (placed many times) keeps no page-unique anchor: each placement would repeat it.
@@ -1529,6 +1534,58 @@ function dropItemStyles(tree: NodeTree) {
   }
 }
 
+/**
+ * A style value checked and stored as node.setStyle stores it, for any size or state: the property is known, the value
+ * well formed, the site styles, colors, fonts and pictures it names are the site's, and it is written the one way the
+ * Inspector reads it. Shared with style presets (#5388), so a preset never holds what an element could not. Fails with
+ * what is wrong.
+ */
+export function checkedStyleValue(state: ProjectState, property: string, value: StyleValue): StyleValue {
+  if (!own(STYLE_PROP_MAP, property)) fail(`Unknown style property "${property}". Valid: ${Object.keys(STYLE_PROP_MAP).join(', ')}.`);
+  // A hex colour typed without its # is saved with one.
+  if (STYLE_PROP_MAP[property].kind === 'color' && typeof value === 'string') value = normalizeColorText(value);
+  // An easing curve is stored rounded, its times brought inside 0 to 1 as CSS requires, before it is checked.
+  if (property === 'transitionEasing' && typeof value === 'string') value = canonicalEasing(value) ?? value;
+  const err = validateStyleValue(property, value);
+  if (err) fail(err);
+  checkTokenRef(state, value);
+  const linked = linkedValueError(effectiveTokens(state), property, value);
+  if (linked) fail(linked);
+  // A text style's metric named on its own (Size as `var(--so-text-h1-size)`) names one the site has (#4530).
+  const metric = STYLE_PROP_MAP[property].tokenMetric ? metricRefError(property, value, effectiveTokens(state)) : null;
+  if (metric) fail(metric);
+  if (STYLE_PROP_MAP[property].kind === 'media') checkBackgroundAsset(state, value as BackgroundImageValue);
+  if (isFilterValue(value)) checkFilterColors(state, value);
+  if (isTextShadowValue(value)) {
+    const missing = missingRuleColor(state, property, value);
+    if (missing) fail(`A text shadow names ${missing}, which is not one of the site's colors.`);
+  }
+  if (STRICT_COLOR_PROPS.has(property) && typeof value === 'string') {
+    const missing = missingScrimColor(state, value);
+    if (missing) fail(`${STYLE_PROP_MAP[property].label} names ${missing}, which is not one of the site's colors.`);
+  }
+  // A link is stored token first, its strength only when below full, so equal links compare equal.
+  if (typeof value === 'object') value = canonicalStyleValue(value);
+  // Column sizes are kept on one line with single spaces, as the inspector's field shows them.
+  if (STYLE_PROP_MAP[property].kind === 'tracks' && typeof value === 'string') value = value.trim().replace(/\s+/g, ' ');
+  // Named areas are stored as the stylesheet writes them: one space between cells, one between rows.
+  if (property === 'gridTemplateAreas' && typeof value === 'string') value = canonicalGridAreas(value) ?? value;
+  if (property === 'gridArea' && typeof value === 'string') value = value.trim();
+  // A clip shape is stored as its canonical CSS, every distance and center written out, as the shape editor reads it.
+  if (property === 'clipPath' && typeof value === 'string') value = canonicalClipPath(value) ?? value;
+  // A literal family on an element follows the same rule as a font token; keywords and var() name no family.
+  if (
+    property === 'fontFamily' &&
+    typeof value === 'string' &&
+    !/^(inherit|initial|unset|revert|revert-layer|var\(.*)$/i.test(value.trim())
+  ) {
+    const font = resolveFontStack(state, value);
+    if ('error' in font) fail(font.error);
+    value = font.stack;
+  }
+  return value;
+}
+
 export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to style.');
   if (op.itemId !== undefined && op.variant !== undefined)
@@ -1570,45 +1627,7 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     // Clearing one is always allowed, as for a state, so a hand-edited document can be cleaned up.
     const inContainer = isContainerScope(op.scope) ? containerStyleError(op.property) : null;
     if (inContainer) fail(inContainer);
-    const err = validateStyleValue(op.property, op.value);
-    if (err) fail(err);
-    checkTokenRef(state, op.value);
-    const linked = linkedValueError(effectiveTokens(state), op.property, op.value);
-    if (linked) fail(linked);
-    // A text style's metric named on its own (Size as `var(--so-text-h1-size)`) names one the site has (#4530).
-    const metric = STYLE_PROP_MAP[op.property].tokenMetric ? metricRefError(op.property, op.value, effectiveTokens(state)) : null;
-    if (metric) fail(metric);
-    if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
-    if (isFilterValue(op.value)) checkFilterColors(state, op.value);
-    if (isTextShadowValue(op.value)) {
-      const missing = missingRuleColor(state, op.property, op.value);
-      if (missing) fail(`A text shadow names ${missing}, which is not one of the site's colors.`);
-    }
-    if (STRICT_COLOR_PROPS.has(op.property) && typeof op.value === 'string') {
-      const missing = missingScrimColor(state, op.value);
-      if (missing) fail(`${STYLE_PROP_MAP[op.property].label} names ${missing}, which is not one of the site's colors.`);
-    }
-    // A link is stored token first, its strength only when below full, so equal links compare equal.
-    if (typeof op.value === 'object') op = { ...op, value: canonicalStyleValue(op.value) };
-    // Column sizes are kept on one line with single spaces, as the inspector's field shows them.
-    if (STYLE_PROP_MAP[op.property].kind === 'tracks' && typeof op.value === 'string')
-      op = { ...op, value: op.value.trim().replace(/\s+/g, ' ') };
-    // Named areas are stored as the stylesheet writes them: one space between cells, one between rows.
-    if (op.property === 'gridTemplateAreas' && typeof op.value === 'string')
-      op = { ...op, value: canonicalGridAreas(op.value) ?? op.value };
-    if (op.property === 'gridArea' && typeof op.value === 'string') op = { ...op, value: op.value.trim() };
-    // A clip shape is stored as its canonical CSS, every distance and center written out, as the shape editor reads it.
-    if (op.property === 'clipPath' && typeof op.value === 'string') op = { ...op, value: canonicalClipPath(op.value) ?? op.value };
-    // A literal family on an element follows the same rule as a font token; keywords and var() name no family.
-    if (
-      op.property === 'fontFamily' &&
-      typeof op.value === 'string' &&
-      !/^(inherit|initial|unset|revert|revert-layer|var\(.*)$/i.test(op.value.trim())
-    ) {
-      const font = resolveFontStack(state, op.value);
-      if ('error' in font) fail(font.error);
-      op = { ...op, value: font.stack };
-    }
+    op = { ...op, value: checkedStyleValue(state, op.property, op.value) };
   }
   const scope = styleScopeKey(op.scope, op.state);
   if (op.variant !== undefined) {

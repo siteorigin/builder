@@ -179,6 +179,24 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     expect(contrast(s)).toEqual([]);
   });
 
+  it('reads the colours an element’s style presets give it, under its own (#5388)', () => {
+    // The card's background and the text's colour both come from presets.
+    const linked = (textColor?: ResponsiveStyles) => {
+      const s = page([
+        el('n_card', undefined, ['n_t'], { stylePresets: ['sp_surface0'] }),
+        text('n_t', undefined, textColor, { stylePresets: ['sp_acidtext'] })
+      ]);
+      s.tokens.stylePresets = {
+        sp_surface0: { name: 'Surface', styles: { background: CARD } },
+        sp_acidtext: { name: 'Acid text', styles: { color: ACCENT } }
+      };
+      return s;
+    };
+    expect(contrast(linked()).map((d) => d.nodeId)).toEqual(['n_t']);
+    // The text's own colour wins over its preset's.
+    expect(contrast(linked({ base: { color: INK } }))).toEqual([]);
+  });
+
   it('says the screen sizes and palette where it happens', () => {
     let s = page([el('n_card', { base: { background: CARD }, phone: { color: ACCENT } }, ['n_t']), text('n_t')]);
     expect(contrast(s)[0].message).toMatch(/^[^:]+: On phones, the text “Fresh bread every morning” is hard to read/);

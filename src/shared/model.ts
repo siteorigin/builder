@@ -17,6 +17,7 @@ import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@en
 import { definitionRole } from '@engine/insert-role';
 import { contentModeOn } from '@shared/content-mode';
 import { isRemoteOpening } from '@shared/remote-snapshot';
+import { ownerLabel } from './owner-label';
 import { effectiveItem, followsPage, inheritedValue } from '@shared/page-teasers';
 import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
@@ -1183,13 +1184,7 @@ export function shellPageNames(
   return { text: inWords(listed), all: inWords(names), listed };
 }
 
-export function ownerLabel(state: ProjectState, owner: OwnerRef): string {
-  if (owner.kind === 'page') return state.pages[owner.id]?.title ?? 'Page';
-  if (owner.kind === 'shell') return owner.id === 'header' ? 'Header' : 'Footer';
-  if (owner.kind === 'template') return `${state.collections[owner.id]?.settings.name ?? 'Collection'} layout`;
-  if (owner.kind === 'archive') return `${state.collections[owner.id]?.settings.name ?? 'Collection'} index layout`;
-  return state.components[owner.id]?.name ?? 'Component';
-}
+export { ownerLabel };
 
 export interface Crumb {
   /** The short name shown. */

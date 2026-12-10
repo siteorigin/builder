@@ -12,6 +12,7 @@ import type { AssetRecord, OwnerRef, ProjectState, TextStyleValue } from '@share
 import { adoptPicked, adoptWhole } from '@engine/adopt-variation';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { otherThemeRefusal } from '@shared/variation-adopt';
+import { MAX_STYLE_PRESETS } from '@shared/element-presets';
 import { tokenVar } from '@shared/styles';
 import { getTheme } from '@catalogue/index';
 
@@ -321,6 +322,49 @@ describe('adopting picked sections and pages (#5177)', () => {
     expect(added.used).toEqual([]);
     for (const s of [changed.state, added.state])
       expect(validateState(s, { sectionLinks: false }).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('brings the style presets a picked section’s elements link, with the styles they use (#5388)', () => {
+    const current = site();
+    const home = current.site.homePageId;
+    let source = withImage(apply(current, [{ type: 'asset.add', asset: image('a_tide') }]), 'n_alpha', 'a_tide', 'n_photo');
+    source = apply(source, [
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a4d68' },
+      {
+        type: 'stylePreset.create',
+        presetId: 'sp_framed00',
+        name: 'Framed',
+        styles: { radius: '12px', background: { token: 'color.custom-sea' } }
+      },
+      { type: 'node.setStylePresets', owner: owner(source), nodeId: 'n_photo', presetIds: ['sp_framed00'] }
+    ]);
+    const pick = { sections: [{ pageId: home, sectionId: 'n_alpha' }] };
+    const { state } = adoptPicked(current, source, pick, 'Bold');
+    expect(state.pages[home].nodes.n_photo.stylePresets).toEqual(['sp_framed00']);
+    expect(state.tokens.stylePresets?.sp_framed00).toEqual(source.tokens.stylePresets!.sp_framed00);
+    expect(state.tokens.custom.map((t) => t.id)).toContain('color.custom-sea');
+    expect(validateState(state, { sectionLinks: false }).filter((d) => d.severity === 'error')).toEqual([]);
+    // A preset of the same ID the site has differently is never replaced, nor a section given its look.
+    const differs = apply(current, [{ type: 'stylePreset.create', presetId: 'sp_framed00', name: 'Framed', styles: { radius: '2px' } }]);
+    expect(refusal(() => adoptPicked(differs, source, pick, 'Bold'))).toMatch(
+      /style preset “Framed”, which is different in “Bold” and here/
+    );
+    // Nor is a second preset of a name the site has made.
+    const named = apply(current, [{ type: 'stylePreset.create', presetId: 'sp_another0', name: 'framed', styles: {} }]);
+    expect(refusal(() => adoptPicked(named, source, pick, 'Bold'))).toMatch(/another preset of that name/);
+    // A site at the most presets it can keep takes no new one, but still reuses one it has the same.
+    const full = structuredClone(current);
+    full.tokens.stylePresets = Object.fromEntries(
+      Array.from({ length: MAX_STYLE_PRESETS }, (_, i) => [`sp_full${String(i).padStart(4, '0')}`, { name: `Full ${i}`, styles: {} }])
+    );
+    expect(refusal(() => adoptPicked(full, source, pick, 'Bold'))).toMatch(/the most style presets it can keep \(200\)/);
+    const same = structuredClone(full);
+    delete same.tokens.stylePresets!.sp_full0000;
+    same.tokens.stylePresets!.sp_framed00 = structuredClone(source.tokens.stylePresets!.sp_framed00);
+    // The preset it reuses still brings the colour it names.
+    const reused = adoptPicked(same, source, pick, 'Bold').state;
+    expect(reused.pages[home].nodes.n_photo.stylePresets).toEqual(['sp_framed00']);
+    expect(reused.tokens.custom.map((t) => t.id)).toContain('color.custom-sea');
   });
 
   it('puts a new section before the next one the site has, when it has none of those before it', () => {

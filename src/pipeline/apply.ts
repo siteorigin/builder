@@ -1,3 +1,4 @@
+import { nodeSetStylePresets, stylePresetCreate, stylePresetRemove, stylePresetRename, stylePresetSetStyle } from '@engine/element-presets';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import type { ProjectState, ListItem, ValuePlace, OwnerRef } from '@shared/types';
 import { type EditOperation, propertiesHash } from '@shared/ops';
@@ -316,6 +317,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return nodeSetStyle(state, op);
     case 'node.resetStyles':
       return nodeResetStyles(state, op);
+    case 'node.setStylePresets':
+      return nodeSetStylePresets(state, op);
     case 'node.setHoverPreset':
       return nodeSetHoverPreset(state, op);
     case 'node.setScrollMotion':
@@ -420,6 +423,14 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const plan = applyStylePreset(state, styles);
       return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
     }
+    case 'stylePreset.create':
+      return stylePresetCreate(state, op);
+    case 'stylePreset.setStyle':
+      return stylePresetSetStyle(state, op);
+    case 'stylePreset.rename':
+      return stylePresetRename(state, op);
+    case 'stylePreset.remove':
+      return stylePresetRemove(state, op);
     case 'site.update':
       return siteUpdate(state, op);
     case 'redirect.add':

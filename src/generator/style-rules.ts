@@ -109,6 +109,7 @@ import { usesLanguageSelector } from './translations';
 import { safeDecl, inComment } from './tokens';
 import { nodeClass, variantClass, overrideClass, pageNodeClass } from '@shared/component-names';
 import { naturalDisplay, designHasMedia, keepWeakerHides } from '@engine/design-styles';
+import { linkedPresets, presetRules } from '@shared/element-presets';
 
 /**
  * `wide` holds rules for tablet and desktop together (everything above phone width); `reduced`, the rules for
@@ -1702,15 +1703,24 @@ export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: 
   :where(body > div > main#main) { flex: 1 0 auto; }
 }`;
 
-/** The rules a node of a page, a layout or the shared header and footer (not a placement) takes from its own styles. */
+/**
+ * The rules a node of a page, a layout or the shared header and footer (not a placement) takes: each style preset it links
+ * (#5388), weakest first, then its own styles, all under its own class. Equally strong and written in that order, a later
+ * preset wins over an earlier one and its own rules win over every preset, at every size and in every state. A preset
+ * holds only resting rules for all sizes that paint, space and set type on the element (shared/element-presets.ts), so
+ * all of its rules land among the unconditional ones, before any of the element's own rules for a size or a state.
+ */
 function addPageNodeRules(rules: RuleSet, state: ProjectState, n: GraphNode, grouped: boolean) {
-  addRules(rules, `.${pageNodeClass(n.id)}`, n.styles, {
+  const opts: RuleOpts = {
     link: n.kind === 'link',
-    media: mediaFor(state, hasBackgroundPaint(n.styles)),
     frame: parallaxFrame(state, undefined, n),
     zoom: zoomFramed(n),
     grouped
-  });
+  };
+  const selector = `.${pageNodeClass(n.id)}`;
+  // A preset paints no picture, so it needs none of the media a background image's rules take.
+  for (const { preset } of linkedPresets(state.tokens, n)) addRules(rules, selector, { base: presetRules(preset) }, opts);
+  addRules(rules, selector, n.styles, { ...opts, media: mediaFor(state, hasBackgroundPaint(n.styles)) });
 }
 
 /**

@@ -217,6 +217,8 @@ function checkTree(def: ComponentDefinition) {
   for (const [id, n] of Object.entries(nodes)) {
     if (!SAFE_ID.test(id)) refuse(`${where}: the element ID "${id.slice(0, 40)}" may only use letters, digits, "-" and "_".`);
     if (n.id !== id) refuse(`${where}: node "${id}" is stored under another ID.`);
+    // Style presets are a project's own (#5388): a theme's content has none to link.
+    if (Object.hasOwn(n, 'stylePresets')) refuse(`${where}: node "${id}" links style presets, which only a project has.`);
     // A carousel mark the generator would ignore is refused, as project validation reports it.
     if ((n as { carousel?: unknown }).carousel !== undefined && !isCarouselTrack(n))
       refuse(`${where}: node "${id}" is marked as a carousel, which only a bulleted list (ul) that is not itself a link can be.`);
@@ -677,6 +679,7 @@ function checkContent(m: PackManifest, firstParty: boolean) {
       const n = Object.hasOwn(t.nodes, id) ? (t.nodes[id] as PackNode) : refuse(`${where}: node "${id}" does not exist.`);
       seen.add(id);
       if (n.id !== id) refuse(`${where}: node "${id}" is stored under another ID.`);
+      if (Object.hasOwn(n, 'stylePresets')) refuse(`${where}: node "${id}" links style presets, which only a project has.`);
       if (n.kind === 'instance') {
         if (Object.hasOwn(n, 'definitionId'))
           refuse(`${where}: node "${id}" names a project definition; theme content names components by their ID in the pack.`);

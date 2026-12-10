@@ -211,7 +211,7 @@ export function usedPackFonts(state: ProjectState, tokenValues: unknown[]): Bund
   // array. A name holding none of JSON's punctuation can only be found inside the JSON of one value or one key, so
   // each document is searched on its own, and a document frozen through only once for these names.
   if (families.some((f) => /[[\]{},:]/.test(f))) {
-    const haystack = searchable([tokenValues, state.site.shell, state.pages, state.components, layouts]);
+    const haystack = searchable([tokenValues, state.tokens.stylePresets ?? null, state.site.shell, state.pages, state.components, layouts]);
     return installed.filter((_, i) => haystack.includes(families[i]));
   }
   const key = families.join('\n');
@@ -229,6 +229,8 @@ export function usedPackFonts(state: ProjectState, tokenValues: unknown[]): Bund
     for (const f of seen.names) found.add(f);
   };
   search(searchable(tokenValues));
+  // The style presets elements link (#5388) name fonts as an element's own styles do.
+  document(state.tokens.stylePresets ?? null);
   document(state.site.shell);
   for (const map of [state.pages, state.components] as Array<Record<string, unknown>>) {
     for (const [id, doc] of Object.entries(map)) {

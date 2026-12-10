@@ -1,0 +1,97 @@
+@layer components {
+  /* ---------- Style presets (StylePresets.tsx, #5388) ----------
+     The presets an element links, in order, above its own style controls; and each preset's editor, the same controls
+     for all sizes at rest, set in by a rule on its leading edge so it reads as the preset's, not the element's. */
+  .sp-element {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .sp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sp-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sp-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 28px;
+    padding: 2px 4px 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-2, transparent);
+  }
+  .sp-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .sp-toggle {
+    text-align: start;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+  }
+  .sp-actions {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .sp-note {
+    margin: 0;
+  }
+  .sp-pick {
+    width: 100%;
+  }
+  .sp-editor {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 6px 0 4px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border-strong);
+  }
+  .sp-uses {
+    margin: 0;
+  }
+  .sp-delete {
+    align-self: flex-start;
+  }
+  /* A read-only preset's styles: name and value, a row each. */
+  .sp-summary {
+    margin: 0;
+    display: grid;
+    gap: 4px;
+  }
+  .sp-summary-row {
+    display: grid;
+    grid-template-columns: var(--style-rail, 110px) 1fr;
+    gap: 8px;
+  }
+  .sp-summary-row dt {
+    color: var(--text-2);
+  }
+  .sp-summary-row dd {
+    margin: 0;
+    color: var(--text);
+  }
+  .sp-library {
+    margin-top: 16px;
+  }
+}

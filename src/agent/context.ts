@@ -1004,6 +1004,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   if (typeof n.language === 'string' && n.language) base.language = n.language;
   // The ID links jump to (node.setContent anchor; a section's or element's anchor in the selection and page tools).
   if ('anchor' in n && n.anchor) base.anchor = n.anchor;
+  // The style presets it links, weakest first (node.setStylePresets sends the whole list).
+  if (Array.isArray(n.stylePresets) && n.stylePresets.length) base.stylePresets = n.stylePresets;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];

@@ -1,4 +1,5 @@
 /** Component operations (`component.*`) and storefront templates (`storefront.*`). */
+import { presetLinksRefused } from '@shared/element-presets';
 import { withProp } from '@shared/bindings';
 import {
   type ProjectState,
@@ -228,6 +229,9 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
   refuseItemStylesInto(state, tree, subtreeIds(tree, op.nodeId), 'every placement of a component shares its items.');
   if (op.owner.kind !== 'component') refuseCodeRootStylesInto(state, tree, subtreeIds(tree, op.nodeId));
   refuseGroupStylesOut(state, tree, op.nodeId);
+  // A component's design takes no style presets (#5388).
+  const linked = presetLinksRefused(state.tokens, 'component', tree, subtreeIds(tree, op.nodeId));
+  if (linked) fail(linked);
   // UI state belongs to the design that declares it; the new component would read or change state it does not have.
   if (usesState(subtreeIds(tree, op.nodeId).flatMap((id) => (tree.nodes[id] ? [tree.nodes[id]] : []))))
     fail(
