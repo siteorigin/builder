@@ -696,6 +696,9 @@ describe.skipIf(!browserInstalled)(
       expect(await page.locator('.asset-grid.compact').count()).toBe(1);
     });
     it('widens over the canvas while browsing images, with an image’s details beside them (#4637, #5229)', async () => {
+      // The room the editor gives widened Assets (this page's sidebar is 320px).
+      const room = (width: number) => page.evaluate(`document.querySelector('aside.side-panel').style.width = '${width}px'`);
+      const focused = () => page.evaluate<string | null>("document.activeElement?.getAttribute('data-asset') ?? null");
       const expand = page.getByRole('button', { name: 'Expand', exact: true });
       expect(await expand.getAttribute('aria-pressed')).toBe('false');
       await expand.click();
@@ -703,35 +706,47 @@ describe.skipIf(!browserInstalled)(
       expect(await expand.getAttribute('aria-pressed')).toBe('true');
       await expand.click();
       expect(await page.evaluate('so.wide()')).toBeNull();
-      // Widened, an image opened: its details show beside the images, which stay widened, its tile marked and focused.
-      await expand.click();
-      const third = page.locator('[data-asset]').nth(3);
-      const id = await third.getAttribute('data-asset');
-      await third.click();
-      await page.locator('.asset-inspector .asset-detail').waitFor();
-      expect(await page.evaluate('so.wide()')).toBe('w');
-      expect(await expand.count()).toBe(1);
-      expect(await third.getAttribute('aria-current')).toBe('true');
-      expect(await page.evaluate(() => document.activeElement?.getAttribute('data-asset'))).toBe(id);
-      const heading = page.locator('.asset-inspector h4.asset-detail-name');
-      const first = await heading.innerText();
-      // The next image is one click away.
-      const fourth = page.locator('[data-asset]').nth(4);
-      await fourth.click();
-      expect(await fourth.getAttribute('aria-current')).toBe('true');
-      expect(await third.getAttribute('aria-current')).toBeNull();
-      await expect.poll(() => heading.innerText()).not.toBe(first);
-      // Escape closes the details, and the images stay widened, the tile keeping the focus.
-      await page.keyboard.press('Escape');
-      await expect.poll(() => page.locator('.asset-inspector').count()).toBe(0);
-      expect(await page.evaluate('so.wide()')).toBe('w');
-      // Put back in the sidebar with an image open, its details go with it, with their Back.
-      await fourth.click();
-      await page.locator('.asset-inspector').waitFor();
-      await expand.click();
-      await expect.poll(() => page.evaluate('so.wide()')).toBeNull();
-      await page.locator('.asset-detail .asset-back').waitFor();
-      expect(await page.locator('.asset-inspector').count()).toBe(0);
+      try {
+        // Widened, an image opened: its details show beside the images, which stay widened, its tile marked and focused.
+        await expand.click();
+        await room(1000);
+        const third = page.locator('[data-asset]').nth(3);
+        const id = await third.getAttribute('data-asset');
+        await third.click();
+        await page.locator('.asset-inspector .asset-detail').waitFor();
+        expect(await page.evaluate('so.wide()')).toBe('w');
+        expect(await expand.count()).toBe(1);
+        expect(await third.getAttribute('aria-current')).toBe('true');
+        expect(await focused()).toBe(id);
+        const heading = page.locator('.asset-inspector h4.asset-detail-name');
+        const first = await heading.innerText();
+        // The next image is one click away.
+        const fourth = page.locator('[data-asset]').nth(4);
+        const next = await fourth.getAttribute('data-asset');
+        await fourth.click();
+        expect(await fourth.getAttribute('aria-current')).toBe('true');
+        expect(await third.getAttribute('aria-current')).toBeNull();
+        await expect.poll(() => heading.innerText()).not.toBe(first);
+        // Too little room for both: the details take the images' place, and the focus goes with them to Close.
+        await room(320);
+        await expect.poll(() => page.evaluate("document.activeElement?.classList.contains('asset-close') ?? false")).toBe(true);
+        expect(await page.locator('.asset-split-main').isVisible()).toBe(false);
+        await room(1000);
+        // Escape closes the details, the images stay widened, and the tile takes the focus back.
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.asset-inspector').count()).toBe(0);
+        expect(await page.evaluate('so.wide()')).toBe('w');
+        await expect.poll(focused).toBe(next);
+        // Put back in the sidebar with an image open, its details go with it, with their Back.
+        await fourth.click();
+        await page.locator('.asset-inspector').waitFor();
+        await expand.click();
+        await expect.poll(() => page.evaluate('so.wide()')).toBeNull();
+        await page.locator('.asset-detail .asset-back').waitFor();
+        expect(await page.locator('.asset-inspector').count()).toBe(0);
+      } finally {
+        await room(320);
+      }
       // Another kind's tab offers no Expand, and goes back to the sidebar.
       await page.locator('.asset-detail .asset-back').click();
       await expand.click();
