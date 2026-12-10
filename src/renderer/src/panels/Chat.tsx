@@ -835,11 +835,13 @@ export function Chat() {
     const key = threadsWanted.current;
     if (!key || threadsAsked.current === key) return;
     threadsAsked.current = key;
-    void api.ai.conversations({ design: true }).then(
-      (r) => threadsAsked.current === key && setMentionThreads({ key, list: r.list }),
+    void api.ai
+      .conversations({ design: true })
+      .then((r) => {
+        if (threadsAsked.current === key && Array.isArray(r?.list)) setMentionThreads({ key, list: r.list });
+      })
       // Without the list the menu names the project's items alone.
-      () => {}
-    );
+      .catch(() => {});
   });
   /** What a conversation chip of a sent message does (#5174), read when it is pressed: set once `show` is. */
   const openNamedRef = useRef<(id: string) => void>(() => {});

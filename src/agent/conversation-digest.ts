@@ -44,6 +44,7 @@ const LEVELS: readonly Level[] = [
   { tokens: 8, sections: 4, components: 2, props: 2, turns: 1, excerpt: 120, definitions: 3, labels: true },
   { tokens: 6, sections: 3, components: 1, props: 1, turns: 0, excerpt: 0, definitions: 2, labels: false },
   { tokens: 3, sections: 2, components: 1, props: 1, turns: 0, excerpt: 0, definitions: 1, labels: false },
+  { tokens: 2, sections: 1, components: 1, props: 0, turns: 0, excerpt: 0, definitions: 0, labels: false },
   { tokens: 0, sections: 0, components: 0, props: 0, turns: 0, excerpt: 0, definitions: 0, labels: false }
 ];
 /** The first level a compact digest starts at. */
@@ -127,13 +128,11 @@ function fontRows(diff: DesignDiff, level: Level): Array<Record<string, unknown>
   return out.slice(0, Math.max(level.tokens ? 4 : 2, 0));
 }
 
-function componentRow(c: ComponentChange, level: Level): Record<string, unknown> {
+/** What changed of a placed component: which it is, the properties that differ with both values, and the rest flagged. */
+function componentFields(c: ComponentChange, level: Level): Record<string, unknown> {
   const props = (c.props ?? []).slice(0, level.props);
   return {
-    id: c.id,
-    ...(level.labels ? { label: c.label } : {}),
     definitionId: c.definitionId,
-    change: c.change,
     ...(props.length ? { props: props.map((p) => ({ name: p.name, before: p.before ?? null, after: p.after ?? null })) } : {}),
     ...(c.variants ? { variants: true } : {}),
     ...(c.moved ? { moved: true } : {}),
@@ -141,8 +140,14 @@ function componentRow(c: ComponentChange, level: Level): Record<string, unknown>
   };
 }
 
+/**
+ * A section's change, with the components changed in it. A section that is one placed component (most are) is told as
+ * that component, its ID once.
+ */
 function sectionRow(page: PageChange, s: SectionChange, level: Level): Record<string, unknown> {
-  const components = s.components.slice(0, level.components);
+  const own = s.components.find((c) => c.id === s.id);
+  const inner = s.components.filter((c) => c !== own);
+  const shown = inner.slice(0, level.components);
   return {
     pageId: page.id,
     route: page.route,
@@ -150,8 +155,18 @@ function sectionRow(page: PageChange, s: SectionChange, level: Level): Record<st
     ...(level.labels ? { label: s.label } : {}),
     change: s.change,
     index: s.index,
-    ...(components.length ? { components: components.map((c) => componentRow(c, level)) } : {}),
-    ...(s.components.length > components.length ? { moreComponents: s.components.length - components.length } : {}),
+    ...(own ? componentFields(own, level) : {}),
+    ...(shown.length
+      ? {
+          components: shown.map((c) => ({
+            id: c.id,
+            ...(level.labels ? { label: c.label } : {}),
+            change: c.change,
+            ...componentFields(c, level)
+          }))
+        }
+      : {}),
+    ...(inner.length > shown.length ? { moreComponents: inner.length - shown.length } : {}),
     ...(s.edits ? { otherEdits: s.edits } : {})
   };
 }
@@ -204,7 +219,8 @@ function designOf(result: DesignDiffResult | null, level: Level): Record<string,
     ...(definitions.length
       ? { definitions: definitions.map((d) => ({ id: d.id, ...(level.labels ? { name: d.name } : {}), change: d.change })) }
       : {}),
-    counts: diff.counts,
+    // Only the kinds it changed.
+    counts: Object.fromEntries(Object.entries(diff.counts).filter(([, n]) => n > 0)),
     ...(Object.keys(omitted).length ? { omitted } : {})
   };
 }

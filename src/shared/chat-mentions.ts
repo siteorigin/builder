@@ -156,6 +156,9 @@ function readCode(json: string | undefined): string | null {
   }
 }
 
+/** A conversation's ID, as its file is named (shared/conversations CONVERSATION_ID, which reads this module). */
+const conversationIdOk = (v: unknown): v is string => typeof v === 'string' && /^c_[a-z0-9]{1,198}$/.test(v);
+
 /** A code token's range, from 1, start no later than end. */
 const rangeOk = (a: number, b: number) => Number.isInteger(a) && Number.isInteger(b) && a >= 1 && a <= b && b <= MAX_LINE;
 
@@ -181,7 +184,7 @@ function fromParts(label: string, kind: ChatMentionKind, ids: string): ChatMenti
     case 'token':
       return two ? null : { kind, tokenId: a, label };
     case 'conversation':
-      return two ? null : { kind, conversationId: a, label };
+      return two || !conversationIdOk(a) ? null : { kind, conversationId: a, label };
     default:
       return null;
   }
@@ -361,7 +364,7 @@ export function readMentions(value: unknown): ChatMention[] | null | undefined {
         out.push({ kind: 'token', tokenId: r.tokenId, label });
         break;
       case 'conversation':
-        if (!idOk(r.conversationId)) return null;
+        if (!conversationIdOk(r.conversationId)) return null;
         out.push({ kind: 'conversation', conversationId: r.conversationId, label });
         break;
       case 'file':

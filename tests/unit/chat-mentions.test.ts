@@ -5,7 +5,7 @@
  * and documents; and choosing one writes its token in place of what was typed after the `@`.
  */
 import { describe, expect, it } from 'vitest';
-import type { ChatMention } from '@shared/api';
+import type { ChatMention, ConversationSummary } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -95,7 +95,8 @@ describe('mention tokens', () => {
       { kind: 'collection', collectionId: 'journal', label: 'Journal' },
       { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', label: 'Choosing solar panels' },
       { kind: 'asset', assetId: 'a_roof', label: 'Roof install' },
-      { kind: 'token', tokenId: 'color.brand', label: 'Brand' }
+      { kind: 'token', tokenId: 'color.brand', label: 'Brand' },
+      { kind: 'conversation', conversationId: 'c_warm1', label: 'Warm Grid' }
     ];
     const text = `Compare ${all.map(mentionToken).join(' and ')}.`;
     expect(messageMentions(text)).toEqual(all);
@@ -104,6 +105,16 @@ describe('mention tokens', () => {
     expect(mentionToken({ kind: 'token', tokenId: 'color.brand', label: 'Brand' })).toBe('@[Brand](token:color.brand)');
     // A token's one ID: two read as no token at all.
     expect(mentionSpans('@[Brand](token:color.brand/x)')).toEqual([]);
+    // A conversation by its ID (#5174), which is only ever a conversation's: anything else is the words it is.
+    expect(mentionToken({ kind: 'conversation', conversationId: 'c_warm1', label: 'Warm Grid' })).toBe(
+      '@[Warm Grid](conversation:c_warm1)'
+    );
+    for (const bad of ['@[Warm](conversation:c_warm1/c_x)', '@[Warm](conversation:pg_home)', '@[Warm](conversation:C_UP)'])
+      expect(mentionSpans(bad), bad).toEqual([]);
+    // Named twice under two names: one item, by its first name.
+    expect(messageMentions('@[Warm Grid](conversation:c_warm1) or @[Warm](conversation:c_warm1)')).toEqual([
+      { kind: 'conversation', conversationId: 'c_warm1', label: 'Warm Grid' }
+    ]);
   });
 
   it('keeps two items that share a name apart, by position, and names each once', () => {
@@ -182,6 +193,11 @@ describe('mention tokens', () => {
       { kind: 'token', tokenId: 'space.md', label: 'Medium' }
     ]);
     expect(readMentions([{ kind: 'token', tokenId: '', label: 'Medium' }])).toBeNull();
+    expect(readMentions([{ kind: 'conversation', conversationId: 'c_warm1', label: 'Warm Grid' }])).toEqual([
+      { kind: 'conversation', conversationId: 'c_warm1', label: 'Warm Grid' }
+    ]);
+    expect(readMentions([{ kind: 'conversation', conversationId: '../c_x', label: 'Warm Grid' }])).toBeNull();
+    expect(readMentions([{ kind: 'conversation', label: 'Warm Grid' }])).toBeNull();
     expect(readMentions([{ kind: 'token', label: 'Medium' }])).toBeNull();
     for (const bad of [
       null,
@@ -534,6 +550,74 @@ describe('what the @ menu lists', () => {
     const browsing = mentionOptions(s, '');
     expect(browsing.filter((o) => o.group === 'Images and documents')).toHaveLength(4);
     expect(browsing.length).toBeLessThanOrEqual(36);
+  });
+});
+
+describe('conversations in the @ menu (#5174)', () => {
+  const state = project();
+  const at = '2026-12-09T10:00:00Z';
+  const summary = (id: string, title: string, over: Partial<ConversationSummary> = {}): ConversationSummary => ({
+    id,
+    title,
+    createdAt: at,
+    updatedAt: at,
+    prompts: [],
+    replies: [],
+    changes: [],
+    ...over
+  });
+  const lineage = (parentId: string, parentTitle: string, turnNumber: number) => ({
+    rootId: 'c_root',
+    parentId,
+    parentTitle,
+    throughMessageId: 'm_x',
+    turnNumber,
+    ancestorIds: [parentId]
+  });
+  const counts = { color: 0, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 };
+  // The list as main gives it: the most recently active first.
+  const list = [
+    summary('c_other', 'Warm newsletter'),
+    summary('c_open', 'Editorial Dark', { lineage: lineage('c_root', 'Site refresh', 2) }),
+    summary('c_warm', 'Warm Grid', {
+      lineage: lineage('c_root', 'Site refresh', 2),
+      design: { colors: [{ id: 'color.brand', value: '#c2410c', changed: true }], fonts: [], counts: { ...counts, color: 2, sections: 1 } }
+    }),
+    summary('c_child', 'Editorial, lighter', {
+      lineage: { ...lineage('c_open', 'Editorial Dark', 3), ancestorIds: ['c_open', 'c_root'] },
+      design: { colors: [], fonts: [], counts }
+    }),
+    summary('c_root', 'Site refresh')
+  ];
+  const rows = (q: string) =>
+    mentionOptions(state, q, { conversations: list, conversationId: 'c_open' }).filter((o) => o.group === 'Conversations');
+
+  it('lists every conversation but the open one, its family first, saying how each is related and what it changed', () => {
+    expect(rows('')).toEqual([
+      {
+        key: 'conversation:c_warm',
+        group: 'Conversations',
+        label: 'Warm Grid',
+        detail: 'Sibling branch, 2 colors and 1 section changed',
+        swatch: '#c2410c',
+        mention: { kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' }
+      },
+      expect.objectContaining({ key: 'conversation:c_child', detail: 'Forked from this conversation at turn 3, design unchanged' }),
+      expect.objectContaining({ key: 'conversation:c_root', detail: 'This conversation was forked from it' }),
+      // Then the rest, unrelated.
+      expect.objectContaining({ key: 'conversation:c_other', detail: 'Conversation' })
+    ]);
+    expect(rows('warm').map((r) => r.key)).toEqual(['conversation:c_warm', 'conversation:c_other']);
+    expect(rows('warm')[1].detail).toBe('Conversation');
+    // Found by how it is related, too.
+    expect(rows('sibling').map((r) => r.key)).toEqual(['conversation:c_warm']);
+    expect(rows('editorial dark')).toEqual([]);
+  });
+
+  it('lists none without the conversations, and the rest of the menu as before', () => {
+    expect(mentionOptions(state, 'warm').some((o) => o.group === 'Conversations')).toBe(false);
+    const named = mentionOptions(state, 'solar calc', { conversations: list, conversationId: 'c_open' });
+    expect(named.map((o) => o.key)).toEqual(['component:def_calc']);
   });
 });
 

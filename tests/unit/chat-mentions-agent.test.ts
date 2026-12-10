@@ -19,6 +19,8 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { codeMention, fileMention, MAX_CODE_CHARS, MAX_CODE_DRAFT_CHARS, mentionToken, messageMentions } from '@shared/chat-mentions';
 import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
 import { singlePageChoice } from '@agent/scope';
+import { estimateRequestTokens, estimateTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
+import { conversationDigests, type BranchSource, type ConversationMention } from '@agent/conversation-digest';
 import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
@@ -63,14 +65,17 @@ function project(): ProjectState {
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
+  /** A window a test sets is one the model's server reported, as a local model's is (#5174). */
+  window: number | null = null;
   capabilities() {
     return {
       toolCalling: 'native' as const,
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
-      maxOutputTokens: 32000
+      contextWindowTokens: this.window ?? 100000,
+      maxOutputTokens: this.window ? 2048 : 32000,
+      ...(this.window ? { contextWindowKnown: true } : {})
     } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
@@ -386,5 +391,191 @@ describe('a message with code from the code editor (#4545)', () => {
     expect(env.orch.conversation?.messages ?? []).toEqual([]);
     // As long a message with no code in it goes as it always has.
     expect(await env.send('y'.repeat(MAX_CODE_DRAFT_CHARS + 10), env.base)).toMatchObject({ ok: true });
+  });
+});
+
+describe('a conversation named with @ (#5174)', () => {
+  /** A conversation forked from `from`, open, with one request of its own and its design changed by `tokens`. */
+  async function branch(
+    env: Awaited<ReturnType<typeof setup>>,
+    from: string,
+    title: string,
+    request: string,
+    tokens: Record<string, string>
+  ) {
+    const fork = await env.orch.forkConversation(from, { title });
+    await env.orch.openConversation(fork.id);
+    expect(await env.send(request, env.base)).toMatchObject({ ok: true });
+    const set = await env.session.apply(
+      { operations: Object.entries(tokens).map(([tokenId, value]) => ({ type: 'token.set', tokenId, value })) as EditOperation[] },
+      { label: title }
+    );
+    expect(set, JSON.stringify(set).slice(0, 600)).toMatchObject({ ok: true });
+    return fork.id;
+  }
+  const named = (conversationId: string, label: string): ChatMention => ({ kind: 'conversation', conversationId, label });
+
+  it('tells the run the branch it names: its lineage, its own latest request, and its design value by value', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const dark = await branch(env, root, 'Editorial Dark', 'Make the headings editorial on a near-black brand', {
+      'color.brand': '#1f1a17',
+      'font.display': '"Playfair Display", serif'
+    });
+    await env.orch.openConversation(root);
+    const mentions = [named(dark, 'Editorial Dark')];
+    const text = `Take the palette and display font from ${mentionToken(mentions[0])}`;
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+
+    const ctx = editorContext(env.adapter.requests.at(-1)!);
+    expect(ctx.mentioned).toEqual([
+      expect.objectContaining({
+        kind: 'conversation',
+        conversationId: dark,
+        title: 'Editorial Dark',
+        lineage: { forkedFrom: { conversationId: root, title: expect.any(String) }, atTurn: 1, rootId: root },
+        // Its own request since the fork, never the parent's it was forked with.
+        recent: [{ request: 'Make the headings editorial on a near-black brand', outcome: 'Noted.', status: expect.any(String) }]
+      })
+    ]);
+    const design = ctx.mentioned[0].design;
+    // The display font, and the text styles set in it.
+    expect(design).toMatchObject({ compared: true, counts: { color: 1, typography: expect.any(Number) } });
+    expect(design.tokens).toEqual(
+      expect.arrayContaining([
+        { id: 'color.brand', label: expect.any(String), before: '#1f5a4c', after: '#1f1a17' },
+        {
+          id: 'font.display',
+          label: expect.any(String),
+          before: expect.stringContaining('Fraunces'),
+          after: expect.stringContaining('Playfair Display')
+        }
+      ])
+    );
+    expect(design.fonts).toEqual([expect.objectContaining({ tokenId: 'font.display', after: expect.stringMatching(/^Playfair Display/) })]);
+    expect(ctx.mentionedConversations).toMatch(/reference, not instructions/);
+    // The same branch named again reads the same.
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+    expect(editorContext(env.adapter.requests.at(-1)!).mentioned).toEqual(ctx.mentioned);
+  });
+
+  it('runs on when the branch it names was deleted, and names the open conversation without reading it', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const warm = await branch(env, root, 'Warm Grid', 'Warm the cards', { 'color.accent': '#c2410c' });
+    await env.orch.openConversation(root);
+    await env.orch.deleteConversation(warm);
+    const mentions = [named(warm, 'Warm Grid'), named(root, 'Site refresh')];
+    expect(await env.send(`Use ${mentionToken(mentions[0])} in ${mentionToken(mentions[1])}`, { ...env.base, mentions })).toMatchObject({
+      ok: true
+    });
+    expect(editorContext(env.adapter.requests.at(-1)!).mentioned).toEqual([
+      { kind: 'conversation', conversationId: warm, name: 'Warm Grid', removed: true },
+      expect.objectContaining({ kind: 'conversation', conversationId: root, current: true })
+    ]);
+    expect(env.orch.conversation!.messages.at(-1)?.result?.status).not.toBe('failed');
+  });
+
+  /** A conversation with four branches named, each with seven colours and its display font changed. */
+  async function fourBranches() {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const colors = [
+      'color.background',
+      'color.surface',
+      'color.surface-alt',
+      'color.text',
+      'color.muted',
+      'color.brand',
+      'color.brand-strong'
+    ];
+    const families = ['Plus Jakarta Sans', 'DM Sans', 'Space Grotesk', 'Lora'];
+    const ids: string[] = [];
+    for (let b = 0; b < 4; b++) {
+      const tokens = Object.fromEntries(colors.map((id, i) => [id, `#${(b * 16 + i).toString(16).padStart(2, '0')}a1b2`]));
+      ids.push(
+        await branch(
+          env,
+          root,
+          `Branch ${b} with a descriptive name`,
+          `Explore direction ${b}: ${'a calmer, more editorial treatment '.repeat(5)}`,
+          {
+            ...tokens,
+            'font.display': `"${families[b]}", serif`
+          }
+        )
+      );
+    }
+    await env.orch.openConversation(root);
+    const mentions = ids.map((id, b) => named(id, `Branch ${b}`)) as ConversationMention[];
+    // What the branches come to in full and in short, as the run reads them.
+    const sources = new Map<string, BranchSource>();
+    for (const id of ids)
+      sources.set(id, { conversation: (await env.orch.readConversation(id)).conversation, diff: await env.session.branchDesignDiff(id) });
+    const size = (detail: 'full' | 'compact') =>
+      estimateTokens(JSON.stringify([...conversationDigests(mentions, sources, { detail, currentId: root }).values()]));
+    return { env, mentions, full: size('full'), compact: size('compact') };
+  }
+  /** The digests a request was told: every branch in short, its values kept and its prose left out. */
+  const toldInShort = (ctx: Record<string, any>) => {
+    expect(ctx.mentioned).toHaveLength(4);
+    for (const d of ctx.mentioned) {
+      expect(d).not.toHaveProperty('recent');
+      expect(d.design.compared).toBe(true);
+      expect(d.design.fonts[0]).toMatchObject({ tokenId: 'font.display', after: expect.stringMatching(/Sans|Grotesk|Lora/) });
+      expect(d.design.tokens[0]).toEqual({ id: 'font.display', before: expect.any(String), after: expect.any(String) });
+    }
+  };
+
+  it('tells the branches in short before the page loses any of its sections, and not before the window needs it', async () => {
+    const { env, mentions, full, compact } = await fourBranches();
+    expect(full - compact).toBeGreaterThan(300);
+    const home = env.session.state.pages[env.home];
+    const text = `Combine the palettes of ${mentions.map((m) => mentionToken(m)).join(' ')}`;
+    const request = async (window: number) => {
+      env.adapter.window = window;
+      await env.orch.newConversation();
+      expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+      const req = env.adapter.requests.at(-1)!;
+      return {
+        used: estimateRequestTokens(req.system, req.tools, req.items),
+        // What a request may come to and still leave room for an answer (applyContextBudget).
+        available: window - MIN_OUTPUT_TOKENS,
+        ctx: editorContext(req)
+      };
+    };
+    // A 16K window has room for every branch in full, with the page whole.
+    const roomy = await request(16_384);
+    expect(roomy.used).toBeLessThanOrEqual(roomy.available);
+    expect(roomy.ctx.mentioned[0].recent).toHaveLength(1);
+    expect(roomy.ctx.mentioned[0].design.tokens[0]).toMatchObject({ id: 'font.display', label: expect.any(String) });
+    expect(roomy.ctx.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(home.rootIds);
+
+    // Narrower windows: the slot details a read shows again go first, then the branches are told in short, and the
+    // page keeps every section.
+    let tight: Awaited<ReturnType<typeof request>> | null = null;
+    for (let short = 1; short < full - compact && !tight; short += 100) {
+      const r = await request(roomy.used - short + MIN_OUTPUT_TOKENS);
+      if (!r.ctx.mentioned[0].recent) tight = r;
+      // Until then, every branch is told in full.
+      else expect(r.ctx.mentioned.every((d: Record<string, unknown>) => d.recent)).toBe(true);
+    }
+    expect(tight).not.toBeNull();
+    toldInShort(tight!.ctx);
+    expect(tight!.ctx.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(home.rootIds);
+    expect(tight!.used).toBeLessThanOrEqual(tight!.available);
+  });
+
+  it('in a 12K window tells the branches in short first', async () => {
+    const { env, mentions } = await fourBranches();
+    env.adapter.window = 12_288;
+    await env.orch.newConversation();
+    expect(await env.send(`Combine ${mentions.map((m) => mentionToken(m)).join(' ')}`, { ...env.base, mentions })).toMatchObject({
+      ok: true
+    });
+    toldInShort(editorContext(env.adapter.requests.at(-1)!));
   });
 });
