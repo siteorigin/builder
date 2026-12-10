@@ -71,8 +71,6 @@ export function TransformControl({
   const sent = useRef<string[]>([]);
   // This control's saves not answered yet (see `saving`).
   const inFlight = useRef(0);
-  const savedNow = useRef(saved);
-  savedNow.current = saved;
   const [pending, setPending] = useState<string | null>(null);
 
   // A key per layer, moved with it, so what is being typed in one stays with it through a reorder or a removal.
@@ -161,16 +159,8 @@ export function TransformControl({
     const result = onSet(stored, revision, opts);
     inFlight.current++;
     const answered = () => void inFlight.current--;
-    // Saved as the stack already was (two like layers swapped): no new value arrives to say so, so it is taken as
-    // landed now, and the next drag is made against the project as it is.
-    const landed = () => {
-      const at = sent.current.indexOf(text);
-      if (at < 0 || text !== savedNow.current) return;
-      sent.current = sent.current.slice(at + 1);
-      setPending(sent.current.at(-1) ?? null);
-    };
     void Promise.resolve(result)
-      .then((r) => (r === null || r === false ? refused() : landed()), refused)
+      .then((r) => (r === null || r === false ? refused() : undefined), refused)
       .finally(answered);
     return result;
   };
