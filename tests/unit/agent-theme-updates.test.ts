@@ -809,8 +809,7 @@ describe('a component placed from a second installed theme (#5356)', () => {
     const hero = s.components[ACME_HERO];
     delete (hero.properties as Record<string, unknown>).headingEntrance;
     for (const page of Object.values(s.pages))
-      for (const n of Object.values(page.nodes))
-        if (n.kind === 'instance' && n.definitionId === ACME_HERO) delete n.props.headingEntrance;
+      for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === ACME_HERO) delete n.props.headingEntrance;
     s.themeLock.components[ACME_HERO] = { componentId: 'hero.split', version: pack.version, hash: definitionHash(hero) };
     return s;
   }
