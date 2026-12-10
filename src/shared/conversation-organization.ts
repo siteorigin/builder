@@ -287,6 +287,30 @@ function withHidden(before: string[], shown: string[], hidden: ReadonlySet<strin
   return [...shown.flatMap((id) => [...(ahead.get(id) ?? []), id]), ...waiting];
 }
 
+/**
+ * The branches of `family` (a moving conversation and its listed branches, in group `from`) that aren't listed
+ * (`hidden`): they go with it to another group, so its archived branches are still under it when shown again.
+ */
+function hiddenBranches(
+  org: ConversationOrganization,
+  list: ConversationSummary[],
+  from: string | null,
+  family: string[],
+  hidden: ReadonlySet<string>
+): string[] {
+  if (!hidden.size) return [];
+  const all = familyRows(org, list, groupOrder(org, list, from));
+  const at = all.findIndex((r) => r.id === family[0]);
+  return at < 0 ? [] : all.slice(at + 1, familyEnd(all, at)).flatMap((r) => (hidden.has(r.id) ? [r.id] : []));
+}
+
+/** `ids` with `extra` put in right after `after` (at the end when it isn't there). */
+function insertAfter(ids: string[], after: string, extra: string[]): string[] {
+  if (!extra.length) return ids;
+  const at = ids.indexOf(after);
+  return at < 0 ? [...ids, ...extra] : [...ids.slice(0, at + 1), ...extra, ...ids.slice(at + 1)];
+}
+
 /** Where the family of row `at` ends: the row after its last branch. */
 function familyEnd(rows: FamilyRow[], at: number): number {
   let end = at + 1;
@@ -337,7 +361,8 @@ export function placeConversation(
       .join() !== next.join()
   )
     return null;
-  return withGroup(org, to, withHidden(groupOrder(org, list, to), next, hidden));
+  const placed = withHidden(groupOrder(org, list, to), next, hidden);
+  return withGroup(org, to, from === to ? placed : insertAfter(placed, family.at(-1)!, hiddenBranches(org, list, from, family, hidden)));
 }
 
 /**
@@ -397,7 +422,9 @@ export function stepConversation(
   const mine = isPinned ? pins : rest;
   if (delta < 0) mine.push(...family);
   else mine.unshift(...family);
-  return { org: withGroup(org, to, withHidden(groupOrder(org, list, to), [...pins, ...rest], hidden)), to };
+  const placed = withHidden(groupOrder(org, list, to), [...pins, ...rest], hidden);
+  const carried = insertAfter(placed, family.at(-1)!, hiddenBranches(org, list, from, family, hidden));
+  return { org: withGroup(org, to, carried), to };
 }
 
 /** The organization with conversation `id` pinned or not. */

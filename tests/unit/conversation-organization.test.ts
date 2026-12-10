@@ -386,5 +386,19 @@ describe('moving a conversation with its family (#5173)', () => {
     expect(dropped?.inbox).toEqual(['c_y', 'c_a', 'c_x', 'c_b']);
     const stepped = stepConversation(kept, rows, 'c_b', 1, hidden);
     expect(listed(stepped?.org)).toEqual(['c_x', 'c_y', 'c_b']);
+    expect(stepped?.org.inbox).toEqual(['c_a', 'c_x', 'c_y', 'c_b']);
+  });
+
+  it('takes a parent’s hidden archived branches with it into another section', () => {
+    // P with its archived branch C, then X; the section Drafts, empty.
+    const [rp, rc, rx] = convs('p', 'c', 'x');
+    const rows = [rp, forked(rc, 'c_p'), rx];
+    const kept = addSection({ ...EMPTY_ORGANIZATION, inbox: ['c_p', 'c_c', 'c_x'], archived: ['c_c'] }, 'Drafts', 's_d');
+    const hidden = new Set(['c_c']);
+    expect(placeConversation(kept, rows, 'c_p', 's_d', null, hidden)?.sections[0].ids).toEqual(['c_p', 'c_c']);
+    // Up from the top of the conversations in no section, into the section above.
+    expect(stepConversation(kept, rows, 'c_p', -1, hidden)?.org.sections[0].ids).toEqual(['c_p', 'c_c']);
+    // Within its own group, a hidden branch stays where it was.
+    expect(stepConversation(kept, rows, 'c_p', 1, hidden)?.org.inbox).toEqual(['c_c', 'c_x', 'c_p']);
   });
 });
