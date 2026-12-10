@@ -212,9 +212,8 @@ export interface CssVarText {
 export function cssVarTexts(state: ProjectState): CssVarText[] {
   const out: CssVarText[] = [];
   const add = (place: string, text: unknown, tokenId?: string) => {
-    // CSS comments read as nothing, so `var(/* accent */ --so-…)` names its variable: dropped once, in linear time.
-    if (typeof text === 'string' && /var\(/i.test(text))
-      out.push({ place, text: text.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' '), ...(tokenId ? { tokenId } : {}) });
+    if (typeof text !== 'string' || !/var\(/i.test(text)) return;
+    out.push({ place, text, ...(tokenId ? { tokenId } : {}) });
   };
   for (const d of Object.values(state.components))
     if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
@@ -262,13 +261,19 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   return out;
 }
 
+// One CSS comment, as a pattern with one way to match it: its opener, then anything up to the first closer.
+const CSS_COMMENT = String.raw`\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/`;
+
 /** Places CSS text names a token's variable. Pass `texts` from `cssVarTexts` when looking for several styles at once. */
 export function literalTokenUses(state: ProjectState, tokenId: string, texts: readonly CssVarText[] = cssVarTexts(state)): string[] {
   // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
   // A text style is also read one metric at a time (`--so-text-h1-size`, #4530).
   const metrics = tokenId.startsWith('text.') ? `(?:-(?:${TEXT_VAR_SUFFIXES.join('|')}))?` : '';
-  // CSS comments are already gone from `texts` (cssVarTexts), so only whitespace sits around the name.
-  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
+  // A CSS comment may sit on either side of the name, as whitespace may (`var(/* accent */ --so-…)`). Read from the text
+  // as written (a `/*` in a string opens no comment), with a comment pattern that matches one way only, so a run of
+  // them is read in linear time.
+  const gap = `(?:\\s|${CSS_COMMENT})*`;
+  const re = new RegExp(`[vV][aA][rR]\\(${gap}${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}${gap}[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);
   return [...out];

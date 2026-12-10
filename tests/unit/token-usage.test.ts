@@ -391,6 +391,9 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
     expect(unused(s)).toEqual([]);
     s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal /* accent */); }</style>';
     expect(unused(s)).toEqual([]);
+    // A `/*` in a string opens no comment: what follows it still reads the style.
+    s.site.headCode = `<script>const icons = '/icons/*.svg';</script><style>.promo { color: var(--so-color-custom-teal); }</style>`;
+    expect(unused(s)).toEqual([]);
     // Many comments before another style's name take no time to read past.
     s.site.headCode = `<style>.promo { color: var(${'/**/'.repeat(5000)} --so-color-brand); }</style>`;
     const started = performance.now();
