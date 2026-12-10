@@ -72,6 +72,7 @@ import {
 import { nodeAlive } from './edits';
 import { ButtonActionFields } from '../InteractionControls';
 import { clickActionWords } from '@shared/button-actions';
+import { ElementPresets, presetLayers } from '../StylePresets';
 
 export function PrimitiveInspector({
   state,
@@ -108,6 +109,8 @@ export function PrimitiveInspector({
     );
   const t = structuralTarget(selection);
   const title = refLabel(state, selection);
+  // The style presets it links (#5388), under its own styles in the controls.
+  const presets = presetLayers(state, node);
   const kind = elementKind(node);
   const iconId = useId();
   const addInside = useAddInside(owner, node);
@@ -396,12 +399,16 @@ export function PrimitiveInspector({
           level={LEVEL}
           scope={countStyleChanges(node.styles, node.startStyles) ? changes(countStyleChanges(node.styles, node.startStyles)) : undefined}
         >
+          <ElementPresets state={state} owner={owner} node={node} tokens={tokens} label={title} />
           <StyleControls
             spacingHints
             layoutActions={restructure}
             styles={node.styles}
             start={node.startStyles}
-            inherited={undefined}
+            inherited={presets?.inherited}
+            layers={presets?.layers}
+            layerInfo={presets?.info}
+            inheritedFrom={presets ? 'a style preset' : undefined}
             allowed={styleSetFor(node)}
             gridChild={isGridChild(state, selection, scope)}
             gridAreas={gridAreasAround(state, selection, scope)}

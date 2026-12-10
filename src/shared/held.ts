@@ -573,6 +573,15 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const custom = state.tokens.custom.find((t) => t.id === op.tokenId);
       return custom ? found({ custom }) : gone('site style');
     }
+    // A style preset's name, and each of its styles, is a field of its own (#5388).
+    case 'stylePreset.rename': {
+      const preset = has(state.tokens.stylePresets, op.presetId);
+      return preset ? found({ name: preset.name }) : gone('style preset');
+    }
+    case 'stylePreset.setStyle': {
+      const preset = has(state.tokens.stylePresets, op.presetId);
+      return preset ? found({ value: has(preset.styles as Record<string, unknown>, op.property) }) : gone('style preset');
+    }
     case 'asset.update': {
       const asset = has(state.assets.assets, op.assetId);
       if (!asset) return gone('file');
@@ -810,6 +819,8 @@ const TARGET_KEYS = new Set([
   'state',
   'property',
   'tokenId',
+  // A style preset's name or style is its own field, preset by preset (#5388).
+  'presetId',
   'scheme',
   'assetId',
   'definitionId',
@@ -1022,6 +1033,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     v = key === 'font' ? (asset.font as { family?: unknown } | undefined)?.family : key ? asset[key] : undefined;
   } else if (op.type === 'token.set') v = o.override ?? (o.custom as { value?: unknown } | undefined)?.value;
   else if (op.type === 'token.rename') v = (o.custom as { label?: unknown } | undefined)?.label;
+  else if (op.type === 'stylePreset.rename') v = o.name;
   else if (op.type === 'instance.setProp' && !op.itemId) v = o.value ?? (o.schema as { default?: unknown } | undefined)?.default;
   // A page list's empty card field shows its page's value, which is what the author sees there.
   else if (op.type === 'instance.setProp' && followsPage(o.value) && typeof o.shows === 'string' && o.shows.trim()) v = o.shows;

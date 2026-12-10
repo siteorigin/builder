@@ -361,6 +361,9 @@ export const STYLE_VALUE = z.union([
   STYLE_PROP_REF
 ]);
 const styleValue = STYLE_VALUE;
+/** A style preset's value (#5388): what a preset may hold takes no background layers, transforms, transitions or design properties. */
+const presetStyleValue = z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, FILTER_VALUE, TEXT_SHADOW_VALUE]);
+const presetId = z.string().describe('A style preset ID; read_project sections ["tokens"] lists them.');
 // Strict, so a value naming two sources ({ $prop, $state }) is refused rather than read as whichever comes first.
 const contentBinding = [
   z.object({ $prop: z.string(), field: z.string().optional() }).strict(),
@@ -1638,6 +1641,16 @@ export const OPERATION_SCHEMAS = {
         'Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. filter takes {"layers": [...]} applied in order, each {"kind", "amount"}: blur a length ("4px"); brightness, contrast, saturate, grayscale and sepia a number where 1 is 100%; hue-rotate degrees; or {"kind": "drop-shadow", "x", "y", "blur", "color"}, whose color may be a site color\'s variable such as "var(--so-color-text)". "hidden": true keeps a layer without applying it, and {"layers": []} turns off a filter set elsewhere; a state\'s list replaces the resting one. transform takes {"transforms": [...]} applied in order, each {"kind": "move", "scale", "rotate" or "skew", "x", "y", "z" (not skew)} as CSS text (lengths, factors, angles, or a calc() or var()), with an optional "perspective" written first; "hidden": true keeps a layer unapplied. transformOrigin and perspectiveOrigin take "X% Y%". mixBlendMode takes a CSS blend mode. Text and links take textShadow {"shadows": [{"x", "y", "blur", "color"}]}, the first on top; textDecorationLine ("underline", "overline", "line-through", several space-separated, or "none") with textDecorationStyle, textDecorationThickness, textDecorationColor and textDecorationSkipInk; whiteSpace, wordBreak and overflowWrap; and truncate "ellipsis" to cut one line off with "…". clipPath (images and boxes, at rest) masks it to a shape in percentages, such as "circle(closest-side at 50% 50%)", "inset(0% round 50% 50% 0% 0%)" or "polygon(0% 0%, 100% 0%, 100% 85%, 0% 100%)"; "none" turns off one set elsewhere. top, right, bottom and left each take one length or "auto", which frees a side set elsewhere: pinning sets the other sides to auto. cursor takes a CSS cursor keyword; pointerEvents "none" lets clicks and hovers pass through it. An outline is outlineStyle, outlineWidth, outlineOffset and outlineColor; it draws once it has a style. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes background layers, the top one first: {"layers": [{"type": "color", "color": "rgba(0, 0, 0, 0.55)"}, {"type": "image", "assetId": "..."}]}. An image layer names a library image, with optional "size" ("cover", "contain" or "tile": its own size, for a pattern or grain), "tileSize" (one tile\'s width in whole CSS pixels, only used by "tile"), "position" ("50% 30%", the focus a crop keeps), "repeat" ("repeat", "repeat-x", "repeat-y" or "no-repeat"; a tile repeats and a cropped or whole picture doesn\'t unless told) and "attachment" ("fixed" stays put as the page scrolls). A gradient layer is {"type": "gradient", "gradient": "linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.6))"} (linear, radial or conic, repeating- too) and a color layer {"type": "color", "color": "..."}; either may follow a site color, such as "color-mix(in srgb, var(--so-color-background) 75%, transparent)", and a color or gradient over a picture keeps text on it readable. Any layer may take "origin" and "clip" ("border-box", "padding-box" or "content-box"). {"layers": []} turns off layers set elsewhere. backgroundClip cuts the background to "border-box", "padding-box", "content-box" or "text": with a gradient background, "text" makes a gradient headline. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. gridTemplateAreas names a grid\'s regions (\'"a a" "b c"\', "." empty); a child takes one with gridArea. columnCount ("auto" or "1" to "12") and columnWidth flow a layout "block" box\'s content down text columns, with columnGap between and a line from columnRuleStyle, columnRuleWidth and columnRuleColor; multicolSpan "all" runs a heading inside across them. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes row sizes used in turn such as "minmax(12rem, auto)" or "1fr"; gridTemplateRows sizes its first rows ("auto 1fr auto") and gridAutoColumns the columns past gridTemplate. In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.'
       )
   }),
+  'node.setStylePresets': z
+    .object({
+      type: z.literal('node.setStylePresets'),
+      owner,
+      nodeId: z.string(),
+      presetIds: z.array(presetId).max(8).describe('The whole list, weakest first; [] unlinks all.')
+    })
+    .describe(
+      "Link style presets to an element of a page, the shared header or footer, or a layout. A later preset wins over an earlier one, and the element's own styles over all."
+    ),
   'node.resetStyles': z.object({
     type: z.literal('node.resetStyles'),
     owner,
@@ -2081,6 +2094,41 @@ export const OPERATION_SCHEMAS = {
     .describe(
       "Lay site styles saved to the author's personal library over the site's in one step: theme styles this theme has take their saved values, the author's own styles are added (under a new ID where the site already uses theirs for another style), and a dark palette, motion style and font loading come with them. Entries the site can't take are left out."
     ),
+  'stylePreset.create': z
+    .object({
+      type: z.literal('stylePreset.create'),
+      name: z.string().min(1).max(60).describe('Unique among the site\'s presets, e.g. "Card surface" or "Pill badge".'),
+      presetId: z
+        .string()
+        .optional()
+        .describe('Its ID (sp_ and 8 lowercase letters or digits), to link it in the same batch. Omit for a new one.'),
+      styles: z
+        .record(z.string(), presetStyleValue)
+        .optional()
+        .describe('Resting styles for all sizes, by property, as node.setStyle takes them.')
+    })
+    .describe(
+      'Create a named style preset: resting spacing, type and appearance (colors, background color, borders, corners, shadows) that elements link to with node.setStylePresets, so editing it restyles every linked element. Layout, size, position, visibility, motion, background images and custom CSS stay on the element.'
+    ),
+  'stylePreset.setStyle': z
+    .object({
+      type: z.literal('stylePreset.setStyle'),
+      presetId,
+      property: z.string(),
+      value: presetStyleValue.nullable().describe('As node.setStyle takes it; null removes it from the preset.')
+    })
+    .describe("Change one style of a preset: every element linked to it changes, except where an element's own style sets it."),
+  'stylePreset.rename': z.object({ type: z.literal('stylePreset.rename'), presetId, name: z.string().min(1).max(60) }),
+  'stylePreset.remove': z
+    .object({
+      type: z.literal('stylePreset.remove'),
+      presetId,
+      detach: z
+        .boolean()
+        .optional()
+        .describe('Unlink it from every element linked to it first. Without it, a preset in use is not removed.')
+    })
+    .describe('Remove a style preset. Elements linked to it keep their own styles and their other presets.'),
   'site.update': z.object({
     type: z.literal('site.update'),
     name: z.string().min(1).max(80).optional(),

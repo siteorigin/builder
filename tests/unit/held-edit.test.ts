@@ -207,6 +207,29 @@ describe('held edit field check', () => {
     expect(fieldKey([op])).not.toBe(fieldKey([{ ...op, state: undefined }]));
   });
 
+  it('holds a style preset’s name and each of its styles as fields of that preset alone (#5388)', () => {
+    const s = apply(fresh(), [
+      { type: 'stylePreset.create', presetId: 'sp_cardcard', name: 'Card', styles: { color: '#111111' } },
+      { type: 'stylePreset.create', presetId: 'sp_pillpill', name: 'Pill', styles: { color: '#222222' } }
+    ]);
+    const color: EditOperation = { type: 'stylePreset.setStyle', presetId: 'sp_cardcard', property: 'color', value: '#333333' };
+    const rename: EditOperation = { type: 'stylePreset.rename', presetId: 'sp_cardcard', name: 'Raised card' };
+    // The other preset's colour, or this one's background, changing is another field; this colour changing is this one.
+    expect(check(s, apply(s, [{ ...color, presetId: 'sp_pillpill', value: '#444444' }]), [color])).toEqual({ kind: 'apply' });
+    expect(check(s, apply(s, [{ ...color, property: 'background', value: '#444444' }]), [color])).toEqual({ kind: 'apply' });
+    expect(check(s, apply(s, [{ ...color, value: '#444444' }]), [color]).kind).toBe('changed');
+    expect(check(s, apply(s, [{ ...rename, name: 'Flat card' }]), [rename]).kind).toBe('changed');
+    // Two presets' edits of the same kind are two held edits, never one replacing the other.
+    expect(fieldKey([color])).not.toBe(fieldKey([{ ...color, presetId: 'sp_pillpill' }]));
+    expect(fieldKey([color])).not.toBe(fieldKey([{ ...color, property: 'background' }]));
+    expect(fieldKey([color])).toBe(fieldKey([{ ...color, value: '#555555' }]));
+    expect(fieldKey([color])).toBe(fieldKey([{ ...color, value: null }]));
+    expect(fieldKey([rename])).not.toBe(fieldKey([{ ...rename, presetId: 'sp_pillpill' }]));
+    expect(shownField(rename, readFields(s, [rename])![0].found ? (readFields(s, [rename])![0] as { value: unknown }).value : null)).toBe(
+      'Card'
+    );
+  });
+
   it('holds a Publish on the old address kept where the draft is, and a move on whether the page is a draft (#1363)', () => {
     const s = apply(fresh(), [
       { type: 'redirect.add', from: '/old-team/', to: '/contact/' },

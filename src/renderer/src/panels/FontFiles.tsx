@@ -572,7 +572,8 @@ function describeUses(state: ProjectState, uses: FontUse[]): string[] {
               ? `the ${state.collections[u.owner.id]?.settings.name ?? 'collection'} layout`
               : `the ${state.components[u.owner.id]?.name ?? 'a'} component`;
       elements.set(where, (elements.get(where) ?? 0) + 1);
-    } else lines.push(`The code of the ${state.components[u.componentId]?.name ?? ''} component, which names it`);
+    } else if (u.kind === 'preset') lines.push(`The style preset ${state.tokens.stylePresets?.[u.presetId]?.name ?? u.presetId}`);
+    else lines.push(`The code of the ${state.components[u.componentId]?.name ?? ''} component, which names it`);
   }
   for (const [where, n] of elements) lines.push(`The font of ${plural(n, 'element', 'elements')} on ${where}`);
   return lines;

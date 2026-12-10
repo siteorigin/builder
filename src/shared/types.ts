@@ -881,6 +881,13 @@ interface NodeBase {
    * it takes (engine/locks.ts). A copy of it is not locked. Editor only: the website renders it as any other node.
    */
   locked?: true;
+  /**
+   * The style presets (#5388) linked to it, by ID, weakest first: each one's rules apply under its own, in this order, so
+   * a later preset wins over an earlier one and its own styles win over every preset (shared/element-presets.ts). Only on
+   * an element, text, image, button, icon or divider of a page, the shared header or footer, or a collection's layout.
+   * Absent: none.
+   */
+  stylePresets?: string[];
 }
 export interface DetachedFrom {
   component: string;
@@ -1684,6 +1691,21 @@ export interface TokensDoc {
    * token.resetAll. Absent: every family is `swap`.
    */
   fontDisplay?: Record<string, FontDisplay>;
+  /**
+   * The site's style presets (#5388) by ID: named sets of resting styles that elements link to in order
+   * (NodeBase.stylePresets), so a change to one restyles every element linked to it. Kept across a switch of theme and
+   * token.resetAll. Absent: none.
+   */
+  stylePresets?: Record<string, StylePreset>;
+}
+
+/**
+ * A style preset (#5388): a name, and the resting styles for all sizes it gives each element linked to it. It holds only
+ * what paints, spaces and sets type on the element itself (shared/element-presets.ts PRESET_STYLE_PROPS).
+ */
+export interface StylePreset {
+  name: string;
+  styles: StyleProps;
 }
 
 /**

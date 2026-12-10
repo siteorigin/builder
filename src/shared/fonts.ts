@@ -196,7 +196,12 @@ export function stackUsesFamily(stack: string, family: string): boolean {
  * of elements on a page, the shared header or footer or a component, or a project code component whose source
  * names it.
  */
-export type FontUse = { kind: 'token'; tokenId: string } | { kind: 'element'; owner: OwnerRef } | { kind: 'code'; componentId: string };
+export type FontUse =
+  | { kind: 'token'; tokenId: string }
+  | { kind: 'element'; owner: OwnerRef }
+  | { kind: 'code'; componentId: string }
+  /** A style preset's font (#5388), shown by every element linked to it. */
+  | { kind: 'preset'; presetId: string };
 
 interface FontSlot {
   get: () => string;
@@ -246,6 +251,10 @@ function fontSlots(state: ProjectState, components: unknown = state.components, 
     walk((c as { settings?: { template?: unknown } })?.settings?.template, element('template', id));
   for (const [id, c] of Object.entries(state.collections ?? {}))
     walk((c as { settings?: { archiveTemplate?: unknown } })?.settings?.archiveTemplate, element('archive', id));
+  // Each style preset's font (#5388), linked or not.
+  const presets = state.tokens.stylePresets as unknown;
+  if (presets && typeof presets === 'object' && !Array.isArray(presets))
+    for (const [presetId, p] of Object.entries(presets as Record<string, unknown>)) walk(p, { kind: 'preset', presetId });
   return slots;
 }
 

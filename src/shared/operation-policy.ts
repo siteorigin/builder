@@ -120,6 +120,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'node.setLocked': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'node.setStyle': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'focused' },
   'node.resetStyles': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'node.setStylePresets': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'node.setHoverPreset': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'focused' },
   'node.setScrollMotion': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'node.setContent': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'focused' },
@@ -153,6 +154,24 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.remove': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.replace': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.applyPreset': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'stylePreset.create': {
+    domain: 'design',
+    kind: 'structural',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
+  'stylePreset.setStyle': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'stylePreset.rename': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'stylePreset.remove': {
+    domain: 'design',
+    kind: 'structural',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
   'site.update': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'redirect.add': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'redirect.update': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },

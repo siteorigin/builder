@@ -202,6 +202,7 @@ import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared
 
 import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
 import { GRID_COLUMNS, gridColumnsError } from '@shared/site-grid';
+import { presetById, presetLinkProblems, presetRecordProblems } from '@shared/element-presets';
 export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
@@ -2943,6 +2944,40 @@ function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
     out,
     keep.shared('tokens', () => tokenDiagnostics(state, styles))
   );
+  // The style presets, apart from where they are linked (checked with each tree's nodes).
+  append(
+    out,
+    keep.shared('stylePresets', () => stylePresetDiagnostics(styles))
+  );
+  return out;
+}
+
+/** What is wrong with the site's style presets (#5388): each record, and its values as any element's styles are checked. */
+function stylePresetDiagnostics(styles: StyleContext): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const raw = styles.state.tokens.stylePresets;
+  if (raw === undefined) return out;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    out.push({
+      severity: 'error',
+      code: 'STYLE_PRESET_INVALID',
+      message: "The site's style presets are not a list of presets, so none applies."
+    });
+    return out;
+  }
+  // Each name, case folded, by the first preset that has it.
+  const names = new Map<string, string>();
+  for (const [id, p] of Object.entries(raw)) {
+    const name = p && typeof p === 'object' && typeof p.name === 'string' ? p.name.trim().toLocaleLowerCase() : '';
+    if (name && !names.has(name)) names.set(name, id);
+  }
+  const checkStyles = styleChecker(styles, out);
+  for (const [id, p] of Object.entries(raw)) {
+    for (const message of presetRecordProblems(id, p, names))
+      out.push({ severity: 'error', code: 'STYLE_PRESET_INVALID', message, site: `preset:${id}` });
+    const preset = presetById(styles.state.tokens, id);
+    if (preset) checkStyles({ base: preset.styles }, `Style preset "${preset.name}"`, undefined, undefined, `preset:${id}`);
+  }
   return out;
 }
 
@@ -3359,6 +3394,16 @@ function nodeStructure(
           site: `${n.id}|clickAction`
         });
     }
+    // Its links to style presets (#5388): to presets the site has, where an element takes them.
+    for (const p of presetLinkProblems(state.tokens, owner.kind, n))
+      out.push({
+        severity: p.severity,
+        code: 'STYLE_PRESET_LINK',
+        message: `${label}: ${nodeLabel(n)}: ${p.message}`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|stylePresets`
+      });
     if (n.kind === 'element' && !isBinding(n.tag) && !ELEMENT_TAG_SET.has(n.tag))
       out.push({
         severity: 'error',

@@ -400,6 +400,20 @@ describe('checking a batch', () => {
     });
   });
 
+  it('lets a collaborator edit and remove an unused style preset, and leaves unlinking one everywhere to the host (#5388)', () => {
+    const remove = (detach?: boolean) =>
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'stylePreset.remove', presetId: 'sp_cardcard', ...(detach ? { detach } : {}) }]
+      });
+    expect(remove()).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'stylePreset.setStyle', presetId: 'sp_cardcard', property: 'color', value: '#123456' }]
+      })
+    ).toMatchObject({ ok: true });
+    expect(remove(true)).toMatchObject({ ok: false, error: { message: expect.stringMatching(/Only the host can unlink a style preset/) } });
+  });
+
   it('refuses a batch that would change the project’s Project health rules, whatever comes before it (#4553)', () => {
     for (const role of ['collaborator', 'copy-editor'] as const) {
       const result = checkEditBatch(role, { operations: [setText, { type: 'health.setRule', code: 'SECTION_EMPTY', level: 'off' }] });

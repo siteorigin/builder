@@ -503,6 +503,20 @@ describe('loading a theme pack release', () => {
         ),
       /node "a" names a project definition/
     ],
+    // Style presets are a project's own (#5388): theme content and a theme's components link none.
+    [
+      'theme content that links style presets',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.collectionLayouts = entryLayout({
+              rootIds: ['a'],
+              nodes: { a: { id: 'a', kind: 'element', tag: 'div', children: [], stylePresets: ['sp_card0001'] } as never }
+            }))
+        ),
+      /node "a" links style presets, which only a project has/
+    ],
     [
       'a collection layout that places a component the pack lacks',
       (d) =>
@@ -1082,6 +1096,15 @@ describe('loading a theme pack release', () => {
           (def.tree!.nodes.track as { tag: string }).tag = 'div';
         }),
       /node "track" is marked as a carousel, which only a bulleted list \(ul\)/
+    ],
+    [
+      'a component node that links style presets (#5388)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { stylePresets?: string[] }).stylePresets = ['sp_card0001'];
+        }),
+      /node "caption" links style presets, which only a project has/
     ],
     [
       'a carousel mark on text (issue #381)',

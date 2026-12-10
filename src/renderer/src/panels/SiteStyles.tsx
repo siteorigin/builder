@@ -53,6 +53,7 @@ import {
   type TypeScaleChoice
 } from '@shared/type-scale';
 import type { TokenUsePlaces } from '@engine/tokens';
+import { PresetLibrary } from './StylePresets';
 import { useProjectAnswer } from '../lib/project-worker/use-project-answer';
 import { tokenUsage, tokenUsageQuery } from '../lib/project-worker/queries/token-uses';
 import {
@@ -2458,6 +2459,7 @@ function ThemedSiteStyles() {
       ['Pages', [...(u?.pages.values() ?? [])]],
       ['Shared', [...(u?.shared.values() ?? [])]],
       ['Components', [...(u?.components.values() ?? [])]],
+      ['Style presets', [...(u?.presets.values() ?? [])]],
       ['Styles', linked],
       ['Dark colors', [...(u?.dark.values() ?? [])]]
     ];
@@ -4130,6 +4132,7 @@ function ThemedSiteStyles() {
           onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))}
         />
         <OwnStyleList state={st} active={shownTab === 'tok-custom'} />
+        <PresetLibrary state={st} tokens={tokens} />
       </div>
     )
   };

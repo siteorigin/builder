@@ -51,6 +51,7 @@ describe('the operation policy table (#4611)', () => {
         'node.rename',
         'node.setStyle',
         'node.resetStyles',
+        'node.setStylePresets',
         'node.setHoverPreset',
         'node.setScrollMotion',
         'node.setContent',
@@ -79,7 +80,7 @@ describe('the operation policy table (#4611)', () => {
     expect(sorted(LAYOUT_OPERATIONS)).toEqual(
       sorted([...PAGE_OPERATIONS].filter((t) => t !== 'page.update' && t !== 'node.copy' && t !== 'component.detachInstance'))
     );
-    expect(LAYOUT_OPERATIONS.size).toBe(27);
+    expect(LAYOUT_OPERATIONS.size).toBe(28);
     expect(sorted(FOCUSED_LAYOUT_OPERATIONS)).toEqual(
       sorted([
         'node.insert',
@@ -113,6 +114,10 @@ describe('the operation policy table (#4611)', () => {
         'token.remove',
         'token.replace',
         'token.applyPreset',
+        'stylePreset.create',
+        'stylePreset.setStyle',
+        'stylePreset.rename',
+        'stylePreset.remove',
         'theme.apply',
         'theme.applyVariation',
         'theme.refresh',
