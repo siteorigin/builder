@@ -50,7 +50,6 @@ export function viewAsUnavailable(
     | 'mode'
     | 'designVariations'
     | 'chatQueue'
-    | 'aiRuns'
     | 'hostingRun'
     | 'destinationRun'
   >
@@ -61,11 +60,11 @@ export function viewAsUnavailable(
   if (snap.readOnly) return 'The project is open read-only.';
   if (liveFor(s.live, snap.workspaceKey).phase !== 'idle') return 'Not while a live session is running.';
   if (snap.aiBusy) return 'Not while the AI is making changes.';
-  // An AI edit main has taken (going, or waiting its turn there), one queued here to go next, or a publish under way.
-  // The calls still on their way to main are asked as the role is chosen (unavailableNow).
+  // An AI request queued here to go next, or a publish under way. The calls still on their way to main are asked as
+  // the role is chosen (unavailableNow); an AI edit main starts later, one that waited its turn there, ends the preview
+  // (settleViewAs).
   const opening = snap.workspaceKey;
   if (
-    Object.values(s.aiRuns ?? {}).some((r) => r.mode === 'edit' && r.conversationId) ||
     Object.values(s.chatQueue ?? {}).some((q) => q.workspaceKey === opening && q.items.length && !q.paused) ||
     (s.hostingRun?.opening === opening && s.hostingRun.busy) ||
     (s.destinationRun?.opening === opening && s.destinationRun.busy)
@@ -151,6 +150,24 @@ function unavailableNow(s: State): boolean {
   const why = viewAsUnavailable(s) ?? (opening && busyIn(opening) ? UNDER_WAY : null);
   if (why) toast(why, 'info');
   return !!why;
+}
+
+/** The preview being ended because an AI edit started (settleViewAs), so it is ended once. */
+let endingFor: string | null = null;
+
+/**
+ * An AI edit starting while a preview is on: one the author asked for before it began that waited its turn in main, or
+ * one found under way after the window reloaded. The AI changes the author's own project, so the editor goes back to
+ * Author view, where its work shows and can be stopped, and says so. Called as the store changes (App).
+ */
+export function settleViewAs(s: State) {
+  const view = s.viewAs;
+  if (!view || !viewAsRole(s) || !authorSnapshot(s.snapshot)?.aiBusy || endingFor === view.id) return;
+  endingFor = view.id;
+  void setViewAs(null).then((back) => {
+    endingFor = null;
+    if (back) toast('The AI started on your request, so the editor is back in Author view.', 'info');
+  });
 }
 
 /** Back to the author's own editor, from the preview's band, View as, the command menu or its key. */

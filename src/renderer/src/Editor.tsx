@@ -943,12 +943,18 @@ export function Editor() {
   // over the author's editor once they are back unless they ask for it there.
   // A link to a change in History, or to Publish, is kept for the way back.
   useEffect(() => {
-    if (viewing && storedModal && PREVIEW_HELD_MODALS.has(storedModal.kind)) {
+    const view = getState().viewAs;
+    if (viewing && view && storedModal && PREVIEW_HELD_MODALS.has(storedModal.kind)) {
       const held = storedModal;
       setState({ modal: null });
+      // Only from the same preview, and opened only over the same project's own editor with nothing else open.
+      const openHeld = () => {
+        const s = getState();
+        if (!s.viewAs && s.snapshot?.workspaceKey === view.opening && !s.modal && !openDialogs.length) setState({ modal: held });
+      };
       toast(viewAsRefusal(viewing), 'info', {
         label: 'Back to Author',
-        run: () => void backToAuthor().then((back) => back && !getState().modal && setState({ modal: held }))
+        run: () => void (getState().viewAs?.id === view.id && backToAuthor().then((back) => back && openHeld()))
       });
     }
   }, [viewing, storedModal]);

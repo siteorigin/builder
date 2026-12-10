@@ -39,6 +39,7 @@ const ai = {
   send: vi.fn(async () => undefined),
   openConversation: vi.fn(async (): Promise<unknown> => undefined),
   newConversation: vi.fn(async (): Promise<unknown> => undefined),
+  forkPoints: vi.fn(async (): Promise<unknown> => undefined),
   deleteConversation: vi.fn(async () => undefined),
   providers: vi.fn(async () => []),
   conversations: vi.fn(async () => [])
@@ -73,6 +74,7 @@ const viewAs = (await load('../../src/renderer/src/lib/view-as')) as {
   viewAsRole: (s: unknown) => string | null;
   viewAsUnavailable: (s: unknown) => string | null;
   ViewAsRefused: new (...a: unknown[]) => Error;
+  settleViewAs: (s: unknown) => void;
 };
 const { api, getState, setState } = store;
 const refusedAs = (promise: Promise<unknown>) => expect(promise).rejects.toBeInstanceOf(viewAs.ViewAsRefused);
@@ -457,9 +459,13 @@ describe('a preview’s calls to the project', () => {
     const read = pending<never[]>();
     ai.providers.mockReturnValueOnce(read.promise);
     const reading = api.ai.providers();
+    const points = pending<unknown>();
+    ai.forkPoints.mockReturnValueOnce(points.promise);
+    const pointing = api.ai.forkPoints('c1', KEY);
     expect(await begins()).toBe(true);
     read.settle([]);
-    await reading;
+    points.settle({ latestMessageId: null, replies: {} });
+    await Promise.all([reading, pointing]);
     // Another project's, left under way when it closed, never holds this one's back.
     const other = pending();
     ai.send.mockReturnValueOnce(other.promise);
@@ -470,18 +476,29 @@ describe('a preview’s calls to the project', () => {
     other.settle();
   });
 
-  it('waits for an AI edit main has taken, going or waiting its turn, and for a publish under way', () => {
+  it('waits for a publish under way in its opening', () => {
     const s = getState();
-    const run = (mode: string, conversationId = 'c1') => ({ r1: { runId: 'r1', status: 'queued', mode, conversationId, position: 1 } });
-    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('edit') })).toMatch(/under way/);
-    // A question never changes the project, and a request whose project closed is none of this one's.
-    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('ask') })).toBeNull();
-    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('edit', '') })).toBeNull();
     const publishing = (opening: string) => ({ id: 'p1', opening, busy: true });
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: publishing(KEY) })).toMatch(/under way/);
     expect(viewAs.viewAsUnavailable({ ...s, destinationRun: publishing(KEY) })).toMatch(/under way/);
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...s, destinationRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: { ...publishing(KEY), busy: false } })).toBeNull();
+  });
+
+  it('gives the author their own editor back when an AI edit they asked for starts under the preview', async () => {
+    await viewAs.setViewAs('copy-editor');
+    const author = authorSnapshot(getState().snapshot)!;
+    // One that waited its turn in main, or was found under way after the window reloaded.
+    setState({ snapshot: viewedSnapshot({ ...author, aiBusy: true } as ProjectSnapshot, getState().viewAs) });
+    viewAs.settleViewAs(getState());
+    viewAs.settleViewAs(getState());
+    await vi.waitFor(() => expect(viewAs.viewAsRole(getState())).toBeNull());
+    expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/The AI started on your request/);
+    expect(getState().snapshot?.aiBusy).toBe(true);
+    // Nothing changes in the author's own editor.
+    viewAs.settleViewAs(getState());
+    expect(viewAs.viewAsRole(getState())).toBeNull();
   });
 
   it('waits for AI requests queued to go next, unless the author paused them', async () => {
@@ -490,7 +507,8 @@ describe('a preview’s calls to the project', () => {
     });
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue() })).toMatch(/under way/);
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('Stopped') })).toBeNull();
-    // Another opening's queue never sends into this one.
+    // An empty one sends nothing, and another opening's never sends into this one.
+    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: { c1: { ...queue().c1, items: [] } } })).toBeNull();
     expect(
       viewAs.viewAsUnavailable({ ...getState(), chatQueue: { c1: { ...queue().c1, workspaceKey: '/Users/ana/Sites/other#1' } } })
     ).toBeNull();
@@ -503,12 +521,17 @@ describe('a preview’s calls to the project', () => {
     const { publishChanges } = (await load('../../src/renderer/src/lib/publish-changes')) as { publishChanges: () => void };
     // A site bound to a host it publishes to in one click.
     setState({
-      snapshot: snapshot(undefined, { publishStatus: { kind: 'published', hostTarget: { bindingId: 'b1' } } } as Partial<ProjectSnapshot>)
+      snapshot: snapshot(undefined, {
+        publishStatus: { kind: 'published', hostTarget: { bindingId: 'b1' } }
+      } as unknown as Partial<ProjectSnapshot>)
     });
-    await viewAs.setViewAs('content');
-    publishChanges();
-    expect(getState().modal).toBeNull();
-    expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/Go back to Author view/);
+    for (const role of ['content', 'copy-editor'] as const) {
+      await viewAs.setViewAs(role);
+      setState({ toasts: [] });
+      publishChanges();
+      expect(getState().modal).toBeNull();
+      expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/Go back to Author view/);
+    }
   });
 
   it('ends with the opening: another project’s snapshot is the author’s own', async () => {
