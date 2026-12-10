@@ -294,6 +294,17 @@ describe('a frame’s pictures (#5383)', () => {
         setTimeout(paged, 300);
         return new Response('<p>'.padEnd(PNG.length * 4, 'x'), { headers: { 'content-type': 'text/html' } });
       },
+      'https://s3.example.com/late-page': () =>
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              await new Promise((r) => setTimeout(r, 300));
+              c.enqueue(new TextEncoder().encode('<p>'.padEnd(PNG.length * 4, 'x')));
+              c.close();
+            }
+          }),
+          { headers: { 'content-type': 'image/png' } }
+        ),
       // Its picture sent only once the page is in.
       'https://s3.example.com/late': () =>
         new Response(
@@ -322,6 +333,17 @@ describe('a frame’s pictures (#5383)', () => {
       { maxBytes: PNG.length * 2 }
     );
     expect(spent).toEqual([]);
+    // A picture already in whole is kept when another goes past what they may weigh.
+    const kept = await downloadFigmaImages(
+      [
+        { ref: 'r1', name: 'One', url: 'https://s3.example.com/one' },
+        { ref: 'r4', name: 'Late page', url: 'https://s3.example.com/late-page' }
+      ],
+      web.fetch,
+      new AbortController().signal,
+      { maxBytes: PNG.length * 2 }
+    );
+    expect(kept).toEqual([{ ref: 'r1', name: 'One', bytes: PNG, ext: '.png' }]);
     const off = new AbortController();
     off.abort();
     expect(await downloadFigmaImages(both, web.fetch, off.signal)).toEqual([]);

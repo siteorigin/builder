@@ -604,7 +604,9 @@ describe('bringing in a frame’s pictures (#5383)', () => {
           layoutMode: 'HORIZONTAL',
           children: [
             { type: 'TEXT', name: 'Caption', characters: 'Beside it' },
-            { type: 'RECTANGLE', name: 'Grow', fills: [picture('r_photo')], layoutSizingHorizontal: 'FILL', ...box(500, 250) }
+            { type: 'RECTANGLE', name: 'Grow', fills: [picture('r_photo')], layoutSizingHorizontal: 'FILL', ...box(500, 250) },
+            // As older files say it: growing along the row.
+            { type: 'RECTANGLE', name: 'Older grow', fills: [picture('r_photo')], layoutGrow: 1, ...box(300, 150) }
           ]
         },
         // Under a white color, with a see-through black over it.
@@ -681,8 +683,9 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     });
     expect(odd.styles?.base).toMatchObject({ objectFit: 'cover', aspectRatio: '10000/5000' });
     // Filling its row, it grows from its own width into what the row has left.
-    const grow = kids(state, strip)[1];
+    const [, grow, older] = kids(state, strip);
     expect(grow.styles?.base).toMatchObject({ width: '500px', maxWidth: '100%', flexGrow: '1' });
+    expect(older.styles?.base).toMatchObject({ width: '300px', flexGrow: '1' });
     expect(banner.styles?.base).toMatchObject({
       background: '#ffffff',
       backgroundImage: {
@@ -731,6 +734,8 @@ describe('bringing in a frame’s pictures (#5383)', () => {
       layoutMode: 'VERTICAL',
       children: [
         { type: 'TEXT', name: 'Headline', characters: 'Filled with a photo', fills: [picture('r_text')] },
+        // Its picture under its color doesn't show.
+        { type: 'TEXT', name: 'Byline', characters: 'Under a color', fills: [picture('r_byline'), solid(0, 0, 0)] },
         {
           type: 'FRAME',
           name: 'Promo',
@@ -758,8 +763,9 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     expect(plan.imageRefs.map((r) => r.ref)).toEqual(['r_missing', 'r_banner', 'r_lost']);
     expect(figmaImageRefs(frame)).toEqual(plan.imageRefs);
     // A picture Figma didn't send leaves its frame in place without it, and its rectangle out.
-    const [headline, promo, , , , , layered, covered] = kids(state, root);
-    expect(kids(state, root)).toHaveLength(8);
+    const [headline, byline, promo, , , , , layered, covered] = kids(state, root);
+    expect(kids(state, root)).toHaveLength(9);
+    expect(byline.styles?.base).toMatchObject({ color: '#000000' });
     expect(headline.styles?.base?.color).toBeUndefined();
     expect(promo.styles?.base?.backgroundImage).toBeUndefined();
     expect(layered.styles?.base?.backgroundImage).toEqual({ layers: [{ type: 'image', assetId: 'a_banner' }] });
@@ -794,7 +800,7 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     expect(JSON.stringify(home(state).nodes)).not.toMatch(/a_photo|a_banner|a_avatar/);
     expect(new Set(plan.notes.images.map((i) => i.why))).toEqual(new Set(['file']));
     expect(figmaFeedback(plan)).toContain(
-      'Image fills on “Photo”, “Avatar”, “Wide”, “Crop”, “Texture”, “Odd”, “Grow”, “Banner”, “Cover” and “Backdrop” come in only when a frame is imported by its link, so they were left out.'
+      'Image fills on “Photo”, “Avatar”, “Wide”, “Crop”, “Texture”, “Odd”, “Grow”, “Older grow”, “Banner”, “Cover” and “Backdrop” come in only when a frame is imported by its link, so they were left out.'
     );
   });
 

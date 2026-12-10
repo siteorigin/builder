@@ -187,13 +187,13 @@ export async function downloadFigmaImages(
   signal: AbortSignal,
   opts: { timeoutMs?: number; maxBytes?: number } = {}
 ): Promise<FigmaImageDownload[]> {
-  const spent = new AbortController();
-  const ended = AbortSignal.any([signal, spent.signal, AbortSignal.timeout(opts.timeoutMs ?? FIGMA_IMAGES_TIMEOUT_MS)]);
+  const ended = AbortSignal.any([signal, AbortSignal.timeout(opts.timeoutMs ?? FIGMA_IMAGES_TIMEOUT_MS)]);
   const maxBytes = opts.maxBytes ?? FIGMA_IMAGES_MAX_BYTES;
   let bytes = 0;
+  /** Count `n` bytes more: past the budget, the download they came with stops, and no other starts. */
   const count = (n: number) => {
     bytes += n;
-    if (bytes > maxBytes) spent.abort();
+    if (bytes > maxBytes) throw new Error('Too large');
   };
   const fetched = createFetchImage(fetch);
   // Each answer's bytes are counted as they arrive, as a collection import's pictures are (record-pictures.ts).
@@ -206,7 +206,6 @@ export async function downloadFigmaImages(
       check,
       async (chunk) => {
         count(chunk.byteLength);
-        if (spent.signal.aborted) throw new Error('Canceled');
         chunks.push(chunk);
       },
       own
@@ -220,12 +219,12 @@ export async function downloadFigmaImages(
   const got: Array<FigmaImageDownload | undefined> = [];
   let next = 0;
   const worker = async () => {
-    while (next < wanted.length && !ended.aborted) {
+    while (next < wanted.length && !ended.aborted && bytes <= maxBytes) {
       const i = next++;
       const w = wanted[i];
       if (!URL.canParse(w.url) || new URL(w.url).protocol !== 'https:') continue;
       const r = await downloadRemoteImage(w.url, { signal: ended, fileName: w.name, fetchImage });
-      // One that arrived whole before the bytes or the time ran out is kept.
+      // One that arrived whole before the bytes or the time ran out is kept, whatever another download comes to.
       if (!r.ok) continue;
       got[i] = { ref: w.ref, name: r.stem, bytes: r.bytes, ext: r.ext };
     }

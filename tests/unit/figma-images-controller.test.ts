@@ -217,6 +217,8 @@ describe('a Figma frame’s pictures in Assets (#5383)', () => {
     const entries = s.historyInfo().entries.length;
     const { plan, r } = await place(c, got.node, got.images!);
     expect(r.ok, r.error?.message).toBe(true);
+    // The results are the frame's own operations', as the editor reads them, without the records added before them.
+    expect(r.results).toHaveLength(plan.ops.length);
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     expect(s.state.assets.assets[hero]).toMatchObject({ kind: 'image', name: 'Hero photo', mime: 'image/jpeg' });
     expect(s.state.assets.assets[banner]).toMatchObject({ kind: 'image', name: 'Banner' });
@@ -340,7 +342,11 @@ describe('a Figma frame’s pictures in Assets (#5383)', () => {
     const { r } = await place(c, got.node, got.images!);
     expect(r).toMatchObject({
       ok: false,
-      error: { code: 'CONFLICT', message: expect.stringMatching(/changed while the pictures from Figma were being added/) }
+      error: {
+        code: 'CONFLICT',
+        message: expect.stringMatching(/changed while the pictures from Figma were being added/),
+        recoverable: false
+      }
     });
     expect(Object.hasOwn(s.state.assets.assets, got.images!['ref-banner'])).toBe(false);
     const again = await fetchFor(c, service);
