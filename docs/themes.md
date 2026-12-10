@@ -572,11 +572,16 @@ launch reads pictures from its fixture's `images/` folder, each file named by it
 
 Besides its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
 gallery can show a page below its first screen. `renderPreviews(pack, files, cacheDir, { captures: true })`
-(`scripts/packs/previews.ts`) draws them in the kit's own style, in the same pass as the covers, each page loaded again at the capture's density, and returns
-them as `captures`; `writeCaptures(dir, captures, { id, version, digest })` writes them into a folder of the build's
-output: `captures/<viewport>.<kit>.<page>.webp` (`captureFile`) and `captures.json`, which names the release they show
-(theme, version and manifest digest) and lists each capture with its kit, page, screen, size in pixels, whether it was
-cut, its alt text, its size in bytes and its SHA-256. builder-themes needs no tooling of its own for them: through its
+(`scripts/packs/previews.ts`) draws them in the kit's own style and again in each of the theme's other style
+variations, as it draws covers (#5283), in the same pass as the covers, each page loaded again at the capture's
+density, and returns them as `captures`; `writeCaptures(dir, captures, { id, version, digest })` writes them into a
+folder of the build's output: `captures/<viewport>.<kit>.<page>.webp` in the kit's own style and
+`captures/<viewport>-style.<kit>.<page>.<variation>.webp` in another (`captureFile`, named as `coverFile` names covers),
+and `captures.json`, which names the release they show (theme, version and manifest digest) and lists each capture
+with its kit, page, screen, style (`variation`, absent for the kit's own), size in pixels, whether it was cut, its alt
+text, its size in bytes and its SHA-256. A capture's cache key names its style, so one drawn in one style is never
+found for another, and the catalogue index takes a render in any of the release's styles (`variation`, up to 4,096 a
+release, as covers). builder-themes needs no tooling of its own for them: through its
 `builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
 writes them with `writeCaptures` beside each archive, and its catalogue publishes them by digest once the index lists
 whole-page renders (#5139, siteorigin/builder-themes#118). The Builder's own `npm run build:packs` doesn't ask for
@@ -590,7 +595,8 @@ them, since nothing it builds is published.
   picture. Its cap is in CSS pixels: 8,000 tall and 1.5 MB at desktop width, and 8,191 and 768 KB on a phone, so the
   picture is never taller than the 16,383 pixels a WebP can be (the index's `renderHeight`), and never heavier than
   the 4 MB the picture fetcher reads. Foundation's 22 captures, built from its committed release, are 2,068 to 8,114
-  CSS pixels tall (4,136 to 16,228 pixels) and weigh 7.3 MB together, 885 KB at most, none of them cut.
+  CSS pixels tall (4,136 to 16,228 pixels) and weigh 7.3 MB together, 885 KB at most, none of them cut, in their
+  kits' own styles; each further style adds as many again.
 - **Cut, not refused.** A page taller than its cap is cut at the end of the last section that ends in the final quarter
   above the cap, or at the cap itself when none does (`cutAt`), and its entry says `cut`. A capture heavier than its
   weight is encoded at lower WebP qualities (80, 72, 64, 56) before it is cut a quarter shorter at a time, never below

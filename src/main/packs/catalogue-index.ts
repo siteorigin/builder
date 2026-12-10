@@ -177,13 +177,13 @@ const picture = {
   kit: CONTENT_ID,
   page: CONTENT_ID,
   viewport: z.enum(['desktop', 'phone']),
+  // The style variation the kit is drawn in when it isn't the kit's own: a cover's (#5133) or a render's (#5283).
+  variation: CONTENT_ID.optional(),
   ...file,
   alt: text(400).min(1)
 };
 const cover = z.strictObject({
   ...picture,
-  // The style variation the kit is drawn in when it isn't the kit's own (#5133).
-  variation: CONTENT_ID.optional(),
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000)
 });
@@ -211,7 +211,8 @@ const offers = z
         patterns: z.number().int().min(0).max(800)
       })
       .optional(),
-    renders: z.array(render).max(2000).optional()
+    // Every page on each screen in each style, as covers are (#5283).
+    renders: z.array(render).max(4096).optional()
   })
   .superRefine((o, ctx) => {
     const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
@@ -233,8 +234,8 @@ const offers = z
         if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
         else if (!k.pages.some((p) => p.key === c.page))
           problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
-        // A cover in another style than the kit's own names one the release has; the kit's own names none.
-        const variation = 'variation' in c ? (c.variation as string | undefined) : undefined;
+        // A picture in another style than the kit's own names one the release has; the kit's own names none.
+        const variation = c.variation;
         if (variation !== undefined && !variations.has(variation))
           problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
         else if (variation !== undefined && variation === k?.variation)
