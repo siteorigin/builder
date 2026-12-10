@@ -474,11 +474,11 @@ export function DefinitionNodeInspector({
           variants={startChoices}
           tokens={tokens}
           onSet={(partId) =>
-            savedInLane(JSON.stringify(['def', def.id, node.id, partId]), scope, (property, value, expectedRevision) =>
+            savedInLane(JSON.stringify(['def', def.id, node.id, partId]), scope, (property, value, expectedRevision, _inState, opts) =>
               commitOps(
                 [{ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property, value }],
                 styleLabel(state, property, refTo(owner, node.id), placedDef?.parts[partId]?.label, value),
-                styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`, value),
+                styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`, value, opts),
                 expectedRevision
               )
             )
@@ -545,7 +545,7 @@ export function DefinitionNodeInspector({
                 onSet={savedInLane(
                   JSON.stringify(['def', def.id, node.id, look.axis, look.variant]),
                   scope,
-                  (property, value, expectedRevision, inState) =>
+                  (property, value, expectedRevision, inState, opts) =>
                     commitOps(
                       [
                         {
@@ -563,7 +563,8 @@ export function DefinitionNodeInspector({
                       styleKey(
                         property,
                         `${def.id}:${node.id}:${look.axis}:${look.variant}:${styleScopeKey(scope, inState)}:${property}`,
-                        value
+                        value,
+                        opts
                       ),
                       expectedRevision
                     )
@@ -624,11 +625,11 @@ export function DefinitionNodeInspector({
                   : undefined
               }
               hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
-              onSet={savedInLane(JSON.stringify(['def', def.id, node.id, 'root']), scope, (property, value, expectedRevision, inState) =>
+              onSet={savedInLane(JSON.stringify(['def', def.id, node.id, 'root']), scope, (property, value, expectedRevision, inState, opts) =>
                 commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                  styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value),
+                  styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value, opts),
                   expectedRevision
                 )
               )}
@@ -673,13 +674,13 @@ export function DefinitionNodeInspector({
               hoverPresets={presetsAt(state, owner, node, node.styles)}
               properties={followable}
               onNewProperty={canAddProperty ? followNew() : undefined}
-              onSet={savedInLane(JSON.stringify(['def', def.id, node.id]), scope, (property, value, expectedRevision, inState) => {
+              onSet={savedInLane(JSON.stringify(['def', def.id, node.id]), scope, (property, value, expectedRevision, inState, opts) => {
                 // Resetting a value restores the original design's value, when there is one.
                 const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;
                 return commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
-                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value),
+                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value, opts),
                   expectedRevision
                 );
               })}

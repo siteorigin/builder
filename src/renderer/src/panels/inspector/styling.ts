@@ -34,15 +34,26 @@ import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
  * A style edit's history key: changes to one property in a row merge into one Undo step. A focal point and a gradient
  * are the exceptions: each drag, typed value or Center is its own step, so Undo goes back one drag at a time. A
  * gradient's editor saves once as a stop, angle or centre is let go (#4520), on a background or an image's overlay.
+ * So is a save that asks for its own step (`ownStep`): a field or a slider dragged and let go (#5204).
  */
-export const styleKey = (property: string, key: string, value?: StyleValue | null) =>
-  property === 'objectPosition' || paintsGradient(property, value) ? undefined : key;
+export const styleKey = (property: string, key: string, value?: StyleValue | null, opts?: StyleSaveOptions) =>
+  opts?.ownStep || property === 'objectPosition' || paintsGradient(property, value) ? undefined : key;
 
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
 export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
 
+/** How a style control's save is kept in History: `ownStep`, a step of its own, never joined to the change before it. */
+export interface StyleSaveOptions {
+  ownStep?: boolean;
+}
 /** A style control's save, as StyleControls calls it. */
-export type StyleSave = (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) => unknown;
+export type StyleSave = (
+  property: string,
+  value: StyleValue | null,
+  expectedRevision?: number,
+  inState?: StyleState,
+  opts?: StyleSaveOptions
+) => unknown;
 /** The styles a control sets: an element's own (no part), or a placement's part ('root' for the placement itself). */
 export interface StyleTarget {
   owner: OwnerRef;
@@ -79,13 +90,13 @@ function pickAt(t: StyleTarget, scope: StyleScope, property: string, value: Styl
  */
 export const savedInLane =
   (lane: string, scope: StyleScope, save: StyleSave): StyleSave =>
-  (property, value, expectedRevision, inState) =>
+  (property, value, expectedRevision, inState, opts) =>
     // A focal point or a gradient is saved once per gesture, each its own Undo step (styleKey): never one in place of another.
     expectedRevision === undefined && styleKey(property, lane, value) !== undefined
       ? saveInLane(`style:${lane}:${JSON.stringify([property, styleScopeKey(scope, inState)])}`, () =>
-          save(property, value, undefined, inState)
+          save(property, value, undefined, inState, opts)
         )
-      : save(property, value, expectedRevision, inState);
+      : save(property, value, expectedRevision, inState, opts);
 
 /**
  * A style control's save that shows the style on the canvas the moment it is chosen, when it can be, before the save
@@ -93,11 +104,11 @@ export const savedInLane =
  */
 export const savedWithPreview = (t: StyleTarget, scope: StyleScope, save: StyleSave): StyleSave => {
   const laned = savedInLane(JSON.stringify([t.owner.kind, t.owner.id, t.nodeId, t.partId ?? '']), scope, save);
-  return (property, value, expectedRevision, inState) =>
+  return (property, value, expectedRevision, inState, opts) =>
     savePick(
       pickId(t, property),
       () => pickAt(t, scope, property, value, inState),
-      () => laned(property, value, expectedRevision, inState)
+      () => laned(property, value, expectedRevision, inState, opts)
     );
 };
 /**

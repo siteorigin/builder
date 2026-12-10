@@ -19,6 +19,7 @@ import {
   canonicalStyleValue,
   isStylePropRef,
   MEDIA_QUERIES,
+  isInsetSide,
   STYLE_PROP_MAP,
   styleFallbackCss,
   styleReducedMotionCss,
@@ -49,7 +50,7 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
 /**
  * The properties shown before their save. Colour and type, whose CSS is plain declarations that follow the site's
  * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). The
- * box's layout, spacing, size and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
+ * box's layout, spacing, size, offsets and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
  * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
  * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Anything the generator
  * writes with more than that (background pictures, columns, visibility, motion) waits for its save.
@@ -91,6 +92,10 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'height',
   'minHeight',
   'maxHeight',
+  'top',
+  'right',
+  'bottom',
+  'left',
   'translateX',
   'translateY',
   'scale',
@@ -419,6 +424,9 @@ export function stylePreview(p: StylePick): StyleShow | null {
     const at = parseStyleScopeKey(key);
     if (!at || !props || typeof props !== 'object') continue;
     if (p.property === 'layout' && Object.hasOwn(props, 'hidden')) return null;
+    // An offset under Normal position set here waits: a box at Normal that carries a moving picture is positioned with
+    // its offsets set to auto (the generator's movingNormal), which a shown offset would cover.
+    if (isInsetSide(p.property) && props.position === 'static') return null;
     const active = at.scope === 'base' || at.scope === p.size || isContainerScope(at.scope);
     if (!active) continue;
     for (const [k, v] of Object.entries(props)) {

@@ -186,7 +186,8 @@ import {
   styleAt,
   styleKey,
   styleResets,
-  useDevUrl
+  useDevUrl,
+  type StyleSaveOptions
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
@@ -452,11 +453,11 @@ export function InstanceInspector({
       fieldLabel(state, def.properties[prop]?.label ?? prop, here),
       `${node.id}:${prop}`
     );
-  const onStyle = (partId: string) => (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) =>
+  const onStyle = (partId: string) => (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState, opts?: StyleSaveOptions) =>
     commitOps(
       [{ type: 'node.setStyle', owner, nodeId: node.id, partId, ...styleAt(scope, inState), property, value }],
       styleLabel(state, property, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId), value, inState),
-      styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value),
+      styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value, opts),
       expectedRevision
     );
   const onStyles = (partId: string) => (changes: Array<{ property: string; value: StyleValue }>, doing: string) =>
