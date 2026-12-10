@@ -8,6 +8,8 @@ import { isDraftPage } from '@engine/published-state';
 import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generator/static-pages';
 import { packsGeneration } from '@catalogue/index';
 import { useStore, applyOps, renamePage, setState } from '../../store';
+import { contentMode } from '../../lib/content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';
 import { structuredSummary, StructuredDataFields } from '../../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -186,6 +188,8 @@ export function PageSearchSettings({ page, state, draft, upd }: { page: PageDoc;
 export function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
   const previewing = useStore((s) => s.mode === 'preview');
   const dev = useStore((s) => !!s.settings?.developerMode);
+  // Content mode (#2403) keeps how the site is arranged: a page's address, its place and whether it is published stay.
+  const content = useStore((s) => contentMode(s.snapshot));
   const [titleError, setTitleError] = useState<string | null>(null);
   if (!page) return null;
   // History says which page each setting was changed on: "Change browser title (About)".
@@ -247,10 +251,15 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
             />
           </Field>
         </div>
-        <PageAddressField page={page} state={state} upd={upd} />
-        {!isHome && <PageLocation page={page} state={state} />}
+        <PageAddressField
+          page={page}
+          state={state}
+          upd={upd}
+          lockedBecause={content ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}` : undefined}
+        />
+        {!isHome && !content && <PageLocation page={page} state={state} />}
         {/* The Home page is the website's front door: it is always published. */}
-        {!isHome && (
+        {!isHome && !content && (
           <SwitchRow
             id="page-draft"
             checked={draft}
