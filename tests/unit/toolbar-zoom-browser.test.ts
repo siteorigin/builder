@@ -623,6 +623,74 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.context().close();
   });
 
+  it('never shortens the page name as the window widens, and keeps "⌂ Home" whole beside a quiet status (#5223)', async () => {
+    const page = await open('darwin', 1440);
+    // The page's own name, as wide as it is drawn and whether it is cut short, with the room the crumbs and status have.
+    const read = () =>
+      page.evaluate<{ group: number; shown: number; clipped: boolean; glyph: boolean; project: boolean }>(`(() => {
+        const name = document.querySelector('.toolbar-page .page .ellipsis');
+        const project = document.querySelector('.toolbar-project');
+        return {
+          group: document.querySelector('.toolbar-group').getBoundingClientRect().width,
+          shown: name.getBoundingClientRect().width,
+          clipped: name.scrollWidth > name.clientWidth,
+          glyph: !!document.querySelector('.toolbar-page .page > svg'),
+          project: project.getClientRects().length > 0
+        };
+      })()`);
+    const problems: string[] = [];
+    let last: { width: number; shown: number } | null = null;
+    // Every 2px from the 1100px window down to the narrowest the editor zooms to, so each container query is crossed.
+    for (let width = 531; width <= 1440; width += 2) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      const m = await read();
+      expect(m.glyph).toBe(true);
+      // Only the tightest column (a guest's long session controls, #1342) may shorten the page past its usual floor.
+      if (m.clipped && m.group > 166) problems.push(`${width}px (group ${Math.round(m.group)}): Home is cut short`);
+      if (last && m.shown < last.shown - 0.5)
+        problems.push(`${width}px: the page name is ${Math.round(m.shown)}px, shorter than ${Math.round(last.shown)}px at ${last.width}px`);
+      last = { width, shown: m.shown };
+    }
+    await page.context().close();
+    expect(problems).toEqual([]);
+  });
+
+  it('draws the Project menu’s version reminder clear of its chevron (#5223)', async () => {
+    const page = await open('darwin', 1440);
+    const problems: string[] = [];
+    for (const [tier, edits] of [
+      ['pending', 1],
+      ['due', 50]
+    ] as const) {
+      await page.evaluate(
+        (n) => {
+          const g = globalThis as unknown as { set: (p: unknown) => void; get: (k: string) => Record<string, unknown> };
+          g.set({ snapshot: { ...g.get('snapshot'), unversioned: { since: new Date().toISOString(), edits: n } } });
+        },
+        edits
+      );
+      await page.locator(`.toolbar-project .version-reminder.${tier}`).waitFor();
+      for (const width of [1440, 1120, 1000]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        if (!(await page.locator('.toolbar-project').isVisible())) continue;
+        const dot = (await page.locator('.toolbar-project .version-reminder').boundingBox())!;
+        const chev = (await page.locator('.toolbar-project .chev').boundingBox())!;
+        const rect = (b: { x: number; y: number; width: number; height: number }, name: string): Rect => ({
+          name,
+          left: b.x,
+          right: b.x + b.width,
+          top: b.y,
+          bottom: b.y + b.height
+        });
+        if (overlaps(rect(dot, 'dot'), rect(chev, 'chev'))) problems.push(`${width}px ${tier}: the dot is drawn over the chevron`);
+      }
+    }
+    await page.context().close();
+    expect(problems).toEqual([]);
+  });
+
   it('stays one 52px row at the 1100px minimum window and wider', async () => {
     const page = await open('darwin', 1100);
     for (const width of [1100, 1280, 1440]) {
