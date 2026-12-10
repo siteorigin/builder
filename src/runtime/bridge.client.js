@@ -7,7 +7,7 @@
 // has always run them: listeners for the same event run in the order they were added.
 import { inkBounds } from './ink-bounds.js';
 import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
-import { installNavigation, reloadMissingPage, shownPath } from './bridge/navigation.js';
+import { installNavigation, reloadMissingPage, shownPath, shownAddress } from './bridge/navigation.js';
 import { MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
 import { scheduleRects } from './bridge/rects.js';
@@ -269,6 +269,7 @@ if (!reloadMissingPage()) {
     'ready',
     {
       path: shownPath(),
+      ...shownAddress(),
       title: document.title,
       // How the document came: Back or Forward ('back_forward') puts its own scroll back, so the editor leaves it be (#4511).
       navType: performance.getEntriesByType('navigation')[0]?.type ?? null,

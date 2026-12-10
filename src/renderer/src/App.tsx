@@ -610,6 +610,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     previewScheme: 'system',
     previewReducedMotion: false,
     columnGridShown: false,
+    compareSizes: false,
+    canvasAt: null,
     columnGridOpen: false,
     // No saved view, or one this version does not have (a newer one's, a hand-edited file), opens the Inspector. The
     // host's project in a live session opens on the Inspector, without the AI column: its AI is the host's (#766).

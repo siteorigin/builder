@@ -70,7 +70,8 @@ import { WideMonitor } from '../components/WideMonitor';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
-import { runCanvasCommand } from '../lib/canvas-commands';
+import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '@shared/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
@@ -176,6 +177,9 @@ export function Toolbar() {
   const gridShown = useStore((s) => s.columnGridShown);
   // Its settings popover (#4895), which hangs from the toggle, or from Zoom while the bar has no room for the toggle.
   const gridSettingsOpen = useStore((s) => s.columnGridOpen);
+  // Compare sizes (#5380), and whether it can show over what the canvas shows now.
+  const compareSizes = useStore((s) => s.compareSizes);
+  const compareAllowed = useStore(sizeCompareAllowed);
   const mode = useStore((s) => s.mode);
   // Comment pin mode (#4547), and the pins of the page shown.
   const pinsOn = useStore(commentModeOn);
@@ -790,6 +794,20 @@ export function Toolbar() {
       id: 'column-grid-settings',
       label: 'Column grid settings…',
       onSelect: () => void requestAnimationFrame(() => setState({ columnGridOpen: true }))
+    },
+    // The page at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
+    { separator: true },
+    {
+      id: 'compare-sizes',
+      label: 'Compare sizes',
+      checked: compareSizes,
+      toggle: true,
+      disabled: !compareSizes && !compareAllowed,
+      description:
+        compareAllowed || compareSizes
+          ? 'This page at Desktop, Tablet and Phone, beside the canvas.'
+          : 'Shown beside the site’s pages only.',
+      onSelect: () => void toggleSizeCompare()
     }
   ];
   // Why the column grid can't be shown here, if it can't: the toolbar's toggle says so rather than leaving, so Edit and

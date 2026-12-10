@@ -4357,6 +4357,22 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'preview.compare-sizes',
+    area: 'preview',
+    intent: 'See the page at Desktop, Tablet and Phone side by side while editing it',
+    start: 'Business site open in Edit',
+    routes: ['item:Toolbar:Compare sizes', 'command:compare-sizes'],
+    outcome:
+      'Compare sizes (Zoom’s menu or the Command Menu) shows the page on the canvas at Desktop, Tablet and Phone in a pane beside it, each at its real width scaled to fit, following the canvas to each page it settles on and each saved edit, with the canvas alone taking selection and edits; Show on canvas switches the canvas to a size; it gives way to Component Studio, Design Variations and workspaces over the canvas, and each opening starts with it off',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/size-compare.test.ts', kind: 'unit' },
+      { test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/size-compare-canvas-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'preview.journey',
     area: 'preview',
     intent: 'Click through the site as a visitor, and back',

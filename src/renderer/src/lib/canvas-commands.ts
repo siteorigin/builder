@@ -10,6 +10,7 @@ import { setMode } from './actions';
 import { focusedSurface } from './history';
 import { steppedZoom } from './layout';
 import { pageCanvasCovered } from './asset-view';
+import { sizeCompareAllowed } from './size-compare';
 
 /**
  * Carry out a canvas command. They are the canvas's, as the toolbar's Zoom and Mode switch are: while another
@@ -61,4 +62,16 @@ export function canvasKeyFree(e: { target: EventTarget | null; defaultPrevented:
   // As focusedSurface sees it, but an empty chat composer is still somewhere being typed.
   const typing = !!t && focusedSurface({ tagName: t.tagName, type: t.type, isContentEditable: t.isContentEditable }) === 'text';
   return !typing && !e.defaultPrevented && !e.isComposing;
+}
+
+/**
+ * Compare sizes (#5380): show or hide the canvas's page at Desktop, Tablet and Phone beside it. From Zoom's menu and the
+ * Command menu; false (nothing changes) where the pane can't show (lib/size-compare sizeCompareAllowed), unless it is
+ * on, which can always be turned off.
+ */
+export function toggleSizeCompare(): boolean {
+  const s = getState();
+  if (!s.compareSizes && !sizeCompareAllowed(s)) return false;
+  setState({ compareSizes: !s.compareSizes });
+  return true;
 }

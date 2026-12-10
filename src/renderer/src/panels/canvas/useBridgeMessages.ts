@@ -114,6 +114,7 @@ import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 import { replayHolds, variantReply } from '../../lib/variant-preview';
 import { PAGE_FILE_DRAG } from '../../lib/window-drop';
 import { onColumnNumber } from '../../lib/column-grid';
+import { canvasArrival } from '../../lib/size-compare';
 
 /** No text or pictures reported around the hovered element. */
 const NO_NEARBY: ReturnType<typeof rectList> = [];
@@ -134,6 +135,18 @@ const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
 /** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
 export type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
+
+/**
+ * The canvas's frame arrived at `path` (`address` as the browser has it, when it says more), answering an error there
+ * or not (Compare sizes follows it, #5380): noted once per page, opening and server, and again when a page that
+ * answered an error works.
+ */
+function noteCanvasAt(path: string, address: unknown, error: boolean) {
+  const s = getState();
+  const url = s.runtime.state === 'ready' ? s.runtime.url : null;
+  const at = canvasArrival(s.canvasAt, s.snapshot?.workspaceKey ?? null, url, path, address, error);
+  if (at !== s.canvasAt) setState({ canvasAt: at });
+}
 const sceneKey = (s: ReturnType<typeof getState>): string =>
   JSON.stringify([
     viewKey(s),
@@ -533,6 +546,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             if (buildError && !showsStudio())
               raiseBuildError(buildError, null, typeof p.path === 'string' && p.path.startsWith('/') ? { address: p.path } : 'unknown');
             else recoverRoute(intended.route, s.snapshot!.revision, session);
+            // Where the canvas is meanwhile, for Compare sizes (#5380): its own page, answering an error for as long as
+            // it does. The page working later is noted again, and loaded again.
+            // Never while the canvas has asked for somewhere else (a post's address) that this late report is not.
+            const asked = nav.current.request;
+            if (!showsStudio() && !s.definitionMode?.studio && (!asked || samePath(asked.path, path))) noteCanvasAt(path, p.address, true);
             break;
           }
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.
@@ -713,6 +731,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A document a visitor opened in full that loads after Edit began goes back to the editor's page.
           else if (sameFrame) backToShownPage(path);
           notePostPreviewAt(path);
+          // Where the canvas stays, for Compare sizes (#5380) to show at its other sizes: never a page the frame is
+          // being sent on from (its arrival there is noted instead). A page answering an error is where the canvas is
+          // too; the same page working later is noted again, and loaded again.
+          if (!nav.current.request && !s.definitionMode?.studio) noteCanvasAt(path, p.address, brokenPage);
           break;
         }
         case 'history': {
@@ -797,6 +819,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A visitor's step followed in Edit (the frame was never asked for a page, so any address is followed) that
           // left the editor's page goes back to it.
           if (typeof p.navId !== 'number') backToShownPage(path);
+          // Where the canvas went (Compare sizes, #5380): never a page it is being sent back from.
+          if (!nav.current.request) noteCanvasAt(path, p.address, p.error === true);
           // What is outlined may be shown through a different placement on this page.
           syncTrack();
           // What the panel said about the last page's sends is not about this one, and nor is a live test's answer.

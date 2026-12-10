@@ -304,6 +304,8 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'column-grid',
   'column-grid-settings',
   'column-grid-snap',
+  // Compare sizes (#5380): the guest's own view of the page at the other sizes.
+  'compare-sizes',
   'outline',
   'sidebar',
   'dock',

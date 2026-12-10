@@ -54,6 +54,8 @@ import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
+import { SizeCompare } from './panels/SizeCompare';
+import { comparePaneRoom, comparePaneWidth, sizeCompareShown } from './lib/size-compare';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, entryTableTakesSidebar, viewChoice, workspaceFor } from './lib/workspace';
@@ -574,6 +576,14 @@ const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOp
  * right-click on the seam, or Shift+F10) offers the same steps without dragging. A step the limit turns into no
  * change leaves the preferred width alone, so a panel squeezed by a small window gets its room back later.
  */
+/**
+ * The window's width the side panels are fitted to: all of it, less the room Compare sizes takes beside the canvas
+ * while it shows (#5380), so the panels give way to it as to a narrower window, and a seam resizes what is drawn.
+ */
+function panelWindow(width: number, compare = sizeCompareShown(getState())): number {
+  return width - (compare ? comparePaneWidth(width - 2 * RAIL_WIDTH) : 0);
+}
+
 function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number; max: number; at: number; restore: () => void }) {
   // The side whose width this seam sets: the AI's seam and the right panel's both set the right side's (#3021).
   const panel = SEAM_PANEL[side];
@@ -645,12 +655,12 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
    *  the limit turns the request into no change. */
   const resize = (requested: number) => {
     const prefs = panelPrefs();
-    const w = resizePanel(panel, requested, window.innerWidth, prefs);
-    if (w === fitPanels(window.innerWidth, prefs)[panel]) return null;
+    const w = resizePanel(panel, requested, panelWindow(window.innerWidth), prefs);
+    if (w === fitPanels(panelWindow(window.innerWidth), prefs)[panel]) return null;
     setState({ [WIDTH_KEY[panel]]: w });
     return w;
   };
-  const drawn = () => fitPanels(window.innerWidth, panelPrefs())[panel];
+  const drawn = () => fitPanels(panelWindow(window.innerWidth), panelPrefs())[panel];
   /** A one-off resize (a key, the menu), kept with the project when it changed anything. */
   const step = (requested: number) => {
     if (resize(requested) !== null) saveWidth(panel);
@@ -1053,7 +1063,12 @@ export function Editor() {
   else if (dockOpen) lastRight.current = 'right';
   const rightSeam = aiShown ? 'ai' : dockOpen || !aiOffered ? 'right' : lastRight.current;
   const prefs: PanelPrefs = { left: sidebarShown ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
-  const shown = fitPanels(windowWidth, prefs);
+  // Compare sizes (#5380) takes its room beside the canvas first: the side panels give way to it as to a narrower
+  // window, so the canvas keeps its minimum wherever the panels can make room.
+  const sizeCompare = useStore(sizeCompareShown);
+  const panelRoom = panelWindow(windowWidth, sizeCompare);
+  const compareWant = windowWidth - panelRoom;
+  const shown = fitPanels(panelRoom, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
   // view while its panel shows (#700). The canvas stays loaded under either, out of reach.
   const workspace = useStore(activeWorkspace);
@@ -1926,7 +1941,7 @@ export function Editor() {
           <Seam
             side="left"
             width={shown.left}
-            max={panelMax('left', windowWidth, prefs)}
+            max={panelMax('left', panelRoom, prefs)}
             at={RAIL_WIDTH + shown.left}
             restore={() =>
               setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })
@@ -1938,6 +1953,12 @@ export function Editor() {
           <PanelFailure name="Canvas" resetKey={opening}>
             <Canvas />
           </PanelFailure>
+          {/* Compare sizes (#5380): the canvas's page at the other sizes, beside it, taking its room from the canvas. */}
+          {sizeCompare && (
+            <PanelFailure name="Compare sizes" resetKey={opening}>
+              <SizeCompare width={comparePaneRoom(compareWant, windowWidth - 2 * RAIL_WIDTH - shown.left - shown.right)} />
+            </PanelFailure>
+          )}
         </div>
         <div
           className="variations-holder"
@@ -2002,7 +2023,7 @@ export function Editor() {
           key="right"
           side={rightSeam}
           width={shown.right}
-          max={panelMax('right', windowWidth, prefs)}
+          max={panelMax('right', panelRoom, prefs)}
           at={RAIL_WIDTH + shown.right}
           restore={() => setState(rightSeam === 'ai' ? { aiOpen: true } : { dockOpen: true })}
         />

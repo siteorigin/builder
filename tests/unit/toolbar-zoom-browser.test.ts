@@ -367,6 +367,36 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.context().close();
   });
 
+  it('turns Compare sizes on and off from Zoom’s menu, in Edit and Preview, and not over Component Studio (#5380)', async () => {
+    const page = await open('darwin', 1600);
+    const zoom = page.locator('.toolbar').getByRole('button', { name: /^Zoom: / });
+    const menu = page.getByRole('menu', { name: 'Zoom', exact: true });
+    const compare = menu.getByRole('menuitemcheckbox', { name: /^Compare sizes/ });
+    await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', compareSizes: false, definitionMode: null })");
+    await zoom.click();
+    expect(await compare.getAttribute('aria-checked')).toBe('false');
+    await compare.click();
+    expect(await page.evaluate("window.get('compareSizes')")).toBe(true);
+    await page.evaluate("window.set({ mode: 'preview' })");
+    await zoom.click();
+    expect(await compare.getAttribute('aria-checked')).toBe('true');
+    await compare.click();
+    expect(await page.evaluate("window.get('compareSizes')")).toBe(false);
+    // Component Studio shows a component on its own, with no page to compare: the row can't turn it on there.
+    await page.evaluate("window.set({ mode: 'edit', definitionMode: { definitionId: 'c1', studio: { definitionId: 'c1' } } })");
+    await zoom.click();
+    expect(await compare.getAttribute('aria-disabled')).toBe('true');
+    expect(await compare.innerText()).toContain('Shown beside the site’s pages only.');
+    await page.keyboard.press('Escape');
+    // Left on from before, it can still be turned off there.
+    await page.evaluate('window.set({ compareSizes: true })');
+    await zoom.click();
+    expect(await compare.getAttribute('aria-disabled')).not.toBe('true');
+    await compare.click();
+    expect(await page.evaluate("window.get('compareSizes')")).toBe(false);
+    await page.context().close();
+  });
+
   it('toggles the column grid from its own button beside Zoom, which stays put and says why outside Edit (#4514)', async () => {
     const page = await open('darwin', 1600);
     const bar = page.locator('.toolbar');

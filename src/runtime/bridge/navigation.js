@@ -23,6 +23,15 @@ function readablePath(pathname) {
 /** The path of the page the frame shows, as readablePath spells it. */
 export const shownPath = () => readablePath(location.pathname);
 /**
+ * The address the page is at as the browser has it (encoded, with its query), for a report of where it arrived, when it
+ * says more than the readable path: a loader can show something else for a query, and Compare sizes loads the same
+ * address the canvas shows (#5380).
+ */
+export const shownAddress = () => {
+  const address = location.pathname + location.search;
+  return address !== shownPath() ? { address } : {};
+};
+/**
  * Whether the page shows the site's error page (generator/not-found.ts): its Not Found, or what went wrong. A page
  * opened in place that failed is there at its address, with no title or status of its own to say so.
  */

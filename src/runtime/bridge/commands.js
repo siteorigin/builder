@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
-import { ASKED_KEY, askedFor, leftBehind, shownPath, showsErrorPage } from './navigation.js';
+import { ASKED_KEY, askedFor, leftBehind, shownPath, shownAddress, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
   findAll,
@@ -318,7 +318,8 @@ export function installCommands() {
             }
             if (navRequest !== id) break;
             navRequest = null;
-            if (id !== null) send('navigated', { path: shownPath(), navId: id, ...(showsErrorPage() ? { error: true } : {}) });
+            if (id !== null)
+              send('navigated', { path: shownPath(), ...shownAddress(), navId: id, ...(showsErrorPage() ? { error: true } : {}) });
             break;
           }
           // Back or Forward in a visitor's journey: a step to a neighbouring entry of this frame's own history, which
@@ -447,6 +448,12 @@ export function installCommands() {
             if (bridge.revealScroll) bridge.revealScroll = false;
             window.scrollBy({ top: Math.max(-4000, Math.min(4000, y)), behavior: 'instant' });
             if (bridge.selected) scheduleRects();
+            // A size beside the canvas (Compare sizes, #5380) says whether its page can go further, so a wheel at its end
+            // scrolls the pane instead.
+            if (measuring) {
+              const end = document.documentElement.scrollHeight - innerHeight;
+              send('scrollEdges', { top: scrollY <= 0, bottom: scrollY >= end - 1 });
+            }
             break;
           }
           case 'measure': {

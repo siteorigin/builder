@@ -794,6 +794,17 @@ export interface State {
    * starts with it off.
    */
   columnGridShown: boolean;
+  /**
+   * Compare sizes (#5380): the canvas's page shown at Desktop, Tablet and Phone beside it, each in a passive frame of its
+   * own (panels/SizeCompare). For this opening only: each opening starts with it off.
+   */
+  compareSizes: boolean;
+  /**
+   * Where the canvas's own frame last said it arrived (a page it reported as ready or navigated to, never one that
+   * answered an error or a component preview), on which preview server, in which opening: the page Compare sizes shows.
+   * Null until it reports.
+   */
+  canvasAt: { opening: string; url: string; path: string; error: boolean } | null;
   /** The column grid's settings popover is open under the toolbar (#4895). */
   columnGridOpen: boolean;
   /** How the column grid is drawn, kept on this computer across projects (see setColumnGrid). */
@@ -1351,6 +1362,8 @@ const live = create<State>((set) => ({
   previewScheme: 'system',
   previewReducedMotion: false,
   columnGridShown: false,
+  compareSizes: false,
+  canvasAt: null,
   columnGridOpen: false,
   columnGridSite: null,
   columnGrid: savedColumnGrid(),
