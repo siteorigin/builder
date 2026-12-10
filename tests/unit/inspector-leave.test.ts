@@ -32,6 +32,9 @@ const ENTRY = [
   '  const selection = useStore((s) => s.selection);',
   '  const pageId = useStore((s) => s.pageId);',
   "  const shows = selection ? selection.nodeId : 'page:' + pageId;",
+  // A theme component previewed over the canvas from the Components tab (#5236) takes the fields' place.
+  "  const previewing = useStore((s) => !!s.componentPreview && s.leftTab === 'components');",
+  "  if (previewing) return h('div', { id: 'dock-panel-inspect' }, h('p', null, 'Theme component'));",
   // What was saved, by which field, and what the editor had selected and open as it was saved.
   '  const commit = (v) => void window.commits.push([shows, v, useStore.getState().selection?.nodeId ?? null, useStore.getState().pageId]);',
   // A web address refused unless it starts https://: kept in the field, never sent.
@@ -48,6 +51,8 @@ const ENTRY = [
   // Not flushed: the canvas writes the selection from a message, and React shows it when it next renders.
   '  pick: (nodeId) => setState({ selection: nodeId ? ref(nodeId) : null }),',
   '  page: (pageId) => setState({ pageId }),',
+  // A theme card opened from the Components tab, as the keyboard opens it: focus is left where it was.
+  "  preview: () => setState({ leftTab: 'components', componentPreview: { opening: 'w', id: 'theme.hero' } }),",
   // The project changed on disk and took the selected element with it.
   "  removed: () => setState({ snapshot: { workspaceKey: 'w', state: project() }, selection: null }),",
   '  notices: () => useStore.getState().toasts.map((t) => t.text),',
@@ -190,6 +195,14 @@ describe.skipIf(!browserInstalled)('Inspector text and a pick on the canvas (#89
       ['page:home', 'Home’s own', null, 'home'],
       ['page:home', 'Still Home’s', null, 'home']
     ]);
+    expect(await notices()).toEqual([]);
+  });
+
+  it('saves what was typed for the element it was typed for when a theme component preview covers the canvas (#5236)', async () => {
+    await type('Heading', 'Typed for the hero');
+    await page.evaluate('so.preview()');
+    await expect.poll(() => page.getByRole('textbox', { name: 'Heading', exact: true }).count()).toBe(0);
+    expect(await commits()).toEqual([['hero', 'Typed for the hero', 'hero', 'home']]);
     expect(await notices()).toEqual([]);
   });
 

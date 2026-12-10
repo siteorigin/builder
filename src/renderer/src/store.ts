@@ -1698,8 +1698,13 @@ export const questionShownInChat = (
   waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
 
 /** What the Inspector shows its fields for, as it keys them: the selection in the component edited, or with nothing
- *  selected the page, the component or the layout. */
-const inspectorShows = (v: Pick<State, 'selection' | 'pageId' | 'definitionMode' | 'templateMode'>) => {
+ *  selected the page, the component or the layout; or none, a theme component previewed over the canvas. */
+const inspectorShows = (
+  v: Pick<State, 'selection' | 'pageId' | 'definitionMode' | 'templateMode' | 'componentPreview' | 'leftTab' | 'snapshot'>
+) => {
+  // A theme component shown over the canvas from the Components tab (#5236): the Inspector shows it, read-only, in place
+  // of the fields of what is under it (lib/component-open's componentPreviewShown).
+  if (v.componentPreview && v.leftTab === 'components' && v.componentPreview.opening === v.snapshot?.workspaceKey) return 'preview';
   const def = v.definitionMode?.definitionId ?? null;
   return JSON.stringify(v.selection ? [v.selection, def] : [null, v.pageId, def, v.templateMode?.collectionId ?? null]);
 };
@@ -1713,7 +1718,11 @@ const inspectorShows = (v: Pick<State, 'selection' | 'pageId' | 'definitionMode'
  * Undo, the AI, the files changing on disk) is left to the field itself as it goes.
  */
 function leaveInspectorField(p: Partial<State>) {
-  if ('snapshot' in p || !('selection' in p || 'pageId' in p || 'definitionMode' in p || 'templateMode' in p)) return;
+  if (
+    'snapshot' in p ||
+    !('selection' in p || 'pageId' in p || 'definitionMode' in p || 'templateMode' in p || 'componentPreview' in p || 'leftTab' in p)
+  )
+    return;
   const s = useStore.getState();
   if (inspectorShows({ ...s, ...p }) === inspectorShows(s) || typeof document === 'undefined') return;
   leaveField(document.getElementById('dock-panel-inspect'), '[data-draft-field]');
