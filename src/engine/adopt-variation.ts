@@ -1,0 +1,367 @@
+/**
+ * Adopting a design variation (#5177, shared/variation-adopt.ts), worked out from two sites alone: the site on the
+ * canvas (`current`) and a conversation branch's design (`source`), as the project and the branch's design state read
+ * them. Pure: what it returns is the site as adopting would leave it, which the session checks and saves as one step,
+ * or the reason it refuses (EngineError). Nothing of `current` or `source` is changed.
+ *
+ * Whatever a picked item needs comes with it when the site lacks it: the components a section places (and those they
+ * place or import), the library media it shows or links to, the site's own styles it uses, and for a style, the styles
+ * it links to and the project fonts it names. What the site already has the same is used as it is. What it has under
+ * the same ID but different (a component changed in either design, an image replaced) is never overwritten, since
+ * everything else of the site that uses it would change too: the item is refused, saying why.
+ */
+import type { AssetRecord, ComponentDefinition, GraphNode, PageDoc, ProjectState, TokenDef, TokensDoc } from '@shared/types';
+import { otherThemeRefusal, type VariationPick } from '@shared/variation-adopt';
+import { sameValue } from '@shared/same';
+import { findEntry } from '@shared/collections';
+import { fontStackEntries, isGenericEntry, projectFontFamilies, stackEntryName } from '@shared/fonts';
+import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
+import { fail, subtreeIds } from './tree';
+import { clone } from './install';
+import { isDocumentLink, own } from './apply-helpers';
+import { iconTokenPlaces } from './image-uses';
+import { codeImports } from './code-imports';
+import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
+import { settleTranslationReview } from './translation-review';
+import { placePage } from './page-place';
+
+/** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
+export interface AdoptedPick {
+  state: ProjectState;
+  carried: { components: string[]; assets: string[]; tokens: string[] };
+}
+
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const quoted = (s: string) => `“${s}”`;
+
+/** A page's name as the author knows it. */
+const pageName = (p: PageDoc) => p.title?.trim() || p.route || 'Untitled page';
+
+/**
+ * The site's whole design as `source` has it (#5177), in place of `current`'s: its pages, styles, components, media
+ * library, collections and settings. What is the project's rather than its design stays as `current` has it: its
+ * identity (named as the site it holds now, #2755), its brief, its to-do list, its handover note and its record of what
+ * was exported, as restoring a saved version keeps them.
+ */
+export function adoptWhole(current: ProjectState, source: ProjectState): ProjectState {
+  const next: ProjectState = clone(source);
+  next.manifest =
+    source.site.name === current.manifest.name ? clone(current.manifest) : { ...clone(current.manifest), name: source.site.name };
+  for (const key of ['brief', 'tasks', 'handover', 'published'] as const) {
+    if (current[key]) (next as unknown as Record<string, unknown>)[key] = clone(current[key]);
+    else delete next[key];
+  }
+  return next;
+}
+
+/**
+ * The site as `current` with what `pick` names taken from `source` (a variation called `from`), and whatever those need
+ * that the site lacks. Refuses (throws) an item that isn't in the variation, one the site can't take as it is, and one
+ * whose needs the site has under the same name but different.
+ */
+export function adoptPicked(current: ProjectState, source: ProjectState, pick: VariationPick, from: string): AdoptedPick {
+  const next = clone(current);
+  const picked = new Set<string>(pick.tokens ?? []);
+  const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>() };
+  const ctx: Ctx = { current, source, next, from, carried, picked };
+
+  // Styles first, so the sections and pages picked use them, and a palette turned on is made from them.
+  if (picked.size || pick.colorScheme) {
+    if (source.site.themeId !== current.site.themeId) fail(otherThemeRefusal(from));
+    const known = new Set([...tokenIds(current), ...tokenIds(source)]);
+    for (const id of picked) {
+      if (!known.has(id)) fail(`${quoted(from)} has no style ${quoted(id)}.`);
+      takeToken(ctx, id);
+    }
+    if (pick.colorScheme) {
+      const mode = source.tokens.colorSchemeMode;
+      tokenSetColorScheme(next, { type: 'token.setColorScheme', mode: mode === 'system' || mode === 'toggle' ? mode : 'single' });
+    }
+  }
+
+  // Whole pages, then sections of the pages the site has, each once: a section of a page picked whole comes with it.
+  const pages = [...new Set(pick.pages ?? [])];
+  const items: Array<{ label: string; nodes: GraphNode[] }> = [];
+  for (const pageId of pages) {
+    const doc = own(source.pages, pageId);
+    if (!doc) fail(`${quoted(from)} has no such page.`);
+    const was = own(current.pages, pageId);
+    const page: PageDoc = clone(doc);
+    // What its other versions in other languages wait on is about them as they are here (as restoring a page keeps it).
+    if (was?.translationReview) page.translationReview = clone(was.translationReview);
+    else delete page.translationReview;
+    next.pages[pageId] = page;
+    placePage(next, pageId, page, was);
+    const group = translationGroup(page);
+    const clash = group && !translationClash(current, group) ? translationClash(next, group) : null;
+    if (clash) fail(`${quoted(pageName(page))} can’t be brought on its own: ${translationClashMessage(clash)}`);
+    items.push({ label: pageName(page), nodes: Object.values(page.nodes) });
+  }
+  const byPage = new Map<string, Set<string>>();
+  for (const s of pick.sections ?? []) {
+    if (pages.includes(s.pageId)) continue;
+    let set = byPage.get(s.pageId);
+    if (!set) byPage.set(s.pageId, (set = new Set()));
+    set.add(s.sectionId);
+  }
+  for (const [pageId, ids] of byPage) items.push(...takeSections(ctx, pageId, ids));
+  if (pages.length) settleTranslationReview(current, next);
+
+  // What they need, then the styles' own needs, which those may have added to.
+  for (const item of items) bringNeeds(ctx, item.label, item.nodes);
+  for (const id of [...picked, ...carried.tokens]) takeFonts(ctx, id);
+  assertNoTokenCycles(next);
+  return {
+    state: next,
+    carried: { components: [...carried.components], assets: [...carried.assets], tokens: [...carried.tokens] }
+  };
+}
+
+interface Ctx {
+  current: ProjectState;
+  source: ProjectState;
+  next: ProjectState;
+  from: string;
+  /** The picked item whose needs are being brought, as the author knows it. */
+  item?: string;
+  carried: { components: Set<string>; assets: Set<string>; tokens: Set<string> };
+  picked: ReadonlySet<string>;
+}
+
+/** The IDs of the styles a site's documents set: its own and those it overrides of its theme's, light or dark. */
+function tokenIds(s: ProjectState): string[] {
+  const t = s.tokens;
+  return [
+    ...(Array.isArray(t.custom) ? t.custom.map((d) => d.id) : []),
+    ...Object.keys(record(t.overrides) ? t.overrides : {}),
+    ...Object.keys(record(t.darkOverrides) ? t.darkOverrides : {})
+  ];
+}
+
+/** What a site's documents say of one style: its own definition, its override of the theme's, and its dark colour. */
+function tokenEntry(t: TokensDoc, id: string) {
+  const custom = Array.isArray(t.custom) ? t.custom.find((d) => d.id === id) : undefined;
+  const override = record(t.overrides) && Object.hasOwn(t.overrides, id) ? t.overrides[id] : undefined;
+  const dark = record(t.darkOverrides) && Object.hasOwn(t.darkOverrides, id) ? t.darkOverrides[id] : undefined;
+  return { custom, override, dark };
+}
+
+/**
+ * Style `id` as the variation sets it, in the site's documents: its own definition (added, replaced, or gone when the
+ * variation has none), its override of the theme's, and its dark colour when the variation keeps a dark palette. Then
+ * every style it links to that the site sets otherwise, so it shows as it does in the variation.
+ */
+function takeToken(ctx: Ctx, id: string) {
+  const { source, next } = ctx;
+  const src = tokenEntry(source.tokens, id);
+  const now = tokenEntry(next.tokens, id);
+  const t = next.tokens;
+  if (!Array.isArray(t.custom)) t.custom = [];
+  const at = t.custom.findIndex((d) => d.id === id);
+  if (src.custom) {
+    if (at >= 0) t.custom[at] = clone(src.custom);
+    else t.custom.push(clone(src.custom));
+  } else if (at >= 0) t.custom.splice(at, 1);
+  if (!record(t.overrides)) t.overrides = {};
+  if (src.override !== undefined) t.overrides[id] = clone(src.override);
+  else delete t.overrides[id];
+  // A dark colour only where the variation keeps a dark palette: one without leaves the site's dark palette as it is.
+  if (record(source.tokens.darkOverrides)) {
+    if (src.dark !== undefined) {
+      // Never made here: it waits, as an imported component's dark colours do, for the palette to be turned on.
+      if (!record(t.darkOverrides)) {
+        t.darkOverrides = {};
+        t.darkPending = true;
+      }
+      t.darkOverrides[id] = clone(src.dark);
+    } else if (now.dark !== undefined && record(t.darkOverrides)) delete t.darkOverrides[id];
+  }
+  for (const linked of tokenRefs([src.custom?.value, src.override, src.dark])) {
+    if (linked === id || ctx.picked.has(linked) || ctx.carried.tokens.has(linked)) continue;
+    if (sameValue(tokenEntry(source.tokens, linked), tokenEntry(next.tokens, linked))) continue;
+    // A style the variation doesn't set either: the theme's, which both sites have the same.
+    if (!tokenIds(source).includes(linked) && !tokenIds(next).includes(linked)) continue;
+    ctx.carried.tokens.add(linked);
+    takeToken(ctx, linked);
+  }
+}
+
+/** Every style a value links to, at any depth (a colour's link, a text style's font). */
+function tokenRefs(values: unknown[]): Set<string> {
+  const out = new Set<string>();
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!record(v)) return;
+    if (typeof v.token === 'string') out.add(v.token);
+    Object.values(v).forEach(walk);
+  };
+  values.forEach(walk);
+  return out;
+}
+
+/**
+ * The project fonts (uploaded font files) the variation's style `id` names that the site has no family of: their
+ * library records come with it. One the site has the same family of is used as it is.
+ */
+function takeFonts(ctx: Ctx, id: string) {
+  const { source, next } = ctx;
+  const all: TokenDef[] = [...(Array.isArray(source.tokens.custom) ? source.tokens.custom : [])];
+  const values = [tokenEntry(source.tokens, id).override, all.find((d) => d.id === id)?.value];
+  const names = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') {
+      for (const e of fontStackEntries(v)) if (!isGenericEntry(e)) names.add(stackEntryName(e).toLowerCase());
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (record(v)) Object.values(v).forEach(walk);
+  };
+  values.forEach(walk);
+  if (!names.size) return;
+  const have = new Set(projectFontFamilies(next).map((f) => f.family.toLowerCase()));
+  for (const family of projectFontFamilies(source)) {
+    const key = family.family.toLowerCase();
+    if (!names.has(key) || have.has(key)) continue;
+    for (const face of family.faces) takeAsset(ctx, face.id);
+  }
+}
+
+/**
+ * The sections `ids` of page `pageId` as the variation has them, each in place of the site's section of the same ID,
+ * or, new, after the section the variation has before it that the site has too (first, when none). Returns each
+ * section's name and the nodes brought for it.
+ */
+function takeSections(ctx: Ctx, pageId: string, ids: ReadonlySet<string>): Array<{ label: string; nodes: GraphNode[] }> {
+  const { source, next, from } = ctx;
+  const src = own(source.pages, pageId);
+  if (!src) fail(`${quoted(from)} has no such page.`);
+  const dest = own(next.pages, pageId);
+  if (!dest) fail(`${quoted(pageName(src))} isn’t a page of this site. Pick the whole page to bring its sections with it.`);
+  const page: PageDoc = (next.pages[pageId] = { ...dest, nodes: { ...dest.nodes }, rootIds: [...dest.rootIds] });
+  const order = src.rootIds.filter((id) => ids.has(id));
+  for (const id of ids)
+    if (!src.rootIds.includes(id) || !own(src.nodes, id)) fail(`That section isn’t on ${quoted(pageName(src))} in ${quoted(from)} now.`);
+  // The site's own copies of the sections go first, so what comes back in their place is never taken for a clash.
+  for (const id of order) if (page.rootIds.includes(id)) for (const n of subtreeIds(page, id)) delete page.nodes[n];
+  const brought: Array<{ label: string; nodes: GraphNode[] }> = [];
+  for (const id of order) {
+    const inside = subtreeIds(src, id);
+    const label = sectionName(src.nodes[id], source);
+    for (const n of inside)
+      if (own(page.nodes, n))
+        fail(
+          `${quoted(label)} can’t be brought on its own: part of it is in another section of ${quoted(pageName(page))} here. Pick the whole page instead.`
+        );
+    const nodes = inside.map((n) => (page.nodes[n] = clone(src.nodes[n])));
+    brought.push({ label, nodes });
+    if (page.rootIds.includes(id)) continue;
+    // After the nearest section before it in the variation that this page has.
+    const before = src.rootIds.slice(0, src.rootIds.indexOf(id)).reverse();
+    const after = before.find((b) => page.rootIds.includes(b));
+    page.rootIds.splice(after === undefined ? 0 : page.rootIds.indexOf(after) + 1, 0, id);
+  }
+  return brought;
+}
+
+/** A section's name as the author knows it: its own name, else its component's, else its kind. */
+function sectionName(node: GraphNode, s: ProjectState): string {
+  const named = (node as { name?: unknown }).name;
+  if (typeof named === 'string' && named.trim()) return named.trim();
+  if (node.kind === 'instance') return own(s.components, node.definitionId)?.name ?? 'Section';
+  return 'Section';
+}
+
+/**
+ * What the brought nodes need that the site lacks: the components they place (and those place or import), the media
+ * they show or link to, and the site's own styles they use; refused when the site lacks a page, collection or entry
+ * they link to, or has a component or medium of the same ID but different.
+ */
+function bringNeeds(ctx: Ctx, item: string, nodes: GraphNode[]) {
+  const { source, next, from } = ctx;
+  ctx.item = item;
+  const defs = new Set<string>();
+  const queue: string[] = [];
+  const place = (id: string) => {
+    if (!defs.has(id)) {
+      defs.add(id);
+      queue.push(id);
+    }
+  };
+  const visit: GraphNode[] = [...nodes];
+  for (const n of nodes) if (n.kind === 'instance') place(n.definitionId);
+  while (queue.length) {
+    const id = queue.shift()!;
+    const def = own(source.components, id);
+    if (!def) fail(`${quoted(item)} uses a component ${quoted(from)} doesn’t have, so it can’t be brought.`);
+    for (const n of Object.values(def.tree?.nodes ?? {})) {
+      visit.push(n);
+      if (n.kind === 'instance') place(n.definitionId);
+    }
+    if (def.kind === 'code') for (const other of Object.keys(source.components)) if (codeImports(source, def, other)) place(other);
+  }
+  for (const id of defs) takeComponent(ctx, own(source.components, id)!);
+
+  for (const n of visit) {
+    walkRefs(ctx, n);
+    iconTokenPlaces(n, (assetId) => takeAsset(ctx, assetId), source);
+  }
+  // Styles of the site's own the brought content names that the site lacks.
+  for (const ref of tokenRefs(visit)) {
+    if (ctx.picked.has(ref) || ctx.carried.tokens.has(ref)) continue;
+    const src = tokenEntry(source.tokens, ref);
+    if (!src.custom || tokenEntry(next.tokens, ref).custom) continue;
+    ctx.carried.tokens.add(ref);
+    takeToken(ctx, ref);
+  }
+}
+
+/** Component `def` of the variation, in the site: added when it lacks it, refused when it has it but different. */
+function takeComponent(ctx: Ctx, def: ComponentDefinition) {
+  const here = own(ctx.next.components, def.id);
+  if (here) {
+    if (sameValue(here, def)) return;
+    fail(
+      `${quoted(ctx.item ?? ctx.from)} uses the ${quoted(def.name)} component, which is different in ${quoted(ctx.from)} and here. Apply the whole design instead, or make the component the same in both first.`
+    );
+  }
+  ctx.next.components[def.id] = clone(def);
+  ctx.carried.components.add(def.id);
+}
+
+/** Library item `id` of the variation, in the site: added when it lacks it, refused when it has it as another file. */
+function takeAsset(ctx: Ctx, id: string) {
+  const src = own(ctx.source.assets.assets, id);
+  // Not the variation's either: the check of the site as a whole says what is missing.
+  if (!src) return;
+  const here = own(ctx.next.assets.assets, id);
+  if (here) {
+    if (here.file === src.file && here.hash === src.hash) return;
+    fail(
+      `${quoted(ctx.item ?? ctx.from)} uses ${quoted(src.name)} from the media library, which is a different file here than in ${quoted(ctx.from)}.`
+    );
+  }
+  const copy: AssetRecord = clone(src);
+  ctx.next.assets = { ...ctx.next.assets, assets: { ...ctx.next.assets.assets, [id]: copy } };
+  ctx.carried.assets.add(id);
+}
+
+/** The media, pages, collections and entries node `n` names, each the site must have. */
+function walkRefs(ctx: Ctx, n: GraphNode) {
+  const { source, next } = ctx;
+  const item = quoted(ctx.item ?? ctx.from);
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!record(v)) return;
+    const o = v;
+    if (typeof o.assetId === 'string') takeAsset(ctx, o.assetId);
+    if (isDocumentLink(o)) takeAsset(ctx, o.target);
+    if (o.type === 'page' && typeof o.target === 'string' && !own(next.pages, o.target)) {
+      const title = own(source.pages, o.target);
+      fail(`${item} links to ${title ? `the ${quoted(pageName(title))} page` : 'a page'}, which this site doesn’t have. Pick that page too.`);
+    }
+    if (o.type === 'collection' && typeof o.target === 'string' && !own(next.collections ?? {}, o.target))
+      fail(`${item} links to a collection this site doesn’t have, so it can’t be brought on its own. Apply the whole design instead.`);
+    if (o.type === 'entry' && typeof o.target === 'string' && !findEntry(next, o.target))
+      fail(`${item} links to an entry this site doesn’t have, so it can’t be brought on its own. Apply the whole design instead.`);
+    Object.values(o).forEach(walk);
+  };
+  walk(n);
+}

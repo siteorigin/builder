@@ -1,0 +1,256 @@
+/**
+ * Adopting a design variation (#5177): a conversation branch's whole design, or the styles, sections and pages the
+ * author picks of it, applied to the site on the canvas as one History step of the conversation open in the chat, whose
+ * branch it moves as any of its saves does. Every other branch, the one adopted from included, keeps its head.
+ *
+ * A review (reviewVariation) compares the site now with the branch's head, so it lists what applying would change, and
+ * stamps what it compared; adopting (adoptVariation) refuses as stale once any of that has moved on. The branch's design
+ * is read from History's blob store (designStateSite) and the change worked out by engine/adopt-variation.ts, then
+ * checked as a restore from a saved version is (restoreVersionItem): nothing it would break, and every medium it brings
+ * still in the project folder. ProjectSession delegates each of these to the function of the same name here.
+ */
+import { promises as fs } from 'node:fs';
+import type { ProjectState, TokenDef } from '@shared/types';
+import type { DesignSide } from '@engine/design-diff';
+import { diffDesign } from '@engine/design-diff';
+import { adoptPicked, adoptWhole } from '@engine/adopt-variation';
+import { EngineError } from '@engine/tree';
+import { newAuthorReferencesProblem } from '@shared/authors';
+import { sameValue } from '@shared/same';
+import {
+  MAX_PICKED,
+  VARIATION_STALE,
+  type AdoptVariationResult,
+  type VariationCarried,
+  type VariationReview,
+  type VariationSelection,
+  type VariationStamp
+} from '@shared/variation-adopt';
+import { getTheme, themePinProblem } from '@catalogue/index';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
+import { introducedDiagnostics, refusalText } from '@pipeline/validate';
+import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
+import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, designStateSite, type BranchesHost } from './session-branches';
+import type { SavedVersionsHost } from './session-saved-versions';
+import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
+import { stateToDocs } from './documents';
+import { safeJoin, sha } from './fsutil';
+
+/** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
+export type AdoptHost = Pick<BranchesHost, 'dir' | 'history' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize'> &
+  Pick<
+    SavedVersionsHost,
+    'activeRun' | 'revision' | 'state' | 'writeBlocked' | 'savingProblems' | 'unloadedEdit' | 'persist' | 'diskConflict'
+  >;
+
+const STALE: AdoptVariationResult = { ok: false, stale: true, message: VARIATION_STALE };
+const quoted = (s: string) => `“${s}”`;
+const shortName = (name: string) => (name.length > 50 ? `${name.slice(0, 49).trimEnd()}…` : name);
+
+/** Said for a design that can't be read, as adopting says it. */
+function unreadable(message: string): string {
+  return message === BRANCH_STATE_DAMAGED
+    ? 'Part of that design is missing or damaged, so it can’t be applied.'
+    : message.replace('can’t be shown', 'can’t be applied');
+}
+
+/** One side of a comparison, as a site read whole has it: each code component's code by its hash. */
+function sideOf(s: ProjectState, themeTokens?: readonly TokenDef[]): DesignSide {
+  const sources: Record<string, string> = {};
+  for (const d of Object.values(s.components)) if (d.sourcePath) sources[d.id] = sha(d.source ?? '');
+  return {
+    site: s.site,
+    tokens: s.tokens,
+    themeLock: s.themeLock,
+    pages: s.pages,
+    components: s.components,
+    ...(Object.keys(sources).length ? { sources } : {}),
+    ...(themeTokens ? { themeTokens } : {})
+  };
+}
+
+/** The theme's own tokens as a state stored them (#5171), so its styles resolve as the branch showed them. */
+async function storedThemeTokens(session: AdoptHost, manifest: Manifest): Promise<TokenDef[] | undefined> {
+  if (!manifest.theme) return undefined;
+  try {
+    const list: unknown = JSON.parse(await session.getBlob(manifest.theme));
+    return Array.isArray(list) ? (list as TokenDef[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What applying conversation `conversationId`'s design to the site on the canvas would change (#5177), while
+ * conversation `into` is open in the chat: the site now compared with the branch's head, and the stamp adopting from
+ * this review must still match. Never writes.
+ */
+export function reviewVariation(session: AdoptHost, conversationId: string, into: string): Promise<VariationReview> {
+  return session.serialize(async (): Promise<VariationReview> => {
+    if (!CONVERSATION_ID.test(conversationId) || !CONVERSATION_ID.test(into)) return { ok: false, message: BRANCH_STATE_GONE };
+    if (conversationId === into) return { ok: false, message: 'That design is the one on the canvas.' };
+    const head = branchOf(session.history, conversationId)?.head;
+    if (!head) return { ok: false, message: BRANCH_STATE_GONE };
+    const read = await designStateSite(session, head);
+    if (!read.ok) return { ok: false, message: unreadable(read.message) };
+    const diff = diffDesign(sideOf(session.state), sideOf(read.state, await storedThemeTokens(session, read.manifest)));
+    return {
+      ok: true,
+      stamp: { conversationId, into, head, revision: session.revision },
+      diff,
+      ...(read.state.site.themeId !== session.state.site.themeId ? { otherTheme: true as const } : {})
+    };
+  }, false);
+}
+
+/** A selection as a request may hold one: the whole design, or IDs of each kind, none past MAX_PICKED. */
+export function variationSelection(raw: unknown): VariationSelection | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.whole === true) return { whole: true };
+  const ids = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.length <= MAX_PICKED && v.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 200);
+  const out: VariationSelection = {};
+  if (r.tokens !== undefined) {
+    if (!ids(r.tokens)) return null;
+    out.tokens = [...r.tokens];
+  }
+  if (r.pages !== undefined) {
+    if (!ids(r.pages)) return null;
+    out.pages = [...r.pages];
+  }
+  if (r.colorScheme !== undefined) {
+    if (typeof r.colorScheme !== 'boolean') return null;
+    if (r.colorScheme) out.colorScheme = true;
+  }
+  if (r.sections !== undefined) {
+    const list = r.sections;
+    if (!Array.isArray(list) || list.length > MAX_PICKED) return null;
+    const sections: Array<{ pageId: string; sectionId: string }> = [];
+    for (const s of list as unknown[]) {
+      const { pageId, sectionId } = (s ?? {}) as Record<string, unknown>;
+      if (!ids([pageId, sectionId])) return null;
+      sections.push({ pageId: pageId as string, sectionId: sectionId as string });
+    }
+    out.sections = sections;
+  }
+  return out;
+}
+
+/** The files the media library records of `state` name for item `id`: its file, its smaller copies, its edit's source. */
+function libraryFiles(state: ProjectState, id: string): string[] {
+  const a = state.assets.assets[id];
+  return [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit?.source?.file].filter((f): f is string => typeof f === 'string' && !!f);
+}
+
+/**
+ * The first library item `next` brings, or has differently, whose file is not in the project folder now: a design
+ * state holds documents, never media, so a file deleted since can't come back with it.
+ */
+async function missingMedium(dir: string, state: ProjectState, next: ProjectState): Promise<string | null> {
+  for (const [id, rec] of Object.entries(next.assets.assets)) {
+    if (sameValue(Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined, rec)) continue;
+    for (const file of libraryFiles(next, id)) {
+      const found = await fs.stat(safeJoin(dir, file)).then(
+        (st) => st.isFile(),
+        () => false
+      );
+      if (!found) return rec.name || file;
+    }
+  }
+  return null;
+}
+
+/** Whether `a` and `b` are the same site, document for document. */
+function sameDocs(a: ProjectState, b: ProjectState): boolean {
+  const da = stateToDocs(a);
+  const db = stateToDocs(b);
+  if (da.size !== db.size) return false;
+  for (const [path, text] of da) if (db.get(path) !== text) return false;
+  return true;
+}
+
+/** What came with the picked items, by the names the author knows them by. */
+function carriedNames(next: ProjectState, source: ProjectState, ids: { components: string[]; assets: string[]; tokens: string[] }) {
+  const theme = getTheme(source.site.themeId).tokens;
+  const tokenLabel = (id: string) =>
+    source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
+  const out: VariationCarried = {
+    components: ids.components.map((id) => next.components[id]?.name ?? id),
+    media: ids.assets.map((id) => next.assets.assets[id]?.name ?? id),
+    styles: ids.tokens.map(tokenLabel)
+  };
+  return out;
+}
+
+/**
+ * Apply what `selection` names of the variation the review stamped `stamp` (#5177), called `title`, to the site on the
+ * canvas, as one History step of conversation `stamp.into`'s. Refused, with nothing changed, when the project can't be
+ * written now (an AI request at work, Content mode, read-only), when the branch, the site or the open conversation has
+ * moved on since the review (`stale`), and when what it would leave breaks anything or lacks a medium.
+ */
+export function adoptVariation(
+  session: AdoptHost,
+  stamp: VariationStamp,
+  selection: VariationSelection,
+  title: string
+): Promise<AdoptVariationResult> {
+  return session.serialize(async (): Promise<AdoptVariationResult> => {
+    const refuse = (message: string): AdoptVariationResult => ({ ok: false, message });
+    const blocked = await session.writeBlocked();
+    if (blocked) return refuse(blocked.error?.message ?? LOCK_UNCHECKED);
+    // The documents hold the AI's provisional work while it runs.
+    if (session.activeRun) return refuse('Wait for the AI to finish, then try again.');
+    const head = branchOf(session.history, stamp.conversationId)?.head;
+    if (stamp.revision !== session.revision || session.branchWanted !== stamp.into || !head || head !== stamp.head) return STALE;
+    const name = shortName(title.trim() || 'that branch');
+    if (contentModeOn(session.state)) return refuse(`Applying ${quoted(name)} changes the site’s design. ${CONTENT_MODE_UNLOCK}`);
+    const read = await designStateSite(session, head);
+    if (!read.ok) return refuse(unreadable(read.message));
+    const state = session.state;
+    let next: ProjectState;
+    let carried: VariationCarried | undefined;
+    try {
+      if (selection.whole) next = adoptWhole(state, read.state);
+      else {
+        const r = adoptPicked(state, read.state, selection, name);
+        next = r.state;
+        carried = carriedNames(r.state, read.state, r.carried);
+      }
+    } catch (e) {
+      if (e instanceof EngineError) return refuse(e.message);
+      throw e;
+    }
+    if (sameDocs(state, next)) return { ok: true, unchanged: true, revision: session.revision };
+    const what = selection.whole ? `${quoted(name)}’s design` : `What was picked from ${quoted(name)}`;
+    const pin = themePinProblem(next);
+    if (pin) return refuse(pin);
+    // A post crediting an author the directory doesn't have: refused, as an edit is.
+    const unnamed = newAuthorReferencesProblem(state, next);
+    if (unnamed) return refuse(`${what} can’t be applied: ${unnamed}`);
+    // What it brings must still make sense with the site as it is now: refused for anything it would break, as an edit is.
+    const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));
+    if (introduced.length) return refuse(`${what} can’t be applied: ${refusalText(next, introduced)}`);
+    const missing = await missingMedium(session.dir, state, next);
+    if (missing) return refuse(`${what} can’t be applied: ${quoted(missing)} is no longer in the project folder.`);
+    // Those checks read the project as loaded: a document changed on disk and not loaded yet makes them stale.
+    const unloaded = await session.unloadedEdit(new Set());
+    if (unloaded) return { ...STALE, message: `${unloaded} changed outside the app, so nothing was applied. Try again once it has loaded.` };
+    let entryId: string | undefined;
+    try {
+      const ev = await session.persist(next, {
+        label: selection.whole ? `Apply ${quoted(name)} design` : `Apply changes from ${quoted(name)}`,
+        source: 'user',
+        // Until it is written, so an edit made outside the app meanwhile still holds it up.
+        wholeProject: true,
+        // The open conversation's branch, as the review was made in: never the one adopted from.
+        branch: stamp.into
+      });
+      entryId = ev.entryId;
+    } catch (e) {
+      if (e instanceof DiskConflictError && !session.unsettled) return { ...STALE, message: session.diskConflict(e).message };
+      throw e;
+    }
+    return { ok: true, revision: session.revision, ...(entryId ? { entryId } : {}), ...(carried ? { carried } : {}) };
+  });
+}

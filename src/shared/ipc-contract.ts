@@ -689,6 +689,14 @@ export const IPC = {
   'project:prepareSavedVersionPage': ch('project.prepareSavedVersionPage', str, nullable(str), str),
   'project:prepareBranchPagePreview': ch('project.prepareBranchPagePreview', branchPagePreview, str),
   'project:releaseBranchPagePreview': ch('project.releaseBranchPagePreview', str, str),
+  'project:reviewVariation': ch('project.reviewVariation', str, str, str),
+  'project:adoptVariation': ch(
+    'project.adoptVariation',
+    shape({ conversationId: str, into: str, head: str, revision: int }),
+    obj,
+    str,
+    str
+  ),
   'project:restoreVersion': ch('project.restoreVersion', str, num, obj, str),
   'project:restoreVersionItem': ch(
     'project.restoreVersionItem',

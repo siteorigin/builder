@@ -167,7 +167,9 @@ import * as undoHistory from './session-history';
 import * as conversationBranches from './session-branches';
 import type { BranchesHost, BranchSite, CheckoutAsk, DesignPin, ForkStart, TurnDesign } from './session-branches';
 import * as designDiffs from './session-design-diff';
+import * as variationAdoption from './session-adopt';
 import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
+import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
 import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
@@ -3309,6 +3311,17 @@ export class ProjectSession extends EventEmitter {
   /** The comparison of conversation `id`'s branch, head with base (#5174), or null when it has no design state of its own. */
   branchDesignDiff(id: string): Promise<DesignDiffResult | null> {
     return designDiffs.branchDesignDiff(this.host, id);
+  }
+  /**
+   * What applying conversation `conversationId`'s design to the site on the canvas would change (#5177), while
+   * conversation `into` is open in the chat, stamped for adoptVariation.
+   */
+  reviewVariation(conversationId: string, into: string): Promise<VariationReview> {
+    return variationAdoption.reviewVariation(this.host, conversationId, into);
+  }
+  /** Apply a reviewed variation's whole design, or what was picked of it, as one History step (#5177). */
+  adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string): Promise<AdoptVariationResult> {
+    return variationAdoption.adoptVariation(this.host, stamp, selection, title);
   }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);

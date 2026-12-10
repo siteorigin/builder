@@ -42,6 +42,7 @@ import type {
   SourceSettingsDraft
 } from '@shared/api';
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
+import { variationSelection } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import { findTheme } from '@catalogue/index';
@@ -2989,6 +2990,30 @@ function registerIpc() {
   handle('project:releaseBranchPagePreview', (handle: unknown, key: unknown) =>
     typeof handle === 'string' && typeof key === 'string' ? controller.releaseBranchPagePreview(handle, key) : undefined
   );
+  handle('project:reviewVariation', (conversationId: unknown, into: unknown, key: unknown) =>
+    typeof conversationId === 'string' && typeof into === 'string' && typeof key === 'string'
+      ? controller.reviewVariation(conversationId, into, key)
+      : { ok: false, message: 'That design is no longer in this project.' }
+  );
+  handle('project:adoptVariation', (stamp: unknown, selection: unknown, title: unknown, key: unknown) => {
+    const st = stamp as Record<string, unknown> | null;
+    const picked = variationSelection(selection);
+    return st &&
+      typeof st.conversationId === 'string' &&
+      typeof st.into === 'string' &&
+      typeof st.head === 'string' &&
+      Number.isSafeInteger(st.revision) &&
+      picked &&
+      typeof title === 'string' &&
+      typeof key === 'string'
+      ? controller.adoptVariation(
+          { conversationId: st.conversationId, into: st.into, head: st.head, revision: st.revision as number },
+          picked,
+          title.slice(0, 200),
+          key
+        )
+      : { ok: false, message: 'That is not a design to apply.' };
+  });
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
   handle('project:restoreVersion', (id: unknown, revision: unknown, reviewed: unknown, key: unknown) => {
     const r = reviewed as { files?: unknown; replaced?: unknown; others?: unknown } | null;

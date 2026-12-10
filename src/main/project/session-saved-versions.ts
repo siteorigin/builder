@@ -58,10 +58,7 @@ import {
   translationClashMessage,
   translationGroup
 } from '@shared/languages';
-import { newPageAt, parentFirstOrder } from '@shared/page-tree';
-import { movePages } from '@engine/apply-pages';
-import { claimRoute } from '@engine/apply-helpers';
-import { isDraftPage } from '@engine/published-state';
+import { placePage } from '@engine/page-place';
 import { fileName } from '@shared/version-review';
 import { IMPORTED_MEDIA_FILE as IMPORTED_ASSET_RE, assetSearchText, assetToken, libraryFiles } from './asset-files';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
@@ -1692,25 +1689,7 @@ async function restoreDocItem(session: SavedVersionsHost, v: SavedVersion, targe
     else delete doc.translationReview;
     if (was && sameValue(was, doc)) return { ok: true, unchanged: true, revision: session.revision };
     next = { ...state, pages: { ...state.pages, [pageId]: doc } };
-    // Back at an address it had, or published there again: an old address kept working there (for it, after it moved,
-    // or for another page) is taken over, and one it leaves is kept working for it, as moving it there or publishing it
-    // (page.update) does. A draft leaves an old address kept at its own working.
-    const moved = was !== undefined && doc.route !== was.route;
-    const claims = !isDraftPage(next, doc) && (!was || isDraftPage(state, was));
-    if (moved || claims) {
-      next.site = { ...state.site, ...(Array.isArray(state.site.redirects) ? { redirects: [...state.site.redirects] } : {}) };
-      if (moved) movePages(next, [{ pageId, from: was.route, to: doc.route }]);
-      else claimRoute(next, doc.route);
-    }
-    // Gone since: listed again where a new page at its address goes, inside the page above it, and with the pages
-    // inside it that stayed after it, as the Pages list has them.
-    if (!next.site.pageOrder.includes(pageId)) {
-      const order = [...next.site.pageOrder];
-      const at = newPageAt(Object.values(next.pages), order, doc.route);
-      order.splice(at < 0 ? order.length : at, 0, pageId);
-      const routeOf = (id: string) => (Object.hasOwn(next.pages, id) ? next.pages[id].route : undefined);
-      next.site = { ...next.site, pageOrder: parentFirstOrder(order, routeOf) ?? order };
-    }
+    placePage(next, pageId, doc, was);
     // Two versions of one page in the same language can't be told apart, which an edit is refused for too.
     const group = translationGroup(doc);
     const clash = group && !translationClash(state, group) ? translationClash(next, group) : null;

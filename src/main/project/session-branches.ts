@@ -1099,35 +1099,51 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
   return session.serialize(async (): Promise<BranchSite> => {
     const ref = branchRef(await branchesNow(session), source);
     if (!ref) return { ok: false, message: BRANCH_STATE_GONE };
-    const stored = new Map<string, string>();
-    try {
-      const manifest = await session.designManifest(ref);
-      if (!manifest) return { ok: false, message: BRANCH_STATE_DAMAGED };
-      for (const [path, hash] of manifest) if (!UNSHOWN.has(path)) stored.set(path, await session.getBlob(hash));
-    } catch {
-      return { ok: false, message: BRANCH_STATE_DAMAGED };
-    }
-    let state: ProjectState;
-    try {
-      state = (await readProject(session.dir, { only: stored })).state;
-    } catch (e) {
-      return { ok: false, message: `That design can’t be shown: ${(e as Error).message}` };
-    }
-    // Reading fills a component's missing code with nothing: a state without it is damaged, not empty.
-    for (const def of Object.values(state.components))
-      if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
-    let fatal: { message: string } | undefined;
-    try {
-      fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-    } catch {
-      // A document that reads but holds what no check expects.
-      return { ok: false, message: BRANCH_STATE_DAMAGED };
-    }
-    if (fatal) return { ok: false, message: `That design can’t be shown: ${fatal.message}` };
+    const read = await designStateSite(session, ref);
+    if (!read.ok) return read;
     const pin: DesignPin = { ref };
     session.designPins.add(pin);
-    return { ok: true, ref, state, pin };
+    return { ok: true, ref, state: read.state, pin };
   }, false);
+}
+
+/**
+ * The site design state `ref` holds (branchSite, and adopting a variation, #5177): every document of the state that the
+ * site shows, read from History's blob store as the project reads its folder, with nothing taken from the folder or the
+ * open site, then checked as a project is as it opens. Read in the queue of writes by the caller, so no sweep takes
+ * what it reads meanwhile; nothing is held once it returns.
+ */
+export async function designStateSite(
+  session: Pick<BranchesHost, 'dir' | 'designManifest' | 'getBlob'>,
+  ref: string
+): Promise<{ ok: true; state: ProjectState; manifest: Manifest } | { ok: false; message: string }> {
+  const stored = new Map<string, string>();
+  let manifest: Manifest | null;
+  try {
+    manifest = await session.designManifest(ref);
+    if (!manifest) return { ok: false, message: BRANCH_STATE_DAMAGED };
+    for (const [path, hash] of manifest) if (!UNSHOWN.has(path)) stored.set(path, await session.getBlob(hash));
+  } catch {
+    return { ok: false, message: BRANCH_STATE_DAMAGED };
+  }
+  let state: ProjectState;
+  try {
+    state = (await readProject(session.dir, { only: stored })).state;
+  } catch (e) {
+    return { ok: false, message: `That design can’t be shown: ${(e as Error).message}` };
+  }
+  // Reading fills a component's missing code with nothing: a state without it is damaged, not empty.
+  for (const def of Object.values(state.components))
+    if (def.sourcePath && !stored.has(def.sourcePath)) return { ok: false, message: BRANCH_STATE_DAMAGED };
+  let fatal: { message: string } | undefined;
+  try {
+    fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+  } catch {
+    // A document that reads but holds what no check expects.
+    return { ok: false, message: BRANCH_STATE_DAMAGED };
+  }
+  if (fatal) return { ok: false, message: `That design can’t be shown: ${fatal.message}` };
+  return { ok: true, state, manifest };
 }
 
 /**
