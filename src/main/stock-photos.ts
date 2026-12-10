@@ -125,9 +125,9 @@ export function readStockResult(r: unknown): FoundPhoto | null {
   const version = plain(o.license_version, 10);
   const creator = plain(o.creator, 200);
   const creatorUrl = creator ? httpsAddress(o.creator_url) : undefined;
-  const source = plain(o.source, 60) || plain(o.provider, 60);
-  // A photo is credited to the collection it came from: one with none can't be.
-  if (!/[\p{L}\p{N}]/u.test(source)) return null;
+  // A photo is credited to the collection it came from, as Openverse names it: one with none can't be.
+  const source = [plain(o.source, 60), plain(o.provider, 60)].find((v) => /[\p{L}\p{N}]/u.test(v));
+  if (!source) return null;
   const width = size(o.width);
   const height = size(o.height);
   return {

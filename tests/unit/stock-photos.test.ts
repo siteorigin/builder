@@ -166,6 +166,9 @@ describe('a stock photo search', () => {
     );
     // A collection's name is the result's own, never something every object has.
     expect(readStockResult(result({ source: 'constructor', provider: 'constructor' }))?.photo.sourceName).toBe('Constructor');
+    // A collection named by its provider alone, when its source says nothing.
+    expect(readStockResult(result({ source: '---', provider: 'flickr' }))?.photo.sourceName).toBe('Flickr');
+    expect(readStockResult(result({ source: '', provider: 'flickr' }))?.photo.sourceName).toBe('Flickr');
     for (const bad of [
       { license: 'by' },
       { license: 'by-sa' },
@@ -178,7 +181,8 @@ describe('a stock photo search', () => {
       { mature: true },
       // No collection to credit it to.
       { source: '', provider: '' },
-      { source: ' - ', provider: undefined }
+      { source: ' - ', provider: undefined },
+      { source: '---', provider: '...' }
     ])
       expect(readStockResult(result(bad)), JSON.stringify(bad)).toBeNull();
     // A creator's page that isn't HTTPS is left out, and the credit still names them.
@@ -414,8 +418,8 @@ describe('downloading a stock photo', () => {
     const one = await stock.download('one', ID, temp(), new AbortController().signal);
     const two = await stock.download('two', ID2, temp(), new AbortController().signal);
     const [a, b] = [one, two].map((g) => ('path' in g ? g.path : ''));
-    stock.release('one');
-    expect(stock.creditsFor([a, b])).toEqual(new Map([[b, expect.objectContaining({ alt: 'Latte art on a flat white' })]]));
+    stock.release('two');
+    expect(stock.creditsFor([a, b])).toEqual(new Map([[a, expect.objectContaining({ alt: 'A cup of coffee on a wooden table' })]]));
   });
 
   it('forgets everything once the editor that searched is gone', async () => {

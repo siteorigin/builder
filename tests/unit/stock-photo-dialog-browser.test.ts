@@ -249,6 +249,9 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     await open();
     await searchFor('coffee');
     await expect.poll(tiles).toHaveLength(2);
+    await page.getByRole('combobox', { name: 'Shape' }).selectOption('wide');
+    await expect.poll(() => page.evaluate('window.searches.at(-1)')).toEqual({ q: 'coffee', orientation: 'wide', page: 1 });
+    await expect.poll(tiles).toHaveLength(2);
     await page.evaluate('void (window.downloadHold = new Promise((r) => (window.finishDownload = r)))');
     await page.getByTestId('stock-add').click();
     await expect.poll(() => page.evaluate('window.downloads.length')).toBe(1);
@@ -260,6 +263,7 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     expect(await page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(1);
     expect(await page.getByTestId('stock-add').isDisabled()).toBe(false);
     expect(await page.getByRole('combobox', { name: 'Shape' }).isDisabled()).toBe(false);
+    expect(await page.getByRole('combobox', { name: 'Shape' }).inputValue()).toBe('wide');
     // The download finishing after it was stopped hands nothing on.
     await page.evaluate('window.finishDownload()');
     await page.waitForTimeout(50);

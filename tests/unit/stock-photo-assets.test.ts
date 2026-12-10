@@ -186,6 +186,12 @@ describe('importing a stock photo (#5205)', () => {
     );
     expect(claimed.error?.code).toBe('SCOPE_MISMATCH');
     expect('a-guest' in s.state.assets.assets).toBe(false);
+    // The same picture without a credit is the guest's to add.
+    const plain = await s.apply(
+      { operations: [{ type: 'asset.add', asset: picture('a-guest') }] },
+      { label: 'Edit (Sam)', source: 'user', guest: true, guestName: 'Sam' }
+    );
+    expect(plain.ok).toBe(true);
   });
 
   it('refuses a credit the assistant claims', async () => {
@@ -267,7 +273,7 @@ describe('a source export’s stock photo credits (#5205)', () => {
         ...SOURCE,
         id: '0b6b0a52-1111-4ee8-b10f-7cc9d230597c',
         title: undefined,
-        creator: '[Click](https://x.example) *me*',
+        creator: '[Click](https://x.example) *me* &copy;',
         license: 'pdm',
         licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
         landingUrl: 'https://flickr.com/photos/a b>c',
@@ -297,7 +303,7 @@ describe('a source export’s stock photo credits (#5205)', () => {
     // A credit's own words never become Markdown of their own, the collection's name included, and an address is
     // written as the URL parser writes it, so it never ends its link early.
     expect(text).toContain(
-      'photo by \\[Click\\]\\(https://x.example\\) \\*me\\* on \\*\\*museum\\*\\* (Public Domain Mark 1.0). Source: <https://flickr.com/photos/a%20b%3Ec>.'
+      'photo by \\[Click\\]\\(https://x.example\\) \\*me\\* \\&copy; on \\*\\*museum\\*\\* (Public Domain Mark 1.0). Source: <https://flickr.com/photos/a%20b%3Ec>.'
     );
     expect(text).not.toContain('a-own');
     // A read-only file from an earlier pass is replaced.

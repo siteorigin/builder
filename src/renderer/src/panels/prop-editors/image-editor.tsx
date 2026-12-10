@@ -615,9 +615,12 @@ export function ImageEditor({
             // Into this field as it is now, as an image imported from the browser goes (importAndPick).
             void importAndPick([path]).finally(() => {
               release();
-              // The import's review cancelled, or the photo refused: focus left with the dialogs comes back to the field.
-              const at = document.activeElement;
-              if (alive.current && (!at || at === document.body)) chooseBtn.current?.focus();
+              // The import's review cancelled, or the photo refused: focus left with the dialogs comes back to the field,
+              // once the chooser is drawn enabled again.
+              requestAnimationFrame(() => {
+                const at = document.activeElement;
+                if (alive.current && (!at || at === document.body)) chooseBtn.current?.focus();
+              });
             });
           }}
         />

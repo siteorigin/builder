@@ -3032,7 +3032,7 @@ const linkText = (s: string): string => {
   }
 };
 
-const creditText = (s: string) => s.replace(/[\\`*_{}[\]()#+!|<>~]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
+const creditText = (s: string) => s.replace(/[\\`*_{}[\]()#+!|<>~&]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
 
 /**
  * The stock photos the copy of a project in `dir` ships, each once, in the library's order: those whose record keeps a

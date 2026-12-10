@@ -22,6 +22,9 @@ const SHAPES: ReadonlyArray<{ value: StockOrientation; label: string }> = [
   { value: 'square', label: 'Square' }
 ];
 
+/** Thumbnails kept for a search seen again: three pages' worth. */
+const THUMB_CACHE_MAX = 60;
+
 /** What a failed call says, without Electron's wrapping, which says nothing to the author. */
 const callFailed = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
@@ -99,7 +102,11 @@ export function StockPhotoDialog({
           .stockPhotoThumbnail(p.id)
           .catch(() => null)
           .then((url) => {
-            if (url) thumbCache.current.set(p.id, url);
+            if (url) {
+              thumbCache.current.set(p.id, url);
+              // The last few pages' worth: enough for a search seen again, never every search's.
+              while (thumbCache.current.size > THUMB_CACHE_MAX) thumbCache.current.delete(thumbCache.current.keys().next().value!);
+            }
             if (gen === generation.current) setThumbs((all) => ({ ...all, [p.id]: url }));
           });
   };
