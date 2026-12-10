@@ -1,6 +1,6 @@
 /**
  * The kinds of source the app reads itself (#678): a REST or GraphQL API of any make, Contentful's Delivery API,
- * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), a Directus collection (#5362), a Google Sheet or CSV link (#4556, csv.ts), and a blog
+ * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), Ghost's Content API (#5361), a Directus collection (#5362), a Google Sheet or CSV link (#4556, csv.ts), and a blog
  * or news feed (#4557, feed.ts), and a Notion data source (#5367, notion.ts). Each API
  * asks only its own server, through the transport, with the secrets its settings name filled in where they say, and
  * reads every record before the sync goes on.
@@ -952,6 +952,124 @@ const storyblok: SourceAdapter = {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Ghost
+// ---------------------------------------------------------------------------
+
+/** The Content API version every request asks for, so a site's reply is read in the shape this reads. */
+const GHOST_VERSION = 'v5.0';
+
+/** The kinds of record a Ghost source reads from its Content API: its posts or its pages. */
+export const GHOST_RESOURCES = ['posts', 'pages'] as const;
+
+const named = (v: unknown): string | undefined => {
+  const n = readPath(v, 'name');
+  return typeof n === 'string' && n.trim() ? n : undefined;
+};
+
+/**
+ * A Ghost post or page as a mapping reads it (#5361): its words as the HTML Ghost renders, its featured image, its
+ * primary author's name as the byline, and its public tags by name as one flat list. A tag Ghost keeps for itself
+ * (internal, `#name`) is never one the site shows, so it is left out of `tags`.
+ */
+export function ghostView(p: unknown): Record<string, unknown> {
+  const o = (p ?? {}) as Record<string, unknown>;
+  const text = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
+  const authors = Array.isArray(o.authors) ? o.authors.map(named).filter((n): n is string => n !== undefined) : [];
+  const author = named(o.primary_author) ?? authors[0];
+  const tags = Array.isArray(o.tags) ? o.tags.filter((t) => readPath(t, 'visibility') !== 'internal').flatMap((t) => named(t) ?? []) : [];
+  const image = text('feature_image');
+  return {
+    id: o.id,
+    ...(o.uuid !== undefined ? { uuid: o.uuid } : {}),
+    slug: o.slug,
+    url: o.url,
+    title: text('title') ?? '',
+    // The excerpt the author wrote, else the one Ghost makes from the post's first words.
+    excerpt: text('custom_excerpt') ?? text('excerpt') ?? '',
+    content: text('html') ?? '',
+    published_at: o.published_at,
+    updated_at: o.updated_at,
+    created_at: o.created_at,
+    ...(author !== undefined ? { author } : {}),
+    authors,
+    ...(image ? { featuredImage: { url: image, alt: text('feature_image_alt') ?? '' } } : {}),
+    tags,
+    ...(named(o.primary_tag) !== undefined && readPath(o.primary_tag, 'visibility') !== 'internal'
+      ? { primaryTag: named(o.primary_tag) }
+      : {}),
+    featured: o.featured === true,
+    // What Ghost tells search engines, for a mapping to read.
+    ...(text('meta_title') !== undefined ? { meta_title: text('meta_title') } : {}),
+    ...(text('meta_description') !== undefined ? { meta_description: text('meta_description') } : {}),
+    ...(text('canonical_url') !== undefined ? { canonical_url: text('canonical_url') } : {})
+  };
+}
+
+const ghostResource = (config: SourceConfig) => config.resource ?? 'posts';
+
+const ghost: SourceAdapter = {
+  origin: (config) => originOf(config.url),
+  headers: () => ({ 'accept-version': GHOST_VERSION }),
+  // Each post's own address on the site (never its API's): its relative links were read from there.
+  pageOf: (item) => linkBase(readPath(item, 'url')),
+  async items({ config, secrets, transport }) {
+    const key = slotSecret(config, 'token', secrets);
+    if (!key) throw new AdapterError('auth', 'it has no Content API key to read with');
+    const resource = ghostResource(config);
+    if (!(GHOST_RESOURCES as readonly string[]).includes(resource))
+      throw new AdapterError('invalid', 'a Ghost source reads its posts or its pages');
+    const out: unknown[] = [];
+    let expected: { pages: number; total: number } | null = null;
+    const seen = new Set<string>();
+    for (let page = 1; ; page++) {
+      const u = under(config.url!, `ghost/api/content/${resource}/`);
+      const asked = new URL(u);
+      // Public records only: a members-only post's words are kept from the Content API, and are out of a sync's reach.
+      const paging = { include: 'tags,authors', formats: 'html', filter: 'visibility:public', limit: '100', page: String(page) };
+      for (const [k, v] of Object.entries(paging)) u.searchParams.set(k, v);
+      u.searchParams.set('key', key);
+      let r: JsonReply;
+      try {
+        r = await transport.json(u.href, { headers: { 'accept-version': GHOST_VERSION } });
+      } catch (e) {
+        // Nothing where the first page is asked: no Ghost Content API there. A later page missing is a read cut short.
+        if (page === 1 && e instanceof AdapterError && (e as { status?: unknown }).status === 404) {
+          const why = ', so the site may not be a Ghost site, or the address may not be the API URL its custom integration shows';
+          let address = asked.href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+          const room = MAX_DETAIL - 'nothing was found at '.length - why.length;
+          if (address.length > room) address = `${address.slice(0, Math.max(room - 1, 0))}…`;
+          throw new AdapterError('failed', `nothing was found at ${address}${why}`);
+        }
+        throw e;
+      }
+      const items = listAt(r.body, resource, resource, page === 1).map(ghostView);
+      const at = readPath(r.body, 'meta.pagination.page');
+      const pages = readPath(r.body, 'meta.pagination.pages');
+      const total = readPath(r.body, 'meta.pagination.total');
+      // Only a reply that says which page it is and how many there are can say the read is whole; and each page's count
+      // is the first's, so records that come or go during the read make it no whole one.
+      if (!Number.isInteger(pages) || !Number.isInteger(total) || (pages as number) < 0 || (total as number) < 0 || at !== page)
+        throw new AdapterError('invalid', 'the site did not say how many pages of records it has, or which page it sent');
+      if (expected !== null && (pages !== expected.pages || total !== expected.total))
+        throw new AdapterError('failed', 'the site’s records changed while they were read. Sync again');
+      expected ??= { pages: pages as number, total: total as number };
+      if (items.length && page > expected.pages) throw new AdapterError('invalid', 'the site sent more pages than it says it has');
+      if (!items.length && page < expected.pages) throw new AdapterError('failed', 'the site stopped before its last page of records');
+      for (const item of items) {
+        const id = String(item.id);
+        if (seen.has(id)) throw new AdapterError('failed', 'the site’s records moved between its pages while they were read. Sync again');
+        seen.add(id);
+      }
+      gather(out, items);
+      if (!items.length || page >= expected.pages) {
+        if (out.length !== expected.total) throw new AdapterError('failed', 'the site sent another number of records than it says it has');
+        return out;
+      }
+    }
+  }
+};
+
 export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   rest,
   graphql,
@@ -961,6 +1079,7 @@ export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   directus,
   wordpress,
   storyblok,
+  ghost,
   csv,
   feed,
   notion

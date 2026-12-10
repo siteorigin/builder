@@ -6550,7 +6550,8 @@ export const INTERACTIONS: Interaction[] = [
     id: 'posts.external',
     area: 'posts',
     intent: 'Show content from another CMS or my own API, read-only',
-    start: 'An empty collection and an external content source (Contentful, Sanity, Strapi, WordPress REST, GraphQL or a REST/JSON API)',
+    start:
+      'An empty collection and an external content source (Contentful, Sanity, Strapi, WordPress REST, Ghost, GraphQL or a REST/JSON API)',
     routes: [
       'panel:Posts › External source',
       'item:Posts:Connect external source…',

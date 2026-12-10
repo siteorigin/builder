@@ -306,6 +306,27 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     credentials: { token: 'required' },
     defaults: { externalId: 'uuid', title: 'name', slug: 'slug', publishedAt: 'first_published_at', updatedAt: 'published_at' }
   },
+  // A Ghost site's posts or pages, read from its Content API with a Content API key (#5361): each record as ghostView
+  // reads it, its words as HTML, its primary author as the byline and its public tags by name.
+  ghost: {
+    label: 'Ghost',
+    keys: ['url', 'resource'],
+    required: ['url'],
+    credentials: { token: 'required' },
+    defaults: {
+      externalId: 'id',
+      title: 'title',
+      slug: 'slug',
+      publishedAt: 'published_at',
+      updatedAt: 'updated_at',
+      excerpt: 'excerpt',
+      author: 'author',
+      featuredImageUrl: 'featuredImage.url',
+      featuredImageAlt: 'featuredImage.alt',
+      body: 'content',
+      bodyFormat: 'html'
+    }
+  },
   // A sheet's records are its rows, each cell under its column's name (#4556): an ID and title column are read where
   // they are named so, and the author chooses others from the columns a Test shows. An entry's address is read only
   // from a column chosen for it, so a column added to the sheet later never changes an address.
@@ -674,6 +695,11 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const p = sourceUrlProblem(config.url);
     if (p) return p;
   }
+  if (adapter === 'ghost' && config.resource !== undefined && config.resource !== 'posts' && config.resource !== 'pages')
+    return 'a Ghost source reads its posts or its pages.';
+  // Its API's own parameters are the adapter's: one in the address (`?fields=id`) would change what every record holds.
+  if (adapter === 'ghost' && typeof config.url === 'string' && URL.canParse(config.url) && new URL(config.url).search)
+    return 'its API URL has a query (after a ?), which a Ghost source never takes: give the address alone.';
   // A sheet is read at the address its link is: the one the dialog saves (csvLink), never a page that only shows it.
   if (adapter === 'csv' && typeof config.url === 'string') {
     const link = csvLink(config.url);
@@ -1135,6 +1161,9 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       return { host: hostOf(String(c.url ?? '')), where: shown(String(c.url ?? '')) };
     case 'wordpress':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `wp-json/wp/v2/${c.resource ?? 'posts'}`)) };
+    case 'ghost':
+      // Its Content API key goes in the address it asks, but is only ever named in its settings: never shown here.
+      return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `ghost/api/content/${c.resource ?? 'posts'}/`)) };
     case 'strapi':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `api/${c.resource ?? ''}`)) };
     case 'directus':

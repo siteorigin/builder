@@ -635,6 +635,101 @@ describe('connecting a collection to an external source', () => {
     expect((await readState(dir)).collections.team.entries).toEqual(before);
   });
 
+  it('syncs a Ghost site’s posts across its pages, with their HTML, pictures, bylines and tags; a later page that fails changes nothing (#5361)', async () => {
+    const post = (n: number, title: string, tags: string[]) => ({
+      id: `g${n}`,
+      title,
+      slug: `post-${n}`,
+      url: `https://ghost.example/news/post-${n}/`,
+      html: `<p>Read <a href="/about/">about us</a> in <strong>${title}</strong>.</p>`,
+      feature_image: `https://ghost.example/content/images/p${n}.png`,
+      feature_image_alt: `Picture ${n}`,
+      excerpt: `${title} in short`,
+      published_at: `2026-05-0${n}T09:00:00.000Z`,
+      updated_at: `2026-05-0${n}T10:00:00.000Z`,
+      primary_author: { name: n === 1 ? 'Ana Ruiz' : 'Ben Okafor' },
+      authors: [{ name: n === 1 ? 'Ana Ruiz' : 'Ben Okafor' }],
+      tags: [...tags.map((name) => ({ name, visibility: 'public' })), { name: '#import', visibility: 'internal' }]
+    });
+    let first = post(1, 'Lisbon', ['Travel']);
+    let failing = false;
+    const api = await server((url) => {
+      const page = Number(url.searchParams.get('page'));
+      if (url.searchParams.get('key') !== SECRET) return { status: 401, json: { errors: [{ message: 'Unknown Content API Key' }] } };
+      if (page === 2 && failing) return { status: 500, json: { errors: [{ message: 'Internal' }] } };
+      return {
+        json: {
+          posts: [page === 1 ? first : post(2, 'Soup', ['Food', 'Travel'])],
+          meta: { pagination: { page, limit: 100, pages: 2, total: 2 } }
+        }
+      };
+    });
+    const { s, deps, fetched, test, save } = await setup();
+    const made = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+          { type: 'collection.createTerm', collectionId: 'news', taxonomyId: 'tags', label: 'Travel', termId: 'travel' },
+          { type: 'collection.createTerm', collectionId: 'news', taxonomyId: 'tags', label: 'Food', termId: 'food' }
+        ] as EditOperation[]
+      },
+      { label: 'News' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const draft: SourceSettingsDraft = {
+      sourceId: 'ghost',
+      name: 'Ghost blog',
+      adapter: 'ghost',
+      collectionId: 'news',
+      config: { url: api.origin, credentials: { token: { $secret: 'cda' } } },
+      mapping: { terms: { tags: 'tags' } }
+    };
+    expect(await test(draft)).toMatchObject({ ok: true, total: 2, created: 2 });
+    expect((await save(draft)).error?.message).toBeUndefined();
+    expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: true, created: 2 });
+    const entries = () => Object.values(s.state.collections.news.entries).sort((a, b) => a.title.localeCompare(b.title));
+    const [lisbon, soup] = entries();
+    expect(lisbon).toMatchObject({
+      title: 'Lisbon',
+      slug: 'post-1',
+      authors: [{ credit: 'Ana Ruiz' }],
+      excerpt: 'Lisbon in short',
+      terms: { tags: ['travel'] }
+    });
+    expect(soup).toMatchObject({ title: 'Soup', authors: [{ credit: 'Ben Okafor' }], terms: { tags: ['food', 'travel'] } });
+    expect(lisbon.body).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'Read ' },
+          { text: 'about us', link: { type: 'url', target: 'https://ghost.example/about/' } },
+          { text: ' in ' },
+          { text: 'Lisbon', strong: true },
+          { text: '.' }
+        ]
+      }
+    ]);
+    expect(lisbon.featuredImage).toBeTruthy();
+    expect(fetched).toEqual(
+      expect.arrayContaining(['https://ghost.example/content/images/p1.png', 'https://ghost.example/content/images/p2.png'])
+    );
+    // The first page changes and the second will not load: no entry changes, and none is taken for gone.
+    const before = JSON.stringify(s.state.collections.news.entries);
+    const revision = s.revision;
+    first = post(1, 'Lisbon again', []);
+    failing = true;
+    const cut = await syncSource(deps, 'ghost');
+    expect(cut).toMatchObject({ ok: false });
+    expect(JSON.stringify(cut)).not.toContain(SECRET);
+    expect(s.revision).toBe(revision);
+    expect(JSON.stringify(s.state.collections.news.entries)).toBe(before);
+    // Read whole again, the change lands.
+    failing = false;
+    expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: true, created: 0, updated: 1, unchanged: 1 });
+    expect(entries().map((e) => e.title)).toEqual(['Lisbon again', 'Soup']);
+    expect(JSON.stringify(s.state.sources)).not.toContain(SECRET);
+  });
+
   it('never names the records whose dropped links, put in words together, spell a secret (#1426)', () => {
     const result = {
       records: [

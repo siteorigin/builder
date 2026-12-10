@@ -31,7 +31,7 @@ const { createAgentSources } = await import('../../src/main/sources/agent');
 const { Orchestrator } = await import('@agent/orchestrator');
 const { asksForSource, toolsForRun } = await import('@agent/tools');
 const { sourcesSummary } = await import('@agent/context');
-const { fitSample, SAMPLE_CHARS } = await import('@agent/source-tools');
+const { CONNECT_SOURCE_ARGS, fitSample, SAMPLE_CHARS } = await import('@agent/source-tools');
 const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
 const { envelopeSchema } = await import('@agent/constrained');
 const { sourceConversionKey, sourceFingerprint } = await import('@shared/sources');
@@ -745,6 +745,16 @@ describe('what a model is offered', () => {
     expect(asksForSource('Map the Crew API into Team', s.state)).toBe(true);
     expect(asksForSource('Fix the converter for crew', s.state)).toBe(true);
     expect(asksForSource('Make the hero teal', s.state)).toBe(false);
+    // A Ghost site is a source to connect (#5361).
+    expect(asksForSource('Bring in the posts from my Ghost blog')).toBe(true);
+    expect(
+      CONNECT_SOURCE_ARGS.safeParse({
+        collectionId: 'news',
+        adapter: 'ghost',
+        settings: { url: 'https://blog.example', resource: 'pages' },
+        token: 'ghost-key'
+      }).success
+    ).toBe(true);
     // read_project names each source by ID, never by a name settings edited outside the app could hold anything in.
     expect(sourcesSummary(s.state)).toEqual([
       { sourceId: 'crew', kind: 'rest', collectionId: 'team', readsWith: 'its kind of source’s own reading' }

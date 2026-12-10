@@ -1185,6 +1185,8 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
       ? 'the site address'
       : a === 'directus'
         ? 'the Directus address'
+      : a === 'ghost'
+        ? 'the API URL'
         : a === 'csv'
           ? 'the link'
           : a === 'feed'
@@ -1621,7 +1623,7 @@ export function SourceDialog({
       to test the settings.
     </>
   ) : missingToken ? (
-    ask(`${uid}-token`, 'Give the access token a name')
+    ask(`${uid}-token`, form.adapter === 'ghost' ? 'Give the Content API key a name' : 'Give the access token a name')
   ) : missingSecrets.length ? (
     <>
       {/* A secret sharing a variable it cannot sign in with: its value is the variable's, or it keeps a copy of its own. */}
@@ -2326,20 +2328,22 @@ export function SourceDialog({
     >
       {Object.hasOwn(spec.credentials, 'token') && (
         <Field
-          label={`Access token’s name${spec.credentials.token === 'optional' ? ' (optional)' : ''}`}
+          label={`${form.adapter === 'ghost' ? 'Content API key’s name' : 'Access token’s name'}${spec.credentials.token === 'optional' ? ' (optional)' : ''}`}
           controlId={`${uid}-token`}
           hint={
             spec.credentials.token === 'optional'
               ? 'Leave it empty for a public source. Otherwise give the token any name, such as cms-token; its value is asked for below.'
               : form.adapter === 'storyblok'
                 ? 'Any name, such as storyblok-token: its value, a Public or Preview access token from the space’s Settings, is asked for below.'
+              : form.adapter === 'ghost'
+                ? 'Any name, such as ghost-key: its value, the Content API key of a custom integration in Ghost’s Admin settings, is asked for below.'
                 : 'Any name, such as cms-token: its value is asked for below.'
           }
         >
           <input
             id={`${uid}-token`}
             className="input"
-            placeholder="cms-token"
+            placeholder={form.adapter === 'ghost' ? 'ghost-key' : 'cms-token'}
             value={form.token}
             onChange={(e) => set({ token: e.target.value })}
           />
@@ -2712,6 +2716,28 @@ export function SourceDialog({
                 )}
               </div>
             </>
+          )}
+          {form.adapter === 'ghost' && (
+            <div className="sd-row">
+              {text(
+                'url',
+                'API URL',
+                ADDRESS_EXAMPLES.ghost,
+                'The API URL Ghost shows beside the Content API key of a custom integration (Settings, then Integrations).'
+              )}
+              <Field label="What it reads" controlId={`${uid}-resource`}>
+                <select
+                  id={`${uid}-resource`}
+                  className="select"
+                  value={form.resource === 'pages' ? 'pages' : 'posts'}
+                  // Posts is no setting at all: each way of choosing them is the same settings, read and tested once.
+                  onChange={(e) => set({ resource: e.target.value === 'pages' ? 'pages' : '' })}
+                >
+                  <option value="posts">Posts</option>
+                  <option value="pages">Pages</option>
+                </select>
+              </Field>
+            </div>
           )}
         </Part>
 
