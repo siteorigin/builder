@@ -418,40 +418,46 @@ describe('a preview’s calls to the project', () => {
   });
 
   it('waits for what the author’s own editor has under way that a preview would hold back, in that opening only', async () => {
-    const pending = () => {
-      let settle!: (v: unknown) => void;
-      return { promise: new Promise((r) => (settle = r)), settle: (v?: unknown) => settle(v) };
+    const pending = <T = undefined>() => {
+      let settle!: (v: T) => void;
+      return { promise: new Promise<T>((r) => (settle = r)), settle: (v?: T) => settle(v as T) };
+    };
+    /** Whether a preview begins now, said when it doesn't; the author's editor again after one that does. */
+    const begins = async () => {
+      const began = await viewAs.setViewAs('content');
+      if (began) await viewAs.setViewAs(null);
+      else expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/under way/);
+      return began;
     };
     // An AI request on its way, called at once rather than after a turn, so it goes in the order it was asked.
     const sent = pending();
     ai.send.mockReturnValueOnce(sent.promise);
     const sending = api.ai.send({});
     expect(ai.send).toHaveBeenCalledTimes(1);
-    expect(viewAs.viewAsUnavailable(getState())).toMatch(/under way/);
-    expect(await viewAs.setViewAs('content')).toBe(false);
-    expect(viewAs.viewAsRole(getState())).toBeNull();
-    // A conversation's design on its way to the site, or a restore, holds it back as well, until the last is done.
-    const opened = pending();
-    ai.openConversation.mockReturnValueOnce(opened.promise);
-    const restored = pending();
-    project.restoreVersion.mockReturnValueOnce(restored.promise);
-    const opening = api.ai.openConversation('c1');
-    const restoring = api.project.restoreVersion('v1');
+    expect(await begins()).toBe(false);
     sent.settle();
     await sending;
+    // A conversation's design on its way to the site holds it back, and so does a restore.
+    const opened = pending<unknown>();
+    ai.openConversation.mockReturnValueOnce(opened.promise);
+    const opening = api.ai.openConversation('c1');
+    expect(await begins()).toBe(false);
     opened.settle({ id: 'c1' });
     await opening;
-    expect(viewAs.viewAsUnavailable(getState())).toMatch(/under way/);
+    const restored = pending<unknown>();
+    project.restoreVersion.mockReturnValueOnce(restored.promise);
+    const restoring = api.project.restoreVersion('v1');
+    expect(await begins()).toBe(false);
     restored.settle(ok());
     await restoring;
-    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
+    expect(await begins()).toBe(true);
     // One that fails lets go of it too; a read under way never held it.
     ai.newConversation.mockRejectedValueOnce(new Error('no'));
     await expect(api.ai.newConversation()).rejects.toThrow('no');
-    const read = pending();
+    const read = pending<never[]>();
     ai.providers.mockReturnValueOnce(read.promise);
     const reading = api.ai.providers();
-    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
+    expect(await begins()).toBe(true);
     read.settle([]);
     await reading;
     // Another project's, left under way when it closed, never holds this one's back.
@@ -460,9 +466,22 @@ describe('a preview’s calls to the project', () => {
     setState({ snapshot: snapshot(undefined, { workspaceKey: '/Users/ana/Sites/other#1' }) });
     void api.ai.send({});
     setState({ snapshot: snapshot() });
-    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
-    expect(await viewAs.setViewAs('content')).toBe(true);
+    expect(await begins()).toBe(true);
     other.settle();
+  });
+
+  it('waits for an AI edit main has taken, going or waiting its turn, and for a publish under way', () => {
+    const s = getState();
+    const run = (mode: string, conversationId = 'c1') => ({ r1: { runId: 'r1', status: 'queued', mode, conversationId, position: 1 } });
+    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('edit') })).toMatch(/under way/);
+    // A question never changes the project, and a request whose project closed is none of this one's.
+    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('ask') })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...s, aiRuns: run('edit', '') })).toBeNull();
+    const publishing = (opening: string) => ({ id: 'p1', opening, busy: true });
+    expect(viewAs.viewAsUnavailable({ ...s, hostingRun: publishing(KEY) })).toMatch(/under way/);
+    expect(viewAs.viewAsUnavailable({ ...s, destinationRun: publishing(KEY) })).toMatch(/under way/);
+    expect(viewAs.viewAsUnavailable({ ...s, hostingRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...s, hostingRun: { ...publishing(KEY), busy: false } })).toBeNull();
   });
 
   it('waits for AI requests queued to go next, unless the author paused them', async () => {
@@ -471,6 +490,10 @@ describe('a preview’s calls to the project', () => {
     });
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue() })).toMatch(/under way/);
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('Stopped') })).toBeNull();
+    // Another opening's queue never sends into this one.
+    expect(
+      viewAs.viewAsUnavailable({ ...getState(), chatQueue: { c1: { ...queue().c1, workspaceKey: '/Users/ana/Sites/other#1' } } })
+    ).toBeNull();
     setState({ chatQueue: queue() });
     expect(await viewAs.setViewAs('copy-editor')).toBe(false);
     setState({ chatQueue: {} });
@@ -478,6 +501,10 @@ describe('a preview’s calls to the project', () => {
 
   it('starts no publish of the site from a preview, however it is asked for', async () => {
     const { publishChanges } = (await load('../../src/renderer/src/lib/publish-changes')) as { publishChanges: () => void };
+    // A site bound to a host it publishes to in one click.
+    setState({
+      snapshot: snapshot(undefined, { publishStatus: { kind: 'published', hostTarget: { bindingId: 'b1' } } } as Partial<ProjectSnapshot>)
+    });
     await viewAs.setViewAs('content');
     publishChanges();
     expect(getState().modal).toBeNull();

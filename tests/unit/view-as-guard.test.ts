@@ -122,7 +122,12 @@ describe('the History steps an edit made in a preview', () => {
 
 describe('the files an author adds in a preview', () => {
   it('keep the preview’s name on their way from the editor, and nothing that is not one', () => {
-    expect(importChoices({ opening: 'k', files: [], preview: 'p1' })).toEqual({ opening: 'k', files: [], preview: 'p1' });
+    const photo = { path: '/tmp/big.png', fingerprint: 'f', webCopy: true };
+    expect(importChoices({ opening: 'k', files: [photo, { path: 3 }], preview: 'p1' })).toEqual({
+      opening: 'k',
+      files: [photo],
+      preview: 'p1'
+    });
     expect(importChoices({ opening: 'k', files: [], preview: 7 })).toEqual({ opening: 'k', files: [] });
     expect(importChoices({ opening: 'k', files: [], preview: '' })).toEqual({ opening: 'k', files: [] });
     expect(importChoices({ opening: 'k', files: [], preview: 'p1', answering: { runId: 'r', questionId: 'q' } })).toEqual({

@@ -28,6 +28,9 @@ import { remoteLeftTabs, remoteRightTabs } from './guest-reach';
 export const viewAsRole = (s: Pick<State, 'snapshot'> & Partial<Pick<State, 'viewAs'>>): ViewAsRole | null =>
   s.viewAs && s.snapshot && s.viewAs.opening === s.snapshot.workspaceKey ? s.viewAs.role : null;
 
+/** Why a preview waits for something under way (viewAsUnavailable, unavailableNow). */
+const UNDER_WAY = 'Not while the AI or another change to the project is under way.';
+
 /**
  * Why the author can't view the editor as another role now, or null when they can: only this computer's own project,
  * open to edit, with no live session hosted or joined, and nothing the preview would hold back still under way (an AI
@@ -36,7 +39,21 @@ export const viewAsRole = (s: Pick<State, 'snapshot'> & Partial<Pick<State, 'vie
  * them, and the author's way back would not find them again.
  */
 export function viewAsUnavailable(
-  s: Pick<State, 'snapshot' | 'remote' | 'live' | 'leaving' | 'definitionMode' | 'templateMode' | 'mode' | 'designVariations' | 'chatQueue'>
+  s: Pick<
+    State,
+    | 'snapshot'
+    | 'remote'
+    | 'live'
+    | 'leaving'
+    | 'definitionMode'
+    | 'templateMode'
+    | 'mode'
+    | 'designVariations'
+    | 'chatQueue'
+    | 'aiRuns'
+    | 'hostingRun'
+    | 'destinationRun'
+  >
 ): string | null {
   const snap = authorSnapshot(s.snapshot);
   if (!snap?.workspaceKey || isRemoteOpening(snap.workspaceKey) || s.remote.phase !== 'idle' || s.leaving)
@@ -44,10 +61,16 @@ export function viewAsUnavailable(
   if (snap.readOnly) return 'The project is open read-only.';
   if (liveFor(s.live, snap.workspaceKey).phase !== 'idle') return 'Not while a live session is running.';
   if (snap.aiBusy) return 'Not while the AI is making changes.';
-  // An AI request, a conversation's design, a restore or a publish still under way, or requests queued to go next.
+  // An AI edit main has taken (going, or waiting its turn there), one queued here to go next, or a publish under way.
+  // The calls still on their way to main are asked as the role is chosen (unavailableNow).
   const opening = snap.workspaceKey;
-  if (busyIn(opening) || Object.values(s.chatQueue ?? {}).some((q) => q.workspaceKey === opening && q.items.length && !q.paused))
-    return 'Not while the AI or another change to the project is under way.';
+  if (
+    Object.values(s.aiRuns ?? {}).some((r) => r.mode === 'edit' && r.conversationId) ||
+    Object.values(s.chatQueue ?? {}).some((q) => q.workspaceKey === opening && q.items.length && !q.paused) ||
+    (s.hostingRun?.opening === opening && s.hostingRun.busy) ||
+    (s.destinationRun?.opening === opening && s.destinationRun.busy)
+  )
+    return UNDER_WAY;
   if (s.definitionMode || (s.templateMode && s.mode === 'edit')) return 'Leave the component or layout you’re editing first.';
   if (s.designVariations) return 'Close Design Variations first.';
   return null;
@@ -119,9 +142,13 @@ export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
   return true;
 }
 
-/** Whether a preview can't begin now, said when it can't (View as offers it as the menu opens, which may be stale). */
+/**
+ * Whether a preview can't begin now, said when it can't: View as offers it as the menu opens, which may be stale, and
+ * the calls under way (`underWay`) are asked only here, as they are none of the store's.
+ */
 function unavailableNow(s: State): boolean {
-  const why = viewAsUnavailable(s);
+  const opening = authorSnapshot(s.snapshot)?.workspaceKey;
+  const why = viewAsUnavailable(s) ?? (opening && busyIn(opening) ? UNDER_WAY : null);
   if (why) toast(why, 'info');
   return !!why;
 }
@@ -267,6 +294,7 @@ const AI_OPEN: ReadonlySet<string> = new Set([
   'localContext',
   'conversations',
   'readConversation',
+  'forkPoints',
   'chooseTextFiles',
   'captureScreenshot',
   'captureFrame',

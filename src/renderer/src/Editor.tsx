@@ -940,11 +940,16 @@ export function Editor() {
   // A component copied before the editor last loaded is still the app's to paste (#3467).
   useEffect(() => restoreHeldCopy(), []);
   // Publish or History asked for in a View as preview (#5206), by a key or a link: said, and closed, so it never opens
-  // over the author's editor once they are back.
+  // over the author's editor once they are back unless they ask for it there.
+  // A link to a change in History, or to Publish, is kept for the way back.
   useEffect(() => {
     if (viewing && storedModal && PREVIEW_HELD_MODALS.has(storedModal.kind)) {
+      const held = storedModal;
       setState({ modal: null });
-      toast(viewAsRefusal(viewing), 'info');
+      toast(viewAsRefusal(viewing), 'info', {
+        label: 'Back to Author',
+        run: () => void backToAuthor().then((back) => back && !getState().modal && setState({ modal: held }))
+      });
     }
   }, [viewing, storedModal]);
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
