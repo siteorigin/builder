@@ -64,7 +64,13 @@ export const SEARCH_DESIGNS_ARGS = z.object({
     .optional()
     .describe('Only designs with every one of these tags, each a whole tag such as "editorial".'),
   theme: z.string().trim().min(1).max(80).optional().describe('Only designs of this theme, by its ID or name.'),
-  font: z.string().trim().min(1).max(80).optional().describe('Only designs whose theme brings a font with this name, such as "Inter".'),
+  font: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('Only designs whose theme brings or sets its text in a font with this name, such as "Inter".'),
   limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).optional().describe(`At most this many designs. Default ${SEARCH_LIMIT}.`),
   offset: z.number().int().min(0).optional().describe('Read on: the nextOffset given before, with the same filters.')
 });
@@ -106,7 +112,7 @@ const TOOLS = {
   read_design: {
     args: READ_DESIGN_ARGS,
     description:
-      'Read one design in full to decide whether it fits: its kit’s description, kinds of site, tags, pages (Home first) and the style it is made in (style, null for the theme’s default), its theme’s description, fonts and styles (each with its colours, and for an installed theme its fonts), how many components, page layouts and patterns the theme brings, the collections (such as a blog) an installed kit makes, and the theme’s other kits. A long list is cut, and omitted says how many of each were left out.',
+      'Read one design in full to decide whether it fits: its kit’s description, kinds of site, tags, pages (Home first) and the style it is made in (style, null for the theme’s default), its theme’s description, fonts and styles (the first with their colours and, for an installed theme, their fonts; any more by ID and name), how many components, page layouts and patterns the theme brings, the collections (such as a blog) an installed kit makes, and the theme’s other kits. A long list is cut, and omitted says how many of each were left out.',
     brief: 'Read one design: pages, styles, fonts, counts, and an installed kit’s collections.'
   },
   recommend_designs: {
@@ -141,20 +147,20 @@ function catalogueNote(c: DesignCatalogueStatus): Record<string, unknown> {
   return { state: c.state, canDownload: c.canDownload, ...(c.message ? { note: clip(c.message, 200) } : {}) };
 }
 
-/** A theme by its ID, else by its ID or name ignoring case and accents. */
-function findTheme(inventory: DesignInventory, wanted: string): InventoryTheme | undefined {
+/**
+ * One of `items` as a model named it: by its exact ID, else by its ID ignoring case and accents, else by its name the
+ * same way when only one item has that name. An ID always wins over another item's name, so an item named like another
+ * one's ID never stands in for it. `ambiguous` lists the items that share the name asked for.
+ */
+function lookup<T extends { id: string; name: string }>(items: readonly T[], wanted: string): { found?: T; ambiguous?: string[] } {
+  const exact = items.find((i) => i.id === wanted);
+  if (exact) return { found: exact };
   const key = fold(wanted);
-  return inventory.themes.find((t) => t.id === wanted) ?? inventory.themes.find((t) => fold(t.id) === key || fold(t.name) === key);
-}
-
-function findKit(theme: InventoryTheme, wanted: string): InventoryKit | undefined {
-  const key = fold(wanted);
-  return theme.kits.find((k) => k.id === wanted) ?? theme.kits.find((k) => fold(k.id) === key || fold(k.name) === key);
-}
-
-function findStyle(theme: InventoryTheme, wanted: string): InventoryStyle | undefined {
-  const key = fold(wanted);
-  return theme.styles.find((s) => s.id === wanted) ?? theme.styles.find((s) => fold(s.id) === key || fold(s.name) === key);
+  const byId = items.find((i) => fold(i.id) === key);
+  if (byId) return { found: byId };
+  const byName = items.filter((i) => fold(i.name) === key);
+  if (byName.length === 1) return { found: byName[0] };
+  return byName.length ? { ambiguous: byName.map((i) => i.id) } : {};
 }
 
 /** IDs for an error to list, with how many more there are. */
@@ -163,35 +169,68 @@ function idList(ids: readonly string[], max = 12): string {
   return `${shown.join(', ')}${more ? `, and ${more} more` : ''}`;
 }
 
-/** A design that isn't on offer, and what is: the one problem read_design and recommend_designs share. */
+/**
+ * A design that isn't on offer as named, and what is (`valid`: what the IDs are, and the IDs): the one kind of problem
+ * read_design and recommend_designs refuse.
+ */
 interface DesignProblem {
   path: (string | number)[];
-  reason: 'unknown-theme' | 'unknown-kit' | 'retired-kit' | 'unknown-variation' | 'duplicate';
+  reason: 'unknown-theme' | 'unknown-kit' | 'retired-kit' | 'ambiguous-name' | 'unknown-variation' | 'duplicate';
   message: string;
-  validIds?: string[];
+  valid?: { label: string; ids: string[] };
 }
 
-function themeProblem(inventory: DesignInventory, themeId: string, path: (string | number)[]): DesignProblem {
+function themeProblem(
+  inventory: DesignInventory,
+  themeId: string,
+  ambiguous: string[] | undefined,
+  path: (string | number)[]
+): DesignProblem {
+  if (ambiguous)
+    return {
+      path,
+      reason: 'ambiguous-name',
+      message: `More than one theme is called "${themeId}": name it by its ID.`,
+      valid: { label: 'Themes with that name', ids: ambiguous }
+    };
   const ids = inventory.themes.map((t) => t.id);
   const notice = inventory.catalogue.canDownload || !inventory.catalogue.message ? '' : ` ${clip(inventory.catalogue.message, 200)}`;
   return {
     path,
     reason: 'unknown-theme',
-    message: ids.length
-      ? `No theme "${themeId}" is on offer.${notice} Themes on offer: ${idList(ids)}.`
-      : `No theme is on offer now.${notice}`,
-    validIds: ids.slice(0, 12)
+    message: ids.length ? `No theme "${themeId}" is on offer.${notice}` : `No theme is on offer now.${notice}`,
+    ...(ids.length ? { valid: { label: 'Themes on offer', ids } } : {})
   };
 }
 
-function kitProblem(inventory: DesignInventory, theme: InventoryTheme, kitId: string, path: (string | number)[]): DesignProblem {
-  const ids = theme.kits.map((k) => k.id);
-  const featured = inventory.featured.some((f) => f.theme === theme.id && f.kit === kitId);
+/**
+ * A kit its theme doesn't have. One the catalogue still features, of a theme it offers, is one no release on offer has
+ * any more (`retired-kit`); an installed theme is read from its own release, which may never have had a kit the
+ * catalogue features of a newer one.
+ */
+function kitProblem(
+  inventory: DesignInventory,
+  theme: InventoryTheme,
+  kitId: string,
+  ambiguous: string[] | undefined,
+  path: (string | number)[]
+): DesignProblem {
+  if (ambiguous)
+    return {
+      path,
+      reason: 'ambiguous-name',
+      message: `More than one of ${theme.name}’s kits is called "${kitId}": name it by its ID.`,
+      valid: { label: 'Kits with that name', ids: ambiguous }
+    };
+  const key = fold(kitId);
+  const retired = theme.availability !== 'installed' && inventory.featured.some((f) => f.theme === theme.id && fold(f.kit) === key);
   return {
     path,
-    reason: featured ? 'retired-kit' : 'unknown-kit',
-    message: `${featured ? `${theme.name} ${theme.version} no longer offers the "${kitId}" kit, though the theme catalog still features it.` : `${theme.name} ${theme.version} has no kit "${kitId}".`} Its kits: ${idList(ids)}.`,
-    validIds: ids.slice(0, 12)
+    reason: retired ? 'retired-kit' : 'unknown-kit',
+    message: retired
+      ? `${theme.name} ${theme.version} no longer offers the "${kitId}" kit, though the theme catalog still features it.`
+      : `${theme.name} ${theme.version} has no kit "${kitId}".`,
+    valid: { label: 'Its kits', ids: theme.kits.map((k) => k.id) }
   };
 }
 
@@ -202,24 +241,42 @@ function resolve(
   kitId: string,
   at: (string | number)[]
 ): { ok: true; theme: InventoryTheme; kit: InventoryKit } | { ok: false; problem: DesignProblem } {
-  const theme = findTheme(inventory, themeId);
-  if (!theme) return { ok: false, problem: themeProblem(inventory, themeId, [...at, 'themeId']) };
-  const kit = findKit(theme, kitId);
-  if (!kit) return { ok: false, problem: kitProblem(inventory, theme, kitId, [...at, 'kitId']) };
-  return { ok: true, theme, kit };
+  const theme = lookup(inventory.themes, themeId);
+  if (!theme.found) return { ok: false, problem: themeProblem(inventory, themeId, theme.ambiguous, [...at, 'themeId']) };
+  const kit = lookup(theme.found.kits, kitId);
+  if (!kit.found) return { ok: false, problem: kitProblem(inventory, theme.found, kitId, kit.ambiguous, [...at, 'kitId']) };
+  return { ok: true, theme: theme.found, kit: kit.found };
 }
 
 const pathText = (path: readonly (string | number)[]) =>
   path.reduce<string>((text, p) => (typeof p === 'number' ? `${text}[${p}]` : text ? `${text}.${p}` : p), '');
 
+/** A refusal naming every problem, each list of what is on offer written out once however many problems share it. */
 function refused(problems: DesignProblem[]): ToolOutcome {
-  const message = problems.map((p) => `${pathText(p.path) || 'arguments'}: ${p.message}`).join(' ');
+  const listed = new Set<string>();
+  const message = problems
+    .map((p) => {
+      const text = `${pathText(p.path) || 'arguments'}: ${p.message}`;
+      if (!p.valid) return text;
+      const key = `${p.valid.label}\n${p.valid.ids.join('\n')}`;
+      const seen = listed.has(key);
+      listed.add(key);
+      return `${text} ${p.valid.label}: ${seen ? 'as above' : idList(p.valid.ids)}.`;
+    })
+    .join(' ');
   return toolError('VALIDATION_FAILED', message, {
-    details: { problems: problems.map((p) => ({ path: p.path, reason: p.reason, ...(p.validIds ? { validIds: p.validIds } : {}) })) }
+    details: {
+      problems: problems.map((p) => ({ path: p.path, reason: p.reason, ...(p.valid ? { validIds: p.valid.ids.slice(0, 12) } : {}) }))
+    }
   });
 }
 
 // --- search_designs ----------------------------------------------------------------------------------------------------
+
+/** The names of the fonts a theme brings, and of those its styles set text in. */
+const fontNames = (theme: InventoryTheme) => [
+  ...new Set([...theme.fonts, ...[theme.defaultStyle, ...theme.styles].flatMap((s) => (s?.fonts ?? []).map((f) => f.name))])
+];
 
 /** The words a design is found by, folded. */
 function searchFields(theme: InventoryTheme, kit: InventoryKit): string[] {
@@ -232,15 +289,32 @@ function searchFields(theme: InventoryTheme, kit: InventoryKit): string[] {
     ...theme.tags,
     ...kit.siteTypes,
     ...kit.pages.map((p) => p.title),
-    ...theme.fonts,
+    ...fontNames(theme),
     ...theme.styles.map((s) => s.name)
   ].map(fold);
 }
 
-const fontNames = (theme: InventoryTheme) => [
-  ...theme.fonts,
-  ...[theme.defaultStyle, ...theme.styles].flatMap((s) => (s?.fonts ?? []).map((f) => f.name))
-];
+/**
+ * Words a padded query carries that say nothing of a design ("a new website for our bakery"): with words shorter than
+ * three letters, never counted when no design has every word, since nearly every description holds them.
+ */
+const FILLER = new Set([
+  'and',
+  'the',
+  'for',
+  'with',
+  'our',
+  'your',
+  'new',
+  'site',
+  'website',
+  'web',
+  'want',
+  'need',
+  'make',
+  'build',
+  'like'
+]);
 
 function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: DesignInventory): ToolOutcome {
   let rows = inventory.themes.flatMap((theme) => theme.kits.map((kit) => ({ theme, kit })));
@@ -263,19 +337,26 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
   let partial = false;
   const words = a.query ? fold(a.query).split(' ').filter(Boolean) : [];
   if (words.length) {
-    const scored = rows.map((row) => {
+    const hits = (row: (typeof rows)[number], of: readonly string[]) => {
       const fields = searchFields(row.theme, row.kit);
-      return { row, hits: words.filter((w) => fields.some((f) => f.includes(w))).length };
-    });
-    const every = scored.filter((s) => s.hits === words.length);
-    partial = !every.length;
-    // Nothing with every word, a model's query is likely padded ("a modern website for my bakery"): the most words first.
-    rows = (partial ? scored.filter((s) => s.hits > 0).sort((x, y) => y.hits - x.hits) : every).map((s) => s.row);
+      return of.filter((w) => fields.some((f) => f.includes(w))).length;
+    };
+    const every = rows.filter((row) => hits(row, words) === words.length);
+    if (every.length) rows = every;
+    else {
+      // None has every word: a model's query is likely padded, so the designs with the most of its telling words.
+      const telling = words.filter((w) => w.length > 2 && !FILLER.has(w));
+      const scored = rows.map((row) => ({ row, hits: hits(row, telling) }));
+      const best = Math.max(0, ...scored.map((s) => s.hits));
+      rows = best ? scored.filter((s) => s.hits === best).map((s) => s.row) : [];
+      partial = best > 0;
+    }
   }
   const total = rows.length;
   const offset = Math.min(a.offset ?? 0, total);
   const limit = a.limit ?? SEARCH_LIMIT;
   const head = { catalogue: catalogueNote(inventory.catalogue), total, ...(partial ? { matched: 'some words' } : {}) };
+  const cursor = (shown: number) => (offset + shown < total ? offset + shown : null);
   const designs: Record<string, unknown>[] = [];
   for (const { theme, kit } of rows.slice(offset, offset + limit)) {
     const design = {
@@ -288,36 +369,31 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
       about: clip(kit.description || theme.description, 120)
     };
     // Whole designs only, and always one, so offset reads on from exactly where this stopped.
-    if (designs.length && JSON.stringify({ ...head, designs: [...designs, design], nextOffset: total }).length > SEARCH_RESULT_CHARS) break;
+    const more = [...designs, design];
+    if (designs.length && JSON.stringify({ ...head, designs: more, nextOffset: cursor(more.length) }).length > SEARCH_RESULT_CHARS) break;
     designs.push(design);
   }
-  const next = offset + designs.length;
-  return {
-    ok: true,
-    content: {
-      ...head,
-      designs,
-      nextOffset: next < total ? next : null,
-      ...(total
-        ? {}
-        : {
-            hint:
-              words.length || a.tags || a.theme || a.font
-                ? 'Nothing matched: search with fewer words or filters.'
-                : 'No design is on offer now.'
-          })
-    }
-  };
+  const hint = total
+    ? {}
+    : { hint: inventory.themes.length ? 'Nothing matched: search with fewer words or filters.' : 'No design is on offer now.' };
+  return { ok: true, content: { ...head, designs, nextOffset: cursor(designs.length), ...hint } };
 }
 
 // --- read_design -------------------------------------------------------------------------------------------------------
 
-/** How many of each list a design's result shows, from the most to the fewest, until it fits. */
+/**
+ * How many of each list a design's result shows, from the most to the fewest, until it fits: `styles` with their
+ * colours and fonts, then `styleNames` more by ID and name only, so a theme's every style can be named. Past the last,
+ * the longest list loses one at a time until it fits.
+ */
 const DESIGN_CAPS = [
-  { pages: 12, styles: 8, fonts: 8, tags: 8, collections: 6, kits: 8, text: 320 },
-  { pages: 8, styles: 5, fonts: 5, tags: 5, collections: 4, kits: 5, text: 200 },
-  { pages: 4, styles: 3, fonts: 3, tags: 3, collections: 2, kits: 3, text: 120 }
+  { pages: 12, styles: 8, styleNames: 16, fonts: 8, tags: 8, collections: 6, groupings: 4, kits: 8, text: 320 },
+  { pages: 8, styles: 5, styleNames: 12, fonts: 5, tags: 5, collections: 4, groupings: 3, kits: 5, text: 200 },
+  { pages: 4, styles: 3, styleNames: 8, fonts: 3, tags: 3, collections: 2, groupings: 2, kits: 3, text: 120 }
 ];
+
+/** The longest colour value a style's summary shows: a swatch is a colour, and anything longer says nothing more. */
+const SWATCH_CHARS = 40;
 
 function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: InventoryKit, caps: (typeof DESIGN_CAPS)[number]) {
   const omitted: Record<string, number> = {};
@@ -327,7 +403,7 @@ function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: In
     return shown;
   };
   const style = (s: Omit<InventoryStyle, 'id' | 'name'>) => ({
-    swatches: s.swatches.slice(0, 4),
+    swatches: s.swatches.filter((c) => c.length <= SWATCH_CHARS).slice(0, 4),
     ...(s.fonts
       ? {
           fonts: s.fonts.map(
@@ -338,6 +414,9 @@ function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: In
   });
   const short = (text: string) => clip(text, 60);
   const others = theme.kits.filter((k) => k.id !== kit.id);
+  const styles = take('styles', theme.styles, caps.styles + caps.styleNames).map((s, i) =>
+    i < caps.styles ? { id: s.id, name: short(s.name), ...style(s) } : { id: s.id, name: short(s.name) }
+  );
   const design = {
     themeId: theme.id,
     kitId: kit.id,
@@ -360,7 +439,7 @@ function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: In
               ...(c.singularName ? { singularName: short(c.singularName) } : {}),
               ...(c.kind ? { kind: c.kind } : {}),
               ...(c.route ? { route: short(c.route) } : {}),
-              ...(c.groupings.length ? { groupings: c.groupings.slice(0, 4).map(short) } : {}),
+              ...(c.groupings.length ? { groupings: take('groupings', c.groupings, caps.groupings).map(short) } : {}),
               sampleEntries: c.sampleEntries
             }))
           }
@@ -373,22 +452,41 @@ function designResult(inventory: DesignInventory, theme: InventoryTheme, kit: In
       fonts: take('fonts', theme.fonts, caps.fonts).map(short),
       ...(theme.counts ? { counts: theme.counts } : {}),
       ...(theme.defaultStyle ? { defaultStyle: style(theme.defaultStyle) } : {}),
-      styles: take('styles', theme.styles, caps.styles).map((s) => ({ id: s.id, name: short(s.name), ...style(s) })),
+      styles,
       otherKits: take('otherKits', others, caps.kits).map((k) => ({ id: k.id, name: short(k.name) }))
     }
   };
-  return { catalogue: catalogueNote(inventory.catalogue), design, ...(Object.keys(omitted).length ? { omitted } : {}) };
+  return { catalogue: catalogueNote(inventory.catalogue), design, omitted };
 }
 
 function readDesign(a: z.infer<typeof READ_DESIGN_ARGS>, inventory: DesignInventory): ToolOutcome {
   const found = resolve(inventory, a.themeId, a.kitId, []);
   if (!found.ok) return refused([found.problem]);
+  const fits = (r: ReturnType<typeof designResult>) => JSON.stringify(r).length <= DESIGN_RESULT_CHARS;
   let result = designResult(inventory, found.theme, found.kit, DESIGN_CAPS[0]);
   for (const caps of DESIGN_CAPS.slice(1)) {
-    if (JSON.stringify(result).length <= DESIGN_RESULT_CHARS) break;
+    if (fits(result)) break;
     result = designResult(inventory, found.theme, found.kit, caps);
   }
-  return { ok: true, content: result };
+  // Still too long (a theme whose every word runs to the limit): the longest list loses one at a time, from its end.
+  const { kit, theme } = result.design;
+  const lists: [string, unknown[]][] = [
+    ['styles', theme.styles],
+    ['otherKits', theme.otherKits],
+    ['collections', kit.collections ?? []],
+    ['pages', kit.pages],
+    ['kitTags', kit.tags],
+    ['themeTags', theme.tags],
+    ['fonts', theme.fonts]
+  ];
+  while (!fits(result)) {
+    const longest = lists.filter(([, list]) => list.length).sort((x, y) => JSON.stringify(y[1]).length - JSON.stringify(x[1]).length)[0];
+    if (!longest) break;
+    longest[1].pop();
+    result.omitted[longest[0]] = (result.omitted[longest[0]] ?? 0) + 1;
+  }
+  const { omitted, ...rest } = result;
+  return { ok: true, content: { ...rest, ...(Object.keys(omitted).length ? { omitted } : {}) } };
 }
 
 // --- recommend_designs -------------------------------------------------------------------------------------------------
@@ -403,16 +501,17 @@ function recommendDesigns(a: z.infer<typeof RECOMMEND_DESIGNS_ARGS>, inventory: 
     const { theme, kit } = found;
     let style: InventoryStyle | undefined;
     if (d.variation !== undefined) {
-      style = findStyle(theme, d.variation);
+      const named = lookup(theme.styles, d.variation);
+      style = named.found;
       if (!style) {
-        const ids = theme.styles.map((s) => s.id);
+        const ids = named.ambiguous ?? theme.styles.map((s) => s.id);
         problems.push({
           path: ['designs', i, 'variation'],
-          reason: 'unknown-variation',
-          message: ids.length
-            ? `${theme.name} has no style "${d.variation}". Its styles: ${idList(ids)}; or leave variation out for the kit’s own style.`
-            : `${theme.name} has no styles: leave variation out for the kit’s own style.`,
-          validIds: ids.slice(0, 12)
+          reason: named.ambiguous ? 'ambiguous-name' : 'unknown-variation',
+          message: named.ambiguous
+            ? `More than one of ${theme.name}’s styles is called "${d.variation}": name it by its ID.`
+            : `${theme.name} has no style "${d.variation}": name one of its styles, or leave variation out for the kit’s own style.`,
+          ...(ids.length ? { valid: { label: named.ambiguous ? 'Styles with that name' : 'Its styles', ids } } : {})
         });
         return;
       }

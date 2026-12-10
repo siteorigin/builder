@@ -12,7 +12,7 @@
  * Like theme-catalogue.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
 import { kitMedia } from '@engine/theme-content';
-import type { CollectionKind } from '@shared/types';
+import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
 import type { ThemePack } from './pack';
@@ -150,20 +150,42 @@ function ordered<K extends { id: string }>(kits: readonly K[], first: string | u
 
 const fontsOf = (fonts: readonly StyleFont[]): InventoryFont[] => fonts.map((f) => ({ role: f.role, name: f.name }));
 
+/** A setting's words, when it holds some. */
+const words = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
+
+/**
+ * An installed kit's collections. A release's collection settings are checked only when a site is made from it (the
+ * loader takes any values there), so each setting is read only when it has the shape it should: one release's odd
+ * setting never stops the designs of every theme being read.
+ */
 function installedCollections(kit: SiteKit): InventoryCollection[] {
-  return (kit.collections ?? []).map((c) => ({
-    key: c.key,
-    ...(c.settings.name !== undefined ? { name: c.settings.name } : {}),
-    ...(c.settings.singularName !== undefined ? { singularName: c.settings.singularName } : {}),
-    ...(c.settings.kind !== undefined ? { kind: c.settings.kind } : {}),
-    ...(c.settings.route !== undefined ? { route: c.settings.route } : {}),
-    groupings: Object.values(c.settings.taxonomies ?? {}).map((t) => t.label),
-    sampleEntries: c.entries.length
-  }));
+  return (kit.collections ?? []).map((c) => {
+    const settings = (c.settings && typeof c.settings === 'object' ? c.settings : {}) as Record<string, unknown>;
+    const name = words(settings.name);
+    const singularName = words(settings.singularName);
+    const route = words(settings.route);
+    const kind = COLLECTION_KINDS.find((k) => k === settings.kind);
+    const taxonomies = settings.taxonomies && typeof settings.taxonomies === 'object' ? Object.values(settings.taxonomies) : [];
+    return {
+      key: c.key,
+      ...(name ? { name } : {}),
+      ...(singularName ? { singularName } : {}),
+      ...(kind ? { kind } : {}),
+      ...(route ? { route } : {}),
+      groupings: taxonomies.flatMap((t) => {
+        const label = t && typeof t === 'object' ? words((t as { label?: unknown }).label) : undefined;
+        return label ? [label] : [];
+      }),
+      sampleEntries: Array.isArray(c.entries) ? c.entries.length : 0
+    };
+  });
 }
 
-/** An installed theme, as its own release says: its kits, styles, fonts and counts, whatever the catalogue lists of it. */
-function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefined): InventoryTheme {
+/**
+ * An installed theme, as its own release says: its kits, less any the engine refused to make (`refused`, as the gallery
+ * leaves them out), its styles, fonts and counts, whatever the catalogue lists of it.
+ */
+function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefined, refused: ReadonlySet<string>): InventoryTheme {
   const fonts = theme.fonts ?? [];
   return {
     id: theme.id,
@@ -182,7 +204,10 @@ function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefine
       fonts: fontsOf(variationFonts(theme.tokens, fonts, v))
     })),
     counts: installedCounts(theme),
-    kits: ordered(theme.siteKits ?? [], theme.defaults?.siteKit).map((kit) => {
+    kits: ordered(
+      (theme.siteKits ?? []).filter((k) => !refused.has(k.id)),
+      theme.defaults?.siteKit
+    ).map((kit) => {
       const home = kit.pages.filter((p) => p.route === '/');
       return {
         id: kit.id,
@@ -230,14 +255,30 @@ function catalogueTheme(entry: ThemeCatalogueEntry, release: ThemeCatalogueRelea
   };
 }
 
+/** What else an inventory is read with: whether a check of the catalogue is under way, and the kits the engine refused. */
+export interface DesignInventoryOptions {
+  checking?: boolean;
+  /**
+   * The starting points the engine refused to make, by installed theme (New project's `refused`, design-gallery-state.ts),
+   * left out as the gallery leaves them out.
+   */
+  refused?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
 /**
- * The designs a new site can start from now, from the catalogue's view and the themes installed (projectThemeChoices,
- * with `checking` when a check of the catalogue is under way). An installed theme is read from its own release, also
- * when the catalogue offers a newer one; one the catalogue offers is read from its newest release, `download` from a
- * fresh view and `saved-only` from a saved copy. An installed release the view has withdrawn is left out, and its theme
- * isn't offered from the catalogue in its place, as the gallery offers neither. A theme without a site kit is no design.
+ * The designs a new site can start from now, from the catalogue's view and the themes installed (projectThemeChoices).
+ * An installed theme is read from its own release, also when the catalogue offers a newer one; one the catalogue offers
+ * is read from its newest release, `download` from a fresh view and `saved-only` from a saved copy. An installed release
+ * the view has withdrawn is left out, and its theme isn't offered from the catalogue in its place: the assistant never
+ * recommends a withdrawn release. A theme without a site kit is no design.
  */
-export function designInventory(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): DesignInventory {
+export function designInventory(
+  view: ThemeCatalogueView,
+  installed: readonly ThemePack[],
+  options: DesignInventoryOptions = {}
+): DesignInventory {
+  const checking = options.checking ?? false;
+  const none: ReadonlySet<string> = new Set();
   const { choices, canDownload, notice } = projectThemeChoices(view, installed, checking);
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
@@ -246,7 +287,8 @@ export function designInventory(view: ThemeCatalogueView, installed: readonly Th
       return [
         installedTheme(
           choice.theme,
-          view.themes.find((t) => t.id === choice.theme.id)
+          view.themes.find((t) => t.id === choice.theme.id),
+          options.refused?.get(choice.theme.id) ?? none
         )
       ];
     })
