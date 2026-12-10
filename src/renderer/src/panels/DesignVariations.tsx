@@ -680,7 +680,7 @@ export function DesignVariations() {
   const promoting = useRef(false);
   const promote = async (m: FamilyMember) => {
     const target = archived && promoteTarget(m, listing);
-    if (!opening || !target || promoting.current) return;
+    if (!opening || !archived || !target || promoting.current) return;
     const others = promoteOthers(m, family, archived, (id) => !!runWords(id));
     promoting.current = true;
     try {
