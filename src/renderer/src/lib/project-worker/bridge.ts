@@ -43,8 +43,11 @@ export interface BridgeEditor {
   project(): OpenProject | null;
   /** `listener` called after every change to the editor's store, until what this returns is called. */
   subscribe(listener: () => void): () => void;
-  /** How many theme catalogues the editor has loaded (packsGeneration), and the themes now loaded. */
-  packs(): { generation: number; list(): ThemePack[] };
+  /**
+   * How many theme catalogues the editor has loaded (packsGeneration), the themes now loaded, and the earlier releases
+   * kept beside them (#5350).
+   */
+  packs(): { generation: number; list(): ThemePack[]; kept?(): ThemePack[] };
   /** A new worker of the editor's. */
   spawn(): WorkerLike;
 }
@@ -147,7 +150,7 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
         stamp,
         base: r.stamp.seq,
         ...(state ? { state } : {}),
-        ...(packs.generation !== r.stamp.packs ? { packs: packs.list() } : {})
+        ...(packs.generation !== r.stamp.packs ? { packs: packs.list(), kept: packs.kept?.() ?? [] } : {})
       });
     } catch (e) {
       // A change that could not be sent (a state is plain data, so it never should) leaves the worker's copy behind
@@ -205,7 +208,7 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
       if (run === r) stop('failed', 'The project worker sent an answer the editor could not read.');
     };
     try {
-      worker.postMessage({ kind: 'seed', stamp, state: project.state, packs: packs.list() });
+      worker.postMessage({ kind: 'seed', stamp, state: project.state, packs: packs.list(), kept: packs.kept?.() ?? [] });
     } catch (e) {
       stop('failed');
       throw e;

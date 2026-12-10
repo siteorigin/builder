@@ -668,8 +668,13 @@ function takeComponent(ctx: Ctx, def: ComponentDefinition) {
   ctx.next.components[def.id] = clone(def);
   ctx.carried.components.add(def.id);
   // A theme component comes with its pin (#5407): the release it came from and the hash a theme update tells a
-  // changed copy by. Only from the site's own theme: another's pin means nothing here.
-  const pin = ctx.source.site.themeId === ctx.next.site.themeId ? own(ctx.source.themeLock?.components ?? {}, def.id) : undefined;
+  // changed copy by. From the site's own theme, or one that names the release of the component's own theme it came from
+  // (#5352), which means the same in any project and keeps that release for it; any other pin means nothing here.
+  const entry = own(ctx.source.themeLock?.components ?? {}, def.id);
+  const pin =
+    entry && (ctx.source.site.themeId === ctx.next.site.themeId || (entry.theme !== undefined && entry.theme === def.provenance?.pack))
+      ? entry
+      : undefined;
   if (pin && !own(ctx.next.themeLock.components, def.id))
     ctx.next.themeLock = { ...ctx.next.themeLock, components: { ...ctx.next.themeLock.components, [def.id]: clone(pin) } };
 }

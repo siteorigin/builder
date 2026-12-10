@@ -29,13 +29,16 @@ export const sameStamp = (a: Stamp, b: Stamp): boolean =>
 
 /** What the editor sends its project worker. */
 export type ToWorker =
-  /** A copy made whole: the worker's first, or the first since the one it held went wrong. Always with the themes. */
-  | { kind: 'seed'; stamp: Stamp; state: ProjectState; packs: ThemePack[] }
+  /**
+   * A copy made whole: the worker's first, or the first since the one it held went wrong. Always with the themes, and the
+   * earlier releases kept beside them (#5350).
+   */
+  | { kind: 'seed'; stamp: Stamp; state: ProjectState; packs: ThemePack[]; kept?: ThemePack[] }
   /**
    * The copy numbered `base` changed: its documents as `state` says (none when only the revision moved), and the themes
    * when the editor loaded others.
    */
-  | { kind: 'patch'; stamp: Stamp; base: number; state?: ObjectPatch; packs?: ThemePack[] }
+  | { kind: 'patch'; stamp: Stamp; base: number; state?: ObjectPatch; packs?: ThemePack[]; kept?: ThemePack[] }
   /** A question, asked of the copy `stamp` names. */
   | { kind: 'query'; id: number; stamp: Stamp; query: string; input: unknown }
   /** A question no longer wanted. */

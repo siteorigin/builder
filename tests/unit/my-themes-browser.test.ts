@@ -374,8 +374,12 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await aurora.getByRole('button', { name: 'Update Aurora to 2.1.0, a 4.0 MB download' }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByText('Update Aurora to 2.1.0?').waitFor();
-      expect(await dialog.innerText()).toContain('Projects made with 2.0.0 keep working with 2.1.0.');
-      expect(await dialog.innerText()).toMatch(/don’t offer copy editing or outlines until their theme components are updated/);
+      // The release it replaces is kept for those projects (#5350), so their sections lose nothing (#5352).
+      expect(await dialog.innerText()).toContain(
+        'Projects made with 2.0.0 keep working, and the sections they placed from it keep their copy editing and outlines.'
+      );
+      expect(await dialog.innerText()).not.toMatch(/don’t offer copy editing|until their theme components are updated/);
+      expect(await dialog.locator('.confirm-details li[data-kind="risk"]').count()).toBe(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => dialog.count()).toBe(0);
       expect(await asked()).toEqual([]);
@@ -504,6 +508,17 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       expect(await aurora.innerText()).toContain('It sends form entries to the wrong address.');
       expect(await aurora.innerText()).toContain('Update to 2.1.0 to replace it.');
       expect(await updateButton().count()).toBe(1);
+      // Withdrawn, it isn't kept for its projects once nothing open uses it (#5350): the update says so, not that they
+      // keep their sections' features.
+      await updateButton().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText('Update Aurora to 2.1.0?').waitFor();
+      expect(await dialog.locator('.confirm-details li[data-kind="risk"]').innerText()).toBe(
+        'SiteOrigin withdrew 2.0.0, so it isn’t kept for the projects made with it: each opens read-only and offers 2.1.0 in its place.'
+      );
+      expect(await dialog.innerText()).not.toContain('keep their copy editing');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => dialog.count()).toBe(0);
       await context.close();
 
       // From an expired catalog: still flagged, since revocations never lapse, but nothing is offered in its place.

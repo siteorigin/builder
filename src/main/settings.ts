@@ -516,10 +516,11 @@ export async function setExternalEditor(editor: ExternalEditor): Promise<AppSett
 type RecentEntry = RecentProject & {
   folderId?: string;
   /**
-   * The release of its theme the project's theme lock recorded when it was last opened (#5350), by the theme's ID and
-   * the release's digest: what keeps that release for it while its folder can't be read (a drive not connected now).
+   * The releases the project's theme lock recorded when it was last opened (#5350), each by its theme's ID and its
+   * digest: its theme's, and those its theme definitions came from, a theme's it mixes sections in from included
+   * (#5352). What keeps those releases for it while its folder can't be read (a drive not connected now).
    */
-  themeRelease?: { id: string; digest: string };
+  themeReleases?: { id: string; digest: string }[];
 };
 
 const MAX_RECENTS = 20;
@@ -593,7 +594,7 @@ export async function addRecent(
   name: string,
   projectId: string,
   replaces?: string,
-  themeRelease?: { id: string; digest: string } | null
+  themeReleases?: readonly { id: string; digest: string }[] | null
 ) {
   const s = await loadSettings();
   // An older entry may name the same folder through a link: each entry's folder is resolved once, so the entries
@@ -610,7 +611,7 @@ export async function addRecent(
     openedAt: new Date().toISOString(),
     projectId,
     ...(folderId ? { folderId } : {}),
-    ...(themeRelease ? { themeRelease: { id: themeRelease.id, digest: themeRelease.digest } } : {}),
+    ...(themeReleases?.length ? { themeReleases: themeReleases.map((p) => ({ id: p.id, digest: p.digest })) } : {}),
     ...(waiting ? { editsWaiting: true as const } : {})
   };
   // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it.
@@ -730,11 +731,11 @@ export async function renameRecent(dir: string, name: string, editsWaiting?: boo
 }
 
 /**
- * Record the release of its theme a listed project now uses (#5350): what keeps that release kept for it while its
- * folder can't be read (recentThemeReleases), as the project's theme changes while it is open. None for a theme the app
- * ships, which pins no release.
+ * Record the releases a listed project now uses (#5350): its theme's, and those its theme definitions came from (#5352).
+ * What keeps those releases kept for it while its folder can't be read (recentThemeReleases), as the project's theme
+ * lock changes while it is open. None for a theme the app ships, which pins no release.
  */
-export async function setRecentThemeRelease(dir: string, pin: { id: string; digest: string } | null) {
+export async function setRecentThemeReleases(dir: string, pins: readonly { id: string; digest: string }[]) {
   const s = await loadSettings();
   // The entry the project was listed under, by its own folder first: resolving every entry's folder could wait on a share.
   let at = s.recents.findIndex((r) => r.dir === dir);
@@ -743,12 +744,12 @@ export async function setRecentThemeRelease(dir: string, pin: { id: string; dige
     at = s.recents.findIndex((r) => canonicalDir(r.dir) === real);
   }
   if (at < 0) return;
-  const was = s.recents[at].themeRelease;
-  if (was?.id !== pin?.id || was?.digest !== pin?.digest) {
+  const key = (list: readonly { id: string; digest: string }[] | undefined) => (list ?? []).map((p) => `${p.id}\n${p.digest}`).join('\n');
+  if (key(s.recents[at].themeReleases) !== key(pins)) {
     s.recents = s.recents.map((r, i) => {
       if (i !== at) return r;
-      const { themeRelease: _, ...rest } = r;
-      return pin ? { ...rest, themeRelease: { id: pin.id, digest: pin.digest } } : rest;
+      const { themeReleases: _, ...rest } = r;
+      return pins.length ? { ...rest, themeReleases: pins.map((p) => ({ id: p.id, digest: p.digest })) } : rest;
     });
     renames++;
   }
@@ -849,7 +850,7 @@ export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
   return Promise.all(
-    s.recents.map(async ({ folderId: _kept, themeRelease: _release, editsWaiting, openTasks: _tasks, openNotes: _notes, ...r }) => {
+    s.recents.map(async ({ folderId: _kept, themeReleases: _releases, editsWaiting, openTasks: _tasks, openNotes: _notes, ...r }) => {
       const missing = await listedMissing(r.dir);
       // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
       const [description, icon, layout, work] = missing
@@ -874,13 +875,16 @@ export async function recents(): Promise<RecentProject[]> {
 const MAX_THEME_LOCK_BYTES = 4 * 1024 * 1024;
 /** How long a recent project's theme lock is waited for: collection runs while theme changes and openings wait for it. */
 const THEME_LOCK_READ_MS = 2000;
+/** A release's `pack.json` digest, as a theme lock records it. */
+const DIGEST = /^[0-9a-f]{64}$/;
 
 /**
  * The releases of their themes the projects on the recent list record (#5350), each as its theme lock records it on
  * disk now, or as it did when the project was last opened when the lock isn't there or can't be read: what keeps a
- * release kept for a project (packs/kept-releases.ts). `settled` is false when a lock didn't answer in time (a share
- * that doesn't respond), so its project may use another release than it recorded, or when the settings themselves
- * couldn't be read: no release should go on the word of these pins then.
+ * release kept for a project (packs/kept-releases.ts). Both give the releases its theme definitions came from too, a
+ * theme's the project mixes sections in from included (#5352). `settled` is false when a lock didn't answer in time (a share that doesn't respond), so its project
+ * may use another release than it recorded, or when the settings themselves couldn't be read: no release should go on
+ * the word of these pins then.
  */
 export async function recentThemeReleases(): Promise<{ pins: { id: string; digest: string }[]; settled: boolean }> {
   const s = await loadSettings();
@@ -889,8 +893,10 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
   let settled = true;
   const pins = await Promise.all(
     s.recents.map(async (r): Promise<{ id: string; digest: string }[]> => {
-      const recorded =
-        r.themeRelease && typeof r.themeRelease.id === 'string' && typeof r.themeRelease.digest === 'string' ? [r.themeRelease] : [];
+      // Only pins given as ones count: a hand-edited file can hold anything.
+      const recorded = (Array.isArray(r.themeReleases) ? r.themeReleases : []).filter(
+        (p): p is { id: string; digest: string } => !!p && typeof p.id === 'string' && typeof p.digest === 'string'
+      );
       // The project's own theme lock when it can be read and names a theme, so a project updated since keeps only the
       // release it uses now. Not there, not readable in time (a drive that isn't connected, a share that doesn't answer),
       // or damaged: what it recorded when it was last opened stands for it.
@@ -898,11 +904,29 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
         const file = join(r.dir, 'siteorigin', 'theme-lock.json');
         const st = await fs.lstat(file);
         if (!st.isFile() || st.size > MAX_THEME_LOCK_BYTES) return null;
-        const theme = (JSON.parse(await fs.readFile(file, 'utf8')) as { theme?: { id?: unknown; digest?: unknown } } | null)?.theme;
+        const lock = JSON.parse(await fs.readFile(file, 'utf8')) as {
+          theme?: { id?: unknown; digest?: unknown };
+          components?: unknown;
+        } | null;
+        const theme = lock?.theme;
         if (typeof theme?.id !== 'string') return null;
         // A theme with no digest (one the app ships) pins no release; a digest that is none is a damaged lock.
-        if (theme.digest === undefined) return [];
-        return typeof theme.digest === 'string' && /^[0-9a-f]{64}$/.test(theme.digest) ? [{ id: theme.id, digest: theme.digest }] : null;
+        if (theme.digest !== undefined && (typeof theme.digest !== 'string' || !DIGEST.test(theme.digest))) return null;
+        const pins = theme.digest === undefined ? [] : [{ id: theme.id, digest: theme.digest }];
+        // The release each theme definition came from, where its entry records one (#5352).
+        const components = lock?.components;
+        if (components && typeof components === 'object')
+          for (const entry of Object.values(components as Record<string, unknown>)) {
+            const { theme: id, digest } = (entry && typeof entry === 'object' ? entry : {}) as { theme?: unknown; digest?: unknown };
+            if (
+              typeof id === 'string' &&
+              typeof digest === 'string' &&
+              DIGEST.test(digest) &&
+              !pins.some((p) => p.id === id && p.digest === digest)
+            )
+              pins.push({ id, digest });
+          }
+        return pins;
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<'late'>((done) => (timer = setTimeout(() => done('late'), THEME_LOCK_READ_MS)));

@@ -72,7 +72,7 @@ import {
 } from '@catalogue/starters';
 import { findTheme, listThemes, packsGeneration, releasesKey, themePinProblem } from '@catalogue/index';
 import { adoptionProblem, themeRepairable, type ThemeAdoption } from '../packs/missing-theme';
-import { lockPin } from '../packs/kept-releases';
+import { lockPins } from '../packs/kept-releases';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -184,7 +184,7 @@ import {
   rememberProjectParent,
   removeRecent,
   renameRecent,
-  setRecentThemeRelease,
+  setRecentThemeReleases,
   trust,
   untrust,
   recentUnavailable
@@ -1740,7 +1740,7 @@ export class ProjectLifecycle {
         }
         // A recent-projects list that cannot be saved must not undo it. Under the name it has by now: the editor shows it
         // from the moment it is attached, and may have renamed it.
-        await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId, undefined, lockPin(staged.state)).catch(
+        await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId, undefined, lockPins(staged.state)).catch(
           () => undefined
         );
         progress({ step: 'done', message: 'Ready' });
@@ -2508,7 +2508,7 @@ export class ProjectLifecycle {
         projectDisplayName(session.state),
         session.state.manifest.projectId,
         opts.replaces,
-        lockPin(session.state)
+        lockPins(session.state)
       ).catch(() => undefined);
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
@@ -2901,11 +2901,11 @@ export class ProjectLifecycle {
     // The Recent projects entry follows a rename as soon as it is made, and an undo of one, or one made outside. A
     // working copy keeps its own name through them (#176).
     let listedName = projectDisplayName(session.state);
-    // The release of its theme the recent list records for it, kept as the project's lock changes (#5350).
-    const pinKey = () => {
-      const pin = lockPin(session.state);
-      return pin ? `${pin.id}\n${pin.digest}` : '';
-    };
+    // The releases the recent list records for it, kept as the project's lock changes (#5350, #5352).
+    const pinKey = () =>
+      lockPins(session.state)
+        .map((pin) => `${pin.id}\n${pin.digest}`)
+        .join('\n');
     let listedPin = pinKey();
     // One write of it at a time, each of the lock as it is when the write starts, until the list records the lock as it
     // is now: a change made while a write is under way (an undo straight after) is written after it. Counted as
@@ -2917,7 +2917,7 @@ export class ProjectLifecycle {
         .then(async () => {
           while (pinKey() !== listedPin) {
             const recorded = pinKey();
-            await setRecentThemeRelease(session.dir, lockPin(session.state));
+            await setRecentThemeReleases(session.dir, lockPins(session.state));
             listedPin = recorded;
           }
         })
@@ -6372,8 +6372,8 @@ export class ProjectLifecycle {
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
       if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state), editsWaiting).catch(() => undefined);
-      // And with the release of its theme it uses now (#5350), whatever a write while it was open left recorded.
-      if (!s.readOnly) await setRecentThemeRelease(s.dir, lockPin(s.state)).catch(() => undefined);
+      // And with the releases it uses now (#5350, #5352), whatever a write while it was open left recorded.
+      if (!s.readOnly) await setRecentThemeReleases(s.dir, lockPins(s.state)).catch(() => undefined);
     } finally {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
@@ -6496,8 +6496,8 @@ export class ProjectLifecycle {
     // The claim is this attempt's to remove until the move begins: Windows lets go of it then, and a folder made in
     // its place meanwhile is someone else's.
     let claimed = true;
-    // The release of its theme the copy records, as the project held it when copied (#5350).
-    let copiedPin: ReturnType<typeof lockPin> = null;
+    // The releases the copy records, as the project held them when copied (#5350, #5352).
+    let copiedPin: ReturnType<typeof lockPins> = [];
     // The copy is its own project, under its own ID.
     const projectId = newId('p', 12);
     try {
@@ -6517,7 +6517,7 @@ export class ProjectLifecycle {
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
         const freshSite = opts.mode === 'fresh';
         await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
-        copiedPin = lockPin(s.state);
+        copiedPin = lockPins(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });
         let kept = s.state;
         if (freshSite) {

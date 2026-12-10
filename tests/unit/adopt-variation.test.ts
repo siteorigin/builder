@@ -847,6 +847,31 @@ describe('what only the whole design changes (#5407)', () => {
     expect(state.themeLock.components[defId]).toEqual(source.themeLock.components[defId]);
   });
 
+  it('carries a pin that names its release into a site on another theme, and no other (#5352)', () => {
+    const current = site();
+    const placed = apply(current, [
+      { type: 'node.insert', owner: owner(current), parentId: null, newNodeId: 'n_cta', componentId: 'cta.banner' }
+    ]);
+    const defId = (placed.pages[placed.site.homePageId].nodes.n_cta as { definitionId: string }).definitionId;
+    const pack = placed.components[defId].provenance!.pack!;
+    const named = structuredClone(placed);
+    named.site.themeId = `${pack}-other`;
+    named.themeLock.components[defId] = { ...named.themeLock.components[defId], theme: pack, digest: 'a'.repeat(64) };
+    const pick = { sections: [{ pageId: current.site.homePageId, sectionId: 'n_cta' }] };
+    expect(adoptPicked(current, named, pick, 'Bold').state.themeLock.components[defId]).toEqual(named.themeLock.components[defId]);
+    // One naming another theme's release than the section's own says nothing of it.
+    const other = structuredClone(named);
+    other.themeLock.components[defId] = { ...other.themeLock.components[defId], theme: `${pack}-other` };
+    expect(adoptPicked(current, other, pick, 'Bold').state.themeLock.components[defId]).toBeUndefined();
+    // One that doesn't name its release is the other theme's own.
+    const unnamed = structuredClone(named);
+    const { theme: _theme, digest: _digest, ...rest } = unnamed.themeLock.components[defId];
+    unnamed.themeLock.components[defId] = rest;
+    const { state, carried } = adoptPicked(current, unnamed, pick, 'Bold');
+    expect(carried.components).toContain(defId);
+    expect(state.themeLock.components[defId]).toBeUndefined();
+  });
+
   it('reads a collection the same whatever order its entries were made or read in', () => {
     const current = structuredClone(site());
     const entry = (id: string, title: string) => ({ id, title, slug: id, status: 'published', body: '' });

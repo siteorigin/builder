@@ -541,6 +541,15 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   a missing one updates the project the same way once it is downloaded. The command line and the sync script take the newest installed
   release, as before (`themePinProblem`'s `newer`), and a project's export carries the release it adopted for its sync
   script when that is not the current one.
+- **First-party features follow the release a section is from (#5352).** A section is read against every first-party
+  release of its theme on this computer, loaded or kept (`shippedCandidates` in `src/engine/shipped-copy.ts`), so one
+  placed from release N keeps its copy editing, outlines, guest code, `paint` and plain-HTML eligibility after N+1
+  installs, its own theme's or one the project mixes sections in from, while N is kept. It still has to be exactly
+  what that release ships. Its plain-HTML check is read from that release's own record for its component
+  (`sectionRecord` in `src/generator/static-pages.ts`). The theme lock records the release each installed theme
+  definition came from (`themeLock.components[id].theme` and `.digest`), and collection keeps those releases like the
+  theme's own (`lockPins` in `src/main/packs/kept-releases.ts`). The export's sync file carries the kept releases the
+  project's sections are from (`kept`), with only the sections it uses.
 - **Collecting kept releases.** After each load, and whenever the revocations grow, the app works out which kept releases no project needs (`keptReleasesToDrop` in `src/main/packs/kept-releases.ts`). One is needed while the open project or an AI run's checkpoint uses it, or while a project in the recent list records it and its theme is installed (its folder is there, whether or not it loaded this time), unless SiteOrigin withdrew it. A recent project's release is read from its theme lock, or, when its folder can't be read (a drive that isn't connected), from the pin the recent list records for it, kept current while it is open. When a lock doesn't answer within two seconds, or the settings couldn't be read, every kept release counts as recorded that round. A first-party release is also needed while an unsigned theme reuses code that only it brings. A withdrawn release nothing open uses goes at once; any other goes only once it has stayed unneeded for 30 days (`dropUnneededKept` in `src/main/packs/install-recovery.ts`, which records when each was first found unneeded beside it), so a lock that couldn't be read, a load that failed once or a project put right after a crash never costs a project its only copy. Settings → Themes lists each theme once, says which releases it keeps for projects, and Remove deletes the theme with every release kept for it. A theme whose release the open project adopted can still be updated, since that release is kept, unless an AI edit is under way.
 
 ## The theme catalogue index

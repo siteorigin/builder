@@ -5,7 +5,7 @@ import { isDefaultLayout, defaultLayout, installLayoutComponents } from './colle
 import { projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
 import { listThemes, getTheme, themeLockEntry } from '@catalogue/index';
 import { EngineError, fail, allTrees, instancesOf } from './tree';
-import { clone, definitionHash } from './install';
+import { clone, componentLockEntry, definitionHash } from './install';
 import { dependentsOf } from './definitions';
 import { contractConflicts, hiddenSlotContent } from './theme-updates';
 import type { ApplyContext, OpResult } from './apply-types';
@@ -92,7 +92,7 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
     )
       throw new EngineError('CONFLICT', `${theme.name} has a different "${next.name}" than the one your components use.`);
     state.components[next.id] = clone(next);
-    state.themeLock.components[next.id] = { componentId: next.componentId, version: theme.version, hash: definitionHash(next) };
+    state.themeLock.components[next.id] = componentLockEntry(theme, next);
     for (const dep of next.dependencies ?? []) {
       const d = theme.components.find((c) => c.id === dep) ?? fail(`${theme.name} is missing "${dep}", which "${next.name}" needs.`);
       if (!own(state.components, d.id) || definitionHash(state.components[d.id]) !== definitionHash(d)) install(d);

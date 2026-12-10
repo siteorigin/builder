@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Download, Info } from 'lucide-react';
 import type { CatalogueReleaseInfo } from '@catalogue/theme-catalogue';
-import { findTheme } from '@catalogue/index';
+import { findTheme, themeRelease } from '@catalogue/index';
 import { hostThemeClashText, hostThemeKey, hostThemeNeeds, installedUnloaded, type HostThemeNeed } from '@catalogue/host-themes';
 import { api, useStore } from '../store';
 import { cancelHostThemeInstall, declineHostTheme, hostThemeOfferKey, installHostTheme, type HostThemeInstall } from '../lib/host-themes';
@@ -26,7 +26,9 @@ export function HostThemeOffers() {
   // that did not load is the person's still.
   const needs = useMemo(() => {
     if (!releases || !packs.ready) return [];
-    return hostThemeNeeds(releases, findTheme, (id) => installedUnloaded(packs.refused, packs.userDir, id));
+    // The host's very release, when this app has it, loaded or kept beside a newer one for its own projects (#5352).
+    const find = (id: string) => themeRelease(id, releases[id].digest) ?? findTheme(id);
+    return hostThemeNeeds(releases, find, (id) => installedUnloaded(packs.refused, packs.userDir, id));
   }, [releases, packs]);
   const declined = hostThemes?.declined;
   const shown = useMemo(() => needs.filter((n) => !declined?.includes(hostThemeOfferKey(n))), [needs, declined]);

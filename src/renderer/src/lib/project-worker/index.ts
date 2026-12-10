@@ -1,4 +1,4 @@
-import { listThemes, packsGeneration } from '@catalogue/index';
+import { keptReleases, listThemes, packsGeneration } from '@catalogue/index';
 import { getState, useStore } from '../../store';
 import { createProjectWorkerBridge } from './bridge';
 import { spawnProjectWorker } from './spawn';
@@ -17,6 +17,6 @@ export const projectWorker = createProjectWorkerBridge({
     return s.screen === 'editor' && s.snapshot?.workspaceKey ? s.snapshot : null;
   },
   subscribe: (listener) => useStore.subscribe(listener),
-  packs: () => ({ generation: packsGeneration(), list: listThemes }),
+  packs: () => ({ generation: packsGeneration(), list: listThemes, kept: () => keptReleases() }),
   spawn: spawnProjectWorker
 });

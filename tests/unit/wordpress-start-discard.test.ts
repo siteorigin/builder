@@ -39,7 +39,7 @@ vi.mock('../../src/main/settings', () => ({
     settings.recents++;
     if (settings.recentsFail) throw new Error('EACCES: permission denied, open settings.json');
   },
-  setRecentThemeRelease: async () => undefined,
+  setRecentThemeReleases: async () => undefined,
   renameRecent: async () => {
     if (settings.recentsFail) throw new Error('EACCES: permission denied, open settings.json');
   },

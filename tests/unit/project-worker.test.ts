@@ -117,7 +117,8 @@ function world() {
     mirror = createMirror(handlers, {
       // postMessage clones as it sends, so an answer that cannot be cloned throws here as it does in a browser.
       post: (m) => void (this.terminated || this.outbox.push(structuredClone(m))),
-      install: (packs) => void this.installed.push(packs.map((p) => `${p.id}@${p.version}`)),
+      install: (packs, kept) =>
+        void this.installed.push([...packs.map((p) => `${p.id}@${p.version}`), ...kept.map((p) => `${p.id}@${p.version} kept`)]),
       later: (fn) => void tasks.push(() => this.terminated || fn()),
       now: () => clock
     });
@@ -140,13 +141,14 @@ function world() {
   let project: OpenProject | null = null;
   let generation = 1;
   let packs = [{ id: 'foundation', version: '1.0.0' }] as ThemePack[];
+  let kept: ThemePack[] = [];
   const bridge = createProjectWorkerBridge({
     project: () => project,
     subscribe: (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    packs: () => ({ generation, list: () => packs }),
+    packs: () => ({ generation, list: () => packs, kept: () => kept }),
     spawn: () => {
       const w = new FakeWorker();
       workers.push(w);
@@ -241,8 +243,9 @@ function world() {
       notify();
     },
     /** Another theme catalogue loaded in the editor. */
-    reloadPacks(list: ThemePack[]) {
+    reloadPacks(list: ThemePack[], keptBeside: ThemePack[] = []) {
       packs = list;
+      kept = keptBeside;
       generation++;
       notify();
     },
@@ -322,7 +325,7 @@ describe('the project worker’s lifecycle', () => {
     // The state alone, with the themes: nothing else of the snapshot goes.
     expect(seed.kind).toBe('seed');
     if (seed.kind !== 'seed') return;
-    expect(Object.keys(seed).sort()).toEqual(['kind', 'packs', 'stamp', 'state']);
+    expect(Object.keys(seed).sort()).toEqual(['kept', 'kind', 'packs', 'stamp', 'state']);
     expect(seed.state).toEqual(w.project!.state);
     expect(seed.stamp).toEqual({ opening: '/projects/riverside#1', seq: 1, revision: w.project!.revision, packs: 1 });
     expect(w.workers[0].installed).toEqual([['foundation@1.0.0']]);
@@ -558,13 +561,15 @@ describe('the worker’s copy of the project', () => {
     await ask(w, w.bridge.ask(projectInfo, undefined));
     w.edit(setText(w.state, 'No new themes'));
     expect(lastPatch(w).packs).toBeUndefined();
-    w.reloadPacks([{ id: 'foundation', version: '1.1.0' }] as ThemePack[]);
+    // With the release 1.1.0 replaced kept beside it (#5350), which a section placed from it is read against (#5352).
+    w.reloadPacks([{ id: 'foundation', version: '1.1.0' }] as ThemePack[], [{ id: 'foundation', version: '1.0.0' }] as ThemePack[]);
     const p = lastPatch(w);
     expect(p.state).toBeUndefined();
     expect(p.stamp.packs).toBe(2);
     expect(p.packs?.map((x) => x.version)).toEqual(['1.1.0']);
+    expect(p.kept?.map((x) => x.version)).toEqual(['1.0.0']);
     await w.settle();
-    expect(w.workers[0].installed).toEqual([['foundation@1.0.0'], ['foundation@1.1.0']]);
+    expect(w.workers[0].installed).toEqual([['foundation@1.0.0'], ['foundation@1.1.0', 'foundation@1.0.0 kept']]);
   });
 });
 

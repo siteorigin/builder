@@ -823,15 +823,17 @@ export async function readSyncThemes(dir: string): Promise<ThemePack[]> {
 }
 
 /**
- * What the export put beside the script: the themes the pages are made with (readSyncThemes), and the release the
- * project adopted when a newer one of its theme made them (#5350), which the sync checks the project's pin against.
+ * What the export put beside the script: the themes the pages are made with (readSyncThemes), and the releases kept
+ * beside newer ones that the project uses: the release it adopted when a newer one of its theme made them (#5350),
+ * which the sync checks the project's pin against, and those its sections are exactly from (#5352), which the sync
+ * reads them against as the app does.
  */
 export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; kept: ThemePack[] }> {
   const text = await fs
     .readFile(join(dir, 'scripts', SYNC_THEME_FILE), 'utf8')
     .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : ''));
   if (text === null) return { themes: [], kept: [] };
-  let raw: { note?: unknown; theme?: Partial<ThemePack>; others?: unknown; adopted?: unknown } | null = null;
+  let raw: { note?: unknown; theme?: Partial<ThemePack>; others?: unknown; adopted?: unknown; kept?: unknown } | null = null;
   try {
     raw = JSON.parse(text);
   } catch {
@@ -853,20 +855,27 @@ export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; 
     );
   };
   const adopted = raw.adopted as Partial<ThemePack> | undefined;
+  const sections = raw.kept === undefined ? [] : Array.isArray(raw.kept) ? (raw.kept as unknown[]) : [null];
+  const ids = new Set(themes.map((t) => (t as Partial<ThemePack> | null | undefined)?.id));
+  // A release kept for the project, by its release version and manifest digest: the one it adopted is its own theme's.
+  const release = (t: unknown, ofTheme: (id: unknown) => boolean) => {
+    const p = t as Partial<ThemePack> | null | undefined;
+    return (
+      !damaged(p) && ofTheme(p!.id) && typeof p!.version === 'string' && typeof p!.digest === 'string' && /^[0-9a-f]{64}$/.test(p!.digest)
+    );
+  };
+  const kept = [...(adopted === undefined ? [] : [adopted]), ...sections] as Partial<ThemePack>[];
   if (
     themes.some(damaged) ||
-    new Set(themes.map((t) => t!.id)).size !== themes.length ||
-    (adopted !== undefined &&
-      (damaged(adopted) ||
-        adopted.id !== themes[0]!.id ||
-        typeof adopted.version !== 'string' ||
-        typeof adopted.digest !== 'string' ||
-        !/^[0-9a-f]{64}$/.test(adopted.digest)))
+    ids.size !== themes.length ||
+    (adopted !== undefined && !release(adopted, (id) => id === themes[0]!.id)) ||
+    !sections.every((t) => release(t, () => true)) ||
+    new Set(kept.map((t) => `${t.id}\n${t.digest}`)).size !== kept.length
   )
     throw new SyncCliError(
       `scripts/${SYNC_THEME_FILE} is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.`
     );
-  return { themes: themes as ThemePack[], kept: adopted ? [adopted as ThemePack] : [] };
+  return { themes: themes as ThemePack[], kept: kept as ThemePack[] };
 }
 
 /** The project's own theme of those the export put beside the script (readSyncThemes), if it put any. */
