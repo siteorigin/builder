@@ -4383,7 +4383,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                     const marks = (i: number, key: string) =>
                       `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
                     // The last publish, above the newest change it holds.
-                    const mark = published && run.to === published.at ? <PublishedMark key={`published-${run.key}`} label={published.label} /> : null;
+                    const mark =
+                      published && run.to === published.at ? <PublishedMark key={`published-${run.key}`} label={published.label} /> : null;
                     if (run.size === 1)
                       return [
                         mark,

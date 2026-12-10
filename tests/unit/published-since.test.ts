@@ -1,0 +1,249 @@
+/**
+ * Returning to a project after time away (#5310): what changed since its last publish, said a line each with where it
+ * leads; History's mark at the last publish; and what waits in a project on its Welcome card (edits not published,
+ * tasks to do, notes open), without opening it.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HistoryInfo, PublishStatus } from '@shared/api';
+import { historyRuns, publishedBoundary } from '../../src/renderer/src/lib/history-steps';
+import { changedParts, shownPublishTarget } from '../../src/renderer/src/lib/published-changes';
+import { recentStatus } from '../../src/renderer/src/lib/recent-status';
+import { openWork } from '../../src/main/recent-work';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
+
+type Entry = HistoryInfo['entries'][number];
+const entry = (id: string, revision: number, over: Partial<Entry> = {}): Entry => ({
+  id,
+  label: `Change ${id}`,
+  source: 'user',
+  time: '2026-12-01T10:00:00.000Z',
+  revision,
+  applied: true,
+  runId: undefined,
+  ...over
+});
+const day = (iso: string) => iso.slice(0, 10);
+
+describe('History’s mark at the last publish (#5310)', () => {
+  const entries = [entry('a', 1), entry('b', 2), entry('c', 3), entry('d', 4)];
+
+  it('stands over the change History was at as what was published was taken', () => {
+    expect(publishedBoundary(entries, { id: 'b', revision: 2 })).toBe(1);
+    expect(publishedBoundary(entries, { id: 'd', revision: 4 })).toBe(3);
+    // Whatever has been undone since: the mark stays where the publish was.
+    expect(
+      publishedBoundary(
+        entries.map((e, i) => (i > 0 ? { ...e, applied: false } : e)),
+        { id: 'c', revision: 3 }
+      )
+    ).toBe(2);
+  });
+
+  it('puts a change typed on after it was taken above the mark: it holds edits that weren’t published', () => {
+    const typedOn = [entry('a', 1), entry('b', 6)];
+    expect(publishedBoundary(typedOn, { id: 'b', revision: 2 })).toBe(0);
+    expect(publishedBoundary([entry('b', 6)], { id: 'b', revision: 2 })).toBe(-1);
+  });
+
+  it('marks it under every change when none was applied, or the change it was at is older than History keeps', () => {
+    expect(publishedBoundary(entries, null)).toBe(-1);
+    expect(publishedBoundary([entry('x', 40), entry('y', 41)], { id: 'gone', revision: 12 })).toBe(-1);
+  });
+
+  it('marks nothing when it can’t be said: nothing known, or its change dropped since by a newer one', () => {
+    expect(publishedBoundary(entries, undefined)).toBeNull();
+    expect(publishedBoundary([entry('a', 1), entry('e', 9)], { id: 'c', revision: 3 })).toBeNull();
+    expect(publishedBoundary([], { id: 'c', revision: 3 })).toBeNull();
+  });
+
+  it('never lets a run of the same change cross the mark', () => {
+    const same = ['a', 'b', 'c', 'd'].map((id, i) => entry(id, i + 1, { label: 'Nudge focus' }));
+    expect(historyRuns(same, day).map((r) => [r.from, r.to])).toEqual([[0, 3]]);
+    expect(historyRuns(same, day, 1).map((r) => [r.from, r.to])).toEqual([
+      [0, 1],
+      [2, 3]
+    ]);
+    expect(historyRuns(same, day, -1).map((r) => [r.from, r.to])).toEqual([[0, 3]]);
+  });
+});
+
+describe('what changed since the last publish, a line each (#5310)', () => {
+  it('names each page and post with where it leads, and what their pages share', () => {
+    const parts = changedParts({
+      pages: [
+        { id: 'home', title: 'Home' },
+        { id: 'new', title: ' ', added: true },
+        { id: 'old', title: 'Old offer', removed: true }
+      ],
+      entries: [{ id: 'e1', title: 'Hello', collectionId: 'blog' }],
+      shared: [
+        { kind: 'site' },
+        { kind: 'styles' },
+        { kind: 'header' },
+        { kind: 'component', id: 'c1', name: 'Card' },
+        { kind: 'endpoint', route: '/api/order', removed: true }
+      ],
+      authored: true
+    });
+    expect(parts.map((p) => [p.label, p.kind, p.change ?? null, p.target])).toEqual([
+      ['Home', 'Page', null, { kind: 'page', pageId: 'home' }],
+      ['Untitled page', 'Page', 'new', { kind: 'page', pageId: 'new' }],
+      // Gone from the website: said, and leads nowhere.
+      ['Old offer', 'Page', 'removed', null],
+      ['Hello', 'Post', null, { kind: 'entry', entryId: 'e1' }],
+      ['Site settings', 'Settings', null, { kind: 'site' }],
+      ['Site styles', 'Styles', null, { kind: 'styles' }],
+      ['Header', 'Shared', null, null],
+      ['Card', 'Component', null, null],
+      ['/api/order', 'API endpoint', 'removed', null],
+      ['Code files', 'Code', null, null]
+    ]);
+  });
+
+  it('speaks of the host whenever one is bound, as the toolbar’s state does, else the Git repository', () => {
+    const git: PublishStatus = {
+      state: 'live',
+      by: 'git',
+      host: 'Git',
+      site: 'github.com/a/b',
+      address: 'https://github.com/a/b.git',
+      publishedAt: '2026-12-02T10:00:00.000Z',
+      history: { id: 'h2', revision: 2 }
+    };
+    expect(shownPublishTarget(git)).toMatchObject({ by: 'git', state: 'live', history: { id: 'h2', revision: 2 } });
+    const changes = { pages: [{ id: 'p', title: 'Home' }], entries: [], shared: [] };
+    const both: PublishStatus = {
+      ...git,
+      hostTarget: {
+        bindingId: 'hb_1',
+        host: 'Netlify',
+        site: 'books.example',
+        provider: 'netlify',
+        state: 'changes',
+        publishedAt: '2026-12-01T10:00:00.000Z',
+        changes,
+        history: { id: 'h1', revision: 1 }
+      }
+    };
+    expect(shownPublishTarget(both)).toEqual({
+      state: 'changes',
+      by: 'host',
+      host: 'Netlify',
+      publishedAt: '2026-12-01T10:00:00.000Z',
+      changes,
+      history: { id: 'h1', revision: 1 }
+    });
+    expect(shownPublishTarget(null)).toBeNull();
+  });
+});
+
+describe('what waits in a project, on its Welcome card (#5310)', () => {
+  const dirs: string[] = [];
+  let root = '';
+  beforeEach(() => {
+    env.userData = realpathSync(mkdtempSync(join(tmpdir(), 'so-since-userdata-')));
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'so-since-sites-')));
+    dirs.push(env.userData, root);
+    vi.resetModules();
+  });
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  /** A project folder with a manifest, and the to-do list and notes given. */
+  function site(folder: string, files: { tasks?: unknown; notes?: unknown } = {}): string {
+    const dir = join(root, folder);
+    mkdirSync(join(dir, 'siteorigin'), { recursive: true });
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
+    if (files.tasks !== undefined) writeFileSync(join(dir, 'siteorigin', 'tasks.json'), JSON.stringify(files.tasks));
+    if (files.notes !== undefined) writeFileSync(join(dir, '.siteorigin', 'notes.json'), JSON.stringify(files.notes));
+    return dir;
+  }
+  const task = (id: string, done: boolean, sourceNoteId?: string) => ({
+    id: `task_${id}`,
+    title: `Task ${id}`,
+    done,
+    ...(sourceNoteId ? { sourceNoteId } : {})
+  });
+  const note = (id: string, resolved: boolean) => ({
+    id,
+    text: `Note ${id}`,
+    authorName: 'Sam',
+    authorRole: 'host',
+    createdAt: 1,
+    pageId: 'home',
+    target: null,
+    resolved
+  });
+
+  it('counts the tasks to do and the notes open, a note made a task counted once, as the task', async () => {
+    const dir = site('client', {
+      tasks: { schemaVersion: 1, items: [task('aaaa', false), task('bbbb', true), task('cccc', false, 'n2')] },
+      notes: { notes: [note('n1', false), note('n2', false), note('n3', true)] }
+    });
+    expect(await openWork(dir)).toEqual({ tasks: 2, notes: 1 });
+    expect(await openWork(site('empty'))).toEqual({ tasks: 0, notes: 0 });
+    // Files the editor wouldn't read as the project's count nothing.
+    expect(await openWork(site('broken', { tasks: { items: 'no' }, notes: { notes: [{ id: 'n1' }] } }))).toEqual({ tasks: 0, notes: 0 });
+  });
+
+  it('lists them with the card, and keeps Edits waiting from the project’s last close across a restart and a reopening', async () => {
+    let settings = await import('../../src/main/settings');
+    const dir = site('client', {
+      tasks: { schemaVersion: 1, items: [task('aaaa', false)] },
+      notes: { notes: [note('n1', false), note('n2', false)] }
+    });
+    const quiet = site('quiet');
+    await settings.addRecent(dir, 'Client', 'p1');
+    await settings.addRecent(quiet, 'Quiet', 'p2');
+    // Closed with edits waiting.
+    await settings.renameRecent(dir, 'Client', true);
+    const card = async (d: string) => (await settings.recents()).find((r) => r.dir === d)!;
+    expect(await card(dir)).toMatchObject({ editsWaiting: true, openTasks: 1, openNotes: 2 });
+    const plain = await card(quiet);
+    for (const key of ['editsWaiting', 'openTasks', 'openNotes']) expect(plain).not.toHaveProperty(key);
+    // Kept on disk, without the counts, which are read from the folder each time.
+    const saved = JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).recents as Array<Record<string, unknown>>;
+    expect(saved.find((r) => r.dir === dir)).toMatchObject({ editsWaiting: true });
+    expect(saved.find((r) => r.dir === dir)).not.toHaveProperty('openTasks');
+    vi.resetModules();
+    settings = await import('../../src/main/settings');
+    expect(await card(dir)).toMatchObject({ editsWaiting: true });
+    // Opened again, it says so until it is closed; a close that doesn't know keeps it, one that does says it.
+    await settings.addRecent(dir, 'Client', 'p1');
+    expect(await card(dir)).toMatchObject({ editsWaiting: true });
+    await settings.renameRecent(dir, 'Client', null);
+    expect(await card(dir)).toMatchObject({ editsWaiting: true });
+    await settings.renameRecent(dir, 'Client', false);
+    expect(await card(dir)).not.toHaveProperty('editsWaiting');
+    // Another project opened in its folder isn't taken to have them.
+    await settings.renameRecent(dir, 'Client', true);
+    await settings.addRecent(dir, 'Other', 'p9');
+    expect(await card(dir)).not.toHaveProperty('editsWaiting');
+  });
+
+  it('says nothing of a project whose folder has gone', async () => {
+    const settings = await import('../../src/main/settings');
+    const dir = site('gone', { tasks: { schemaVersion: 1, items: [task('aaaa', false)] } });
+    await settings.addRecent(dir, 'Gone', 'p1');
+    await settings.renameRecent(dir, 'Gone', true);
+    rmSync(dir, { recursive: true, force: true });
+    const card = (await settings.recents()).find((r) => r.dir === dir)!;
+    expect(card.missing).toBe(true);
+    expect(recentStatus(card)).toEqual([]);
+  });
+
+  it('says them on the card as the toolbar does', () => {
+    expect(recentStatus({ editsWaiting: true, openTasks: 1, openNotes: 3 }).map((b) => b.text)).toEqual([
+      'Edits waiting',
+      '1 task to do',
+      '3 notes open'
+    ]);
+    expect(recentStatus({ openTasks: 2, openNotes: 1 }).map((b) => b.text)).toEqual(['2 tasks to do', '1 note open']);
+    expect(recentStatus({})).toEqual([]);
+  });
+});

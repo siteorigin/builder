@@ -3994,11 +3994,7 @@ export class ExportCoordinator {
         print: sent.print,
         authored: sent.authored,
         // Sent again, the delivery keeps where History stood as it was first taken, as it keeps its time.
-        ...(again && old!.history !== undefined
-          ? { history: old!.history }
-          : sent.history !== undefined
-            ? { history: sent.history }
-            : {}),
+        ...(again && old!.history !== undefined ? { history: old!.history } : sent.history !== undefined ? { history: sent.history } : {}),
         ...(listed ? {} : { unlisted: true as const })
       };
       return { ...records, [slot]: record };

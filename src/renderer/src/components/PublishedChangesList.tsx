@@ -49,10 +49,13 @@ export function PublishedChangesList({
   const shown = all ? parts : parts.slice(0, SHOWN);
   const more = parts.length - shown.length;
   return (
-    <section className={`published-changes${className ? ` ${className}` : ''}`} aria-labelledby={`${id}-title`} data-testid="published-changes">
+    <section
+      className={`published-changes${className ? ` ${className}` : ''}`}
+      aria-labelledby={`${id}-title`}
+      data-testid="published-changes"
+    >
       <h3 id={`${id}-title`} className="published-changes-title">
-        Changed since the last publish
-        <span className="published-changes-count">{parts.length}</span>
+        Changed since the last publish <span className="published-changes-count">{parts.length}</span>
       </h3>
       <ul className="published-changes-list" id={`${id}-list`}>
         {shown.map((p) => (
@@ -73,12 +76,20 @@ export function PublishedChangesList({
               <span className="published-changes-name">{p.label}</span>
             )}
             <span className="published-changes-kind">{p.kind}</span>
-            {p.change && <span className={`badge${p.change === 'removed' ? ' red' : ' green'}`}>{p.change === 'new' ? 'New' : 'Removed'}</span>}
+            {p.change && (
+              <span className={`badge${p.change === 'removed' ? ' red' : ' green'}`}>{p.change === 'new' ? 'New' : 'Removed'}</span>
+            )}
           </li>
         ))}
       </ul>
       {(more > 0 || all) && parts.length > SHOWN && (
-        <button type="button" className="link-btn published-changes-more" aria-controls={`${id}-list`} aria-expanded={all} onClick={() => setAll(!all)}>
+        <button
+          type="button"
+          className="link-btn published-changes-more"
+          aria-controls={`${id}-list`}
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
           {all ? 'Show fewer' : `Show ${more} more`}
         </button>
       )}

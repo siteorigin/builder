@@ -36,7 +36,8 @@ export async function openWork(dir: string): Promise<OpenWork> {
     readJson(join(dir, TASKS_FILE), MAX_TASKS_BYTES),
     readJson(join(dir, '.siteorigin', 'notes.json'), MAX_NOTES_FILE_BYTES)
   ]);
-  const open = tasksDoc !== undefined && tasksDocProblem(tasksDoc) === null ? (tasksDoc as ProjectTasksDoc).items.filter((t) => !t.done) : [];
+  const open =
+    tasksDoc !== undefined && tasksDocProblem(tasksDoc) === null ? (tasksDoc as ProjectTasksDoc).items.filter((t) => !t.done) : [];
   const tasked = new Set(open.flatMap((t) => (t.sourceNoteId === undefined ? [] : [t.sourceNoteId])));
   const notes = NOTES_FILE.safeParse(notesDoc);
   return {

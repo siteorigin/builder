@@ -2,11 +2,7 @@ import type { PublishedChanges, PublishStatus } from '@shared/api';
 
 /** Where a changed part of the website leads in the editor: a page, a post, Site settings or Site styles; or nowhere. */
 export type ChangedPartTarget =
-  | { kind: 'page'; pageId: string }
-  | { kind: 'entry'; entryId: string }
-  | { kind: 'site' }
-  | { kind: 'styles' }
-  | null;
+  { kind: 'page'; pageId: string } | { kind: 'entry'; entryId: string } | { kind: 'site' } | { kind: 'styles' } | null;
 
 /** One line of what changed since the last publish (#5310): what it is called, whether it is new or gone, and where it leads. */
 export interface ChangedPart {
@@ -25,7 +21,8 @@ const named = (title: string, fallback: string) => title.trim() || fallback;
  * pages share, then its hand-written files. Something removed leads nowhere: it is gone from the website.
  */
 export function changedParts(changes: PublishedChanges): ChangedPart[] {
-  const change = (p: { added?: true; removed?: true }) => (p.removed ? { change: 'removed' as const } : p.added ? { change: 'new' as const } : {});
+  const change = (p: { added?: true; removed?: true }) =>
+    p.removed ? { change: 'removed' as const } : p.added ? { change: 'new' as const } : {};
   const out: ChangedPart[] = [];
   for (const p of changes.pages)
     out.push({
@@ -64,7 +61,12 @@ export function changedParts(changes: PublishedChanges): ChangedPart[] {
         out.push({ key: `component:${part.id}`, label: named(part.name, 'Untitled component'), kind: 'Component', target: null });
         break;
       case 'collection':
-        out.push({ key: `collection:${part.id}`, label: named(part.name, 'Untitled collection'), kind: 'Collection settings', target: null });
+        out.push({
+          key: `collection:${part.id}`,
+          label: named(part.name, 'Untitled collection'),
+          kind: 'Collection settings',
+          target: null
+        });
         break;
       case 'endpoint':
         out.push({ key: `endpoint:${part.route}`, label: part.route, kind: 'API endpoint', ...change(part), target: null });

@@ -236,7 +236,9 @@ export function publishStatus(
     const found = unexportedChanges(then.print, printNow());
     const handEdited = then.authored !== null && authored !== null && then.authored !== authored;
     const changes =
-      found || handEdited ? { ...(found ?? { pages: [], entries: [], shared: [] }), ...(handEdited ? { authored: true as const } : {}) } : null;
+      found || handEdited
+        ? { ...(found ?? { pages: [], entries: [], shared: [] }), ...(handEdited ? { authored: true as const } : {}) }
+        : null;
     return { ...(changes ? { changes } : {}), ...(then.history !== undefined ? { history: then.history } : {}) };
   };
   const ofHost = (k: ReturnType<typeof known>) => {

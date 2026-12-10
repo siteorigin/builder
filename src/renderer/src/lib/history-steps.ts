@@ -134,10 +134,7 @@ export function guestUndo(
  * gone from History since, its redo dropped by a newer change). A change made again after it was taken, as one keeps
  * being typed, holds edits that weren't published: it counts as newer.
  */
-export function publishedBoundary(
-  entries: readonly Entry[],
-  at: { id: string; revision: number } | null | undefined
-): number | null {
+export function publishedBoundary(entries: readonly Entry[], at: { id: string; revision: number } | null | undefined): number | null {
   if (at === undefined) return null;
   if (at === null) return -1;
   const i = entries.findIndex((e) => e.id === at.id);

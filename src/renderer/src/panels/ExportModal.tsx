@@ -3248,7 +3248,11 @@ export function ExportModal() {
               panel: () => (
                 <>
                   {sincePublish && !locked && (
-                    <PublishedChangesList changes={sincePublish} onOpen={() => setState({ modal: null })} className="export-published-changes" />
+                    <PublishedChangesList
+                      changes={sincePublish}
+                      onOpen={() => setState({ modal: null })}
+                      className="export-published-changes"
+                    />
                   )}
                   <PublishPanel
                     hosting={hosting}

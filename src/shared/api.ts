@@ -2049,7 +2049,7 @@ export type UnexportedSharedPart =
   | { kind: 'endpoint'; route: string; added?: true; removed?: true };
 
 /** The project's bound publishing target and how the project stands against its last publish there (#2649). */
-export interface PublishStatus {
+export interface PublishStatus extends PublishedSince {
   /** Up to date, changes since the last publish (or one that may not have arrived), or nothing published to it yet. */
   state: 'live' | 'changes' | 'never';
   by: 'host' | 'git';
