@@ -258,11 +258,11 @@ export function createStartupChat(deps: StartupChatDeps) {
     if (model.leavesComputer && messages.some((m, i) => i >= covered && m.role === 'assistant' && !m.model.leavesComputer)) {
       if (!(asked && asked.runId === run.share && asked.messages === messages && sameModel(asked.model, model))) {
         asked = { runId: run.id, model, messages };
-        const server = remoteServerHost(model.localServer);
-        const where = server ? `${model.label} on ${server}` : model.label;
+        // A server elsewhere by its whole address: two on one machine may offer one model.
+        const where = remoteServerHost(model.localServer) ? `${model.label} at ${model.localServer}` : model.label;
         return fail(run, {
           code: 'share',
-          message: `Earlier messages in this chat stayed on this computer. Sending this one to ${where} sends them there too.`
+          message: `Earlier messages in this chat stayed on this computer. If this one goes to ${where}, they can go there too, with it or with a later message.`
         });
       }
       asked = null;

@@ -714,11 +714,20 @@ describe('the model a startup chat run goes to', () => {
     const first = { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' };
     const asked = await started(h.chat, 'More', first);
     const refused = await h.ended(asked);
-    expect(refused).toMatchObject({ type: 'failed', error: { code: 'share', message: expect.stringContaining('10.0.0.5:8080') } });
-    expect((await h.ended(await started(h.chat, 'More', first, asked))).type).toBe('answer');
-    // The same model on another server has not been agreed to.
-    const second = await h.ended(await started(h.chat, 'More', { ...first, localServer: 'http://10.0.0.6:8080/v1' }));
-    expect(second).toMatchObject({ type: 'failed', error: { code: 'share', message: expect.stringContaining('10.0.0.6:8080') } });
+    expect(refused).toMatchObject({
+      type: 'failed',
+      error: { code: 'share', message: expect.stringContaining('http://10.0.0.5:8080/v1') }
+    });
+    // An agreement to this server doesn't reach the same model on another one, nor the other way round.
+    const other = { ...first, localServer: 'http://10.0.0.5:8080/team/v1' };
+    const moved = await h.ended(await started(h.chat, 'More', other, asked));
+    expect(moved).toMatchObject({ type: 'failed', error: { code: 'share', message: expect.stringContaining('/team/v1') } });
+    expect(adapter.requests).toHaveLength(1);
+    const back = await started(h.chat, 'More', first);
+    await h.ended(back);
+    expect((await h.ended(await started(h.chat, 'More', first, back))).type).toBe('answer');
+    const second = await h.ended(await started(h.chat, 'More', other));
+    expect(second).toMatchObject({ type: 'failed', error: { code: 'share' } });
   });
 
   it('takes an agreement only for the conversation it was given in', async () => {
@@ -1171,6 +1180,9 @@ describe('the startup chat’s IPC contract', () => {
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model }])).toHaveLength(1);
     expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toEqual([
       { text: 'A blog', shareHistory: 'run-1' }
+    ]);
+    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model: 'automatic', shareHistory: 'run-1' }])).toEqual([
+      { text: 'A blog', model: 'automatic', shareHistory: 'run-1' }
     ]);
     for (const bad of [
       [],
