@@ -240,7 +240,10 @@ describe('a catalogue kit’s covers', () => {
 describe('an installed kit’s own covers (#5301)', () => {
   const file = (page: string, viewport: 'desktop' | 'phone', variation?: string) =>
     `covers/${viewport}${variation ? '-style' : ''}.shop.${page}${variation ? `.${variation}` : ''}.webp`;
-  const own = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({ ...cover(page, viewport, variation), file: file(page, viewport, variation) });
+  const own = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({
+    ...cover(page, viewport, variation),
+    file: file(page, viewport, variation)
+  });
   // Its release carries covers of every page in its own style and in Night, and none in Mono.
   const kit = {
     id: 'shop',
@@ -280,7 +283,16 @@ describe('an installed kit’s own covers (#5301)', () => {
         }))
       )
     ),
-    renders: [{ ...cover('start', 'desktop'), height: 4000, kit: 'shop', url: 'https://themes.example/full.webp', size: 1, sha256: sha('start', 'full') }]
+    renders: [
+      {
+        ...cover('start', 'desktop'),
+        height: 4000,
+        kit: 'shop',
+        url: 'https://themes.example/full.webp',
+        size: 1,
+        sha256: sha('start', 'full')
+      }
+    ]
   };
 
   it('pictures an installed kit by the covers its release carries, Home first, with no catalogue to ask', () => {

@@ -17,7 +17,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
-import { coverSourceKey, installedKitCovers, leadCover, withFirstScreens, type KitCoverSource, type StageDevice } from '@catalogue/kit-covers';
+import {
+  coverSourceKey,
+  installedKitCovers,
+  leadCover,
+  withFirstScreens,
+  type KitCoverSource,
+  type StageDevice
+} from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
@@ -85,11 +92,7 @@ interface CoverProps {
  * `priority` say (useCatalogueImage), or the installed release's own file, read from main at once (usePackPreviewState),
  * whose Try again has nothing to ask again, since the release's files never change.
  */
-function useCoverImage(
-  source: KitCoverSource,
-  active: boolean | null,
-  priority: 'gallery' | 'open'
-): CoverState & { retry?: () => void } {
+function useCoverImage(source: KitCoverSource, active: boolean | null, priority: 'gallery' | 'open'): CoverState & { retry?: () => void } {
   const sha256 = 'sha256' in source ? source.sha256 : null;
   const file = 'sha256' in source ? null : source;
   const catalogue = useCatalogueImage(sha256, sha256 ? active : false, priority);
