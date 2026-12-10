@@ -1896,15 +1896,9 @@ function sharedRouteClasses(state: ProjectState): string[] {
     for (const key of own) trees.set(key, (trees.get(key) ?? 0) + 1);
   };
   for (const { tree } of treeOwners(state)) count(new Set(Object.values(tree.nodes).flatMap((n) => (n ? nodeClassKeys(n) : []))));
-  // The classes a design hands the parts of a code component it places (nestedOverrideClass), on every page it shows on:
-  // a page's placement whose ID spells one out shares it.
-  const nested = new Set<string>();
-  for (const def of sortedDefs(state)) {
-    if (def.kind !== 'managed' || !def.tree?.nodes || typeof def.tree.nodes !== 'object') continue;
-    for (const n of Object.values(def.tree.nodes))
-      if (n?.kind === 'instance') for (const partId of Object.keys(n.overrides ?? {})) nested.add(nestedOverrideClass(def, n.id, partId));
-  }
-  count(nested);
+  // The classes definitions put on the page, wherever they are placed, that read as a page's own can: a page's
+  // placement or element whose ID spells one out shares it.
+  count(new Set(once(state, 'definitionPageClasses', definitionPageClasses)));
   return [...trees].flatMap(([key, n]) => (n > 1 ? [key] : [])).sort();
 }
 
@@ -1914,6 +1908,36 @@ function sharedRouteClasses(state: ProjectState): string[] {
  */
 function once<T>(state: ProjectState, name: string, compute: (state: ProjectState) => T): T {
   return isTracked(state) ? derived(state, name, compute) : perRun(state, name, compute);
+}
+
+/** The namespaces a page's own classes are in (pageNodeClass and overrideClass). */
+const PAGE_CLASS = /\bso-[no]-[A-Za-z0-9_-]+/g;
+
+/**
+ * The classes in a page's namespaces that a definition puts on what it renders, wherever it is placed: a design's
+ * element and option classes (a definition's ID can begin `n.` or `o.`), the classes it hands the parts of code it
+ * places (nestedOverrideClass), and any a code component's own source writes out, a design's converted to code among
+ * them.
+ */
+function definitionPageClasses(state: ProjectState): string[] {
+  const out = new Set<string>();
+  const add = (cls: string) => {
+    if (/^so-[no]-[A-Za-z0-9_-]+$/.test(cls)) out.add(cls);
+  };
+  for (const def of sortedDefs(state)) {
+    if (def.kind === 'code') {
+      if (typeof def.source === 'string') for (const m of def.source.matchAll(PAGE_CLASS)) out.add(m[0]);
+      continue;
+    }
+    if (def.kind !== 'managed' || !def.tree?.nodes || typeof def.tree.nodes !== 'object') continue;
+    for (const n of Object.values(def.tree.nodes)) {
+      if (!n) continue;
+      add(nodeClass(def, n.id));
+      if (n.kind === 'instance') for (const partId of Object.keys(n.overrides ?? {})) add(nestedOverrideClass(def, n.id, partId));
+    }
+    for (const [axis, a] of axesOf(def)) for (const option of Object.keys(a.options)) add(variantClass(def, axis, option));
+  }
+  return [...out].sort();
 }
 
 /** Whether a node's rules stay in the website's site.css, as one of a class another tree's node shares. */

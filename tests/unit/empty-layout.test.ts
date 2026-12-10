@@ -286,14 +286,22 @@ describe('a change only the editor’s variant shows, in a project the preview r
     const file = join(dir, HOME);
     const long = new Date('2001-01-01T00:00:00Z');
     utimesSync(file, long, long);
-    const refused = vi.spyOn(fsp, 'utimes').mockRejectedValueOnce(Object.assign(new Error('not permitted'), { code: 'EPERM' }));
+    // The page's file refuses its first touch. The editor's site.css changes as well, while the website's does not (the
+    // page's rules are in its own stylesheet, #5314), so that file is touched too, and lets it.
+    const real = fsp.utimes.bind(fsp);
+    const isHome = (p: unknown) => String(p).split('\\').join('/').endsWith(`/${HOME}`);
+    let refusals = 0;
+    const refused = vi.spyOn(fsp, 'utimes').mockImplementation(async (p, atime, mtime) => {
+      if (isHome(p) && refusals++ === 0) throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+      return real(p, atime, mtime);
+    });
     try {
       const r = await session.apply(
         { operations: [{ type: 'node.setStyle', owner, nodeId: ids.grid, scope: 'base', property: 'layout', value: 'row' }] },
         { label: 'Arrange' }
       );
       expect(r.ok).toBe(true);
-      expect(refused).toHaveBeenCalledTimes(1);
+      expect(refused.mock.calls.filter(([p]) => isHome(p))).toHaveLength(1);
       expect(statSync(file).mtimeMs).toBe(long.getTime());
     } finally {
       refused.mockRestore();

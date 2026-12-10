@@ -307,6 +307,19 @@ describe('route stylesheets on the website (#5314)', () => {
     expectPaired(files);
   });
 
+  it("keeps in site.css the rules of a page's element whose class a code component's own source writes out", () => {
+    const s = site();
+    const badge = labelled(s);
+    badge.source = '<p class="so-n-n_aboutbox">Badge</p>\n';
+    s.site.shell.header.nodes.n_badge = { id: 'n_badge', kind: 'instance', definitionId: badge.id, props: {} } as unknown as InstanceNode;
+    s.site.shell.header.rootIds.push('n_badge');
+    const files = generateProject(s);
+    expect(files.get(SITE_CSS)).toContain('.so-n-n_aboutbox {');
+    // About has no rule of its own left, so no stylesheet, and Home keeps its own.
+    expect(routeSheets(files)).toEqual([routeCssFile({ kind: 'page', id: s.site.homePageId })]);
+    expectPaired(files);
+  });
+
   it("registers in site.css the paint variables a page's own stylesheet sets", () => {
     const s = applyOperations(site(), [
       style(page(ABOUT), 'n_aboutbox', 'backgroundImage', {

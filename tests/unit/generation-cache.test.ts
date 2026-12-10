@@ -122,7 +122,7 @@ describe('incremental generation (#183)', () => {
     // The page stylesheet differs between the clean and the instrumented run, so each makes its own. The website's
     // keeps the page's own rules in a stylesheet of the page's route (#5314), made again with it.
     expect(check(s, cache)).toEqual({
-      clean: [`site.css#clean`, `route-css:page:${about}#clean`, `page:${about}#clean`],
+      clean: [`site.css#clean`, `page:${about}#clean`, `route-css:page:${about}#clean`],
       dev: [`site.css#dev`, `page:${about}#dev`]
     });
 

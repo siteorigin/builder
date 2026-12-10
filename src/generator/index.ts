@@ -525,36 +525,53 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
   // On the website of a site with no Custom CSS, each page, and each collection layout, has its own rules in a
-  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss), written beside them while
-  // it has rules: the same answer the module reads, from the same function. Its key is its owner's, so a change to one
-  // page's styles makes that page's stylesheet again and no other.
-  const sheetsSeen = new Set<string>();
-  const routeSheet = (owner: RouteStyleOwner) => {
-    const key = `route-css:${owner.kind}:${owner.id}${mode}`;
-    if (opts.instrument || sheetsSeen.has(key) || !splitsRouteCss(state)) return;
-    sheetsSeen.add(key);
-    const css = file(key, (s) => generateRouteCss(s, owner));
-    if (css) files.set(routeCssFile(owner), css);
+  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss). It is written while it has
+  // rules (the same answer the module reads, from the same function) and a route module written here still imports it:
+  // never where an archive page took over the address of the only page or entry importing it. Its key is its owner's,
+  // so a change to one page's styles makes that page's stylesheet again and no other.
+  const splits = !opts.instrument && splitsRouteCss(state);
+  const sheets = new Map<string, { css: string; importers: Set<string> }>();
+  const sheetOf = new Map<string, string>();
+  /** Writes a route's module, made for `owner` (and importing its stylesheet, when it has one), or for none. */
+  const routeModule = (path: string, content: string, owner?: RouteStyleOwner) => {
+    files.set(path, content);
+    const before = sheetOf.get(path);
+    if (before) sheets.get(before)!.importers.delete(path);
+    sheetOf.delete(path);
+    if (!splits || !owner) return;
+    const sheet = routeCssFile(owner);
+    let made = sheets.get(sheet);
+    if (!made)
+      sheets.set(
+        sheet,
+        (made = { css: file(`route-css:${owner.kind}:${owner.id}${mode}`, (s) => generateRouteCss(s, owner)), importers: new Set() })
+      );
+    if (!made.css) return;
+    made.importers.add(path);
+    sheetOf.set(path, sheet);
   };
-  // A page whose address an archive page takes (see below) is never the route's module, nor is its stylesheet written.
-  const displaced = new Set(archivePages(state).map(({ route }) => archiveFile(route)));
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
     if (!page) continue;
-    if (!holding && !displaced.has(pageFile(page))) routeSheet({ kind: 'page', id });
-    files.set(
-      pageFile(page),
-      holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))
-    );
+    if (holding) routeModule(pageFile(page), generateHoldingPage(state, 'home'));
+    else
+      routeModule(
+        pageFile(page),
+        file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)),
+        { kind: 'page', id }
+      );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
   for (const { collection, entry, route } of siteEntries(state)) {
     const cid = collection.settings.id;
-    routeSheet({ kind: 'template', id: cid });
-    files.set(
+    routeModule(
       entryFile(route),
-      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts))
+      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)),
+      {
+        kind: 'template',
+        id: cid
+      }
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
@@ -563,7 +580,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     const rule = { query, hash, temporary };
     const said = redirectSaid({ query, hash, temporary });
     if (page)
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:${page.id}:${said}${from}`, (s) => generateRedirect(s, from, s.pages[page.id], rule))
       );
@@ -571,7 +588,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
       const cid = entry.collection.settings.id;
       const eid = entry.entry.id;
       // The entry's address is read from the tracked state, so a later rename of the entry makes this file again.
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:${cid}:${eid}:${said}${from}`, (s) =>
           generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! }, rule)
@@ -580,7 +597,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
     else
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:to:${said}${from}:${to}`, (s) =>
           isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule)
@@ -595,12 +612,13 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   for (const { collectionId, route } of archivePages(state)) {
     archived.add(archiveFile(route));
     const layout = hasArchiveLayout(state.collections[collectionId].settings);
-    if (layout) routeSheet({ kind: 'archive', id: collectionId });
-    files.set(
+    routeModule(
       archiveFile(route),
-      file(`archive:${collectionId}:${route}${layout ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts))
+      file(`archive:${collectionId}:${route}${layout ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts)),
+      layout ? { kind: 'archive', id: collectionId } : undefined
     );
   }
+  for (const [path, { css, importers }] of sheets) if (importers.size) files.set(path, css);
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see
   // generateRedirectModule); a static host reads the same moves from its rules (./host-redirects). Not where an
   // archive page took the address over.
