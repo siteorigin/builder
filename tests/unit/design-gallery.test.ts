@@ -16,7 +16,6 @@ import {
   chosenDesignTheme,
   designThemes,
   filterGallery,
-  GALLERY_SEARCH_MIN,
   GALLERY_SHOWCASE_MAX,
   GALLERY_THEME_FILTER_MIN,
   galleryControls,
@@ -25,6 +24,7 @@ import {
   gallerySiteTypes,
   galleryThemes,
   installedCounts,
+  rankGallery,
   searchDesignThemes,
   themeContentFacts,
   type Design
@@ -238,6 +238,31 @@ describe('New project gallery', () => {
     expect(filterGallery(designs, { query: 'seaside' })).toEqual([]);
   });
 
+  it('ranks a search by how closely each design holds it, finds kinds of site by their words, and never a theme’s blurb', () => {
+    const designs = galleryDesigns(designThemes([installed, available]));
+    // "art" is the Gallery's own tag, and only in the name of one of Foundation's fonts: the Gallery comes first, though
+    // Foundation's designs come before it in the gallery's order.
+    const art = filterGallery(designs, { query: 'art' });
+    expect(art[0].kit.id).toBe('gallery');
+    expect(art.slice(1).every((d) => d.theme.id === 'foundation')).toBe(true);
+    expect(rankGallery(designs, 'art')[0].kit.id).toBe('gallery');
+    // A name beats a tag, a tag a description; ties keep the order they came in, and no query keeps it all.
+    const gallery = designs.find((d) => d.kit.id === 'gallery')!;
+    const cafe = designs.find((d) => d.kit.id === 'cafe')!;
+    const named = { ...gallery, kit: { ...gallery.kit, name: 'Menus', tags: [] } };
+    const tagged = { ...cafe, kit: { ...cafe.kit, tags: ['menus'], description: '' } };
+    const described = { ...cafe, kit: { ...cafe.kit, id: 'other', tags: [] } };
+    expect(rankGallery([described, tagged, named], 'menus').map((d) => d.kit.name)).toEqual(['Menus', 'Café', 'Café']);
+    expect(rankGallery([described, tagged, named], 'menus')[1]).toBe(tagged);
+    expect(rankGallery([described, tagged], '')).toEqual([described, tagged]);
+    // A kind of site is found by the words it is shown by.
+    const words = (t: string) => (t === 'hospitality' ? 'Restaurants, cafés and venues' : t);
+    expect(filterGallery(designs, { query: 'restaurants', typeLabel: words }).map((d) => d.kit.id)).toEqual(['cafe']);
+    expect(filterGallery(designs, { query: 'restaurants' })).toEqual([]);
+    // A theme's description is about all its designs at once, so it finds none of them.
+    expect(filterGallery(designs, { theme: 'harbor', query: 'calm' })).toEqual([]);
+  });
+
   it('makes a blank site from an installed theme first, another than the open one for a redesign, and else from the catalogue', () => {
     const both = designThemes([installed, available]);
     expect(blankTheme(both)?.id).toBe('foundation');
@@ -291,28 +316,29 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
   const foundationDesigns = galleryDesigns(designThemes([installed]));
   const many = manyDesigns();
 
-  it('holds its thresholds where the issue set them: a showcase of four, a search from nine, a theme filter from two', () => {
-    expect([GALLERY_SHOWCASE_MAX, GALLERY_SEARCH_MIN, GALLERY_THEME_FILTER_MIN]).toEqual([4, 9, 2]);
-    expect(galleryControls(many.slice(0, 8)).search).toBe(false);
-    expect(galleryControls(many.slice(0, 9)).search).toBe(true);
+  it('holds its thresholds: a showcase of three, a search at any number of designs, a theme filter from two themes', () => {
+    expect([GALLERY_SHOWCASE_MAX, GALLERY_THEME_FILTER_MIN]).toEqual([3, 2]);
+    expect(galleryControls([]).search).toBe(false);
+    expect(galleryControls(many.slice(0, 1)).search).toBe(true);
   });
 
-  it('shows a handful of designs as a showcase, with no control that has nothing to narrow', () => {
+  it('shows a handful of designs as a showcase, searchable, with no kinds of site to narrow them by', () => {
     expect(foundationDesigns.length).toBeLessThanOrEqual(GALLERY_SHOWCASE_MAX);
-    expect(galleryControls(foundationDesigns)).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
-    // Even kinds of site that would narrow them, from two themes: a few designs are read faster than filtered.
-    const few = galleryDesigns(designThemes([available])).concat(foundationDesigns.slice(0, 2));
+    expect(galleryControls(foundationDesigns)).toEqual({ layout: 'showcase', types: false, search: true, themes: false });
+    // Even kinds of site that would narrow them: a few designs are read faster than filtered. Two themes still offer
+    // the theme filter, so a search across them can be kept to one.
+    const few = galleryDesigns(designThemes([available])).concat(foundationDesigns.slice(0, 1));
     expect(few.length).toBe(GALLERY_SHOWCASE_MAX);
     expect(gallerySiteTypes(few).length).toBeGreaterThan(1);
-    expect(galleryControls(few)).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
+    expect(galleryControls(few)).toEqual({ layout: 'showcase', types: false, search: true, themes: true });
     expect(galleryControls([])).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
   });
 
   it('moves to a grid past the showcase, and offers each control once it has something to do', () => {
-    // One more than a showcase, from two themes: a grid, filtered by kind of site and theme, with nothing to search.
+    // More than a showcase, from two themes: a grid, searched, and filtered by kind of site and theme.
     const five = galleryDesigns(designThemes([installed, available]));
-    expect(five.length).toBe(GALLERY_SHOWCASE_MAX + 1);
-    expect(galleryControls(five)).toEqual({ layout: 'grid', types: true, search: false, themes: true });
+    expect(five.length).toBeGreaterThan(GALLERY_SHOWCASE_MAX);
+    expect(galleryControls(five)).toEqual({ layout: 'grid', types: true, search: true, themes: true });
     // A kind of site every design is for narrows nothing, and isn't offered; one that is for some of them alone is.
     const alike = many.slice(0, GALLERY_SHOWCASE_MAX + 1).map((d) => ({ ...d, kit: { ...d.kit, siteTypes: ['business' as const] } }));
     expect(galleryFilterTypes(alike)).toEqual([]);
@@ -322,9 +348,7 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     expect(galleryControls(one).types).toBe(true);
     // Another theme's designs alone don't make a theme filter.
     expect(galleryControls(foundationDesigns.concat(foundationDesigns, foundationDesigns)).themes).toBe(false);
-    // A search from GALLERY_SEARCH_MIN designs, a theme filter from GALLERY_THEME_FILTER_MIN themes.
-    expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN - 1)).search).toBe(false);
-    expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN)).search).toBe(true);
+    // A theme filter from GALLERY_THEME_FILTER_MIN themes.
     const fromThemes = (n: number) => many.filter((d) => galleryThemes(many).slice(0, n).includes(d.theme));
     expect(galleryControls(fromThemes(GALLERY_THEME_FILTER_MIN - 1)).themes).toBe(false);
     expect(galleryControls(fromThemes(GALLERY_THEME_FILTER_MIN)).themes).toBe(true);

@@ -24,14 +24,14 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Download, Info, LayoutTemplate, X } from 'lucide-react';
+import { ArrowLeft, Download, Info, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
 import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
-import { designKey, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
+import { GALLERY_SHOWCASE_MAX, designKey, rankGallery, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign, type DesignPick } from '../lib/design-gallery-state';
 import { DESIGN_SORTS, hasDesignDates, listedDesignKeys, newDesignKeys, sortDesigns, type DesignSort } from '../lib/design-order';
 import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
@@ -42,10 +42,24 @@ import { DesignGallery, DesignPreview, DownloadBlocked, galleryStart } from './D
 import { NewProjectModal } from './ProjectDialogs';
 import { Tooltip } from './Tooltip';
 import { claimDialogFocus, Spinner, useDialogFocus } from './ui';
+import { useI18n } from '../lib/i18n';
 import './ThemesView.css';
 
 /** What the gallery says when the design being looked at went (its theme removed, or the catalogue out of reach). */
 const LOST_DESIGN = 'The design you were looking at is no longer available.';
+
+/**
+ * What the gallery offers, in a sentence under its heading: how many designs from which themes, and what opening one
+ * shows, so three designs from one theme read as a deliberate choice and a catalogue of dozens says its size.
+ */
+export function galleryLede(designs: readonly Design[]): string {
+  const themes = [...new Map(designs.map((d) => [d.theme.id, d.theme.name])).values()];
+  const from = themes.length === 1 ? `the ${themes[0]} theme` : `${themes.length} themes`;
+  // A grid's tools say how many designs there are, so its lede doesn't, and keeps to one line over them.
+  if (designs.length > GALLERY_SHOWCASE_MAX) return `Designs from ${from}. Open one to see its pages in each of its styles.`;
+  const count = designs.length === 1 ? '1 design' : `${designs.length} designs`;
+  return `${count} from ${from}, ready to make your own. Open one to see its pages on a desktop and a phone, in each of its styles.`;
+}
 
 /** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
 const kitless = (t: DesignTheme) => t.kits.length === 0;
@@ -114,7 +128,13 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     if (!checking && sortGone) setSort('featured');
   }, [checking, sortGone]);
   const sort = sortGone ? 'featured' : chosenSort;
-  const ordered = useMemo(() => sortDesigns(found, sort, discovery), [found, sort, discovery]);
+  // A search puts the designs it names first in the Featured order; an order chosen by hand (by name, newest first) is
+  // kept as chosen.
+  const { t } = useI18n('welcome');
+  const ordered = useMemo(() => {
+    const sorted = sortDesigns(found, sort, discovery);
+    return sort === 'featured' ? rankGallery(sorted, gallery.query, (id) => t(`siteType.${id}`)) : sorted;
+  }, [found, sort, discovery, gallery.query, t]);
   // The designs seen as the view opened: what marks a design New for as long as it is open (#5149). Whether one appeared
   // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
   const [seenBefore] = useState(seenDesigns);
@@ -289,21 +309,10 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         installable={shown.theme.choice.kind === 'available'}
         barClassName="themes-bar drag"
         oneRow
-        actions={{
-          leading: (
-            <button type="button" className="btn themes-back" onClick={backToGallery}>
-              <ArrowLeft aria-hidden="true" />
-              {/* On a narrow window it says Back, and is still named Back to designs. */}
-              <span>
-                Back<span className="themes-back-more"> to designs</span>
-              </span>
-            </button>
-          ),
-          trailing: (
-            <>
-              {guest && !(offer && (offerRun || offerFailed)) && (
-                <span className="themes-foot-status field-hint">Leave the live session first to start a site of your own.</span>
-              )}
+        aside
+        asideActions={
+          offer && (
+            <div className="themes-offer">
               {offer && (offerRun || offerFailed) && (
                 <span className="themes-foot-status">
                   {offerRun ? (
@@ -334,7 +343,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
                 (offerRun ? (
                   <button
                     type="button"
-                    className="btn"
+                    className="btn btn-sm"
                     aria-label={`Cancel installing ${offer.theme.name}`}
                     aria-describedby={offerStatusId}
                     // The Install it took the place of, held down: one press, not a Cancel too.
@@ -347,16 +356,35 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
                 ) : (
                   <button
                     type="button"
-                    className="btn"
-                    aria-label={`${offerFailed ? 'Try again to install' : 'Install theme:'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
+                    className="btn btn-sm"
+                    // Named first by the words it shows, so it can be asked for by them, then what it installs.
+                    aria-label={`${offerFailed ? 'Try again' : 'Install theme only'}: ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
                     aria-describedby={offerFailed ? offerStatusId : undefined}
                     onKeyDown={oncePerPress}
                     onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
                   >
                     <Download aria-hidden="true" />
-                    {offerFailed ? 'Try again' : 'Install theme'}
+                    {offerFailed ? 'Try again' : 'Install theme only'}
                   </button>
                 ))}
+            </div>
+          )
+        }
+        actions={{
+          leading: (
+            <button type="button" className="btn themes-back" onClick={backToGallery}>
+              <ArrowLeft aria-hidden="true" />
+              {/* On a narrow window it says Back, and is still named Back to designs. */}
+              <span>
+                Back<span className="themes-back-more"> to designs</span>
+              </span>
+            </button>
+          ),
+          trailing: (
+            <>
+              {guest && !(offer && (offerRun || offerFailed)) && (
+                <span className="themes-foot-status field-hint">Leave the live session first to start a site of your own.</span>
+              )}
               <button
                 ref={startRef}
                 // Focus can land here from an install action that went under a held key: its repeats start nothing.
@@ -368,6 +396,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
               >
                 Start with this design
               </button>
+              <span className="themes-bar-rule" aria-hidden="true" />
               <Tooltip label="Close">
                 <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
                   <X />
@@ -393,6 +422,12 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   } else
     body = (
       <>
+        <header className="themes-head">
+          <h2 id={titleId} className="themes-title">
+            Themes
+          </h2>
+          {designs.length > 0 && <p className="themes-lede">{galleryLede(designs)}</p>}
+        </header>
         {lost && (
           <div className="scope-note info" role="status">
             <Info aria-hidden="true" />
@@ -437,7 +472,8 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         className="themes-view"
         role="dialog"
         aria-modal="true"
-        aria-label="Themes"
+        aria-labelledby={shown || waiting ? undefined : titleId}
+        aria-label={shown || waiting ? 'Themes' : undefined}
         data-step={waiting ? 'loading' : shown ? 'preview' : 'gallery'}
         aria-busy={!ready || (checking && !loaded) || undefined}
         onKeyDown={onKeyDown}
@@ -448,11 +484,8 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
           <div className="themes-stage">{body}</div>
         ) : (
           <>
-            <header className="themes-bar drag">
-              <LayoutTemplate className="themes-bar-icon" aria-hidden="true" />
-              <h2 id={titleId} className="themes-title">
-                Themes
-              </h2>
+            {/* The window's drag strip, holding Close: the view's title is the gallery's heading, on the cards' edge. */}
+            <header className="themes-bar themes-bar-plain drag">
               <Tooltip label="Close">
                 <button type="button" className="icon-btn no-drag" aria-label="Close" onClick={onClose}>
                   <X />

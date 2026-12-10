@@ -245,7 +245,7 @@ export function catalogueEntries(index: CatalogueIndex, app: AppCompatibility, n
 }
 
 /** Text folded for matching: lower case, without accents, and with runs of space as one. */
-function fold(text: string): string {
+export function fold(text: string): string {
   return text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').replace(/\s+/g, ' ').trim();
 }
 

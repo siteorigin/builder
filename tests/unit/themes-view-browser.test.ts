@@ -319,10 +319,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(box).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
     // What was under it can't be reached, by pointer, keyboard or screen reader.
     expect(await page.evaluate<boolean>(`document.getElementById('root').inert`)).toBe(true);
-    // A grid of a few designs from two themes: nothing to search, so focus starts on the first design.
+    // Its heading over the gallery names the dialog.
+    expect(await themes().locator('h2.themes-title').innerText()).toBe('Themes');
+    // A grid of a few designs from two themes, searched at any number (#5146): focus starts in the search.
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
-    await expect.poll(focused).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
-    expect(await page.getByRole('searchbox').count()).toBe(0);
+    await expect.poll(focused).toBe('Search designs');
+    expect(await page.getByRole('searchbox', { name: 'Search designs' }).count()).toBe(1);
     // The installed theme's kits, then the catalogue's.
     expect(await cards()).toEqual(expect.arrayContaining([...kitNames, 'Café', 'Gallery']));
     // The themes with no site kit, which make no card: the installed one says so, the other installs from here.
@@ -351,7 +353,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(() => plain.getByRole('alert').innerText()).toBe('Plain could not be installed: the download stopped.');
     await plain.getByRole('button', { name: 'Dismiss' }).click();
     await expect.poll(() => rows.count()).toBe(0);
-    await kinds.getByRole('button', { name: 'All designs' }).click();
+    await kinds.getByRole('button', { name: 'Any kind' }).click();
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
     // Tried again, and installed.
     await plain.getByRole('button', { name: 'Install Plain 1.2.0, a 2 KB download' }).click();
@@ -397,25 +399,29 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await themes().waitFor({ state: 'detached' });
   });
 
-  it('shows the installed theme’s few designs large, with what each is, and starts on the first', async () => {
+  it('shows the installed theme’s few designs large, with what each is, and starts on its search', async () => {
     await open({ installed: [foundation], catalogue: view([]) });
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
     expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
-    expect(await page.getByRole('searchbox').count()).toBe(0);
+    // A search at any number of designs (#5146), focus starting in it; no kind of site or theme to narrow them by.
+    expect(await page.getByRole('searchbox', { name: 'Search designs' }).count()).toBe(1);
+    await expect.poll(focused).toBe('Search designs');
     expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
-    // A few designs still sort (#5149): the installed theme's own, by name.
-    await page.getByRole('combobox', { name: 'Sort designs' }).selectOption({ label: 'Name' });
-    await expect.poll(cards).toEqual([...kitNames].sort((a, b) => a.localeCompare(b)));
-    await page.getByRole('combobox', { name: 'Sort designs' }).selectOption({ label: 'Featured' });
-    await expect.poll(focused).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
-    // Wider than the grid's cards, and each says what it is and that it is installed.
+    // A showcase of a few is read at a glance in the order it is offered (#5149): no sort, the installed theme's Featured.
+    expect(await page.getByRole('combobox', { name: 'Sort designs' }).count()).toBe(0);
+    expect(await cards()).toEqual(kitNames);
+    // Its lede says how many designs, from which theme.
+    expect(await page.locator('.themes-lede').innerText()).toMatch(
+      new RegExp(`^${kitNames.length === 1 ? '1 design' : `${kitNames.length} designs`} from the ${foundation.name} theme, `)
+    );
+    // Wider than the grid's cards, and each says what it is; every one is installed, so no badge says so on any.
     const widths = await page.evaluate<number[]>(
       `[...document.querySelectorAll('.design-card')].map((c) => c.getBoundingClientRect().width)`
     );
     for (const w of widths) expect(w).toBeGreaterThan(320);
     expect(await page.locator('.design-card .design-about').count()).toBe(kitNames.length);
-    expect(await page.locator('.design-card').filter({ hasText: 'Installed' }).count()).toBe(kitNames.length);
+    expect(await page.locator('.design-card .badge').count()).toBe(0);
   });
 
   it('opens a design’s preview, and Back or Escape returns to its card', async () => {
@@ -423,8 +429,13 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await card('Gallery').click();
     await expect.poll(focused).toBe('Gallery');
     expect(await page.getByRole('heading', { name: 'Gallery', level: 3 }).count()).toBe(1);
-    await page.getByText('Design details').click();
-    expect(await page.getByRole('radiogroup', { name: 'Style' }).count()).toBe(1);
+    // Beside the stage, open, never folded: its styles, the design, its theme, then the theme's other designs.
+    const aside = page.getByRole('complementary', { name: 'About Gallery' });
+    expect(await aside.locator('.np-aside-title').allInnerTexts()).toEqual(['Style', 'This design', 'Harbor theme', 'More from Harbor']);
+    expect(await page.getByRole('button', { name: 'Design details' }).count()).toBe(0);
+    expect(await aside.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').count()).toBe(2);
+    expect(await aside.locator('.np-preview-facts').first().innerText()).toBe('1 page: Home');
+    expect(await aside.getByText('Not installed yet: it downloads (2 KB) when you create your site.').count()).toBe(1);
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await expect.poll(focused).toBe('harbor\ngallery');
     // Escape steps back from a preview, and leaves the view open.
@@ -454,13 +465,23 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // The page on show: another is readied out of sight until it is drawn.
     const pane = page.locator('.kit-stage-layer:not([data-hidden]) .kit-stage-pane');
     await page.locator('.kit-stage-full').waitFor();
-    const whole = await page.evaluate<{ mode: string; width: number; bottom: number; scrolls: boolean }>(`(() => {
+    const whole = await page.evaluate<{
+      mode: string;
+      width: number;
+      right: number;
+      room: number;
+      bottom: number;
+      scrolls: boolean;
+    }>(`(() => {
       const el = document.querySelector('.kit-stage-pane');
       const r = el.getBoundingClientRect();
-      return { mode: el.dataset.mode, width: r.width, bottom: r.bottom, scrolls: el.scrollHeight > el.clientHeight * 3 };
+      const room = document.querySelector('.np-aside').getBoundingClientRect().left;
+      return { mode: el.dataset.mode, width: r.width, right: r.right, room, bottom: r.bottom, scrolls: el.scrollHeight > el.clientHeight * 3 };
     })()`);
     expect(whole).toMatchObject({ mode: 'scroll', scrolls: true });
-    expect(whole.width).toBeGreaterThan(1150);
+    // The room is the window beside the panel: the page takes nearly all of it, and none of the panel's.
+    expect(whole.right).toBeLessThanOrEqual(whole.room);
+    expect(whole.width).toBeGreaterThan(whole.room * 0.9);
     expect(whole.bottom).toBeLessThanOrEqual(800);
     expect(await pane.getAttribute('aria-label')).toBe('Home on a desktop, from top to bottom');
     // Scrolled to its foot, the page moves and the bar stays where it was.
@@ -523,7 +544,6 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
   it('starts with the design on New project’s naming step, back to the preview, and closes once the project is made', async () => {
     await open();
     await card('Café').click();
-    await page.getByText('Design details').click();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
     await page.getByRole('button', { name: 'Start with this design' }).click();
     const newProject = page.getByRole('dialog', { name: 'New project' });
@@ -590,7 +610,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const described = (await wedding.getAttribute('aria-describedby'))!.split(' ');
     expect(
       await page.evaluate<string>(`${JSON.stringify(described)}.map((id) => document.getElementById(id).textContent).join(' ')`)
-    ).toMatch(/^New /);
+    ).toMatch(/^New, /);
     // Every design of the catalogue's it showed is seen; the installed theme's own are not the catalogue's.
     const seen = () => page.evaluate<string[]>(`JSON.parse(localStorage.getItem('siteorigin.designsSeen') || 'null')`);
     await expect.poll(async () => (await seen())?.length).toBe(current.reduce((n, t) => n + t.releases[0].offers.siteKits.length, 0));
@@ -668,8 +688,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
   describe('installing the catalogue’s themes, which App settings left to the view (#5148)', () => {
     const tagged = (t: ThemeCatalogueEntry, tags: string[]) => ({ ...t, tags });
     const footer = () => page.locator('.themes-stage .np-stage-bar');
+    /** The design's theme in the panel beside the stage, where it installs on its own (#5148). */
+    const offer = () => page.locator('.themes-stage .np-aside-theme');
     const harborInstall = () =>
-      footer().getByRole('button', { name: 'Install theme: Harbor 1.2.0 without starting a site, a 2 KB download' });
+      offer().getByRole('button', { name: 'Install theme only: Harbor 1.2.0 without starting a site, a 2 KB download' });
 
     it('installs a design’s theme from its preview, a saved catalogue’s included, without starting a site', async () => {
       // A saved copy: no site starts from it until it is checked again, but its themes install as App settings' did.
@@ -682,9 +704,9 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       const [request] = (await calls('app.installCatalogueTheme'))[0].slice(1) as Array<Record<string, unknown>>;
       expect(request).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
       expect(request).not.toHaveProperty('update');
-      // Its progress and Cancel beside the actions while it runs.
-      await expect.poll(() => footer().getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
-      expect(await footer().getByRole('button', { name: 'Cancel installing Harbor' }).getAttribute('aria-describedby')).toBeTruthy();
+      // Its progress and Cancel in the theme's section while it runs.
+      await expect.poll(() => offer().getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
+      expect(await offer().getByRole('button', { name: 'Cancel installing Harbor' }).getAttribute('aria-describedby')).toBeTruthy();
       // Back in the gallery, where Harbor's cards say nothing of it, it is listed over them with its Cancel.
       await page.getByRole('button', { name: 'Back to designs' }).click();
       const installs = page.getByRole('region', { name: 'Theme installs' });
@@ -705,45 +727,47 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       // Tried again from the preview, and installed: no project is made.
       await card('Café').click();
       await harborInstall().click();
-      await footer().getByRole('button', { name: 'Cancel installing Harbor' }).waitFor();
+      await offer().getByRole('button', { name: 'Cancel installing Harbor' }).waitFor();
       await page.evaluate('window.__finishInstall()');
-      await footer().getByRole('status').waitFor({ state: 'detached' });
+      await offer().getByRole('status').waitFor({ state: 'detached' });
       expect(await calls('projects.create')).toEqual([]);
       expect(await themes().count()).toBe(1);
     });
 
-    it('says why an install from the preview failed beside the actions, with Try again', async () => {
+    it('says why an install from the preview failed in the theme’s section, with Try again', async () => {
       await open();
       await card('Gallery').click();
       await harborInstall().click();
-      await footer().getByRole('status').waitFor();
+      await offer().getByRole('status').waitFor();
       expect(await page.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
       await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
-      await expect.poll(() => footer().getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
+      await expect.poll(() => offer().getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
       expect(await page.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(false);
-      const again = footer().getByRole('button', { name: 'Try again to install Harbor 1.2.0 without starting a site, a 2 KB download' });
+      const again = offer().getByRole('button', { name: 'Try again: Harbor 1.2.0 without starting a site, a 2 KB download' });
       expect(await again.innerText()).toBe('Try again');
       // Try again asks for it again.
       await again.click();
       await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(2);
       await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
-      await footer().getByRole('alert').waitFor();
+      await offer().getByRole('alert').waitFor();
       // Enter held on Dismiss: it goes, focus moves on, and the key's repeats start nothing there.
-      await footer().getByRole('button', { name: 'Dismiss' }).focus();
+      await offer().getByRole('button', { name: 'Dismiss' }).focus();
       await page.keyboard.down('Enter');
-      await footer().getByRole('alert').waitFor({ state: 'detached' });
+      await offer().getByRole('alert').waitFor({ state: 'detached' });
       await expect.poll(focused).toBe('Start with this design');
       await page.keyboard.down('Enter');
       await page.keyboard.down('Enter');
       await page.keyboard.up('Enter');
       expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(0);
       await harborInstall().waitFor();
-      // An installed theme's preview offers no install.
+      // An installed theme's preview offers no install: its section says it is on this computer.
       await page.getByRole('button', { name: 'Back to designs' }).click();
       await card(kitNames[0]).click();
       await page.getByRole('button', { name: 'Start with this design' }).waitFor();
+      expect(await offer().getByText('Installed on this computer', { exact: true }).count()).toBe(1);
       expect(
-        await footer()
+        await page
+          .locator('.themes-stage')
           .getByRole('button', { name: /^Install / })
           .count()
       ).toBe(0);
@@ -759,7 +783,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await harborInstall().click();
       await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
       await page.evaluate('window.__finishInstall()');
-      await footer().getByRole('status').waitFor({ state: 'detached' });
+      await offer().getByRole('status').waitFor({ state: 'detached' });
       await page.evaluate(`window.__store.setState({ remote: { phase: 'idle', ended: null } })`);
       await expect.poll(() => start.isDisabled()).toBe(false);
       expect(await footer().innerText()).not.toContain('Leave the live session');

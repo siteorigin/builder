@@ -24,6 +24,7 @@ import {
   type DesignTheme
 } from './design-gallery';
 import { designDiscovery } from './design-order';
+import { useI18n } from './i18n';
 import { useProjectThemes } from './project-themes';
 
 /** What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
@@ -113,7 +114,11 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const query = controls.search ? typed : '';
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
-  const found = useMemo(() => filterGallery(designs, { type, theme, query }), [designs, type, theme, query]);
+  const { t } = useI18n('welcome');
+  const found = useMemo(
+    () => filterGallery(designs, { type, theme, query, typeLabel: (id) => t(`siteType.${id}`) }),
+    [designs, type, theme, query, t]
+  );
   const notice = offered?.notice ?? null;
 
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
@@ -146,9 +151,13 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const [variation, setVariation] = useState(design?.variation ?? '');
   const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
   const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
-  /** Opens a starting point; a variation belongs to the theme that offers it, so another theme starts on its own. */
+  /**
+   * Opens a starting point in the style its card pictures it in, its own: a style chosen for the design looked at
+   * before is that design's, not carried to the next one opened (moving between a theme's designs inside the preview
+   * keeps it, setPicked).
+   */
   const choose = (themeId: string, starter: StarterId) => {
-    if (picked?.themeId !== themeId) setVariation('');
+    setVariation('');
     setPicked({ themeId, starter });
   };
 

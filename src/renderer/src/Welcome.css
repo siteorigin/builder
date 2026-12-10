@@ -1561,10 +1561,14 @@
     margin-inline-end: -12px;
     color: var(--accent-text);
   }
+  /* Under the projects, a group of its own on the cards' edges: its heading starts where the cards do, at the size of
+     a section's heading, so See all designs never outweighs it. */
+  .recent-designs {
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
   .recent-designs .welcome-designs-head h3 {
-    padding-inline-start: 16px;
-    font-size: 12px;
-    color: var(--text-2);
+    font-size: 14px;
   }
   /* Three a row at most, so today's three designs fill one and six fill two at any width; fewer once a third of the
      row is narrower than a card can be. One or two designs keep a card's width rather than stretching across it. */

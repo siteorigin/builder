@@ -13,7 +13,7 @@ import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@cata
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
-import { searchThemeCatalogue } from '@catalogue/theme-catalogue';
+import { fold, searchThemeCatalogue } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from './catalogue-project';
 import { variationFonts, variationSwatches, type StyleFont } from './site-look';
 
@@ -258,12 +258,16 @@ export interface GalleryFilter {
   type?: SiteType | null;
   theme?: string | null;
   query?: string;
+  /** The words a kind of site is shown by (its label in the editor's language), searched as the design's own. */
+  typeLabel?: (type: SiteType) => string;
 }
 
 /**
  * The designs a filter and a search find, in the gallery's order: those for the kind of site `type` and of the theme
- * `theme` (all without either), whose kit's name, tags or description, whose theme's name or description, or the
- * names of its theme's fonts and style variations, or the catalogue's tags for it (#5148), hold every word of `query`, ignoring case and accents.
+ * `theme` (all without either), whose kit's name, tags, description or kinds of site (by `typeLabel`), whose theme's
+ * name, or the names of its theme's fonts and style variations, or the catalogue's tags for it (#5148), hold every
+ * word of `query`, ignoring case and accents. A theme's own description is about all its designs at once, so it finds
+ * none of them: a theme whose blurb names a café would otherwise find its portfolio and its blog for "cafe".
  */
 export function filterGallery(designs: readonly Design[], filter: GalleryFilter): Design[] {
   const typed = designs.filter(
@@ -274,14 +278,37 @@ export function filterGallery(designs: readonly Design[], filter: GalleryFilter)
     name: design.kit.name,
     tags: [
       ...design.kit.tags,
+      ...(filter.typeLabel ? design.kit.siteTypes.map(filter.typeLabel) : []),
       design.theme.name,
       ...design.theme.fonts,
       ...design.theme.variations.map((v) => v.name),
       ...themeTags(design.theme)
     ],
-    description: `${design.kit.description} ${design.theme.description}`
+    description: design.kit.description
   }));
-  return searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
+  const found = searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
+  return rankGallery(found, filter.query ?? '', filter.typeLabel);
+}
+
+/**
+ * The designs a search found, the closest first: those whose name holds every word of `query`, then those found by their
+ * kit's tags or kinds of site, then by its description, then those found only by their theme, each part in the order it
+ * came, so the order chosen settles ties. Without a query, the designs as they came.
+ */
+export function rankGallery(designs: readonly Design[], query: string, typeLabel?: (type: SiteType) => string): Design[] {
+  const words = fold(query).split(' ').filter(Boolean);
+  if (!words.length) return [...designs];
+  const holds = (texts: readonly string[]) => {
+    const folded = texts.map(fold);
+    return words.every((w) => folded.some((t) => t.includes(w)));
+  };
+  // Named for it, then tagged or kinded for it, then only describing it, then found only by its theme.
+  const tagged = (d: Design) => [d.kit.name, ...d.kit.tags, ...(typeLabel ? d.kit.siteTypes.map(typeLabel) : [])];
+  const rank = (d: Design) => (holds([d.kit.name]) ? 0 : holds(tagged(d)) ? 1 : holds([...tagged(d), d.kit.description]) ? 2 : 3);
+  return designs
+    .map((design, i) => ({ design, i, rank: rank(design) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((r) => r.design);
 }
 
 /**
@@ -303,9 +330,7 @@ export function searchDesignThemes(themes: readonly DesignTheme[], query: string
  * out as a grid of cards: a handful reads as a choice of a few, where a grid of a few small cards reads as an empty
  * store.
  */
-export const GALLERY_SHOWCASE_MAX = 4;
-/** How many designs there are before a search is offered: fewer are read faster than a search is typed. */
-export const GALLERY_SEARCH_MIN = 9;
+export const GALLERY_SHOWCASE_MAX = 3;
 /** How many themes the designs come from before they can be narrowed to one. */
 export const GALLERY_THEME_FILTER_MIN = 2;
 
@@ -315,9 +340,9 @@ export const GALLERY_THEME_FILTER_MIN = 2;
  * - `layout`: a `showcase` of a few large designs, up to GALLERY_SHOWCASE_MAX, else a `grid` of cards;
  * - `types`: the kinds of site to filter by, once there is a grid and some kind is for some designs and not others
  *   (galleryFilterTypes);
- * - `search`: once there are GALLERY_SEARCH_MIN designs;
- * - `themes`: the theme to narrow to, once there is a grid of designs from GALLERY_THEME_FILTER_MIN themes or more.
- * A showcase has no control at all: it has nothing to narrow.
+ * - `search`: whenever there is a design to find, a showcase of three included: searching by a kind of site, a style
+ *   or a font is quicker than reading every card, and the gallery looks the same as it grows;
+ * - `themes`: the theme to narrow to, once the designs come from GALLERY_THEME_FILTER_MIN themes or more.
  */
 export interface GalleryControls {
   layout: 'showcase' | 'grid';
@@ -327,11 +352,11 @@ export interface GalleryControls {
 }
 
 export function galleryControls(designs: readonly Design[]): GalleryControls {
-  if (designs.length <= GALLERY_SHOWCASE_MAX) return { layout: 'showcase', types: false, search: false, themes: false };
+  const showcase = designs.length <= GALLERY_SHOWCASE_MAX;
   return {
-    layout: 'grid',
-    types: galleryFilterTypes(designs).length > 0,
-    search: designs.length >= GALLERY_SEARCH_MIN,
+    layout: showcase ? 'showcase' : 'grid',
+    types: !showcase && galleryFilterTypes(designs).length > 0,
+    search: designs.length > 0,
     themes: galleryThemes(designs).length >= GALLERY_THEME_FILTER_MIN
   };
 }

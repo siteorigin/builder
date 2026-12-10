@@ -47,7 +47,8 @@ const ENTRY = [
   "      h('button', { type: 'button', className: 'btn', onClick: () => setOpen(false) }, 'Back to designs'),",
   '      h(DesignPreview, {',
   '        theme, starter, variation: g.chosenVariation, onVariation: g.setVariation,',
-  '        onStarter: (s) => g.choose(theme.id, s),',
+  // Moving between a theme's designs inside the preview keeps the style chosen, as New project and the Themes view do.
+  '        onStarter: (s) => g.setPicked({ themeId: theme.id, starter: s }),',
   "        starterThemes: starter === 'blank' ? g.themes.filter((t) => t.blank) : [],",
   '        onTheme: (id) => g.choose(id, starter), headingRef',
   '      }));',
@@ -432,17 +433,18 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     for (const c of tight.cards) expect(c.inner).toBeLessThanOrEqual(tight.pane);
   });
 
-  it('shows a few designs as a showcase, large, with what each is and its styles, and no control with nothing to narrow', async () => {
+  it('shows a few designs as a showcase, large, with what each is and its styles, a search, and no filter with nothing to narrow', async () => {
     await open(1280, 800, NONE, kitNames.length);
     expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('showcase');
-    expect(await page.getByRole('searchbox').count()).toBe(0);
+    // A search at any number of designs (#5146); no kind of site or theme to narrow a showcase of one theme by.
+    expect(await page.getByRole('searchbox', { name: 'Search designs' }).count()).toBe(1);
     expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
-    // Each says what it is and the styles it comes in, and that its theme is installed already.
+    // Each says what it is and pictures the styles it comes in; every one is installed, so no badge says so on any.
     const first = page.locator('.design-card').first();
     expect(await first.locator('.design-about').innerText()).toBe(foundation.siteKits!.find((k) => k.name === kitNames[0])!.description);
-    expect(await first.locator('.design-styles .kit-swatches').count()).toBeGreaterThan(1);
-    expect(await first.getByText('Installed', { exact: true }).count()).toBe(1);
+    expect(await first.locator('.design-styles .design-style-pic').count()).toBeGreaterThan(1);
+    expect(await page.locator('.design-card .badge').count()).toBe(0);
     // Larger than a grid's cards, in one row, and no wider than a showcase card is.
     const box = await page.evaluate<{ widths: number[]; tops: number[] }>(`(() => {
       const all = [...document.querySelectorAll('.design-card')];
@@ -453,8 +455,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       expect(w).toBeGreaterThan(300);
       expect(w).toBeLessThanOrEqual(561);
     }
-    // Focus starts on the first design, there being no search.
-    await expect.poll(focusedDesign).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
+    // Focus starts in the search; the first design is the installed theme's default.
+    await expect.poll(focused).toBe('Search designs');
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe(`foundation\n${firstKit.id}`);
   });
 
@@ -464,15 +466,18 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await expect.poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.np-gallery')`)).toBe(true);
     await page.evaluate('window.__releaseView()');
     await expect.poll(focused).toBe('Search designs');
-    // A theme picked, then the catalogue out of reach: the installed designs alone, a showcase with no search or filter,
-    // and focus, which was in the search, on the first of them.
+    // A theme picked, then the catalogue out of reach: the installed designs alone, a showcase with its search and no
+    // theme filter, and focus, which was in the search, still there.
     await page.getByRole('combobox', { name: 'Theme' }).selectOption({ label: 'Harbor' });
     await page.getByRole('searchbox', { name: 'Search designs' }).focus();
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(NONE)})`);
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
     expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
+    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    await expect.poll(focused).toBe('Search designs');
+    // On the first design as the catalogue comes back, every design shows: the theme picked before went with its control.
+    await page.locator('.design-card').first().focus();
     await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
-    // Back again, every design shows: the theme picked before went with its control.
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(MANY)})`);
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + MANY_KITS);
     expect(await page.getByRole('combobox', { name: 'Theme' }).inputValue()).toBe('');
@@ -589,9 +594,10 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // pages, and only there: the details show it no second time (#5216).
     await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
     expect(await page.locator('.np-stage-specimen-note').innerText()).toBe(
-      'No page previews in this style. Your site’s pages are made in these colors.'
+      'No page pictures in this style yet. Your site’s pages are made in these colors.'
     );
-    expect(await page.locator('.np-specimen').count()).toBe(1);
+    expect(await page.getByRole('group', { name: 'Night style' }).count()).toBe(1);
+    expect(await page.locator('.np-details .np-specimen').count()).toBe(0);
     // Café was drawn in its own style only: its card shows that cover, named as Harbor's default, not a bare mark.
     const cafe = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true });
     await cafe.locator('.kit-cover-card').waitFor();
@@ -600,8 +606,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // A palette of many colours wraps inside a short stage rather than spilling over the details.
     await page.setViewportSize({ width: 600, height: 500 });
     await page.evaluate(`(() => {
-      const row = document.querySelector('.np-stage .np-specimen-colors');
-      for (let i = 0; i < 10; i++) row.append(row.firstElementChild.cloneNode());
+      const row = document.querySelector('.np-stage .np-sheet-colors');
+      for (let i = 0; i < 10; i++) row.append(row.firstElementChild.cloneNode(true));
     })()`);
     const fits = await page.evaluate<boolean>(`(() => {
       const stage = document.querySelector('.np-stage').getBoundingClientRect();
@@ -613,11 +619,14 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Café's card opens Café's preview, still in Night, which its release didn't draw either; in its own style, its pictures.
     await cafe.click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
-    expect(await cafe.getAttribute('aria-pressed')).toBe('true');
+    // More from lists the theme's other designs, the one on show left out: Gallery now, not Café.
+    const more = page.getByRole('group', { name: 'More from Harbor' });
+    expect(await more.getByRole('button', { name: 'Café', exact: true }).count()).toBe(0);
+    expect(await more.getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(1);
     await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
     await page.locator('.np-stage .kit-stage').waitFor();
-    expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+    expect(await page.locator('.np-stage .np-sheet').count()).toBe(0);
     expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
   });
 
@@ -693,12 +702,12 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(within)})].map((i) => getComputedStyle(i).backgroundColor)`);
     const nightColors = await colors('.np-style[aria-checked="true"] .np-swatches i');
     expect(nightColors.length).toBeGreaterThan(0);
-    expect(await colors('.np-stage .np-specimen-colors i')).toEqual(nightColors);
+    expect(await colors('.np-stage .np-sheet-color > i')).toEqual(nightColors);
     expect(await colors('.np-style:first-child .np-swatches i')).not.toEqual(nightColors);
     // Back in its own style, its covers again.
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').first().click();
     await page.locator('.np-stage .kit-stage').waitFor();
-    expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+    expect(await page.locator('.np-stage .np-sheet').count()).toBe(0);
     // The showcase is drawn from the theme's thumbnails: on the stage, never wider than they were drawn, even on a 2×
     // screen.
     await page.getByRole('button', { name: 'Back to designs' }).click();
