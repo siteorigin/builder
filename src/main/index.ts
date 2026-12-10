@@ -74,6 +74,7 @@ import {
   committedPackIds,
   reviewedWithout
 } from './packs/installed';
+import { readPackFile } from './packs/files';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
 import { installCatalogueRelease, updateTurn } from './packs/install-catalogue';
@@ -200,13 +201,14 @@ import { setPublicationFileRunner } from './publication';
 import { setExportCleanRunner } from './export';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
-import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
+import { coverCopyInWorker, modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED } from './image-describer';
 import { createAutoAlt } from './auto-alt';
 import { createBundledModel } from './bundled-model';
 import { createPersonalizer } from './personalize';
 import { createStartupChat } from './startup-chat';
 import { MOVED as STARTUP_MODEL_MOVED } from './startup-chat-model';
+import { designCoverTool } from './startup-cover-tool';
 import { designInventory } from '@catalogue/design-inventory';
 import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
@@ -1533,9 +1535,13 @@ const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
 const bundledModel = createBundledModel();
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
 const personalizer = createPersonalizer({ model: bundledModel, aiOn: async () => !(await aiFeaturesOff()) });
+/** The designs New project's gallery offers now are read from: the theme catalogue's view and the themes installed. */
+const startupDesigns = async () => ({ view: await themeCatalogueService().view(), installed: installedCatalogue().packs });
+
 /**
  * The startup chat (#5337): Welcome's assistant for choosing a design to start a new site from, with no project open.
- * The bundled model while it is ready, else the model Settings give the assistant, or the one chosen for it alone.
+ * The bundled model while it is ready, else the model Settings give the assistant, or the one chosen for it alone. A
+ * model that can see pictures may also look at a design's cover (#5338), as the gallery shows it.
  */
 const startupChat = createStartupChat({
   bundled: bundledModel,
@@ -1548,8 +1554,20 @@ const startupChat = createStartupChat({
   open: (want, signal) => orchestratorDeps.adapter(signal, want, true),
   localServer: async () => localServerKey((await localEndpoint((await loadSettings()).settings.ai)).baseURL),
   // The designs New project's gallery offers now: the installed themes and the theme catalogue's.
-  inventory: async () => designInventory(await themeCatalogueService().view(), installedCatalogue().packs),
-  emit: (event) => controller.send('ai:startupChat', event)
+  inventory: async () => {
+    const { view, installed } = await startupDesigns();
+    return designInventory(view, installed);
+  },
+  emit: (event) => controller.send('ai:startupChat', event),
+  tools: [
+    designCoverTool({
+      designs: startupDesigns,
+      packFile: readPackFile,
+      // Asked for as the open design's: the author is waiting on the answer.
+      cataloguePicture: (sha256) => catalogueImagesService().get(sha256, 'open'),
+      coverCopy: coverCopyInWorker
+    })
+  ]
 });
 
 /**

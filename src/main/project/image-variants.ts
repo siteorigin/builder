@@ -10,6 +10,9 @@ import sharp, { type Metadata, type Sharp } from 'sharp';
 import {
   CONVERT_MORE_PICTURES,
   CONVERT_NOT_STILL,
+  COVER_COPY_EDGE,
+  COVER_COPY_MAX_BYTES,
+  COVER_COPY_MAX_PIXELS,
   MAX_VARIANT_PIXELS,
   WEB_EDGE,
   webCopySize,
@@ -467,6 +470,58 @@ export async function smallModelCopy(buf: Buffer, mime: string): Promise<ModelCo
   throw new Error('The picture’s copy is too large to send.');
 }
 
+/** A theme cover's small JPEG for a model to look at: its bytes and its size. */
+export interface CoverCopy {
+  data: Buffer;
+  width: number;
+  height: number;
+}
+
+/**
+ * The sizes and qualities a cover's copy is tried at, in turn, until one is no heavier than COVER_COPY_MAX_BYTES: a
+ * busy cover is made again smaller and coarser once.
+ */
+const COVER_COPY_TRIES = [
+  { edge: COVER_COPY_EDGE, quality: 80 },
+  { edge: 768, quality: 68 }
+] as const;
+
+/**
+ * A theme cover's small copy for a model to look at (#5338): a JPEG at most COVER_COPY_EDGE on its longest side (never
+ * enlarged), turned the way its orientation says, its first frame if it moves, in sRGB, any see-through part on white,
+ * and with nothing of the original's metadata, no heavier than COVER_COPY_MAX_BYTES (COVER_COPY_TRIES). A picture over
+ * COVER_COPY_MAX_PIXELS is refused before it is decoded. Throws when it can't be read, or made that light.
+ */
+export async function renderCoverCopy(buf: Buffer, tally?: Tally): Promise<CoverCopy> {
+  const open = () => sharp(buf, { limitInputPixels: COVER_COPY_MAX_PIXELS, failOn: 'error', pages: 1, page: 0 });
+  const meta = await open().metadata();
+  const shown = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
+  if (!shown.width || !shown.height) throw new Error('The picture has no size.');
+  if (shown.width * shown.height > COVER_COPY_MAX_PIXELS) throw new Error('The picture is too large.');
+  for (const { edge, quality } of COVER_COPY_TRIES) {
+    const size = webCopySize(shown.width, shown.height, edge);
+    const { data, info } = await tallied(
+      tally,
+      (t, ms) => (t.encodes++, (t.webCopyMs += ms)),
+      async () => {
+        let img = open().autoOrient();
+        if (size.width !== shown.width || size.height !== shown.height)
+          img = img.resize({ width: size.width, height: size.height, fit: 'fill' });
+        // 8 bits a channel in sRGB, as plain samples, before see-through parts go on white: flattened in the picture's own
+        // colours (a wide-gamut one's), they would come out shifted. Nothing of the file's own travels with them.
+        const samples = await toSrgb(img, meta).toColourspace('srgb').raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
+        const { width, height, channels } = samples.info;
+        return sharp(samples.data, { raw: { width, height, channels } })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality })
+          .toBuffer({ resolveWithObject: true });
+      }
+    );
+    if (data.length <= COVER_COPY_MAX_BYTES) return { data, width: info.width, height: info.height };
+  }
+  throw new Error('The picture’s copy is too large to send.');
+}
+
 /**
  * How a cropped or turned picture (#1932) is written: in its source's format, at a quality its responsive copies,
  * made from it in turn, lose little more from. A PNG stays lossless.
@@ -871,6 +926,18 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;
     if (m.kind === 'opaque') return { id: m.id, ok: true, variants: [], opaque: await isOpaque(buf, tally) };
+    if (m.kind === 'cover') {
+      // A cover from a theme release or the catalogue, checked against its digest before it was sent: anything that stops
+      // its copy (a picture too large, or one the decoder refuses) is the picture's.
+      const copy = await renderCoverCopy(buf, tally).catch(() => null);
+      if (!copy) return { id: m.id, ok: false, error: 'The cover could not be made into a small copy.', unreadable: true };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        cover: { ...copy, data: new Uint8Array(copy.data.buffer, copy.data.byteOffset, copy.data.byteLength) }
+      };
+    }
     if (m.kind === 'edit' && m.edit) {
       // A picture the decoder refuses is said to be unreadable; anything failing after that (a crop outside it) is the edit's.
       if (!(await isReadable(buf, m.mime, tally)))

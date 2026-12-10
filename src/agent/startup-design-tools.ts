@@ -271,6 +271,53 @@ function refused(problems: DesignProblem[]): ToolOutcome {
   });
 }
 
+/**
+ * The style `variation` names (by its ID, or its name when only one style has it) of a theme's kit: none when it names
+ * none, or the kit's own, which is the kit's own style. Or what is wrong with it.
+ */
+function findStyle(
+  theme: InventoryTheme,
+  kit: InventoryKit,
+  variation: string | undefined,
+  path: (string | number)[]
+): { ok: true; style?: InventoryStyle } | { ok: false; problem: DesignProblem } {
+  if (variation === undefined) return { ok: true };
+  const named = lookup(theme.styles, variation);
+  if (!named.found) {
+    const ids = named.ambiguous ?? theme.styles.map((s) => s.id);
+    return {
+      ok: false,
+      problem: {
+        path,
+        reason: named.ambiguous ? 'ambiguous-name' : 'unknown-variation',
+        message: named.ambiguous
+          ? `More than one of ${theme.name}’s styles is called "${variation}": name it by its ID.`
+          : `${theme.name} has no style "${variation}": name one of its styles, or leave variation out for the kit’s own style.`,
+        ...(ids.length ? { valid: { label: named.ambiguous ? 'Styles with that name' : 'Its styles', ids } } : {})
+      }
+    };
+  }
+  return named.found.id === kit.variation ? { ok: true } : { ok: true, style: named.found };
+}
+
+/**
+ * The design a tool offered beside these names (view_design_cover, #5338): its theme and kit as read_design finds them,
+ * and its style as recommend_designs reads `variation` (none: the kit's own style). Otherwise the refusal those tools
+ * give.
+ */
+export function findStartupDesign(
+  inventory: DesignInventory,
+  themeId: string,
+  kitId: string,
+  variation?: string
+): { ok: true; theme: InventoryTheme; kit: InventoryKit; style?: InventoryStyle } | { ok: false; refusal: ToolOutcome } {
+  const found = resolve(inventory, themeId, kitId, []);
+  if (!found.ok) return { ok: false, refusal: refused([found.problem]) };
+  const styled = findStyle(found.theme, found.kit, variation, ['variation']);
+  if (!styled.ok) return { ok: false, refusal: refused([styled.problem]) };
+  return { ok: true, theme: found.theme, kit: found.kit, ...(styled.style ? { style: styled.style } : {}) };
+}
+
 // --- search_designs ----------------------------------------------------------------------------------------------------
 
 /** The names of the fonts a theme brings, and of those its styles set text in. */
@@ -500,25 +547,9 @@ function recommendDesigns(a: z.infer<typeof RECOMMEND_DESIGNS_ARGS>, inventory: 
     const found = resolve(inventory, d.themeId, d.kitId, ['designs', i]);
     if (!found.ok) return void problems.push(found.problem);
     const { theme, kit } = found;
-    let style: InventoryStyle | undefined;
-    if (d.variation !== undefined) {
-      const named = lookup(theme.styles, d.variation);
-      style = named.found;
-      if (!style) {
-        const ids = named.ambiguous ?? theme.styles.map((s) => s.id);
-        problems.push({
-          path: ['designs', i, 'variation'],
-          reason: named.ambiguous ? 'ambiguous-name' : 'unknown-variation',
-          message: named.ambiguous
-            ? `More than one of ${theme.name}’s styles is called "${d.variation}": name it by its ID.`
-            : `${theme.name} has no style "${d.variation}": name one of its styles, or leave variation out for the kit’s own style.`,
-          ...(ids.length ? { valid: { label: named.ambiguous ? 'Styles with that name' : 'Its styles', ids } } : {})
-        });
-        return;
-      }
-      // The kit's own style named is the kit's own style.
-      if (style.id === kit.variation) style = undefined;
-    }
+    const styled = findStyle(theme, kit, d.variation, ['designs', i, 'variation']);
+    if (!styled.ok) return void problems.push(styled.problem);
+    const { style } = styled;
     const key = `${theme.id}\n${kit.id}\n${style?.id ?? kit.variation ?? ''}`;
     const first = seen.get(key);
     if (first !== undefined) {

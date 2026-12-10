@@ -43,6 +43,7 @@ import {
   WEB_EDGE,
   webCopySize,
   type FileCheck,
+  type CoverCopyResult,
   type ModelCopyResult,
   type WebCopyResult
 } from './media-client';
@@ -1907,6 +1908,14 @@ export async function modelCopyOfLibraryImage(dir: string, record: AssetRecord, 
   } catch {
     return { ok: false, unreadable: false };
   }
+}
+
+/**
+ * A theme cover's small JPEG for a model to look at (#5338), made in the media worker from bytes already checked
+ * against their release or the theme catalogue: see renderCoverCopy. `signal` cancels it. Never rejects.
+ */
+export function coverCopyInWorker(bytes: Buffer, mime: string, signal?: AbortSignal): Promise<CoverCopyResult> {
+  return mediaWorker.coverCopy(bytes, mime, signal);
 }
 
 /**
