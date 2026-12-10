@@ -185,10 +185,12 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
     await page.locator('button.color-pick').click();
     const pop = page.locator('.color-pop');
     await pop.waitFor();
-    const placed = () => pop.evaluate((el: HTMLElement) => [el.style.top, el.style.left].join(' '));
+    const placed = () => page.evaluate<string>("(({ style }) => style.top + ' ' + style.left)(document.querySelector('.color-pop'))");
     const before = await placed();
     // Grown taller than the room below the swatch: no longer under it.
-    await pop.evaluate((el) => el.appendChild(Object.assign(document.createElement('div'), { style: 'height: 400px' })));
+    await page.evaluate(
+      "void document.querySelector('.color-pop').appendChild(Object.assign(document.createElement('div'), { style: 'height: 400px' }))"
+    );
     await expect.poll(placed).not.toBe(before);
   });
 
