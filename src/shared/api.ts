@@ -5712,6 +5712,12 @@ export interface BuilderApi {
     /** Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one. */
     deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
     /**
+     * What deleting conversation `id` (null: clearing the history) would lose of the designs (#5429), asked as its
+     * confirmation is: the IDs of the conversations whose own design is not on the site and no other conversation keeps,
+     * which can't be reopened once they go. Only in the opening `workspaceKey`.
+     */
+    designsLost(id: string | null, workspaceKey: string): Promise<string[]>;
+    /**
      * Fork a conversation (#5166): a new one, saved at once, holding its messages up to a settled reply (the latest
      * without `throughMessageId`) exactly, with their compactions, the files they made and where it came from. A
      * request running in it, or anywhere, goes on: its turn is not taken. Nothing is opened. Only in the opening

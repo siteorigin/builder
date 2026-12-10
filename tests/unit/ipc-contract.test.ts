@@ -159,6 +159,11 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: false }])).toEqual(['c_1', 'w1', { requireDesign: false }]);
     expect(checkIpcArgs('ai:forkPoints', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(() => checkIpcArgs('ai:forkPoints', ['c_1'])).toThrow();
+    // What a delete (an ID) or Clear history (null) would lose of the designs, in the opening it is asked in (#5429).
+    expect(checkIpcArgs('ai:designsLost', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
+    expect(checkIpcArgs('ai:designsLost', [null, 'w1'])).toEqual([null, 'w1']);
+    expect(() => checkIpcArgs('ai:designsLost', [null])).toThrow();
+    expect(() => checkIpcArgs('ai:designsLost', [3, 'w1'])).toThrow();
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2' }])).toEqual([
       'c_1',
       'w1',

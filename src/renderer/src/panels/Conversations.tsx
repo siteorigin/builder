@@ -185,6 +185,12 @@ export function ConversationsModal({
   const readOnlyNote = `${ids}-read-only`;
   const runningNote = `${ids}-running`;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
+  // Closed while main read what a delete would lose (#5429): nothing is asked then.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
   const alt = api.platform === 'darwin' ? 'Option' : 'Alt';
 
   // Opened from a menu, the menu holds on to focus until it has gone: the search field takes it then.
@@ -470,7 +476,7 @@ export function ConversationsModal({
 
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
-    const yes = await askDeleteConversation(c, items);
+    const yes = await askDeleteConversation(c, items, opening, { still: () => shown.current });
     // Cancelled: the question hands focus back to the Delete button it was asked from.
     if (!yes || !stillOpen()) return;
     // A hold that came while the question was open stops it here: the manager's note, back in view, says why.

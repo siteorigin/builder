@@ -3833,6 +3833,15 @@ function registerIpc() {
       throw e;
     }
   });
+  // What a delete or Clear history would lose of the designs (#5429), read as its question is asked, in its own opening.
+  handle('ai:designsLost', async (id: string | null, key: string) => {
+    const changed = 'The project changed, so its conversations were not read.';
+    const session = controller.session;
+    if (key !== controller.openingKey || !session) throw new Error(changed);
+    const lost = await session.designsLost(id === null ? null : [id]);
+    if (key !== controller.openingKey || controller.session !== session) throw new Error(changed);
+    return lost;
+  });
   // Compacted only in the opening of the project the author asked in (#4543); a read-only view changes nothing.
   handle('ai:compactConversation', (id: string, key: string) => {
     if (key !== controller.openingKey) throw new Error('The project changed, so the conversation was not compacted.');

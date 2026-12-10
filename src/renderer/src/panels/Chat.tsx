@@ -258,6 +258,7 @@ import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/c
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
 import { activityHint, activityPhrase, queuedLabel, runLabel } from '../lib/conversations';
+import { clearHistoryDetails, designsLost } from '../lib/conversation-edits';
 import {
   type TurnActions,
   requestBefore,
@@ -3859,18 +3860,21 @@ export function Chat() {
           danger: true,
           disabled: aiAdmitted(),
           ...(aiAdmitted() ? { description: 'Available when the AI finishes.' } : {}),
+          // The designs that go with them are read from main as it is asked (#5429): each conversation's that isn't on
+          // the canvas can't be reopened once it goes.
           onSelect: () =>
-            void confirmDialog({
-              title: 'Clear AI conversation history?',
-              body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
-              details: [
-                { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' },
-                { kind: 'final', text: 'Deleted conversations can’t be brought back.' }
-              ],
-              confirmLabel: 'Clear history',
-              tone: 'danger',
-              icon: 'delete'
-            }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory())
+            void designsLost(null, opening).then((lost) =>
+              !stillOpen() || aiAdmitted()
+                ? undefined
+                : confirmDialog({
+                    title: 'Clear AI conversation history?',
+                    body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
+                    details: [...clearHistoryDetails(lost), { kind: 'final', text: 'Deleted conversations can’t be brought back.' }],
+                    confirmLabel: 'Clear history',
+                    tone: 'danger',
+                    icon: 'delete'
+                  }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory())
+            )
         }
       ],
       'Conversations'

@@ -590,8 +590,16 @@ export function DesignVariations() {
   const [renaming, setRenaming] = useState<{ id: string; title: string; opener: HTMLElement } | null>(null);
   const deleting = useRef(new Set<string>());
   const deleteKey = `variations-delete:${uid}`;
-  // A question still unanswered as the stage closes is taken back: it was about a card no longer there.
-  useEffect(() => () => withdrawConfirm(deleteKey), [deleteKey]);
+  // A question still unanswered as the stage closes is taken back: it was about a card no longer there. One main is still
+  // reading what it would lose (#5429) is never asked.
+  const stageOpen = useRef(false);
+  useEffect(() => {
+    stageOpen.current = true;
+    return () => {
+      stageOpen.current = false;
+      withdrawConfirm(deleteKey);
+    };
+  }, [deleteKey]);
   /** Off the stage, as unticking it in Branches does, while more than MIN_ARTBOARDS show: Branches puts it back. */
   const hide = (id: string) => setSelected((was) => (was.includes(id) ? (toggledSelection(was, id, family) ?? was) : was));
   /** What Delete's question reads of a branch: as main listed it, or as the stage knows it before main lists it. */
@@ -612,13 +620,15 @@ export function DesignVariations() {
     const open = getState().conversation?.id === m.id;
     // Without it, the family may have nothing left to compare, and the stage closes as the list is read again.
     const last = !hasBranches(family.filter((c) => c.id !== m.id));
-    const sure = await askDeleteConversation(summaryOf(m), listing, {
+    const sure = await askDeleteConversation(summaryOf(m), listing, opening, {
       key: deleteKey,
+      still: () => stageOpen.current,
+      // The chat's own conversation, whose design may not be the one on the canvas (#5398): its question says which.
       more: open
         ? [
             {
               kind: 'note',
-              text: 'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.'
+              text: 'It’s open in the chat: the chat starts a new conversation in its place, and Design Variations closes.'
             }
           ]
         : last
@@ -663,7 +673,15 @@ export function DesignVariations() {
     const folded = foldedNow();
     const fold: MenuItem[] = [
       ...(folded.chat ? [{ id: 'chat', label: 'Open in chat', onSelect: () => openChat(m.id) }] : []),
-      ...(folded.handOff ? [{ id: 'handoff', label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to a new conversation' : 'Hand off to parent', onSelect: () => handOff(m) }] : [])
+      ...(folded.handOff
+        ? [
+            {
+              id: 'handoff',
+              label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to a new conversation' : 'Hand off to parent',
+              onSelect: () => handOff(m)
+            }
+          ]
+        : [])
     ];
     return [
       ...(fold.length ? [...fold, { separator: true }] : []),
