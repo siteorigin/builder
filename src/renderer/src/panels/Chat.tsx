@@ -3663,8 +3663,12 @@ export function Chat() {
     if (r.branches?.length) setState({ conversationsEdited: getState().conversationsEdited + 1 });
     if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
     const branches = r.branches ?? [];
-    /** Whether the author is where they asked from: only then does the answer take them anywhere. */
-    const stayed = () => stillOpen() && getState().conversation?.id === shown.id && navigationMark() === nav;
+    /**
+     * Whether the author is where they asked from: only then does the answer take them anywhere. Choosing in the
+     * manager, whose opening claims the chat only once it is read, or sending, counts as having moved, as for a fork.
+     */
+    const stayed = () =>
+      stillOpen() && getState().conversation?.id === shown.id && navigationMark() === nav && !managingNow.current && !sendingNow.current;
     if (compare) {
       if (r.message) toast(r.message, 'info');
       return void (stayed() && side(branches.map((b) => b.conversationId)));

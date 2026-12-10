@@ -1518,6 +1518,38 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate('so.shown()')).toBe('c_other');
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
     });
+
+    it('leaves the author choosing in the conversation manager when a card’s branch is found meanwhile', async () => {
+      await listed([]);
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate(
+        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        CARDS
+      );
+      const shown = await page.evaluate<string>('so.shown()');
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
+        w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
+      });
+      await branchOf('Warm Craft').click();
+      await expect.poll(() => page.evaluate<unknown[][]>("so.calls('ai.branchDirections')")).toHaveLength(1);
+      // The author opens the manager to choose a conversation, which moves nothing until they choose.
+      await page.getByRole('button', { name: /Conversations and branches/ }).click();
+      await page.locator('[data-branch-action="manage"]').click();
+      const manager = page.getByRole('dialog', { name: 'AI conversations' });
+      await manager.waitFor();
+      await page.evaluate(() =>
+        (globalThis as unknown as { releaseBranch: (r: unknown) => void }).releaseBranch({
+          ok: true,
+          branches: [{ directionId: 'dd_craft0000', conversationId: 'c_craft', existing: true }]
+        })
+      );
+      // The branch is said, never opened over the author's choice.
+      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a branch.');
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+      expect(await page.evaluate('so.shown()')).toBe(shown);
+      expect(await manager.count()).toBe(1);
+    });
   });
 
   it('says there is nothing to search or copy in an empty conversation, and keeps the command (#4542)', async () => {
