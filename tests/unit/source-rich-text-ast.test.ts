@@ -3,7 +3,7 @@
  * of them has its text synced, never dropped as something that is not text.
  */
 import { describe, expect, it } from 'vitest';
-import { isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
+import { htmlRichText, isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
 import { flattenStrapi, sanityImageUrls, wordpressView } from '../../src/main/sources/adapters';
 
 const PORTABLE = [
@@ -271,5 +271,38 @@ describe('what the CMSs send', () => {
       terms: { category: ['News'], post_tag: ['Beans'], genre: ['Mystery'] },
       yoast: { title: 'Beans | Site', robots: { index: 'noindex' } }
     });
+  });
+});
+
+describe('a connected source’s HTML with a picture in a table (#5300)', () => {
+  it('keeps the table’s words and leaves its picture out, so a picture the sync cannot fetch never fails it', () => {
+    const text = htmlRichText(
+      '<table><tr><td>Hours<img src="https://example.com/old.jpg" alt="Old"></td></tr></table><img src="https://example.com/new.jpg" alt="New">'
+    );
+    expect(text).toEqual([
+      { type: 'table', rows: [[[{ text: 'Hours' }]]] },
+      { type: 'image', assetId: '$image:https://example.com/new.jpg', alt: 'New' }
+    ]);
+    // Nor a picture in a table's caption, or in a table within a list's item.
+    const more = htmlRichText(
+      '<table><caption><img src="https://example.com/cap.jpg">Open</caption><tr><td>Mon</td></tr></table>' +
+        '<ul><li><table><tr><td>Tue<img src="https://example.com/li.jpg"></td></tr></table></li></ul>'
+    );
+    expect(JSON.stringify(more)).not.toContain('$image:');
+    expect(JSON.stringify(more)).toContain('Open');
+    // Nor one in a table a figure holds, whose words stay.
+    const figure = htmlRichText('<figure><table><tr><td>Hours<img src="https://example.com/fig.jpg"></td></tr></table></figure>');
+    expect(JSON.stringify(figure)).not.toContain('$image:');
+    expect(JSON.stringify(figure)).toContain('Hours');
+    // A picture left in such a figure keeps only its own caption, and code keeps its lines as they were.
+    const captioned = htmlRichText(
+      '<figure><figure><img src="https://example.com/a.jpg"><figcaption>A</figcaption></figure>' +
+        '<table><tr><td><figure><img src="https://example.com/b.jpg"><figcaption>B</figcaption></figure></td></tr></table></figure>'
+    );
+    expect(captioned.filter((b) => b.type === 'image')).toEqual([
+      { type: 'image', assetId: '$image:https://example.com/a.jpg', alt: '', caption: 'A' }
+    ]);
+    const code = htmlRichText('<pre><table><tr><td>foo<img src="https://example.com/p.jpg">bar</td></tr></table></pre>');
+    expect(JSON.stringify(code)).toContain('foobar');
   });
 });

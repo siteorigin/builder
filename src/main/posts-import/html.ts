@@ -28,6 +28,8 @@ export interface HtmlReport {
   forms: number;
   /** Tables larger than an article's table holds, kept as plain paragraphs, one a row. */
   tables: number;
+  /** Pictures in a table's cells (a layout table's photos, #5300), each put after its table: a table's cells hold words alone. */
+  tablePictures: number;
   /** WordPress shortcodes removed, by name. */
   shortcodes: string[];
   /** Galleries some of whose pictures were left out: how many each named, and how many of those the export lacks. */
@@ -56,6 +58,7 @@ export const emptyReport = (): HtmlReport => ({
   embedLinks: 0,
   forms: 0,
   tables: 0,
+  tablePictures: 0,
   shortcodes: [],
   galleries: [],
   galleryOverflow: 0,
@@ -96,6 +99,12 @@ export interface ReadHtmlOptions {
   wordpress?: { footnotes: Footnote[] };
   /** The export's pictures, for a [gallery] shortcode: without it a gallery is removed like any other shortcode. */
   gallery?: GalleryPictures;
+  /**
+   * False to leave out every picture in a table (its cells', its caption's), as its words alone are read. Otherwise each
+   * comes beside its table (#5300). A connected source's sync fails on a picture it can't fetch (sources/run.ts), so
+   * it keeps them out.
+   */
+  tablePictures?: false;
 }
 
 /** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
@@ -841,11 +850,12 @@ const classLang = (el: HElement): string | undefined => {
 const textOf = (n: HNode): string => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-function descendants(el: HElement, tag: string, out: HElement[] = []): HElement[] {
+/** The elements of `tag` within `el`, leaving out those within a `skip` element. */
+function descendants(el: HElement, tag: string, out: HElement[] = [], skip?: string): HElement[] {
   for (const c of el.children) {
-    if (typeof c === 'string') continue;
+    if (typeof c === 'string' || c.tag === skip) continue;
     if (c.tag === tag) out.push(c);
-    descendants(c, tag, out);
+    descendants(c, tag, out, skip);
   }
   return out;
 }
@@ -998,7 +1008,14 @@ function lineText(n: HNode, report: HtmlReport): string {
   return !form ? inner : 'map' in form ? [...inner].map((c) => form.map[c] ?? c).join('') : `${form.mark}(${inner})`;
 }
 
-function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre = false, places?: PostPlaces): RichDomNode[] {
+function convert(
+  nodes: HNode[],
+  opts: ReadHtmlOptions,
+  report: HtmlReport,
+  pre = false,
+  places?: PostPlaces,
+  within: Within = {}
+): RichDomNode[] {
   const out: RichDomNode[] = [];
   for (const node of nodes) {
     if (typeof node === 'string') {
@@ -1006,9 +1023,12 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       else node.split('\n').forEach((line, k) => (k && out.push({ tag: 'br', children: [] }), line && out.push(line)));
       continue;
     }
-    const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places);
-    const kids = () => convertKids(node.children);
     const tag = node.tag;
+    // The outermost list is told when its tables gave up pictures: then it puts its pictures after it (see below).
+    const list: { tablePictures: boolean } | null = !within.list && (tag === 'ul' || tag === 'ol') ? { tablePictures: false } : null;
+    const inside: Within = { table: within.table || tag === 'table', list: within.list ?? list ?? undefined };
+    const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places, inside);
+    const kids = () => convertKids(node.children);
     if (tag === FOOTNOTES) {
       if (!places?.notes) continue;
       // Under a heading of their own: a list just before them would otherwise take them in, and renumber them.
@@ -1024,19 +1044,21 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       const key = opts.image({ src: node.attrs.src ?? '', alt: oneLine(node.attrs.alt ?? '') });
       if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
     } else if (tag === 'figure') {
-      const imgs = descendants(node, 'img');
+      // Left out of a table (tablePictures), a picture is never the figure's: the table, read below, leaves it out.
+      const all = descendants(node, 'img');
+      const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : all;
       if (imgs.length) {
         // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
         // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
         const own = new Map(
-          imgs.length > 1
+          all.length > 1
             ? descendants(node, 'figure').flatMap((f) =>
                 descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : []
               )
             : []
         );
         for (const img of imgs) {
-          const holder = imgs.length === 1 ? node : own.get(img);
+          const holder = all.length === 1 ? node : own.get(img);
           const caption = holder
             ? oneLine(
                 descendants(holder, 'figcaption')
@@ -1096,9 +1118,100 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
     } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
-    else if (KEEP.has(tag)) out.push({ tag, children: kids() });
+    else if (tag === 'table' && !within.table && (!pre || opts.tablePictures === false)) {
+      // A table's cells hold words alone: each picture in them (a layout table's photos, #5300), a table's within them
+      // too, comes after the table (its caption's before it), in the order they were in, so it is brought, or named as
+      // missing, like any other.
+      const above: RichDomNode[] = [];
+      const below: RichDomNode[] = [];
+      // In code, the picture is only taken out: its lines are the code's own.
+      const take = (c: RichDomNode, into: RichDomNode[]) => (pre ? picturesOut(c, into) : withoutPictures([c], into)[0]);
+      const children = kids().map((c) => (typeof c !== 'string' && c.tag === 'caption' ? take(c, above) : take(c, below)));
+      if (opts.tablePictures === false) out.push({ tag, children });
+      else {
+        report.tablePictures += above.length + below.length;
+        if (within.list && above.length + below.length) {
+          within.list.tablePictures = true;
+          for (const n of [...above, ...below]) if (typeof n !== 'string') FROM_TABLE.add(n);
+        }
+        pushAll(out, above);
+        out.push({ tag, children });
+        pushAll(out, below);
+      }
+    } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
+    // A list whose tables gave up pictures puts every picture in it after it, in the order they were in: one within an
+    // item would part its words into two items.
+    if (list?.tablePictures) {
+      const read = out.pop() as Exclude<RichDomNode, string>;
+      const pictures: RichDomNode[] = [];
+      out.push(withoutPictures([read], pictures)[0]);
+      pushAll(out, pictures);
+    }
+  }
+  return out;
+}
+
+/** Where convert is reading: within a table, and within a list, whose outermost one is told when a table in it gave up pictures. */
+interface Within {
+  table?: boolean;
+  list?: { tablePictures: boolean };
+}
+
+/** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */
+function picturesOut(node: RichDomNode, pictures: RichDomNode[]): RichDomNode {
+  if (typeof node === 'string') return node;
+  const children: RichDomNode[] = [];
+  for (const c of node.children) {
+    if (typeof c !== 'string' && c.image) pictures.push(c);
+    else children.push(picturesOut(c, pictures));
+  }
+  return { ...node, children };
+}
+
+/** Pictures a table within a list gave up: the list takes them out again, and they were on no line of its own. */
+const FROM_TABLE = new WeakSet<Exclude<RichDomNode, string>>();
+
+/** Puts each of `items` at the end of `out`: a page can have more pictures than one call takes as arguments. */
+function pushAll(out: RichDomNode[], items: RichDomNode[]) {
+  for (const n of items) out.push(n);
+}
+
+/** The tags convert makes that go on within a line; every other one starts lines of its own. */
+const ON_THE_LINE = new Set(['a', 'span', 'strong', 'b', 'em', 'i', 'code', 'kbd', 'samp', 'tt']);
+
+/**
+ * `nodes` with every picture in them taken out, each put in `lifted` in the order it was read. Where a picture was, its
+ * line reads as it did with the picture between: a line break that kept pictures alone on their line apart from the
+ * words under it (a photo over a name) goes with them, and a picture between words still parts them (`Ann<img>Bob`
+ * reads as two lines). `line` is what the line holds so far, across the marks it goes through.
+ */
+function withoutPictures(
+  nodes: RichDomNode[],
+  lifted: RichDomNode[],
+  line: { holds: 'nothing' | 'pictures' | 'words' | 'words, then a picture' } = { holds: 'nothing' }
+): RichDomNode[] {
+  const out: RichDomNode[] = [];
+  for (const n of nodes) {
+    if (typeof n === 'string') {
+      if (/[^ \t\r\n\f]/.test(n)) {
+        if (line.holds === 'words, then a picture') out.push({ tag: 'br', children: [] });
+        line.holds = 'words';
+      }
+      out.push(n);
+    } else if (n.image && FROM_TABLE.has(n)) lifted.push(n);
+    else if (n.image) {
+      lifted.push(n);
+      line.holds = line.holds === 'nothing' || line.holds === 'pictures' ? 'pictures' : 'words, then a picture';
+    } else if (n.tag === 'br') {
+      if (line.holds !== 'pictures') out.push(n);
+      line.holds = 'nothing';
+    } else if (ON_THE_LINE.has(n.tag)) out.push({ ...n, children: withoutPictures(n.children, lifted, line) });
+    else {
+      out.push({ ...n, children: withoutPictures(n.children, lifted) });
+      line.holds = 'nothing';
+    }
   }
   return out;
 }

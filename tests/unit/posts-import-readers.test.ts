@@ -535,3 +535,70 @@ describe('formatting post text has no form for (#1506)', () => {
     ]);
   });
 });
+
+describe('pictures in an HTML table (#5300)', () => {
+  const opts: ReadHtmlOptions = { image: (img) => img.src, link: () => null };
+  const read = (html: string, o: Partial<ReadHtmlOptions> = {}) => {
+    const report = emptyReport();
+    return { text: htmlToRichText(html, { ...opts, ...o }, report), report };
+  };
+  const cells = (b: unknown) =>
+    (b as { rows: Array<Array<Array<{ text: string }>>> }).rows.map((r) => r.map((c) => c.map((s) => s.text).join('')));
+  const shape = (text: ReturnType<typeof htmlToRichText>) =>
+    text.map((b) => (b.type === 'image' ? `[${b.assetId}]` : b.type === 'table' ? cells(b) : b.type));
+
+  it('keeps the words of a line as they were with the picture between them', () => {
+    const { text } = read(
+      '<table><tr><td>Ann<img src="a"><br>Bob</td><td>Ann<br><img src="b"><br>Bob</td><td><b>Bob</b><img src="c"><br>Cat</td>' +
+        '<td>Open<img src="d">Closed</td><td>Ann<b><img src="e"><br>Bob</b></td><td><b><img src="f"><br></b><br>Bob</td></tr></table>'
+    );
+    expect(shape(text)).toEqual([
+      [['Ann\nBob', 'Ann\nBob', 'Bob\nCat', 'Open\nClosed', 'Ann\nBob', '\nBob']],
+      '[a]',
+      '[b]',
+      '[c]',
+      '[d]',
+      '[e]',
+      '[f]'
+    ]);
+  });
+
+  it('puts a caption’s picture before its table, and a list’s tables’ pictures after the list, its items whole', () => {
+    expect(shape(read('<table><caption><img src="cap">Hours</caption><tr><td>Mon<img src="cell"></td></tr></table>').text)).toEqual([
+      '[cap]',
+      'p',
+      [['Mon']],
+      '[cell]'
+    ]);
+    const { text } = read(
+      '<ol><li><table><tr><td><img src="mix">Mix</td></tr></table> well</li><li>Bake<img src="bake">slowly</li></ol>' +
+        '<ul><li><table><tr><td><img src="ul">Tip</td></tr></table> one</li></ul><p>Done</p>'
+    );
+    // Each list's pictures after it, in their order, every item's words whole.
+    expect(shape(text)).toEqual(['ol', '[mix]', '[bake]', 'ul', '[ul]', 'p']);
+    const items = (b: unknown) => (b as { items: Array<Array<{ text: string }>> }).items.map((i) => i.map((s) => s.text).join(''));
+    expect(items(text[0])).toEqual(['Mix well', 'Bake\nslowly']);
+    expect(items(text[3])).toEqual(['Tip one']);
+    // A break after a table in an item is the item's own.
+    expect(items(read('<ol><li>Start<table><tr><td>Step<img src="t"></td></tr></table><br>Done</li></ol>').text[0])).toEqual([
+      'Start Step\nDone'
+    ]);
+  });
+
+  it('reads a cell of very many spans with a picture among them', () => {
+    const many = '<b>A</b>B'.repeat(32500);
+    const { text } = read(`<table><tr><td>${many}<img src="p">${many}</td></tr></table>`);
+    expect(shape(text).slice(1)).toEqual(['[p]']);
+  });
+
+  it('says how many it moved, and moves none in code or when asked to leave them out', () => {
+    expect(reportNotes(read('<table><tr><td><img src="a">Ann</td></tr></table>').report)).toContain(
+      'A picture in its tables was moved out of them: a table holds words alone.'
+    );
+    const code = read('<pre><table><tr><td><img src="a">Ann</td></tr></table></pre>');
+    expect(code.report.tablePictures).toBe(0);
+    const out = read('<table><caption><img src="cap"></caption><tr><td><img src="a">Ann</td></tr></table>', { tablePictures: false });
+    expect(shape(out.text)).toEqual([[['Ann']]]);
+    expect(out.report.tablePictures).toBe(0);
+  });
+});

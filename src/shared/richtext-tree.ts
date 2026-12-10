@@ -124,8 +124,11 @@ export function blocksFromDom(
     while (last >= 0 && !brs.has(run[last]) && !shown.has(run[last])) last--;
     if (last >= 0 && brs.has(run[last])) run.splice(last, 1);
     if (run.some((s) => s.text.trim())) {
-      if (list && after) after.push({ text: '\n' }, ...run);
-      else if (list) {
+      // One span at a time: a run can hold more spans than one call takes as arguments.
+      if (list && after) {
+        after.push({ text: '\n' });
+        for (const s of run) after.push(s);
+      } else if (list) {
         list.items.push(run);
         itemPut = true;
       } else blocks.push({ type, spans: run });
@@ -139,7 +142,7 @@ export function blocksFromDom(
     const out: RichSpan[] = [];
     for (const r of read.blocks.flatMap(spanRuns)) {
       if (out.length) out.push({ text: '\n' });
-      out.push(...r);
+      for (const s of r) out.push(s);
     }
     return out;
   };

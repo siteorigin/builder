@@ -206,7 +206,9 @@ export function htmlRichText(html: unknown, read: LinkRead = { dropped: 0 }): Ri
         const src = img.src.trim().replace(/^\/\//, 'https://');
         return /^https?:\/\//i.test(src) && src.length <= 4096 ? `${TEXT_IMAGE}${src}` : null;
       },
-      link: (href, newTab) => externalLink(href, newTab, read.base)
+      link: (href, newTab) => externalLink(href, newTab, read.base),
+      // A sync fails on a picture it can't fetch: one in a table, never brought before, stays out so it can't.
+      tablePictures: false
     },
     report
   );
