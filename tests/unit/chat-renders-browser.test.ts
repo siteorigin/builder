@@ -985,6 +985,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
   });
 
+  /** The page's globals, read inside `page.evaluate` (the tests compile without the DOM's types; a type is erased). */
+  type PageElement = { getAttribute(name: string): string | null };
+  type PageGlobals = { document: { querySelector(s: string): PageElement | null; activeElement: PageElement | null } };
+
   describe('branches (#5173)', () => {
     const FORK = {
       id: 'c_fork',
@@ -1033,7 +1037,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     ];
     const listed = (list: unknown[]) =>
       page.evaluate((l) => {
-        const w = window as unknown as { answers: Record<string, unknown> };
+        const w = globalThis as unknown as { answers: Record<string, unknown> };
         w.answers['ai.conversations'] = {
           active: l[0],
           list: l,
@@ -1045,7 +1049,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
 
     it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
       await page.evaluate('so.done()');
-      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
       const box = page.getByRole('textbox', { name: 'Message', exact: true });
       await box.fill('/fork   Coastal  palette ');
       await box.press('Enter');
@@ -1067,10 +1071,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     it('keeps `/fork` in the box and says why when the fork is refused, with Electron’s prefix left out', async () => {
       await page.evaluate('so.done()');
       await page.evaluate(() => {
-        const w = window as unknown as { builder: { ai: { forkConversation: unknown } }; calls: unknown[][] };
+        const w = globalThis as unknown as { builder: { ai: { forkConversation: unknown } }; calls: unknown[][] };
         // The bridge's own answer for this one call: a refusal as Electron hands it over.
         const real = w.builder;
-        (window as unknown as { builder: unknown }).builder = new Proxy(real, {
+        (globalThis as unknown as { builder: unknown }).builder = new Proxy(real, {
           get: (t, k) =>
             k === 'ai'
               ? new Proxy((t as { ai: object }).ai, {
@@ -1100,14 +1104,17 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
 
     it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
       await page.evaluate('so.done()');
-      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
       // Every settled reply has it; the one still running doesn't.
       await page.locator('[data-fork-from="m_a1"]').waitFor();
       expect(await page.locator('[data-fork-from]').count()).toBe(20);
       expect(await page.locator('[data-message-id="m_live"] [data-fork-from]').count()).toBe(0);
       // A reply whose design aged out of History is refused, saying why, and nothing is forked.
       const old = page.locator('[data-fork-from="m_a0"]');
-      await page.waitForFunction(() => document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true');
+      await page.waitForFunction(
+        () =>
+          (globalThis as unknown as PageGlobals).document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true'
+      );
       expect(await old.getAttribute('aria-label')).toBe('Fork from here');
       // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
       await old.dispatchEvent('click');
@@ -1129,7 +1136,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await listed(LIST);
       // The family's branches, counted in the head once the list is read.
       await page.evaluate('so.edited()');
-      await page.waitForFunction(() => document.querySelector('[data-branch-count]')?.getAttribute('data-branch-count') === '2');
+      await page.waitForFunction(
+        () =>
+          (globalThis as unknown as PageGlobals).document.querySelector('[data-branch-count]')?.getAttribute('data-branch-count') === '2'
+      );
       const log = page.locator('.chat-log');
       const before = await log.boundingBox();
       await trigger().click();
@@ -1150,32 +1160,66 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colours', '1 type change']);
       expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
       // The keyboard starts on the open conversation.
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
       await page.keyboard.press('ArrowDown');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_a');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_a'
+      );
       await page.keyboard.press('ArrowRight');
       expect(await titles()).toEqual(['Renders', 'Coastal', 'Bold', 'Solo']);
       expect(await coastal.getAttribute('aria-expanded')).toBe('true');
       await page.keyboard.press('ArrowRight');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_b');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_b'
+      );
       expect(await tree.locator('[data-branch-row="c_b"]').getAttribute('aria-level')).toBe('3');
       await page.keyboard.press('ArrowLeft');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_a');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_a'
+      );
       await page.keyboard.press('ArrowLeft');
       expect(await titles()).toEqual(['Renders', 'Coastal', 'Solo']);
       await page.keyboard.press('End');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_solo');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_solo'
+      );
       await page.keyboard.press('Home');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
       // Escape puts it away and gives the keyboard back to the title.
       await page.keyboard.press('Escape');
       expect(await tree.count()).toBe(0);
       expect(await page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
-      // Enter opens the row the keyboard is on.
-      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id: 'c_a', title: 'Coastal' });
+      // Tabbing past its last action leaves it as it came, by the title, never into the page after the popover.
       await page.keyboard.press('Enter');
       await tree.waitFor();
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-branch-row') === 'c_r');
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+      expect(await page.evaluate('document.activeElement?.getAttribute("data-branch-action")')).toBe('manage');
+      await page.keyboard.press('Tab');
+      expect(await tree.count()).toBe(0);
+      expect(await page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
+      // And Shift+Tab from the tree's row.
+      await page.keyboard.press('Enter');
+      await tree.waitFor();
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
+      await page.keyboard.press('Shift+Tab');
+      expect(await tree.count()).toBe(0);
+      expect(await page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
+      // Enter opens the row the keyboard is on.
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id: 'c_a', title: 'Coastal' });
+      await page.keyboard.press('Enter');
+      await tree.waitFor();
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       await page.waitForFunction("so.shown() === 'c_a'");
@@ -1186,7 +1230,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     it('shows each conversation’s live request and unread reply in the tree, and forks or starts one from beside it', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
-      await page.evaluate((c) => ((window as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
       await trigger().click();
       const tree = page.getByRole('tree', { name: 'Conversations and branches' });
       await tree.waitFor();
@@ -1219,8 +1263,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     it('says a fork’s parent was deleted once the list no longer has it', async () => {
       await page.evaluate('so.done()');
       await listed([row('c_fork', 'Coastal palette', '2026-11-25T00:00:00.000Z', FORK.lineage)]);
-      await page.evaluate((c) => (window as unknown as { so: { show(c: unknown): void } }).so.show(c), { ...FORK, messages: [] });
-      await page.waitForFunction(() => !!document.querySelector('.chat-lineage-gone'));
+      await page.evaluate((c) => (globalThis as unknown as { so: { show(c: unknown): void } }).so.show(c), { ...FORK, messages: [] });
+      await page.waitForFunction(() => !!(globalThis as unknown as PageGlobals).document.querySelector('.chat-lineage-gone'));
       expect(await page.locator('.chat-lineage').innerText()).toBe('Forked at reply 20 from “Renders”, since deleted');
       expect(await page.locator('.chat-lineage button').count()).toBe(0);
     });

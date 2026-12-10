@@ -583,6 +583,8 @@ export function ConversationsModal({
     if (narrowed) return setMoved('Clear the search and filters to move a conversation.');
     const hidden = new Set(showArchived ? [] : org.archived);
     const r = stepConversation(org, items, c.id, delta, hidden);
+    if (!r && rows.find((x) => x.c.id === c.id)?.depth)
+      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under the conversation it was forked from.`);
     if (!r) return setMoved(delta < 0 ? 'It’s already at the top.' : 'It’s already at the bottom.');
     placed(r.org, c, r.to, col);
   };
@@ -642,11 +644,21 @@ export function ConversationsModal({
     const at = g.rows.findIndex((r) => r.c.id === c.id);
     return { group: g.id, before: g.rows[at + 1]?.c.id ?? null };
   };
+  /** Where the drop last checked would land, and whether it holds there (#5173: a branch stays under its parent). */
+  const dropChecked = useRef<{ at: Drop; ok: boolean } | null>(null);
   const dragOver = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
     if (!dragging || !canMove) return;
+    const at = dropAt(e, g, c);
+    const last = dropChecked.current;
+    const ok =
+      last && last.at.group === at.group && last.at.before === at.before
+        ? last.ok
+        : at.before === dragging || !!placeConversation(org, items, dragging, at.group, at.before);
+    dropChecked.current = { at, ok };
+    // Nowhere it would hold shows a line, nor takes the drop.
+    if (!ok) return drop && setDrop(null);
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    const at = dropAt(e, g, c);
     if (at.group !== drop?.group || at.before !== drop?.before) setDrop(at);
   };
   const dropped = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
@@ -654,6 +666,7 @@ export function ConversationsModal({
     const id = dragging;
     setDragging(null);
     setDrop(null);
+    dropChecked.current = null;
     // A search or filter that began during the drag stops it here.
     if (!id || !canMove) return;
     const at = dropAt(e, g, c);
@@ -818,7 +831,7 @@ export function ConversationsModal({
           e.dataTransfer.setData('text/plain', name);
           setDragging(c.id);
         }}
-        onDragEnd={() => (setDragging(null), setDrop(null))}
+        onDragEnd={() => (setDragging(null), setDrop(null), (dropChecked.current = null))}
         onDragOver={(e) => dragOver(e, g, c)}
         onDrop={(e) => dropped(e, g, c)}
       >

@@ -360,8 +360,8 @@ describe('design states (#5168)', () => {
     const x = history(dir).branches!.c_x;
     expect(x.base).toBeNull();
     expect(siteName(dir, x.head!)).toBe('Branches');
-    // The fork itself starts from the project as it was asked for.
-    expect(siteName(dir, design.baseStateRef!)).toBe('Renamed elsewhere');
+    // The fork itself starts from that design too, X's own, never the other conversation's on the site (#5173).
+    expect(siteName(dir, design.baseStateRef!)).toBe('Branches');
     // Given up after it recorded the parent, it lets go of both.
     await s.forkAbandon(start, 'c_x', 'c_child');
     expect(history(dir).branches).toBeUndefined();
@@ -441,6 +441,8 @@ describe('design states (#5168)', () => {
     const again = await reopen(dir);
     const start = await again.forkStart('c_a');
     await expect(again.forkRecord(start, 'c_a', 'c_blue', { runId: 'run_1' }, null, true)).rejects.toThrow(/couldn’t be read/);
+    // Refused before anything was recorded.
+    expect(history(dir).branches?.c_blue).toBeUndefined();
     await again.forkAbandon(start, 'c_a', 'c_blue');
     expect(history(dir).branches?.c_blue).toBeUndefined();
   });
@@ -1142,6 +1144,21 @@ describe('checking out a conversation’s design (#5170)', () => {
     const twin = await fork(s, 'c_a', 'c_a_child');
     expect(siteName(dir, twin.baseStateRef!)).toBe('Edited in A');
     expect(await s.completeRun('AI: rename')).toBe(true);
+  });
+
+  it('forks a conversation that never changed the site, read beside another’s design, from the design its latest reply left (#5173)', async () => {
+    const { dir, s } = await make();
+    await s.ownBranch('c_a');
+    await rename(s, 'Blue');
+    // Q asked a question and changed nothing while Blue was on the site; A then went on to Red.
+    await s.noteTurnState('run_q');
+    await rename(s, 'Red');
+    const start = await s.forkStart('c_q');
+    const child = await s.forkRecord(start, 'c_q', 'c_q_child', null, 'run_q', true);
+    expect(siteName(dir, child.baseStateRef!)).toBe('Blue');
+    // Q becomes a branch at that design too, and A's stays where it is.
+    expect(siteName(dir, history(dir).branches!.c_q.head!)).toBe('Blue');
+    expect(s.state.site.name).toBe('Red');
   });
 
   it('opens a conversation to be read when its design can’t be put on the site, and says why', async () => {

@@ -327,3 +327,49 @@ describe('families in the list (#5173)', () => {
     expect(shown(EMPTY_ORGANIZATION, [forked(a, 'c_b'), forked(b, 'c_a')])).toEqual(['c_a', '-c_b']);
   });
 });
+
+describe('moving a conversation with its family (#5173)', () => {
+  const forked = (c: ConversationSummary, parent: string): ConversationSummary => ({
+    ...c,
+    lineage: { rootId: parent, parentId: parent, parentTitle: 'x', throughMessageId: 'm', turnNumber: 1, ancestorIds: [] }
+  });
+  const shown = (org: ConversationOrganization | null | undefined, list: ConversationSummary[]) =>
+    arrange(list, org!).flatMap((g) => g.rows.map((r) => `${'-'.repeat(r.depth ?? 0)}${r.c.id}`));
+  // Parent A with branches B1 and B2, and C of no family, put in the order A, B1, B2, C.
+  const [a, b1, b2, c] = convs('a', 'b1', 'b2', 'c');
+  const list = [a, forked(b1, 'c_a'), forked(b2, 'c_a'), c];
+  const org: ConversationOrganization = { ...EMPTY_ORGANIZATION, inbox: ['c_a', 'c_b1', 'c_b2', 'c_c'] };
+
+  it('moves a conversation past a whole family, and a parent with its branches, so each move shows', () => {
+    expect(shown(org, list)).toEqual(['c_a', '-c_b1', '-c_b2', 'c_c']);
+    // Up from below the family: above it, not between the parent and its branches.
+    expect(shown(stepConversation(org, list, 'c_c', -1)?.org, list)).toEqual(['c_c', 'c_a', '-c_b1', '-c_b2']);
+    // The parent down: its branches go with it.
+    expect(shown(stepConversation(org, list, 'c_a', 1)?.org, list)).toEqual(['c_c', 'c_a', '-c_b1', '-c_b2']);
+  });
+
+  it('moves a branch among its parent’s branches only', () => {
+    expect(shown(stepConversation(org, list, 'c_b1', 1)?.org, list)).toEqual(['c_a', '-c_b2', '-c_b1', 'c_c']);
+    // First or last under its parent, it goes no further.
+    expect(stepConversation(org, list, 'c_b1', -1)).toBeNull();
+    expect(stepConversation(org, list, 'c_b2', 1)).toBeNull();
+  });
+
+  it('takes a drop only where it would show', () => {
+    // Between the parent and its branches, or a branch out from under its parent: refused, not snapped back.
+    expect(placeConversation(org, list, 'c_c', null, 'c_b1')).toBeNull();
+    expect(placeConversation(org, list, 'c_b1', null, null)).toBeNull();
+    // Just above the row after its family, a branch is its parent's last.
+    expect(shown(placeConversation(org, list, 'c_b1', null, 'c_c'), list)).toEqual(['c_a', '-c_b2', '-c_b1', 'c_c']);
+    // Into its own family: nothing.
+    expect(placeConversation(org, list, 'c_a', null, 'c_b2')).toBeNull();
+    // Among its parent's branches, and a family dropped as a whole.
+    expect(shown(placeConversation(org, list, 'c_b2', null, 'c_b1'), list)).toEqual(['c_a', '-c_b2', '-c_b1', 'c_c']);
+    expect(shown(placeConversation(org, list, 'c_a', null, null), list)).toEqual(['c_c', 'c_a', '-c_b1', '-c_b2']);
+    // Into a section, a parent takes its branches.
+    const sectioned = addSection(org, 'Drafts', 's_d');
+    const moved = placeConversation(sectioned, list, 'c_a', 's_d', null);
+    expect(moved?.sections[0].ids).toEqual(['c_a', 'c_b1', 'c_b2']);
+    expect(shown(moved, list)).toEqual(['c_a', '-c_b1', '-c_b2', 'c_c']);
+  });
+});

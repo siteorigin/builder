@@ -152,6 +152,7 @@ describe('the IPC contract', () => {
     const strict = { throughMessageId: 'm_2', requireDesign: true };
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', strict])).toEqual(['c_1', 'w1', strict]);
     expect(() => checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: 'yes' }])).toThrow();
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: false }])).toEqual(['c_1', 'w1', { requireDesign: false }]);
     expect(checkIpcArgs('ai:forkPoints', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(() => checkIpcArgs('ai:forkPoints', ['c_1'])).toThrow();
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2' }])).toEqual([

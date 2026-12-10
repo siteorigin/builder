@@ -3548,6 +3548,9 @@ export function Chat() {
   // Earlier conversations, managed: found, named and deleted one at a time (issue 235), in the opening of the project
   // the list was read from. Another project opening closes it.
   const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing } | null>(null);
+  /** The manager open now, for a fork finishing after it opened: what it opens next is the author's choice (#5173). */
+  const managingNow = useRef(managing);
+  managingNow.current = managing;
   useEffect(() => {
     if (managing && managing.opening !== snap.workspaceKey) setManaging(null);
   }, [managing, snap.workspaceKey]);
@@ -3788,8 +3791,9 @@ export function Chat() {
       });
       if (!stillOpen()) return false;
       setState({ conversationsEdited: getState().conversationsEdited + 1 });
-      // Moved on meanwhile: the fork waits in the switcher, and the conversation the author chose stays.
-      if (navigationMark() !== mark || getState().conversation?.id !== shown.id) {
+      // Moved on meanwhile, or choosing in the manager, whose opening claims the chat only once it is read: the fork
+      // waits in the switcher, and the conversation the author chose stays.
+      if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current) {
         toast(`Forked into “${child.title}”. It’s in the conversation switcher.`, 'success');
         return true;
       }
@@ -4205,6 +4209,13 @@ export function Chat() {
           return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
         })()
       : null;
+  // Opening another conversation waits, as Earlier conversations does, for Clear history and a message being sent: it
+  // is sent from this one (#5173).
+  const switchBlocked = clearingHistory
+    ? 'The conversation history is being cleared.'
+    : sending
+      ? 'Your message is still being sent. Switch conversations once it is.'
+      : null;
   const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
@@ -4217,7 +4228,8 @@ export function Chat() {
             title={title}
             opening={opening}
             list={conversationList}
-            head={chatHead.current}
+            head={chatHead}
+            switchBlocked={switchBlocked}
             renameBlocked={snap.readOnly ? 'this project is read-only here.' : aiAdmitted() ? 'the AI is working.' : null}
             forkBlocked={
               turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
@@ -4282,7 +4294,12 @@ export function Chat() {
       )}
       {/* Where a fork came from, in one line (#5173): its parent to go back to, or its name once deleted. */}
       {conversation?.lineage && (
-        <LineageBar conversation={conversation} list={conversationList} onPick={(id) => show(api.ai.openConversation(id))} />
+        <LineageBar
+          conversation={conversation}
+          list={conversationList}
+          switchBlocked={switchBlocked}
+          onPick={(id) => show(api.ai.openConversation(id))}
+        />
       )}
       {managing && managing.opening === snap.workspaceKey && (
         <ConversationsModal

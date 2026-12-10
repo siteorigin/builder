@@ -5,7 +5,7 @@
  * or has something new elsewhere; it opens a popover holding the tree, with forking and starting a new conversation
  * beside it. A fork open in the chat says where it came from in one slim line under the head (LineageBar).
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, CornerLeftUp, GitBranch, Pencil, Plus, Search } from 'lucide-react';
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
@@ -123,6 +123,7 @@ function liveBadge(id: string, run: RunState | undefined, unread: boolean, curre
 /** The popover: every conversation as a tree, and forking, starting a new one and managing them beside it. */
 function SwitcherPopover({
   anchor,
+  switchBlocked,
   open,
   opening,
   forkBlocked,
@@ -133,7 +134,8 @@ function SwitcherPopover({
   onManage,
   onClose
 }: {
-  anchor: HTMLElement | null;
+  anchor: RefObject<HTMLElement | null>;
+  switchBlocked: string | null;
   open: Pick<Conversation, 'id' | 'title' | 'createdAt' | 'lineage'>;
   opening: string;
   forkBlocked: string | null;
@@ -153,7 +155,10 @@ function SwitcherPopover({
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const unread = useStore((s) => s.chatUnread);
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
-  // Read once as it opens, with each branch's design (#5171); a request ending meanwhile shows through the store.
+  // Read as it opens, with each branch's design (#5171), and again while open as a conversation is made, renamed or
+  // deleted, or a request ends (its branch's design may have changed); the rows shown stay until the new ones come.
+  const edited = useStore((s) => s.conversationsEdited);
+  const ended = Object.keys(runs).sort().join();
   useEffect(() => {
     let live = true;
     void Promise.resolve()
@@ -165,7 +170,7 @@ function SwitcherPopover({
     return () => {
       live = false;
     };
-  }, [opening]);
+  }, [opening, edited, ended]);
   const list = listed && 'list' in listed ? listed.list : null;
   // The open conversation as the tree knows it: listed, or, new and unsaved, as it is.
   const openRow = useMemo(
@@ -195,8 +200,9 @@ function SwitcherPopover({
 
   // Under the chat's head, as wide as the chat column, kept inside the window.
   useLayoutEffect(() => {
-    if (!anchor) return;
-    const r = anchor.getBoundingClientRect();
+    const el = anchor.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
     const width = Math.max(240, Math.min(r.width - 2 * EDGE, 420));
     const left = Math.max(EDGE, Math.min(r.left + EDGE, window.innerWidth - width - EDGE));
     const top = r.bottom + GAP;
@@ -207,7 +213,7 @@ function SwitcherPopover({
   });
   useEffect(() => {
     openMenus.count++;
-    const inside = (t: EventTarget | null) => t instanceof Node && (!!box.current?.contains(t) || !!anchor?.contains(t));
+    const inside = (t: EventTarget | null) => t instanceof Node && (!!box.current?.contains(t) || !!anchor.current?.contains(t));
     const press = (e: PointerEvent) => !inside(e.target) && close.current(false);
     const away = () => close.current(false);
     window.addEventListener('pointerdown', press, true);
@@ -224,12 +230,16 @@ function SwitcherPopover({
   const placed = useRef(false);
   useEffect(() => {
     if (placed.current) return;
-    if (!listed) return void box.current?.focus();
+    if (!listed) return void (box.current?.contains(document.activeElement) || box.current?.focus());
     placed.current = true;
+    // Moved on meanwhile (to one of its actions): the keyboard stays there.
+    if (document.activeElement !== box.current && box.current?.contains(document.activeElement)) return;
     const row = focused && treeRef.current?.querySelector<HTMLElement>(`[data-branch-row="${CSS.escape(focused)}"]`);
     (row || box.current)?.focus();
   }, [listed, focused]);
 
+  // Another conversation waits while a message is being sent: it is sent from this one.
+  const pick = (rowId: string) => (switchBlocked && rowId !== open.id ? toast(switchBlocked, 'info') : onPick(rowId));
   const toggle = (rowId: string, to?: boolean) =>
     setExpanded(() => {
       const next = new Set(shownExpanded);
@@ -263,7 +273,7 @@ function SwitcherPopover({
       if (row.expanded) return toggle(row.node.c.id, false);
       return moveTo(row.parent ?? undefined);
     }
-    if (e.key === 'Enter' || e.key === ' ') return (handled(), onPick(row.node.c.id));
+    if (e.key === 'Enter' || e.key === ' ') return (handled(), pick(row.node.c.id));
   };
 
   const renderRow = (r: BranchRow<ConversationSummary>) => {
@@ -292,7 +302,7 @@ function SwitcherPopover({
         className={`branch-row${current ? ' current' : ''}`}
         data-branch-row={c.id}
         style={{ paddingInlineStart: 6 + r.depth * INDENT }}
-        onClick={() => onPick(c.id)}
+        onClick={() => pick(c.id)}
         onFocus={() => setFocus(c.id)}
       >
         {has ? (
@@ -339,11 +349,17 @@ function SwitcherPopover({
         type="button"
         className="menu-item branch-action"
         aria-disabled={why ? true : undefined}
+        aria-describedby={why ? `${id}-${testid}-why` : undefined}
         data-branch-action={testid}
         onClick={() => (why ? toast(why, 'info') : run())}
       >
         {icon}
         <span>{label}</span>
+        {why && (
+          <span id={`${id}-${testid}-why`} className="sr-only">
+            {why}
+          </span>
+        )}
       </button>
     </Tooltip>
   );
@@ -370,12 +386,27 @@ function SwitcherPopover({
         if (e.key === 'Escape') {
           e.preventDefault();
           close.current(true);
+          return;
+        }
+        // Tabbing past either end leaves it as it came, by the switcher, so the head's order goes on from there
+        // rather than from where the popover sits in the page.
+        if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const stops = [...(box.current?.querySelectorAll<HTMLElement>('[tabindex="0"], button:not([tabindex="-1"])') ?? [])];
+          const edge = e.shiftKey ? stops[0] : stops.at(-1);
+          // From the popover itself (while the tree loads), into it at that end.
+          if (document.activeElement === box.current && stops.length) {
+            e.preventDefault();
+            (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
+          } else if (!stops.length || document.activeElement === edge) {
+            e.preventDefault();
+            close.current(true);
+          }
         }
       }}
       onBlur={(e) => {
         // Tabbing out of it puts it away, as leaving any popover does.
         const to = e.relatedTarget;
-        if (to instanceof Node && !box.current?.contains(to) && to !== anchor && !anchor?.contains(to)) close.current(false);
+        if (to instanceof Node && !box.current?.contains(to) && !anchor.current?.contains(to)) close.current(false);
       }}
     >
       <h3 id={`${id}-title`} className="branch-switcher-head">
@@ -414,6 +445,7 @@ export function ConversationSwitcher({
   opening,
   list,
   head,
+  switchBlocked,
   renameBlocked,
   forkBlocked,
   newBlocked,
@@ -427,8 +459,10 @@ export function ConversationSwitcher({
   opening: string;
   /** The project's conversations as the head last read them (useConversationList), or null while unread. */
   list: ConversationSummary[] | null;
-  /** The chat's head, which the popover hangs under. */
-  head: HTMLElement | null;
+  /** The chat's head, which the popover hangs under: read as it opens, since it mounts after the first render. */
+  head: RefObject<HTMLElement | null>;
+  /** Why another conversation can't be opened now (a message being sent), or null. */
+  switchBlocked: string | null;
   renameBlocked: string | null;
   forkBlocked: string | null;
   newBlocked: string | null;
@@ -472,9 +506,13 @@ export function ConversationSwitcher({
     setShown(false);
     setRenaming({ id: conversation.id, text: title });
   };
-  const stopRename = (back = true) => {
+  const stopRename = () => {
     setRenaming(null);
-    if (back) requestAnimationFrame(() => trigger.current?.focus());
+    // Back to the title, unless the keyboard or a click went somewhere else meanwhile (the blur that saved it).
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) trigger.current?.focus();
+    });
   };
   const saveRename = async () => {
     if (!renaming || saving) return;
@@ -585,6 +623,7 @@ export function ConversationSwitcher({
       {shown && (
         <SwitcherPopover
           anchor={head}
+          switchBlocked={switchBlocked}
           open={conversation}
           opening={opening}
           forkBlocked={forkBlocked}
@@ -622,10 +661,13 @@ export function ConversationSwitcher({
 export function LineageBar({
   conversation,
   list,
+  switchBlocked,
   onPick
 }: {
   conversation: Pick<Conversation, 'id' | 'lineage'>;
   list: ConversationSummary[] | null;
+  /** Why another conversation can't be opened now (a message being sent), or null. */
+  switchBlocked: string | null;
   onPick: (id: string) => void;
 }) {
   const from = lineageOf(conversation, list);
@@ -641,7 +683,11 @@ export function LineageBar({
         <span className="chat-lineage-text">
           Forked at {replyPhrase(from.turnNumber)} from{' '}
           <Tooltip label={`Open “${from.title}”`}>
-            <button type="button" className="link-btn chat-lineage-parent" onClick={() => onPick(from.parentId)}>
+            <button
+              type="button"
+              className="link-btn chat-lineage-parent"
+              onClick={() => (switchBlocked ? toast(switchBlocked, 'info') : onPick(from.parentId))}
+            >
               {from.title}
             </button>
           </Tooltip>
