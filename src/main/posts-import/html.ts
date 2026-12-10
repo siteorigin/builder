@@ -1001,7 +1001,14 @@ function lineText(n: HNode, report: HtmlReport): string {
   return !form ? inner : 'map' in form ? [...inner].map((c) => form.map[c] ?? c).join('') : `${form.mark}(${inner})`;
 }
 
-function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre = false, places?: PostPlaces): RichDomNode[] {
+function convert(
+  nodes: HNode[],
+  opts: ReadHtmlOptions,
+  report: HtmlReport,
+  pre = false,
+  places?: PostPlaces,
+  inTable = false
+): RichDomNode[] {
   const out: RichDomNode[] = [];
   for (const node of nodes) {
     if (typeof node === 'string') {
@@ -1009,7 +1016,8 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       else node.split('\n').forEach((line, k) => (k && out.push({ tag: 'br', children: [] }), line && out.push(line)));
       continue;
     }
-    const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places);
+    const convertKids = (children: HNode[]) =>
+      convert(children, opts, report, pre || node.tag === 'pre', places, inTable || node.tag === 'table');
     const kids = () => convertKids(node.children);
     const tag = node.tag;
     if (tag === FOOTNOTES) {
@@ -1099,14 +1107,12 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
     } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
-    else if (tag === 'table') {
-      // A table's cells hold words alone: each picture in them (a layout table's photos, #5300) comes after the table,
-      // in the order they were in, so it is brought, or named as missing, like any other.
+    else if (tag === 'table' && !inTable) {
+      // A table's cells hold words alone: each picture in them (a layout table's photos, #5300), a table's within them
+      // too, comes after the table, in the order they were in, so it is brought, or named as missing, like any other.
       const lifted: RichDomNode[] = [];
       const children = withoutPictures(kids(), lifted);
-      // A table inside a table's cell already put its own after it: they are counted once.
-      report.tablePictures += lifted.filter((n) => !LIFTED.has(n)).length;
-      lifted.forEach((n) => LIFTED.add(n));
+      report.tablePictures += lifted.length;
       out.push({ tag, children }, ...lifted);
     } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
@@ -1115,27 +1121,34 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
   return out;
 }
 
-/** Pictures already taken out of a table, which a table around it takes out again. */
-const LIFTED = new WeakSet<RichDomNode & object>();
-
 /**
  * `nodes` with every picture in them taken out, each put in `lifted` in the order it was read. A line break that only
- * kept a picture apart from the words after it (a photo over a name) goes with it.
+ * kept a picture starting its line apart from the words under it (a photo over a name) goes with it; one after words
+ * (`Ann<img><br>Bob`) still parts them.
  */
 function withoutPictures(nodes: RichDomNode[], lifted: RichDomNode[]): RichDomNode[] {
   const out: RichDomNode[] = [];
-  let afterPicture = false;
+  /** Words came on this line before. */
+  let words = false;
+  /** Only pictures came on this line so far, one at least. */
+  let pictureLine = false;
   for (const n of nodes) {
     if (typeof n === 'string') {
-      if (/[^ \t\r\n\f]/.test(n)) afterPicture = false;
+      if (/[^ \t\r\n\f]/.test(n)) (words = true), (pictureLine = false);
       out.push(n);
     } else if (n.image) {
       lifted.push(n);
-      afterPicture = true;
-    } else if (n.tag === 'br' && afterPicture) afterPicture = false;
-    else {
-      afterPicture = false;
-      out.push({ ...n, children: withoutPictures(n.children, lifted) });
+      if (!words) pictureLine = true;
+    } else if (n.tag === 'br') {
+      if (!pictureLine) out.push(n);
+      words = pictureLine = false;
+    } else {
+      const before = lifted.length;
+      const inner = withoutPictures(n.children, lifted);
+      // Words within it go on this line; a picture alone within it (a linked photo) is one as any other.
+      if (/[^ \t\r\n\f]/.test(textOfDom({ ...n, children: inner }))) (words = true), (pictureLine = false);
+      else if (lifted.length > before && !words) pictureLine = true;
+      out.push({ ...n, children: inner });
     }
   }
   return out;

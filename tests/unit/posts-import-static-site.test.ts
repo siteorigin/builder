@@ -5,7 +5,7 @@
  * as one batch the engine accepts. Nothing in the folder changes, and what can't come is said.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
@@ -81,6 +81,28 @@ const snapshot = (root: string) =>
 const words = (body: RichText) =>
   body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'assetId' in b ? `[${b.assetId}]` : ''));
 const linksOf = (body: RichText) => body.flatMap((b) => ('spans' in b ? b.spans.flatMap((s) => (s.link ? [[s.text, s.link]] : [])) : []));
+
+/** Apply a plan as the commit does, each picture and file standing in as a library file of its own. */
+function commit(state: ProjectState, plan: ReturnType<typeof planPostImport>) {
+  expect(plan.problems).toEqual([]);
+  const assets = plan.media.map((m, i) => ({
+    id: `a_site${i}`,
+    name: m.key,
+    file: m.file ? `static/assets/menu${i}-1a2b3c4d.pdf` : `static/assets/img${i}-1a2b3c4d.jpg`,
+    mime: m.file ? 'application/pdf' : 'image/jpeg',
+    bytes: 10,
+    hash: `h${i}`,
+    kind: m.file ? ('document' as const) : ('image' as const),
+    createdAt: '2026-01-01T00:00:00.000Z'
+  }));
+  const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
+  const ops = planOperations(plan, ids, assets).map((op) => {
+    const v = validateOperation(op);
+    expect(v).toMatchObject({ ok: true });
+    return (v as { op: EditOperation }).op;
+  });
+  return applyOperations(state, ops).state;
+}
 
 describe('reading a plain static website (#4562)', () => {
   it('reads its pages, home page first, with their titles, text, links and old addresses', async () => {
@@ -331,28 +353,6 @@ describe('reading a plain static website (#4562)', () => {
 });
 
 describe('planning a plain static website into a project (#4562)', () => {
-  /** Apply a plan as the commit does, each picture and file standing in as a library file of its own. */
-  function commit(state: ProjectState, plan: ReturnType<typeof planPostImport>) {
-    expect(plan.problems).toEqual([]);
-    const assets = plan.media.map((m, i) => ({
-      id: `a_site${i}`,
-      name: m.key,
-      file: m.file ? `static/assets/menu${i}-1a2b3c4d.pdf` : `static/assets/img${i}-1a2b3c4d.jpg`,
-      mime: m.file ? 'application/pdf' : 'image/jpeg',
-      bytes: 10,
-      hash: `h${i}`,
-      kind: m.file ? ('document' as const) : ('image' as const),
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }));
-    const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
-    const ops = planOperations(plan, ids, assets).map((op) => {
-      const v = validateOperation(op);
-      expect(v).toMatchObject({ ok: true });
-      return (v as { op: EditOperation }).op;
-    });
-    return applyOperations(state, ops).state;
-  }
-
   it('puts its home page into Home when asked, each other page at its address, its links to the pages they become', async () => {
     const root = bakery();
     const state = createStarterState('blank', 'Riverside Bakery', false);
@@ -527,6 +527,7 @@ describe('pictures inside a page’s tables (#5300)', () => {
 <table><tr><td><img src="images/ann.jpg" alt="Ann"><br>Ann, baker</td><td><img src="images/bob.jpg" alt="Bob"><br>Bob, owner</td></tr>
 <tr><td><table><tr><td><img src="images/cat.jpg" alt="Cat"></td></tr></table></td><td><figure><img src="images/ann.jpg" alt="Ann again"><figcaption>Ann at work</figcaption></figure></td></tr></table>
 <table><tr><td><img src="images/bob.jpg" alt="Bob alone"></td></tr></table>
+<table><tr><td><a href="ann.html"><img src="images/ann.jpg" alt="Ann linked"></a><br>Ann</td><td>Bob<img src="images/cat.jpg" alt="Cat beside"><br>Cat</td></tr></table>
 <p>Come and say hello.</p></body></html>`
     );
     write(root, 'images/ann.jpg', JPEG);
@@ -543,21 +544,27 @@ describe('pictures inside a page’s tables (#5300)', () => {
     const cat = source.media.find((m) => m.ref === 'images/cat.jpg')!;
     expect(ann).toMatchObject({ path: join(root, 'images', 'ann.jpg') });
     expect(bob).toMatchObject({ problem: 'it is not in the chosen folder' });
-    expect(page.body.map((b) => b.type)).toEqual(['h2', 'table', 'image', 'image', 'image', 'image', 'image', 'p']);
+    expect(page.body.map((b) => b.type)).toEqual(['h2', 'table', 'image', 'image', 'image', 'image', 'image', 'table', 'image', 'image', 'p']);
     expect(page.body.filter((b) => b.type === 'image')).toEqual([
       { type: 'image', assetId: ann.key, alt: 'Ann' },
       { type: 'image', assetId: bob.key, alt: 'Bob' },
       { type: 'image', assetId: cat.key, alt: 'Cat' },
       { type: 'image', assetId: ann.key, alt: 'Ann again', caption: 'Ann at work' },
       // A table that held only a picture leaves the picture alone.
-      { type: 'image', assetId: bob.key, alt: 'Bob alone' }
+      { type: 'image', assetId: bob.key, alt: 'Bob alone' },
+      { type: 'image', assetId: ann.key, alt: 'Ann linked' },
+      { type: 'image', assetId: cat.key, alt: 'Cat beside' }
     ]);
     // A caption goes with its picture, and the break under a photo with the photo: a row left with no words shows none.
     const table = page.body[1];
     expect(table.type === 'table' && table.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')))).toEqual([
       ['Ann, baker', 'Bob, owner']
     ]);
-    expect(page.notes.join(' ')).toMatch(/5 pictures in its tables/);
+    // A linked photo over a name leaves the name alone; a break after words still parts them from the words under it.
+    const last = page.body[7];
+    expect(last.type === 'table' && last.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')))).toEqual([['Ann', 'Bob\nCat']]);
+    // Each picture counted once, a nested table's too.
+    expect(page.notes).toContain('7 pictures in its tables were put after their tables: a table’s cells hold words alone.');
   });
 
   it('brings a table’s pictures into Assets and onto the page, and names the one the folder lacks', async () => {
@@ -566,12 +573,19 @@ describe('pictures inside a page’s tables (#5300)', () => {
     const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07'), 'skip');
     expect(plan.media.map((m) => m.ref).sort()).toEqual(['images/ann.jpg', 'images/cat.jpg']);
     expect(plan.missing.map((m) => m.ref)).toContain('images/bob.jpg');
-    // The pictures found go onto the page, in a gallery of its own after the table's words.
-    const [page] = plan.pages;
-    const placed = JSON.stringify(page);
-    for (const m of plan.media) expect(placed).toContain(m.key);
-    expect(page.notes.join(' ')).not.toMatch(/left out: the site’s design has no gallery/);
+    // The review counts the two pictures found and names the one the folder lacks.
     const preview = postImportPreview('p1', plan);
-    expect(JSON.stringify(preview)).toContain('images/bob.jpg');
+    expect(preview).toMatchObject({ pictures: 2, missingCount: 1 });
+    // Named for each place the page shows it, counted once.
+    expect(preview.missing.map((m) => m.ref)).toEqual(['images/bob.jpg', 'images/bob.jpg']);
+    expect(plan.pages[0].notes.join(' ')).not.toMatch(/the site’s design has no gallery/);
+    // Each found picture comes into Assets and onto the page, after the table's words.
+    const after = commit(state, plan);
+    const assetIds = Object.keys(after.assets.assets);
+    expect(assetIds).toHaveLength(2);
+    const page = after.pages[importedPageId(`folder:${importedFolderId(realpathSync(root))}`, 'index.html')];
+    const nodes = JSON.stringify(page.nodes);
+    for (const id of assetIds) expect(nodes).toContain(`"${id}"`);
+    expect(nodes.indexOf('Bob, owner')).toBeLessThan(nodes.indexOf(`"${assetIds[0]}"`));
   });
 });
