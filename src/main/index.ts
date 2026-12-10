@@ -204,6 +204,8 @@ import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED }
 import { createAutoAlt } from './auto-alt';
 import { createBundledModel } from './bundled-model';
 import { createPersonalizer } from './personalize';
+import { createStartupChat } from './startup-chat';
+import { designInventory } from '@catalogue/design-inventory';
 import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -1272,9 +1274,14 @@ const deepLinks = createDeepLinks<BrowserWindow>({
 controller.onOpeningChange = () => {
   // A picture's description belongs to the opening it was asked in: none is sent once that opening has ended.
   imageDescriber.stopAll();
+  // The startup chat is Welcome's: a project opening ends its run under way (#5337).
+  if (controller.openingKey !== null) startupChat.stop(undefined, 'project-open');
   updateProjectMenu();
 };
-controller.onRemoteState = () => updateProjectMenu();
+controller.onRemoteState = () => {
+  if (controller.remote.active) startupChat.stop(undefined, 'project-open');
+  updateProjectMenu();
+};
 // The remote shell's canvas loads the host's preview from this computer's loopback server (#766), which serves only
 // requests carrying its secret: the editor's own window is given it, and nothing else on this computer is.
 controller.remote.onPreviewAccess = (access) => {
@@ -1404,6 +1411,24 @@ async function routeOptions(): Promise<RouteOptions> {
   });
 }
 
+/**
+ * The model a request that names none goes to (#5169): the provider Settings name and, for a local server, its address
+ * and the model chosen there (the server's first one when none is). Null while AI features are off or none is set up.
+ */
+async function defaultRecipient(): Promise<Recipient | null> {
+  const s = (await loadSettings()).settings.ai;
+  if (!aiFeaturesOn || !s.enabled || !s.provider) return null;
+  // The model Settings name for it now, so a change in Settings meanwhile never redirects a request still waiting.
+  if (s.provider !== 'local') return { provider: s.provider, model: s.models[s.provider] || null };
+  const endpoint = await localEndpoint(s);
+  return {
+    provider: 'local',
+    model: endpoint.model || null,
+    localServer: localServerKey(endpoint.baseURL),
+    ...(endpoint.model ? {} : { auto: true as const })
+  };
+}
+
 /** One reading of the AI setup, as the image describer chooses its model from it, and the local server it names. */
 async function describerFacts() {
   const s = (await loadSettings()).settings.ai;
@@ -1501,6 +1526,22 @@ const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
 const bundledModel = createBundledModel();
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
 const personalizer = createPersonalizer({ model: bundledModel, aiOn: async () => !(await aiFeaturesOff()) });
+/**
+ * The startup chat (#5337): Welcome's assistant for choosing a design to start a new site from, with no project open.
+ * The bundled model while it is ready, else the model Settings give the assistant, or the one chosen for it alone.
+ */
+const startupChat = createStartupChat({
+  bundled: bundledModel,
+  aiOn: async () => !(await aiFeaturesOff()),
+  projectOpen: () => !!controller.session || controller.openingKey !== null || controller.remote.active,
+  routing: async () => (await loadSettings()).settings.ai.routing,
+  defaultRecipient,
+  routes: routeOptions,
+  open: (want, signal) => orchestratorDeps.adapter(signal, want),
+  // The designs New project's gallery offers now: the installed themes and the theme catalogue's.
+  inventory: async () => designInventory(await themeCatalogueService().view(), installedCatalogue().packs),
+  emit: (event) => controller.send('ai:startupChat', event)
+});
 
 /**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
@@ -1803,21 +1844,8 @@ const orchestrator = new Orchestrator({
   adapter: markedAdapter(orchestratorDeps.adapter),
   routes: routeOptions,
   // The model a request that names none goes to (#5169), bound as it is admitted so that it waits its turn on the
-  // right model and never goes to another: the provider Settings name and, for a local server, its address and the
-  // model chosen there (the server's first one when none is).
-  defaultRecipient: async (): Promise<Recipient | null> => {
-    const s = (await loadSettings()).settings.ai;
-    if (!aiFeaturesOn || !s.enabled || !s.provider) return null;
-    // The model Settings name for it now, so a change in Settings meanwhile never redirects a request still waiting.
-    if (s.provider !== 'local') return { provider: s.provider, model: s.models[s.provider] || null };
-    const endpoint = await localEndpoint(s);
-    return {
-      provider: 'local',
-      model: endpoint.model || null,
-      localServer: localServerKey(endpoint.baseURL),
-      ...(endpoint.model ? {} : { auto: true as const })
-    };
-  },
+  // right model and never goes to another.
+  defaultRecipient,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
@@ -2318,6 +2346,7 @@ function registerIpc() {
       for (const test of cloudTestAborts) test.abort();
       imageDescriber.stopAll();
       personalizer.stopAll();
+      startupChat.stop(undefined, 'ai-off');
       // A SiteOrigin AI session being issued stops, and the token in memory is forgotten.
       siteOriginSession().reset();
       // A guest's own request on the host's AI stops with it: nothing more is asked of a provider on its behalf.
@@ -2333,6 +2362,7 @@ function registerIpc() {
       orchestrator.stop();
       fixAbort?.abort();
       imageDescriber.stopProvider('local');
+      startupChat.stopLocal();
       for (const test of testAborts) test.abort();
     }
     // A local chat's picture goes to the server the chat named (#4267): one being moved stops before Settings change in
@@ -4112,6 +4142,15 @@ function registerIpc() {
     );
   });
   handle('ai:cancelPersonalize', (requestId: string) => personalizer.cancel(requestId));
+  // The startup chat (#5337): Welcome's assistant, with no project open. Its events come as `ai:startupChat`.
+  handle('ai:startupChatSend', async (request) => {
+    if (controller.quitting) return { ok: false, error: { code: 'stopped', message: 'The app is quitting.' } };
+    if (aiJournal && !aiJournal.admit()) return { ok: false, error: { code: 'unavailable', message: AI_TURNS_SPENT } };
+    return startupChat.send(request);
+  });
+  handle('ai:startupChatStop', (runId) => startupChat.stop(runId));
+  handle('ai:startupChatReset', () => startupChat.reset());
+  handle('ai:startupChatState', () => startupChat.state());
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {

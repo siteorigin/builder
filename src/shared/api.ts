@@ -175,6 +175,7 @@ import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEven
 import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
 import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
+import type { StartupChatEvent, StartupChatSendRequest, StartupChatSendResult, StartupChatState } from './startup-chat';
 import type { ViewAsRole } from './view-as';
 import type { ResponsiveCheckResult } from './responsive-check';
 
@@ -5845,6 +5846,18 @@ export interface BuilderApi {
     personalize(request: PersonalizeRequest): Promise<PersonalizeResult>;
     /** Stop the personalize request with this ID; false when it is not under way. */
     cancelPersonalize(requestId: string): Promise<boolean>;
+    /**
+     * Send the author's message to the startup chat (#5337), the Welcome screen's assistant for choosing a design to
+     * start from, with no project open: answered once its run has started, whose events come as `ai:startupChat`, or
+     * with why it was refused. `model` chooses the model for the startup chat alone, never changing Settings.
+     */
+    startupChatSend(request: StartupChatSendRequest): Promise<StartupChatSendResult>;
+    /** Stop the startup chat's run under way (`runId`: only that one); false when none is. */
+    startupChatStop(runId?: string): Promise<boolean>;
+    /** Start the startup chat again with an empty conversation, stopping any run under way. */
+    startupChatReset(): Promise<StartupChatState>;
+    /** The startup chat as it is now: its answered exchanges and the run under way. */
+    startupChatState(): Promise<StartupChatState>;
   };
   /**
    * The open project's pinned notes (#770): short feedback left on a page or an element, kept in the project's local
@@ -6013,6 +6026,8 @@ export interface BuilderApi {
   on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
   /** The model bundled with the app changed: ready, warming up, or not available (#4996). */
   on(channel: 'ai:bundledModel', cb: (status: BundledModelStatus) => void): () => void;
+  /** What happens in the startup chat (#5337): a run's start, text, tool steps and end, or the conversation reset. */
+  on(channel: 'ai:startupChat', cb: (event: StartupChatEvent) => void): () => void;
   /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */
   on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. `dir`: the

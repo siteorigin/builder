@@ -5,6 +5,7 @@
  */
 import type { DesignDirection, EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
+import type { RecommendedDesign } from '@shared/startup-chat';
 import type { ToolImage } from './types';
 
 export type { ToolError, ToolErrorCode };
@@ -21,12 +22,18 @@ export interface ToolFailureResult {
   error: ToolError;
 }
 export type ToolResult = ToolSuccessResult | ToolFailureResult;
+/** A result with no project behind it, so no revision (the startup chat, #5337): otherwise the same shape. */
+export type UnrevisedResult =
+  // oxlint-disable-next-line typescript/no-explicit-any -- as ToolSuccessResult
+  ({ ok: true; revision?: undefined } & Record<string, any>) | { ok: false; revision?: undefined; error: ToolError };
 
 interface Landed {
   /** A field locate_field found, for the answer's "Open in inspector". */
   location?: FieldLocation;
   /** The design directions propose_design_directions made into cards for the reply (#5179). */
   directions?: DesignDirection[];
+  /** The designs recommend_designs accepted, checked against those on offer, for the startup chat's cards (#5337). */
+  recommendations?: RecommendedDesign[];
   /** The page open_page resolved, for the editor to show (#1357). Nothing in the site changes. */
   openPage?: string;
   /** The entry, section or editor view open_in_editor resolved, for the editor to show (#1406). Nothing in the site changes. */
@@ -158,7 +165,7 @@ const NAME_CHARS = 60;
  * left out, `note` says how to see it, and `partial` holds the start of the rest as JSON text.
  * `tool`: which tool it came from; `applied`: the call changed the project, so it must never be sent again for the rest.
  */
-export function serializeResult(result: ToolResult, tool = '', applied = false): string {
+export function serializeResult(result: ToolResult | UnrevisedResult, tool = '', applied = false): string {
   // What the author is shown of a failure is theirs: the model reads its own message.
   if (!result.ok && result.error.author !== undefined) {
     const { author: _author, ...error } = result.error;
