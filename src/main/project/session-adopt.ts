@@ -37,13 +37,23 @@ import { stateToDocs } from './documents';
 import { safeJoin, sha } from './fsutil';
 
 /** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
-export type AdoptHost = Pick<BranchesHost, 'dir' | 'history' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize'> &
+export type AdoptHost = Pick<
+  BranchesHost,
+  'dir' | 'history' | 'branchOwner' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize'
+> &
   Pick<
     SavedVersionsHost,
     'activeRun' | 'revision' | 'state' | 'writeBlocked' | 'savingProblems' | 'unloadedEdit' | 'persist' | 'diskConflict'
   >;
 
 const STALE: AdoptVariationResult = { ok: false, stale: true, message: VARIATION_STALE };
+/**
+ * Said when the site holds another conversation's design than the one open in the chat (#5170: a request running in
+ * the other keeps it there), so nothing applied now would land on the open conversation's design.
+ */
+export const CANVAS_ELSEWHERE = 'The canvas holds another conversation’s design while the AI works on it. Try again once it has finished.';
+/** Whether the site holds conversation `id`'s design, and the chat has it open (#5170): saves go to its branch. */
+const holds = (session: AdoptHost, id: string) => session.branchOwner === id && session.branchWanted === id;
 const quoted = (s: string) => `“${s}”`;
 const shortName = (name: string) => (name.length > 50 ? `${name.slice(0, 49).trimEnd()}…` : name);
 
@@ -89,6 +99,7 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
   return session.serialize(async (): Promise<VariationReview> => {
     if (!CONVERSATION_ID.test(conversationId) || !CONVERSATION_ID.test(into)) return { ok: false, message: BRANCH_STATE_GONE };
     if (conversationId === into) return { ok: false, message: 'That design is the one on the canvas.' };
+    if (!holds(session, into)) return { ok: false, message: CANVAS_ELSEWHERE };
     const head = branchOf(session.history, conversationId)?.head;
     if (!head) return { ok: false, message: BRANCH_STATE_GONE };
     const read = await designStateSite(session, head);
@@ -201,7 +212,7 @@ export function adoptVariation(
     // The documents hold the AI's provisional work while it runs.
     if (session.activeRun) return refuse('Wait for the AI to finish, then try again.');
     const head = branchOf(session.history, stamp.conversationId)?.head;
-    if (stamp.revision !== session.revision || session.branchWanted !== stamp.into || !head || head !== stamp.head) return STALE;
+    if (stamp.revision !== session.revision || !holds(session, stamp.into) || !head || head !== stamp.head) return STALE;
     const name = shortName(title.trim() || 'that branch');
     if (contentModeOn(session.state)) return refuse(`Applying ${quoted(name)} changes the site’s design. ${CONTENT_MODE_UNLOCK}`);
     const read = await designStateSite(session, head);

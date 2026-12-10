@@ -12,6 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
+import { CANVAS_ELSEWHERE } from '../../src/main/project/session-adopt';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -48,6 +49,11 @@ const shore: AssetRecord = {
   variants: [{ width: 480, file: `static/assets/${FILES[1]}` }]
 };
 
+/** Open conversation `id` as the conversation store does, with no request going: its design goes on the site. */
+async function checkout(s: ProjectSession, id: string) {
+  if (!(await s.checkoutBranch(id, { title: id, running: null }))) throw new Error('The open was overtaken.');
+}
+
 /**
  * A project open on conversation c_a, with two branches forked from it: c_b, whose design has a new brand and accent
  * colour, and c_c, whose Home has a new first section showing an imported image. The canvas is c_a's design again.
@@ -67,7 +73,8 @@ async function variations() {
     const start = await s.forkStart('c_a');
     await s.forkRecord(start, 'c_a', child, null, null);
   }
-  await s.ownBranch('c_b');
+  // Each branch is changed with its own design on the site, as opening its conversation puts it there (#5170).
+  await checkout(s, 'c_b');
   await ok(
     s.apply(
       {
@@ -79,8 +86,7 @@ async function variations() {
       { label: 'Bold colours' }
     )
   );
-  await s.ownBranch('c_c');
-  await ok(s.undo());
+  await checkout(s, 'c_c');
   const owner = { kind: 'page' as const, id: home };
   const section: EditOperation[] = [
     { type: 'asset.add', asset: shore },
@@ -89,8 +95,8 @@ async function variations() {
     { type: 'node.setContent', owner, nodeId: 'n_shorepic', field: 'image', value: { assetId: 'a_shore', alt: 'The shore' } }
   ];
   await ok(s.apply({ operations: section }, { label: 'Shore section' }));
-  await s.ownBranch('c_a');
-  await ok(s.undo());
+  await checkout(s, 'c_a');
+  expect(s.state.tokens.overrides['color.brand']).not.toBe('#0b3d2e');
   expect(s.state.assets.assets.a_shore).toBeUndefined();
   return { dir, s, home };
 }
@@ -192,8 +198,10 @@ describe('adopting a design variation (#5177)', () => {
     const before = { revision: s.revision, heads: heads(dir) };
     expect(await s.adoptVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { whole: true }, 'Bold')).toEqual(stale);
     expect(await s.adoptVariation({ ...r.stamp, head: '0'.repeat(64) }, { whole: true }, 'Bold')).toEqual(stale);
+    // The site holds another conversation's design now: nothing lands on c_a's, and nothing is compared with it.
     await s.ownBranch('c_c');
     expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CANVAS_ELSEWHERE });
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
   });
 

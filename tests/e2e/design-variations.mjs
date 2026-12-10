@@ -278,10 +278,11 @@ try {
   assert.equal(await canvasHas(CORAL), false);
 
   step('colors picked from one branch and a section with its image from another apply as one step each, both branches kept');
-  // The first conversation's branch is given a section showing an image of its own, then the canvas goes back to Bold
-  // without it (its branch keeps the section).
+  // The first conversation's branch is given a section showing an image of its own, made with its design on the canvas
+  // (opening a conversation puts its design there, #5170); opening Bold again puts Bold's back, without the section.
   await card(rootId).locator('[data-variations-chat]').click();
   await eventually(async () => assert.equal(await stage().locator('.variations-card.on-canvas').getAttribute('data-variation'), rootId));
+  await eventually(async () => assert.equal(await canvasHas(TEAL), true));
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   mkdirSync(join(project, 'static', 'assets'), { recursive: true });
   writeFileSync(join(project, 'static', 'assets', 'shore-5a6b7c8d.png'), png);
@@ -311,8 +312,8 @@ try {
   assert.equal(made.ok, true, explain({ ok: made.ok, error: made.error ?? {} }));
   await card(boldId).locator('[data-variations-chat]').click();
   await eventually(async () => assert.equal(await stage().locator('.variations-card.on-canvas').getAttribute('data-variation'), boldId));
-  await page().evaluate(() => window.builder.project.undo());
-  await eventually(async () => assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined));
+  await eventually(async () => assert.equal(await canvasHas(PLUM), true));
+  assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined);
   const kept = heads();
 
   // Coastal's colors, every one of them.
@@ -333,6 +334,7 @@ try {
   const after = (await snapshot()).state;
   assert.equal(after.assets.assets.a_e2eshore?.file, shore.file, 'its image came with it');
   assert.equal(await canvasHas(CORAL), true, 'Coastal’s colors stay');
+  assert.equal(await canvasHas(TEAL), false, 'none of the first conversation’s colors came');
   assert.equal(heads()[coastalId], kept[coastalId], 'Coastal keeps its head');
   assert.equal(heads()[rootId], kept[rootId], 'the first conversation keeps its head');
   await eventually(async () => assert.equal(await styledWith(boldId, CORAL), true), 30000);
