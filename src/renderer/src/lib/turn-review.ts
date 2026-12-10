@@ -45,8 +45,9 @@ export function reviewPlan(review: AiTurnReview, entries: readonly Entry[]): Tur
       }
     : { ok: false, reason: review.revert.reason };
   // Already taken back on its own: a step back through it would undo later work and leave the turn as it is. Undoing
-  // the step that took it back is what brings it back.
-  if (index < 0 || review.revertedBy) return { revert, step: null };
+  // the step that took it back is what brings it back. One History steps to only through more than one conversation's
+  // steps (#5170) takes them one at a time.
+  if (index < 0 || review.revertedBy || review.stepBlocked) return { revert, step: null };
   const step = historyStep(entries, index);
   const cursor = appliedCount(entries);
   // Newest first, the order they are taken back in; oldest first when they are put back.

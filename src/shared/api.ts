@@ -625,6 +625,10 @@ export interface AiTurnReview {
   applied: boolean;
   /** The later step that already took the turn back on its own, while it is applied. */
   revertedBy?: { entryId: string; label: string };
+  /** Made in a conversation that doesn't hold the site now (#5170): it is that conversation's to undo on its own. */
+  elsewhere?: true;
+  /** History can't step back (or forward) to it in one go: that would go through more than one conversation's steps. */
+  stepBlocked?: true;
   changes: StepChange[];
   /** History no longer holds the versions the turn's step names, so what it changed can't be shown. */
   detailsLost?: boolean;
@@ -2697,7 +2701,22 @@ export interface Conversation {
    * main keeps with the project's History.
    */
   designState?: ConversationDesignState;
+  /**
+   * What opening the conversation did to the site (#5170), as main answered the open: never in the conversation's file.
+   * Absent when there was nothing to say.
+   */
+  checkout?: ConversationCheckout;
 }
+
+/**
+ * What opening a conversation did to the site's design (#5170). `applied`: the site now holds the design the
+ * conversation's own changes left it with, put in place as one History step (Undo takes it back). `unchanged`: the site
+ * already held it, or the conversation has none of its own and carries on from the site as it is; `message` says when
+ * its design could not be read. `blocked`: the conversation is open to read, but its design could not be loaded now
+ * (`message` says why), and nothing sent in it goes until it is.
+ */
+export type ConversationCheckout =
+  { status: 'applied'; revision: number } | { status: 'unchanged'; message?: string } | { status: 'blocked'; message: string };
 
 /**
  * Where a forked conversation's site design starts and stands (#5168), each a ref to a design state main stores with
@@ -5370,7 +5389,12 @@ export interface BuilderApi {
       revision: number;
     }>;
     newConversation(): Promise<Conversation>;
-    openConversation(id: string): Promise<Conversation>;
+    /**
+     * Open conversation `id`, its design with it (#5170): the site takes the design the conversation's own changes left
+     * it with (Conversation.checkout says what happened). `adopt`: the conversation open when the project was last used,
+     * restored as it opens, takes the site as it is instead.
+     */
+    openConversation(id: string, opts?: { adopt?: boolean }): Promise<Conversation>;
     /**
      * Read a conversation of the opening `workspaceKey` without opening it (see ConversationState): main's open thread
      * stays as it is. Refused once that opening has closed.

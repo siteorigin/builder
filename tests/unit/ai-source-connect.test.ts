@@ -214,6 +214,9 @@ async function run(
   });
   expect(r.message).toBeUndefined();
   while (orch.busy) await new Promise((res) => setTimeout(res, 10));
+  // Its transcript saved, as the request ends: the next run continues this conversation, whose design the site holds
+  // (#5170), not the one before it.
+  await (orch as unknown as { saving: Promise<void> }).saving;
   return { runId: r.runId!, adapter, questions, opened };
 }
 

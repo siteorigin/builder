@@ -5,6 +5,7 @@ import {
   type ChatGeneratedFile,
   type CompactedConversation,
   type Conversation,
+  type ConversationCheckout,
   type ConversationDesignState,
   type ConversationState,
   type ConversationRun,
@@ -112,19 +113,35 @@ export abstract class ConversationStore {
   /** This opening of the project, replaced when another begins: a request admitted in an earlier one saves nothing. */
   protected opening: object = {};
   private opened: Conversation | null = null;
+  /**
+   * The open conversation was picked as the project opened, without being asked for (#5170): the one the editor then
+   * restores (adopt) may be shown in its place with the site as it is (whose it is, the session settles).
+   */
+  private provisional = false;
+  /**
+   * Designs being put on the site for an open or a request (#5170): meanwhile, opening the conversation shown waits its
+   * turn behind them, so the site ends with its design whichever lands first, and a request waits to be checked
+   * against what they leave.
+   */
+  private switches = new Set<Promise<unknown>>();
   /** The conversation the editor has open: the one a request the author sends goes to. */
   get conversation(): Conversation | null {
     return this.opened;
   }
   set conversation(c: Conversation | null) {
     const was = this.opened?.id ?? null;
-    this.opened = c;
+    this.show(c);
     // The author's saves from now belong to its branch, if it is one (#5168); those already queued keep theirs.
     if ((c?.id ?? null) !== was)
       void this.deps
         .session()
         ?.ownBranch?.(c?.id ?? null)
         .catch(() => undefined);
+  }
+  /** Show `c` in the editor, leaving whose design the site holds, and whose branch saves go to, as they are. */
+  private show(c: Conversation | null) {
+    this.opened = c;
+    this.provisional = false;
   }
   /**
    * Changes of the open conversation asked for, counted: an open that read its file while a later one was asked for
@@ -222,8 +239,22 @@ export abstract class ConversationStore {
     // Listing never replaces the open conversation: a new one is not on disk until its first message, and one
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
-    if (!this.conversation) this.conversation = kept.find((c) => c.id === summaries[0]?.id) ?? this.freshConversation();
-    return { active: this.conversation, list: summaries, organization, revision };
+    if (!this.conversation) {
+      const first = kept.find((c) => c.id === summaries[0]?.id) ?? this.freshConversation();
+      if (session?.settleBranch) {
+        // Shown, while the site stays with the branch whose design it holds: the editor restores the conversation it
+        // had open next, which may be that one or one whose design was not on the site yet (#5170).
+        this.show(first);
+        this.provisional = true;
+        await session.settleBranch(first.id).catch(() => undefined);
+        this.sameSession(session);
+        if (!this.conversation) throw new Error('No project open');
+      } else {
+        this.conversation = first;
+        this.provisional = true;
+      }
+    }
+    return { active: this.conversation!, list: summaries, organization, revision };
   }
 
   /**
@@ -301,6 +332,52 @@ export abstract class ConversationStore {
     return threads;
   }
 
+  /** `checkout`, a design being put on the site, held in `switches` until it settles. */
+  private async switching<T>(checkout: Promise<T>): Promise<T> {
+    this.switches.add(checkout);
+    try {
+      return await checkout;
+    } finally {
+      this.switches.delete(checkout);
+    }
+  }
+
+  /** A request is sent in `conv`: the site's design is its own, known from now if it was picked as the project opened. */
+  protected knownOwner(conv: Conversation) {
+    if (this.conversation === conv) this.provisional = false;
+  }
+
+  /** Whether a design is being put on the site now. */
+  protected get switchingNow(): boolean {
+    return this.switches.size > 0;
+  }
+
+  /** Once every design being put on the site now has landed, or been refused. */
+  protected async switched(): Promise<void> {
+    while (this.switches.size) await Promise.allSettled([...this.switches]);
+  }
+
+  /**
+   * The request going on in this opening that holds the site as a checkout of conversation `id` asks for it as its turn
+   * comes (#5170): one started in another conversation first, then one started in `id`. One still waiting its turn
+   * (#5169) holds nothing: it is put on its own conversation's design as it starts (designAtStart).
+   */
+  private runningFor(id: string) {
+    return () => {
+      const going = this.openingRuns().filter((r) => r.dispatched && !r.message.result);
+      const run = going.find((r) => r.transcript.conv.id !== id) ?? going[0];
+      return run ? { id: run.transcript.conv.id, title: run.transcript.conv.title } : null;
+    };
+  }
+
+  /**
+   * Whether the site holds conversation `c`'s design as far as this opening knows: its saves are `c`'s (or the session
+   * keeps no branches), or `c` is a new conversation nothing was sent in, which takes the site when it first sends.
+   */
+  private hasSite(c: Conversation, session: RunSession | null): boolean {
+    return !session?.checkoutBranch || !session.branchNow || session.branchNow() === c.id || !c.messages.length;
+  }
+
   /**
    * Conversation `id` as a request of this opening holds it in memory: the running one's (newer than its file, which
    * the request writes only when it ends; a new conversation has none before that), or one that ended and is not saved
@@ -339,15 +416,28 @@ export abstract class ConversationStore {
     return { id: newId('c'), title: NEW_CONVERSATION, createdAt: new Date().toISOString(), messages: [] };
   }
 
-  /** A request running in the open conversation goes on in the background: it adds to, and saves, its own thread. */
+  /**
+   * A request running in the open conversation goes on in the background: it adds to, and saves, its own thread. The
+   * site keeps its design, and the author's saves stay with the conversation whose design it is, until something is
+   * sent in the new one (#5170): it has no file to come back to before that.
+   */
   async newConversation(): Promise<Conversation> {
     this.notClearing();
     this.picks++;
-    this.conversation = this.freshConversation();
-    return this.conversation;
+    const fresh = this.freshConversation();
+    // Whose design the site holds is as known as it was: it is still that conversation's.
+    const unknown = this.provisional;
+    this.show(fresh);
+    this.provisional = unknown;
+    return fresh;
   }
 
-  async openConversation(id: string): Promise<Conversation> {
+  /**
+   * Open conversation `id`, with its design (#5170): the site takes the design the conversation's own changes left it
+   * with (Conversation.checkout says what happened). `adopt`: the conversation restored as the project opens takes the
+   * site as it is instead, while the open one is still the one picked without being asked for.
+   */
+  async openConversation(id: string, opts: { adopt?: boolean } = {}): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!dir) throw new Error('No project open');
@@ -356,24 +446,112 @@ export abstract class ConversationStore {
     // request's is newer still (see runThread). A request elsewhere goes on in the background: it saves only its own.
     this.notClearing();
     const pick = ++this.picks;
-    if (this.conversation?.id === id) return this.read(this.conversation);
-    const running = this.runThread(id);
-    if (running) return this.read((this.conversation = running));
+    // Open already, with its design on the site (or none of its own): nothing to do.
+    if (
+      this.conversation?.id === id &&
+      !this.switches.size &&
+      this.hasSite(this.conversation, session) &&
+      !(opts.adopt && this.provisional)
+    )
+      return this.read(this.conversation);
+    const shown = this.conversation?.id === id ? this.conversation : null;
     // Read in turn with the writes, renames and deletes queued before it, so it reads what they left (a request that
     // ended meanwhile queued its save ahead of this read).
-    const c = await this.queueFileChange(() => this.readStoredConversation(dir, id));
+    const c = shown ?? this.runThread(id) ?? (await this.queueFileChange(() => this.readStoredConversation(dir, id)));
     this.sameSession(session);
     // Checked after the read too: a delete may have been asked for, or the request in it started, while it was loading.
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     if (pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
-    this.conversation = this.runThread(id) ?? c;
-    return this.read(this.conversation);
+    const current = () => pick === this.picks && this.deps.session() === session && !this.gone(id);
+    let checkout: ConversationCheckout | null = null;
+    if (session?.checkoutBranch) {
+      // The request going in this opening holds the site, or is about to: its own conversation shows it as it is.
+      checkout = await this.switching(
+        session.checkoutBranch(id, {
+          title: c.title,
+          running: this.runningFor(id),
+          adopt: !!opts.adopt && this.provisional,
+          current
+        })
+      );
+      this.sameSession(session);
+      if (this.gone(id)) throw new Error('That conversation was deleted.');
+      if (!checkout || pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
+    } else if (shown) return this.read(shown);
+    // Without a checkout (a session that keeps no branches), the author's saves go to it as they did.
+    const opened = this.read(this.runThread(id) ?? c);
+    if (checkout) this.show(opened);
+    else this.conversation = opened;
+    return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }
 
   /** Conversation `c`, opened: whatever ended in it while it was not open has been seen (#5169). */
   private read(c: Conversation): Conversation {
     this.unread.delete(c.id);
     return c;
+  }
+
+  /**
+   * Put the design of `conv`, the conversation a request is being sent in, on the site first (#5170), when the site
+   * holds another's: why the request can't go, or null when it can. One whose design is put on the site now is not
+   * sent either: it was written with the site as it was.
+   */
+  protected async designFor(conv: Conversation, session: RunSession, keepSite = false, reading = false): Promise<string | null> {
+    // A project that can't be written here is asked about as it is.
+    if (!session.checkoutBranch || !session.branchNow || session.readOnly || session.branchNow() === conv.id) return null;
+    const r = await this.switching(
+      session.checkoutBranch(conv.id, {
+        title: conv.title,
+        // A request beside another is admitted (or not) before this; whichever starts on whose design, its own
+        // conversation's is the only one it starts on (session-ai-runs.ts beginRun).
+        running: null,
+        keepSite,
+        reading,
+        current: () => this.conversation === conv && this.deps.session() === session
+      })
+    );
+    if (!r) return 'That conversation is no longer open, so your message was not sent. It is still in the message box.';
+    if (r.status === 'unchanged') {
+      // Its design could not be read: said before the request goes on from the site as it is.
+      return r.message ? `${r.message} Your message is still in the message box: send it again to go on.` : null;
+    }
+    return r.status === 'blocked'
+      ? `${r.message} Your message is still in the message box.`
+      : 'The site now shows this conversation’s design, so your message was not sent: check it still fits, then send it again.';
+  }
+
+  /** A request of this opening started in a conversation other than `id`, and not ended: it holds the site's design. */
+  protected goingBeside(id: string): boolean {
+    return this.openingRuns().some((r) => r.dispatched && !r.message.result && r.transcript.conv.id !== id);
+  }
+
+  /**
+   * Put the design of request `run`'s conversation on the site as the request starts (#5170), when it waited its turn
+   * (#5169) or was sent while another's request held the site: why it can't start, or null when it can. It starts on
+   * its conversation's design as the checkout leaves it, checked again as one that waited is (its page, its selection,
+   * the component design it is about); one with no design of its own takes the site only while it is the design it was
+   * sent with.
+   */
+  protected async designAtStart(run: ActiveRun, session: RunSession): Promise<string | null> {
+    if (!session.checkoutBranch || !session.branchNow || session.readOnly) return null;
+    const conv = run.transcript.conv;
+    const r = await this.switching(
+      session.checkoutBranch(conv.id, {
+        title: conv.title,
+        // It holds the project from here: no other edit is going (run-scheduler).
+        running: null,
+        keepSite: !!run.delegation,
+        sentWith: run.designs,
+        current: () => this.deps.session() === session && this.opening === run.transcript.opening && !run.abort.signal.aborted
+      })
+    );
+    if (!r) return 'The project changed before this request started.';
+    if (r.status === 'blocked') return r.message;
+    // Its design can't be read: it carries on from the site as it is once it is sent again.
+    if (r.status === 'unchanged' && r.message) return `${r.message} Send your message again to go on from it.`;
+    run.waited = true;
+    run.designs = session.checkouts;
+    return null;
   }
 
   /**
@@ -750,7 +928,21 @@ export abstract class ConversationStore {
       this.unsaved.delete(id);
       this.unread.delete(id);
     }
-    if (this.conversation?.id === id) this.conversation = this.freshConversation();
+    if (this.conversation?.id === id) {
+      // A new one in its place: the site stays the branch's whose design it holds, as for New conversation (#5170),
+      // unless that was the deleted one's.
+      const fresh = this.freshConversation();
+      const owner = session?.branchNow?.();
+      if (owner !== undefined && owner !== id) {
+        const unknown = this.provisional;
+        this.show(fresh);
+        this.provisional = unknown;
+      } else this.conversation = fresh;
+    } else if (session && session === this.deps.session() && session.branchNow?.() === id) {
+      // The site held the deleted one's design while another was read: its saves are no conversation's until one is
+      // opened or sent in, which then has its own design put there.
+      await session.ownBranch?.(null).catch(() => undefined);
+    }
     return this.conversation ?? (await this.loadConversations()).active;
   }
 

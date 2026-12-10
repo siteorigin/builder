@@ -3697,7 +3697,13 @@ function TurnReview({
       ) : (
         <>
           <p className="muted turn-review-standing">
-            {review.revertedBy ? `Undone on its own by “${review.revertedBy.label}”.` : review.applied ? 'In the site now.' : 'Undone.'}
+            {review.revertedBy
+              ? `Undone on its own by “${review.revertedBy.label}”.`
+              : review.elsewhere
+                ? 'Made in another conversation.'
+                : review.applied
+                  ? 'In the site now.'
+                  : 'Undone.'}
           </p>
           <h4>What it changed</h4>
           {review.changes.length > 0 && (

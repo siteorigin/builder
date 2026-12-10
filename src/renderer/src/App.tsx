@@ -3,6 +3,7 @@ import { moveAttachedCopy } from './lib/chatCopiedComponent';
 import {
   api,
   applyAiEvent,
+  designNotice,
   detachedRun,
   getState,
   memoryRelease,
@@ -765,7 +766,14 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     );
     let conversation = active;
     if (!current()) return;
-    if (plan.kind === 'open') conversation = await api.ai.openConversation(plan.id).catch(() => active);
+    // It takes the site as it is (#5170): the design the project was left with is the one it was last open with.
+    if (plan.kind === 'open') {
+      const { checkout, ...opened } = await api.ai.openConversation(plan.id, { adopt: true }).catch(() => active);
+      conversation = opened;
+      // The site held exactly another conversation's design, so this one's was put there: said, as any open says it.
+      const key = getState().snapshot?.workspaceKey;
+      if (checkout && key && current()) designNotice(checkout, opened.id, key);
+    }
     // A new conversation left with a draft was never saved: a new one takes its place, and its draft. A request running
     // in the active one (a window reloaded mid-request) goes on in its own thread, answered and stopped from there
     // (#1125). One that cannot be started (the history is being cleared) leaves the active thread shown, and the draft

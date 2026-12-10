@@ -887,7 +887,7 @@ export const IPC = {
   'ai:localContext': ch('ai.localContext', str),
   'ai:conversations': ch('ai.conversations', opt(shape({ design: opt(bool) }))),
   'ai:newConversation': ch('ai.newConversation'),
-  'ai:openConversation': ch('ai.openConversation', str),
+  'ai:openConversation': ch('ai.openConversation', str, opt(shape({ adopt: opt(bool) }))),
   'ai:readConversation': ch('ai.readConversation', str, str),
   'ai:renameConversation': ch('ai.renameConversation', str, str, str),
   'ai:deleteConversation': ch('ai.deleteConversation', str, str),

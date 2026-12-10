@@ -4,7 +4,7 @@
  * each recent chat turn left, and what sweeps and Free up space keep for them. Never a Saved version.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +24,10 @@ import { manifestText, readManifest, withTheme } from '../../src/main/project/de
 import { getTheme } from '@catalogue/index';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE } from '../../src/main/project/session-branches';
 import { asRequest } from '../../src/main/project/asked-branch';
+import { MOVED_WHILE_WAITING } from '../../src/main/project/session-branches';
+import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
 import { stateToDocs } from '../../src/main/project/documents';
+import { keepViewValid } from '@shared/model';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -52,6 +55,7 @@ const history = (dir: string) =>
   JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
     branches?: Record<string, { base: string | null; head: string | null }>;
     turnStates?: Array<{ runId: string; ref: string }>;
+    entries: Array<{ id: string; runId?: string }>;
   };
 /** The documents of stored design state `ref`, read back from the blob store. */
 const manifest = (dir: string, ref: string) => {
@@ -88,8 +92,11 @@ async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
   expect(r.error?.message).toBeUndefined();
   expect(r.ok).toBe(true);
 }
-const rename = (s: ProjectSession, name: string, opts: { history?: boolean; runId?: string; source?: 'ai' } = {}) =>
-  ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename site', ...opts }));
+const rename = (
+  s: ProjectSession,
+  name: string,
+  opts: { history?: boolean; runId?: string; source?: 'ai'; label?: string; coalesceKey?: string } = {}
+) => ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename site', ...opts }));
 /** A chat file for conversation `id`, as the store saves one, so reopening keeps its branch. */
 const chatFile = (dir: string, id: string) => {
   mkdirSync(join(dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
@@ -244,9 +251,9 @@ describe('design states (#5168)', () => {
     await s.ownBranch('c_a');
     await fork(s, 'c_a', 'c_b');
     const forked = history(dir).branches!.c_b.head;
-    // B is open; the request runs in A.
-    await s.ownBranch('c_b');
+    // The request runs in A; B is opened (to be read) while it does.
     expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    await s.ownBranch('c_b');
     await rename(s, 'By the AI', { runId: 'run_1', source: 'ai', history: false });
     // Its provisional work is no branch's.
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Branches');
@@ -264,19 +271,24 @@ describe('design states (#5168)', () => {
     expect(history(dir).branches!.c_b.head).toBe(forked);
 
     // A request in a conversation that is no branch yet makes it one, its first among them: its transcript is saved
-    // only as the request ends.
+    // only as the request ends. It is sent once the site is its own (#5170), as a new conversation's first request is.
+    expect(await s.beginRun('run_2', 'c_new')).toContain('design changed');
+    await s.ownBranch('c_new');
     expect(await s.beginRun('run_2', 'c_new')).toBeNull();
     await rename(s, 'Second', { runId: 'run_2', source: 'ai', history: false });
     expect(await s.completeRun('AI: second')).toBe(true);
     expect(history(dir).branches!.c_new).toEqual({ base: null, head: history(dir).turnStates!.at(-1)!.ref });
     expect(siteName(dir, history(dir).branches!.c_new.head!)).toBe('Second');
 
-    // So does an undo a request takes for the author, in a conversation as new.
+    // So does an undo a request takes for the author, in a conversation as new: the step it takes back is the
+    // conversation's whose design the new one took as it was, whose branch goes back with it (#5170).
     await rename(s, 'Third');
+    await s.ownBranch('c_fresh');
     expect(await s.beginRun('run_3', 'c_fresh')).toBeNull();
     expect((await s.stepHistoryForRun('run_3', 'undo', 1)).ok).toBe(true);
     expect(history(dir).branches!.c_fresh.base).toBeNull();
     expect(siteName(dir, history(dir).branches!.c_fresh.head!)).toBe('Second');
+    expect(siteName(dir, history(dir).branches!.c_new.head!)).toBe('Second');
   });
 
   it('moves no branch when an AI request is rolled back, even when the canvas is not the branch’s head', async () => {
@@ -893,5 +905,1137 @@ describe('a branch’s design read as a site, for a live preview of it (#5172)',
     // Let go of twice, nothing more happens.
     s.unpinDesign(four.pin);
     expect(sweep).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('checking out a conversation’s design (#5170)', () => {
+  /** Open conversation `id` as the conversation store does, with no request going. */
+  const open = async (s: ProjectSession, id: string, more: Partial<Parameters<ProjectSession['checkoutBranch']>[1]> = {}) => {
+    const r = await s.checkoutBranch(id, { title: id, running: null, ...more });
+    if (!r) throw new Error('The open was overtaken.');
+    return r;
+  };
+  /** Two conversations whose designs differ: A, renamed after B was forked from it, open in the editor. */
+  async function diverged() {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    await fork(s, 'c_a', 'c_b');
+    await rename(s, 'Edited in A');
+    return { dir, s };
+  }
+  const diskName = (dir: string) => (JSON.parse(readFileSync(join(dir, SITE), 'utf8')) as { name: string }).name;
+
+  it('puts the opened conversation’s design on the site, and brings back the one it left, edits made by hand included', async () => {
+    const { dir, s } = await diverged();
+    const heard: string[] = [];
+    s.on('changed', (e: { label: string }) => heard.push(e.label));
+
+    expect(await open(s, 'c_b', { title: 'Fork' })).toEqual({ status: 'applied', revision: s.revision });
+    expect(s.state.site.name).toBe('Branches');
+    expect(diskName(dir)).toBe('Branches');
+    expect(heard).toEqual(['Switch to “Fork”']);
+    expect(s.branchNow()).toBe('c_b');
+    // What the author did by hand in A since its last turn is A's to come back to.
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+
+    // Saves from now are B's.
+    await rename(s, 'Edited in B');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Edited in B');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Edited in B');
+    // Each switch is a step of its own in History, after the edits it switched between.
+    expect(
+      s
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(-4)
+    ).toEqual(['Rename site', 'Switch to “Fork”', 'Rename site', 'Switch to “c_a”']);
+  });
+
+  it('keeps Undo and Redo, and where each turn stands, whole across a switch', async () => {
+    const { dir, s } = await diverged();
+    // An AI turn in A, then a switch to B.
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    await rename(s, 'By the AI', { runId: 'run_1', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    const standing = () => s.historyInfo().entries.find((e) => e.runId === 'run_1')?.applied;
+    expect(standing()).toBe(true);
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Branches');
+    // The turn's step is A's and still in History as it was: B never had it, and nothing took it back.
+    expect(standing()).toBe(true);
+
+    // Undo takes the switch back: the site as A left it, and A's again, each branch's design kept.
+    const marked = s.checkouts;
+    await ok(s.undo());
+    expect(s.state.site.name).toBe('By the AI');
+    expect(diskName(dir)).toBe('By the AI');
+    expect(s.branchNow()).toBe('c_a');
+    expect(s.checkouts).toBe(marked + 1);
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('By the AI');
+    // Redo puts B's back, and B's saves with it.
+    await ok(s.redo());
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('By the AI');
+    expect(standing()).toBe(true);
+    // And further back, through the switch to A's own steps, which move A's head as A's Undo does.
+    await ok(s.undo());
+    await ok(s.undo());
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(standing()).toBe(false);
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    // Opening A, whose design the site holds, adds no step: both are there to redo, the turn as it stood.
+    const entries = s.historyInfo().entries.length;
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    expect(s.historyInfo().entries).toHaveLength(entries);
+    await ok(s.redo());
+    expect(standing()).toBe(true);
+    await ok(s.redo());
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+  });
+
+  it('writes nothing when the site holds the conversation’s design already, or it has none of its own', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b', 'c_plain']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    await rename(s, 'Shared');
+    await fork(s, 'c_a', 'c_b');
+    const file = join(dir, '.siteorigin', 'history', 'history.json');
+    const before = { text: readFileSync(file, 'utf8'), revision: s.revision, entries: s.historyInfo().entries.length };
+    const heard: unknown[] = [];
+    s.on('changed', (e) => heard.push(e));
+
+    // B was forked at the site as it is: the same design.
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_b');
+    // A saved conversation that never changed anything carries on from the site as it is.
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_plain');
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    expect(readFileSync(file, 'utf8')).toBe(before.text);
+    expect(s.revision).toBe(before.revision);
+    expect(s.historyInfo().entries).toHaveLength(before.entries);
+    expect(heard).toEqual([]);
+    expect(history(dir).branches!.c_plain).toBeUndefined();
+
+    // What the site keeps as it is, whichever design it holds, makes no design another: the record of what was
+    // exported, Content mode (where no design may be put on the site).
+    expect(await s.recordPublished(s.state)).toBeNull();
+    await ok(s.setEditingMode('content'));
+    const kept = { text: readFileSync(file, 'utf8'), revision: s.revision };
+    heard.length = 0;
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    expect(readFileSync(file, 'utf8')).toBe(kept.text);
+    expect(s.revision).toBe(kept.revision);
+    expect(heard).toEqual([]);
+  });
+
+  it('leaves the site to a request at work, opening the other conversation to be read, and loads it once the request ends', async () => {
+    const { dir, s } = await diverged();
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    await rename(s, 'Mid-run', { runId: 'run_1', source: 'ai', history: false });
+    const revision = s.revision;
+
+    const r = await open(s, 'c_b', { running: { id: 'c_a', title: 'Launch' } });
+    expect(r).toEqual({ status: 'blocked', message: expect.stringContaining('working in “Launch”') });
+    // Nothing of the request's work was touched, and A's saves stay A's.
+    expect(s.state.site.name).toBe('Mid-run');
+    expect(diskName(dir)).toBe('Mid-run');
+    expect(s.revision).toBe(revision);
+    expect(s.branchNow()).toBe('c_a');
+    // So with no request named, while one holds the project.
+    expect((await open(s, 'c_b')).status).toBe('blocked');
+    // The request's own conversation shows the site as the request has it.
+    expect(await open(s, 'c_a', { running: { id: 'c_a', title: 'Launch' } })).toEqual({ status: 'unchanged' });
+    // So is one whose design the request started from, or one with none of its own: the site, and its saves, are the
+    // request's until it ends.
+    chatFile(dir, 'c_plain');
+    await fork(s, 'c_a', 'c_twin');
+    for (const id of ['c_twin', 'c_plain']) expect((await open(s, id)).status).toBe('blocked');
+    expect(s.branchNow()).toBe('c_a');
+    // A question asked meanwhile in one with none of its own is about the site as it is, which stays the request's.
+    expect(await open(s, 'c_plain', { reading: true })).toEqual({ status: 'unchanged' });
+    expect((await open(s, 'c_twin', { reading: true })).status).toBe('blocked');
+    expect(s.branchNow()).toBe('c_a');
+    expect(s.revision).toBe(revision);
+
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Mid-run');
+  });
+
+  it('opens a conversation to be read when its design can’t be put on the site, and says why', async () => {
+    const { dir, s } = await diverged();
+    await ok(s.setEditingMode('content'));
+    const r = await open(s, 'c_b');
+    expect(r).toEqual({ status: 'blocked', message: expect.stringContaining('unlock design editing') });
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.branchNow()).toBe('c_a');
+    await ok(s.setEditingMode('full'));
+
+    // A change made outside the app and not loaded yet would vanish under it.
+    writeFileSync(join(dir, SITE), readFileSync(join(dir, SITE), 'utf8').replace('Edited in A', 'Edited outside'));
+    const waits = await open(s, 'c_b');
+    expect(waits).toEqual({ status: 'blocked', message: expect.stringContaining('changed outside the app') });
+    expect(diskName(dir)).toBe('Edited outside');
+  });
+
+  it('keeps Content mode, the brief and the record of what was exported as they are now', async () => {
+    const { dir, s } = await diverged();
+    await ok(s.setEditingMode('content'));
+    await ok(s.setEditingMode('full'));
+    const manifestNow = readFileSync(join(dir, 'siteorigin.project.json'), 'utf8');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    // The manifest's own fields saved outside History are the project's, whichever design it holds.
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')).editingMode).toBe(JSON.parse(manifestNow).editingMode);
+  });
+
+  it('moves the branch the site belongs to before another’s design replaces it: a change loaded from disk, or a conversation that is no branch yet', async () => {
+    const { dir, s } = await diverged();
+    // A change the app makes on its own moves no branch while it is made.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded from disk' }] }, { label: 'Reload', source: 'system' }));
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded from disk');
+
+    // A saved conversation with no branch, whose design the site holds, becomes one as another's replaces it.
+    chatFile(dir, 'c_plain');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Plain' }] }, { label: 'Reload', source: 'system' }));
+    expect(history(dir).branches!.c_plain).toBeUndefined();
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(history(dir).branches!.c_plain.base).toBeNull();
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Plain');
+    expect((await open(s, 'c_plain')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Plain');
+
+    // Whose design it is not known (a project just opened): nothing is moved to the site as it is.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Unknown' }] }, { label: 'Reload', source: 'system' }));
+    expect((await open(s, 'c_a', { unknownOwner: true })).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Plain');
+  });
+
+  it('lets the conversation restored as the project opens take the site as it is, unless that is another’s design', async () => {
+    const { dir, s } = await diverged();
+    // The site is A's design: B, shown when the project was last used, is shown to be read, with nothing written (a
+    // step now would drop what Undo took back before the project closed). Opened, its design is put there.
+    const revision = s.revision;
+    expect(await open(s, 'c_b', { adopt: true, unknownOwner: true })).toEqual({ status: 'unchanged' });
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.revision).toBe(revision);
+    expect(s.branchNow()).toBe('c_a');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+
+    // Changed outside the app while it was closed: no branch's design, so the conversation takes it as it is.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Edited outside' }] }, { label: 'Reload', source: 'system' }));
+    const before = history(dir).branches;
+    expect(await open(s, 'c_a', { adopt: true, unknownOwner: true })).toEqual({ status: 'unchanged' });
+    expect(s.state.site.name).toBe('Edited outside');
+    expect(s.branchNow()).toBe('c_a');
+    expect(history(dir).branches).toEqual(before);
+    // Its next save is its own, from the site as it took it.
+    await rename(s, 'Restored');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Restored');
+  });
+
+  it('falls back to the site as it is when the design can’t be read', async () => {
+    const { dir, s } = await diverged();
+    const head = history(dir).branches!.c_b.head!;
+    const leaf = manifest(dir, head).get(SITE)!;
+    renameSync(blob(dir, leaf), `${blob(dir, leaf)}.away`);
+    // The manifest reads, its documents don't: nothing is written, and B carries on from the site.
+    const r = await open(s, 'c_b');
+    expect(r).toEqual({ status: 'unchanged', message: expect.stringContaining('can’t be read') });
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.branchNow()).toBe('c_b');
+    // The site is not B's design for that: chosen again once it reads, B's own is put there, and nothing was moved.
+    renameSync(`${blob(dir, leaf)}.away`, blob(dir, leaf));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Branches');
+    expect(history(dir).branches!.c_b.head).toBe(head);
+
+    // So with a design whose manifest itself can't be read: A's design, kept on the site, is not B's either.
+    const other = await diverged();
+    const unread = history(other.dir).branches!.c_b.head!;
+    await other.s.close();
+    rmSync(blob(other.dir, unread));
+    const again = await reopen(other.dir);
+    await again.ownBranch('c_a');
+    expect(await open(again, 'c_b')).toEqual({ status: 'unchanged', message: expect.stringContaining('can’t be read') });
+    expect(await open(again, 'c_a')).toEqual({ status: 'unchanged' });
+    expect(history(other.dir).branches!.c_b.head).toBe(unread);
+  });
+
+  it('does nothing for an open overtaken by another, or one a request starts under', async () => {
+    const { s } = await diverged();
+    // Overtaken before it is decided, before it writes, or as its design is about to land.
+    for (const turns of [0, 1, 2]) {
+      let asked = 0;
+      expect(await s.checkoutBranch('c_b', { title: 'c_b', running: null, current: () => asked++ < turns })).toBeNull();
+      expect(asked).toBe(turns + 1);
+      expect(s.state.site.name).toBe('Edited in A');
+      expect(s.branchNow()).toBe('c_a');
+    }
+    // A request that starts while the design is being read: the site stays the request's.
+    let looked = 0;
+    const late = () => (looked++ < 2 ? null : { id: 'c_a', title: 'Launch' });
+    expect(await open(s, 'c_b', { running: late })).toEqual({ status: 'blocked', message: expect.stringContaining('“Launch”') });
+    expect(looked).toBe(3);
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.branchNow()).toBe('c_a');
+    expect(s.checkouts).toBe(0);
+  });
+
+  it('refuses a design that takes away a component an API endpoint made by hand may import, as Undo does', async () => {
+    const { dir, s } = await diverged();
+    await ok(
+      s.apply({ operations: [{ type: 'component.createCode', name: 'Receipt', source: '<p>receipt</p>\n' }] }, { label: 'Add Receipt' })
+    );
+    const receipt = Object.values(s.state.components).find((d) => d.name === 'Receipt')!;
+    // Written in the endpoints editor, outside History and every design: B's has no Receipt.
+    mkdirSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
+    writeFileSync(
+      join(dir, 'src/routes/api/receipt/+server.ts'),
+      `import Receipt from '#lib/siteorigin/custom/${receipt.sourcePath!.split('/').at(-1)}';\nexport const GET = () => new Response(String(Receipt));\n`
+    );
+    expect(await open(s, 'c_b')).toEqual({
+      status: 'blocked',
+      message: expect.stringContaining('src/routes/api/receipt/+server.ts may import “Receipt”')
+    });
+    expect(s.state.components[receipt.id]).toBeDefined();
+    expect(s.branchNow()).toBe('c_a');
+    rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(s.state.components[receipt.id]).toBeUndefined();
+  });
+
+  it('leaves the site’s saves with no branch when a switch stops after its journal, and opens nothing until Retry', async () => {
+    const { s } = await diverged();
+    vi.spyOn(s, 'persist').mockImplementationOnce(async () => {
+      (s as unknown as { unsettled: boolean }).unsettled = true;
+      throw new Error('disk full');
+    });
+    await expect(open(s, 'c_b')).rejects.toThrow('disk full');
+    // Retry may put B's documents in, or find nothing to finish: neither A's nor B's is given the other's design.
+    expect(s.branchNow()).toBeNull();
+    expect((s as unknown as { branchOwner: string | null }).branchOwner).toBeNull();
+    expect(s.checkouts).toBe(1);
+    // Whose design the site holds waits for that.
+    for (const id of ['c_a', 'c_b']) expect(await open(s, id)).toEqual({ status: 'blocked', message: expect.stringContaining('Retry') });
+    expect(s.branchNow()).toBeNull();
+  });
+
+  it('never gives the site another design for a collaborator’s request', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect(await open(s, 'c_b', { keepSite: true })).toEqual({ status: 'blocked', message: expect.stringContaining('another design') });
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.branchNow()).toBe('c_a');
+    // One with none of its own takes the site as it is.
+    expect(await open(s, 'c_plain', { keepSite: true })).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_plain');
+  });
+
+  it('settles, as the project opens, the site with the branch whose design it holds', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    // The site is A's design: shown first or not, A's saves are A's.
+    expect(await s.settleBranch('c_b')).toEqual({ owner: 'c_a', exact: true });
+    expect(s.branchNow()).toBe('c_a');
+    expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: true });
+    // So once the site was exported, which records what was exported and changes no design.
+    expect(await s.recordPublished(s.state)).toBeNull();
+    expect(await s.settleBranch('c_b')).toEqual({ owner: 'c_a', exact: true });
+    // No branch's: the conversation shown takes the site as it is.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Edited outside' }] }, { label: 'Reload', source: 'system' }));
+    expect(await s.settleBranch('c_plain')).toEqual({ owner: 'c_plain', exact: false });
+    expect(s.branchNow()).toBe('c_plain');
+    expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: false });
+  });
+
+  it('keeps the branch a fork made of its parent when a design was put on the site before the fork was given up', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b', 'c_plain']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    await fork(s, 'c_a', 'c_b');
+    await rename(s, 'Edited in A');
+    expect((await open(s, 'c_plain')).status).toBe('unchanged');
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Plain' }] }, { label: 'Reload', source: 'system' }));
+    // Forking plain makes it a branch at the site as it is; B's design is put on the site before the fork is given up.
+    const start = await s.forkStart('c_plain');
+    expect(history(dir).branches!.c_plain.head).toBe(start.enrolled);
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await s.forkAbandon(start, 'c_plain', null);
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Plain');
+    expect((await open(s, 'c_plain')).status).toBe('applied');
+    expect(s.state.site.name).toBe('Plain');
+  });
+
+  it('takes a page the other design lacks away, so the editor falls back to Home', async () => {
+    const { s } = await diverged();
+    await ok(
+      s.apply({ operations: [{ type: 'page.create', pageId: 'pg_onlya', title: 'Only in A', route: '/only-a/' }] }, { label: 'Add page' })
+    );
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(Object.hasOwn(s.state.pages, 'pg_onlya')).toBe(false);
+    expect(keepViewValid(s.state, { pageId: 'pg_onlya', selection: null, definitionMode: null })).toEqual({
+      pageId: s.state.site.homePageId,
+      definitionMode: null
+    });
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(s.state.pages.pg_onlya.title).toBe('Only in A');
+  });
+
+  it('saves a request made before another design was put on the site as the conversation whose design it lands on', async () => {
+    const { dir, s } = await diverged();
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    // Made with A open, as the IPC boundary admits it; B's design is put on the site before it saves.
+    const answered = asRequest(
+      s,
+      s.branchNow(),
+      async () => {
+        await slow;
+        await rename(s, 'Asked in A');
+      },
+      s.checkouts
+    );
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    release();
+    await answered;
+    const b = history(dir).branches!;
+    expect(siteName(dir, b.c_b.head!)).toBe('Asked in A');
+    expect(siteName(dir, b.c_a.head!)).toBe('Edited in A');
+    // So does a command that named A as it began.
+    const asked = { branch: 'c_a', branchAt: s.checkouts - 1 };
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Named A' }] }, { label: 'Rename site', ...asked }));
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Named A');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+  });
+
+  it('takes a step back, or puts it back, in the branch of the conversation that made it, when another took the site as it was', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    expect(await s.beginRun('run_a', 'c_a')).toBeNull();
+    await rename(s, 'Made in A', { runId: 'run_a', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    // B is forked at the site as A's reply left it, and opened: nothing to load.
+    await fork(s, 'c_a', 'c_b');
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_b');
+
+    // Undo takes A's step back: A's design no longer has it, as History says, and nor does B's, whose site it is.
+    await ok(s.undo());
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    await ok(s.redo());
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Made in A');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Made in A');
+
+    // An AI request in B may take it back for the author too: the site stays B's.
+    expect(await s.beginRun('run_b', 'c_b')).toBeNull();
+    expect((await s.stepHistoryForRun('run_b', 'undo', 1)).ok).toBe(true);
+    await s.completeRun('AI: undo');
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+
+    // A branch that has gone its own way since keeps its design.
+    await rename(s, 'Made in B');
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    await rename(s, 'A again');
+    await ok(s.undo());
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Made in B');
+  });
+
+  it('keeps each step one conversation’s, and moves through one conversation’s steps at a time', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    const typed = { label: 'Rename site', coalesceKey: 'site-name' };
+    await rename(s, 'Typed in A', typed);
+    await fork(s, 'c_a', 'c_b');
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    // Typed on in B straight away: a step of its own, never joined to A's.
+    await rename(s, 'Typed in B', typed);
+    const steps = s.historyInfo().entries.slice(-2);
+    expect(steps.map((e) => e.label)).toEqual(['Rename site', 'Rename site']);
+    // A jump back through both is refused; one at a time, each goes back in its own branch.
+    const r = await s.stepTo(steps[0].id, 'undo');
+    expect(r).toMatchObject({ ok: false, error: { message: expect.stringContaining('one at a time') } });
+    expect(s.state.site.name).toBe('Typed in B');
+    await ok(s.undo());
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Typed in A');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Typed in A');
+    await ok(s.undo());
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Branches');
+  });
+
+  it('switches back only one switch at a time, and never from under a request', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await rename(s, 'Edited in B');
+    // A jump back through B's edit and the switch: each is taken back on its own.
+    const r = await s.stepTo(s.historyInfo().entries.at(-2)!.id, 'undo');
+    expect(r).toMatchObject({ ok: false, error: { message: expect.stringContaining('one at a time') } });
+    expect(s.state.site.name).toBe('Edited in B');
+    await ok(s.undo());
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+
+    // A request in B can't take the switch back: it would put A's design under it.
+    expect(await s.beginRun('run_b', 'c_b')).toBeNull();
+    const refused = await s.stepHistoryForRun('run_b', 'undo', 1);
+    expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining('while the AI is working') } });
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.branchNow()).toBe('c_b');
+    await s.abortRun();
+    await ok(s.undo());
+    expect(s.branchNow()).toBe('c_a');
+    expect(s.state.site.name).toBe('Edited in A');
+  });
+
+  it('starts a request only on the design it was sent with', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    // A request in B sent before Redo put B's design back: Redo put another design on the site than it was sent with.
+    const sent = s.checkouts;
+    await ok(s.redo());
+    expect(s.checkouts).toBe(sent + 1);
+    expect(await s.beginRun('run_b', 'c_b', sent)).toEqual(expect.stringContaining('design changed'));
+    expect(await s.beginRun('run_b', 'c_b', s.checkouts)).toBeNull();
+  });
+
+  it('puts a conversation’s design on the site when it is opened while its own request is only being sent', async () => {
+    const { s } = await diverged();
+    const sent = s.checkouts;
+    // B's request is being sent (no checkpoint yet) when B is opened with A's design on the site: B's own is put there,
+    // and the request, written for the other, does not start.
+    expect((await open(s, 'c_b', { running: { id: 'c_b', title: 'Fork' } })).status).toBe('applied');
+    expect(s.state.site.name).toBe('Branches');
+    expect(await s.beginRun('run_b', 'c_b', sent)).toEqual(expect.stringContaining('design changed'));
+    // Another conversation's request at work holds the site, whichever request the open was told of.
+    expect(await s.beginRun('run_b', 'c_b')).toBeNull();
+    expect((await open(s, 'c_a', { running: { id: 'c_a', title: 'Launch' } })).status).toBe('blocked');
+    expect(s.state.site.name).toBe('Branches');
+  });
+
+  it('keeps whether the site’s design was known as the project opened, whenever another is opened', async () => {
+    const { dir, s } = await diverged();
+    // Settled as A's exactly: a change loaded since is A's to come back to, whatever the open says it knows.
+    expect(await s.settleBranch('c_b')).toEqual({ owner: 'c_a', exact: true });
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded' }] }, { label: 'Reload', source: 'system' }));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded');
+
+    // Settled as no branch's: the conversation shown took the site as it was, and its head is not moved to it.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Edited outside' }] }, { label: 'Reload', source: 'system' }));
+    expect(await s.settleBranch('c_b')).toEqual({ owner: 'c_b', exact: false });
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
+    expect(s.state.site.name).toBe('Loaded');
+  });
+
+  it('starts a request that waited only on its own design, or with none of its own on the design it was sent with', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    const sent = s.checkouts;
+    // Other designs put on the site while it waited: with no design of its own, it doesn't take the one left there.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain', { sentWith: sent })).toEqual({ status: 'blocked', message: MOVED_WHILE_WAITING });
+    expect(s.branchNow()).toBe('c_b');
+    // Still the design it was sent with: it takes it.
+    expect(await open(s, 'c_plain', { sentWith: s.checkouts })).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_plain');
+    // One with a design of its own has it put there, whatever was put there meanwhile.
+    expect((await open(s, 'c_a', { sentWith: sent })).status).toBe('applied');
+    expect(s.state.site.name).toBe('Edited in A');
+  });
+
+  it('undoes a turn that is the latest change only while the site holds its conversation’s design', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect(await s.beginRun('run_t', 'c_a', s.checkouts)).toBeNull();
+    await rename(s, 'Turn in A', { runId: 'run_t', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    // A conversation with no design of its own takes the site as it is: the turn is still the latest change.
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    expect(await s.undoGroup('run_t')).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('made in another conversation') }
+    });
+    expect(s.state.site.name).toBe('Turn in A');
+    // History still steps back to it: the one step is the turn's alone.
+    const entry = s.historyInfo().entries.find((e) => e.runId === 'run_t')!;
+    const reviewed = (await s.reviewAiEntry(entry.id)).review!;
+    expect(reviewed).toMatchObject({ elsewhere: true, revert: { ok: false } });
+    expect(reviewed.stepBlocked).toBeUndefined();
+    expect(reviewPlan(reviewed, s.historyInfo().entries).step).toMatchObject({ direction: 'undo', count: 1 });
+    await ok(s.undo());
+    expect(s.state.site.name).toBe('Edited in A');
+    // A's branch goes with it: its turn is taken back there too.
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+    await ok(s.redo());
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    expect((await s.undoGroup('run_t')).ok).toBe(true);
+    expect(s.state.site.name).toBe('Edited in A');
+  });
+
+  it('saves a late change into the conversation that took the site since it was asked for, not the one it named', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    const named = { branch: 'c_a', branchAt: s.checkouts };
+    const aHead = history(dir).branches!.c_a.head;
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Late copy' }] }, { label: 'Copy', source: 'user', ...named }));
+    expect(history(dir).branches!.c_a.head).toBe(aHead);
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Late copy');
+  });
+
+  it('saves a request asked in a conversation that let another take the site as it was into the one holding it, once that one changed it', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    const aHead = history(dir).branches!.c_a.head;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    // As the IPC boundary admits it: made with A open, an image copy, say, that saves once it is made.
+    const answered = asRequest(
+      s,
+      s.branchNow(),
+      async () => {
+        await slow;
+        await rename(s, 'Asked in A');
+      },
+      s.checkouts
+    );
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    release();
+    await answered;
+    expect(history(dir).branches!.c_a.head).toBe(aHead);
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Asked in A');
+  });
+
+  /** Make the session's next `method` call fail as a full disk does, once `after` has run. */
+  function failAfter(s: ProjectSession, method: string, after: string) {
+    const session = s as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    const original = session[method].bind(s);
+    const before = session[after].bind(s);
+    session[after] = async (...a: unknown[]) => {
+      const r = await before(...a);
+      session[after] = before;
+      session[method] = async () => {
+        session[method] = original;
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      };
+      return r;
+    };
+  }
+  const ownerOf = (s: ProjectSession) => (s as unknown as { branchOwner: string | null }).branchOwner;
+
+  it('gives the site, once Retry finishes a switch that stopped after its journal, to the conversation whose design it holds', async () => {
+    const { dir, s } = await diverged();
+    failAfter(s, 'publishing', 'placeJournal');
+    await expect(open(s, 'c_b')).rejects.toThrow(/ENOSPC/);
+    expect(ownerOf(s)).toBeNull();
+    expect((await s.retrySave()).ok).toBe(true);
+    expect(s.state.site.name).toBe('Branches');
+    expect(ownerOf(s)).toBe('c_b');
+    expect(s.branchNow()).toBe('c_b');
+    await rename(s, 'Edited in B');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Edited in B');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+  });
+
+  it('gives the site back to the conversation a stopped switch left when Retry finds nothing to finish', async () => {
+    const { dir, s } = await diverged();
+    failAfter(s, 'publishing', 'placeJournal');
+    await expect(open(s, 'c_b')).rejects.toThrow(/ENOSPC/);
+    rmSync(join(dir, '.siteorigin', 'journal.json'));
+    // What the site keeps whichever design it holds changes meanwhile: its project name, its brief.
+    const projectFile = join(dir, 'siteorigin.project.json');
+    writeFileSync(projectFile, JSON.stringify({ ...JSON.parse(readFileSync(projectFile, 'utf8')), workingCopyName: 'Renamed' }, null, 2));
+    expect((await s.retrySave()).ok).toBe(true);
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(ownerOf(s)).toBe('c_a');
+  });
+
+  it('gives the site, once Retry finishes an Undo of a switch that stopped after its journal, to the conversation it went back to', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    failAfter(s, 'publishing', 'placeJournal');
+    await expect(s.undo()).rejects.toThrow(/ENOSPC/);
+    expect(ownerOf(s)).toBeNull();
+    expect((await s.retrySave()).ok).toBe(true);
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(ownerOf(s)).toBe('c_a');
+    await rename(s, 'Back in A');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Back in A');
+  });
+
+  it('gives the site, once Retry finishes a Redo of a switch that stopped after its journal, to the conversation it switched to', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect((await s.undo()).ok).toBe(true);
+    failAfter(s, 'publishing', 'placeJournal');
+    await expect(s.redo()).rejects.toThrow(/ENOSPC/);
+    expect(ownerOf(s)).toBeNull();
+    expect((await s.retrySave()).ok).toBe(true);
+    expect(s.state.site.name).toBe('Branches');
+    expect(ownerOf(s)).toBe('c_b');
+    expect(s.branchNow()).toBe('c_b');
+  });
+
+  it('puts a switch back with the site for the conversation that took it as it was, so its steps stay its own', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    // One with no design of its own takes B's as it is, and changes it.
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    const bHead = history(dir).branches!.c_b.head;
+    await ok(s.undo());
+    await ok(s.undo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['Edited in A', 'c_a']);
+    await ok(s.redo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['Branches', 'c_plain']);
+    await ok(s.redo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['In the plain one', 'c_plain']);
+    // B's design is as B left it; the change is the plain one's alone.
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+    expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('In the plain one');
+    // Taken back from B itself, it is B's when put back.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_b');
+  });
+
+  it('puts each switch back for the conversation that held the site as it was taken back, through several', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    for (const id of ['c_b', 'c_a', 'c_b']) expect((await open(s, id)).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    const bHead = history(dir).branches!.c_b.head;
+    for (let i = 0; i < 3; i++) await ok(s.undo());
+    expect(ownerOf(s)).toBe('c_b');
+    for (let i = 0; i < 3; i++) await ok(s.redo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['In the plain one', 'c_plain']);
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+  });
+
+  it('gives the site, opened again, to the conversation a switch was put back for when another’s head is the same design', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_plain');
+    const bHead = history(dir).branches!.c_b.head;
+    expect(history(dir).branches!.c_plain.head).toBe(bHead);
+    await s.close();
+    const again = await reopen(dir);
+    expect(await again.settleBranch('c_a')).toEqual({ owner: 'c_plain', exact: true });
+    await ok(again.redo());
+    expect(again.state.site.name).toBe('In the plain one');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+    await again.close();
+  });
+
+  it('gives the site, opened again, to the conversation a switch taken back gave it to when another’s head is the same design', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    await ok(s.undo());
+    expect(ownerOf(s)).toBe('c_plain');
+    await s.close();
+    const again = await reopen(dir);
+    expect(await again.settleBranch('c_a')).toEqual({ owner: 'c_plain', exact: true });
+    await again.close();
+  });
+
+  it('gives the site, opened again, to the conversation holding it as it last saved when another’s head is the same design', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    const bHead = history(dir).branches!.c_b.head;
+    expect(history(dir).branches!.c_plain.head).toBe(bHead);
+    await s.close();
+    const again = await reopen(dir);
+    expect(await again.settleBranch('c_a')).toEqual({ owner: 'c_plain', exact: true });
+    await ok(again.redo());
+    expect(again.state.site.name).toBe('In the plain one');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+    await again.close();
+  });
+
+  it('gives the site, opened again, to the conversation last opened onto it when another’s head is the same design', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect((await open(s, 'c_plain')).status).toBe('applied');
+    await s.close();
+    const again = await reopen(dir);
+    expect(await again.settleBranch('c_a')).toEqual({ owner: 'c_plain', exact: true });
+    await again.close();
+  });
+
+  it('puts a switch back for the conversation it went to when the one it was taken back from is gone', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_ask');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_ask')).toEqual({ status: 'unchanged' });
+    await ok(s.undo());
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_ask.json'));
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_b');
+  });
+
+  it('puts a switch back for a new conversation whose first transcript is still being saved', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    // A new conversation takes the site as it is; its request's edit makes its branch before its file is saved.
+    expect(await open(s, 'c_new')).toEqual({ status: 'unchanged' });
+    expect(await s.beginRun('run_new', 'c_new', s.checkouts)).toBeNull();
+    await rename(s, 'Made in the new one', { runId: 'run_new', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    expect(history(dir).branches!.c_new).toBeDefined();
+    const bHead = history(dir).branches!.c_b.head;
+    await ok(s.undo());
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_new');
+    await ok(s.redo());
+    expect(s.state.site.name).toBe('Made in the new one');
+    expect(siteName(dir, history(dir).branches!.c_new.head!)).toBe('Made in the new one');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+  });
+
+  it('puts a switch back for a conversation with no branch of its own that took the site as it was', async () => {
+    const { dir, s } = await diverged();
+    for (const id of ['c_plain', 'c_ask']) chatFile(dir, id);
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    await ok(s.undo());
+    await ok(s.redo());
+    // One that has only asked, with no design of its own, takes the site as it is.
+    expect(await open(s, 'c_ask')).toEqual({ status: 'unchanged' });
+    expect(history(dir).branches!.c_ask).toBeUndefined();
+    const bHead = history(dir).branches!.c_b.head;
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_ask');
+    await ok(s.redo());
+    expect(s.state.site.name).toBe('In the plain one');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+  });
+
+  it('knows the site as its owner’s once a save brings back the very design of its own', async () => {
+    const { dir, s } = await diverged();
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded' }] }, { label: 'Reload', source: 'system' }));
+    expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: false });
+    const aHead = history(dir).branches!.c_a.head;
+    await rename(s, 'Edited in A');
+    expect(history(dir).branches!.c_a.head).toBe(aHead);
+    await s.noteTurnState('run_known', 'c_a');
+    expect((history(dir).turnStates ?? []).find((t) => t.runId === 'run_known')?.ref).toBe(aHead);
+  });
+
+  it('puts a switch back for the conversation that took the site as it was after the project is opened again', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    const bHead = history(dir).branches!.c_b.head;
+    await ok(s.undo());
+    await ok(s.undo());
+    await s.close();
+    const again = await reopen(dir);
+    await ok(again.redo());
+    expect(ownerOf(again)).toBe('c_plain');
+    await ok(again.redo());
+    expect(again.state.site.name).toBe('In the plain one');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+    await again.close();
+  });
+
+  it('puts a switch back for the conversation that took the site as it was once Retry finishes taking it back', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    failAfter(s, 'publishing', 'placeJournal');
+    await expect(s.undo()).rejects.toThrow(/ENOSPC/);
+    expect((await s.retrySave()).ok).toBe(true);
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['Edited in A', 'c_a']);
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_plain');
+  });
+
+  it('puts a switch back for the conversation it went to when the one holding the site took a design not known as its own', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    // A branch of its own, back at B's design.
+    await rename(s, 'In the plain one');
+    await ok(s.undo());
+    // Taken back and put back while it held the site as its design: it is the plain one's.
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_plain');
+    const plainHead = history(dir).branches!.c_plain.head;
+    (s as unknown as { ownerUnknown: boolean }).ownerUnknown = true;
+    await ok(s.undo());
+    await ok(s.redo());
+    expect(ownerOf(s)).toBe('c_b');
+    expect(history(dir).branches!.c_plain.head).toBe(plainHead);
+  });
+
+  it('takes a switch back with another holding the site, or once the conversation it put there is gone', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await ok(s.undo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['Edited in A', 'c_a']);
+    await ok(s.redo());
+    // B deleted while it held the site: a new conversation in its place takes the site as it is.
+    await s.dropBranches(['c_b']);
+    await s.ownBranch('c_new');
+    await ok(s.undo());
+    expect([s.state.site.name, ownerOf(s)]).toEqual(['Edited in A', 'c_a']);
+  });
+
+  it('offers no step back to a turn past another conversation’s change', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    expect(await s.beginRun('run_t', 'c_a', s.checkouts)).toBeNull();
+    await rename(s, 'Turn in A', { runId: 'run_t', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    await rename(s, 'In the plain one');
+    const entry = s.historyInfo().entries.find((e) => e.runId === 'run_t')!;
+    expect((await s.reviewAiEntry(entry.id)).review).toMatchObject({ elsewhere: true, stepBlocked: true });
+  });
+
+  it('gives a new project’s first conversation the site as its own design', async () => {
+    const { dir, s } = await make();
+    chatFile(dir, 'c_first');
+    expect(await s.settleBranch('c_first')).toEqual({ owner: 'c_first', exact: false });
+    await s.noteTurnState('run_first', 'c_first');
+    expect((history(dir).turnStates ?? []).some((t) => t.runId === 'run_first')).toBe(true);
+  });
+
+  it('records the design a turn left only while the site holds its conversation’s', async () => {
+    const { dir, s } = await diverged();
+    await s.noteTurnState('run_beside', 'c_b');
+    expect((history(dir).turnStates ?? []).some((t) => t.runId === 'run_beside')).toBe(false);
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded' }] }, { label: 'Reload', source: 'system' }));
+    await s.noteTurnState('run_own', 'c_a');
+    expect(siteName(dir, history(dir).turnStates!.find((t) => t.runId === 'run_own')!.ref)).toBe('Loaded');
+    // Nor while the site is one it carries on from that is not known to be its design.
+    expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: false });
+    await s.noteTurnState('run_unknown', 'c_a');
+    expect((history(dir).turnStates ?? []).some((t) => t.runId === 'run_unknown')).toBe(false);
+  });
+
+  it('undoes a turn on its own only while the site holds its conversation’s design', async () => {
+    const { dir, s } = await diverged();
+    expect(await s.beginRun('run_t', 'c_a', s.checkouts)).toBeNull();
+    await rename(s, 'Turn in A', { runId: 'run_t', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    const entry = history(dir).entries.find((e) => e.runId === 'run_t')!;
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    const refused = await s.revertAiEntry(entry.id);
+    expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining('made in another conversation') } });
+    // Reviewed, it still says what it changed.
+    const reviewed = await s.reviewAiEntry(entry.id);
+    expect(reviewed.review).toMatchObject({
+      elsewhere: true,
+      stepBlocked: true,
+      revert: { ok: false, reason: expect.stringContaining('made in another conversation') }
+    });
+    expect(reviewed.review!.changes.length).toBeGreaterThan(0);
+    // Nor is a step back to it offered: it would cross the switch with other steps.
+    expect(reviewPlan(reviewed.review!, s.historyInfo().entries).step).toBeNull();
+    expect(s.state.site.name).toBe('Branches');
+    // With A's design back on the site (the switch undone), it is undone there.
+    await ok(s.undo());
+    expect(s.branchNow()).toBe('c_a');
+    expect((await s.revertAiEntry(entry.id)).ok).toBe(true);
+    expect(s.state.site.name).toBe('Edited in A');
+  });
+
+  it('keeps a design no conversation was known to have out of every head until a change of its holder’s own lands', async () => {
+    const { dir, s } = await diverged();
+    const heads = () => Object.fromEntries(Object.entries(history(dir).branches!).map(([k, b]) => [k, b.head]));
+    const unknownIn = async (name: string) => {
+      await ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Reload', source: 'system' }));
+      expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: false });
+    };
+    // Changed outside the app while it was closed, with B shown when it was last used: B takes the site as it is, and
+    // neither B nor A (the one settled on as the project opened) has it as its design.
+    await unknownIn('Edited outside');
+    const before = heads();
+    expect(await open(s, 'c_b', { adopt: true })).toEqual({ status: 'unchanged' });
+    // Chosen again, B keeps the site as it is, the edits made outside included.
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    expect(s.state.site.name).toBe('Edited outside');
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(heads()).toEqual(before);
+
+    // So when the one it is restored from has fallen behind a change loaded meanwhile: that change is A's, not B's.
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded into A' }] }, { label: 'Reload', source: 'system' }));
+    const bHead = history(dir).branches!.c_b.head;
+    expect(await open(s, 'c_b', { adopt: true })).toEqual({ status: 'unchanged' });
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded into A');
+    expect((await open(s, 'c_a')).status).not.toBe('blocked');
+    expect(history(dir).branches!.c_b.head).toBe(bHead);
+
+    // A request that starts in A and ends with nothing done leaves it so.
+    await unknownIn('Edited outside again');
+    expect(await s.beginRun('run_none', 'c_a', s.checkouts)).toBeNull();
+    // Chosen again while its request is at work, A keeps the site as it is, still not known to be its design.
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    await s.abortRun();
+    const kept = heads();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(heads()).toEqual(kept);
+
+    // A change of A's request makes the site A's design: what is loaded after it is A's to come back to.
+    await unknownIn('Before the AI');
+    expect(await s.beginRun('run_ai', 'c_a')).toBeNull();
+    await rename(s, 'By the AI', { runId: 'run_ai', source: 'ai', history: false });
+    expect(await s.completeRun('AI: rename')).toBe(true);
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded after the AI' }] }, { label: 'Reload', source: 'system' }));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded after the AI');
+
+    // So does an outside change the author keeps in A.
+    await unknownIn('Before the conflict');
+    expect(await s.beginRun('run_held', 'c_a')).toBeNull();
+    await rename(s, 'Held by the AI', { runId: 'run_held', source: 'ai', history: false });
+    const site = JSON.parse(readFileSync(join(dir, SITE), 'utf8'));
+    site.description = 'Edited in another editor';
+    writeFileSync(join(dir, SITE), JSON.stringify(site, null, 2) + '\n');
+    await s.abortRun();
+    expect(s.conflicts).toEqual([expect.objectContaining({ path: SITE, kind: 'canonical' })]);
+    expect((await s.resolveConflict(SITE, 'keep')).ok).toBe(true);
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded after keeping' }] }, { label: 'Reload', source: 'system' }));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded after keeping');
+  });
+
+  it('saves a design no conversation was known to have as none of theirs, until the one it was given to saves its own', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    const unknown = async () => {
+      await ok(s.apply({ operations: [{ type: 'site.update', name: 'Edited outside' }] }, { label: 'Reload', source: 'system' }));
+      expect(await s.settleBranch('c_a')).toEqual({ owner: 'c_a', exact: false });
+    };
+    await unknown();
+    // Opening one with no design of its own moves no head to the site as it is.
+    expect(await open(s, 'c_plain')).toEqual({ status: 'unchanged' });
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+    // Nor does a new one given the site and giving it back, then another's design put there, then Undo of that.
+    await unknown();
+    expect(await open(s, 'c_new')).toEqual({ status: 'unchanged' });
+    await s.giveBack('c_new');
+    expect(s.branchNow()).toBe('c_a');
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+    await ok(s.undo());
+    expect(s.state.site.name).toBe('Edited outside');
+    expect(s.branchNow()).toBeNull();
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
+
+    // A save of its own makes it A's: what is loaded after that is A's to come back to.
+    await unknown();
+    await rename(s, 'Saved in A');
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded later' }] }, { label: 'Reload', source: 'system' }));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Loaded later');
+  });
+
+  it('never loads the head of the conversation whose design the site holds over what was loaded since', async () => {
+    const { s } = await diverged();
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Loaded' }] }, { label: 'Reload', source: 'system' }));
+    const revision = s.revision;
+    // A's own request is being sent, or none: either way A's design is on the site already.
+    expect(await open(s, 'c_a', { running: { id: 'c_a', title: 'Launch' } })).toEqual({ status: 'unchanged' });
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    expect(s.state.site.name).toBe('Loaded');
+    expect(s.revision).toBe(revision);
+  });
+
+  it('gives the site back to the conversation a new one took it from, unless it changed hands since', async () => {
+    const { s } = await diverged();
+    expect(await open(s, 'c_new')).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_new');
+    await s.giveBack('c_new');
+    expect(s.branchNow()).toBe('c_a');
+    // Taken from B; then Undo took B's switch back, which gave the site to A: it stays A's.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    expect(await open(s, 'c_new')).toEqual({ status: 'unchanged' });
+    await ok(s.undo());
+    expect(s.branchNow()).toBe('c_a');
+    await s.giveBack('c_new');
+    expect(s.branchNow()).toBe('c_a');
+  });
+
+  it('starts a request only on its own conversation’s design', async () => {
+    const { s } = await diverged();
+    // B's design was put on the site, then Undo took it back, after the request in B was sent.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    expect(await s.beginRun('run_b', 'c_b')).toEqual(expect.stringContaining('design changed'));
+    expect(s.activeRun).toBeNull();
+    // So with no conversation's design on the site (its own was deleted): one is put there before a request starts.
+    await s.ownBranch(null);
+    expect(await s.beginRun('run_b', 'c_b')).toEqual(expect.stringContaining('design changed'));
+    await s.ownBranch('c_a');
+    expect(await s.beginRun('run_a', 'c_a')).toBeNull();
   });
 });

@@ -6,13 +6,22 @@
  * function of the same name here, handing itself over as the host.
  */
 import { promises as fs } from 'node:fs';
-import type { BranchPreviewSource, ConversationDesignState } from '@shared/api';
+import type { BranchPreviewSource, ConversationCheckout, ConversationDesignState } from '@shared/api';
+import type { ApplyResult } from '@shared/ops';
 import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
 import { BRIEF_FILE } from '@shared/brief';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { PUBLISHED_FILE } from '@shared/published';
 import { TASKS_FILE } from '@shared/tasks';
-import { validateState } from '@pipeline/validate';
+import { newAuthorReferencesProblem } from '@shared/authors';
+import { defFile } from '@shared/component-paths';
+import { canonicalJson } from '@shared/editorial/bytes';
+import { validateState, type CoreValidation } from '@pipeline/validate';
+import { contentModeOn } from '@pipeline/content-mode';
+import { foreignSyncedEntry, strandedSyncedEntry } from '@engine/collections';
+import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
+import { docsToState, MANIFEST_FILE, readProject, shareUnchanged } from './documents';
 import {
   branchOf,
   CONVERSATION_ID,
@@ -28,11 +37,11 @@ import {
   withTurnState
 } from './design-state';
 import { getTheme } from '@catalogue/index';
-import { readProject } from './documents';
-import { sha } from './fsutil';
+import { endpointNaming } from './endpoints';
+import { sha, toJson } from './fsutil';
 import { readFileAt } from './stable-read';
-import type { ActiveRunInfo, BranchState, HistoryFile, ReadOnlyInfo } from './session-types';
-import { FATAL_CODES, LOCK_UNCHECKED, UNSETTLED } from './session-shared';
+import type { ActiveRunInfo, BranchState, HistoryFile, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
+import { DiskConflictError, FATAL_CODES, historyManifest, LOCK_UNCHECKED, sameDocument, UNSETTLED } from './session-shared';
 
 /**
  * What a fork's start holds (forkStart): the project's design as it was asked for, and the head the fork made its
@@ -40,6 +49,8 @@ import { FATAL_CODES, LOCK_UNCHECKED, UNSETTLED } from './session-shared';
  */
 export interface ForkStart extends DesignPin {
   enrolled: string | null;
+  /** BranchesHost.checkouts as it started: a design put on the site since may have counted on the parent's branch. */
+  checkouts: number;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
@@ -67,6 +78,24 @@ export interface BranchesHost {
   branchOwner: string | null;
   /** The conversation the editor has open now, which branchOwner becomes in its turn. */
   branchWanted: string | null;
+  /**
+   * Whose design the site holds was not known as the project opened (settleBranch found no branch's): the owner picked
+   * then took it as it was, so its head is not moved to it before another's design replaces it.
+   */
+  ownerUnknown: boolean;
+  /**
+   * The conversation that last took the site, the one it took it from (and whether whose design it was was known),
+   * and the count of designs put on the site then (giveBack).
+   */
+  tookFrom: { id: string; from: string | null; unknown: boolean; checkouts: number } | null;
+  /** A switch whose save stopped with its journal on disk, until Retry is done with it (stopMidSwitch). */
+  stoppedSwitch: StoppedSwitch | null;
+  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
+  /**
+   * How many times another conversation's design has been put on the site (checkoutBranch, #5170): a save asked for
+   * before the latest of them lands on that design, never as the conversation it was asked in.
+   */
+  checkouts: number;
   readonly designCache: DesignCache;
   /**
    * Forks started and not yet recorded or given up (forkStart), and states live previews show (branchSite): the states
@@ -90,6 +119,15 @@ export interface BranchesHost {
     live?: boolean
   ) => Promise<HistoryFile | null>;
   turnDesign: (runId: string) => Promise<TurnDesign>;
+  readonly revision: number;
+  state: ProjectState;
+  coreOf: (state: ProjectState) => CoreValidation;
+  docName: (path: string) => string;
+  inHistoryNow: (path: string, text: string) => string;
+  persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
+  publishing: <T>(fn: () => Promise<T>) => Promise<T>;
+  unloadedEdit: (skip: Set<string>) => Promise<string | null>;
+  writeBlocked: () => Promise<ApplyResult | null>;
 }
 
 /**
@@ -202,6 +240,7 @@ export function ownBranch(session: BranchesHost, id: string | null): Promise<voi
   session.branchWanted = id;
   return session.serialize(async () => {
     session.branchOwner = id;
+    session.ownerUnknown = false;
   }, false);
 }
 
@@ -211,6 +250,501 @@ export function ownBranch(session: BranchesHost, id: string | null): Promise<voi
  */
 export function branchNow(session: BranchesHost): string | null {
   return session.branchWanted;
+}
+
+/** What the conversation store says of an open that may put a conversation's design on the site (checkoutBranch). */
+export interface CheckoutAsk {
+  /** The conversation's name, for the History step that puts its design on the site. */
+  title: string;
+  /**
+   * The request going in this opening, if one is, and its conversation's name: it holds the site (or is about to), so
+   * no other conversation's design replaces what it works on until it ends.
+   */
+  running: RunningAsk | null | (() => RunningAsk | null);
+  /**
+   * Whose design the site holds is not known (a project just opened, whose first conversation was picked without
+   * being asked for): no branch is moved to the site as it is before another's design replaces it.
+   */
+  unknownOwner?: boolean;
+  /**
+   * The conversation takes the site as it is, whatever its own design: the one restored as the project opens, unless the
+   * site holds exactly another branch's design.
+   */
+  adopt?: boolean;
+  /** Whether the open is still the one wanted, asked as each of its turns comes: one overtaken does nothing. */
+  current?: () => boolean;
+  /**
+   * The site is never given another design by this (a collaborator's request, #765): the conversation takes it only
+   * when it has the design already, or none of its own.
+   */
+  keepSite?: boolean;
+  /**
+   * The open is for a request that only reads the site (Ask mode): beside another conversation's request, one with no
+   * design of its own is asked about with the site as it is, which stays the other request's.
+   */
+  reading?: boolean;
+  /**
+   * The count of designs put on the site (checkouts) the request this is for was sent with, as it starts after waiting
+   * its turn (#5169): a conversation with no design of its own takes the site only while it is still that design.
+   */
+  sentWith?: number;
+}
+
+/** Why a request that waited its turn does not start on a design put on the site since it was sent. */
+export const MOVED_WHILE_WAITING =
+  'The site’s design changed while your message waited its turn, so the AI didn’t start: check it still fits, then send it again.';
+
+/** A request going on, by its conversation and that conversation's name. */
+export type RunningAsk = { id: string | null; title: string | null };
+
+/** Why a conversation's design can't be put on the site when it can't be read: it carries on from the site instead. */
+export const DESIGN_UNREADABLE = 'This conversation’s saved design can’t be read, so it carries on from the site as it is.';
+
+/** The ref `docs` would have as a design state, worked out without storing anything. */
+function refOf(session: BranchesHost, docs: ReadonlyMap<string, string>): string {
+  return sha(manifestText(session.designCache.leaves(docs)));
+}
+
+/** The manifest as a design has it: what the site keeps as it is (the fields saved outside History, its ID) left out. */
+function designManifestOf(text: string): Record<string, unknown> {
+  const m = historyManifest(text);
+  delete m.projectId;
+  return m;
+}
+
+/**
+ * Whether design state `ref` is the design of `docs` (whose ref is `here`): the same documents, but for what the site
+ * keeps as it is whichever design it holds (its brief, the record of what was exported, the manifest's own fields).
+ */
+async function sameDesign(session: BranchesHost, ref: string | null, docs: ReadonlyMap<string, string>, here: string): Promise<boolean> {
+  if (ref === null) return false;
+  if (ref === here) return true;
+  const there = await session.designManifest(ref).catch(() => null);
+  if (!there) return false;
+  const leaves = session.designCache.leaves(docs);
+  for (const path of new Set([...leaves.keys(), ...there.keys()])) {
+    if (path === BRIEF_FILE || path === PUBLISHED_FILE || leaves.get(path) === there.get(path)) continue;
+    const blob = there.get(path);
+    if (path !== MANIFEST_FILE || blob === undefined || !docs.has(path)) return false;
+    try {
+      if (!sameDocument(designManifestOf(docs.get(path)!), designManifestOf(await session.getBlob(blob)))) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The conversation other than `except` whose branch's design is `docs` (whose ref is `here`), if one's is: `prefer`
+ * first, when several share it.
+ */
+async function designOf(
+  session: BranchesHost,
+  docs: ReadonlyMap<string, string>,
+  here: string,
+  except: string | null,
+  prefer: string | null = null
+): Promise<string | null> {
+  const branches = Object.entries(session.history.branches ?? {})
+    .filter(([k]) => k !== except)
+    .sort(([a], [b]) => Number(b === prefer) - Number(a === prefer));
+  for (const [k, b] of branches) if (b?.head === here) return k;
+  for (const [k, b] of branches) if (b?.head && (await sameDesign(session, b.head, docs, here))) return k;
+  return null;
+}
+
+/** The requests going on as the open asks: the one it was told of (being sent, or at work), and the project's own. */
+function runsNow(session: BranchesHost, ask: CheckoutAsk): RunningAsk[] {
+  const told = typeof ask.running === 'function' ? ask.running() : ask.running;
+  const active = session.activeRun ? { id: session.activeRun.conversationId, title: null } : null;
+  return [told, active].filter((r): r is RunningAsk => !!r);
+}
+
+/** Why another conversation's design waits for request `running` to end. */
+const runHolds = (running: RunningAsk) =>
+  `The AI is still working${running.title ? ` in “${running.title}”` : ''}, so the site keeps that conversation’s design until it finishes. Open this conversation again then to work on its design.`;
+
+/** Why a collaborator's request can't go while the site holds another design than its conversation's. */
+export const SITE_KEPT = 'The site shows another design right now, so this request was not sent. Try again in a moment.';
+
+/**
+ * What opening conversation `id` does to the site, as things stand: its design put there (`load`), or the site kept as
+ * it is (it is already there, the conversation has none of its own), with whether the branch whose design the site
+ * holds has fallen behind it (`behind`: a change loaded from disk moves no branch).
+ */
+type CheckoutPlan =
+  | { blocked: string }
+  | { load: true; head: string; behind: boolean }
+  | { load: false; behind: boolean; note?: string; reads?: true; design?: TakenDesign };
+
+/**
+ * Whether the site a conversation takes without anything loaded is its design (`known`), or one it carries on from that
+ * is not (`unknown`, session.ownerUnknown). Not said: as it was, when the conversation holds the site already.
+ */
+type TakenDesign = 'known' | 'unknown';
+
+async function checkoutPlan(session: BranchesHost, id: string, ask: CheckoutAsk): Promise<CheckoutPlan> {
+  // A save that stopped after its journal puts its documents in on Retry: whose design the site holds waits for that.
+  if (session.unsettled) return { blocked: UNSETTLED };
+  const docs = session.committedDocs();
+  const here = refOf(session, docs);
+  const outgoing = ask.unknownOwner || session.ownerUnknown ? null : session.branchOwner;
+  const leaving = outgoing !== null && outgoing !== id ? branchOf(session.history, outgoing) : null;
+  const behind = !!leaving && !(await sameDesign(session, leaving.head, docs, here));
+  const head = branchOf(session.history, id)?.head ?? null;
+  // While a request goes on, any other conversation is opened to be read until it ends: the site, and the saves made
+  // meanwhile, are the request's. A question asked meanwhile in one with no design of its own is about the site as it
+  // is. The request's own is shown with the site as the request has it once it is at work; until then, it is opened as
+  // any is, and the request starts only on the design it was sent with (session-ai-runs.ts beginRun).
+  const other = runsNow(session, ask).find((r) => r.id !== id);
+  if (other) return !head && ask.reading ? { load: false, behind: false, reads: true } : { blocked: runHolds(other) };
+  // With no design of its own, a request that waited starts only on the design it was sent with.
+  if (!head && ask.sentWith !== undefined && ask.sentWith !== session.checkouts) return { blocked: MOVED_WHILE_WAITING };
+  // The site is its design already, with whatever was loaded since that moved no branch: nothing to put there.
+  if (session.activeRun || (outgoing === id && session.branchOwner === id)) return { load: false, behind };
+  // It holds a site whose design is not known to be its own (restored as the project opened, or kept when its own
+  // couldn't be read): kept as it is, edits made outside the app included, unless that is exactly another branch's
+  // design, which its own, readable now, replaces.
+  if (
+    session.branchOwner === id &&
+    head &&
+    !(await sameDesign(session, head, docs, here)) &&
+    (await designOf(session, docs, here, id)) === null
+  )
+    return { load: false, behind, design: 'unknown' };
+  if (!head || (await sameDesign(session, head, docs, here))) return { load: false, behind, design: 'known' };
+  // Restored as the project opens, it takes the site as it is, unless that is another branch's design: then it is shown
+  // to be read, the site and its saves still that branch's, and its own design is put there once it is opened or sent
+  // in. Putting it there unasked would be a step that drops what Undo took back before the project closed.
+  if (ask.adopt)
+    return (await designOf(session, docs, here, id)) === null
+      ? { load: false, behind, design: 'unknown' }
+      : { load: false, behind: false, reads: true };
+  // Its own can't be read: it carries on from the site as it is, which is not its design (`unknown`) until it saves.
+  if (!(await session.designManifest(head).catch(() => null))) return { load: false, behind, note: DESIGN_UNREADABLE, design: 'unknown' };
+  if (ask.keepSite) return { blocked: SITE_KEPT };
+  return { load: true, head, behind };
+}
+
+/**
+ * The site is conversation `id`'s from now: the saves queued after this are its branch's. `design` says whether the
+ * site is its design (TakenDesign): one that is not (a design it can't read, one restored as the project opens) moves
+ * no head to the site before another's replaces it, until a change of its own lands. Not said, it stays as it was for
+ * the conversation holding the site already, and is its design for one taking it.
+ */
+function take(session: BranchesHost, id: string, note?: string, design?: TakenDesign): ConversationCheckout {
+  const held = session.branchOwner === id;
+  if (!held) session.tookFrom = { id, from: session.branchOwner, unknown: session.ownerUnknown, checkouts: session.checkouts };
+  session.branchOwner = id;
+  session.branchWanted = id;
+  session.ownerUnknown = design === 'unknown' || (design === undefined && held && session.ownerUnknown);
+  return note ? { status: 'unchanged', message: note } : { status: 'unchanged' };
+}
+
+/**
+ * Before another conversation's design replaces the site, or the site passes to another conversation, the branch whose
+ * design it holds is moved to it as its changes have committed it: one saved as a conversation that is not a branch
+ * yet becomes one (`enroll`), so switching back to it brings back what it left. Never one whose owner is not known.
+ */
+async function checkpoint(session: BranchesHost, id: string, ask: CheckoutAsk, enroll: boolean): Promise<void> {
+  const outgoing = ask.unknownOwner || session.ownerUnknown ? null : session.branchOwner;
+  if (!outgoing || outgoing === id || (!enroll && !branchOf(session.history, outgoing))) return;
+  if (await recordRefusal(session)) return;
+  const moved = await session.advanceBranch(session.history, outgoing, session.committedDocs());
+  if (moved) await session.installHistory(moved);
+}
+
+/**
+ * The documents of design state `head` as the site would take them: each read and checked, the manifest's own fields
+ * saved outside History kept as they are now (Content mode, the project's name), and what the project says of itself
+ * rather than of its design (its brief, the record of what was exported, its ID) left as it is. Null when it can't be
+ * read.
+ */
+async function headDocs(session: BranchesHost, head: string): Promise<Map<string, string> | null> {
+  const manifest = await session.designManifest(head).catch(() => null);
+  if (!manifest) return null;
+  const docs = new Map<string, string>();
+  try {
+    for (const [path, hash] of manifest)
+      if (path !== BRIEF_FILE && path !== PUBLISHED_FILE) docs.set(path, session.inHistoryNow(path, await session.getBlob(hash)));
+  } catch {
+    return null;
+  }
+  for (const path of [BRIEF_FILE, PUBLISHED_FILE]) {
+    const now = session.docs.get(path);
+    if (now !== undefined) docs.set(path, now);
+  }
+  // Every state holds every document: one without the project's own is damaged, not empty.
+  const own = docs.get(MANIFEST_FILE);
+  if (own === undefined || !docs.has('siteorigin/site.json')) return null;
+  // The project stays itself, as a Saved version's restore keeps it: its sources' secrets and publishing are found by it.
+  try {
+    const m = JSON.parse(own) as Record<string, unknown>;
+    if (m.projectId !== session.state.manifest.projectId)
+      docs.set(MANIFEST_FILE, toJson({ ...m, projectId: session.state.manifest.projectId }));
+  } catch {
+    return null;
+  }
+  return docs;
+}
+
+/**
+ * Conversation `id` is opened (#5170): the site takes the design its own changes left it with, as one History step,
+ * once the branch whose design the site holds now is moved to it (checkpoint). Nothing is written when the site holds
+ * that design already, or the conversation has none of its own (it carries on from the site as it is). While a request
+ * holds the site, in Content mode, in a project that can't be written here, or with a change made outside the app not
+ * loaded yet, the conversation opens to be read, with the site as it is and still its owner's, and says why. Decided
+ * in turn with every save; one that writes takes a turn of its own, and decides again.
+ */
+export async function checkoutBranch(session: BranchesHost, id: string, ask: CheckoutAsk): Promise<ConversationCheckout | null> {
+  const first = await session.serialize(async (): Promise<ConversationCheckout | null | 'write'> => {
+    if (ask.current && !ask.current()) return null;
+    const plan = await checkoutPlan(session, id, ask);
+    if ('blocked' in plan) return { status: 'blocked', message: plan.blocked };
+    if (plan.load || plan.behind) return 'write';
+    // Asked again after what deciding awaited: one overtaken meanwhile leaves the site's saves where they are.
+    if (ask.current && !ask.current()) return null;
+    return plan.reads ? { status: 'unchanged' } : take(session, id, plan.note, plan.design);
+  }, false);
+  return first === 'write' ? session.serialize(() => checkoutNow(session, id, ask)) : first;
+}
+
+async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk): Promise<ConversationCheckout | null> {
+  if (ask.current && !ask.current()) return null;
+  const plan = await checkoutPlan(session, id, ask);
+  if ('blocked' in plan) return { status: 'blocked', message: plan.blocked };
+  const keep = async (note?: string, design?: TakenDesign) => {
+    if (plan.behind) await checkpoint(session, id, ask, false);
+    return ask.current && !ask.current() ? null : take(session, id, note, design);
+  };
+  if (!plan.load) return plan.reads ? { status: 'unchanged' } : keep(plan.note, plan.design);
+  const blocked = (message: string): ConversationCheckout => ({ status: 'blocked', message });
+  const docs = await headDocs(session, plan.head);
+  if (!docs) return keep(DESIGN_UNREADABLE, 'unknown');
+  let next: ProjectState;
+  try {
+    next = shareUnchanged(session.state, session.docs, docsToState(docs, session.state), docs);
+  } catch {
+    return keep(DESIGN_UNREADABLE, 'unknown');
+  }
+  // Reading fills a component's missing code with nothing: a design without it is damaged, not empty.
+  for (const def of Object.values(next.components))
+    if (def.sourcePath && !docs.has(def.sourcePath)) return keep(DESIGN_UNREADABLE, 'unknown');
+  const writes = new Set([...session.docs.keys(), ...docs.keys()].filter((p) => session.docs.get(p) !== docs.get(p)));
+  // Only what the site keeps as it is differs (its brief, Content mode): its design is there already.
+  if (!writes.size) return keep();
+  const refused = await session.writeBlocked();
+  if (refused) return blocked(refused.error?.message ?? LOCK_UNCHECKED);
+  if (contentModeOn(session.state))
+    return blocked(`Loading this conversation’s design would change the site’s design. ${CONTENT_MODE_UNLOCK}`);
+  const problem = await loadProblem(session, next);
+  if (problem) return blocked(`This conversation’s design can’t be loaded: ${problem}`);
+  // A change made outside the app and not loaded yet would vanish under it: it waits for that.
+  const outside = (path: string) => {
+    const name = session.docName(path);
+    return blocked(
+      `${name.charAt(0).toUpperCase()}${name.slice(1)} changed outside the app. Open this conversation again in a moment to load its design.`
+    );
+  };
+  const unloaded = await session.unloadedEdit(writes);
+  if (unloaded) return outside(unloaded);
+  await checkpoint(session, id, ask, true);
+  // Asked again with nothing more awaited before the site changes: an open overtaken meanwhile, or a request that
+  // started meanwhile, leaves the site as it is.
+  if (ask.current && !ask.current()) return null;
+  const other = runsNow(session, ask).find((r) => r.id !== id);
+  if (other) return blocked(runHolds(other));
+  // Its own request started meanwhile: the site is the request's.
+  if (session.activeRun) return { status: 'unchanged' };
+  // Whose design the site held, if that is known: Undo of the switch gives the site back to it, and to none otherwise.
+  const from = ask.unknownOwner || session.ownerUnknown ? null : session.branchOwner;
+  const before = session.docs;
+  let failed: { error: unknown } | null = null;
+  try {
+    // A step of its own, so Undo takes it back (and the site back to `from`'s branch); its documents and generated
+    // files reach the preview as one update. A request is never started meanwhile on the design it leaves: one starts
+    // only on its own conversation's (session-ai-runs.ts beginRun), which this is not until it lands.
+    await session.publishing(() =>
+      session.persist(next, {
+        label: `Switch to “${ask.title}”`,
+        source: 'user',
+        restore: true,
+        wholeProject: true,
+        branch: id,
+        switched: { from },
+        holder: id
+      })
+    );
+  } catch (e) {
+    failed = { error: e };
+  }
+  // Once its documents are the project's (whatever a listener of the save threw), the site is the conversation's: a
+  // save asked for before then lands on its design, as its own.
+  if (session.docs !== before) {
+    session.checkouts++;
+    take(session, id, undefined, 'known');
+    return { status: 'applied', revision: session.revision };
+  }
+  // One that stopped after its journal may put them in on Retry, or not (stopMidSwitch).
+  if (session.unsettled) session.stopMidSwitch(id, docs, before);
+  if (failed?.error instanceof DiskConflictError) return outside(failed.error.path);
+  if (failed) throw failed.error;
+  return keep();
+}
+
+/**
+ * Why design `next` can't be put on the site, as Undo and Redo refuse a step for (travel): a project that could not be
+ * opened again (a page now on a route it uses, changed outside the app since), a synced collection stranded or missing
+ * what its entries need, a post crediting an author the directory lacks, or a component taken away that an API
+ * endpoint left in place may import. Null when it can.
+ */
+async function loadProblem(session: BranchesHost, next: ProjectState): Promise<string | null> {
+  const now = session.state;
+  const fatal = (s: ProjectState) => session.coreOf(s).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+  const already = new Set(fatal(now).map((d) => d.message));
+  const broken = fatal(next).find((d) => !already.has(d.message));
+  if (broken) return broken.message;
+  // A collection it puts back holds only entries its source wrote, or the next sync refuses it.
+  const restored = Object.keys(next.collections ?? {}).filter(
+    (c) => JSON.stringify(now.collections?.[c] ?? null) !== JSON.stringify(next.collections?.[c])
+  );
+  const synced =
+    strandedSyncedEntry(now, next) ??
+    syncedDependencyLoss(now, next) ??
+    sourceIntegrityChange(now, next) ??
+    foreignSyncedEntry(next, restored);
+  if (synced) return `it ${synced}`;
+  const unnamed = newAuthorReferencesProblem(now, next);
+  if (unnamed) return unnamed;
+  // Taken away, or its code moved from where an endpoint may import it.
+  const taken = Object.keys(now.components).filter(
+    (c) => !next.components[c] || defFile(next.components[c]) !== defFile(now.components[c])
+  );
+  const named = await endpointNaming(
+    session.dir,
+    taken.map((c) => defFile(now.components[c]))
+  );
+  if (!named) return null;
+  const def = now.components[taken.find((c) => defFile(now.components[c]) === named.path)!];
+  return named.file
+    ? `the API endpoint ${named.file} may import “${def.name}”, which it takes away.`
+    : `not every API endpoint could be read to check that none imports “${def.name}”, which it takes away.`;
+}
+
+/**
+ * A switch between two designs whose save stopped with its journal on disk (#5170): the conversation each design is
+ * (`to` the one it was putting on the site, `from` the one there before, and whether that was known to be its design).
+ */
+export interface StoppedSwitch {
+  to: string | null;
+  docs: ReadonlyMap<string, string>;
+  from: string | null;
+  before: ReadonlyMap<string, string>;
+  unknown: boolean;
+}
+
+/**
+ * A switch to conversation `to`'s design `docs`, from `before`, stopped after its journal (a checkout, or Undo or Redo
+ * of one): Retry may put its documents in, or set the journal aside and keep the design there. Until it is done, the
+ * site's saves are no branch's, so none is given the other's design; then they are the one's whose design it holds
+ * (settleStoppedSwitch).
+ */
+export function stopMidSwitch(
+  session: BranchesHost,
+  to: string | null,
+  docs: ReadonlyMap<string, string>,
+  before: ReadonlyMap<string, string>
+): void {
+  session.stoppedSwitch = { to, docs, from: session.branchOwner, before, unknown: session.ownerUnknown };
+  session.checkouts++;
+  [session.branchOwner, session.branchWanted] = [null, null];
+}
+
+/**
+ * Retry is done with the save a switch stopped in (stopMidSwitch): the site's saves are the conversation's whose design
+ * it holds now, the one it was switching to or the one it was switching from, unless one was opened meanwhile.
+ */
+export function settleStoppedSwitch(session: BranchesHost): void {
+  const at = session.stoppedSwitch;
+  session.stoppedSwitch = null;
+  if (!at || session.branchOwner !== null) return;
+  // Compared as designs (sameDesign): what the site keeps as it is (its brief, Content mode, the project file's own
+  // fields) may have changed meanwhile.
+  const design = (docs: ReadonlyMap<string, string>) => {
+    const leaves = new Map(session.designCache.leaves(docs));
+    for (const path of [BRIEF_FILE, PUBLISHED_FILE]) leaves.delete(path);
+    const manifest = docs.get(MANIFEST_FILE);
+    if (manifest !== undefined) leaves.set(MANIFEST_FILE, manifestKey(manifest));
+    return sha(manifestText(leaves));
+  };
+  const here = design(session.committedDocs());
+  const [id, unknown] = here === design(at.docs) ? [at.to, false] : here === design(at.before) ? [at.from, at.unknown] : [null, false];
+  if (id !== null) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [id, id, unknown];
+}
+
+/** The project file as a design has it, whatever order its fields are in; as it is, when it can't be read. */
+function manifestKey(text: string): string {
+  try {
+    return sha(canonicalJson(designManifestOf(text)));
+  } catch {
+    return sha(text);
+  }
+}
+
+/** Whether conversation `id`'s branch head is the design of `docs` (#5170). */
+export function headIsDesign(session: BranchesHost, id: string, docs: ReadonlyMap<string, string>): Promise<boolean> {
+  return sameDesign(session, branchOf(session.history, id)?.head ?? null, docs, refOf(session, docs));
+}
+
+/**
+ * `h` with conversation `id`'s branch moved from the design of `before` to that of `after`, or null when its head is
+ * not `before`'s design (#5170, CommitOptions.follows).
+ */
+export async function followBranch(
+  session: BranchesHost,
+  h: HistoryFile,
+  id: string,
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>
+): Promise<HistoryFile | null> {
+  const head = branchOf(h, id)?.head ?? null;
+  if (!(await sameDesign(session, head, before, refOf(session, before)))) return null;
+  return session.advanceBranch(h, id, after);
+}
+
+/**
+ * As the project opens, with conversation `id` shown first without being asked for (#5170): the site holds the design
+ * of the branch whose head it is (as checkoutBranch compares designs), so saves go to that one when it is another's;
+ * otherwise to `id`, which takes the site as it is. Which conversation that is, and whether the site is its design.
+ */
+export function settleBranch(session: BranchesHost, id: string): Promise<{ owner: string; exact: boolean }> {
+  return session.serialize(async () => {
+    const docs = session.committedDocs();
+    const here = refOf(session, docs);
+    const own = await sameDesign(session, branchOf(session.history, id)?.head ?? null, docs, here);
+    const other = own ? null : await designOf(session, docs, here, id, session.history.holder ?? null);
+    const owner = other ?? id;
+    take(session, owner);
+    const exact = own || other !== null;
+    // A conversation with no design of its own yet (a new project's first) has the site as its first design.
+    session.ownerUnknown = !exact && !!branchOf(session.history, owner)?.head;
+    return { owner, exact };
+  }, false);
+}
+
+/**
+ * Conversation `id` took the site for a request that was not sent after all (#5170): the site, and its saves, go back
+ * to the conversation it took them from, unless they have changed hands, or another design was put on the site, since.
+ */
+export function giveBack(session: BranchesHost, id: string): Promise<void> {
+  return session.serialize(async () => {
+    const took = session.tookFrom;
+    if (!took || took.id !== id || session.branchOwner !== id || session.branchWanted !== id || took.checkouts !== session.checkouts)
+      return;
+    [session.branchOwner, session.branchWanted, session.ownerUnknown] = [took.from, took.from, took.unknown];
+    session.tookFrom = null;
+  }, false);
 }
 
 /**
@@ -234,6 +768,14 @@ export async function advanceBranch(
   const head = await session.designStateOf(docs);
   if (branch?.head === head) return null;
   return withBranches(h, { ...h.branches, [owner]: { base: branch ? branch.base : null, head } });
+}
+
+/**
+ * Whether conversation `id` is still the project's (#5170): it has a branch (a new one's first transcript is saved after
+ * its request lets the project go), or its file.
+ */
+export async function conversationKept(session: BranchesHost, id: string): Promise<boolean> {
+  return !!branchOf(session.history, id) || (await chatSaved(session, id));
 }
 
 /** Whether conversation `id` has its file (sessions/chat/<id>.json); one that can't be checked counts as having it. */
@@ -289,11 +831,14 @@ async function recordRefusal(session: BranchesHost): Promise<string | null> {
 /**
  * Record the design state chat turn `runId` left, the project as its changes are committed now, unless its run's
  * commit recorded it already: a request that asked a question, changed nothing, failed or was stopped (#5168). Never in
- * a project that can't be written here.
+ * a project that can't be written here, nor for a turn of conversation `conversationId` while the site doesn't hold
+ * that conversation's design (#5170): another's, or one it carries on from that is not its own (a request that ended
+ * before its own was put there, a question asked beside another's request) left nothing of its conversation's.
  */
-export function noteTurnState(session: BranchesHost, runId: string): Promise<void> {
+export function noteTurnState(session: BranchesHost, runId: string, conversationId?: string): Promise<void> {
   return session.serialize(async () => {
     if ((session.history.turnStates ?? []).some((t) => t.runId === runId)) return;
+    if (conversationId !== undefined && (session.branchOwner !== conversationId || session.ownerUnknown)) return;
     if (await recordRefusal(session)) return;
     const ref = await session.designStateOf(session.committedDocs());
     await session.installHistory(withTurnState(session.history, runId, ref));
@@ -325,7 +870,7 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
   return session.serialize(async () => {
     const why = await recordRefusal(session);
     if (why) throw new Error(why);
-    const start: ForkStart = { ref: await session.designStateOf(session.committedDocs()), enrolled: null };
+    const start: ForkStart = { ref: await session.designStateOf(session.committedDocs()), enrolled: null, checkouts: session.checkouts };
     const owns = session.branchOwner === parentId || session.activeRun?.conversationId === parentId;
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
@@ -383,12 +928,16 @@ export function forkRecord(
 /**
  * A fork started as `start` that will not be recorded, or whose file could not be written: its state is let go, and
  * so are the branches it made of `childId` and of `parentId`, the parent's only while its head is still where the fork
- * put it: one a change of its own has moved since is the parent's.
+ * put it: one a change of its own has moved since is the parent's, and so is one another design was put on the site
+ * since, which may have taken the parent's design from the site with its head where the fork put it (#5170).
  */
 export function forkAbandon(session: BranchesHost, start: ForkStart, parentId: string, childId: string | null): Promise<void> {
   return session.serialize(async () => {
     session.designPins.delete(start);
-    const parent = start.enrolled && branchOf(session.history, parentId)?.head === start.enrolled ? parentId : null;
+    const parent =
+      start.enrolled && start.checkouts === session.checkouts && branchOf(session.history, parentId)?.head === start.enrolled
+        ? parentId
+        : null;
     const gone = [childId, parent].filter((id): id is string => !!id && !!branchOf(session.history, id));
     if (!gone.length || (await recordRefusal(session))) return;
     const branches = { ...session.history.branches };

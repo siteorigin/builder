@@ -28,7 +28,7 @@ import type {
   RunMarker,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, LOCAL_DIR, LOCK_UNCHECKED, UNSETTLED, pendingId } from './session-shared';
+import { DiskConflictError, LOCAL_DIR, LOCK_UNCHECKED, UNSETTLED, pendingId, stepsSavedAs } from './session-shared';
 
 /** Sources AI runs wrote or tried to write, a folder per run, in the recovery folder (see keepSourceDraft). */
 export const SOURCE_DRAFTS = 'ai-runs';
@@ -52,6 +52,12 @@ export interface AiTurnCommitted {
  */
 export interface AiRunsHost {
   activeRun: ActiveRunInfo | null;
+  /** The conversation whose branch the site's design is (session-branches.ts, #5168). */
+  readonly branchOwner: string | null;
+  /** How many times a design was put on the site in place of another conversation's (#5170). */
+  readonly checkouts: number;
+  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
+  ownerUnknown: boolean;
   commitRun: (
     label: string,
     guest?: { name: string; grant: string },
@@ -123,13 +129,27 @@ export interface AiRunsHost {
   writeRunMarker: (docs?: Map<string, string>) => Promise<void>;
 }
 
-export function beginRun(session: AiRunsHost, runId: string, conversationId: string | null = null): Promise<string | null> {
+/** Why a request whose conversation's design is no longer the site's does not start. */
+export const SITE_MOVED =
+  'The site’s design changed while your message was being sent, so the AI didn’t start: check it still fits, then send it again.';
+
+/** `designs`: the count of designs put on the site (checkouts) when the request was sent; it starts only on that one. */
+export function beginRun(
+  session: AiRunsHost,
+  runId: string,
+  conversationId: string | null = null,
+  designs?: number
+): Promise<string | null> {
   return session.serialize(
     timed('session.beginRun', async () => {
       if (session.activeRun) return 'Another AI request is already running.';
       if (!(await session.stillOwner())) return session.readOnly?.reason ?? LOCK_UNCHECKED;
       if (session.unsettled) return UNSETTLED;
       if (session.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
+      // A request works on its own conversation's design (#5170): never on one put on the site, or taken back to by
+      // Undo, after it was sent.
+      if ((conversationId && session.branchOwner !== conversationId) || (designs !== undefined && designs !== session.checkouts))
+        return SITE_MOVED;
       session.activeRun = session.runCheckpoint(runId, conversationId);
       await session.writeRunMarker();
       return null;
@@ -509,13 +529,16 @@ export async function commitRun(
     // The design state its turn left (#5168), recorded in the step that keeps its changes, and the branch of the
     // conversation it was asked in moved there when it changed a document: decided, and taken back on a crash, with
     // them. One that changed only notes or other files moves no branch.
-    if (planned)
+    if (planned) {
+      const before = session.history;
       planned.history = await session.runDesignState(
         planned.history,
         run.id,
         Object.keys(changed).length ? run.conversationId : null,
         session.docs
       );
+      if (Object.keys(changed).length) stepsSavedAs(planned.history, before, planned.entryId, run.conversationId);
+    }
     if (stillWanted && !stillWanted()) throw new Error('Canceled');
     // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
     session.activeRun = null;
@@ -550,6 +573,8 @@ export async function commitRun(
     if (planned) {
       try {
         await session.installHistory(planned.history);
+        // Kept in the site's owner's conversation, its changes make the site that conversation's own design (#5170).
+        if (Object.keys(changed).length && run.conversationId && run.conversationId === session.branchOwner) session.ownerUnknown = false;
         await removeDurable(session.local('sessions', 'active-run.json'));
         await removeDurable(session.local('journal.json'));
       } catch {

@@ -18,6 +18,7 @@ import type {
   CloudCopy,
   ConflictChoice,
   BranchPreviewSource,
+  ConversationCheckout,
   ConversationDesignState,
   FileText,
   MissingAssetFiles,
@@ -164,7 +165,7 @@ import { CLEAN_HASHES } from './session-writes';
 import * as sessionCommands from './session-commands';
 import * as undoHistory from './session-history';
 import * as conversationBranches from './session-branches';
-import type { BranchesHost, BranchSite, DesignPin, ForkStart, TurnDesign } from './session-branches';
+import type { BranchesHost, BranchSite, CheckoutAsk, DesignPin, ForkStart, TurnDesign } from './session-branches';
 import * as designDiffs from './session-design-diff';
 import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
 import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
@@ -527,6 +528,16 @@ export class ProjectSession extends EventEmitter {
   private branchOwner: string | null = null;
   /** The conversation the editor has open now, which branchOwner becomes in its turn. */
   private branchWanted: string | null = null;
+  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
+  private ownerUnknown = false;
+  /** The conversation that last took the site, and from whom (session-branches.ts giveBack). */
+  private tookFrom: { id: string; from: string | null; unknown: boolean; checkouts: number } | null = null;
+  private stoppedSwitch: conversationBranches.StoppedSwitch | null = null;
+  /**
+   * How many times another conversation's design has been put on the site (#5170, session-branches.ts checkoutBranch):
+   * a save asked for before the latest of them lands on that design, never as the conversation it was asked in.
+   */
+  checkouts = 0;
   /** Design states' hashes, stored blobs and manifests held between saves (design-state.ts). */
   private readonly designCache = new DesignCache();
   /** Forks started and not yet recorded or given up, and states live previews show: kept from any sweep meanwhile. */
@@ -1798,6 +1809,8 @@ export class ProjectSession extends EventEmitter {
     this.retryFailed = null;
     this.failedSave = null;
     this.journalInPlace = false;
+    // A switch it stopped in leaves the site to the conversation whose design it now holds (#5170).
+    this.settleStoppedSwitch();
     this.unsettled = false;
     const changedDocs = [...changed.docs];
     this.emit('changed', {
@@ -3187,6 +3200,18 @@ export class ProjectSession extends EventEmitter {
   branchNow(): string | null {
     return conversationBranches.branchNow(this.host);
   }
+  /** Conversation `id` is opened: the site takes the design its own changes left it with, when it can (#5170). */
+  checkoutBranch(id: string, ask: CheckoutAsk): Promise<ConversationCheckout | null> {
+    return conversationBranches.checkoutBranch(this.host, id, ask);
+  }
+  /** The project opens with conversation `id` shown: saves go to the branch whose design the site holds (#5170). */
+  settleBranch(id: string): Promise<{ owner: string; exact: boolean }> {
+    return conversationBranches.settleBranch(this.host, id);
+  }
+  /** Conversation `id` took the site for a request that was not sent: it goes back where it came from (#5170). */
+  giveBack(id: string): Promise<void> {
+    return conversationBranches.giveBack(this.host, id);
+  }
   private advanceBranch(
     h: HistoryFile,
     owner: string | null | undefined,
@@ -3194,6 +3219,26 @@ export class ProjectSession extends EventEmitter {
     live?: boolean
   ): Promise<HistoryFile | null> {
     return conversationBranches.advanceBranch(this.host, h, owner, docs, live);
+  }
+  private followBranch(
+    h: HistoryFile,
+    id: string,
+    before: ReadonlyMap<string, string>,
+    after: ReadonlyMap<string, string>
+  ): Promise<HistoryFile | null> {
+    return conversationBranches.followBranch(this.host, h, id, before, after);
+  }
+  private headIsDesign(id: string, docs: ReadonlyMap<string, string>): Promise<boolean> {
+    return conversationBranches.headIsDesign(this.host, id, docs);
+  }
+  private stopMidSwitch(to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>): void {
+    return conversationBranches.stopMidSwitch(this.host, to, docs, before);
+  }
+  private settleStoppedSwitch(): void {
+    return conversationBranches.settleStoppedSwitch(this.host);
+  }
+  private conversationKept(id: string): Promise<boolean> {
+    return conversationBranches.conversationKept(this.host, id);
   }
   private runDesignState(
     h: HistoryFile,
@@ -3203,9 +3248,9 @@ export class ProjectSession extends EventEmitter {
   ): Promise<HistoryFile> {
     return conversationBranches.runDesignState(this.host, h, runId, conversationId, docs);
   }
-  /** Record the design state chat turn `runId` left, unless its run's commit did. */
-  noteTurnState(runId: string): Promise<void> {
-    return conversationBranches.noteTurnState(this.host, runId);
+  /** Record the design state chat turn `runId` of `conversationId` left, unless its run's commit did. */
+  noteTurnState(runId: string, conversationId?: string): Promise<void> {
+    return conversationBranches.noteTurnState(this.host, runId, conversationId);
   }
   private turnDesign(runId: string): Promise<TurnDesign> {
     return conversationBranches.turnDesign(this.host, runId);
@@ -3661,8 +3706,8 @@ export class ProjectSession extends EventEmitter {
   // -------------------------------------------------------------------------
 
   /** `conversationId`: the conversation the request was made in (#5168), whose branch its committed changes move. */
-  beginRun(runId: string, conversationId: string | null = null): Promise<string | null> {
-    return aiRuns.beginRun(this.host, runId, conversationId);
+  beginRun(runId: string, conversationId: string | null = null, designs?: number): Promise<string | null> {
+    return aiRuns.beginRun(this.host, runId, conversationId, designs);
   }
   private runCheckpoint(runId: string, conversationId: string | null): ActiveRunInfo {
     return aiRuns.runCheckpoint(this.host, runId, conversationId);
@@ -4075,6 +4120,12 @@ type SessionSees = {
   writeState: ProjectSession['writeState'];
   branchOwner: ProjectSession['branchOwner'];
   branchWanted: ProjectSession['branchWanted'];
+  ownerUnknown: ProjectSession['ownerUnknown'];
+  tookFrom: ProjectSession['tookFrom'];
+  stoppedSwitch: ProjectSession['stoppedSwitch'];
+  stopMidSwitch: ProjectSession['stopMidSwitch'];
+  conversationKept: ProjectSession['conversationKept'];
+  checkouts: ProjectSession['checkouts'];
   designCache: ProjectSession['designCache'];
   designPins: ProjectSession['designPins'];
   committedDocs: ProjectSession['committedDocs'];
@@ -4082,6 +4133,8 @@ type SessionSees = {
   designManifest: ProjectSession['designManifest'];
   designRoots: ProjectSession['designRoots'];
   advanceBranch: ProjectSession['advanceBranch'];
+  followBranch: ProjectSession['followBranch'];
+  headIsDesign: ProjectSession['headIsDesign'];
   runDesignState: ProjectSession['runDesignState'];
   turnDesign: ProjectSession['turnDesign'];
   written: ProjectSession['written'];
