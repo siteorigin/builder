@@ -250,7 +250,8 @@ export function contentFacts(
   kept: readonly string[]
 ): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'apiActions' | 'samples' | 'notices' | 'sourceSyncs'> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
-  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, apiActions: 0, samples, notices: 0, sourceSyncs: 0 };
+  if (r.held)
+    return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, apiActions: 0, samples, notices: 0, sourceSyncs: 0 };
   return {
     draftsStopWebsite: r.draftsStopWebsite,
     forms: r.formNotes.length,

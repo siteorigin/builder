@@ -177,7 +177,15 @@ const EMPTY_READINESS: ReadinessContent = {
   sourceSyncs: NO_SYNCS
 };
 /** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
-const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'local-urls', 'api-actions', 'samples', 'notices', 'source-sync']);
+const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>([
+  'forms',
+  'search',
+  'local-urls',
+  'api-actions',
+  'samples',
+  'notices',
+  'source-sync'
+]);
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -2882,7 +2890,9 @@ export function ExportModal() {
             <ReviewNotes
               notes={apiActionNotes}
               heading={
-                apiActionNotes.length === 1 ? 'A button calls the site’s API, which needs its server' : 'Buttons call the site’s API, which needs its server'
+                apiActionNotes.length === 1
+                  ? 'A button calls the site’s API, which needs its server'
+                  : 'Buttons call the site’s API, which needs its server'
               }
               testId="export-api-action-review"
               noteTestId="export-api-action-note"

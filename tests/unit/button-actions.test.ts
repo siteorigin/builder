@@ -109,7 +109,13 @@ describe('node.setContent clickAction', () => {
     const s = withButton();
     expect(() => setAction(s, 'n_copy', { kind: 'copy', text: '' })).toThrow(/copies no text/);
     expect(() => setAction(s, 'n_copy', { kind: 'api', route: 'https://example.com/api/x' })).toThrow(/API endpoints/);
-    const linked = run(s, { type: 'node.setContent', owner: homeOf(s), nodeId: 'n_copy', field: 'link', value: { type: 'url', target: 'https://example.com/' } });
+    const linked = run(s, {
+      type: 'node.setContent',
+      owner: homeOf(s),
+      nodeId: 'n_copy',
+      field: 'link',
+      value: { type: 'url', target: 'https://example.com/' }
+    });
     expect(() => setAction(linked, 'n_copy', { kind: 'copy', text: 'x' })).toThrow(/goes somewhere/);
     // Its link set to none in the same change, as the Inspector sends it.
     const both = run(
@@ -124,10 +130,18 @@ describe('node.setContent clickAction', () => {
 
   it('refuses a link for a button that copies, until the action is cleared', () => {
     const s = setAction(withButton(), 'n_copy', { kind: 'copy', text: 'SAVE10' });
-    const link = { type: 'node.setContent', owner: homeOf(s), nodeId: 'n_copy', field: 'link', value: { type: 'url', target: 'https://example.com/' } } as EditOperation;
+    const link = {
+      type: 'node.setContent',
+      owner: homeOf(s),
+      nodeId: 'n_copy',
+      field: 'link',
+      value: { type: 'url', target: 'https://example.com/' }
+    } as EditOperation;
     expect(() => run(s, link)).toThrow(/copies text when clicked/);
     // No link is still no link.
-    expect(button(run(s, { type: 'node.setContent', owner: homeOf(s), nodeId: 'n_copy', field: 'link', value: NONE })).clickAction).toBeDefined();
+    expect(
+      button(run(s, { type: 'node.setContent', owner: homeOf(s), nodeId: 'n_copy', field: 'link', value: NONE })).clickAction
+    ).toBeDefined();
     const cleared = run(s, { type: 'node.setContent', owner: homeOf(s), nodeId: 'n_copy', field: 'clickAction', value: null }, link);
     expect(button(cleared).link).toMatchObject({ type: 'url' });
   });
@@ -137,13 +151,18 @@ describe('node.setContent clickAction', () => {
     const owner = { kind: 'component' as const, id: def.id };
     let t = setAction(s, 'copy', { kind: 'copy', text: 'SAVE10' }, owner);
     expect((t.components[def.id].tree!.nodes.copy as LinkNode).clickAction).toEqual({ kind: 'copy', text: 'SAVE10' });
-    t = run(t, { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean', label: 'Open', initial: false } } as EditOperation);
+    t = run(t, {
+      type: 'component.setState',
+      definitionId: def.id,
+      state: 'open',
+      schema: { type: 'boolean', label: 'Open', initial: false }
+    } as EditOperation);
     expect(() => run(t, { type: 'node.setStateAction', owner, nodeId: 'copy', action: { state: 'open', op: 'toggle' } })).toThrow(
       /does something else when clicked/
     );
-    expect(() => run(t, { type: 'node.setBinding', owner, nodeId: 'copy', field: 'link', binding: { $prop: 'link' } } as EditOperation)).toThrow(
-      /does something else when clicked/
-    );
+    expect(() =>
+      run(t, { type: 'node.setBinding', owner, nodeId: 'copy', field: 'link', binding: { $prop: 'link' } } as EditOperation)
+    ).toThrow(/does something else when clicked/);
     const stateful = run(t, { type: 'node.setStateAction', owner, nodeId: 'go', action: null });
     const toggled = run(
       stateful,
@@ -155,7 +174,13 @@ describe('node.setContent clickAction', () => {
 
   it('is an operation the schema takes, with the field named', () => {
     expect(
-      validateOperation({ type: 'node.setContent', owner: { kind: 'page', id: 'p' }, nodeId: 'n', field: 'clickAction', value: { kind: 'copy', text: 'x' } }).ok
+      validateOperation({
+        type: 'node.setContent',
+        owner: { kind: 'page', id: 'p' },
+        nodeId: 'n',
+        field: 'clickAction',
+        value: { kind: 'copy', text: 'x' }
+      }).ok
     ).toBe(true);
   });
 });
@@ -167,9 +192,11 @@ describe('load validation', () => {
     (home.nodes.n_copy as LinkNode).clickAction = { kind: 'copy', text: 'x' };
     expect(validateState(s).filter((d) => d.code === 'CLICK_ACTION_INVALID')).toEqual([]);
     (home.nodes.n_copy as LinkNode).link = { type: 'url', target: 'https://example.com/' };
-    expect(validateState(s).filter((d) => d.code === 'CLICK_ACTION_INVALID').map((d) => d.message)).toEqual([
-      expect.stringMatching(/goes somewhere/)
-    ]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'CLICK_ACTION_INVALID')
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/goes somewhere/)]);
     (home.nodes.n_copy as LinkNode).link = NONE;
     (home.nodes.n_copy as unknown as { clickAction: unknown }).clickAction = { kind: 'api', route: '/admin' };
     expect(validateState(s).filter((d) => d.code === 'CLICK_ACTION_INVALID')).toHaveLength(1);
@@ -247,7 +274,20 @@ describe('a static site’s API buttons', () => {
       kind: 'review'
     });
     expect(
-      publishChecksText({ forms: 0, sampleContacts: 0, search: false, apiActions: 1, notices: 0, sourceSyncs: 0, tasks: 0, problems: 0, warnings: 0, seo: 0, other: 0, samples: 0 }).lead
+      publishChecksText({
+        forms: 0,
+        sampleContacts: 0,
+        search: false,
+        apiActions: 1,
+        notices: 0,
+        sourceSyncs: 0,
+        tasks: 0,
+        problems: 0,
+        warnings: 0,
+        seo: 0,
+        other: 0,
+        samples: 0
+      }).lead
     ).toBe('1 button calls the site’s API, which needs a site with its server.');
   });
 
@@ -258,7 +298,13 @@ describe('a static site’s API buttons', () => {
     let draft = fresh();
     draft = run(draft, { type: 'page.create', pageId: 'pg_draft', title: 'Draft', route: '/draft/' });
     draft = run(draft, { type: 'page.update', pageId: 'pg_draft', draft: true } as EditOperation);
-    draft = run(draft, { type: 'node.insert', owner: { kind: 'page', id: 'pg_draft' }, primitive: 'button', newNodeId: 'n_api', text: 'Check' } as EditOperation);
+    draft = run(draft, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_draft' },
+      primitive: 'button',
+      newNodeId: 'n_api',
+      text: 'Check'
+    } as EditOperation);
     draft = setAction(draft, 'n_api', { kind: 'api', route: '/api/stock' }, { kind: 'page', id: 'pg_draft' });
     expect(apiActionDiagnostics(draft)).toEqual([]);
   });

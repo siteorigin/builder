@@ -3336,7 +3336,8 @@ function nodeStructure(
     // What a button does when clicked in place of going somewhere: well formed, on a button that goes nowhere (#5392).
     if (Object.hasOwn(n, 'clickAction')) {
       const action = (n as { clickAction?: unknown }).clickAction;
-      const problem = n.kind === 'link' ? (clickActionProblem(action) ?? clickActionConflict(n)) : 'has a click action, which only a button can have.';
+      const problem =
+        n.kind === 'link' ? (clickActionProblem(action) ?? clickActionConflict(n)) : 'has a click action, which only a button can have.';
       if (problem)
         out.push({
           severity: 'error',

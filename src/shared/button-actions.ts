@@ -50,8 +50,10 @@ export function clickActionProblem(action: unknown): string | null {
  */
 export function clickActionConflict(node: GraphNode): string | null {
   if (node.kind !== 'link') return 'has a click action, which only a button can have.';
-  if (isBinding(node.link)) return 'takes its link from a property or an entry, so it may go somewhere instead of doing what it does when clicked.';
-  if ((node.link as { type?: unknown } | undefined)?.type !== 'none') return 'goes somewhere, so it can’t also do something else when clicked.';
+  if (isBinding(node.link))
+    return 'takes its link from a property or an entry, so it may go somewhere instead of doing what it does when clicked.';
+  if ((node.link as { type?: unknown } | undefined)?.type !== 'none')
+    return 'goes somewhere, so it can’t also do something else when clicked.';
   if (node.stateAction !== undefined) return 'changes UI state, so it can’t also do something else when clicked.';
   return null;
 }
@@ -67,7 +69,9 @@ export function workingClickAction(node: GraphNode | undefined): ButtonClickActi
  * (apiActionRoute, so not one with a parameter) and whose file appears to answer a GET, once each, in order.
  */
 export function apiActionRoutes(endpoints: readonly Pick<EndpointFile, 'route' | 'methods'>[]): string[] {
-  const routes = endpoints.filter((e) => e.methods.includes('GET') || e.methods.includes('fallback')).flatMap((e) => apiActionRoute(e.route) ?? []);
+  const routes = endpoints
+    .filter((e) => e.methods.includes('GET') || e.methods.includes('fallback'))
+    .flatMap((e) => apiActionRoute(e.route) ?? []);
   return [...new Set(routes)].sort();
 }
 

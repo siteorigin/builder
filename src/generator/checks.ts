@@ -1606,7 +1606,13 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
       const link = evaluate(n.link, scope) as LinkValue | undefined;
       // A button that changes its component's state is a real button with nowhere to go.
       // So is one that copies text or calls the site's endpoint when clicked (#5392).
-      if (!BUTTONS.has(appearance) || !label || resolveLink(link, { state }) || stateActionWorks(def, n.stateAction, n.id) || workingClickAction(n))
+      if (
+        !BUTTONS.has(appearance) ||
+        !label ||
+        resolveLink(link, { state }) ||
+        stateActionWorks(def, n.stateAction, n.id) ||
+        workingClickAction(n)
+      )
         return;
       if (!inDef) return void out.push({ nodeId: reportId, label });
       const found: UnlinkedButton = { nodeId: reportId, label };

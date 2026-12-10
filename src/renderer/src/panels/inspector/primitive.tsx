@@ -311,8 +311,8 @@ export function PrimitiveInspector({
             {/* A button that copies or calls an endpoint goes nowhere: that is chosen under When clicked. */}
             {node.clickAction && (
               <p className="insp-note muted" data-field="link">
-                It {node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked, so it has no link. Choose Goes to its
-                link under When clicked to give it one.
+                It {node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked, so it has no link. Choose Goes
+                to its link under When clicked to give it one.
               </p>
             )}
             {!isBinding(node.link) && !node.clickAction && (
@@ -371,7 +371,12 @@ export function PrimitiveInspector({
         )}
       </Section>
       {node.kind === 'link' && (
-        <Section title="When clicked" id="prim-click" level={LEVEL} scope={node.clickAction ? clickActionWords(node.clickAction) : undefined}>
+        <Section
+          title="When clicked"
+          id="prim-click"
+          level={LEVEL}
+          scope={node.clickAction ? clickActionWords(node.clickAction) : undefined}
+        >
           <ButtonActionFields owner={owner} node={node} />
         </Section>
       )}

@@ -498,7 +498,11 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'actionCopyFailed', label: 'Couldn’t copy', hint: 'Shown and announced when the browser didn’t let a button copy its text.' },
       { key: 'actionWorking', label: 'Working', hint: 'Shown and announced while a button waits for the site’s API endpoint to answer.' },
       { key: 'actionDone', label: 'Done', hint: 'Shown and announced when the site’s API endpoint has answered a button.' },
-      { key: 'actionFailed', label: 'Failed', hint: 'Shown and announced when the site’s API endpoint didn’t answer a button, or answered with an error.' }
+      {
+        key: 'actionFailed',
+        label: 'Failed',
+        hint: 'Shown and announced when the site’s API endpoint didn’t answer a button, or answered with an error.'
+      }
     ]
   },
   {

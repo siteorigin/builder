@@ -121,7 +121,9 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
 
   /** The status message beside each button, in order. */
   const statuses = (site: Frame) =>
-    site.evaluate(`[...document.querySelectorAll('[role="status"].so-action-status')].map((s) => s.textContent.trim())`) as Promise<string[]>;
+    site.evaluate(`[...document.querySelectorAll('[role="status"].so-action-status')].map((s) => s.textContent.trim())`) as Promise<
+      string[]
+    >;
 
   it('copies the text as written and says so, and says when the browser refuses', async () => {
     const { page, site, problems } = await open('clean');

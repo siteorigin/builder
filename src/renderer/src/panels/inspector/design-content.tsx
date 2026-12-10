@@ -211,8 +211,8 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
         if (node.kind === 'link' && node.clickAction)
           return (
             <p key={f.field} className="insp-note muted" data-field="link">
-              It {node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked, so it has no link. Choose Goes to its
-              link under When clicked to give it one.
+              It {node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked, so it has no link. Choose Goes
+              to its link under When clicked to give it one.
             </p>
           );
         // A destination fixed in the design: a button without one is left out of every placement.

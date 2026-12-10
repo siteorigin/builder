@@ -389,14 +389,21 @@ export const LAYOUT_BINDING = z
 /** What a button does when clicked in place of going somewhere (see `ButtonClickAction` in shared/types, #5392). */
 export const CLICK_ACTION = z
   .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('copy'), text: z.string().max(2000).describe('The text it copies to the visitor’s clipboard, as written.') }).strict(),
+    z
+      .object({
+        kind: z.literal('copy'),
+        text: z.string().max(2000).describe('The text it copies to the visitor’s clipboard, as written.')
+      })
+      .strict(),
     z
       .object({
         kind: z.literal('api'),
         route: z
           .string()
           .max(400)
-          .describe('One of the site’s own API endpoints it calls with a GET: a path under /api/ with no parameters, whose file exports GET, such as "/api/status".')
+          .describe(
+            'One of the site’s own API endpoints it calls with a GET: a path under /api/ with no parameters, whose file exports GET, such as "/api/status".'
+          )
       })
       .strict()
   ])
