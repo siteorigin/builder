@@ -11,7 +11,7 @@ import type { ElementNode, GraphNode, ProjectState, TextNode } from '@shared/typ
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { introducedDiagnostics, validateState } from '@pipeline/validate';
-import { generateProject, generateSiteCss } from '@generator/index';
+import { generateProject, generateSharedSiteCss, generateSiteCss, splitsRouteCss } from '@generator/index';
 import { insertAt } from '@shared/insert-at';
 import {
   figmaFeedback,
@@ -395,12 +395,14 @@ describe('inserting a Figma frame', () => {
     expect(html).toContain('Build {faster} &lt;today>');
     expect(html).toContain('Line one\nLine two');
     expect(html).toContain('<h3');
-    // The stylesheet the exported site ships, as generateProject writes it.
+    // The stylesheet the exported site ships, as generateProject writes it: the whole site.css, or the shared one
+    // beside the routes' own stylesheets while the site splits them (see generateProject).
     const css = [...files]
       .filter(([path]) => path.endsWith('.css'))
       .map(([, source]) => source)
       .join('\n');
-    expect(css).toContain(generateSiteCss(state).trim().slice(0, 200));
+    const siteCss = splitsRouteCss(state) ? generateSharedSiteCss(state) : generateSiteCss(state);
+    expect(css).toContain(siteCss.trim().slice(0, 200));
     const root = home(state).nodes[plan.rootId];
     expect(css).toMatch(new RegExp(`\\.so-n-${root.id} \\{[^}]*background: #ffffff;`));
     expect(css).toMatch(new RegExp(`\\.so-n-${root.id} \\{[^}]*padding-block-start: 64px;`));
