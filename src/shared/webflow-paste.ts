@@ -10,15 +10,28 @@
  * paste (#5387) and the style and image mapping (#5389) build on the same reading.
  */
 import type { EditOperation } from '@shared/ops';
-import type { StyleValue } from '@shared/types';
+import type { ProjectState, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
 import { insertOps, type InsertAt } from '@shared/insert-at';
+import { declaredTokens } from '@engine/tokens';
 
 /** What Designer's clipboard payload names itself. */
 export const WEBFLOW_TYPE = '@webflow/XscpData';
 
-/** How much a pasted payload may hold: its text, its nodes, how deep they nest, and the Builder elements made. */
-export const WEBFLOW_LIMITS = { chars: 4_000_000, nodes: 4000, depth: 40, made: 400, name: 60 } as const;
+/**
+ * How much a pasted payload may hold: its characters, its nodes and how deep they nest, the characters of one text and
+ * of all of them, and the operations its insert takes (within what a collaborator's change in a live session carries).
+ * A Layers name is cut to the length names take.
+ */
+export const WEBFLOW_LIMITS = {
+  chars: 2_000_000,
+  nodes: 4000,
+  depth: 40,
+  text: 16_384,
+  allText: 65_536,
+  operations: 240,
+  name: 60
+} as const;
 
 /** What a converted section holds: containers (a Stack, a Row, or a list or list item) with headings and paragraphs. */
 export type WebflowBlock =
@@ -47,9 +60,7 @@ const STACKS = new Set([
   'Cell',
   'Column',
   'RichText',
-  'List',
-  'ListItem',
-  'Blockquote'
+  'ListItem'
 ]);
 const ROWS = new Set(['Row', 'Columns', 'HFlex']);
 /** Inline types whose text joins the line of text around them. */
@@ -57,6 +68,8 @@ const INLINE = new Set(['Span', 'Strong', 'Emphasis', 'Superscript', 'Subscript'
 const EMBEDS = new Set(['HtmlEmbed', 'Video', 'YouTubeVideo', 'BackgroundVideoWrapper', 'MapWidget', 'Twitter', 'FacebookPage', 'Lottie', 'Spline', 'Rive']);
 const IMAGES = new Set(['Image']);
 const LINKS = new Set(['LinkBlock', 'Link', 'NavbarLink', 'DropdownLink']);
+/** Rich text's inline elements, which Designer keeps by tag with no type. */
+const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'a', 'sup', 'sub', 'code', 'u', 's', 'small', 'mark']);
 
 /**
  * Whether `text` is a Webflow Designer payload at all, by its first characters, without reading all of it: so a paste
@@ -152,54 +165,86 @@ export function readWebflow(input: unknown): WebflowReading {
 
   const skipped: Partial<Record<WebflowSkip, number>> = {};
   const skip = (why: WebflowSkip) => void (skipped[why] = (skipped[why] ?? 0) + 1);
-
-  /** The text inside `n` as it reads, inline elements and all, spacing as it was. */
-  const raw = (n: RawNode): string => {
-    const out: string[] = [];
-    const walk = (id: string) => {
-      const m = nodes.get(id)!;
-      if (isText(m)) out.push(typeof m.v === 'string' ? m.v : '');
-      else if (typeOf(m) === 'LineBreak' || tagOf(m) === 'br') out.push(' ');
-      else kids(m).forEach(walk);
-    };
-    kids(n).forEach(walk);
-    return out.join('');
-  };
-  /** The words inside `n`, on one line. */
-  const words = (n: RawNode): string => oneLine(raw(n));
-  const heading = (n: RawNode): WebflowBlock | null => {
-    const text = words(n);
-    const level = Number(/^h([1-6])$/.exec(tagOf(n))?.[1] ?? 2) as 1 | 2 | 3 | 4 | 5 | 6;
-    return text ? { kind: 'heading', level, text, ...named(n) } : null;
-  };
-  const named = (n: RawNode) => {
-    const name = nameOf(n);
-    return name ? { name } : {};
+  let tooLong = false;
+  let total = 0;
+  /** Text as it shows, on one line, counted against the limits on each text and on all of them. */
+  const shown = (s: string): string => {
+    const text = oneLine(s);
+    total += text.length;
+    if (text.length > WEBFLOW_LIMITS.text || total > WEBFLOW_LIMITS.allText) tooLong = true;
+    return text;
   };
   /** Why a node that isn't made is left out. */
   const reason = (n: RawNode): WebflowSkip => {
     const t = typeOf(n);
     if (isSymbol(n)) return 'symbol';
     if (EMBEDS.has(t)) return 'embed';
-    if (IMAGES.has(t)) return 'image';
+    if (IMAGES.has(t) || (!t && (tagOf(n) === 'img' || tagOf(n) === 'figure'))) return 'image';
     if (LINKS.has(t)) return 'link';
     if (/^Form/.test(t)) return 'form';
     return 'other';
+  };
+  /** Whether `n` is words in a line of text (a span, emphasis, a link in a sentence): rich text's by tag alone. */
+  const inline = (n: RawNode): boolean => {
+    if (isSymbol(n)) return false;
+    const t = typeOf(n);
+    if (t) return INLINE.has(t) && !(t === 'Link' && isButton(n));
+    return INLINE_TAGS.has(tagOf(n));
+  };
+  /** The text of `n`'s children as it reads, spacing as it was: inline elements give their words, anything else (a
+   *  symbol, an embed, an image inside the text) is left out and counted, words and all. */
+  const raw = (n: RawNode): string => {
+    const out: string[] = [];
+    for (const id of kids(n)) {
+      const m = nodes.get(id)!;
+      if (isText(m)) out.push(typeof m.v === 'string' ? m.v : '');
+      else if (typeOf(m) === 'LineBreak' || tagOf(m) === 'br') out.push(' ');
+      else if (inline(m)) out.push(raw(m));
+      else skip(reason(m));
+    }
+    return out.join('');
+  };
+  const named = (n: RawNode) => {
+    const name = nameOf(n);
+    return name ? { name } : {};
+  };
+  const heading = (n: RawNode): WebflowBlock | null => {
+    const text = shown(raw(n));
+    const level = Number(/^h([1-6])$/.exec(tagOf(n))?.[1] ?? 2) as 1 | 2 | 3 | 4 | 5 | 6;
+    return text ? { kind: 'heading', level, text, ...named(n) } : null;
+  };
+  const paragraph = (n: RawNode, quote = false): WebflowBlock | null => {
+    const text = shown(raw(n));
+    return text ? { kind: 'paragraph', text, ...(quote ? { tag: 'blockquote' as const } : {}), ...named(n) } : null;
+  };
+  /** A list's items: its own list items as they are, anything else in an item of its own, as a list holds only items. */
+  const items = (n: RawNode): WebflowBlock[] =>
+    kids(n).flatMap((id): WebflowBlock[] => {
+      const m = nodes.get(id)!;
+      if (typeOf(m) === 'ListItem' || (!typeOf(m) && tagOf(m) === 'li')) {
+        const inside = blocksIn(m);
+        return inside.length ? [{ kind: 'container', primitive: 'stack', tag: 'li', ...named(m), children: inside }] : [];
+      }
+      const b = isText(m) || inline(m) ? (paragraphOf([id]) ?? null) : block(m);
+      return b ? [{ kind: 'container', primitive: 'stack', tag: 'li', children: [b] }] : [];
+    });
+  /** A paragraph of the loose text and inline elements `ids` name, or none when they hold no words. */
+  const paragraphOf = (ids: string[]): WebflowBlock | undefined => {
+    const text = shown(raw({ _id: '', children: ids }));
+    return text ? { kind: 'paragraph', text } : undefined;
   };
   /** `n`'s children as blocks: a run of loose text and inline elements between them becomes a paragraph of its own. */
   const blocksIn = (n: RawNode): WebflowBlock[] => {
     const out: WebflowBlock[] = [];
     let run: string[] = [];
     const flush = () => {
-      const text = oneLine(run.join(''));
+      const p = run.length ? paragraphOf(run) : undefined;
       run = [];
-      if (text) out.push({ kind: 'paragraph', text });
+      if (p) out.push(p);
     };
     for (const id of kids(n)) {
       const m = nodes.get(id)!;
-      if (isText(m)) run.push(typeof m.v === 'string' ? m.v : '');
-      else if (INLINE.has(typeOf(m)) && !isSymbol(m) && !(typeOf(m) === 'Link' && isButton(m)))
-        run.push(typeOf(m) === 'LineBreak' ? ' ' : raw(m));
+      if (isText(m) || typeOf(m) === 'LineBreak' || inline(m)) run.push(id);
       else {
         flush();
         const b = block(m);
@@ -209,80 +254,64 @@ export function readWebflow(input: unknown): WebflowReading {
     flush();
     return out;
   };
-  /** One node as a block, or null when it is left out (counted) or holds nothing to show. */
+  /**
+   * One node as a block, or null when it is left out (counted) or shows nothing. A container keeps its place when it
+   * was empty in Webflow, ready to fill, but not when everything it held was left out: that would add an empty box.
+   */
   const block = (n: RawNode): WebflowBlock | null => {
     const t = typeOf(n);
-    if (isText(n)) {
-      const text = oneLine(typeof n.v === 'string' ? n.v : '');
-      return text ? { kind: 'paragraph', text } : null;
-    }
+    if (isText(n)) return paragraphOf([n._id]) ?? null;
     if (isSymbol(n)) return void skip('symbol'), null;
-    if (t === 'Heading') return heading(n);
-    if (t === 'Paragraph') {
-      const text = words(n);
-      return text ? { kind: 'paragraph', text, ...named(n) } : null;
+    // Rich text's own elements have tags rather than Webflow types.
+    const tag = t ? '' : tagOf(n);
+    if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
+    if (t === 'Paragraph' || tag === 'p') return paragraph(n);
+    if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
+    if (t === 'List' || tag === 'ul' || tag === 'ol') {
+      const list = items(n);
+      return list.length ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), children: list } : null;
     }
-    if (STACKS.has(t) || ROWS.has(t)) {
-      if (t === 'Blockquote') {
-        const text = words(n);
-        return text ? { kind: 'paragraph', text, tag: 'blockquote', ...named(n) } : null;
-      }
-      // Rich text's own elements are tags rather than Webflow types: its headings and paragraphs come as they are.
-      const children = t === 'RichText' ? richBlocks(n) : blocksIn(n);
-      const tag = t === 'List' ? (tagOf(n) === 'ol' ? 'ol' : 'ul') : t === 'ListItem' ? 'li' : undefined;
-      // A list holds only its items: anything else in one goes into an item of its own.
-      const fitted = tag === 'ul' || tag === 'ol' ? children.map((c) => (c.kind === 'container' && c.tag === 'li' ? c : asItem(c))) : children;
-      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...(tag ? { tag } : {}), ...named(n), children: fitted };
+    if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
+      const children = blocksIn(n);
+      if (!children.length && kids(n).length) return null;
+      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), children };
     }
     return void skip(reason(n)), null;
   };
-  const asItem = (b: WebflowBlock): WebflowBlock => ({ kind: 'container', primitive: 'stack', tag: 'li', children: [b] });
-  /** A rich text block's children, which Webflow keeps by tag (h2, p, ul, blockquote) with no type of their own. */
-  const richBlocks = (n: RawNode): WebflowBlock[] =>
-    kids(n).flatMap((id): WebflowBlock[] => {
-      const m = nodes.get(id)!;
-      const tag = tagOf(m);
-      if (typeOf(m) || isText(m)) {
-        const b = block(m);
-        return b ? [b] : [];
-      }
-      if (/^h[1-6]$/.test(tag)) {
-        const b = heading(m);
-        return b ? [b] : [];
-      }
-      if (tag === 'p' || tag === 'blockquote') {
-        const text = words(m);
-        return text ? [{ kind: 'paragraph', text, ...(tag === 'blockquote' ? { tag: 'blockquote' as const } : {}) }] : [];
-      }
-      if (tag === 'ul' || tag === 'ol') {
-        const items = kids(m).flatMap((li): WebflowBlock[] => {
-          const text = words(nodes.get(li)!);
-          return text ? [{ kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'paragraph', text }] }] : [];
-        });
-        return items.length ? [{ kind: 'container', primitive: 'stack', tag, children: items }] : [];
-      }
-      if (tag === 'figure' || tag === 'img') return void skip('image'), [];
-      skip('other');
-      return [];
-    });
 
   const blocks = roots.flatMap((id) => {
     const b = block(nodes.get(id)!);
     return b ? [b] : [];
   });
-  const ix = (isObj(payload.ix2) && Array.isArray(payload.ix2.interactions) ? payload.ix2.interactions.length : 0) +
+  if (tooLong)
+    return refuse(
+      `The copied Webflow content has more text than a paste can take (${WEBFLOW_LIMITS.text.toLocaleString('en-US')} characters in one text, ${WEBFLOW_LIMITS.allText.toLocaleString('en-US')} in all). Copy a smaller part of the page.`
+    );
+  const ix =
+    (isObj(payload.ix2) && Array.isArray(payload.ix2.interactions) ? payload.ix2.interactions.length : 0) +
     (Array.isArray(payload.ix1) ? payload.ix1.length : 0);
   if (ix) skipped.interaction = ix;
-  const count = (b: WebflowBlock): number => 1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + count(c), 0) : 0);
+  if (!blocks.length) {
+    const left = skippedText(skipped);
+    return refuse(`Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across.${left ? ` ${left}` : ''}`);
+  }
   const made = blocks.reduce((sum, b) => sum + count(b), 0);
-  if (!made)
-    return refuse(
-      `Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across.${skippedText(skipped) ? ` ${skippedText(skipped)}` : ''}`
-    );
-  if (made > WEBFLOW_LIMITS.made)
-    return refuse(`The copied Webflow content would make more than ${WEBFLOW_LIMITS.made} elements. Copy a smaller part of the page.`);
+  // The operations it takes, with a Stack around several blocks and a new Section around it all on a page.
+  if (blocks.reduce((sum, b) => sum + operations(b), 2) > WEBFLOW_LIMITS.operations)
+    return refuse('The copied Webflow content would make too many elements to paste at once. Copy a smaller part of the page.');
   return { ok: true, blocks, made, skipped };
 }
+
+/** How many Builder elements `b` makes, itself and everything inside it. */
+const count = (b: WebflowBlock): number => 1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + count(c), 0) : 0);
+/** How many operations `b` takes to insert: one each, and one more for each tag or Layers name it carries. */
+const operations = (b: WebflowBlock): number =>
+  1 +
+  (tagOps(b) ? 1 : 0) +
+  (b.name ? 1 : 0) +
+  (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
+/** The tag a block's node takes beyond how its kind starts: a heading of another level than h2, a list, a quote. */
+const tagOps = (b: WebflowBlock): string | undefined => (b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.tag);
 
 const SKIP_WORDS: Record<WebflowSkip, [string, string]> = {
   embed: ['embed', 'embeds'],
@@ -304,30 +333,32 @@ export function skippedText(skipped: Partial<Record<WebflowSkip, number>>): stri
   return `Left out ${list}.`;
 }
 
-/** A heading's text style by its level: the type scale has styles down to h4, which the smaller levels share. */
-const HEADING_STYLE: Record<number, string> = { 1: 'text.h1', 2: 'text.h2', 3: 'text.h3', 4: 'text.h4', 5: 'text.h4', 6: 'text.h4' };
+/** A heading's text style by its level, where the site declares it: the type scale's styles go down to h4. */
+const HEADING_STYLE: Record<number, string> = { 1: 'text.h1', 3: 'text.h3', 4: 'text.h4', 5: 'text.h4', 6: 'text.h4' };
 
 /**
  * The operations that insert `blocks` at `at` as one change, the first a node named `rootId`: the one block when
  * there is one, else a Stack holding them all, so a paste is one thing to select, move or undo. On a page's top level
- * it goes into a new Section, as anything Insert places there does (insertOps).
+ * it goes into a new Section, as anything Insert places there does (insertOps). A heading starts in its level's text
+ * style when `state` declares that style, and in the heading's own otherwise.
  */
-export function webflowOps(at: InsertAt, blocks: WebflowBlock[], rootId: string = newId('n')): EditOperation[] {
+export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlock[], rootId: string = newId('n')): EditOperation[] {
   const root: WebflowBlock = blocks.length === 1 ? blocks[0] : { kind: 'container', primitive: 'stack', children: blocks };
   const owner = at.owner;
-  const start = (b: WebflowBlock) =>
-    b.kind === 'container'
-      ? { primitive: b.primitive }
-      : b.kind === 'heading'
-        ? {
-            primitive: 'heading' as const,
-            text: b.text,
-            ...(b.level !== 2 ? { startStyles: { base: { textStyle: { token: HEADING_STYLE[b.level] } as StyleValue } } } : {})
-          }
-        : { primitive: 'paragraph' as const, text: b.text };
+  const declared = new Set(declaredTokens(state).map((t) => t.id));
+  const start = (b: WebflowBlock) => {
+    if (b.kind === 'container') return { primitive: b.primitive };
+    if (b.kind === 'paragraph') return { primitive: 'paragraph' as const, text: b.text };
+    const style = Object.hasOwn(HEADING_STYLE, b.level) ? HEADING_STYLE[b.level] : undefined;
+    return {
+      primitive: 'heading' as const,
+      text: b.text,
+      ...(style && declared.has(style) ? { startStyles: { base: { textStyle: { token: style } as StyleValue } } } : {})
+    };
+  };
   /** The tag and Layers name a block's node takes beyond how its kind starts. */
   const finish = (b: WebflowBlock, id: string): EditOperation[] => {
-    const tag = b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.tag;
+    const tag = tagOps(b);
     return [
       ...(tag ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'tag' as const, value: tag }] : []),
       ...(b.name ? [{ type: 'node.rename' as const, owner, nodeId: id, name: b.name }] : [])
@@ -338,13 +369,9 @@ export function webflowOps(at: InsertAt, blocks: WebflowBlock[], rootId: string 
       ? []
       : b.children.flatMap((c) => {
           const cid = newId('n');
-          return [
-            { type: 'node.insert' as const, newNodeId: cid, owner, parentId: id, ...start(c) },
-            ...finish(c, cid),
-            ...inside(c, cid)
-          ];
+          return [{ type: 'node.insert' as const, newNodeId: cid, owner, parentId: id, ...start(c) }, ...finish(c, cid), ...inside(c, cid)];
         });
-  const { startStyles, ...spec } = start(root);
+  const { startStyles, ...spec } = start(root) as ReturnType<typeof start> & { startStyles?: Record<string, Record<string, StyleValue>> };
   const first = insertOps(at, spec, 'element', rootId).map((op) =>
     op.type === 'node.insert' && op.newNodeId === rootId && startStyles ? { ...op, startStyles } : op
   );

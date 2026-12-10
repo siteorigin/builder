@@ -1261,14 +1261,33 @@ export async function insertHere(
   snap: ProjectSnapshot,
   tile?: unknown
 ): Promise<boolean> {
-  if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
-  const w = whereFor(snap.state, at, role);
-  const from = getState();
   // Named here, so what is selected is the thing inserted (or a new Grid's first column), not the last node the
   // change made.
   const named = newId('n');
   const ops = insertOps(at, spec, role, named);
-  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
+  return insertMade(ops, named, insertSelection(ops, named), name, role, at, snap, tile);
+}
+
+/**
+ * Insert what `ops` make at `at` as insertHere does, `named` the node they insert there and `select` the one selected
+ * once it lands: planned on the project as `snap` had it, selected with the arrival cue, and said where it went with an
+ * Undo, `note` after it (what a paste from Webflow left out, #5385).
+ */
+export async function insertMade(
+  ops: EditOperation[],
+  named: string,
+  select: string,
+  name: string,
+  role: InsertRole,
+  at: InsertAt,
+  snap: ProjectSnapshot,
+  tile?: unknown,
+  note = ''
+): Promise<boolean> {
+  if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
+  const w = whereFor(snap.state, at, role);
+  const from = getState();
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: select };
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue. Not made, or no longer
   // shown: what was selected before is again, unless the author has picked something else meanwhile.
   const back = () => getState().selection === ref && setState(pickedBack(from));
@@ -1290,7 +1309,7 @@ export async function insertHere(
     back();
     return false;
   }
-  const id = r.results?.some((x) => x?.nodeId === named) ? insertSelection(ops, named) : undefined;
+  const id = r.results?.some((x) => x?.nodeId === named) ? select : undefined;
   const now = getState();
   const owner = at.owner;
   // The shared header and footer show on whatever page or layout the author is on: still on the one they added from.
@@ -1315,7 +1334,7 @@ export async function insertHere(
     setState({ selection: ref, ...placedPanel(now) });
     claimForInsert(tile, ref);
   }
-  toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.`, 'info', undoAction(r));
+  toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.${note ? ` ${note}` : ''}`, 'info', undoAction(r));
   return true;
 }
 

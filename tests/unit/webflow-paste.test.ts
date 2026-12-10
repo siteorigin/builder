@@ -176,7 +176,8 @@ describe('reading a Webflow Designer payload', () => {
       ['two nodes with one ID', [el('a', 'Block', []), el('a', 'Paragraph', [])]],
       ['a node without an ID', [{ type: 'Block', children: [] }]],
       ['children that are not IDs', [{ _id: 'a', type: 'Block', children: [{ _id: 'b' }] }]],
-      ['text that holds children', [{ _id: 'a', text: true, v: 'x', children: ['b'] }, text('b', 'y')]]
+      ['text that holds children', [{ _id: 'a', text: true, v: 'x', children: ['b'] }, text('b', 'y')]],
+      ['a child named twice by one parent', [el('a', 'Block', ['c', 'c']), text('c', 'Twice')]]
     ])('%s', (_what, nodes) => {
       expect(readWebflow(payload(nodes))).toEqual({ ok: false, error: broken });
     });
@@ -205,12 +206,65 @@ describe('reading a Webflow Designer payload', () => {
     expect(r.ok).toBe(false);
   });
 
-  it('refuses a payload too large to read, with too many nodes, or making too many elements', () => {
+  it('refuses a payload too large to read, with too many nodes, too much text, or taking too many operations', () => {
     expect(readWebflow(' '.repeat(WEBFLOW_LIMITS.chars + 1))).toMatchObject({ ok: false, error: expect.stringMatching(/too large/) });
     const many = Array.from({ length: WEBFLOW_LIMITS.nodes + 1 }, (_, i) => text(`t${i}`, 'x'));
     expect(readWebflow(payload(many))).toMatchObject({ ok: false, error: expect.stringMatching(/more than 4000 elements/) });
-    const paras = Array.from({ length: WEBFLOW_LIMITS.made + 1 }, (_, i) => text(`t${i}`, 'x'));
-    expect(readWebflow(payload(paras))).toMatchObject({ ok: false, error: expect.stringMatching(/more than 400 elements/) });
+    const tooMuchText = /more text than a paste can take \(16,384 characters in one text, 65,536 in all\)/;
+    expect(readWebflow(payload([el('p', 'Paragraph', ['t']), text('t', 'a'.repeat(WEBFLOW_LIMITS.text))])).ok).toBe(true);
+    expect(readWebflow(payload([el('p', 'Paragraph', ['t']), text('t', 'a'.repeat(WEBFLOW_LIMITS.text + 1))]))).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(tooMuchText)
+    });
+    const longOnes = Array.from({ length: 5 }, (_, i) => [el(`p${i}`, 'Paragraph', [`t${i}`]), text(`t${i}`, 'a'.repeat(WEBFLOW_LIMITS.text))]).flat();
+    expect(readWebflow(payload(longOnes))).toMatchObject({ ok: false, error: expect.stringMatching(tooMuchText) });
+    // As many paragraphs as the operations allow, with the Stack and the Section around them, and one more.
+    const paras = (n: number) => payload([el('d', 'Block', Array.from({ length: n }, (_, i) => `t${i}`)), ...Array.from({ length: n }, (_, i) => el(`t${i}`, 'Heading', [`x${i}`], { tag: 'h2' })), ...Array.from({ length: n }, (_, i) => text(`x${i}`, 'x'))]);
+    expect(readWebflow(paras(WEBFLOW_LIMITS.operations - 3)).ok).toBe(true);
+    expect(readWebflow(paras(WEBFLOW_LIMITS.operations - 2))).toMatchObject({ ok: false, error: expect.stringMatching(/too many elements to paste at once/) });
+  });
+
+  it('leaves out a symbol or embed inside a heading’s text, words and all, and counts it', () => {
+    const r = readWebflow(
+      payload([
+        el('h', 'Heading', ['a', 's', 'b'], { tag: 'h2' }),
+        text('a', 'Our '),
+        el('s', 'Span', ['sym', 'e', 'w']),
+        el('sym', 'SymbolInstance', ['st'], { sym: { id: 'x' } }),
+        text('st', 'SECRET SYMBOL TEXT'),
+        el('e', 'HtmlEmbed', []),
+        text('w', 'best'),
+        text('b', ' work')
+      ])
+    );
+    expect(r.ok && r.blocks).toEqual([{ kind: 'heading', level: 2, text: 'Our best work' }]);
+    expect(r.ok && r.skipped).toEqual({ symbol: 1, embed: 1 });
+  });
+
+  it('adds no empty box for a container whose content was all left out, but keeps one empty in Webflow', () => {
+    expect(readWebflow(payload([el('s', 'Section', ['e']), el('e', 'HtmlEmbed')]))).toEqual({
+      ok: false,
+      error: 'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed.'
+    });
+    const r = readWebflow(payload([el('s', 'Section', ['e', 'empty']), el('e', 'HtmlEmbed'), el('empty', 'Block')]));
+    expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', children: [{ kind: 'container', primitive: 'stack', children: [] }] }]);
+  });
+
+  it('makes a list item a list item only inside a list', () => {
+    const r = readWebflow(payload([el('li', 'ListItem', ['t']), text('t', 'On its own')]));
+    expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', children: [{ kind: 'paragraph', text: 'On its own' }] }]);
+    const list = readWebflow(payload([el('l', 'List', ['h', 'li'], { tag: 'ol' }), el('h', 'Heading', ['ht']), text('ht', 'Loose'), el('li', 'ListItem', ['t']), text('t', 'Item')]));
+    expect(list.ok && list.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        tag: 'ol',
+        children: [
+          { kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'heading', level: 2, text: 'Loose' }] },
+          { kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'paragraph', text: 'Item' }] }
+        ]
+      }
+    ]);
   });
 
   it('refuses what isn’t a Designer payload, and one with nothing that comes across', () => {
@@ -230,7 +284,7 @@ describe('inserting a pasted Webflow section', () => {
     const r = readWebflow(FIXTURE);
     if (!r.ok) throw new Error(r.error);
     const before = state.pages[owner.id].rootIds.length;
-    const ops = webflowOps(at, r.blocks, 'n_webflowroot');
+    const ops = webflowOps(state, at, r.blocks, 'n_webflowroot');
     const out = applyOperations(state, ops);
     expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
     const tree = out.state.pages[owner.id];
@@ -260,12 +314,12 @@ describe('inserting a pasted Webflow section', () => {
 
   it('goes inside a selected container, as an element inserted there does', () => {
     const { state, owner } = homePage();
-    const made = applyOperations(state, webflowOps({ owner, parentId: null }, [{ kind: 'container', primitive: 'stack', children: [] }], 'n_holder'));
+    const made = applyOperations(state, webflowOps(state, { owner, parentId: null }, [{ kind: 'container', primitive: 'stack', children: [] }], 'n_holder'));
     const at = insertAt(made.state, owner, 'element', { owner, instancePath: [], nodeId: 'n_holder' });
     expect(at).toMatchObject({ parentId: 'n_holder' });
     const r = readWebflow(payload([el('h', 'Heading', ['t'], { tag: 'h2' }), text('t', 'Inside'), el('p', 'Paragraph', ['pt']), text('pt', 'And this')]));
     if (!r.ok) throw new Error(r.error);
-    const out = applyOperations(made.state, webflowOps(at!, r.blocks, 'n_pasted'));
+    const out = applyOperations(made.state, webflowOps(made.state, at!, r.blocks, 'n_pasted'));
     const tree = out.state.pages[owner.id];
     // Two blocks: a Stack holds them, so the paste is one thing to select, move or remove.
     expect((tree.nodes.n_holder as ElementNode).children).toEqual(['n_pasted']);
@@ -280,7 +334,7 @@ describe('inserting a pasted Webflow section', () => {
     const before = structuredClone(s.state.pages[owner.id]);
     const r = readWebflow(FIXTURE);
     if (!r.ok) throw new Error(r.error);
-    const done = await s.apply({ operations: webflowOps({ owner, parentId: null }, r.blocks) }, { label: 'Paste from Webflow' });
+    const done = await s.apply({ operations: webflowOps(s.state, { owner, parentId: null }, r.blocks) }, { label: 'Paste from Webflow' });
     expect(done.ok).toBe(true);
     expect(Object.keys(s.state.pages[owner.id].nodes).length).toBeGreaterThan(Object.keys(before.nodes).length + 10);
     expect(s.historyInfo()).toMatchObject({ canUndo: true, undoLabel: 'Paste from Webflow' });
@@ -291,16 +345,40 @@ describe('inserting a pasted Webflow section', () => {
     await s.close();
   });
 
-  it('exports plain Svelte with the text and nothing of Webflow’s', () => {
-    const { state, at } = homePage();
+  it('changes nothing, and adds no History entry, when the project has moved on since the paste was planned', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-webflow-'));
+    dirs.push(dir);
+    const s = await ProjectSession.create(dir, createStarterState('blank', 'Paste', false));
+    const owner: OwnerRef = { kind: 'page', id: s.state.site.homePageId };
     const r = readWebflow(FIXTURE);
     if (!r.ok) throw new Error(r.error);
-    const out = applyOperations(state, webflowOps(at, r.blocks));
-    const files = generateProject(out.state);
+    const planned = s.revision;
+    const ops = webflowOps(s.state, { owner, parentId: null }, r.blocks);
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Moved on' }] }, { label: 'Rename site' })).ok).toBe(true);
+    const page = structuredClone(s.state.pages[owner.id]);
+    const entries = s.historyInfo().entries.length;
+    expect((await s.apply({ operations: ops, expectedRevision: planned }, { label: 'Paste from Webflow' })).ok).toBe(false);
+    expect(s.state.pages[owner.id]).toEqual(page);
+    expect(s.historyInfo().entries).toHaveLength(entries);
+    await s.close();
+  });
+
+  it('exports plain Svelte with the text and nothing of Webflow’s', () => {
+    const { state, at } = homePage();
+    const fixture = JSON.parse(FIXTURE);
+    // Text that looks like markup stays text.
+    fixture.payload.nodes.find((n: { _id: string }) => n._id.endsWith('a024')).v = 'Seasonal care plans <b>not bold</b> {x}';
+    const r = readWebflow(fixture);
+    if (!r.ok) throw new Error(r.error);
+    const out = applyOperations(state, webflowOps(state, at, r.blocks));
+    // As the site is exported: no editor instrumentation.
+    const files = generateProject(out.state, { instrument: false });
     const all = [...files.values()].map((f) => (typeof f === 'string' ? f : Buffer.from(f).toString('utf8'))).join('\n');
     for (const words of ['Gardens that grow with you', 'city gardens all year round.', 'Seasonal care plans']) expect(all).toContain(words);
     for (const left of ['webflow', 'website-files.com', '<script>alert', 'example.com/map', 'example.com/book', 'Book a visit'])
       expect(all.toLowerCase()).not.toContain(left.toLowerCase());
     expect(all).toMatch(/<h1[^>]*>/);
+    expect(all).not.toContain('<b>not bold</b>');
+    expect(all).not.toContain('data-so-node');
   });
 });
