@@ -69,7 +69,8 @@ describe('the screen sizes', () => {
       tablet: ['tablet'],
       desktop: ['desktop']
     });
-    for (const size of SCREEN_SIZES) for (const scope of RESPONSIVE_SCOPES) expect(scopeAppliesAt(scope, size)).toBe(matrix[scope].includes(size));
+    for (const size of SCREEN_SIZES)
+      for (const scope of RESPONSIVE_SCOPES) expect(scopeAppliesAt(scope, size)).toBe(matrix[scope].includes(size));
     expect(SCREEN_SIZES.map(responsiveScopesAt)).toEqual([
       ['base', 'phone'],
       ['base', 'tablet'],

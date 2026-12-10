@@ -4400,10 +4400,7 @@ export function customDisplay(css: unknown): 'none' | 'shown' | undefined {
  * rule for all sizes, and within a rule a hide beats custom CSS, which beats a layout. A show (`hidden: false`) writes
  * a display of its own. Undefined when none of them sets a display there.
  */
-export function displayWinner(
-  layers: Array<ResponsiveStyles | undefined>,
-  size: ScreenSize
-): 'none' | 'shown' | undefined {
+export function displayWinner(layers: Array<ResponsiveStyles | undefined>, size: ScreenSize): 'none' | 'shown' | undefined {
   let out: 'none' | 'shown' | undefined;
   const ruleDisplay = (folded: StyleProps | undefined, raw: StyleProps | undefined) =>
     folded?.hidden === true

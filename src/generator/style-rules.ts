@@ -628,8 +628,7 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
         if (d) rules[r].push(rule([`display: ${d}`]));
       }
     // Custom CSS has the last word from tablet up too, where these values land after the base rule.
-    if (tabletAndUp.length && props.customCss !== undefined)
-      tabletAndUp.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
+    if (tabletAndUp.length && props.customCss !== undefined) tabletAndUp.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
     if (tabletAndUp.length) rules.tabletAndUp.push(rule(oneStartLine(tabletAndUp)));
     if (tabletAndUpItems.length) rules.tabletAndUp.push(itemsRule(tabletAndUpItems));
     const tabletAndUpEdge =

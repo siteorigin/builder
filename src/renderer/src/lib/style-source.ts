@@ -40,8 +40,7 @@ export interface StyleSourceInput {
 export function allSizesReach(prop: string, value: unknown, scope: ResponsiveScope, wideColumns?: boolean): boolean {
   // A value kept off phones is written for tablet and up only.
   return (
-    value !== undefined &&
-    (scope === 'base' || !wideOnlyStyle(prop, value, wideColumns) || screenBucketAppliesAt('tabletAndUp', scope))
+    value !== undefined && (scope === 'base' || !wideOnlyStyle(prop, value, wideColumns) || screenBucketAppliesAt('tabletAndUp', scope))
   );
 }
 
