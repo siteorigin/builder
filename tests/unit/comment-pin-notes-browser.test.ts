@@ -211,6 +211,12 @@ describe.skipIf(!browserInstalled)('a comment pin saved to Notes & tasks (#5313)
     expect(await store(p, 's.commentPins.pins.map((x) => [x.saved.text, x.draft ?? null])')).toEqual([['Shorter', null]]);
     await p.locator('.comment-pin').first().click();
     expect(await store(p, 's.openPin')).toBeNull();
+    // Send leaves it to its note.
+    await p
+      .locator('.comment-pin-bar')
+      .getByRole('button', { name: /^Send \d to AI$/ })
+      .click();
+    expect(await store(p, 's.chatRequest')).toBeNull();
     // Main refuses it (the project's notes are full): the pin stays as it was, its editor open again.
     await p.evaluate(`window.__release({ ok: false, message: 'A project keeps up to 200 notes.' })`);
     await expect.poll(() => store(p, 's.toasts.some((t) => t.text === "A project keeps up to 200 notes.")')).toBe(true);

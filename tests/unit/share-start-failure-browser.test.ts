@@ -163,10 +163,13 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await tab('Client review').click();
     await tab('Live session').click();
     expect(await start(p).isDisabled()).toBe(true);
-    // Looked away when it fails: Live session comes back, the failure beside Start.
+    // Looked away when it fails, focus on that way's action: Live session comes back, the failure beside Start, and the
+    // keyboard on its tab.
     await tab('Contributors').click();
+    await p.getByRole('button', { name: 'Contributor links…' }).focus();
     await answer(p, { ok: false, message: MISMATCH });
     await expect.poll(() => tab('Live session').getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Live session');
     await expect
       .poll(() => p.locator('.share-popover [role="tabpanel"]:not([hidden]) .share-error[role="alert"]').innerText())
       .toBe(MISMATCH);
