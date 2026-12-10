@@ -101,7 +101,9 @@ let switches = 0;
  * dropped.
  */
 export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
-  // Every choice overtakes one still settling, the role already shown too.
+  // An AI edit ending the preview (settleViewAs) goes first: no role chosen meanwhile overtakes it.
+  if (role && endingFor) return false;
+  // Every other choice overtakes one still settling, the role already shown too.
   const switching = ++switches;
   const first = getState();
   const opening = authorSnapshot(first.snapshot)?.workspaceKey;
@@ -163,11 +165,13 @@ let endingFor: string | null = null;
 export function settleViewAs(s: State) {
   const view = s.viewAs;
   if (!view || !viewAsRole(s) || !authorSnapshot(s.snapshot)?.aiBusy || endingFor === view.id) return;
-  endingFor = view.id;
-  void setViewAs(null).then((back) => {
-    endingFor = null;
-    if (back) toast('The AI started on your request, so the editor is back in Author view.', 'info');
-  });
+  const ending = (endingFor = view.id);
+  void setViewAs(null)
+    .then((back) => back && toast('The AI started on your request, so the editor is back in Author view.', 'info'))
+    .catch(() => undefined)
+    .finally(() => {
+      if (endingFor === ending) endingFor = null;
+    });
 }
 
 /** Back to the author's own editor, from the preview's band, View as, the command menu or its key. */

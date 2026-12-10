@@ -484,6 +484,7 @@ describe('a preview’s calls to the project', () => {
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
     expect(viewAs.viewAsUnavailable({ ...s, destinationRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: { ...publishing(KEY), busy: false } })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...s, destinationRun: { ...publishing(KEY), busy: false } })).toBeNull();
   });
 
   it('gives the author their own editor back when an AI edit they asked for starts under the preview', async () => {
@@ -493,6 +494,8 @@ describe('a preview’s calls to the project', () => {
     setState({ snapshot: viewedSnapshot({ ...author, aiBusy: true } as ProjectSnapshot, getState().viewAs) });
     viewAs.settleViewAs(getState());
     viewAs.settleViewAs(getState());
+    // A role chosen meanwhile, the one shown too, never keeps the preview up under the AI.
+    expect(await viewAs.setViewAs('copy-editor')).toBe(false);
     await vi.waitFor(() => expect(viewAs.viewAsRole(getState())).toBeNull());
     expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/The AI started on your request/);
     expect(getState().snapshot?.aiBusy).toBe(true);
@@ -506,7 +509,7 @@ describe('a preview’s calls to the project', () => {
       c1: { workspaceKey: KEY, conversationId: 'c1', items: [{ id: 'q1', text: 'Next' }], afterRunId: 'r1', ...(paused ? { paused } : {}) }
     });
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue() })).toMatch(/under way/);
-    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('Stopped') })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('You stopped the request before it.') })).toBeNull();
     // An empty one sends nothing, and another opening's never sends into this one.
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: { c1: { ...queue().c1, items: [] } } })).toBeNull();
     expect(
