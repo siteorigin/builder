@@ -149,9 +149,11 @@ export function EntryTable({
   const activeRow = active.row === HEAD || ids.includes(active.row) ? active.row : (ids[0] ?? HEAD);
   const activeCol = Math.min(active.col, grid.length - 1);
   // A cell being changed whose row has gone (deleted, filtered out, synced) is let go of: nothing is written to another.
+  // So is one no longer this author's to change (a live session paused, the collection synced, the entry published).
   useEffect(() => {
-    if (editing && !ids.includes(editing.entryId)) setEditing(null);
-  }, [ids, editing]);
+    if (editing && (!ids.includes(editing.entryId) || !canEdit(editing.entryId, columns.find((c) => c.key === editing.column) ?? null)))
+      setEditing(null);
+  });
 
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   const canEdit = (id: string, col: EntryColumn | null) => {
@@ -346,7 +348,8 @@ export function EntryTable({
       'aria-label': `${c.label} of ${r.title}`,
       'aria-invalid': ed.error ? true : undefined,
       'aria-describedby': ed.error ? errorId : undefined,
-      disabled: ed.busy,
+      // Kept focused while it saves, so a refusal finds the caret where it was.
+      'aria-busy': ed.busy || undefined,
       autoFocus: true,
       onBlur: (e: React.FocusEvent) => {
         if (e.relatedTarget && (e.currentTarget.closest('td')?.contains(e.relatedTarget as Node) ?? false)) return;
@@ -377,6 +380,7 @@ export function EntryTable({
           className="select entry-cell-input"
           value={ed.value}
           onChange={(e) => {
+            if (ed.busy) return;
             set(e.target.value);
             editingRef.current = { ...ed, value: e.target.value };
             void commit('stay');
@@ -396,12 +400,21 @@ export function EntryTable({
           ))}
         </select>
       ) : c.editor === 'multiline' ? (
-        <textarea {...common} className="input entry-cell-input" rows={3} value={ed.value} onChange={(e) => set(e.target.value)} onKeyDown={keys} />
+        <textarea
+          {...common}
+          className="input entry-cell-input"
+          rows={3}
+          readOnly={ed.busy}
+          value={ed.value}
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={keys}
+        />
       ) : (
         <input
           {...common}
           className="input entry-cell-input"
           type="text"
+          readOnly={ed.busy}
           inputMode={c.editor === 'number' ? 'decimal' : undefined}
           placeholder={c.editor === 'date' ? 'YYYY-MM-DD' : c.editor === 'datetime' ? 'YYYY-MM-DD HH:MM' : undefined}
           spellCheck={c.editor === 'text'}
