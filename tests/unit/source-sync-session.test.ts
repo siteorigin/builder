@@ -862,17 +862,21 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     const { ADAPTERS } = await import('../../src/main/sources/adapters');
     const token = 'ntn_0a1b2c3d4e5f6a7b8c9d';
     const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
-    const notionPage = (n: number, title: string) => ({
+    const notionPage = (n: number, title: string, role: string) => ({
       object: 'page',
       id: `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`,
       created_time: '2026-03-01T09:00:00.000Z',
       last_edited_time: '2026-03-02T09:00:00.000Z',
       properties: {
         Name: { type: 'title', title: [{ plain_text: title }] },
-        Role: { type: 'select', select: { name: 'Maker' } }
+        Role: { type: 'select', select: { name: role } }
       }
     });
-    const world = { pages: [notionPage(1, 'Ana'), notionPage(2, 'Ben'), notionPage(3, 'Cy')], failLater: false, asked: 0 };
+    const world = {
+      pages: [notionPage(1, 'Ana', 'Architect'), notionPage(2, 'Ben', 'Builder'), notionPage(3, 'Cy', 'Curator')],
+      failLater: false,
+      asked: 0
+    };
     const api = createServer((req, res) => {
       let body = '';
       req.on('data', (c: Buffer) => (body += c.toString('utf8')));
@@ -956,11 +960,13 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     };
 
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 3 });
-    const titles = () => orderedEntries(s.state.collections.team).map((e) => [e.title, e.draft, e.values?.role]);
+    const titles = () =>
+      orderedEntries(s.state.collections.team).map((e) => [e.source?.externalId, e.title, e.draft, e.values?.role]);
+    const pid = (n: number) => `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`;
     expect(titles()).toEqual([
-      ['Ana', false, 'Maker'],
-      ['Ben', false, 'Maker'],
-      ['Cy', false, 'Maker']
+      [pid(1), 'Ana', false, 'Architect'],
+      [pid(2), 'Ben', false, 'Builder'],
+      [pid(3), 'Cy', false, 'Curator']
     ]);
     const before = structuredClone(s.state.collections.team.entries);
     const revision = s.revision;
@@ -970,7 +976,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
 
     // Ana renamed on the first page, and the page after it will not load: nothing lands, and Cy, on that page, is never
     // taken for gone.
-    world.pages[0] = notionPage(1, 'Ana Ruiz');
+    world.pages[0] = notionPage(1, 'Ana Ruiz', 'Architect');
     world.failLater = true;
     world.asked = 0;
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'network' });
@@ -986,6 +992,10 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     // Loaded again, the whole read lands.
     world.failLater = false;
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, unchanged: 2 });
-    expect(titles()[0]).toEqual(['Ana Ruiz', false, 'Maker']);
+    expect(titles()).toEqual([
+      [pid(1), 'Ana Ruiz', false, 'Architect'],
+      [pid(2), 'Ben', false, 'Builder'],
+      [pid(3), 'Cy', false, 'Curator']
+    ]);
   });
 });
