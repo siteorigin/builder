@@ -132,7 +132,9 @@ export class EditingCoordinator {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.context.session));
     const options = editOptions(opts);
     if (!options) return Promise.resolve(otherOpening(this.context.session));
-    const checked = typeof opts.guard === 'function' ? { ...options, guard: opts.guard } : options;
+    // The editor window may send no options at all (null): a guard is only ever a main-process caller's.
+    const guard = (opts as EditOptions | null)?.guard;
+    const checked = typeof guard === 'function' ? { ...options, guard } : options;
     // An edit's whole time in the main process, from the editor's request to its answer (src/shared/perf.ts).
     return timed(
       'controller.apply',
