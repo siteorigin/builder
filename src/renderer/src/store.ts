@@ -1778,7 +1778,7 @@ function leavePostDetailsField(p: Partial<State>) {
   const s = useStore.getState();
   const was = postDetailsShown(s);
   if (!was || postDetailsShown({ ...s, ...p }) === was) return;
-  const host = document.querySelector<HTMLElement>('.post-inspector');
+  const host = document.getElementById('post-inspector');
   const typing = !!host && host.contains(document.activeElement);
   leaveField(host, '[data-draft-field]');
   // The dock put away around the field: focus goes to its rail button, as it does for any control in it, which the

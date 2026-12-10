@@ -52,7 +52,7 @@ export function PostInspectorHost() {
     };
   }, []);
   return (
-    <div className="panel-body insp post-inspector" hidden={!writing}>
+    <div id="post-inspector" className="panel-body insp post-inspector" hidden={!writing}>
       <div className="post-inspector-entry" ref={ref} />
       {/* F6 lands on the line, the Inspector having nothing else to focus (lib/pane-cycle). */}
       {writing && !claimed && (
