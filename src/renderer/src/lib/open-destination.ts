@@ -556,14 +556,15 @@ function showField(state: ProjectState, opening: string, dest: Extract<EditorDes
 const REVEAL_FRAMES = 60;
 
 /** An entry's fields the post writer edits, by the control that edits each (see PostWriter). */
-const POST_FIELDS: Record<string, string> = {
+export const POST_FIELDS: Record<string, string> = {
   title: '.post-title-input',
   author: '[data-entry-field="author"] input',
   excerpt: '[data-entry-field="excerpt"] textarea',
   // A decorative featured image has no words to write: its Decorative switch, where it is described again (#4143).
   featuredImageAlt:
     ':is([data-entry-field="featuredImageAlt"] :is(input, textarea), [data-entry-field="featuredImage"][data-decorative] [role="switch"])',
-  seoTitle: '[data-entry-field="seoTitle"] input',
+  // One line that wraps (#5234): a textarea.
+  seoTitle: '[data-entry-field="seoTitle"] textarea',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
   canonical: '[data-entry-field="canonical"] input',
   structuredType: '[data-entry-field="structuredType"] select'

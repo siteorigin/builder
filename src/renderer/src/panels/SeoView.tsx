@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   type RefObject
@@ -1936,7 +1937,10 @@ export function SeoView({ shown }: { shown: boolean }) {
             )}
             <h2 className="seo-title ellipsis">{doc.title}</h2>
             <Tooltip label={doc.address} skip={untruncated}>
-              <span className="seo-address ellipsis">{doc.address}</span>
+              {/* Its floor is never wider than the address itself (SeoView.css). */}
+              <span className="seo-address ellipsis" style={{ '--seo-address-ch': `${doc.address.length}ch` } as CSSProperties}>
+                {doc.address}
+              </span>
             </Tooltip>
             <span className="seo-kind">{kindOf(doc, collection)}</span>
           </>
@@ -1960,7 +1964,10 @@ export function SeoView({ shown }: { shown: boolean }) {
         )}
         {/* What crawlers and search engines may see is set in Site settings, not per page (#2896). */}
         {siteSettings && (
-          <Tooltip state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings">
+          <Tooltip
+            label="Visibility settings"
+            state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings"
+          >
             <button
               type="button"
               className="btn btn-sm seo-visibility"

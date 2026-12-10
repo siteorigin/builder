@@ -49,11 +49,12 @@
     min-width: 0;
   }
   /* The address gives way before the title when the bar runs short (the sidebar and the previews show it too), but
-     keeps enough of itself to show the slug past the collection's route: it was cut to "/journ…" (#5234). */
+     keeps enough of itself to show the slug past the collection's route: it was cut to "/journ…" (#5234). A short
+     address (`/`, `/blog/`) keeps no more than its own length (--seo-address-ch, set with it), so the title has the rest. */
   .seo-address {
     font-size: 12px;
     color: var(--text-3);
-    min-width: min(24ch, 20cqw);
+    min-width: min(24ch, 20cqw, var(--seo-address-ch, 24ch));
     flex-shrink: 4;
     margin-inline-end: 6px;
   }
@@ -384,21 +385,21 @@
   .seo-edit + .seo-leave {
     margin-inline-start: 0;
   }
-  /* With the open button beside Close, a narrow view gives the document's name and address the room: the words of
-     Overview and Visibility settings go first (their arrow and icon stay, with their names and tooltips), then what
-     it is, and only then its address (the list shows it) and Close's words, which stay its name. */
+  /* A narrow view gives the document's name and address the room: the words of Overview and Visibility settings go
+     first (their arrow and icon stay, with their names and tooltips), then what it is, and only then its address (the
+     list shows it) and Close's words, which stay its name. */
   @container seo-view (max-width: 860px) {
     .seo-kind {
       display: none;
     }
   }
   @container seo-view (max-width: 1100px) {
-    .seo-bar:has(.seo-edit) .seo-back {
+    .seo-back {
       gap: 0;
       padding-inline-end: 6px;
     }
-    .seo-bar:has(.seo-edit) .seo-back-words,
-    .seo-edit ~ .seo-visibility .seo-leave-words {
+    .seo-back-words,
+    .seo-visibility .seo-leave-words {
       position: absolute;
       width: 1px;
       height: 1px;
