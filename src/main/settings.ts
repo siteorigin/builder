@@ -874,13 +874,17 @@ export async function recents(): Promise<RecentProject[]> {
 const MAX_THEME_LOCK_BYTES = 4 * 1024 * 1024;
 /** How long a recent project's theme lock is waited for: collection runs while theme changes and openings wait for it. */
 const THEME_LOCK_READ_MS = 2000;
+/** A release's `pack.json` digest, as a theme lock records it. */
+const DIGEST = /^[0-9a-f]{64}$/;
 
 /**
  * The releases of their themes the projects on the recent list record (#5350), each as its theme lock records it on
  * disk now, or as it did when the project was last opened when the lock isn't there or can't be read: what keeps a
- * release kept for a project (packs/kept-releases.ts). `settled` is false when a lock didn't answer in time (a share
- * that doesn't respond), so its project may use another release than it recorded, or when the settings themselves
- * couldn't be read: no release should go on the word of these pins then.
+ * release kept for a project (packs/kept-releases.ts). A lock read from disk gives the releases its theme definitions
+ * came from too, a theme's the project mixes sections in from included (#5352); what a project last recorded is its
+ * theme's alone. `settled` is false when a lock didn't answer in time (a share that doesn't respond), so its project
+ * may use another release than it recorded, or when the settings themselves couldn't be read: no release should go on
+ * the word of these pins then.
  */
 export async function recentThemeReleases(): Promise<{ pins: { id: string; digest: string }[]; settled: boolean }> {
   const s = await loadSettings();
@@ -898,11 +902,21 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
         const file = join(r.dir, 'siteorigin', 'theme-lock.json');
         const st = await fs.lstat(file);
         if (!st.isFile() || st.size > MAX_THEME_LOCK_BYTES) return null;
-        const theme = (JSON.parse(await fs.readFile(file, 'utf8')) as { theme?: { id?: unknown; digest?: unknown } } | null)?.theme;
+        const lock = JSON.parse(await fs.readFile(file, 'utf8')) as { theme?: { id?: unknown; digest?: unknown }; components?: unknown } | null;
+        const theme = lock?.theme;
         if (typeof theme?.id !== 'string') return null;
         // A theme with no digest (one the app ships) pins no release; a digest that is none is a damaged lock.
-        if (theme.digest === undefined) return [];
-        return typeof theme.digest === 'string' && /^[0-9a-f]{64}$/.test(theme.digest) ? [{ id: theme.id, digest: theme.digest }] : null;
+        if (theme.digest !== undefined && (typeof theme.digest !== 'string' || !DIGEST.test(theme.digest))) return null;
+        const pins = theme.digest === undefined ? [] : [{ id: theme.id, digest: theme.digest }];
+        // The release each theme definition came from, where its entry records one (#5352).
+        const components = lock?.components;
+        if (components && typeof components === 'object')
+          for (const entry of Object.values(components as Record<string, unknown>)) {
+            const { theme: id, digest } = (entry && typeof entry === 'object' ? entry : {}) as { theme?: unknown; digest?: unknown };
+            if (typeof id === 'string' && typeof digest === 'string' && DIGEST.test(digest) && !pins.some((p) => p.id === id && p.digest === digest))
+              pins.push({ id, digest });
+          }
+        return pins;
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<'late'>((done) => (timer = setTimeout(() => done('late'), THEME_LOCK_READ_MS)));

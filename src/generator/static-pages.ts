@@ -22,8 +22,9 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
-import { attestsStaticHtml, type StaticHtmlCheck } from '@catalogue/pack';
-import { listThemes, packsGeneration } from '@catalogue/index';
+import { attestsStaticHtml, STATIC_HTML_CHECK_KINDS, type StaticHtmlCheck } from '@catalogue/pack';
+import { adoptedRelease, findTheme, listThemes, packsGeneration } from '@catalogue/index';
+import { shippedRelease } from '@engine/shipped-copy';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
@@ -60,36 +61,54 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
 }
 
 /**
- * Theme code checked to render the same without JavaScript: the components a loaded release records as checked in its
+ * Theme code checked to render the same without JavaScript: the components a release records as checked in its
  * `pack.json` (ThemePack.staticHtml), by the SHA-256 of their whole source, as the theme ships it and as both exports
  * ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Only a release whose word
- * the app takes counts (attestsStaticHtml), and of those, the ones the app ships and the project's own theme: what the
- * standalone sync has too (its shipped themes and the project's theme, src/main/sources/standalone.ts), so a sync
- * serves the same pages as plain HTML as the app, and what counts never changes while a project is open (a theme in use
- * is never replaced or removed). Building a release writes the record (scripts/packs/locked-releases.ts), so no theme's
- * digests are kept here. Any edit to the code, by the author or a theme update, leaves it unchecked until it is looked
- * at again. Worked out again whenever the loaded packs are replaced (packsGeneration).
+ * the app takes counts (attestsStaticHtml). The ones the app ships, and the release of its own theme the project
+ * adopted (#5350), vouch for their code wherever it is, under whatever ID and name. Any other release vouches only for
+ * the project's sections exactly from it (sectionRecord): one the project mixes sections in from, or an earlier release
+ * of its own theme kept for sections an update held back (#5352), so a newer release installed since takes nothing
+ * away from the sections the project placed. What the standalone sync has too (its shipped themes, the project's
+ * theme and the releases its sections are from, src/main/export.ts writeSyncTheme), so a sync serves the same pages as
+ * plain HTML as the app. Building a release writes the record (scripts/packs/locked-releases.ts), so no theme's digests
+ * are kept here. Any edit to the code, by the author or a theme update, leaves it unchecked until it is looked at
+ * again. Worked out again whenever the loaded packs or the project's theme release change.
  */
 type Recorded = Record<StaticHtmlCheck, ReadonlySet<string>>;
-let recorded: { generation: number; themeId: string | undefined; digests: Recorded } | null = null;
+let recorded: { key: string; digests: Recorded } | null = null;
 function recordedDigests(state: ProjectState): Recorded {
-  const generation = packsGeneration();
   const themeId: unknown = state.site?.themeId;
-  const theme = typeof themeId === 'string' ? themeId : undefined;
-  if (recorded?.generation !== generation || recorded.themeId !== theme) {
+  const own = typeof themeId === 'string' ? (adoptedRelease(state) ?? findTheme(themeId)) : undefined;
+  const key = `${packsGeneration()}\n${own ? `${own.id}@${own.version}#${own.digest ?? ''}` : ''}`;
+  if (recorded?.key !== key) {
     const digests: Record<StaticHtmlCheck, Set<string>> = { static: new Set(), header: new Set(), ticker: new Set() };
-    for (const pack of listThemes()) {
-      if (!attestsStaticHtml(pack) || (pack.source !== 'bundled' && pack.id !== theme)) continue;
-      if (!pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
+    for (const pack of new Set([...listThemes().filter((p) => p.source === 'bundled'), ...(own ? [own] : [])])) {
+      if (!attestsStaticHtml(pack) || !pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
       for (const row of Object.values(pack.staticHtml)) {
         // A row the loader would refuse passes nothing, rather than stopping every load.
         if (!row || typeof row !== 'object' || !Object.hasOwn(digests, row.check)) continue;
         for (const d of [row.shipped, row.unmarked]) if (typeof d === 'string') digests[row.check].add(d);
       }
     }
-    recorded = { generation, themeId: theme, digests };
+    recorded = { key, digests };
   }
   return recorded.digests;
+}
+
+/**
+ * The check the release a section is exactly from records for it (#5352): the row of the section's component in that
+ * release's record, when the release's word counts and the row names the section's code. Whatever else shares that
+ * code gains nothing from it: the release vouches for its own section, as it ships it.
+ */
+function sectionRecord(def: ComponentDefinition, digest: string): StaticHtmlCheck | undefined {
+  const release = shippedRelease(def);
+  const record: unknown = release?.staticHtml;
+  if (!release || !attestsStaticHtml(release) || !record || typeof record !== 'object') return undefined;
+  const row: unknown = Object.hasOwn(record, def.componentId) ? (record as Record<string, unknown>)[def.componentId] : undefined;
+  if (!row || typeof row !== 'object') return undefined;
+  const { check, shipped, unmarked } = row as { check?: unknown; shipped?: unknown; unmarked?: unknown };
+  if (typeof check !== 'string' || !(STATIC_HTML_CHECK_KINDS as readonly string[]).includes(check)) return undefined;
+  return shipped === digest || unmarked === digest ? (check as StaticHtmlCheck) : undefined;
 }
 
 /**
@@ -118,8 +137,14 @@ function digestOf(source: string): string {
   }
   return digest;
 }
+/** Whether `def` is code a release records as `check` (recordedDigests), or its own release does (sectionRecord). */
+function checked(recorded: Recorded, check: StaticHtmlCheck, def: ComponentDefinition): boolean {
+  if (def.kind !== 'code' || typeof def.source !== 'string') return false;
+  const digest = digestOf(def.source);
+  return recorded[check].has(digest) || sectionRecord(def, digest) === check;
+}
 /** Whether code passes wherever it is placed (the recorded `static` code). */
-const checkedCode = (recorded: Recorded, source: string): boolean => recorded.static.has(digestOf(source));
+const checkedCode = (recorded: Recorded, def: ComponentDefinition): boolean => checked(recorded, 'static', def);
 /**
  * Foundation's Logo strip (`ticker` checks): plain HTML while it wraps. Its Ticker layout moves only once its script
  * has measured the logos against the strip, and only its script gives visitors the button that pauses it, so a
@@ -127,8 +152,7 @@ const checkedCode = (recorded: Recorded, source: string): boolean => recorded.st
  * off plain HTML for it still reads the same where they never run. Whether a component is it (the recorded `ticker`
  * code), under whatever ID and name.
  */
-const checkedTicker = (recorded: Recorded, def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && recorded.ticker.has(digestOf(def.source));
+const checkedTicker = (recorded: Recorded, def: ComponentDefinition): boolean => checked(recorded, 'ticker', def);
 /**
  * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
  * own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds into that
@@ -138,8 +162,7 @@ const checkedTicker = (recorded: Recorded, def: ComponentDefinition): boolean =>
  * shows no notice as it sticks (headerNotice). Whether a component is it (the recorded `header` code), under whatever
  * ID and name.
  */
-const checkedHeader = (recorded: Recorded, def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && recorded.header.has(digestOf(def.source));
+const checkedHeader = (recorded: Recorded, def: ComponentDefinition): boolean => checked(recorded, 'header', def);
 
 /**
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
@@ -254,7 +277,7 @@ class Checker {
   /** Whether each component looked at shows the checked header, kept beside its verdict (defs). */
   private readonly headers = new Map<string, boolean>();
 
-  /** The code the loaded releases record as checked, for this project (recordedDigests). */
+  /** The code the releases whose word counts for the whole project record as checked (recordedDigests). */
   private readonly recorded: Recorded;
   constructor(private readonly state: ProjectState) {
     this.recorded = recordedDigests(state);
@@ -485,7 +508,7 @@ class Checker {
   ): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (def.kind === 'code') {
       // A design's file edited and converted is code too: it is called as the design, but what it runs is its own.
-      if (typeof def.source === 'string' && checkedCode(this.recorded, def.source)) return null;
+      if (checkedCode(this.recorded, def)) return null;
       const blocker: StaticHtmlBlocker = isFormDefinition(def) ? 'form' : searchesSite(def) ? 'search' : playsVideo(def) ? 'video' : 'code';
       return { blocker, name };
     }

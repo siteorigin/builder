@@ -293,19 +293,17 @@ function DevThemes({ dirs }: { dirs: string[] }) {
 
 /**
  * Update an installed theme to the newer release the catalogue offers (#4997), once the person has confirmed it knowing
- * what the projects made with the release installed keep: they work with the newer one, which their pins accept, but
- * the sections they placed from it match a first-party release exactly no longer, so they offer no copy editing or
- * outlines until each project's theme update (Project health › Updates) brings them onto the new one.
+ * what the projects made with the release installed keep: the release the update replaces is kept for them (#5350), so
+ * the sections they placed from it keep their copy editing and outlines (#5352).
  */
 async function updateFromCatalogue(theme: ThemePack, { entry, release }: AvailableTheme) {
   const ok = await confirmDialog({
     title: `Update ${theme.name} to ${release.version}?`,
     body: `${entry.name} ${release.version} replaces ${theme.version}. It is a ${formatBytes(release.size)} download from the theme catalog.`,
     details: [
-      { kind: 'keep', text: `Projects made with ${theme.version} keep working with ${release.version}.` },
       {
-        kind: 'risk',
-        text: `Sections those projects placed from ${theme.version} don’t offer copy editing or outlines until their theme components are updated. Each project’s Project health offers that under Updates, and says which can’t be.`
+        kind: 'keep',
+        text: `Projects made with ${theme.version} keep working, and the sections they placed from it keep their copy editing and outlines.`
       }
     ],
     confirmLabel: 'Update'
@@ -319,12 +317,7 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
     update: true
   });
   if (r?.ok)
-    toast(
-      r.already
-        ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.`
-        : `${r.name} is updated to ${r.version}. To bring a project’s sections onto it, update its theme components in Project health.`,
-      'info'
-    );
+    toast(r.already ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.` : `${r.name} is updated to ${r.version}.`, 'info');
 }
 
 /**

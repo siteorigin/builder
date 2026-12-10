@@ -2640,7 +2640,13 @@ export interface ThemeLock {
    * under the same version is noticed before it restyles the site.
    */
   theme: { id: string; version: string; digest?: string };
-  components: Record<string, { componentId: string; version: string; hash: string }>;
+  /**
+   * By definition ID, each theme definition the project installed: its catalogue component ID, the version of the
+   * release it came from and the definition's hash as installed. For one from an installed release, that release too,
+   * by its theme's ID and `pack.json` digest (#5352): the project's own theme's or one it mixes sections in from, which
+   * stays kept for the project while a newer one is installed (main/packs/kept-releases.ts).
+   */
+  components: Record<string, { componentId: string; version: string; hash: string; theme?: string; digest?: string }>;
 }
 
 // ---------------------------------------------------------------------------

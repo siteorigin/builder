@@ -5,7 +5,9 @@
  *
  * A kept release stays while:
  * - the open project's theme lock, or an AI run's checkpoint's, records it, revoked or not: taking it from under the
- *   project would stop it saving;
+ *   project would stop it saving. The lock records its theme's release, and the release each theme definition it
+ *   installed came from, its own theme's or one it mixes sections in from (lockPins, #5352), whose sections keep what
+ *   their release declares about them (engine/shipped-copy.ts) only while it is here;
  * - a project on the recent list records it, in its theme lock as it is on disk or as the project last recorded it (a
  *   project on a drive that isn't connected now still counts), and its theme is installed (its folder is there, whether
  *   or not it loaded this time), unless SiteOrigin withdrew it: such a project then opens read-only and is offered the
@@ -79,12 +81,40 @@ export function keptReleasesToDrop(c: KeptCollection): ReleasePin[] {
   return c.folders.filter((f) => !stays.has(key(f)));
 }
 
+const DIGEST = /^[0-9a-f]{64}$/;
+
+/**
+ * Every release a project's theme lock records by digest (#5352): its theme's (lockPin), and the release each theme
+ * definition it installed came from (ThemeLock.components), its own theme's or one it mixes sections in from. Each
+ * once; an entry that records none, or not as a release, pins nothing.
+ */
+export function lockPins(
+  state:
+    | {
+        site?: { themeId?: unknown };
+        themeLock?: { theme?: { id?: unknown; version?: unknown; digest?: unknown }; components?: unknown };
+      }
+    | null
+    | undefined
+): ReleasePin[] {
+  const pins = new Map<string, ReleasePin>();
+  const theme = lockPin(state);
+  if (theme) pins.set(key(theme), theme);
+  const components: unknown = state?.themeLock?.components;
+  if (components && typeof components === 'object')
+    for (const entry of Object.values(components as Record<string, unknown>)) {
+      const { theme: id, digest } = (entry && typeof entry === 'object' ? entry : {}) as { theme?: unknown; digest?: unknown };
+      if (typeof id === 'string' && typeof digest === 'string' && DIGEST.test(digest)) pins.set(key({ id, digest }), { id, digest });
+    }
+  return [...pins.values()];
+}
+
 /** What a project's theme lock records as its theme's release, when it records one by digest. */
 export function lockPin(
   state: { site?: { themeId?: unknown }; themeLock?: { theme?: { id?: unknown; version?: unknown; digest?: unknown } } } | null | undefined
 ): ReleasePin | null {
   const theme = state?.themeLock?.theme;
-  if (!theme || typeof theme.id !== 'string' || typeof theme.digest !== 'string' || !/^[0-9a-f]{64}$/.test(theme.digest)) return null;
+  if (!theme || typeof theme.id !== 'string' || typeof theme.digest !== 'string' || !DIGEST.test(theme.digest)) return null;
   if (state?.site && state.site.themeId !== theme.id) return null;
   return { id: theme.id, digest: theme.digest };
 }

@@ -1,6 +1,7 @@
 /**
- * A project's sections from another release of a first-party theme than the one installed now (#4997): a theme updated
- * in App settings › Themes replaces the release they came from, and the project keeps working, but they no longer
+ * A project's sections from another release of a first-party theme than the one installed now, one no longer on this
+ * computer (#4997): a theme updated in App settings › Themes replaces the release they came from, which is kept for the
+ * projects that use it (#5350), and while it is, they keep their features (#5352). Once it is gone they no longer
  * match a first-party release exactly, so they offer no copy editing or outlines (otherReleaseDefinitions). Project
  * health says so beside the theme update that brings them onto the release installed, and names those it can't, so a
  * section never loses those features without a word.

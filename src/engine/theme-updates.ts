@@ -18,7 +18,7 @@ import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
-import { clone } from './install';
+import { clone, componentLockEntry } from './install';
 import { EngineError, childLists, displayName, fail, getTree, instancesOf, subtreeIds } from './tree';
 import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
@@ -643,7 +643,7 @@ export function themeRefresh(
       if (Object.keys(kept.variants).length) node.variants = { ...(node.variants ?? {}), ...kept.variants };
     }
     state.components[id] = clone(next);
-    state.themeLock.components[id] = { componentId: next.componentId, version: pack.version, hash: definitionHash(next) };
+    state.themeLock.components[id] = componentLockEntry(pack, next);
   }
   // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
   const left = themeUpdates(state, codeNames);

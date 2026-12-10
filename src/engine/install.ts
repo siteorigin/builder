@@ -5,9 +5,10 @@ import {
   type ListItem,
   type OwnerRef,
   type ProjectState,
-  type PropSchema
+  type PropSchema,
+  type ThemeLock
 } from '@shared/types';
-import { findTheme, getTheme } from '@catalogue/index';
+import { findTheme, getTheme, type ThemePack } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findVariant } from '@shared/variants';
@@ -17,6 +18,22 @@ export { definitionHash };
 
 export function clone<T>(v: T): T {
   return structuredClone(v);
+}
+
+/**
+ * What a project's theme lock records for `def`, installed from `pack` as it ships it (ThemeLock.components): its
+ * component ID, the release's version and the definition's hash, and for an installed release, the release itself by
+ * its theme's ID and digest (#5352), which keeps it kept for the project once a newer one replaces it (as the lock's
+ * theme pin does for the project's own theme, themeLockEntry). A release this copy of the app was built with, or a
+ * development release, is never kept, so it is pinned by none.
+ */
+export function componentLockEntry(pack: ThemePack, def: ComponentDefinition): ThemeLock['components'][string] {
+  return {
+    componentId: def.componentId,
+    version: pack.version,
+    hash: definitionHash(def),
+    ...(pack.source === 'user' && pack.digest ? { theme: pack.id, digest: pack.digest } : {})
+  };
 }
 
 /**
@@ -32,7 +49,7 @@ export function installComponent(state: ProjectState, componentId: string, packI
   if (!state.components[src.id]) {
     const def = clone(src);
     state.components[def.id] = def;
-    state.themeLock.components[def.id] = { componentId: def.componentId, version: pack.version, hash: definitionHash(src) };
+    state.themeLock.components[def.id] = componentLockEntry(pack, src);
     for (const dep of def.dependencies ?? []) {
       const depDef = pack.components.find((c) => c.id === dep);
       if (depDef) installComponent(state, depDef.componentId, pack.id);

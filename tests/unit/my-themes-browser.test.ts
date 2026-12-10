@@ -374,8 +374,11 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await aurora.getByRole('button', { name: 'Update Aurora to 2.1.0, a 4.0 MB download' }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByText('Update Aurora to 2.1.0?').waitFor();
-      expect(await dialog.innerText()).toContain('Projects made with 2.0.0 keep working with 2.1.0.');
-      expect(await dialog.innerText()).toMatch(/don’t offer copy editing or outlines until their theme components are updated/);
+      // The release it replaces is kept for those projects (#5350), so their sections lose nothing (#5352).
+      expect(await dialog.innerText()).toContain(
+        'Projects made with 2.0.0 keep working, and the sections they placed from it keep their copy editing and outlines.'
+      );
+      expect(await dialog.innerText()).not.toMatch(/don’t offer copy editing|until their theme components are updated/);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => dialog.count()).toBe(0);
       expect(await asked()).toEqual([]);

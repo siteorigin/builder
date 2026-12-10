@@ -41,7 +41,7 @@ import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
 import { adoptedRelease, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
-import { lockPin, type ReleasePin } from '../packs/kept-releases';
+import { lockPin, lockPins, type ReleasePin } from '../packs/kept-releases';
 import { writeAdoptedThemeLock, type ThemeAdoption } from '../packs/missing-theme';
 import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
@@ -2013,9 +2013,13 @@ export class ProjectSession extends EventEmitter {
     return pin && adoptedRelease(this.state)?.digest === pin.digest ? pin.digest : null;
   }
 
-  /** The releases the open project and an AI run's checkpoint record by digest (#5350): kept whatever else holds. */
+  /**
+   * The releases the open project and an AI run's checkpoint record by digest (#5350): its theme's, and those its theme
+   * definitions came from, a theme's it mixes sections in from included (lockPins, #5352). Kept whatever else holds.
+   */
   themeReleasesInUse(): ReleasePin[] {
-    return [lockPin(this.state), this.activeRun ? lockPin(this.activeRun.beforeState) : null].filter((p): p is ReleasePin => !!p);
+    const pins = [...lockPins(this.state), ...(this.activeRun ? lockPins(this.activeRun.beforeState) : [])];
+    return pins.filter((p, i) => pins.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
   }
 
   recordPublished(live: ProjectState, day?: string): Promise<string | null> {
