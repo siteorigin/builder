@@ -624,7 +624,10 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const p = feedSettingsProblem(config);
     if (p) return p;
   }
-  if (config.dataSourceId !== undefined && (typeof config.dataSourceId !== 'string' || notionDataSourceId(config.dataSourceId) !== config.dataSourceId))
+  if (
+    config.dataSourceId !== undefined &&
+    (typeof config.dataSourceId !== 'string' || notionDataSourceId(config.dataSourceId) !== config.dataSourceId)
+  )
     return 'its data source ID is not one Notion gives, such as 1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9.';
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
     return 'it is asked with neither GET nor POST. A source only reads.';

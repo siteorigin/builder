@@ -2648,10 +2648,10 @@ export function SourceDialog({
               'Data source ID',
               '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9',
               <>
-                In Notion, open the database’s <strong>•••</strong> menu, then <strong>Manage data sources</strong>, and copy its ID. Connect
-                the integration whose token signs in to the database under <strong>••• → Connections</strong>, or Notion will not show it.
-                Each property is read at <code>properties.</code> and its name, such as <code>properties.Tags</code>; a date’s day at{' '}
-                <code>properties.Date.start</code>.
+                In Notion, open the database’s <strong>•••</strong> menu, then <strong>Manage data sources</strong>, and copy its ID.
+                Connect the integration whose token signs in to the database under <strong>••• → Connections</strong>, or Notion will not
+                show it. Each property is read at <code>properties.</code> and its name, such as <code>properties.Tags</code>; a date’s day
+                at <code>properties.Date.start</code>.
               </>
             )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (

@@ -97,7 +97,13 @@ function notionApi(pages: unknown[], per = 2, fail?: (n: number, res: ServerResp
     const at = body.start_cursor ? Number(body.start_cursor.replace('cur-', '')) : 0;
     if (fail?.(at, res)) return;
     const next = at + per < pages.length ? `cur-${at + per}` : null;
-    send(res, { object: 'list', results: pages.slice(at, at + per), next_cursor: next, has_more: next !== null, type: 'page_or_data_source' });
+    send(res, {
+      object: 'list',
+      results: pages.slice(at, at + per),
+      next_cursor: next,
+      has_more: next !== null,
+      type: 'page_or_data_source'
+    });
   });
 }
 
@@ -290,7 +296,9 @@ describe('a Notion data source', () => {
 
   it('stops a read whose pages say there are more without a cursor, or whose cursors go round', async () => {
     const noCursor = await server((req, res) =>
-      req.headers.authorization === `Bearer ${SECRET}` ? send(res, { object: 'list', results: [page(1)], next_cursor: null, has_more: true }) : undefined
+      req.headers.authorization === `Bearer ${SECRET}`
+        ? send(res, { object: 'list', results: [page(1)], next_cursor: null, has_more: true })
+        : undefined
     );
     expect(await run(noCursor.origin)).toMatchObject({ ok: false, code: 'invalid' });
     const circle = await server((_req, res) => send(res, { object: 'list', results: [page(1)], next_cursor: 'again', has_more: true }));
@@ -301,7 +309,9 @@ describe('a Notion data source', () => {
       send(res, { object: 'list', results: [page(1)], next_cursor: null, has_more: false, request_status: { type: 'incomplete' } })
     );
     expect(await run(cut.origin)).toMatchObject({ ok: false, code: 'failed' });
-    const unnamed = await server((_req, res) => send(res, { object: 'list', results: [{ object: 'page' }], next_cursor: null, has_more: false }));
+    const unnamed = await server((_req, res) =>
+      send(res, { object: 'list', results: [{ object: 'page' }], next_cursor: null, has_more: false })
+    );
     expect(await run(unnamed.origin)).toMatchObject({ ok: false, code: 'invalid', detail: 'Notion sent a page with no ID' });
   });
 });

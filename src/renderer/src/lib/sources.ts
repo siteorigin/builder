@@ -570,7 +570,8 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       // Saved as Notion's API takes it, however it was pasted (without hyphens, or as Notion copies it).
       if (!f.dataSourceId.trim()) break;
       const id = notionDataSourceId(f.dataSourceId);
-      if (!id) return 'The data source ID is not one Notion gives: in Notion, open the database’s ••• menu, then Manage data sources, and copy its ID.';
+      if (!id)
+        return 'The data source ID is not one Notion gives: in Notion, open the database’s ••• menu, then Manage data sources, and copy its ID.';
       config.dataSourceId = id;
       break;
     }

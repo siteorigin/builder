@@ -231,7 +231,8 @@ export const notion: SourceAdapter = {
       if (more !== true && more !== false) throw new AdapterError('invalid', 'Notion’s reply does not say whether it has more pages');
       if (!more) return out;
       const next = body.next_cursor;
-      if (typeof next !== 'string' || !next) throw new AdapterError('invalid', 'Notion says it has more pages but gives no cursor for the next');
+      if (typeof next !== 'string' || !next)
+        throw new AdapterError('invalid', 'Notion says it has more pages but gives no cursor for the next');
       if (seen.has(next)) throw new AdapterError('invalid', 'its pages go round in a circle');
       seen.add(next);
       cursor = next;

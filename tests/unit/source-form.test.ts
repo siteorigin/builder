@@ -260,7 +260,10 @@ describe('the Connect dialog’s settings', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
     const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
-    const draft = sourceDraft({ ...form, adapter: 'notion', dataSourceId: ` collection://${id.replace(/-/g, '').toUpperCase()} `, token: 'notion-token' }, 'team');
+    const draft = sourceDraft(
+      { ...form, adapter: 'notion', dataSourceId: ` collection://${id.replace(/-/g, '').toUpperCase()} `, token: 'notion-token' },
+      'team'
+    );
     expect(draft).toMatchObject({ adapter: 'notion', config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } } });
     if (typeof draft === 'string') return;
     const { sourceId, ...rest } = draft;
