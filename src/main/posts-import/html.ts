@@ -1139,7 +1139,7 @@ function withoutPictures(nodes: RichDomNode[], lifted: RichDomNode[]): RichDomNo
   let pictureLine = false;
   for (const n of nodes) {
     if (typeof n === 'string') {
-      if (/[^ \t\r\n\f]/.test(n)) (words = true), (pictureLine = false);
+      if (/[^ \t\r\n\f]/.test(n)) ((words = true), (pictureLine = false));
       out.push(n);
     } else if (n.image) {
       lifted.push(n);
@@ -1151,7 +1151,7 @@ function withoutPictures(nodes: RichDomNode[], lifted: RichDomNode[]): RichDomNo
       const before = lifted.length;
       const inner = withoutPictures(n.children, lifted);
       // Words within it go on this line; a picture alone within it (a linked photo) is one as any other.
-      if (/[^ \t\r\n\f]/.test(textOfDom({ ...n, children: inner }))) (words = true), (pictureLine = false);
+      if (/[^ \t\r\n\f]/.test(textOfDom({ ...n, children: inner }))) ((words = true), (pictureLine = false));
       else if (lifted.length > before && !words) pictureLine = true;
       out.push({ ...n, children: inner });
     }

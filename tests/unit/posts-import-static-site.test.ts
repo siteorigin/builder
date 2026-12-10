@@ -5,7 +5,18 @@
  * as one batch the engine accepts. Nothing in the folder changes, and what can't come is said.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
@@ -544,7 +555,19 @@ describe('pictures inside a page’s tables (#5300)', () => {
     const cat = source.media.find((m) => m.ref === 'images/cat.jpg')!;
     expect(ann).toMatchObject({ path: join(root, 'images', 'ann.jpg') });
     expect(bob).toMatchObject({ problem: 'it is not in the chosen folder' });
-    expect(page.body.map((b) => b.type)).toEqual(['h2', 'table', 'image', 'image', 'image', 'image', 'image', 'table', 'image', 'image', 'p']);
+    expect(page.body.map((b) => b.type)).toEqual([
+      'h2',
+      'table',
+      'image',
+      'image',
+      'image',
+      'image',
+      'image',
+      'table',
+      'image',
+      'image',
+      'p'
+    ]);
     expect(page.body.filter((b) => b.type === 'image')).toEqual([
       { type: 'image', assetId: ann.key, alt: 'Ann' },
       { type: 'image', assetId: bob.key, alt: 'Bob' },
