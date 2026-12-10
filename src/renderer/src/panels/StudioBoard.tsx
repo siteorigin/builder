@@ -46,8 +46,6 @@ import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom'
 
 /** The narrowest a frame is drawn on screen. */
 const MIN_CARD = 180;
-/** A grid's least card at Fit all: smaller than a row's, so every column of a bounded grid fits a narrow board. */
-const MIN_GRID_CARD = 64;
 /** The smallest scale a frame is drawn at, so its words stay readable: fewer frames to a row rather than smaller ones. */
 const MIN_SCALE = 0.3;
 /** The room between frames, and round them. */
@@ -221,13 +219,14 @@ export function StudioBoard({
   const grid = board.grid;
   const inner = Math.max(MIN_CARD, size.w - GAP * 2);
   // Fitted ("Fit all"): in rows, as many frames to a row as stay readable, all one width, the row's split evenly; in a
-  // grid, every column across the board's width, after the rows' names. Never wider than the editor's width drawn at
-  // full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
+  // grid, every column across the board's width, after the rows' names, but never below that same readable width
+  // (#5237): a grid wider than the board scrolls sideways under its sticky names instead. Never wider than the editor's
+  // width drawn at full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
   // frames scroll as one, both ways, so the same part of each option stays side by side.
   const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
   const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
   const across = grid ? inner - ROW_HEAD - GAP : inner;
-  const fitCard = Math.min(viewport, Math.max(grid ? MIN_GRID_CARD : MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
+  const fitCard = Math.min(viewport, Math.max(grid ? least : MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
   const fitScale = Math.min(1, fitCard / viewport);
   const card = zoom === 'fit' ? fitCard : Math.round(viewport * zoom);
   const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));

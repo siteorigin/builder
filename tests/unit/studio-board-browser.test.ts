@@ -289,6 +289,26 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.evaluate('window.store.getState().variantStyle')).toBeNull();
   });
 
+  it('keeps a grid’s frames readable at Fit all on a narrow board, each cell named for the eye by its headers (#5237)', async () => {
+    await open();
+    // A board as narrow as one between the Layers and Inspector panels: every column squeezed across it would draw a
+    // 1280 px frame at a sixth of its size.
+    await page.evaluate(`document.querySelector('#root > div').style.width = '600px'`);
+    await page.getByRole('radio', { name: 'Grid' }).click();
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    for (const i of [3, 4, 5, 6, 7, 8]) await answer(i);
+    const scales = () =>
+      page.evaluate<number[]>(
+        `[...document.querySelectorAll('[data-studio-board-option] iframe')].map((el) => Number(/scale\\(([\\d.]+)\\)/.exec(el.style.transform)?.[1] ?? 0))`
+      );
+    await expect.poll(async () => (await scales()).length).toBe(6);
+    await expect.poll(async () => Math.min(...(await scales()))).toBeGreaterThanOrEqual(0.3);
+    // The row's name is on its left and the column's over it: the cell's button shows neither again, and still says both.
+    const cell = page.getByRole('button', { name: /^Show Soft, Large on the canvas/ });
+    expect((await cell.textContent())?.trim()).toBe('');
+    expect(await page.getByRole('button', { name: /^Soft, Medium, on the canvas now/ }).textContent()).toBe('On canvas');
+  });
+
   it('keeps focus on the board when the frame it was on goes (#4534)', async () => {
     await open();
     await page.getByRole('radio', { name: 'Grid' }).click();
