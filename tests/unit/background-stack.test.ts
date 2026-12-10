@@ -111,9 +111,9 @@ describe('a background stack', () => {
     ).toMatch(/attachment/);
     expect(validateStyleValue('backgroundImage', { layers: [{ type: 'color', color: 'red', clip: 'text' }] } as never)).toMatch(/clip/);
     expect(
-      validateStyleValue('backgroundImage', { layers: Array.from({ length: 8 }, () => ({ type: 'color', color: 'red' })) })
+      validateStyleValue('backgroundImage', { layers: Array.from({ length: 8 }, () => ({ type: 'color' as const, color: 'red' })) })
     ).toBeNull();
-    expect(validateStyleValue('backgroundImage', { layers: Array.from({ length: 9 }, () => ({ type: 'color', color: 'red' })) })).toMatch(
+    expect(validateStyleValue('backgroundImage', { layers: Array.from({ length: 9 }, () => ({ type: 'color' as const, color: 'red' })) })).toMatch(
       /at most 8/
     );
     // A layer's mistake names its place in the stack.
