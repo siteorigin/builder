@@ -1390,7 +1390,8 @@ const orchestratorDeps = {
 } as {
   adapter: (
     signal?: AbortSignal,
-    want?: Recipient | null
+    want?: Recipient | null,
+    pinned?: boolean
   ) => Promise<
     | { adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string }
     | { error: string; repair?: 'settings' | 'key' }
