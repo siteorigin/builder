@@ -627,7 +627,7 @@ export const IPC = {
     str,
     strings,
     opt(oneOf('skip', 'update')),
-    opt(bool),
+    opt(either(bool, oneOf('replace'))),
     opt(strings),
     opt(strings),
     opt(postImportChoices)

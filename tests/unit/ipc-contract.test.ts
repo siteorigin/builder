@@ -124,6 +124,10 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1, 2]) }]])).toHaveLength(1);
     expect(checkIpcArgs('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1, 2]) }], 'assets'])).toHaveLength(2);
     expect(checkIpcArgs('app:info', [])).toEqual([]);
+    // The old front page in place of Home's sections (#5311), or below them, or a page of its own.
+    for (const intoHome of ['replace', true, false])
+      expect(checkIpcArgs('project:refreshPostImport', ['r1', 'w1', [], undefined, intoHome])[4]).toBe(intoHome);
+    expect(() => checkIpcArgs('project:refreshPostImport', ['r1', 'w1', [], undefined, 'append'])).toThrow(IpcPayloadError);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(

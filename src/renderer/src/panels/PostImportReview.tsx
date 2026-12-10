@@ -471,6 +471,8 @@ export function PostImportReviewModal({
   // Where each page of its own came in, by its old address: kept when a choice puts it at that address instead, so
   // the way back still says what it costs.
   const landed = useRef(new Map<string, string>());
+  // Where the old front page went in the last review that showed it: kept while one shows none (homeChoice).
+  const lastHomeChoice = useRef<PostImportIntoHome>(false);
   const downloadRef = useRef<HTMLButtonElement>(null);
   // Downloaded, the button that had focus is gone: focus goes to what came of it.
   const downloadedRef = useRef<HTMLElement | null>(null);
@@ -695,8 +697,16 @@ export function PostImportReviewModal({
       ))}
     </ul>
   );
-  // Where the old front page goes as this review has it (#2155, #5311): a page of its own, below Home's sections, or in their place.
-  const homeChoice: PostImportIntoHome = preview.frontPage?.into ? (preview.frontPage.replace ? 'replace' : true) : false;
+  // Where the old front page goes as this review has it (#2155, #5311): a page of its own, below Home's sections, or in
+  // their place. A review of the old site's settings alone (#3705) shows no front page, and keeps the choice made before.
+  const homeChoice: PostImportIntoHome = preview.frontPage
+    ? preview.frontPage.into
+      ? preview.frontPage.replace
+        ? 'replace'
+        : true
+      : false
+    : lastHomeChoice.current;
+  if (preview.frontPage) lastHomeChoice.current = homeChoice;
   /**
    * Update the review with the post types ticked, and the old front page on Home or not, from what was read of the
    * export (#3699): its review takes this one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing

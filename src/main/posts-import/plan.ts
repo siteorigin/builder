@@ -1224,6 +1224,26 @@ export function planPostImport(
   // The old site's front page can fill the Home page (#2155): a new one, published, wherever the old site was installed
   // and the website is published (#4102), while no other imported page has filled Home, and Home holds no section a later update would take for the import's.
   const homePage = state.pages[state.site.homePageId];
+  // The front page's text as the page would have it, read once for each page that may be it.
+  const frontTexts = new Map<string, ReturnType<typeof planPageText>>();
+  const frontText = (p: (typeof sourcePages)[number]) => {
+    let t = frontTexts.get(p.key);
+    if (!t) {
+      t = planPageText(
+        p,
+        pageIds,
+        entryIds,
+        [],
+        gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
+        false,
+        widgetPlacer(state, p, media, [], picturesIn),
+        null,
+        blocksAsText(p)
+      );
+      frontTexts.set(p.key, t);
+    }
+    return t;
+  };
   const front =
     homePage &&
     !homePage.importedFrom &&
@@ -1231,32 +1251,21 @@ export function planPostImport(
     ![...pageIds.values()].includes(homePage.id) &&
     !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
       ? sourcePages.find(
-          (p) =>
-            p.frontPage &&
-            !p.draft &&
-            !p.unread &&
-            !pagesHere.has(p.key) &&
-            wordpressId(p) &&
-            p.oldPath &&
-            !planPageText(
-              p,
-              pageIds,
-              entryIds,
-              [],
-              gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
-              false,
-              widgetPlacer(state, p, media, [], picturesIn),
-              null,
-              blocksAsText(p)
-            ).cut
+          (p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && !frontText(p).cut
         )
       : undefined;
+  // Whether it brings anything to the page: text, pictures or widgets (a body of shortcodes alone, say, brings none).
+  const frontFills = !!front && (frontText(front).sections.some((s) => s.length > 0) || frontText(front).widgets.length > 0);
   const intoHome = opts.frontPage ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
-  // Its text can take the place of Home's sections rather than go below them (#5311): while Home has sections, none of
-  // them locked, and no link leads to one of them (it would lose its place once they go).
+  // Its text can take the place of Home's sections rather than go below them (#5311): while it brings something to put
+  // there, Home has sections, none of them locked, and no link leads to one of them (it would lose its place once they go).
   const homeReplaceable =
-    !!front && homePage!.rootIds.length > 0 && !hasLocks(homePage) && !pageLinkUses(state, homePage!.id).some((u) => !!u.link.anchor);
+    !!front &&
+    frontFills &&
+    homePage!.rootIds.length > 0 &&
+    !hasLocks(homePage) &&
+    !pageLinkUses(state, homePage!.id).some((u) => !!u.link.anchor);
   const homeReplaced = intoHome && opts.frontPage === 'replace' && homeReplaceable ? [...homePage!.rootIds] : undefined;
   // The sections Home keeps under the import.
   const homeKept = homeReplaced ? 0 : (homePage?.rootIds.length ?? 0);
@@ -4332,13 +4341,14 @@ export function planOperations(
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };
     if (p.intoHome) {
-      // In place of Home's sections (#5311), what the page said of them goes with them, as a starter page's does.
+      // In place of Home's sections (#5311), what the page told search engines goes with them: only the import's own
+      // search settings stand.
       ops.push({
         type: 'page.update',
         pageId: p.pageId,
         title: p.title,
         importedFrom: p.intoHome.importedFrom,
-        ...(p.intoHome.removes ? { description: '' } : {}),
+        ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false } : {}),
         ...seo
       } as EditOperation);
       for (const nodeId of p.intoHome.removes ?? [])
