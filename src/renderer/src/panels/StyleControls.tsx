@@ -1521,7 +1521,7 @@ export function StyleControls({
                     easing: typeof easing === 'string' ? easing : undefined
                   }}
                   describedBy={lines.length ? sourceId : undefined}
-                  onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+                  onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
                 />
               );
             })()

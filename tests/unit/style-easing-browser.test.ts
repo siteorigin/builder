@@ -25,16 +25,20 @@ const ENTRY = [
   'const state = window.__project;',
   "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state } });",
   'window.sets = [];',
+  'window.revs = [];',
   'window.previews = [];',
   'window.ends = [];',
   'function Host() {',
   '  const [styles, setStyles] = useState(window.__styles);',
-  '  const onSet = (prop, value) => {',
+  '  window.restyle = setStyles;',
+  '  const onSet = (prop, value, rev) => {',
   '    window.sets.push([prop, value]);',
+  '    window.revs.push(rev);',
   '    const apply = () => setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   // A slow project takes a while to save, as a real one can.
   '    if (!window.slow) return apply();',
-  '    return new Promise((done) => setTimeout(() => { apply(); done(undefined); }, window.slow));',
+  '    window.saving = (window.saving ?? 0) + 1;',
+  '    return new Promise((done) => setTimeout(() => { apply(); done(undefined); window.saving--; }, window.slow));',
   '  };',
   '  const onPreview = (prop, value) => (value === null ? window.ends.push(prop) : window.previews.push([prop, value]));',
   "  return h(StyleControls, { styles, inherited: window.__inherited, allowed: ['transitionEasing', 'transitionDuration'], tokens: window.__theme.tokens, onSet, onPreview });",
@@ -337,5 +341,143 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     expect(easing).toMatch(/^linear\((?:[^,]+,){30,}/);
     await page.getByRole('button', { name: 'Snappy spring' }).click();
     await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring-snappy']]);
+  });
+
+  it('tunes a spring with Damping and Frequency, redrawing it live and saving once let go (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring-bouncy', transitionDuration: 400 } });
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    const frequency = page.getByRole('slider', { name: 'Easing spring frequency' });
+    expect(await damping.inputValue()).toBe('0.3');
+    expect(await frequency.inputValue()).toBe('17');
+    const curve = () => page.locator('.easing-graph .easing-curve').getAttribute('d');
+    const keyframe = () =>
+      page.evaluate<string>(`document.querySelector('.easing-runner').getAnimations()[0].effect.getKeyframes()[0].easing`);
+    const before = await curve();
+    // Held down, the curve and the preview change at once, and nothing is saved yet.
+    await damping.focus();
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(curve).not.toBe(before);
+    expect(await keyframe()).toMatch(/^linear\(/);
+    expect(await sets()).toEqual([]);
+    // Let go, it is saved once, as the spring it now is.
+    await page.keyboard.up('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.31, 17)']]);
+    await expect.poll(() => toggle().getAttribute('aria-label')).toBe('Easing: spring(0.31, 17)');
+    // Frequency dragged with a pointer: saved once, as the pointer is released.
+    const box = (await frequency.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 4 });
+    expect((await sets()).length).toBe(1);
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 4);
+    await page.mouse.up();
+    await expect.poll(() => sets().then((s) => s.length)).toBe(2);
+    expect((await sets())[1][1]).toMatch(/^spring\(0\.31, (3\d|40)(\.\d+)?\)$/);
+  });
+
+  it('calls a spring change off with Escape while a key holds it, and ends a change only when the moving key is let go (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring(0.4, 14)', transitionDuration: 400 } });
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    await damping.focus();
+    // Escape while the key is held: the change goes, the popover stays, and the key let go saves nothing.
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(() => damping.inputValue()).toBe('0.41');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => damping.inputValue()).toBe('0.4');
+    // The key still held repeats: the change called off stays off.
+    await page.keyboard.down('ArrowRight');
+    expect(await damping.inputValue()).toBe('0.4');
+    await page.keyboard.up('ArrowRight');
+    expect(await dialog().count()).toBe(1);
+    expect(await sets()).toEqual([]);
+    // A modifier let go first does not end it; the arrow let go does, saved against the revision it started from.
+    await page.keyboard.down('Shift');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.up('Shift');
+    expect(await sets()).toEqual([]);
+    await page.keyboard.up('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.41, 14)']]);
+    expect(await page.evaluate<unknown[]>('window.revs')).toEqual([1]);
+  });
+
+  it('calls off a spring change held while another window saves the easing, so it never saves over it (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring(0.4, 14)', transitionDuration: 400 } });
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    await damping.focus();
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(() => damping.inputValue()).toBe('0.41');
+    await page.evaluate(`window.restyle({ base: { transitionEasing: 'spring(0.6, 20)', transitionDuration: 400 } })`);
+    await expect.poll(() => damping.inputValue()).toBe('0.6');
+    await page.keyboard.down('ArrowRight');
+    expect(await damping.inputValue()).toBe('0.6');
+    await page.keyboard.up('ArrowRight');
+    expect(await sets()).toEqual([]);
+    // A new press starts a new change, from the spring now saved.
+    await damping.press('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.61, 20)']]);
+  });
+
+  it('starts no spring change while its last save is on its way, and gives way to CSS typed (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring(0.4, 14)', transitionDuration: 400 } });
+    await page.evaluate('window.slow = 600');
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    const frequency = page.getByRole('slider', { name: 'Easing spring frequency' });
+    await damping.press('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.41, 14)']]);
+    // The save is still on its way: Frequency stays where it is, and nothing more is sent.
+    await frequency.press('ArrowRight');
+    expect(await frequency.inputValue()).toBe('14');
+    await expect.poll(() => page.evaluate<number>('window.saving'), { timeout: 3000 }).toBe(0);
+    await frequency.press('ArrowRight');
+    await expect
+      .poll(() => sets())
+      .toEqual([
+        ['transitionEasing', 'spring(0.41, 14)'],
+        ['transitionEasing', 'spring(0.41, 14.1)']
+      ]);
+    await expect.poll(() => page.evaluate<number>('window.saving'), { timeout: 3000 }).toBe(0);
+    // A spring that would not settle, then CSS typed: the CSS is saved, and the spring's problem goes with its draft.
+    await page.evaluate('window.slow = 0');
+    await frequency.press('Home');
+    const problem = page.getByRole('status').filter({ hasText: 'still moving' });
+    await expect.poll(() => problem.count()).toBe(1);
+    const css = page.getByLabel('Easing CSS value', { exact: true });
+    await css.fill('spring(0.5, 12)');
+    await css.press('Enter');
+    await expect.poll(() => problem.count()).toBe(0);
+    await expect.poll(() => frequency.inputValue()).toBe('12');
+    expect((await sets()).at(-1)).toEqual(['transitionEasing', 'spring(0.5, 12)']);
+    expect((await sets()).length).toBe(3);
+  });
+
+  it('draws a spring that would not settle without saving it, until it is moved back or Escape puts it back (#5374)', async () => {
+    await open({ base: { transitionDuration: 400 } }, { base: { transitionEasing: 'spring(0.4, 14)' } });
+    expect(await toggle().getAttribute('aria-label')).toMatch(/^Easing: spring\(0\.4, 14\)/);
+    await toggle().click();
+    // Shown through from the style under it, tuned like one of its own.
+    const frequency = page.getByRole('slider', { name: 'Easing spring frequency' });
+    expect(await frequency.inputValue()).toBe('14');
+    await frequency.focus();
+    await page.keyboard.press('Home');
+    const problem = page.getByRole('status').filter({ hasText: 'still moving' });
+    await expect.poll(() => problem.count()).toBe(1);
+    expect(await problem.textContent()).toContain('spring(0.4, 4)');
+    expect(await frequency.getAttribute('aria-invalid')).toBe('true');
+    expect(await sets()).toEqual([]);
+    // Escape puts the spring shown back, and leaves the popover open.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => problem.count()).toBe(0);
+    expect(await frequency.inputValue()).toBe('14');
+    expect(await dialog().count()).toBe(1);
+    expect(await sets()).toEqual([]);
+    // Moved to one that settles, it is saved here.
+    await page.keyboard.press('Home');
+    await expect.poll(() => problem.count()).toBe(1);
+    await page.keyboard.press('End');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.4, 40)']]);
   });
 });

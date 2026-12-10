@@ -5,6 +5,7 @@ import type { StyleValue } from '@shared/types';
 import {
   EASING_PRESET_GROUPS,
   EASING_Y_LIMIT,
+  SPRING_LIMITS,
   bezierCss,
   canonicalEasing,
   describeEasing,
@@ -14,7 +15,12 @@ import {
   easingSamples,
   easingNumber,
   easingRange,
-  type Bezier
+  easingSpring,
+  sampleSpring,
+  springError,
+  springText,
+  type Bezier,
+  type Spring
 } from '@shared/easing';
 import { Tooltip } from '../components/Tooltip';
 import { DraftInput, openMenus, type DraftHandle } from '../components/ui';
@@ -125,6 +131,143 @@ function EasingPreview({ css, duration, label }: { css: string; duration: number
 
 type Handle = 'p1' | 'p2';
 
+/** How far each spring slider moves an arrow key's step (Page keys move it further, as a range does). */
+const SPRING_STEP = { zeta: 0.01, omega: 0.1 } as const;
+/** The keys that move a range: letting one go ends a change made from the keyboard. */
+const RANGE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+/**
+ * A spring's Damping and Frequency: moving either redraws the graph and the preview at once, and the spring is saved
+ * once let go (a pointer released anywhere, a moving key let go, or focus leaving). A spring that would not settle is
+ * drawn but not saved, its problem said, until either is moved to one that does. Escape, a cancelled pointer or leaving
+ * the window mid-drag calls the change off, and the slider stays still until it is taken hold of again.
+ */
+function SpringFields({
+  label,
+  spring,
+  drafting,
+  resetKey,
+  cancelHandle,
+  problem,
+  problemId,
+  onDraft,
+  onRelease,
+  onCancel
+}: {
+  label: string;
+  spring: Spring;
+  /** Changes when the value shown changes from elsewhere: a change under way is called off with the draft it made. */
+  resetKey: string;
+  /** Set to this slider pair's cancel, for an Escape the popover takes while a slider is held. */
+  cancelHandle: React.MutableRefObject<(() => void) | null>;
+  /** Whether a change to the spring is shown and not yet saved. */
+  drafting: boolean;
+  problem: string | null;
+  problemId: string;
+  /** False when the change cannot start yet (a save still on its way). */
+  onDraft: (next: Spring) => boolean;
+  onRelease: () => void;
+  onCancel: () => void;
+}) {
+  const id = useId();
+  const release = useRef(onRelease);
+  release.current = onRelease;
+  const cancelled = useRef(onCancel);
+  cancelled.current = onCancel;
+  // The pointer holding a slider: its release, wherever it lands, ends the drag.
+  const held = useRef<(() => void) | null>(null);
+  // A change called off: further moves of the same drag or key are ignored until a new one starts.
+  const off = useRef(false);
+  useEffect(() => () => held.current?.(), []);
+  const cancel = () => {
+    held.current?.();
+    off.current = true;
+    cancelled.current();
+  };
+  cancelHandle.current = cancel;
+  useEffect(() => () => void (cancelHandle.current = null), [cancelHandle]);
+  // A value saved from elsewhere mid-change: the rest of that drag or held key moves nothing, so it never saves over it.
+  const firstKey = useRef(resetKey);
+  useEffect(() => {
+    if (firstKey.current === resetKey) return;
+    firstKey.current = resetKey;
+    off.current = true;
+  }, [resetKey]);
+  const hold = (down: React.PointerEvent) => {
+    held.current?.();
+    off.current = false;
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
+      if (e.type === 'pointercancel') return cancel();
+      go();
+      if (!off.current) release.current();
+    };
+    const lost = () => cancel();
+    const go = () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', lost);
+      held.current = null;
+    };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', lost);
+    held.current = go;
+  };
+  const field = (key: 'zeta' | 'omega', name: string) => {
+    const { min, max } = SPRING_LIMITS[key];
+    const value = spring[key];
+    return (
+      <div className="easing-spring-field">
+        <label className="style-piece-name" htmlFor={`${id}-${key}`}>
+          {name}
+        </label>
+        <input
+          id={`${id}-${key}`}
+          type="range"
+          className="style-transition-range"
+          min={min}
+          max={max}
+          step={SPRING_STEP[key]}
+          value={Math.min(max, Math.max(min, value))}
+          aria-label={`${label} spring ${name.toLowerCase()}`}
+          aria-valuetext={String(value)}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
+          data-testid={`easing-spring-${key}`}
+          onChange={(e) => {
+            if (off.current) return;
+            if (!onDraft({ ...spring, [key]: easingNumber(Number(e.target.value)) })) off.current = true;
+          }}
+          onPointerDown={hold}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              // Escape calls the change off, and goes no further (not closing the popover around it).
+              if (!held.current && !drafting) return;
+              e.preventDefault();
+              e.stopPropagation();
+              return cancel();
+            }
+            if (RANGE_KEYS.has(e.key) && !e.repeat && !held.current) off.current = false;
+          }}
+          // Only a moving key let go ends a change from the keyboard: a modifier let go first does not.
+          onKeyUp={(e) => held.current || !RANGE_KEYS.has(e.key) || off.current || release.current()}
+          onBlur={() => held.current || release.current()}
+        />
+        <span className="easing-spring-value muted" aria-hidden="true">
+          {value}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="easing-spring" role="group" aria-label={`${label} spring`}>
+      {field('zeta', 'Damping')}
+      {field('omega', 'Frequency')}
+    </div>
+  );
+}
+
 /**
  * The Easing style (#4524): a row naming the easing with a drawing of its curve, which opens a popover of preset curves
  * by family beside a graph of the curve with its two control points to drag (or move with the arrow keys), a dot run
@@ -194,7 +337,7 @@ export function EasingControl({
       if (!inFlight.current && (!saved || latestRevision.current !== sentAt)) setPending(null);
     };
     void Promise.resolve(onSet(next, expectedRevision)).then(
-      (r) => settle(r !== null),
+      (r) => settle(r !== null && r !== false),
       () => settle(false)
     );
   };
@@ -268,10 +411,16 @@ function EasingPopover({
   const box = useRef<HTMLDivElement>(null);
   const pad = useRef<HTMLDivElement>(null);
   const field = useRef<DraftHandle | null>(null);
+  // A spring being tuned, not yet saved: drawn and previewed as it is, saved once its slider is let go.
+  const [springDraft, setSpringDraft] = useState<Spring | null>(null);
+  const springDraftRef = useRef(springDraft);
+  springDraftRef.current = springDraft;
   // A curve chosen here (a preset, a nudge, a drag) is newer than any CSS typed and not yet saved: that text is settled
   // first, so a save of it waiting behind another is never sent after this choice and kept as a conflict with it.
   const commit = (next: string | null, expectedRevision?: number) => {
     field.current?.discard();
+    springDraftRef.current = null;
+    setSpringDraft(null);
     save(next, expectedRevision);
   };
   const close = useRef(onClose);
@@ -284,8 +433,40 @@ function EasingPopover({
   const saved = easingCurve(set ? own : under) ?? (set ? null : easingCurve('ease'));
   const [draft, setDraft] = useState<Bezier | null>(null);
   const points = draft ?? saved;
+  const savedSpring = easingSpring(set ? own : under);
+  const tuning = springDraft ?? savedSpring;
+  const springProblem = springDraft ? springError(springDraft) : null;
+  // A value saved or shown through anew (an undo, another window, a preset) calls off a spring being tuned.
+  const underKey = JSON.stringify(under ?? null);
+  const springCancel = useRef<(() => void) | null>(null);
+  useEffect(() => setSpringDraft(null), [savedKey, underKey]);
   // A spring is drawn through its samples, with no control points to drag.
-  const spring = draft ? null : easingSamples(set ? own : under);
+  const spring = draft ? null : springDraft ? sampleSpring(springDraft) : easingSamples(set ? own : under);
+  // The revision a spring being tuned started from: its save is made only to the project as it was then.
+  const springBase = useRef<number | undefined>(undefined);
+  /** A spring moved: the change starts only from the project as saved, never while a save of this control's is on its way. */
+  const draftSpring = (next: Spring) => {
+    if (!springDraftRef.current) {
+      if (sending()) return false;
+      springBase.current = revision;
+    }
+    springDraftRef.current = next;
+    setSpringDraft(next);
+    return true;
+  };
+  /** A spring let go is saved when it settles and differs from the one saved; one that would not settle waits. */
+  const releaseSpring = () => {
+    const next = springDraftRef.current;
+    if (!next || springError(next)) return;
+    springDraftRef.current = null;
+    setSpringDraft(null);
+    if (savedSpring && springText(next) === springText(savedSpring)) return;
+    commit(springText(next), springBase.current);
+  };
+  const cancelSpring = () => {
+    springDraftRef.current = null;
+    setSpringDraft(null);
+  };
   // The range the graph is drawn in, held still while a point is dragged so the point stays under the pointer.
   const [held, setHeld] = useState<{ low: number; high: number } | null>(null);
   const [active, setActive] = useState<Handle | null>(null);
@@ -390,6 +571,13 @@ function EasingPopover({
     const escape = (e: KeyboardEvent) => {
       // A held key repeating after it called a drag off never closes the popover too.
       if (e.key !== 'Escape' || e.repeat || gesture.current) return;
+      // A spring being tuned goes back to the one saved first.
+      if (springDraftRef.current) {
+        e.preventDefault();
+        if (springCancel.current) return springCancel.current();
+        springDraftRef.current = null;
+        return setSpringDraft(null);
+      }
       // A field refusing what was typed takes its own Escape, putting the saved text back; with focus gone from it, the
       // first Escape goes back to it.
       if (e.target instanceof HTMLInputElement && e.target.getAttribute('aria-invalid') === 'true') return;
@@ -523,8 +711,13 @@ function EasingPopover({
   const H = 100;
   const sx = (v: number) => v * W;
   const sy = (v: number) => H - ((v - range.low) / (range.high - range.low)) * H;
-  const css = spring ? String(set ? own : under) : points ? bezierCss(points) : null;
-  const previewCss = draft ? bezierCss(draft) : (easingCss(set ? own : under) ?? 'ease');
+  const css = springDraft ? springText(springDraft) : spring ? String(set ? own : under) : points ? bezierCss(points) : null;
+  const previewCss = draft
+    ? bezierCss(draft)
+    : spring && springDraft
+      ? `linear(${spring.join(', ')})`
+      : (easingCss(set ? own : under) ?? 'ease');
+  const springProblemId = `${id}-spring-problem`;
   const pct = (v: number, axis: 'x' | 'y') => `${axis === 'x' ? sx(v) : sy(v)}%`;
 
   return createPortal(
@@ -631,9 +824,31 @@ function EasingPopover({
             {set && !points
               ? 'The easing saved here can’t be drawn. Choose a preset, or correct its CSS below.'
               : spring
-                ? 'A spring has no control points. Choose a curve preset to edit one.'
+                ? 'Tune the spring with Damping and Frequency, or choose a curve preset to drag control points.'
                 : 'Drag a point, or move it with the arrow keys (Shift for bigger steps). Escape cancels a drag.'}
           </p>
+          {tuning && !draft && (
+            <SpringFields
+              label={label}
+              spring={tuning}
+              drafting={!!springDraft}
+              resetKey={`${savedKey} ${underKey}`}
+              cancelHandle={springCancel}
+              problem={springProblem}
+              problemId={springProblemId}
+              onDraft={draftSpring}
+              onRelease={releaseSpring}
+              onCancel={cancelSpring}
+            />
+          )}
+          {/* Always there, so the problem is announced as it is filled in. */}
+          <div className={springProblem ? 'field-error style-custom-error' : 'sr-only'} id={springProblemId} role="status">
+            {springProblem && (
+              <>
+                {springProblem} <span className="field-saved">Not saved.</span>
+              </>
+            )}
+          </div>
           <EasingPreview css={previewCss} duration={duration} label={label} />
         </div>
       </div>
@@ -649,6 +864,9 @@ function EasingPopover({
         onProblem={(p) => setProblem(p?.message ?? null)}
         handle={field}
         onCommit={(t) => {
+          // CSS typed and accepted is the newest choice: a spring being tuned gives way to it.
+          springDraftRef.current = null;
+          setSpringDraft(null);
           if (!t.trim()) return void save(null, undefined, true);
           const next = canonicalEasing(t);
           if (next === null) return false;
