@@ -58,6 +58,23 @@ async function editText(editId: string, node = 'title') {
 const ends = async () =>
   (await flushed()).filter((m) => ['textCancel', 'textCommit', 'editLeftByKey'].includes(m.type)).map((m) => [m.type, m.payload.editId]);
 
+/**
+ * The page renders the heading afresh, as a hot update does, showing `words`, or (`never`) takes it away. `before` runs
+ * in the page first, in the same task.
+ */
+const rerender = (words: string, { never = false, before = '' } = {}) =>
+  frame.evaluate(`(() => {
+    ${before};
+    const fresh = document.createElement('h1');
+    fresh.setAttribute('data-so-node', 'title');
+    fresh.setAttribute('data-so-ctx', 'page:p');
+    // As Svelte renders a line of text: its words, then the empty text node that marks its place.
+    fresh.append(${JSON.stringify(words)}, '');
+    const old = document.querySelector('[data-so-node="title"]');
+    if (${never}) return old.remove();
+    old.replaceWith(fresh);
+  })()`);
+
 describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports it', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -194,5 +211,180 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     expect(await ends()).toEqual([['textCancel', 'e-first']]);
     await post('commitTextEdit', {});
     await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+  });
+
+  it('says a press ended an edit, so a press on other text can carry the editing there (#5297)', async () => {
+    type Pick = Sent & { payload: { hit?: string; fromEdit?: unknown } };
+    const picks = async () => (await flushed()).filter((m) => m.type === 'select') as Pick[];
+    // A press on other text while the heading is edited: the heading's edit ends first, and the pick says it ended one.
+    await editText('e-hop');
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const sent = await flushed();
+    expect(sent.filter((m) => ['textCommit', 'select'].includes(m.type)).map((m) => m.type)).toEqual(['textCommit', 'select']);
+    const [hop] = sent.filter((m) => m.type === 'select') as Pick[];
+    expect([hop.payload.chain?.[0]?.node, hop.payload.pointer, hop.payload.fromEdit]).toEqual(['copy', true, true]);
+    expect(typeof hop.payload.hit).toBe('string');
+    // The editor begins the pressed text's edit for that press: the caret lands where it was pressed, with the keyboard.
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-hopped', hit: hop.payload.hit });
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('copy');
+    await page.keyboard.type('X ');
+    expect(await frame.locator('[data-so-node="copy"]').innerText()).toMatch(/^X Some words/);
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+    // A press with no edit open says nothing of one.
+    await reset();
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    expect((await picks()).map((m) => [m.payload.chain?.[0]?.node, m.payload.fromEdit])).toEqual([['copy', undefined]]);
+  });
+
+  it('leaves the keyboard on a link the author went to before a held press was answered (#5297)', async () => {
+    await editText('e-held');
+    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [hop] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    // The editor held the press for a save; meanwhile the author took the keyboard to the header's link.
+    await frame.evaluate(`document.querySelector('[data-so-node="about"]').focus()`);
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-late', hit: hop.payload.hit });
+    await expect
+      .poll(async () =>
+        (await flushed())
+          .filter((m) => m.type === 'textCancel')
+          .map((m) => [(m.payload as { editId?: unknown }).editId, (m.payload as { reason?: unknown }).reason])
+      )
+      .toEqual([['e-late', 'keyboard']]);
+    expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+    expect(await focused()).toBe('about');
+    // Nor after the author went to a link inside the pressed text itself.
+    const plain = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"] p').innerHTML`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="copy"] p').insertAdjacentHTML('beforeend', ' <a data-so-test="inner" href="/x">more</a>')`
+    );
+    await editText('e-held-2');
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [inside] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    await frame.evaluate(`document.querySelector('[data-so-test="inner"]').focus()`);
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-late-2', hit: inside.payload.hit });
+    await expect
+      .poll(async () => (await flushed()).filter((m) => m.type === 'textCancel').map((m) => (m.payload as { editId?: unknown }).editId))
+      .toEqual(['e-late-2']);
+    expect(await frame.evaluate<string | null>(`document.activeElement.getAttribute('data-so-test')`)).toBe('inner');
+    await frame.evaluate(`(() => {
+      document.querySelector('[data-so-node="copy"] p').innerHTML = ${JSON.stringify(plain)};
+      document.querySelector('[data-so-node="about"]').focus();
+    })()`);
+    // A press made with the keyboard already on the link (the press never moves it) still begins the edit it asks for.
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-there', hit: press.payload.hit });
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('copy');
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+  });
+
+  it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-carry');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('ab');
+    await page.keyboard.press('ArrowLeft');
+    await rerender(words);
+    // The new heading takes the typing, with what was typed and the caret where it was: nothing is handed back.
+    await expect.poll(() => title.getAttribute('contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('title');
+    expect(await title.innerText()).toBe(`${words}ab`);
+    await page.keyboard.type('X');
+    expect(await title.innerText()).toBe(`${words}aXb`);
+    expect(await ends()).toEqual([]);
+    // An update that changed the heading's own words ends the edit, handing back what was typed to be checked.
+    await rerender('Another hero');
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(
+      commits.map((m) => [
+        m.payload.editId,
+        (m.payload as { detached?: unknown; text?: unknown }).detached,
+        (m.payload as { text?: unknown }).text
+      ])
+    ).toEqual([['e-carry', true, `${words}aXb`]]);
+  });
+
+  it('ends an edit when an update renders its words again with other spacing (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-space');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('c');
+    // The same words to read, not to measure the caret in: the edit is handed back to be checked, as before.
+    await rerender(`  ${words}`);
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-space', true]]);
+    await rerender(words);
+  });
+
+  it('leaves the keyboard where it went as an update renders the text again (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-left');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('c');
+    // The keyboard moves to the header's link as the update renders the heading again, as it was: the edit ends, its
+    // words handed back, and the keyboard stays on the link.
+    await rerender(words, { before: `document.querySelector('[data-so-node="about"]').focus()` });
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(
+      commits.map((m) => [
+        m.payload.editId,
+        (m.payload as { detached?: unknown; text?: unknown }).detached,
+        (m.payload as { text?: unknown }).text
+      ])
+    ).toEqual([['e-left', true, `${words}c`]]);
+    expect(await focused()).toBe('about');
+  });
+
+  it('ends an edit whose text the page takes away and never shows again, handing back what was typed (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-gone');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('d');
+    await rerender(words, { never: true });
+    await expect
+      .poll(async () =>
+        (await flushed()).filter((m) => m.type === 'textCommit').map((m) => [m.payload.editId, (m.payload as { text?: unknown }).text])
+      )
+      .toEqual([['e-gone', `${words}d`]]);
+  });
+
+  it('ends an edit of rich text through an update that renders it again, handing back what was typed, as before (#5297)', async () => {
+    const copy = frame.locator('[data-so-node="copy"]');
+    const html = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"]').innerHTML`);
+    await editText('e-rich', 'copy');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('Z');
+    await frame.evaluate(`(() => {
+      const fresh = document.createElement('div');
+      fresh.className = 'so-rich';
+      fresh.setAttribute('data-so-node', 'copy');
+      fresh.setAttribute('data-so-ctx', 'page:p');
+      fresh.innerHTML = ${JSON.stringify(html)};
+      document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
+    })()`);
+    await expect
+      .poll(async () =>
+        (await flushed()).filter((m) => m.type === 'textCommit').map((m) => [m.payload.editId, JSON.stringify(m.payload).includes('Z')])
+      )
+      .toEqual([['e-rich', true]]);
+    expect(await copy.getAttribute('contenteditable')).toBeNull();
   });
 });

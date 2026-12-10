@@ -1673,7 +1673,8 @@ export function Canvas() {
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. `all` begins it with the
-   *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994). */
+   *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994).
+   *  Whether it was asked of the page: not while the page is about to show other text. */
   function beginTextEdit(
     ref: ElementRef,
     desc: BridgeDesc,
@@ -1681,16 +1682,16 @@ export function Canvas() {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: () => void }
-  ) {
+    opts?: { all?: boolean; fallback?: (reason?: string) => void }
+  ): boolean {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
     if (showsStudio() && studioAt.current!.revision !== getState().snapshot?.revision) {
       toast('The preview is catching up with the latest change. Try again in a moment.', 'info');
-      return;
+      return false;
     }
     // Nor is text on a page a save has not reached yet (#755): it is about to be replaced.
-    if (pageBehind()) return;
+    if (pageBehind()) return false;
     // Kept text put back carries on as the draft it was kept as.
     const editId = restore?.id ?? Math.random().toString(36).slice(2);
     editsBegun.current++;
@@ -1724,6 +1725,7 @@ export function Canvas() {
       ...(restore ? { seed: restore.seed } : {}),
       ...(opts?.all ? { all: true } : {})
     });
+    return true;
   }
   /**
    * A kept draft being put back on its element (lib/canvas-drafts): its edit begins, with the kept words in it, once the

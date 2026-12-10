@@ -223,8 +223,8 @@ export interface BridgeContext {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: () => void }
-  ) => void;
+    opts?: { all?: boolean; fallback?: (reason?: string) => void }
+  ) => boolean;
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
   endInlineEdit: (editId?: string) => void;
@@ -997,6 +997,25 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: () => forgetPressOnHeading(opening) });
             break;
           }
+          // A press on other text that ended an edit of the page's text (#5297): the editing carries on there, with the
+          // caret where the press landed and the text selected as a double-click selects it, so typing goes on with no
+          // second click. Not a press that adds to the selection, nor one held for the page to catch up once the keyboard
+          // has left the page or gone to a field on it meanwhile (the author has moved on). Should the editor or the page
+          // refuse it (a preview catching up, a later press, the text pressed gone), the keyboard goes where it goes for
+          // any press.
+          const moved = !!held && (!keyboardAt(s).frameFocused || frameTextFocus.active);
+          if (text && hit && p.fromEdit === true && !p.alt && !p.meta && !moved) {
+            selectOnPage(text.ref);
+            const panel = !held || held.right === rightSideKey(getState()) ? canvasPickPanel(getState()) : null;
+            if (panel) setState(panel);
+            const pressed = { pointer: p.pointer, picked: true, held: !!held };
+            // Refused because the author took the keyboard elsewhere on the page meanwhile: it stays there.
+            const refused = (reason?: string) => {
+              if (reason !== 'keyboard' && keyboardLeavesPage(keyboardAt(getState()), pressed)) frameRef.current?.blur();
+            };
+            if (!beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: refused })) refused();
+            break;
+          }
           const next = pick(chain, !!p.alt || !!p.meta);
           const before = JSON.stringify(s.selection ?? null);
           // A click inside one item of a section's list that selects the whole section opens that item's row in the
@@ -1250,7 +1269,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!edit) break;
           endInlineEdit(String(p.editId));
           // The page found nothing to edit where it was asked to begin: the edit goes where it was asked to instead.
-          if (!edit.started) edit.fallback?.();
+          if (!edit.started) edit.fallback?.(typeof p.reason === 'string' ? p.reason : undefined);
           // Ended with nothing to save (Escape, or the text as it was): what was kept of it goes. Kept text put back
           // whose element the page could not find stays on offer.
           if (edit.restored && !edit.started)

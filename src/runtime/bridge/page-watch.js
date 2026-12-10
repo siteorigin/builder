@@ -10,7 +10,7 @@ import { holdSelection } from './keep-in-view.js';
 import { applyOverlaysShown, overlaysRevealed, overlaysShown } from './overlays.js';
 import { hiddenWatched } from './hidden-reveal.js';
 import { drafts, revealOpened } from './reveal.js';
-import { commitEdit } from './inline-text.js';
+import { carryEdit, commitEdit } from './inline-text.js';
 import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
@@ -83,10 +83,10 @@ export function installPageWatch() {
     reconcileStandIns();
     // An element deleted before its save, rendered again by an earlier change, is taken out again before it is painted.
     reconcileDeletes();
-    // The page re-rendered the element being edited away (an update arrived): the edit is over. Text typed into it
-    // is handed to the editor as it would be on leaving it, never dropped: the editor checks it against what the
-    // update changed before it is saved, and keeps it for the author when it cannot be.
-    if (bridge.editing && (!bridge.editing.el.isConnected || markMoved(bridge.editing))) {
+    // The page re-rendered the element being edited away (an update arrived): the edit is over, unless the update left
+    // its text as it was and it carries on in the element shown in its place (carryEdit, #5297). Text typed into it is handed to the editor as it would be on leaving it, never dropped: the
+    // editor checks it against what the update changed before it is saved, and keeps it for the author when it cannot be.
+    if (bridge.editing && (!bridge.editing.el.isConnected || markMoved(bridge.editing)) && !carryEdit()) {
       // A link still being typed has nowhere to go: say so, as saving does.
       if (bridge.linkEditor) {
         closeLinkEditor(false);

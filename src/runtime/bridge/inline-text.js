@@ -127,6 +127,14 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     while (clicked && !named(clicked)) clicked = clicked.parentElement;
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
+    // A press answered late (the editor held it while the page caught up) after the author took the keyboard to a link,
+    // a button or a field on the page, the pressed text's own links included: the keyboard stays there. A press never
+    // moves the keyboard, so where it was at the press (a link Tabbed to before it, or the text whose edit the press
+    // ended) is no move of the author's.
+    const at = document.activeElement;
+    const was = hit.focusAt && hit.focusAt.deref();
+    if (hit.click && at && at !== was && at !== document.body && at !== document.documentElement)
+      return send('textCancel', { desc, editId, reason: 'keyboard' });
   }
   // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
   // before an eyebrow above it (#4948), while it still is that text inside the selection; else the first copy that
@@ -177,8 +185,14 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     copyOnly: !!copyOnly,
     before: rich ? null : plainText(el).replace(/\s+/g, ' ').trim(),
     base: editedForm(el, rich),
+    // Its words exactly as the page shows them, which a carried edit's caret is measured in (carryEdit).
+    raw: el.textContent,
     keep: !!keep,
-    composing: false
+    composing: false,
+    // The page shows this text once, as the only copy of it: an edit carries on through an update that renders it again
+    // only then (carriable), where which copy is which cannot be mistaken.
+    single: findAll(desc).length === 1 && findAll(desc)[0] === el,
+    caret: null
   };
   // Kept text put back is the element's text from here, typed over the element's own as before. Kept text the element
   // cannot take (rich text where it now shows a line of text, say) begins no edit: the editor keeps offering it.
@@ -188,18 +202,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     return send('textCancel', { desc, editId, reason: 'seed' });
   }
   if (seeded) node = null;
-  // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
-  el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
-  el.setAttribute('spellcheck', 'true');
-  // Marked text is edited inside the selection the editor outlines (a section, say): its own outline shows which of the
-  // selection's texts takes the typing (#4948). Text that is the selection itself has the selection's outline.
-  // The element's own outline comes back when the edit ends.
-  const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
-  bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
-  // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
-  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');
-  el.style.setProperty('outline-offset', inside ? '2px' : '', inside ? 'important' : '');
-  el.style.cursor = 'text';
+  takeTyping(el);
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
   stopShowing();
@@ -224,19 +227,10 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   s.removeAllRanges();
   s.addRange(range);
   showEdited(el);
-  el.addEventListener('keydown', onEditKey);
-  el.addEventListener('input', onEditInput);
-  el.addEventListener('blur', onEditBlur);
-  el.addEventListener('input', scheduleRects);
-  el.addEventListener('paste', onEditPaste);
-  el.addEventListener('drop', onEditDrop);
-  if (desc.bind) el.addEventListener('input', keepTyped);
-  if (bridge.editing.keep) {
-    checkpointAt = 0;
-    el.addEventListener('input', scheduleCheckpoint);
-    el.addEventListener('compositionstart', onEditCompositionStart);
-    el.addEventListener('compositionend', onEditCompositionEnd);
-  }
+  if (bridge.editing.keep) checkpointAt = 0;
+  listen(el, true);
+  noteCaret();
+  document.addEventListener('selectionchange', noteCaret);
   if (rich && !copyOnly) openToolbar();
   send('textEditStarted', { desc, editId });
   // Text put back is kept again at once, under this edit, and differs from what the page saved (#3768).
@@ -246,6 +240,135 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     scheduleCheckpoint();
     scheduleRects();
   }
+}
+/**
+ * Make `el`, the element being edited, take typing: rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything
+ * else is plain text. Marked text is edited inside the selection the editor outlines (a section, say): its own outline
+ * shows which of the selection's texts takes the typing (#4948). Text that is the selection itself has the selection's
+ * outline. The element's own outline comes back when the edit ends.
+ */
+function takeTyping(el) {
+  const { desc, rich } = bridge.editing;
+  el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
+  el.setAttribute('spellcheck', 'true');
+  const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
+  bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+  // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
+  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');
+  el.style.setProperty('outline-offset', inside ? '2px' : '', inside ? 'important' : '');
+  el.style.cursor = 'text';
+}
+/** The edit's own listeners on `el`, added (`on`) or taken off. */
+function listen(el, on) {
+  const { desc, keep } = bridge.editing;
+  const set = (type, fn) => (on ? el.addEventListener(type, fn) : el.removeEventListener(type, fn));
+  set('keydown', onEditKey);
+  set('input', onEditInput);
+  set('blur', onEditBlur);
+  set('input', scheduleRects);
+  set('paste', onEditPaste);
+  set('drop', onEditDrop);
+  // The caret moved by a key: selectionchange can still be on its way when an update re-renders the text.
+  set('keyup', noteCaret);
+  if (desc.bind || !on) set('input', keepTyped);
+  if (keep || !on) {
+    set('input', scheduleCheckpoint);
+    set('compositionstart', onEditCompositionStart);
+    set('compositionend', onEditCompositionEnd);
+  }
+}
+/** The text nodes inside `el`, in order. */
+function textNodes(el) {
+  const out = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n);
+  return out;
+}
+/** Whether `el` holds words alone: text, and the comments a framework marks its place with. */
+const wordsOnly = (el) => [...el.childNodes].every((n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.COMMENT_NODE);
+/**
+ * Whether an edit can carry on through an update that renders its text again (carryEdit): a line of plain text, words
+ * alone, that the page shows once. Anything else ends as the update takes it away.
+ */
+const carriable = (e) => !e.rich && e.single && wordsOnly(e.el);
+/** How many characters into the words of `el` `node` and `offset` are. */
+function charsTo(el, node, offset) {
+  const r = document.createRange();
+  r.setStart(el, 0);
+  r.setEnd(node, offset);
+  return r.toString().length;
+}
+/**
+ * Where the caret and the selection in the text being edited are, kept for carryEdit: the page forgets them with the
+ * element. Noted as they change, as typing changes them and as the text is blurred.
+ */
+function noteCaret() {
+  const e = bridge.editing;
+  const s = getSelection();
+  if (!e || !s || !s.anchorNode || !e.el.contains(s.anchorNode) || !e.el.contains(s.focusNode)) return;
+  e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
+}
+/**
+ * The page re-rendered the element being edited for an update that left its text as the edit began on it: the save of
+ * the text edited just before it, reaching the page as the author types on in the next (#5297). The edit carries on in
+ * the element the page shows in its place, with what was typed in it and the caret and the keyboard where they were.
+ * Only a line of plain text the page shows once carries on (carriable), into the same words exactly, one text node of
+ * the page's. False when it cannot carry on, and the edit ends as it did: the keyboard was elsewhere (a field, another
+ * window), the update changed this text too (what was typed is checked against it), the page shows it otherwise now, or
+ * a composition or the link field is open.
+ */
+export function carryEdit() {
+  const e = bridge.editing;
+  if (!e || e.el.isConnected || !carriable(e) || markMoved(e) || e.composing || bridge.linkEditor || bridge.toolbar) return false;
+  const at = document.activeElement;
+  if (!document.hasFocus() || (at && at !== document.body && at !== document.documentElement)) return false;
+  const all = findAll(e.desc);
+  const next = all.length === 1 ? all[0] : null;
+  if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') || next.hasAttribute('contenteditable')) return false;
+  if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
+  // The one text node of the page's that holds the words (Svelte marks its place with an empty one beside it).
+  const words = textNodes(next).filter((n) => n.length);
+  if (!wordsOnly(next) || words.length !== 1 || next.textContent !== e.raw || editedForm(next, false) !== e.base) return false;
+  // The page's own markup, which Escape and an unchanged edit leave it showing.
+  const own = next.innerHTML;
+  const outline = e.outline;
+  const spellcheck = next.getAttribute('spellcheck');
+  const cursor = [next.style.getPropertyValue('cursor'), next.style.getPropertyPriority('cursor')];
+  takeTyping(next);
+  next.focus({ preventScroll: true });
+  // Shown where it cannot take the keyboard (inside something the page made inert), or changed by the page as it took
+  // it (its markup or its marker; not how a focus style shows it): the edit ends as it would have without carrying on,
+  // and the element is as the page made it.
+  if (
+    bridge.editing !== e ||
+    document.activeElement !== next ||
+    !next.isConnected ||
+    next.innerHTML !== own ||
+    (!!e.desc.bind && next.getAttribute(TEXT_ATTR) !== e.desc.bind)
+  ) {
+    next.removeAttribute('contenteditable');
+    if (spellcheck === null) next.removeAttribute('spellcheck');
+    else next.setAttribute('spellcheck', spellcheck);
+    for (const [p, value, priority] of e.outline)
+      if (value) next.style.setProperty(p, value, priority);
+      else next.style.removeProperty(p);
+    next.style.setProperty('cursor', ...cursor);
+    e.outline = outline;
+    return false;
+  }
+  const old = e.el;
+  listen(old, false);
+  // What was typed goes with it, into the page's own text node, which Svelte still owns and writes the next update into.
+  if (old.textContent !== e.raw) words[0].nodeValue = old.textContent;
+  e.el = next;
+  e.original = own;
+  listen(next, true);
+  if (e.caret) {
+    const [anchor, focus] = e.caret.map((c) => Math.min(c, words[0].length));
+    getSelection().setBaseAndExtent(words[0], anchor, words[0], focus);
+  }
+  scheduleRects();
+  return true;
 }
 /**
  * Put text kept from an edit a crash ended (see beginTextEdit's `seed`) into `el`: plain text as its words, rich text
@@ -427,6 +550,7 @@ function keepCaretClear() {
 /** After the browser's own scroll to the caret, which for typing comes after the input event. */
 function onEditInput() {
   noteChanged();
+  noteCaret();
   requestAnimationFrame(keepCaretClear);
 }
 /**
@@ -509,7 +633,19 @@ export function endEditByKey(end) {
 }
 function onEditBlur(e) {
   // Moving into the link editor or the toolbar is still the same edit.
-  if (bridge.editing && !bridge.linkEditor && !(bridge.toolbar && e.relatedTarget === bridge.toolbar.host)) commitEdit();
+  const edit = bridge.editing;
+  if (!edit || bridge.linkEditor || (bridge.toolbar && e.relatedTarget === bridge.toolbar.host)) return;
+  // Text that cannot carry on through an update ends here, read as the page still lays it out.
+  if (!carriable(edit)) return commitEdit();
+  // Where the caret was, while the text still holds it: an element being re-rendered away is blurred before it goes.
+  noteCaret();
+  // Nor is a line of plain text over when the page re-renders it away, which Chromium blurs as it starts to remove it:
+  // once the removal is done, the page's watch carries the edit on in the element shown in its place, or ends it
+  // (carryEdit, #5297). Either may have happened first.
+  const { el } = edit;
+  queueMicrotask(() => {
+    if (bridge.editing === edit && edit.el === el && el.isConnected) commitEdit();
+  });
 }
 
 function endEdit() {
@@ -518,16 +654,8 @@ function endEdit() {
   const { el } = bridge.editing;
   // Listeners go first: the element stops taking typing below, which blurs it, and that blur must not commit the
   // edit a second time.
-  el.removeEventListener('keydown', onEditKey);
-  el.removeEventListener('input', onEditInput);
-  el.removeEventListener('blur', onEditBlur);
-  el.removeEventListener('input', scheduleRects);
-  el.removeEventListener('paste', onEditPaste);
-  el.removeEventListener('drop', onEditDrop);
-  el.removeEventListener('input', keepTyped);
-  el.removeEventListener('input', scheduleCheckpoint);
-  el.removeEventListener('compositionstart', onEditCompositionStart);
-  el.removeEventListener('compositionend', onEditCompositionEnd);
+  listen(el, false);
+  document.removeEventListener('selectionchange', noteCaret);
   clearTimeout(checkpointTimer);
   checkpointTimer = 0;
   el.removeAttribute('contenteditable');
@@ -546,6 +674,8 @@ export const committed = new Map();
 /** `detached`: an update re-rendered the element away while it was edited, so the page may now show other text. */
 export function commitEdit(detached = false) {
   if (!bridge.editing) return;
+  // Its element already gone (an update took it away, and nothing carried the edit on): handed back as such.
+  if (!bridge.editing.el.isConnected) detached = true;
   const { el, desc, editId, rich, original, before } = bridge.editing;
   // Marked text whose element now shows another item is handed over as text the update took away, typed as the last
   // input left it: the editor checks it against the item it was typed over. The element is that other item's now, so
