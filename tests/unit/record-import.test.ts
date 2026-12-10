@@ -1621,16 +1621,60 @@ describe('a Webflow CMS export (#5393)', () => {
           'Sun Dec 31 2023 23:30:00 GMT-0500 (Eastern Standard Time)',
           'Sat Mar 09 2024 19:30:00 GMT+1300 (New Zealand Daylight Time)'
         ],
-        ['Bad', 'Sun Dec 32 2023 10:00:00 GMT+0000', '']
+        ['Bad', 'Sun Dec 32 2023 10:00:00 GMT+0000', ''],
+        ['Offset', 'Sun Dec 31 2023 10:00:00 GMT+2969', ''],
+        ['Weekday', 'Sunday Dec 31 2023 10:00:00 GMT+0000', '']
       ])
     );
     const p = planRecordImport(s, 'journal', t, ['title', 'publishedAt', 'field:held'], 'skip');
     expect(p.problems).toEqual([
-      'Row 3, Published On: “Sun Dec 32 2023 10:00:00 GMT+0000” is not a date written YYYY-MM-DD, such as 2026-11-18.'
+      'Row 3, Published On: “Sun Dec 32 2023 10:00:00 GMT+0000” is not a date written YYYY-MM-DD, such as 2026-11-18.',
+      'Row 4, Published On: “Sun Dec 31 2023 10:00:00 GMT+2969” is not a date written YYYY-MM-DD, such as 2026-11-18.',
+      'Row 5, Published On: “Sunday Dec 31 2023 10:00:00 GMT+0000” is not a date written YYYY-MM-DD, such as 2026-11-18.'
     ]);
     const ok = planRecordImport(s, 'journal', { ...t, rows: t.rows.slice(0, 1) }, ['title', 'publishedAt', 'field:held'], 'skip');
     expect(ok.problems).toEqual([]);
     expect(ok.records[0].op).toMatchObject({ publishedAt: '2023-12-31', values: { held: '2024-03-09T19:30' } });
+  });
+
+  it('keeps a Webflow column’s detail for its first column of that name, so a second can’t publish an archived item', () => {
+    const t = table();
+    const columns = [...t.columns, 'Archived'];
+    const rows = parseRows().map((r) => [...r, 'false']);
+    const mapped = suggestMapping(journal().collections.journal, columns);
+    expect([mapped[5], mapped[columns.length - 1]]).toEqual(['archived', null]);
+    const s = journal();
+    const p = planRecordImport(s, 'journal', readCsvTable('posts.csv', csvText([columns, ...rows])), mapped, 'skip');
+    expect(entry(landed(s, p), 'our-2023-seed-swap').draft).toBe(true);
+  });
+
+  it('reads a Published On that is not a date as never published, even with the column left out', () => {
+    const rows = parseRows();
+    rows[rows.findIndex((r) => r[1] === 'tomatoes-on-a-balcony')][9] = 'N/A';
+    const t = readCsvTable('posts.csv', csvText([table().columns, ...rows]));
+    const s = journal();
+    const mapping = suggestMapping(s.collections.journal, t.columns).map((m) => (m === 'publishedAt' ? null : m));
+    const p = planRecordImport(s, 'journal', t, mapping, 'skip');
+    expect(p.problems).toEqual([]);
+    expect(entry(landed(s, p), 'tomatoes-on-a-balcony').draft).toBe(true);
+  });
+
+  it('leaves a draft already here a draft when Webflow has only queued it', () => {
+    const s = landed(journal(), planned(journal()));
+    const rows = parseRows();
+    const soil = rows.findIndex((r) => r[1] === 'soil-compost-and-you');
+    rows[soil][6] = 'false';
+    const p = planned(s, 'update', readCsvTable('posts.csv', csvText([table().columns, ...rows])));
+    expect([p.updates, p.unchanged, p.publishing]).toEqual([0, 5, 0]);
+  });
+
+  it('writes a field named archived with its prefix, so the collection’s own file reads back into it', () => {
+    const s = journal();
+    s.collections.journal.settings.fields.archived = { type: 'boolean', label: 'Old archive flag', default: false };
+    const header = collectionSheet(s, 'journal')[0];
+    expect(header).toContain('field.archived');
+    expect(header).not.toContain('archived');
+    expect(suggestMapping(s.collections.journal, header)[header.indexOf('field.archived')]).toBe('field:archived');
   });
 
   /** The fixture's records, as rows of cells to change. */

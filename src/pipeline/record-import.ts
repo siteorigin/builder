@@ -146,6 +146,8 @@ export function fieldsLeftOut(collection: Pick<Collection, 'settings'>): string[
 
 const isBuiltIn = (t: string): t is BuiltIn => (BUILT_IN as readonly string[]).includes(t);
 const BUILT_IN_NAMES = new Set(BUILT_IN.map(lower));
+/** The names a column gives the details an import reads: a field or grouping of one of these names is written with its prefix. */
+const DETAIL_NAMES = new Set([...BUILT_IN_NAMES, 'archived']);
 
 /** What a target is called in the review: "Title", a grouping's label, or a field's own label. */
 export function targetLabel(collection: Pick<Collection, 'settings'>, target: RecordTarget): string {
@@ -187,7 +189,7 @@ function exportHeader(collection: Pick<Collection, 'settings'>, target: RecordTa
   const name = target.slice(6);
   if (target.startsWith('terms:')) return STANDARD_GROUPINGS.has(name) ? name : `terms.${name}`;
   const groupings = new Set(recordTaxonomies(collection).map(([id]) => lower(id)));
-  return BUILT_IN_NAMES.has(lower(name)) || groupings.has(lower(name)) ? `field.${name}` : name;
+  return DETAIL_NAMES.has(lower(name)) || groupings.has(lower(name)) ? `field.${name}` : name;
 }
 
 /** A name as it is matched: letters and numbers only, in lowercase. */
@@ -211,7 +213,7 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
   };
   for (const t of targets) {
     // A grouping is also named by its bare ID, as another tool's file names it, unless that is a built-in detail's name.
-    const bare = t.startsWith('terms:') && !BUILT_IN_NAMES.has(lower(t.slice(6))) ? [t.slice(6)] : [];
+    const bare = t.startsWith('terms:') && !DETAIL_NAMES.has(lower(t.slice(6))) ? [t.slice(6)] : [];
     const names = [
       exportHeader(collection, t),
       ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : t.startsWith('terms:') ? [`terms.${t.slice(6)}`, ...bare] : [])
@@ -233,7 +235,11 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
   // A Webflow CMS export's own columns are its items' name, slug, flags and publication date, whatever else the
   // collection has fields of the same names for; those targets are theirs alone.
   if (isWebflowExport(columns)) {
-    const standard = columns.map((c) => own(WEBFLOW_COLUMNS, c.trim()) ?? null);
+    // The first column of each name: a second of the same name is the author's to choose, never a rival that leaves both out.
+    const standard = columns.map((c, i) => {
+      const t = own(WEBFLOW_COLUMNS, c.trim());
+      return t && columns.findIndex((d) => d.trim() === c.trim()) === i ? t : null;
+    });
     const reserved = new Set(standard.filter(Boolean));
     wanted = wanted.map((t, i) => standard[i] ?? (t && reserved.has(t) ? null : t));
   }
@@ -509,7 +515,7 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
  * (Coordinated Universal Time)"): its weekday, month, day and year, then any time of day, its offset and the zone's name.
  */
 const SPELLED_DAY =
-  /^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]* (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) (\d{1,2}) (\d{4})(?: ((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?(?: GMT[+-](?:[01]\d|2[0-3])[0-5]\d(?: \([^()]{0,80}\))?)?)?$/i;
+  /^(?:mon|tue|wed|thu|fri|sat|sun) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) (\d{1,2}) (\d{4})(?: ((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?(?: GMT[+-](?:[01]\d|2[0-3])[0-5]\d(?: \([^()]{0,80}\))?)?)?$/i;
 /**
  * A date cell as written YYYY-MM-DD, or a date JavaScript wrote out (a Webflow export's) as that: the day and time of day
  * as written, in the offset it was written in. Anything else is as it was.
@@ -674,6 +680,12 @@ function archivedValue(cell: unknown): boolean {
   if (NO.test(s)) return false;
   return refuse(`“${s.slice(0, 40)}” is not yes or no (true or false)`);
 }
+
+/** Whether a cell is a date dayValue reads. */
+const isDate = (cell: unknown) => {
+  const m = typeof cell === 'string' ? DAY.exec(isoDay(cell.trim())) : null;
+  return !!m && isCalendarDate(m[1]);
+};
 
 /** A publication or revision date, the day of a date written YYYY-MM-DD with or without a time of day. */
 function dayValue(cell: unknown): string {
@@ -978,7 +990,9 @@ export function planRecordImport(
       statusCell === undefined || isBlank(statusCell)
         ? undefined
         : reading(statusAt, () => draftValue(statusCell, table.columns[statusAt] ?? ''));
-    const queued = said === false && queuedAt >= 0 && (cells[queuedAt] === undefined || isBlank(cells[queuedAt]));
+    // Queued unless its Published On is a date: a cell that isn't one (read or not, as the author maps it) says nothing published.
+    const publishedOn = queuedAt >= 0 ? cells[queuedAt] : undefined;
+    const queued = said === false && queuedAt >= 0 && !isDate(publishedOn);
     // An archived record is a draft, whatever its status says; one that isn't is as its status says.
     const archivedCell = cell(archivedAt);
     const archived =
