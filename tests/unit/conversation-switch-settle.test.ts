@@ -59,7 +59,7 @@ const store = (await load('../../src/renderer/src/store')) as {
     conversation: Conversation | null;
     siteHeld: readonly string[];
     conversationsOpening: readonly string[];
-    toasts: { text: string }[];
+    toasts: { text: string; action?: { label: string } }[];
   };
   setState: (s: Record<string, unknown>) => void;
   openThread: (pick: Promise<Conversation> | ((current: () => boolean) => Promise<Conversation>), opening: string) => Promise<boolean>;
@@ -392,19 +392,20 @@ describe('opening another conversation with an edit on its way (#5403)', () => {
     const toB = store.openThread(store.afterEditsOpen('c_b'), KEY);
     await vi.waitFor(() => expect(ai.openConversation).toHaveBeenCalledWith('c_b'));
     const kept = 'The site keeps its design while it is being edited.';
-    // Main opens B with its design left off the site before C is refused here.
+    const blocked = { status: 'blocked', message: kept } as const;
+    // Main opens B with its design left off the site, and says so with what it shows, before C is refused here.
     pending.setDraft(pending.CODE_DRAFT, true);
     const toC = store.openThread(store.afterEditsOpen('c_c'), KEY);
-    answer({ ...conversation('c_b'), checkout: { status: 'blocked', message: kept } } as Conversation);
+    ai.shownConversation.mockImplementationOnce(async () => ({ ...(await shownNow()), checkout: blocked }) as Conversation);
+    answer({ ...conversation('c_b'), checkout: blocked } as Conversation);
     expect(await toB).toBe(false);
     await expect(toC).rejects.toBeInstanceOf(store.EditsNotSaved);
     await vi.waitFor(() => expect(store.getState().conversation?.title).toBe('c_b now'));
-    expect(store.getState().toasts.filter((t) => t.text === kept)).toHaveLength(1);
-    // Said once: a later recovery onto it says nothing again.
-    store.setState({ conversation: conversation('c_a') });
-    await expect(store.openThread(store.afterEditsOpen('c_d'), KEY)).rejects.toBeInstanceOf(store.EditsNotSaved);
-    await vi.waitFor(() => expect(store.getState().conversation?.title).toBe('c_b now'));
-    expect(store.getState().toasts.filter((t) => t.text === kept)).toHaveLength(1);
+    const notice = store.getState().toasts.filter((t) => t.text === kept);
+    expect(notice).toHaveLength(1);
+    expect(notice[0].action?.label).toBe('Try again');
+    // The thread keeps nothing of it.
+    expect(store.getState().conversation).not.toHaveProperty('checkout');
   });
 
   it('shows what main opened for a move overtaken by one that is itself overtaken by a refused one', async () => {

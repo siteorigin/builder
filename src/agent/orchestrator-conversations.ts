@@ -161,7 +161,14 @@ export abstract class ConversationStore {
     this.opened = c;
     this.provisional = false;
     this.shownPick = pick;
+    this.shownCheckout = null;
   }
+  /**
+   * What the open that showed the conversation did to the site, and the site's revision then (#5403): what the editor
+   * says should it show that conversation after its own move was overtaken (shownConversation). Any other show, or any
+   * change to the site since, leaves nothing to say.
+   */
+  private shownCheckout: { checkout: ConversationCheckout; revision: number } | null = null;
   /** The change of the open conversation (picks) the one shown was asked as. */
   private shownPick = 0;
   /**
@@ -488,7 +495,12 @@ export abstract class ConversationStore {
     // Those of this opening: one an earlier opening left still reading is none of its business.
     const going = () => [...this.moving].flatMap(([move, opening]) => (opening === this.opening ? [move] : []));
     for (let now = going(); now.length; now = going()) await Promise.allSettled(now);
-    return this.conversation && this.read(this.conversation);
+    if (!this.conversation) return null;
+    const said = this.shownCheckout;
+    // Said with it while the site is as that open left it: the editor never showed its answer (#5403).
+    return said && said.revision === this.deps.session()?.revision
+      ? { ...this.read(this.conversation), checkout: said.checkout }
+      : this.read(this.conversation);
   }
 
   private async openNow(id: string, opts: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation> {
@@ -542,8 +554,10 @@ export abstract class ConversationStore {
     } else if (shown) return this.read(shown);
     // Without a checkout (a session that keeps no branches), the author's saves go to it as they did.
     const opened = this.read(this.runThread(id) ?? c);
-    if (checkout) this.show(opened, pick);
-    else this.conversation = opened;
+    if (checkout) {
+      this.show(opened, pick);
+      if (session && (checkout.status !== 'unchanged' || checkout.message)) this.shownCheckout = { checkout, revision: session.revision };
+    } else this.conversation = opened;
     return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }
 

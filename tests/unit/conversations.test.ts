@@ -2302,6 +2302,24 @@ describe('forking a conversation (#5166)', () => {
       expect((await env.orch.shownConversation())?.id).toBe(env.fork);
     });
 
+    it('says with what it shows what the open that showed it did to the site, while the site is as that open left it', async () => {
+      const env = await diverged();
+      // Opened over an edit not saved yet: the fork shows, with the site and its saves kept the parent's.
+      const opened = await env.orch.openConversation(env.fork, { keepSite: true });
+      expect(opened.checkout?.status).toBe('blocked');
+      expect((await env.orch.shownConversation())?.checkout).toEqual(opened.checkout);
+      // A change to the site since leaves nothing to say.
+      await rename(env, 'Changed since');
+      const later = await env.orch.shownConversation();
+      expect(later?.id).toBe(env.fork);
+      expect(later).not.toHaveProperty('checkout');
+      // Nor does any other show: the parent, opened again, has its own design on the site already.
+      const again = await env.orch.openConversation(env.fork, { keepSite: true });
+      expect(again.checkout?.status).toBe('blocked');
+      await env.orch.openConversation(env.parent);
+      expect(await env.orch.shownConversation()).not.toHaveProperty('checkout');
+    });
+
     it('shows an open whose design reached the site after a follow of History showed another, should a later open fail', async () => {
       const env = await diverged();
       expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');

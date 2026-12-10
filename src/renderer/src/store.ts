@@ -5461,9 +5461,6 @@ export async function openConversationAfterEdits(
   }
 }
 
-/** The latest answer from main to a move overtaken here, with what it did to the site, until a move shows (#5403). */
-let unsaid: { opening: string; id: string; checkout?: ConversationCheckout } | null = null;
-
 /**
  * A move that failed, here or in main, may leave the screen on a conversation main no longer shows (#5403): one it
  * overtook may have been opened meanwhile, with its design. Once this failure has been said, what main shows after its
@@ -5477,11 +5474,9 @@ export function recoverOpened(opening: string, current: () => boolean) {
     const shown = await Promise.resolve()
       .then(() => api.ai.shownConversation(opening))
       .catch(() => null);
+    // What the move that opened it did to the site comes with it (shownConversation), while the site is as it left it.
     if (!shown || !current() || getState().conversation?.id === shown.id) return;
-    // Main showing the conversation a move overtaken here opened: what that did to the site, said with it, as its own
-    // move would have (a design main could not put there, with Try again).
-    const said = unsaid?.opening === opening && unsaid.id === shown.id ? unsaid.checkout : undefined;
-    await openThread(Promise.resolve(said ? { ...shown, checkout: said } : shown), opening).catch(() => false);
+    await openThread(Promise.resolve(shown), opening).catch(() => false);
   };
   setTimeout(() => void recover());
 }
@@ -5524,10 +5519,7 @@ export async function openThread(
     }
     return null;
   });
-  if (!picked) return false;
-  // Answered after a newer move: what it did to the site is said should a recovery show it (#5403).
-  if (!current()) return ((unsaid = { opening, id: picked.id, checkout: picked.checkout }), false);
-  if (unsaid?.opening === opening) unsaid = null;
+  if (!picked || !current()) return false;
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
   if (checkout) designNotice(checkout, c.id, opening);
