@@ -466,6 +466,8 @@ function ColorPopover({
   // Under the swatch, flipped above when there is no room below, kept inside the editor's workspace (clear of the
   // toolbar, the status bar and the rails, #5221), and following the swatch as its panel scrolls.
   useLayoutEffect(() => {
+    /** The card's size as last placed, so an observer's report of the same size places nothing. */
+    let laid = { w: -1, h: -1 };
     const place = () => {
       const el = box.current;
       if (!el) return;
@@ -478,13 +480,23 @@ function ColorPopover({
       const wide = `${Math.max(0, room.right - room.left)}px`;
       if (el.style.maxHeight !== tall) el.style.maxHeight = tall;
       if (el.style.maxWidth !== wide) el.style.maxWidth = wide;
-      const { left, top } = placeColorPop(a, { w: el.offsetWidth, h: el.offsetHeight }, room);
+      laid = { w: el.offsetWidth, h: el.offsetHeight };
+      const { left, top } = placeColorPop(a, laid, room);
       setAt((p) => (p && p.left === left && p.top === top ? p : { left, top }));
     };
     place();
-    // Its own content growing (a field's message, the site's colours loading) places it again, inside the room.
-    const grown = typeof ResizeObserver === 'undefined' || !box.current ? null : new ResizeObserver(place);
-    if (box.current) grown?.observe(box.current);
+    // Its own content growing or shrinking (a field's message, the site's colours loading) places it again, inside the
+    // room. Only a size other than the one placed: every render watches afresh, and an observer reports the size as it
+    // starts watching, which would place it again a frame later for nothing (and close it under a press once its
+    // swatch had turned read-only, #4647).
+    const card = box.current;
+    const grown =
+      !card || typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (card.offsetWidth !== laid.w || card.offsetHeight !== laid.h) place();
+          });
+    if (card) grown?.observe(card, { box: 'border-box' });
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     return () => {
