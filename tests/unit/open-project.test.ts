@@ -752,7 +752,8 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
       answer([file]);
       const chosen = await c.chooseWordPress();
       expect(chosen, name).toEqual({ ok: false, message: expect.stringMatching(said) });
-      expect((chosen as { message: string }).message, name).toContain(` ${AGAIN} To start from a WordPress site`);
+      // Only what to do with it: it is the right kind of file, so the kinds taken are not listed again (#5222).
+      expect((chosen as { message: string }).message.endsWith(` ${AGAIN}`), name).toBe(true);
     }
     expect(dialog.showOpenDialog).toHaveBeenCalledTimes(Object.keys(files).length);
   });
@@ -775,6 +776,7 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     });
     const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as {
       title: string;
+      message: string;
       properties: string[];
       filters?: unknown;
     };
@@ -790,11 +792,28 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
       wordpress: { path: join(dir, 'site-backup.txt'), file: 'site-backup.txt', siteName: 'Riverside Bakery' }
     });
     answer([join(dir, 'notes.pdf')]);
+    // Short enough for a notice to show whole (#5222): what was chosen and what is taken. Where to get one is the
+    // chooser's own message.
     expect(await c.chooseWordPress()).toEqual({
       ok: false,
-      message: expect.stringMatching(
-        /^“notes\.pdf” looks like a PDF document\. To start from a WordPress site, choose a WordPress export, a database dump \(\.sql or \.sql\.gz\), or a Duplicator \(\.zip or \.daf\) or All-in-One WP Migration \(\.wpress\) backup\. In WordPress: Tools → Export;/
-      )
+      message:
+        '“notes.pdf” looks like a PDF document. Choose a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup.'
+    });
+    expect(picker).toMatchObject({ message: expect.stringContaining('In WordPress: Tools → Export') });
+    // A project in a ZIP file says only how to open it (#5222), named again first when renamed.
+    const src = tmp('so-wp-project-');
+    writeFileSync(join(src, 'siteorigin.project.json'), JSON.stringify({ schemaVersion: 1, projectId: 'p_abc', name: 'Cafe' }));
+    await zipDirectory(src, join(dir, 'cafe.zip'), 'cafe');
+    writeFileSync(join(dir, 'cafe.bak'), readFileSync(join(dir, 'cafe.zip')));
+    answer([join(dir, 'cafe.zip')]);
+    expect(await c.chooseWordPress()).toEqual({
+      ok: false,
+      message: '“cafe.zip” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project….'
+    });
+    answer([join(dir, 'cafe.bak')]);
+    expect(await c.chooseWordPress()).toEqual({
+      ok: false,
+      message: '“cafe.bak” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project…. Rename it to end in .zip first.'
     });
     // Welcome has no Assets: Import's pointer there is left out of the refusal (#4201).
     answer([join(dir, 'notes.pdf')]);

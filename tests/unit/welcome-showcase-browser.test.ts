@@ -368,6 +368,30 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
+  it('scrolls the last of a long list of projects clear of the notices’ band (#5222)', async () => {
+    const { page, close } = await open([1, 2, 3, 4, 5, 6, 7, 8].map(project));
+    try {
+      await page.setViewportSize({ width: 1280, height: 560 });
+      await page.locator('.recent-card').first().waitFor();
+      const band = 140;
+      await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '${band}px')`);
+      const at = await page.evaluate<{ scrolls: boolean; bottom: number; height: number }>(`(() => {
+        const scroll = document.querySelector('.recent-scroll');
+        scroll.scrollTop = scroll.scrollHeight;
+        const rows = [...document.querySelectorAll('.recent-card')];
+        return {
+          scrolls: scroll.scrollHeight > scroll.clientHeight,
+          bottom: rows[rows.length - 1].getBoundingClientRect().bottom,
+          height: innerHeight
+        };
+      })()`);
+      expect(at.scrolls).toBe(true);
+      expect(at.bottom).toBeLessThanOrEqual(at.height - band + 1);
+    } finally {
+      await close();
+    }
+  });
+
   it('shows no row of designs under a long list of projects', async () => {
     // Four projects, the fewest a long list has.
     const { page, close } = await open([1, 2, 3, 4].map(project));

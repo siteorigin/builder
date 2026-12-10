@@ -49,11 +49,11 @@ writeFileSync(notes, 'Opening hours: 8 till 4.');
 await answerChoosers(app, [{ dialog: 'open', selection: 'file', paths: [notes] }]);
 await entry.click();
 await eventually(async () =>
-  assert.match(
-    await win.locator('.toast.error').last().innerText(),
-    /“notes\.txt” looks like a file of plain text\..*Tools → Export in WordPress/
-  )
+  assert.match(await win.locator('.toast.error').last().innerText(), /“notes\.txt” looks like a file of plain text\. Choose a WordPress export,/)
 );
+// Readable whole, never scrolled inside the notice (#5222).
+const text = win.locator('.toast.error .toast-text').last();
+assert.ok(await text.evaluate((el) => el.scrollHeight <= el.clientHeight), 'the refusal fits its notice');
 assert.equal(await form.count(), 0, 'New project is not offered');
 assert.equal(await win.locator('.welcome').count(), 1);
 

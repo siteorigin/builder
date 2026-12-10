@@ -358,16 +358,13 @@ export class PostsImport {
     }
     const wordpress = await wordpressStart(path, kind).catch(() => null);
     if (wordpress) return { ok: true, wordpress };
-    // Import's `instead` points into a project (Assets, importing what it holds), which Welcome hasn't: only the way to
-    // open a project is said here.
-    const looks =
-      kind.kind === 'other'
-        ? `${kind.looks}${kind.instead && (/^To open\b/.test(kind.instead) || kind.damaged) ? ` ${kind.instead}` : ''}`
-        : `“${basename(path)}” isn’t a WordPress site.`;
-    return {
-      ok: false,
-      message: `${looks} To start from a WordPress site, choose ${WORDPRESS_SOURCE_KINDS}. ${WORDPRESS_SOURCE_WHERE}`
-    };
+    // The refusal is a notice, so it stays short enough to read whole (#5222): what was chosen and what is taken, the
+    // chooser itself saying where to get one. A damaged file, or a project in a ZIP file, says only what to do with it
+    // instead. Import's other `instead` points into a project (Assets, importing what it holds), which Welcome hasn't.
+    if (kind.kind === 'other' && kind.instead && (/^To open\b/.test(kind.instead) || kind.damaged))
+      return { ok: false, message: `${kind.looks} ${kind.instead}` };
+    const looks = kind.kind === 'other' ? kind.looks : `“${basename(path)}” isn’t a WordPress site.`;
+    return { ok: false, message: `${looks} Choose ${WORDPRESS_SOURCE_KINDS}.` };
   }
 
   /**
