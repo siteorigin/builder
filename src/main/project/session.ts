@@ -78,6 +78,7 @@ import {
   compileFiles,
   inOrder
 } from '../codecheck-offload';
+import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
 import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
@@ -2367,7 +2368,8 @@ export class ProjectSession extends EventEmitter {
           }
           const context = {
             clipboards: this.clipboards,
-            codeNames: (source: string) => names.get(source),
+            // A theme update reads its code versions as its offer did, from what is kept of them (code-names-cache).
+            codeNames: (source: string) => names.get(source) ?? cachedCodeNames(source),
             ...(opts.componentImport ? { componentImport: opts.componentImport } : {}),
             ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
             ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),

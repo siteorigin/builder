@@ -40,6 +40,7 @@ import { collectionPathOf, DOC_DIR, MANIFEST_FILE } from './documents';
 import type { ActiveRunInfo, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
 import { browserGlobalDiagnostics, DiskConflictError, FATAL_CODES, missingCodeMessage, PAGE_DOC } from './session-shared';
 import { codeMarkupDiagnostics } from './code-markup-health';
+import { cachedCodeNames } from '../code-names-cache';
 
 const SITE_DOC = `${DOC_DIR}/site.json`;
 
@@ -478,9 +479,9 @@ export function usageParts(session: CommandsHost, state: ProjectState) {
   }
 }
 
-/** Theme components with a newer version available. */
+/** Theme components with a newer version available, judging code versions by what their code shows. */
 export function themeUpdates(session: CommandsHost): ThemeUpdates {
-  return session.memo(session.state, 'updates', themeUpdatesOf);
+  return session.memo(session.state, 'updates', (st) => themeUpdatesOf(st, cachedCodeNames));
 }
 
 /** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */

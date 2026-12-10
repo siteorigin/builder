@@ -310,6 +310,8 @@ import { endStuckFrame } from './preview-frame-process';
 import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
+import { readThemeCodeWith } from '@agent/theme-update';
+import { cachedCodeNames } from './code-names-cache';
 import { recordedAdapter, type ChatRecord } from '@agent/learning';
 import { newId } from '@shared/ids';
 import { devServerUrl, editorAddress } from './editor-address';
@@ -1852,6 +1854,9 @@ async function variationHost(
     live
   });
 }
+
+// The assistant's theme updates judge code versions by what their code shows, as Project health's do.
+readThemeCodeWith(cachedCodeNames);
 
 /** Whether any AI request was admitted, and which one held the project, as the orchestrator last said (#5169). */
 let aiWasBusy = false;

@@ -15,6 +15,7 @@ import { listThemes, packsGeneration } from '@catalogue/index';
 import { themeUpdates, themeVersionOf, type ThemeUpdates } from '@engine/theme-updates';
 import { themeUpdateChanges, type ThemeUpdateChanges } from '@engine/theme-update-changes';
 import { definitionHash } from '@shared/definition-hash';
+import type { ApplyContext } from '@engine/apply-types';
 import { getTree, instancesOf, subtreeIds } from '@engine/tree';
 import { componentDetail } from './context';
 import type { ToolDefinition } from './types';
@@ -29,8 +30,17 @@ const memo = new WeakMap<ProjectState, { packs: number; updates: ThemeUpdates }>
 export function themeUpdatesOf(state: ProjectState): ThemeUpdates {
   const packs = packsGeneration();
   let m = memo.get(state);
-  if (m?.packs !== packs) memo.set(state, (m = { packs, updates: themeUpdates(state) }));
+  if (m?.packs !== packs) memo.set(state, (m = { packs, updates: themeUpdates(state, codeReader) }));
   return m.updates;
+}
+
+let codeReader: ApplyContext['codeNames'];
+/**
+ * How code versions are read (the main process's code check), so the updates offered here judge what their code
+ * shows as Project health does. Without it, code is not judged.
+ */
+export function readThemeCodeWith(reader: ApplyContext['codeNames']): void {
+  codeReader = reader;
 }
 
 /**
