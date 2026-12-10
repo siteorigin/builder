@@ -684,7 +684,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
           top: b.y,
           bottom: b.y + b.height
         });
-        if (overlaps(rect(dot, 'dot'), rect(chev, 'chev'))) problems.push(`${width}px ${tier}: the dot is drawn over the chevron`);
+        // Its 1.5px ring in the bar's colour is drawn too, and would cut into the chevron as much as the dot.
+        const ring = { x: dot.x - 1.5, y: dot.y - 1.5, width: dot.width + 3, height: dot.height + 3 };
+        if (overlaps(rect(ring, 'dot'), rect(chev, 'chev'))) problems.push(`${width}px ${tier}: the dot is drawn over the chevron`);
       }
     }
     await page.context().close();
