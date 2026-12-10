@@ -69,7 +69,7 @@ import {
   type InsertAt,
   type InsertRole
 } from '@shared/insert-at';
-import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
+import { BASICS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 import {
   ALL_VIEW,
   foreignRootRefusal,
@@ -445,8 +445,10 @@ interface Item {
   name: string;
   description: string;
   hay: string;
-  /** What search ranks ahead of the rest of `hay`: a section's category and tags, an element's tags. */
+  /** What search ranks ahead of the rest of `hay`: a section's tags, an element's tags (see searchItems). */
   keys?: string;
+  /** A section's category name, which search ranks ahead of its tags. */
+  category?: string;
   group: string;
   spec: InsertSpec;
   /** A section's (or block's) thumbnail, drawn when its theme pack was built. */
@@ -1642,7 +1644,7 @@ export function InsertPanel() {
           name: p.name,
           description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
           hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
-          keys: `${(p.tags ?? []).join(' ')} ${CATEGORY_LABELS[p.category] ?? p.category}`.toLowerCase(),
+          ...searchedAs(p.tags ?? [], CATEGORY_LABELS[p.category] ?? p.category),
           group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
           spec: { componentId: shown },
           pattern: { packId: o.pack.id, id: p.id },
@@ -1656,7 +1658,7 @@ export function InsertPanel() {
     name: b.name,
     description: '',
     hay: basicHay(b),
-    keys: b.tags.toLowerCase(),
+    ...searchedAs(b.tags),
     group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
     spec: basicSpec(b),
     icon: b.icon
@@ -2550,8 +2552,6 @@ export function InsertPanel() {
   // What the strip says next: the item about to be added and where it goes, else where the next one goes.
   // Under a confirmation there is room for one short line, so it names only the place: the tile in view says what.
   const aim = query ? (codeActive ? 'new' : (current?.key ?? null)) : (pointed ?? focused);
-  // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there.
-  const aimed = !!query && (codeActive || (!!current && !refusalOf(current)));
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
   const fallback: Kind = next
@@ -2563,6 +2563,10 @@ export function InsertPanel() {
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
   const aimTo = aimItem ? whereOf(aimItem) : null;
+  // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there,
+  // nor under a confirmation, where the strip names only the next place.
+  const aimed = !!query && !next && (codeActive || (!!current && !refusalOf(current) && !!aimTo));
+  const NextLine = aimed ? 'button' : 'div';
   const line: Line =
     query && !total
       ? { verb: '' }
@@ -3072,12 +3076,20 @@ export function InsertPanel() {
             )}
           </div>
         )}
-        {/* While searching, the strip names the highlighted result and where it goes: a click adds it there, as Enter
-            does. Pressing keeps the cursor in search, so typing carries on and Enter stays the keyboard's way. */}
-        <div
+        {/* While searching, the strip names the highlighted result and where it goes: a button that adds it there, as Enter
+            does (#5303). Out of the tab order, since Enter in search is the keyboard's way, and pressing it keeps the cursor
+            in search, so typing carries on. */}
+        <NextLine
           className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}${aimed ? ' go' : ''}`}
-          onMouseDown={aimed ? (e) => e.preventDefault() : undefined}
-          onClick={aimed ? addAimed : undefined}
+          {...(aimed
+            ? {
+                type: 'button',
+                tabIndex: -1,
+                'aria-label': codeActive ? 'Open the code editor for a new component' : `Add ${lineText(line)}`,
+                onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+                onClick: addAimed
+              }
+            : {})}
         >
           {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
@@ -3085,12 +3097,12 @@ export function InsertPanel() {
               <LineText line={line} row={next} />
             </span>
           </Tooltip>
-          {aimed && typing && (
+          {query && (codeActive || (current && !refusalOf(current))) && typing && (
             <Tooltip side="right" label={codeActive ? 'Enter opens it' : 'Enter adds it'}>
               <kbd className="kbd">↵</kbd>
             </Tooltip>
           )}
-        </div>
+        </NextLine>
       </div>
       <p className="sr-only" role="status">
         {found}

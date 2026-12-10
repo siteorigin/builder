@@ -11,7 +11,7 @@ import { CATEGORY_LABELS } from '@catalogue/index';
 import { catalogueRole } from '@engine/insert-role';
 import { axesOf } from '@shared/variants';
 import { offeredThemes } from './theme-content';
-import type { InsertSpec } from '@shared/insert-search';
+import { searchedAs, type InsertSpec } from '@shared/insert-search';
 import type { InsertAt, InsertRole } from '@shared/insert-at';
 import { listOf } from './list-of';
 
@@ -31,8 +31,10 @@ export interface ThemeComponentItem {
   name: string;
   description: string;
   hay: string;
-  /** Its category and tags, which search ranks ahead of the rest of its text ("shop" finds the Shop sections first). */
+  /** Its tags, which search ranks ahead of the rest of its text. */
   keys: string;
+  /** Its category's name, which search ranks ahead of its tags ("shop" finds the Shop sections first). */
+  category?: string;
   group: string;
   spec: InsertSpec;
   /** Its thumbnail, drawn when its theme pack was built. */
@@ -113,7 +115,7 @@ function componentItems(
     description: c.description,
     // Found by its theme's name too, the site's own as well as another's ("aurora hero").
     hay: `${c.name} ${c.description} ${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category} ${block ? 'block' : 'section'} ${pack.name} theme`.toLowerCase(),
-    keys: `${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category}`.toLowerCase(),
+    ...searchedAs(c.tags, CATEGORY_LABELS[c.category] ?? c.category),
     group: theme.own ? category : `${category} from ${pack.name}`,
     spec,
     theme,

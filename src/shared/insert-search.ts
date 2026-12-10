@@ -300,16 +300,36 @@ const startsNamed = (name: string, words: string[]) => {
 /** Whether a typed word is in the text: as typed, anywhere in it, or as one of its other forms. */
 const finds = (text: string, word: string) => text.includes(word) || (WORD_FORMS.get(word)?.some((form) => hasWord(text, form)) ?? false);
 
+/** What search reads of an item: its name, all its text (`hay`), and the parts of it that say what it is. */
+export interface Searched {
+  name: string;
+  hay: string;
+  /** Its tags, which outrank the rest of its text. */
+  keys?: string;
+  /** The name of the group it is listed under ("Shop"), which outranks its tags. */
+  category?: string;
+}
+
+/** The `keys` and `category` of a theme's component, a pattern or a basic element, for search (see searchItems). */
+export const searchedAs = (tags: readonly string[] | string, category?: string): Pick<Searched, 'keys' | 'category'> => ({
+  keys: (typeof tags === 'string' ? tags : tags.join(' ')).toLowerCase(),
+  ...(category ? { category: category.toLowerCase() } : {})
+});
+
+/** How well a word found outside the name says what the item is: lower is better. */
+const weight = (it: Searched, word: string) =>
+  it.category && startsWord(it.category, word) ? 0 : it.keys && startsWord(it.keys, word) ? 1 : startsWord(it.hay, word) ? 2 : 3;
+
 /**
  * Search: every word must match, as typed or as another of its forms (WORD_FORMS). Exact names first, then names that
  * start with the query, then names that are or start with another form of it ("Pricing" for "price"), then names that
  * hold every word as typed ("Product price"), then those that hold another form. Then what is found only by the rest of
- * its text: first by its `keys` (its category and tags: "shop" finds the Shop sections), then where each word starts a
- * word ("a shop's location"), and last where a word is only inside another ("workshop"). Ties keep the panel's own
- * order. Nothing for an empty query.
+ * its text, each word weighed by where it starts a word: in the item's `category` (its group's name, so "shop" finds
+ * the Shop sections first), in its `keys` (its tags), anywhere in `hay` ("a shop's location"), and last only inside
+ * another word ("workshop"). Ties keep the panel's own order. Nothing for an empty query.
  * `shown` is the name an item shows (a section in Variants adds its option's name); its own name ranks it too.
  */
-export function searchItems<T extends { name: string; hay: string; keys?: string }>(
+export function searchItems<T extends Searched>(
   items: T[],
   q: string,
   shown: (it: T) => string = (it) => it.name
@@ -323,10 +343,7 @@ export function searchItems<T extends { name: string; hay: string; keys?: string
     if (n === query || full === query) return 0;
     if (n.startsWith(query) || full.startsWith(query)) return 1;
     if (isNamed(n, words) || isNamed(full, words)) return 2;
-    if (!words.every((w) => finds(full, w))) {
-      if (it.keys && words.every((w) => startsWord(it.keys!, w))) return 6;
-      return words.every((w) => startsWord(it.hay, w)) ? 7 : 8;
-    }
+    if (!words.every((w) => finds(full, w))) return 6 + words.reduce((sum, w) => sum + weight(it, w), 0);
     if (startsNamed(n, words) || startsNamed(full, words)) return 3;
     return words.every((w) => full.includes(w)) ? 4 : 5;
   };

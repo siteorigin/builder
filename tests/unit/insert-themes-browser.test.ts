@@ -265,6 +265,10 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     expect(componentId).toMatch(/^shop\./);
     const strip = panel().locator('.insert-where-next');
     await expect.poll(() => strip.getAttribute('class')).toContain('go');
+    // A button named for what it adds, out of the tab order: Enter in search is the keyboard's way.
+    expect(await strip.evaluate((el) => el.tagName)).toBe('BUTTON');
+    expect(await strip.getAttribute('tabindex')).toBe('-1');
+    expect(await strip.getAttribute('aria-label')).toMatch(/^Add /);
     await strip.click();
     const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
     await expect.poll(sent).toEqual([expect.objectContaining({ type: 'node.insert', componentId })]);

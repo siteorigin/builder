@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
-import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
+import { BASICS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 
 /** What the Insert panel searches: every section of the starter theme (as it reads them), then the basic elements. */
 const offered = () => [
   ...catalogueEntries('foundation').map((e) => ({
     name: e.name,
     hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} section`.toLowerCase(),
-    keys: `${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category}`.toLowerCase(),
-    category: e.category,
+    ...searchedAs(e.tags, CATEGORY_LABELS[e.category] ?? e.category),
+    categoryId: e.category,
     spec: { componentId: e.componentId }
   })),
-  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), keys: b.tags.toLowerCase(), category: 'element', spec: basicSpec(b) }))
+  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), ...searchedAs(b.tags), categoryId: 'element', spec: basicSpec(b) }))
 ];
 
 describe('finding lists in Insert', () => {
@@ -204,25 +204,36 @@ describe('finding a category’s sections in Insert (#5303)', () => {
   it('offers the Shop sections for "shop" ahead of the sections that only mention a shop or a workshop', () => {
     for (const q of ['shop', 'Shop', ' shop ']) {
       const results = found(q);
-      const shop = results.filter((it) => it.category === 'commerce');
+      const shop = results.filter((it) => it.categoryId === 'commerce');
       expect(shop.length, q).toBeGreaterThan(4);
       // Every Shop section first, so Enter adds one of them.
-      expect(results.slice(0, shop.length).map((it) => it.category), q).toEqual(shop.map(() => 'commerce'));
+      expect(results.slice(0, shop.length).map((it) => it.categoryId), q).toEqual(shop.map(() => 'commerce'));
     }
     const names = found('shop').map((it) => it.name);
     expect(names).toEqual(expect.arrayContaining(['Product grid', 'Product card', 'Collection grid', 'Product search', 'Product details']));
     expect(names.indexOf('Map')).toBeGreaterThan(names.indexOf('Product details'));
   });
 
-  it('ranks a word in a category or tag, then a whole word anywhere, then a word only inside another', () => {
-    const item = (name: string, about: string, keys = '') => ({ name, hay: `${name} ${about} ${keys}`.toLowerCase(), keys });
+  it('ranks a word in a category, then in a tag, then starting a word anywhere, then only inside another', () => {
+    const item = (name: string, about: string, tags = '', category?: string) => ({
+      name,
+      hay: `${name} ${about} ${tags} ${category ?? ''} section`.toLowerCase(),
+      ...searchedAs(tags, category)
+    });
     // Listed worst first, so panel order alone would give the reverse.
-    const items = [item('Schedule', 'a workshop running order'), item('Map', 'for a shop’s location'), item('Product grid', 'cards', 'shop products')];
-    expect(searchItems(items, 'shop').map((it) => it.name)).toEqual(['Product grid', 'Map', 'Schedule']);
+    const items = [
+      item('Schedule', 'a running order', 'agenda workshop', 'Content'),
+      item('Map', 'for a shop’s location', 'map', 'Media'),
+      item('Gift card', 'a voucher', 'shop gift', 'Content'),
+      item('Product grid', 'cards', 'products', 'Shop')
+    ];
+    expect(searchItems(items, 'shop').map((it) => it.name)).toEqual(['Product grid', 'Gift card', 'Map', 'Schedule']);
+    // Each word counts, so a word every item has does not hand the lead back to panel order.
+    expect(searchItems(items, 'shop section').map((it) => it.name)).toEqual(['Product grid', 'Gift card', 'Map', 'Schedule']);
   });
 
   it('keeps a typed word with regular-expression characters a plain search', () => {
-    const items = [{ name: 'Notes', hay: 'notes c++ (beta) a.b', keys: 'c++ (beta)' }];
+    const items = [{ name: 'Notes', hay: 'notes c++ (beta) a.b', ...searchedAs('c++ (beta)', 'Content') }];
     for (const q of ['c++', '(beta', 'a.b', '[', '\\']) expect(() => searchItems(items, q), q).not.toThrow();
     expect(searchItems(items, 'c++').map((it) => it.name)).toEqual(['Notes']);
     expect(searchItems(items, 'a.b').map((it) => it.name)).toEqual(['Notes']);
