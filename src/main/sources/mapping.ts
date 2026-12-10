@@ -36,6 +36,7 @@ import {
   type RecordSeo,
   signedImageId,
   textWithoutSignatures,
+  unsignedText,
   unsignedUrl,
   type SourceImageRef,
   type TermNames
@@ -54,9 +55,12 @@ const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
 const DAY_TIME =
   /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
 
-/** Text as one line, cut to `max` characters at a word where it can be, and never inside a character. */
+/**
+ * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
+ * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
+ */
 export function oneLine(v: string, max: number): string {
-  const t = v.replace(/\s+/g, ' ').trim();
+  const t = unsignedText(v).replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   let cut = '';
   for (const ch of t) {

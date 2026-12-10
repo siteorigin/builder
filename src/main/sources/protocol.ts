@@ -502,7 +502,7 @@ export function signedImageId(url: string): string | undefined {
 const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
 
 /** `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one left after it. */
-function unsignedText(text: string): string {
+export function unsignedText(text: string): string {
   if (!text.includes('//')) return text;
   return text.replace(URL_IN_TEXT, (found) => {
     // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
