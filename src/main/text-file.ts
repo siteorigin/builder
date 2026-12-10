@@ -1,9 +1,10 @@
 /** Reading a spreadsheet's text from a file the author chose, whatever it was saved as. */
 import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
-import type { ChosenTableFile } from '@shared/api';
+import type { ChosenTableFile, ChosenTokenFile } from '@shared/api';
 import { MAX_TABLE_FILE_BYTES } from '@shared/table-paste';
 import { MAX_FIGMA_FILE_BYTES } from '@shared/figma-import';
+import { DTCG_MAX_TEXT } from '@shared/dtcg';
 
 export type TextFile =
   { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
@@ -62,4 +63,15 @@ export async function readFigmaFile(path: string): Promise<ChosenTableFile> {
   if (read.problem === 'large')
     return { ok: false, message: `${name} is larger than ${MAX_FIGMA_FILE_BYTES / 1024 / 1024} MB. Export a single frame and choose it.` };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text, as Figma saves its JSON.` };
+}
+
+/** A design tokens file to import into Site styles (#5371): its name and text, or why it can't be read. */
+export async function readTokenFile(path: string): Promise<ChosenTokenFile> {
+  const name = basename(path);
+  const read = await readTextFile(path, DTCG_MAX_TEXT);
+  if (read.ok) return { ok: true, name, text: read.text };
+  if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
+  if (read.problem === 'large')
+    return { ok: false, message: `${name} is larger than ${DTCG_MAX_TEXT / 1_000_000} MB, more than a design tokens file holds.` };
+  return { ok: false, message: `${name} isn’t saved as UTF-8 text, so it can’t be read as design tokens.` };
 }

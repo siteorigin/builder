@@ -4124,6 +4124,8 @@ export interface SourceManifest {
 
 /** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
 export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
+/** A design tokens file chosen to import into Site styles (#5371): its name and text, or why it can't be read. */
+export type ChosenTokenFile = ChosenTableFile;
 
 /**
  * What a connection check found. A hosted check sends the model one short message, so a pass also shows the account
@@ -4330,6 +4332,8 @@ export interface BuilderApi {
     chooseTableFile(): Promise<ChosenTableFile>;
     /** Choose a Figma node export (JSON) on this computer, for Insert to place as editable elements (#5377). */
     chooseFigmaFile(): Promise<ChosenTableFile>;
+    /** Choose a W3C design tokens (DTCG) file on this computer, to import into Site styles (#5371). */
+    chooseTokenFile(): Promise<ChosenTokenFile>;
     defaultProjectsFolder(): Promise<string>;
   };
   projects: {

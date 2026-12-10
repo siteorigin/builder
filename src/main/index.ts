@@ -252,7 +252,7 @@ import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
 import { createWebsiteInspector } from './website-inspection-window';
-import { readFigmaFile, readTableFile } from './text-file';
+import { readFigmaFile, readTableFile, readTokenFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
@@ -2418,6 +2418,15 @@ function registerIpc() {
       filters: [{ name: 'Figma node JSON', extensions: ['json'] }]
     });
     return r.canceled || !r.filePaths[0] ? { ok: false } : readFigmaFile(r.filePaths[0]);
+  });
+  handle('dialogs:chooseTokenFile', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Choose a design tokens file',
+      buttonLabel: 'Read',
+      properties: ['openFile'],
+      filters: [{ name: 'Design tokens (JSON)', extensions: ['json', 'tokens'] }]
+    });
+    return r.canceled || !r.filePaths[0] ? { ok: false } : readTokenFile(r.filePaths[0]);
   });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
   handle('projects:recents', () => recents(), { anytime: true });

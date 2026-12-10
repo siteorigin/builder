@@ -5025,7 +5025,7 @@ async function runTool(
       if (ops.some((o) => o.type === 'token.applyPreset'))
         return toolError(
           'INVALID_ARGUMENT',
-          "token.applyPreset is not available here. Saved styles are the author's to apply from Site styles. Change the site's styles with token.set."
+          "token.applyPreset is not available here. Saved styles and imported design tokens are the author's to apply from Site styles. Change the site's styles with token.set."
         );
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))
