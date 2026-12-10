@@ -9,7 +9,8 @@ import type { EditOperation } from '@shared/ops';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
-import { entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
+import { entryFieldValue, entryTermLabels, type EntryReadContext } from '@shared/entry-fields';
+import { entryByline } from '@shared/authors';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { richTextToPlain } from '@shared/richtext';
@@ -57,12 +58,14 @@ export type CellEditor = 'text' | 'multiline' | 'number' | 'boolean' | 'date' | 
 
 /** One column of the table. */
 export interface EntryColumn {
-  /** `title`, `status`, `date`, or `field.<name>`. */
+  /** `title`, `status`, `date`, `author`, `terms.<taxonomy>`, or `field.<name>`. */
   key: string;
   label: string;
-  kind: 'title' | 'status' | 'date' | 'field';
+  kind: 'title' | 'status' | 'date' | 'author' | 'terms' | 'field';
   /** The custom field's name, for a field's column. */
   field?: string;
+  /** The grouping's ID, for a grouping's column (its categories, its tags). */
+  taxonomy?: string;
   schema?: CollectionFieldSchema;
   editor: CellEditor | null;
   /** The choices a select cell offers, in the field's order. */
@@ -94,8 +97,10 @@ export function fieldEditor(schema: CollectionFieldSchema | undefined): CellEdit
 }
 
 /**
- * The table's columns: the title, the status, the date (an article's publication, a record's last revision), then the
- * collection's own fields in its order, each under its label.
+ * The table's columns: the title, the status, the date (an article's publication, a record's last revision), the
+ * byline (every article's, and a record's once one of its entries credits someone), one per grouping (an article's
+ * categories and tags) under its name, then the collection's own fields in its order, each under its label. The byline
+ * and the groupings are read here and changed in the entry's editor.
  */
 export function entryColumns(collection: Collection): EntryColumn[] {
   const article = isArticleCollection(collection);
@@ -104,6 +109,14 @@ export function entryColumns(collection: Collection): EntryColumn[] {
     { key: 'status', label: 'Status', kind: 'status', editor: 'status' },
     { key: 'date', label: article ? 'Published' : 'Updated', kind: 'date', editor: 'date' }
   ];
+  if (article || Object.values(collection.entries ?? {}).some((e) => Array.isArray(e?.authors) && e.authors.length > 0))
+    cols.push({ key: 'author', label: 'Author', kind: 'author', editor: null });
+  const taxonomies = collection.settings.taxonomies;
+  for (const [id, t] of Object.entries(taxonomies && typeof taxonomies === 'object' ? taxonomies : {})) {
+    if (!t || typeof t !== 'object') continue;
+    const label = typeof t.label === 'string' && t.label.trim() ? t.label.trim() : id;
+    cols.push({ key: `terms.${id}`, label, kind: 'terms', taxonomy: id, editor: null });
+  }
   for (const [name, schema] of Object.entries(collection.settings.fields ?? {})) {
     if (!schema || typeof schema !== 'object') continue;
     const editor = fieldEditor(schema);
@@ -131,6 +144,8 @@ export function cellValue(collection: Collection, entry: EntryDoc, column: Entry
     const d = isArticleCollection(collection) ? entry.publishedAt : entry.updatedAt;
     return typeof d === 'string' ? d : '';
   }
+  if (column.kind === 'author') return Array.isArray(entry.authors) ? entry.authors : [];
+  if (column.kind === 'terms') return own(entry.terms, column.taxonomy!) ?? [];
   const v = own(entry.values, column.field!);
   return v === undefined || v === null ? column.schema?.default : v;
 }
@@ -154,6 +169,8 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
 export function cellText(state: ProjectState, collection: Collection, entry: EntryDoc, column: EntryColumn): string {
   if (column.kind === 'title') return typeof entry.title === 'string' && entry.title ? entry.title : 'Untitled';
   if (column.kind === 'status') return entry.draft !== false ? 'Draft' : 'Published';
+  if (column.kind === 'author') return entryByline(state, entry);
+  if (column.kind === 'terms') return entryTermLabels(collection, entry, column.taxonomy!).join(', ');
   const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };
   if (column.kind === 'date') {
     const v = entryFieldValue(ctx, isArticleCollection(collection) ? 'publishedAt' : 'updatedAt');
@@ -373,6 +390,9 @@ export function cellPlan(
       if (d && !isCalendarDate(d)) return { ok: false, reason: 'Enter the date as a real day, such as 2026-12-31, or leave it empty.' };
       return done({ updatedAt: d || null }, d === before);
     }
+    case 'author':
+    case 'terms':
+      return { ok: false, reason: 'That column is changed in the entry’s editor.' };
     case 'field':
       break;
   }

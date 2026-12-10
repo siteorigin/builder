@@ -569,7 +569,39 @@
     text-align: center;
   }
   .entry-table-row > td.editable {
+    position: relative;
     cursor: text;
+  }
+  /* A cell changed in place says so under the pointer and on focus (#5308): an outline round it and a pencil at its
+     end, so double-clicking it (or Enter) is not a guess. A cell only read here shows neither. */
+  .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    background: var(--panel);
+  }
+  .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) .entry-cell-text {
+    padding-inline-end: 18px;
+  }
+  .entry-cell-cue {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin-top: -6px;
+    color: var(--text-2);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) .entry-cell-cue {
+    opacity: 1;
+  }
+  .entry-table-row > td.numeric.editable:not(.editing):is(:hover, :focus-visible) .entry-cell-text {
+    padding-inline-end: 0;
+    padding-inline-start: 18px;
+  }
+  .entry-table-row > td.numeric .entry-cell-cue {
+    inset-inline-end: auto;
+    inset-inline-start: 8px;
   }
   .entry-table-row > td.editing {
     padding: 2px 4px;
