@@ -9,10 +9,10 @@ import { Header, LEVEL, Section } from './chrome';
 import { OwnerScope } from './scopes';
 
 /** The workspaces that cover the canvas, by name, for the Inspector's line beside them. */
-const COVERING: Record<'seo' | 'site' | 'write', string> = { seo: 'the SEO view', site: 'Site settings', write: 'the writer' };
+const COVERING: Record<'seo' | 'site', string> = { seo: 'the SEO view', site: 'Site settings' };
 
-/** While the SEO view, Site settings or the post writer covers the canvas (#2899): nothing to inspect, in one line. */
-export function WorkspaceNote({ workspace }: { workspace: 'seo' | 'site' | 'write' }) {
+/** While the SEO view or Site settings covers the canvas (#2899): nothing to inspect, in one line. */
+export function WorkspaceNote({ workspace }: { workspace: 'seo' | 'site' }) {
   return (
     <div className="panel-body insp" key={`covered:${workspace}`}>
       {/* F6 lands on the line, the Inspector having nothing else to focus (lib/pane-cycle). The canvas is covered, so a
@@ -27,7 +27,7 @@ export function WorkspaceNote({ workspace }: { workspace: 'seo' | 'site' | 'writ
 /**
  * The Inspector while a post is previewed in the site (#578): the post previewed, or where a visitor went on to from it.
  * The page under the preview, its sections and its settings stay out of reach until it shows again, so nothing changed
- * here lands on it. The post's own details are edited in the writer.
+ * here lands on it. The post's own details are edited beside the writer, in the Inspector (#5309).
  */
 export function PostOverview({ state }: { state: ProjectState }) {
   const post = useStore((s) => s.post);

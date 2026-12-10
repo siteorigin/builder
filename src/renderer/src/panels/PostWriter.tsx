@@ -1,6 +1,7 @@
 import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Bold,
@@ -15,6 +16,7 @@ import {
   Code,
   Eye,
   FileCheck,
+  FileText,
   LoaderCircle,
   FileX,
   ImageOff,
@@ -29,6 +31,7 @@ import {
   LayoutTemplate,
   Library,
   ListOrdered,
+  Newspaper,
   Maximize2,
   Minimize2,
   Minus,
@@ -229,6 +232,8 @@ import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
+import { Header, LEVEL } from './inspector/chrome';
+import { claimPostInspector, usePostInspectorHost } from '../lib/post-inspector';
 import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
 import { entryRequest } from '../lib/image-placement';
 import { AddCollection } from './AddCollection';
@@ -853,6 +858,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const [decorativeRetrying, setDecorativeRetrying] = useState(false);
   /** The page: the title, the fields and the text. */
   const pageRef = useRef<HTMLElement>(null);
+  // The entry's details, drawn into the Inspector (#5309), and the element holding them there.
+  const metaHost = usePostInspectorHost();
+  const metaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (metaHost ? claimPostInspector() : undefined), [metaHost]);
+  const postOpening = useStore((s) => s.postOpening);
   /** The editable element, kept after React lets go of it: a writer going away still saves what it held. */
   const rootEl = useRef<HTMLDivElement | null>(null);
   /** The project this writer was opened in. */
@@ -1306,15 +1316,35 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const codeCommand = () => command(() => (toggleCode(root.current!), showPressedRef.current()));
   // A field holding text it could not save (too long, an address another page has) marks itself invalid beside it:
   // the bar says so too, wherever the author has scrolled. A link marking its saved destination gone is not counted.
+  // The details in the Inspector (#5309) are watched with the page, once they are drawn there.
   useEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-    const check = () => setFieldHeld([...page.querySelectorAll('[aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION)));
+    const roots = [pageRef.current, metaHost && metaRef.current].filter((r): r is HTMLElement => !!r);
+    if (!roots.length) return;
+    const check = () =>
+      setFieldHeld(roots.some((r) => [...r.querySelectorAll('[aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION))));
     check();
     const watch = new MutationObserver(check);
-    watch.observe(page, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-invalid'] });
+    for (const r of roots) watch.observe(r, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-invalid'] });
     return () => watch.disconnect();
-  }, []);
+  }, [metaHost]);
+  /**
+   * Show the Inspector, which holds the entry's details (#5309), then hand `then` what `find` picks in them once they are
+   * drawn there: the Inspector is built the first time it shows. Nothing when it never does, or another entry opens.
+   */
+  const showInInspector = <T,>(find: (meta: HTMLElement) => T | null | undefined, then: (found: T) => void) => {
+    const s = getState();
+    if (!s.dockOpen || s.rightTab !== 'inspect') setState({ rightTab: 'inspect', dockOpen: true });
+    const opened = `${post.collectionId}:${post.entryId}`;
+    let frames = 0;
+    const step = () => {
+      if (!mounted.current) return;
+      const meta = metaRef.current;
+      const found = meta?.dataset.entry === opened && !meta.closest('[hidden]') ? find(meta) : null;
+      if (found) return then(found);
+      if (++frames < 30) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
 
   /** Follow a change to the post on its way, so Publish and Save draft wait for it. */
   const track = <T,>(p: Promise<T>): Promise<T> => {
@@ -2111,7 +2141,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // from that moment on (an address another page has, an empty title) stops what the button does.
     const since = performance.now() - REFUSAL_WINDOW_MS;
     const at = document.activeElement;
-    if (at instanceof HTMLElement && at.closest('.post-page') && !at.closest('.post-body')) at.blur();
+    // A field of its details in the Inspector (#5309) the same.
+    if (at instanceof HTMLElement && ((at.closest('.post-page') && !at.closest('.post-body')) || (metaRef.current?.contains(at) ?? false)))
+      at.blur();
     // Or this post's search settings being typed in the SEO view, should anything save it from there.
     else if (at instanceof HTMLElement && at.closest(inView)) at.blur();
     const saved = await draft.flush();
@@ -2129,7 +2161,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Whether a field of the post marks text it holds and could not save. A link's section picker marks the saved
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
-  const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION));
+  const unsavedMark = () =>
+    [...document.querySelectorAll('.post-page [aria-invalid="true"]'), ...(metaRef.current?.querySelectorAll('[aria-invalid="true"]') ?? [])].some(
+      (el) => !el.closest(SAVED_DESTINATION)
+    );
   // Not the view's Address, which slugHeld asks after: the writer could show no note for it.
   const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]:not(#seo-view-address)`);
   /**
@@ -2390,12 +2425,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       () => toast('Copied your text. Paste it somewhere to keep it.', 'success'),
       () => toast('Your text could not be copied. Select it and copy it yourself.', 'error')
     );
-  /** The field holding text it could not save, in view and focused, its section opened first. */
+  /** The field holding text it could not save, in view and focused, its section opened first (the Inspector shown first). */
   const showHeld = () => {
-    const el = [...(pageRef.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find(
-      (x) => !x.closest(SAVED_DESTINATION)
-    );
-    if (!el) return;
+    const held = (root: HTMLElement | null) =>
+      [...(root?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find((x) => !x.closest(SAVED_DESTINATION));
+    const inPage = held(pageRef.current);
+    if (!inPage) return void showInInspector(held, revealHeld);
+    revealHeld(inPage);
+  };
+  const revealHeld = (el: HTMLElement) => {
     const body = el.closest<HTMLElement>('.section-body[hidden]');
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
     requestAnimationFrame(() => {
@@ -2552,15 +2590,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }
     });
   };
-  /**
-   * The caret in the text, wherever the form above has taken the author: `close`, the article's details are closed first
-   * (so the text is just under the title again).
-   */
-  const toText = (close = false) => {
-    if (close) {
-      const head = pageRef.current?.querySelector<HTMLButtonElement>('[data-section="post-details"] .section-head');
-      if (head?.getAttribute('aria-expanded') === 'true') head.click();
-    }
+  /** The caret in the text, wherever a record's form above it has taken the author. */
+  const toText = () => {
     requestAnimationFrame(() => {
       const body = root.current;
       if (!body) return;
@@ -2733,7 +2764,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 // The switch, or (the picture gone) the picker's own button, in whichever group holds the picture.
                 (
                   document.getElementById(`${groupId}-decorative`) ??
-                  pageRef.current?.querySelector<HTMLElement>('.post-image-field button:not(:disabled)')
+                  metaRef.current?.querySelector<HTMLElement>('.post-image-field button:not(:disabled)')
                 )?.focus();
               }}
             >
@@ -3029,20 +3060,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       )
     : undefined;
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
-  // From deep in a long article back to its details: opens them if closed, brings them under the bar and focuses them.
-  const showDetails = () => {
+  // From anywhere in a long article to its details, in the Inspector (#5309): the dock shown on the Inspector, the
+  // details opened if closed, brought into view and their heading focused.
+  const showDetails = () => showInInspector((meta) => meta.querySelector<HTMLElement>('[data-section="post-details"]'), (section) => {
     window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details', scroll: false } }));
     requestAnimationFrame(() => {
-      const section = pageRef.current?.querySelector<HTMLElement>('[data-section="post-details"]');
-      const scroller = pageRef.current?.closest<HTMLElement>('.post-scroll');
-      if (!section || !scroller) return;
-      // A little above the heading, so its focus ring and the rule over it are not cut off at the pane's top.
-      const top = Math.max(0, section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12);
-      scroller.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      section.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       // Chosen from a menu by pointer too, the heading shows it has focus: that is where the author landed.
       section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
     });
-  };
+  });
 
   // What the bar does less often, behind its … button: saving the draft by hand (it saves as it is typed), going to the
   // details from deep in a long article, and taking a published entry off the website.
@@ -3066,6 +3093,109 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         ]
       : [])
   ];
+  // The entry's details, beside the writer in the Inspector (#5309): drawn there from here, so each field's draft, save and
+  // refusal are the writer's own, and Publish and Preview wait for them as for the text. Its sections stay operable on a
+  // synced or deleted entry, so what they hold can be read; the fields in them are off. They are drawn outside the writer's
+  // page, so what holds the writer (an entry opening over it) holds them too.
+  const terms = structured && postTaxonomies(collection).length > 0;
+  const inspected =
+    metaHost &&
+    createPortal(
+      <div
+        className="post-entry-details"
+        ref={metaRef}
+        inert={!!postOpening}
+        aria-busy={postOpening ? true : undefined}
+        data-entry={`${post.collectionId}:${post.entryId}`}
+      >
+        <Header
+          title={entry.title || 'Untitled'}
+          kind={gone ? `Deleted ${nounLower}` : published ? `Published ${nounLower}` : `Draft ${nounLower}`}
+          icon={structured ? <FileText /> : <Newspaper />}
+        />
+        {(synced || hostsOwn) && !gone && (
+          <p className="insp-note muted post-entry-details-note" role="note">
+            {synced
+              ? `Read-only: this ${nounLower} is synced from an external source.`
+              : `Read-only: this ${nounLower} is published, so only the host can change it.`}
+          </p>
+        )}
+        {structured && (
+          <Section id="post-record-cards" title="Cards and lists" level={LEVEL} defaultOpen remember={false} keepMounted>
+            <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label="Cards and lists">
+              <p className="post-group-hint">
+                {paged
+                  ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
+                  : `The summary and picture a section shows for each ${nounLower}.`}
+                {pictureFallback}
+              </p>
+              <div className="post-fields">
+                {excerptField}
+                {/* A copy editor writes words, not the picture (#2187): the picture locks itself, its alt text stays open. */}
+                {featuredImageField}
+              </div>
+            </fieldset>
+          </Section>
+        )}
+        {terms && (
+          <Section id="post-record-terms" title={termsManagerTitle(collection)} level={LEVEL} defaultOpen remember={false} keepMounted>
+            <fieldset className="post-fieldset" disabled={readOnly || gone || copyOnly} aria-label={termsManagerTitle(collection)}>
+              <div className="post-fields">
+                <PostTermFields
+                  post={post}
+                  collection={collection}
+                  entry={entry}
+                  sendAt={sendAt}
+                  track={track}
+                  refused={refused}
+                  canAddTerms={!guest}
+                />
+              </div>
+            </fieldset>
+          </Section>
+        )}
+        <div className="post-details">
+          <Section
+            id={structured ? 'post-record-publishing' : 'post-details'}
+            title={structured ? 'Publishing' : `${noun} details`}
+            scope={
+              structured ? (
+                <Facts>
+                  {shortDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
+                  {entryByline(state, entry)}
+                  {paged ? route : ''}
+                </Facts>
+              ) : (
+                detailsScope
+              )
+            }
+            level={LEVEL}
+            // An article's details are what the Inspector is opened for; a record's publishing waits under its fields.
+            defaultOpen={!structured}
+            remember={false}
+            keepMounted
+          >
+            <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
+              {!structured && hasFields && <div className="post-custom">{values}</div>}
+              {details}
+            </fieldset>
+          </Section>
+        </div>
+        {paged && (
+          <PostSearchSettings
+            state={state}
+            post={post}
+            collection={collection}
+            entry={entry}
+            update={update}
+            off={readOnly || gone}
+            hidden={hidden}
+          />
+        )}
+        {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
+      </div>,
+      metaHost
+    );
   return (
     <ImagePlaceContext.Provider value={entryPlace}>
       <div className="post-bar" role="group" aria-label={`${noun} status and actions`}>
@@ -3324,114 +3454,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     : `Every ${nounLower} needs a title. Leave this empty and the saved one comes back.`}
                 </p>
               )}
-              {/* Two named groups under the name: what the entry is (its own fields and groupings), then how it shows in
-              cards and lists. Publishing follows, closed. */}
-              {structured ? (
+              {/* A record's own fields stay under its name, the form it is (#675): some records have neither text nor a page.
+              How it is filed, shows in cards and lists, and is published is beside the writer, in the Inspector (#5309). */}
+              {structured && hasFields ? (
                 <div className="post-record">
-                  {(hasFields || postTaxonomies(collection).length > 0) && (
-                    <section className="post-group" aria-labelledby={`${groupId}-own`}>
-                      <div className="post-group-head">
-                        <h2 className="post-group-title" id={`${groupId}-own`}>
-                          {noun} details
-                        </h2>
-                        {goToText}
-                      </div>
-                      {values}
-                      <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
-                        <PostTermFields
-                          post={post}
-                          collection={collection}
-                          entry={entry}
-                          sendAt={sendAt}
-                          track={track}
-                          refused={refused}
-                          canAddTerms={!guest}
-                        />
-                      </fieldset>
-                    </section>
-                  )}
-                  <section className="post-group" aria-labelledby={`${groupId}-cards`}>
+                  <section className="post-group" aria-labelledby={`${groupId}-own`}>
                     <div className="post-group-head">
-                      <h2 className="post-group-title" id={`${groupId}-cards`}>
-                        Cards and lists
+                      <h2 className="post-group-title" id={`${groupId}-own`}>
+                        {noun} details
                       </h2>
                       {goToText}
                     </div>
-                    <p className="post-group-hint">
-                      {paged
-                        ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
-                        : `The summary and picture a section shows for each ${nounLower}.`}
-                      {pictureFallback}
-                    </p>
-                    <div className="post-fields">
-                      {excerptField}
-                      {/* A copy editor writes words, not the picture (#2187): the picture locks itself, its alt text stays open. */}
-                      {featuredImageField}
-                    </div>
+                    {values}
                   </section>
                 </div>
               ) : null}
             </fieldset>
-            {/* Settings stay closed under the title, each heading saying what it holds, so the text starts high on the page. */}
-            <div className="post-sections">
-              <div className="post-details">
-                <Section
-                  id={structured ? 'post-record-publishing' : 'post-details'}
-                  title={structured ? 'Publishing' : `${noun} details`}
-                  scope={
-                    structured ? (
-                      <Facts>
-                        {shortDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
-                        {entryByline(state, entry)}
-                        {paged ? route : ''}
-                      </Facts>
-                    ) : (
-                      detailsScope
-                    )
-                  }
-                  level={2}
-                  defaultOpen={false}
-                  // Each entry opens with its text first: opened for one entry, the details do not stay open on the next.
-                  remember={false}
-                  keepMounted
-                  // Open, the way back to the text sits beside the heading, in view however far down the details go.
-                  actions={
-                    !structured && bodyOn ? (
-                      <button type="button" className="link-btn post-to-text" onClick={() => toText(true)}>
-                        Back to the text
-                      </button>
-                    ) : undefined
-                  }
-                >
-                  <fieldset
-                    className="post-fieldset"
-                    disabled={readOnly || gone}
-                    aria-label={structured ? 'Publishing' : `${noun} details`}
-                  >
-                    {!structured && hasFields && <div className="post-custom">{values}</div>}
-                    {details}
-                  </fieldset>
-                  {/* Done with the details: closed again, the caret in the text just under them. */}
-                  {!structured && bodyOn && (
-                    <button type="button" className="link-btn post-to-text" onClick={() => toText(true)}>
-                      Back to the text
-                    </button>
-                  )}
-                </Section>
-              </div>
-              {paged && (
-                <PostSearchSettings
-                  state={state}
-                  post={post}
-                  collection={collection}
-                  entry={entry}
-                  update={update}
-                  off={readOnly || gone}
-                  hidden={hidden}
-                />
-              )}
-              {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
-            </div>
+            {inspected}
             {/* Not a disabled fieldset: that would take the toolbar out of the Tab order. Its tools say unavailable themselves
               (aria-disabled, still reachable), and the text is not editable, when it cannot change. */}
             <fieldset className="post-fieldset">
@@ -4447,7 +4486,7 @@ function PostSearchSettings({
   const ai = useMemo(() => (hidden || off ? undefined : { typed: seoTyped, from: 'inline' as const }), [hidden, off, seoTyped]);
   return (
     <div className="post-details post-seo">
-      <Section id="post-seo" title="Search & sharing" scope={seoScope} level={2} defaultOpen={false} remember={false} keepMounted>
+      <Section id="post-seo" title="Search & sharing" scope={seoScope} level={LEVEL} defaultOpen={false} remember={false} keepMounted>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <Hideable hidden={hidden}>
@@ -4511,7 +4550,7 @@ function PostTranslations({
   if (!peers.length && !candidates.length) return null;
   return (
     <div className="post-details post-translations">
-      <Section id="post-translations" title="Language" scope={scope} level={2} defaultOpen={false}>
+      <Section id="post-translations" title="Language" scope={scope} level={LEVEL} defaultOpen={false}>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <p className="field-hint">

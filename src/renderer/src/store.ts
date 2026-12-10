@@ -70,6 +70,7 @@ import { keepViewValid, refExists, treeFor } from '@shared/model';
 import {
   activeWorkspace,
   canvasCovered,
+  dockStepsAsideFor,
   panelAfter,
   panelAfterSeo,
   rememberPanelBefore,
@@ -856,7 +857,7 @@ export interface State {
    */
   focusWriting: FocusWriting | null;
   /**
-   * The dock was put away for the SEO view or the post writer (#2899), which have nothing for it to inspect: leaving
+   * The dock was put away for the SEO view or Site settings (#2899), which have nothing for it to inspect: leaving
    * them brings it back, on the tab it showed. The author showing or hiding it inside them makes it theirs again.
    */
   dockSteppedAside: boolean;
@@ -1745,6 +1746,41 @@ function leaveInspectorField(p: Partial<State>) {
   leaveField(document.getElementById('dock-panel-inspect'), '[data-draft-field]');
 }
 
+/**
+ * The open entry's details in the Inspector, beside the writer (#5309): whose they are while they show, else null.
+ * Focus writing puts them out of sight with the rest of the side panels.
+ */
+const postDetailsShown = (s: State): string | null =>
+  activeWorkspace(s) === 'write' && s.dockOpen && s.rightTab === 'inspect' && !s.focusWriting && s.post
+    ? `${s.post.collectionId}:${s.post.entryId}`
+    : null;
+
+/**
+ * The same for the writer's details in the Inspector (#5309): before they go out of sight (the dock put away by its
+ * shortcut, another view, focus writing) or are another entry's, the draft field typed in is left, so what it holds is
+ * saved for the entry it was typed for while it can still hear its blur.
+ */
+function leavePostDetailsField(p: Partial<State>) {
+  if (
+    typeof document === 'undefined' ||
+    !(
+      'dockOpen' in p ||
+      'rightTab' in p ||
+      'post' in p ||
+      'postView' in p ||
+      'workspace' in p ||
+      'mode' in p ||
+      'leftTab' in p ||
+      'focusWriting' in p
+    )
+  )
+    return;
+  const s = useStore.getState();
+  const was = postDetailsShown(s);
+  if (!was || postDetailsShown({ ...s, ...p }) === was) return;
+  leaveField(document.querySelector<HTMLElement>('.post-inspector'), '[data-draft-field]');
+}
+
 export const getState = () => useStore.getState();
 
 /**
@@ -1829,8 +1865,8 @@ export function oneRightPanel(before: Pick<State, 'aiOpen' | 'dockOpen'>, p: Par
   return p;
 }
 
-/** Whether a workspace covers the canvas (lib/workspace canvasCovered): the SEO view or the post writer. */
-const coversCanvas = (s: Pick<State, 'workspace' | 'postView' | 'mode' | 'post'>): boolean => canvasCovered(activeWorkspace(s));
+/** Whether the dock steps aside for the workspace (lib/workspace dockStepsAsideFor): the SEO view or Site settings. */
+const dockGoesAside = (s: Pick<State, 'workspace' | 'postView' | 'mode' | 'post'>): boolean => dockStepsAsideFor(activeWorkspace(s));
 
 type DockAsideState = Pick<
   State,
@@ -1838,7 +1874,7 @@ type DockAsideState = Pick<
 >;
 
 /**
- * The dock steps aside for the SEO view and the post writer (#2899), and for Assets widened over the canvas (#5228):
+ * The dock steps aside for the SEO view and Site settings (#2899), and for Assets widened over the canvas (#5228):
  * they have nothing for it to inspect, and their tables and fields (the images) get its width. Entering one puts a showing dock away and remembers it; leaving gives it back, on
  * the tab it showed, unless the AI column holds the right side by then (#3008): the right side's one panel is not taken
  * from it. The author showing or hiding the dock inside them (its toggle, its shortcut) is a choice kept on leaving, and
@@ -1879,8 +1915,8 @@ export function dockStepsAside(
     dockOpen: at('dockOpen'),
     aiOpen: at('aiOpen')
   };
-  const was = !o.fresh && (coversCanvas(before) || assetsExpandedShown(before));
-  const now = coversCanvas(after) || assetsExpandedShown(after);
+  const was = !o.fresh && (dockGoesAside(before) || assetsExpandedShown(before));
+  const now = dockGoesAside(after) || assetsExpandedShown(after);
   const asked = 'dockOpen' in p && !o.fresh && !o.layout;
   const aside = !o.fresh && before.dockSteppedAside;
   if (!was && now) {
@@ -1899,7 +1935,7 @@ export function dockStepsAside(
   // out that asks for no list (Preview in site, the open list's own rail button) gives the panel back now, and the
   // window's one slot with it. The AI column opened meanwhile keeps the right side. Assets put back in the sidebar keeps
   // the one panel's room too (an image's details open there), so the panel is owed no more.
-  const assetsStay = !coversCanvas(before) && !!after.leftTab;
+  const assetsStay = !dockGoesAside(before) && !!after.leftTab;
   if ((o.compact && (p.leftTab || assetsStay)) || after.aiOpen) return { ...p, dockSteppedAside: false };
   return { ...p, dockSteppedAside: false, dockOpen: true };
 }
@@ -1999,7 +2035,7 @@ export const setState = (p: Partial<State>) => {
   // Again, for a sidebar the window's room closed above: the right side it went for keeps the dock's slot, so the dock
   // stepped aside for Assets is owed no more.
   const late = assetsLetGo(before, p);
-  if (late !== p) p = assetsExpandedShown(before) && !coversCanvas({ ...before, ...late }) ? { ...late, dockSteppedAside: false } : late;
+  if (late !== p) p = assetsExpandedShown(before) && !dockGoesAside({ ...before, ...late }) ? { ...late, dockSteppedAside: false } : late;
   // Design Variations goes as the project changes, as the chat moves to a conversation of another family, and as a
   // workspace, Assets widened or a theme component opened takes the centre (#5175).
   if (before.designVariations && !('designVariations' in p)) {
@@ -2015,6 +2051,7 @@ export const setState = (p: Partial<State>) => {
       p = { ...p, designVariations: null };
   }
   leaveInspectorField(p);
+  leavePostDetailsField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
   try {
