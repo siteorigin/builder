@@ -619,6 +619,16 @@
     .layers-tree .layer-eye.with-sizes {
       padding: 0 5px;
     }
+    /* While a row shows its eye and options button, its quiet marks (style changes, locked) give their room to the
+       name: three icons beside a deep row's indent would leave its name a letter or two (#5238). The row's accessible
+       name says each of them, and they come back as soon as the row's controls go. A conditions mark stays: its
+       tooltip is the one place under the pointer that reads its rule. */
+    .layers-tree
+      .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging])
+      :is(.layer-own-styles, .layer-lock),
+    .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside, [data-dragging]) :is(.layer-own-styles, .layer-lock) {
+      display: none;
+    }
     /* A narrow sidebar names the entrance in a word, shown whole: the name gives way around it. */
     .layers-tree .layer-entrance {
       min-width: max-content;

@@ -2878,7 +2878,7 @@ function LayerRowBody({
         data-primary={own || undefined}
         data-name={label.kind}
         data-words={label.empty ? undefined : label.excerpt}
-        aria-label={`${label.full}${custom ? ', made in this project' : ''}${ownStyles.length ? ', with style changes' : ''}${vis.note ? `, ${vis.note}` : ''}${entranceNote ? `, ${entranceNote}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
+        aria-label={`${label.full}${custom ? ', made in this project' : ''}${ownStyles.length ? ', with style changes' : ''}${n.locked === true ? ', locked' : ''}${vis.note ? `, ${vis.note}` : ''}${entranceNote ? `, ${entranceNote}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
         // In a component with more than one slot, which one holds it: its row follows that slot's in the same column.
         aria-description={
           inSlot || conditions.length ? `${[inSlot ? `In ${inSlot}` : '', ...conditions].filter(Boolean).join('. ')}.` : undefined

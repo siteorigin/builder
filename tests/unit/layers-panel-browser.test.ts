@@ -369,6 +369,108 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await expect.poll(() => mark(row)).toBe(0);
   });
 
+  describe('a narrow sidebar’s quiet marks (#5238)', () => {
+    /** Layers' own styles and the list's layout, as the app draws a row. */
+    const styles = () =>
+      page.addStyleTag({
+        content:
+          readFileSync(resolve('src/renderer/src/styles/layout.css'), 'utf8') +
+          readFileSync(resolve('src/renderer/src/panels/LayersPanel.css'), 'utf8') +
+          '.grow{flex:1 1 0;min-width:0}.ellipsis{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.icon-btn{display:inline-grid;width:24px;height:24px;padding:0;flex:none}'
+      });
+    const width = (px: number) => page.evaluate(`document.querySelector('.side-panel-view').style.width = '${px}px'`);
+    /** Its drawn width, 0 when it takes none. */
+    const drawn = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())?.width ?? 0;
+
+    it('give their room to a deep name while the row’s controls show, and come back at rest', async () => {
+      await styles();
+      // Four stacks deep, the innermost named "Feature card".
+      const home = state.site.homePageId;
+      const owner = { kind: 'page' as const, id: home };
+      let s = state;
+      let parent: string | null = null;
+      for (let i = 0; i < 4; i++) {
+        s = applyOperations(s, [{ type: 'node.insert', owner, parentId: parent, index: 0, primitive: 'stack' }]).state;
+        parent = parent ? (s.pages[home].nodes[parent] as { children: string[] }).children[0] : s.pages[home].rootIds[0];
+      }
+      const card = parent!;
+      s = applyOperations(s, [{ type: 'node.rename', owner, nodeId: card, name: 'Feature card' } as EditOperation]).state;
+      const put = (styled: boolean, locked = false) =>
+        page.evaluate(`(() => {
+          const { snapshot } = window.store.getState();
+          const state = ${JSON.stringify(s).replace(/</g, '\\u003c')};
+          const node = state.pages[window.home].nodes['${card}'];
+          if (${styled}) node.styles = { ...node.styles, base: { ...node.styles?.base, background: '#e8f0ec' } };
+          if (${locked}) node.locked = true;
+          window.store.setState({ snapshot: { ...snapshot, state, revision: snapshot.revision + 1 }, selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: '${card}' } });
+        })()`);
+      const row = page.locator(`.layers-tree [role="treeitem"][data-node="${card}"]`);
+      const flag = row.locator('.layer-own-styles');
+      const lock = row.locator('.layer-lock');
+      const name = row.locator('.layer-name');
+      const hovered = async (eye = true) => {
+        await name.hover();
+        await expect.poll(() => row.locator('.actions').isVisible()).toBe(true);
+        expect(await row.locator('.layer-eye').isVisible()).toBe(eye);
+      };
+
+      await width(200);
+      // The same row without style changes: what its name has beside the eye and options button alone.
+      await put(false);
+      await row.waitFor();
+      expect(await row.getAttribute('aria-level')).toBe('4');
+      await hovered();
+      const plain = await drawn(name);
+      await page.mouse.move(0, 0);
+
+      await put(true);
+      await expect.poll(() => flag.count()).toBe(1);
+      expect(await drawn(flag)).toBeGreaterThan(0);
+      await hovered();
+      expect(await drawn(flag)).toBe(0);
+      expect(await drawn(name)).toBeCloseTo(plain, 0);
+      // The mark still says what it says: the row's name carries the style changes.
+      expect(await row.getAttribute('aria-label')).toContain(', with style changes');
+      await page.mouse.move(0, 0);
+      await expect.poll(() => drawn(flag)).toBeGreaterThan(0);
+
+      // A locked row's mark gives way the same way, and its name says it is locked.
+      await put(true, true);
+      await expect.poll(() => row.getAttribute('aria-label')).toContain(', with style changes, locked');
+      await expect.poll(() => drawn(lock)).toBeGreaterThan(0);
+      await hovered(false);
+      expect([await drawn(flag), await drawn(lock)]).toEqual([0, 0]);
+      await page.mouse.move(0, 0);
+
+      // A roomy sidebar has the width for the marks and the controls together.
+      await put(true);
+      await width(320);
+      await hovered();
+      expect(await drawn(flag)).toBeGreaterThan(0);
+    });
+
+    it('keep a conditions mark, whose tooltip reads its rule, beside the row’s controls', async () => {
+      await styles();
+      await width(200);
+      // The Services grid as a design the project holds, each of its elements hidden when everything in it is, in a narrow sidebar.
+      const held = withManaged(structuredClone(state), 'features.grid');
+      const id = Object.keys(held.components).find((k) => held.components[k].componentId === 'features.grid')!;
+      for (const node of Object.values(held.components[id].tree!.nodes)) if (node.kind === 'element') node.collapseEmpty = true;
+      await page.evaluate(
+        `window.store.setState({ snapshot: { ...window.store.getState().snapshot, state: ${JSON.stringify(held).replace(/</g, '\\u003c')}, revision: 2 }, definitionMode: { definitionId: '${id}', returnPageId: window.home } })`
+      );
+      const row = page.locator('.layers-tree [role="treeitem"]:has(.layer-cond)').first();
+      await row.waitFor();
+      const cond = row.locator('.layer-cond');
+      expect(await drawn(cond)).toBeGreaterThan(0);
+      await row.locator('.layer-name').hover();
+      await expect.poll(() => row.locator('.actions').isVisible()).toBe(true);
+      expect(await drawn(cond)).toBeGreaterThan(0);
+      await cond.hover();
+      await expect.poll(() => page.locator('.tip').innerText()).toContain('Hidden when every item inside is hidden');
+    });
+  });
+
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/')!;
     await expect.poll(() => subject().getAttribute('aria-label')).toBe('Home, switch page');
