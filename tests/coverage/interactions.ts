@@ -2459,6 +2459,16 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/spacing-handles.mjs', kind: 'e2e', step: 'release: one edit saves the spacing style for all sizes' },
       { test: 'tests/e2e/spacing-handles.mjs', kind: 'e2e', step: 'Escape mid-drag puts the page back and saves nothing' },
       {
+        test: 'tests/e2e/padding-follow.mjs',
+        kind: 'e2e',
+        step: 'a release saves the side padding the page showed, as one edit'
+      },
+      {
+        test: 'tests/e2e/split-handles.mjs',
+        kind: 'e2e',
+        step: 'drag it again and let go: one edit of the variable on the container, which one Undo takes back'
+      },
+      {
         test: 'tests/e2e/layout-handles.mjs',
         kind: 'e2e',
         step: 'release: one edit saves the gap for all sizes, and one Undo takes it back'
