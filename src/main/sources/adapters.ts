@@ -644,6 +644,43 @@ function directusRefusal(e: unknown, collection: string, sort: string): unknown 
 
 const CHANGED = 'Directus’s records changed while they were read. Sync again';
 
+const DIRECTUS_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A Directus file's description, as a mapping reads a picture by: its public address (never signed) and what Directus knows of it. */
+function directusFile(base: string, id: string, file: Record<string, unknown> = {}): Record<string, unknown> {
+  const name = typeof file.filename_download === 'string' ? file.filename_download : undefined;
+  return {
+    ...file,
+    id,
+    url: under(base, `assets/${encodeURIComponent(id)}`).href,
+    ...(name ? { filename: name } : {})
+  };
+}
+
+/**
+ * A Directus record as a mapping reads it. A file field holds the file's ID (`fields=*` sends only that) or, when it is
+ * expanded, the file's own object; neither says where the file is. An expanded file gains its public `/assets/{id}`
+ * address under the Directus address (its path prefix kept), and every field of the record that holds a file ID, or a
+ * file, is also given under `$files` by its name (`$files.cover`), as that picture. Files only a token may read are
+ * out of reach: a sync fetches pictures without the source's credentials.
+ */
+export function directusView(base: string, item: unknown): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  const o = item as Record<string, unknown>;
+  const files: Record<string, unknown> = {};
+  const view: Record<string, unknown> = { ...o };
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) files[k] = directusFile(base, v);
+    else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const f = v as Record<string, unknown>;
+      if (typeof f.id === 'string' && DIRECTUS_UUID.test(f.id) && ('filename_disk' in f || 'filename_download' in f || 'type' in f)) {
+        files[k] = view[k] = directusFile(base, f.id, f);
+      }
+    }
+  }
+  return Object.keys(files).length ? { ...view, $files: files } : view;
+}
+
 const directus: SourceAdapter = {
   origin: (config) => originOf(config.url),
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
@@ -718,7 +755,10 @@ const directus: SourceAdapter = {
         keys.add(id);
         last = id;
       }
-      gather(out, fresh);
+      gather(
+        out,
+        fresh.map((item) => directusView(config.url!, item))
+      );
       offset += fresh.length;
     }
   }

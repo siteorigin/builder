@@ -1237,6 +1237,49 @@ describe('Sanity, Strapi and WordPress sources', () => {
     ).toBe(true);
   });
 
+  it('Directus: downloads a mapped file field, as an ID or an expanded file, from its public asset address under its path prefix', async () => {
+    const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
+    const B = '9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+    const records = [
+      { id: 1, title: 'ID', cover: A, other: null },
+      {
+        id: 2,
+        title: 'Expanded',
+        cover: null,
+        other: { id: B, type: 'image/png', filename_download: 'b.png', description: 'A bee', width: 10 }
+      },
+      { id: 3, title: 'None', cover: null, other: null }
+    ];
+    const api = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: records.slice(offset, offset + 100), meta: { filter_count: 3 } });
+    });
+    const cms = `${api.origin}/team/cms/`;
+    const at = (id: string) => `${api.origin}/team/cms/assets/${id}`;
+    // The expanded file is read where it is, with its own description as the alt text.
+    const direct = await run({
+      adapter: 'directus',
+      config: { url: cms, resource: 'articles' },
+      mapping: { externalId: 'id', title: 'title', featuredImageUrl: 'other' }
+    });
+    expect(direct.ok && direct.fetched).toEqual([at(B)]);
+    expect(direct.ok && direct.records[1].featuredImage?.$image.alt).toBe('A bee');
+    // A file's ID names no address, so it is read as `$files.<field>`.
+    const reply = await run({
+      adapter: 'directus',
+      config: { url: cms, resource: 'articles' },
+      mapping: { externalId: 'id', title: 'title', featuredImageUrl: '$files.cover' }
+    });
+    expect(reply.ok).toBe(true);
+    if (!reply.ok) return;
+    expect(reply.fetched).toEqual([at(A)]);
+    expect(reply.records.map((r) => r.featuredImage?.$image.url)).toEqual([at(A), undefined, undefined]);
+    // The picture arrives as bytes, so the entry needs the server no more; none was asked with a token.
+    expect(reply.images).toHaveLength(1);
+    expect(reply.images[0].bytes?.length).toBe(3);
+    expect(api.seen.every((r) => r.url.pathname.startsWith('/team/cms/items/') && r.headers.authorization === undefined)).toBe(true);
+  });
+
   it('Directus: signs in with its token, keeps the path it is served under, and asks again from where a capped page ended', async () => {
     // A server that sends at most two records a page, whatever it is asked for, under a path of its own.
     const all = Array.from({ length: 5 }, (_, i) => ({ uuid: `u-${i + 1}`, headline: `Story ${i + 1}`, title: 'not this' }));
