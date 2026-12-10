@@ -1064,6 +1064,18 @@ export interface CopyOnlyGrant {
   paused: boolean;
 }
 
+/** Which conversation's design the site holds (ProjectSnapshot.canvasBranch, #5398). */
+export interface CanvasBranch {
+  /** The conversation whose branch the site's saves go to: a branch's design is applied onto it (#5177). */
+  conversationId: string;
+  /**
+   * Whether the site is known to be that conversation's design. Not while it holds what no branch's design is (changed
+   * outside the app since the project last saw it), or a design its own couldn't be read in place of: the site is then
+   * no branch's to show as on the canvas, though its saves still go to that conversation.
+   */
+  known: boolean;
+}
+
 export interface ProjectSnapshot {
   dir: string;
   state: ProjectState;
@@ -1076,11 +1088,11 @@ export interface ProjectSnapshot {
   /** The AI request being worked on, while `aiBusy`. */
   aiRunId?: string | null;
   /**
-   * The conversation whose design the site holds (#5170), which is not always the one the chat has open (#5398): an open
-   * that can't put its design there (a request at work in another, Content mode) leaves the site to the one before, and
-   * Undo of a switch gives it back. Null while none holds it; absent for a live session's guest.
+   * Whose design the site holds (#5170), which is not always the conversation the chat has open (#5398): an open that
+   * can't put its design there (a request at work in another, Content mode) leaves the site to the one before, and Undo
+   * of a switch gives it back. Null while none holds it; absent for a live session's guest.
    */
-  canvasBranch?: string | null;
+  canvasBranch?: CanvasBranch | null;
   assetUsage: Record<string, number>;
   /** Library images whose files are missing from the project folder, as last checked. */
   missingAssets: MissingAssetFiles[];

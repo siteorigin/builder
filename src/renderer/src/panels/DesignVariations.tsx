@@ -15,7 +15,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
-import type { BranchPreviewPage, BranchPreviewSource, RunState, RunStatus, SavedVersionPageInfo } from '@shared/api';
+import type { BranchPreviewPage, BranchPreviewSource, CanvasBranch, RunState, RunStatus, SavedVersionPageInfo } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
@@ -146,9 +146,10 @@ export function DesignVariations() {
   const conversation = useStore((s) => s.conversation);
   // The branch whose design the canvas holds, as main says (#5398): an open that couldn't put its design there leaves
   // it with the one before, while the chat shows the one opened.
-  const onCanvas = useStore((s) => s.snapshot?.canvasBranch ?? null);
-  // What the canvas holds can be taken from another branch only into the chat's own conversation, while it holds it.
-  const adoptInto = conversation && conversation.id === onCanvas ? onCanvas : null;
+  const onCanvas = useStore((s) => shownOnCanvas(s.snapshot));
+  // Another branch's design is applied only onto the chat's own conversation, while the site's saves are its own.
+  const holder = useStore((s) => s.snapshot?.canvasBranch?.conversationId ?? null);
+  const adoptInto = conversation && conversation.id === holder ? holder : null;
   const runtime = useStore((s) => s.runtime);
   const url = runtime.state === 'ready' ? runtime.url : null;
   const revision = useStore((s) => s.snapshot?.revision);
@@ -206,7 +207,7 @@ export function DesignVariations() {
         const fresh = ask && ask !== shownAsk.current ? ask : null;
         if (fresh) shownAsk.current = fresh;
         // Whose design the canvas holds as the list answers: it may have changed hands while it was read.
-        const held = getState().snapshot?.canvasBranch ?? null;
+        const held = shownOnCanvas(getState().snapshot);
         setSelected((was) =>
           fresh ? askedSelection(fresh, family, held) : was.length ? keptSelection(was, family, held) : firstSelection(family, held)
         );
@@ -400,15 +401,12 @@ export function DesignVariations() {
 
   // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
   const [adopting, setAdopting] = useState<{ conversationId: string; title: string; into: string; opener: HTMLElement } | null>(null);
-  // Choosing changes is for the conversation that held the canvas, and had the chat, as it began: done once either moves.
-  useEffect(() => {
-    if (adopting && adopting.into !== adoptInto) setAdopting(null);
-  }, [adopting, adoptInto]);
   /** Why nothing can be applied onto conversation `into` now: the chat, or the canvas, has moved on from it. */
   const movedFrom = (into: string) => {
     const s = getState();
     if (s.conversation?.id !== into) return 'Another conversation is open in the chat now, so nothing was applied.';
-    if ((s.snapshot?.canvasBranch ?? null) !== into) return 'The canvas holds another conversation’s design now, so nothing was applied.';
+    if ((s.snapshot?.canvasBranch?.conversationId ?? null) !== into)
+      return 'The canvas holds another conversation’s design now, so nothing was applied.';
     return null;
   };
   const applyWhole = async (b: Board) => {
@@ -481,7 +479,7 @@ export function DesignVariations() {
   };
   const branchItems = () => {
     // Read as the menu draws, so one open as the canvas changes hands names the branch that holds it now.
-    const held = getState().snapshot?.canvasBranch ?? null;
+    const held = shownOnCanvas(getState().snapshot);
     return family.map((c) => ({
       id: c.id,
       label: c.title,
@@ -675,12 +673,16 @@ export function DesignVariations() {
               height={frameHeight}
               tick={b.conversationId ? tick : 0}
               onCanvas={!!b.conversationId && b.conversationId === onCanvas}
-              chatOpen={!!b.conversationId && b.conversationId === conversation?.id}
+              chatHolds={!!b.conversationId && b.conversationId === adoptInto}
               run={b.conversationId ? (Object.values(runs).find((r) => r.conversationId === b.conversationId) ?? null) : null}
               ended={b.conversationId ? (ends[b.conversationId] ?? null) : null}
               onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
-              onAdopt={b.conversationId && adoptInto ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
+              onAdopt={
+                b.conversationId && adoptInto && b.conversationId !== adoptInto
+                  ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`)
+                  : undefined
+              }
               adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
               handOffNew={(() => {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
@@ -702,7 +704,9 @@ export function DesignVariations() {
           ))}
       </ul>
       {menu.node}
-      {adopting && opening && adopting.into === adoptInto && (
+      {/* Choosing changes stays with the conversation it began for: main refuses to apply them, and says why, once the
+          chat or the canvas has moved on from it. */}
+      {adopting && opening && (
         <AdoptVariation
           conversationId={adopting.conversationId}
           title={adopting.title}
@@ -715,6 +719,13 @@ export function DesignVariations() {
     </div>
   );
 }
+
+/**
+ * The branch the canvas shows (#5398): the conversation whose design the site holds, once the site is known to be its
+ * design (CanvasBranch.known). None while it holds what no branch's design is.
+ */
+const shownOnCanvas = (snap: { canvasBranch?: CanvasBranch | null } | null) =>
+  snap?.canvasBranch?.known ? snap.canvasBranch.conversationId : null;
 
 /** The conversations a reply of `api.ai.conversations` lists: none, where it lists nothing readable. */
 const listOf = (r: { list?: unknown } | null | undefined): FamilyMember[] => (Array.isArray(r?.list) ? (r.list as FamilyMember[]) : []);
@@ -766,7 +777,7 @@ function Artboard({
   height,
   tick,
   onCanvas,
-  chatOpen,
+  chatHolds,
   run,
   ended,
   onPages,
@@ -790,8 +801,8 @@ function Artboard({
   tick: number;
   /** Its design is the one the canvas holds. */
   onCanvas: boolean;
-  /** Its conversation is the one the chat has open. */
-  chatOpen: boolean;
+  /** Its conversation is the one the chat has open, and the site's saves are its own: opening it again does nothing. */
+  chatHolds: boolean;
   /** A request filed in its branch's conversation now (#5169): its design is still being made, or waits its turn. */
   run: RunState | null;
   /** How the last request filed in its branch's conversation ended, in this opening (#5402). */
@@ -1038,8 +1049,8 @@ function Artboard({
           </span>
         </Tooltip>
         {/* Its actions. The branch on the canvas has nothing to take onto it, and needs no way to its chat while that is
-            open; one the chat has open without its design on the canvas is opened again to try once more. One still
-            being made has nothing to take or hand on yet, only its chat to watch. */}
+            open; one the chat has open without the site's saves is opened again to try putting its design there once
+            more. One still being made has nothing to take or hand on yet, only its chat to watch. */}
         <span className="variations-card-actions">
           {onAdopt && !onCanvas && !busy && (
             <Tooltip label="Use this design" state="Apply all of it to the canvas, or choose its styles and sections">
@@ -1055,7 +1066,7 @@ function Artboard({
               </button>
             </Tooltip>
           )}
-          {onOpenChat && !(onCanvas && chatOpen) && (
+          {onOpenChat && !chatHolds && (
             <Tooltip label="Open in chat">
               <button
                 type="button"

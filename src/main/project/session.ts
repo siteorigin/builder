@@ -18,6 +18,7 @@ import type {
   CloudCopy,
   ConflictChoice,
   BranchPreviewSource,
+  CanvasBranch,
   ConversationCheckout,
   ConversationDesignState,
   FileText,
@@ -540,28 +541,48 @@ export class ProjectSession extends EventEmitter {
   private savedRevision = 0;
   private docs = new Map<string, string>();
   private history: HistoryFile = emptyHistory();
-  /** The conversation whose branch a save belongs to (#5168), as of the save's turn (session-branches.ts ownBranch). */
+  /**
+   * The conversation whose branch a save belongs to (#5168), as of the save's turn (session-branches.ts ownBranch).
+   * Whoever it passes to, the editor is told (canvasMoved).
+   */
   private get branchOwner(): string | null {
     return this.branchOwnerId;
   }
-  /** Whoever it passes to, the editor is told (`canvas`, #5398): once for the moves made together, after them. */
   private set branchOwner(id: string | null) {
     if (id === this.branchOwnerId) return;
     this.branchOwnerId = id;
-    if (this.ownerTold) return;
-    this.ownerTold = true;
+    this.canvasMoved();
+  }
+  private branchOwnerId: string | null = null;
+  /** The conversation the editor has open now, which branchOwner becomes in its turn. */
+  private branchWanted: string | null = null;
+  /**
+   * Whose design the site held was not known as the project opened (session-branches.ts settleBranch): the editor is
+   * told as that changes too (canvasMoved).
+   */
+  private get ownerUnknown(): boolean {
+    return this.ownerUnknownNow;
+  }
+  private set ownerUnknown(unknown: boolean) {
+    if (unknown === this.ownerUnknownNow) return;
+    this.ownerUnknownNow = unknown;
+    this.canvasMoved();
+  }
+  private ownerUnknownNow = false;
+  /** A `canvas` event is queued (canvasMoved): the moves made before it is sent go with it. */
+  private canvasTold = false;
+  /**
+   * Whose design the site holds changed (canvasBranch, #5398): the editor is told once for the moves made together,
+   * after them, so it never hears an owner without whether the site is its design.
+   */
+  private canvasMoved() {
+    if (this.canvasTold) return;
+    this.canvasTold = true;
     queueMicrotask(() => {
-      this.ownerTold = false;
+      this.canvasTold = false;
       this.emit('canvas');
     });
   }
-  private branchOwnerId: string | null = null;
-  /** A `canvas` event is queued for the owner's latest move: moves made before it is sent go with it. */
-  private ownerTold = false;
-  /** The conversation the editor has open now, which branchOwner becomes in its turn. */
-  private branchWanted: string | null = null;
-  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
-  private ownerUnknown = false;
   /** The conversation that last took the site, and from whom (session-branches.ts giveBack). */
   private tookFrom: { id: string; from: string | null; unknown: boolean; checkouts: number } | null = null;
   private stoppedSwitch: conversationBranches.StoppedSwitch | null = null;
@@ -3323,11 +3344,12 @@ export class ProjectSession extends EventEmitter {
     return conversationBranches.branchNow(this.host);
   }
   /**
-   * The conversation whose design the site holds, and whose branch saves go to (#5398): not the one the editor has
-   * open when opening it could not put its design there. Null while none does (a switch a save stopped in).
+   * Whose design the site holds (#5398): the conversation whose branch saves go to, which is not the one the editor has
+   * open when opening it could not put its design there, and whether the site is known to be its design. Null while
+   * no conversation holds it (a switch a save stopped in).
    */
-  canvasBranch(): string | null {
-    return this.branchOwner;
+  canvasBranch(): CanvasBranch | null {
+    return this.branchOwner === null ? null : { conversationId: this.branchOwner, known: !this.ownerUnknown };
   }
   /** Conversation `id` is opened: the site takes the design its own changes left it with, when it can (#5170). */
   checkoutBranch(id: string, ask: CheckoutAsk): Promise<ConversationCheckout | null> {

@@ -63,7 +63,7 @@ const ENTRY = [
   `import { applyAiEvent, getConfirm, setState, useStore } from ${renderer('store')};`,
   // The store hears each request's events first, as the app's own listener does (App.tsx), then the stage.
   "window.builder.on('ai:event', applyAiEvent);",
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null, canvasBranch: 'c_bold' }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null, canvasBranch: { conversationId: 'c_bold', known: true } }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
   'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
   'window.store = useStore;',
@@ -149,8 +149,9 @@ const BRIDGE = `
     return () => (window.__listeners[channel] = window.__listeners[channel].filter((f) => f !== cb));
   };
   window.__emit = (channel, payload) => (window.__listeners[channel] ?? []).forEach((cb) => cb(payload));
-  /** Main's snapshot saying the site holds the design of conversation id now. */
-  window.__holds = (id) => window.store.setState((s) => ({ snapshot: { ...s.snapshot, canvasBranch: id } }));
+  /** Main's snapshot saying the site's saves are conversation id's now, and whether the site is known to be its design. */
+  window.__holds = (id, known = true) =>
+    window.store.setState((s) => ({ snapshot: { ...s.snapshot, canvasBranch: { conversationId: id, known } } }));
   window.builder = new Proxy({}, {
     get: (_, key) =>
       key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key))
@@ -594,7 +595,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     for (const title of ['Brand refresh', 'Coastal', 'Bold']) expect(await use(title).count()).toBe(0);
     // Bold's chat is a way back to it, and Coastal's opens it again to try once more.
     expect(await chat('Bold').count()).toBe(1);
-    expect(await chat('Coastal').count()).toBe(1);
+    await chat('Coastal').click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_coastal', 'c_coastal']);
+    expect(await ring().getAttribute('data-variation')).toBe('c_bold');
     await page.getByRole('button', { name: /3 of 3 branches/ }).click();
     const menu = page.getByRole('menu', { name: 'Branches' });
     expect(await menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refresh', 'Coastal', 'BoldOn canvas']);
@@ -608,11 +611,19 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await menu.waitFor({ state: 'detached' });
     expect(await use('Bold').count()).toBe(0);
 
-    // Once Coastal's design is on the canvas, the others' designs can be applied onto it.
-    await page.evaluate("window.__holds('c_coastal')");
-    await expect.poll(() => ring().getAttribute('data-variation')).toBe('c_coastal');
+    // The site's saves pass to Coastal while the site holds what is no branch's design (changed outside the app): no
+    // branch is shown on the canvas, and the others' designs can be applied onto Coastal's.
+    await page.evaluate("window.__holds('c_coastal', false)");
+    await expect.poll(() => ring().count()).toBe(0);
     await expect.poll(() => use('Bold').count()).toBe(1);
     expect(await use('Brand refresh').count()).toBe(1);
+    expect(await use('Coastal').count()).toBe(0);
+    expect(await chat('Coastal').count()).toBe(0);
+
+    // Once Coastal's design is on the canvas, it is the one shown there.
+    await page.evaluate("window.__holds('c_coastal')");
+    await expect.poll(() => ring().getAttribute('data-variation')).toBe('c_coastal');
+    expect(await use('Bold').count()).toBe(1);
     expect(await use('Coastal').count()).toBe(0);
     expect(await chat('Coastal').count()).toBe(0);
   });
