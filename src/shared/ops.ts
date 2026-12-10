@@ -1645,12 +1645,19 @@ export const OPERATION_SCHEMAS = {
                   `How far from its place it starts, in pixels (${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}): below it for rise; to the right for slide-left and to the left for slide-right (mirrored on a right-to-left page).`
                 ),
               start: z.number().int().min(0).max(100).describe('Where in its entry into view the motion starts, as a percentage.'),
-              end: z.number().int().min(0).max(100).describe('Where in its entry it has moved into place, as a percentage, more than start.')
+              end: z
+                .number()
+                .int()
+                .min(0)
+                .max(100)
+                .describe('Where in its entry it has moved into place, as a percentage, more than start.')
             })
             .strict(),
           z
             .object({
-              preset: z.enum(STILL_SCROLL_MOTIONS).describe('fade: in from transparent. scale: grows from 92% of its size. Neither takes a distance.'),
+              preset: z
+                .enum(STILL_SCROLL_MOTIONS)
+                .describe('fade: in from transparent. scale: grows from 92% of its size. Neither takes a distance.'),
               start: z.number().int().min(0).max(100).describe('Where in its entry into view the motion starts, as a percentage.'),
               end: z.number().int().min(0).max(100).describe('Where in its entry it has finished, as a percentage, more than start.')
             })

@@ -69,7 +69,8 @@ const whole = (v: unknown, min: number, max: number): v is number => typeof v ==
 
 /** Why `v` is not a scroll motion, or null when it is one. */
 export function scrollMotionProblem(v: unknown): string | null {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Scroll motion is an object with preset, start and end, and a distance for a rise or a slide.';
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    return 'Scroll motion is an object with preset, start and end, and a distance for a rise or a slide.';
   const m = v as Record<string, unknown>;
   const extra = Object.keys(m).find((k) => !KEYS.includes(k));
   if (extra) return `Scroll motion has no "${extra}".`;

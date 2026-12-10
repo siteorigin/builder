@@ -181,8 +181,8 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
           ) : entrance ? (
             <>
               This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here
-              {saved ? ', so the scroll motion it keeps doesn’t play' : ''}. A container enters once or moves with the scroll, not both: clear its
-              entrance to give it scroll motion{saved ? ', or remove its scroll motion under Entrance' : ''}.
+              {saved ? ', so the scroll motion it keeps doesn’t play' : ''}. A container enters once or moves with the scroll, not both:
+              clear its entrance to give it scroll motion{saved ? ', or remove its scroll motion under Entrance' : ''}.
             </>
           ) : saved ? (
             PRESET_HINTS[saved.preset]
