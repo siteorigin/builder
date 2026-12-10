@@ -789,7 +789,7 @@ export function LineageBar({
       <button
         type="button"
         className="link-btn chat-lineage-handoff"
-        aria-label="Hand off to parent"
+        aria-label={from.deleted ? 'Hand off to a new conversation' : 'Hand off to parent'}
         aria-disabled={handOffWhy ? true : undefined}
         data-lineage-handoff
         onClick={() => (handOffWhy ? toast(handOffWhy, 'info') : onHandOff())}

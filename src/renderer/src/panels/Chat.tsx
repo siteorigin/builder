@@ -2699,7 +2699,8 @@ export function Chat() {
     return rows;
   })();
   const mentionOpen = !!mention && mentionMenuShows(mention.query, mentionRows.length);
-  const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
+  // The conversations arriving can move their group to the front, so the highlighted row starts over (#5409).
+  const mentionKey = mention ? `${mention.start}:${mention.query}:${threads ? 'c' : ''}` : '';
   const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
   const mentionOption = (i: number) => `${mentionListId}-o${i}`;
   /** Write the chosen item in place of the `@` being typed, as its token, shown by its name, with the caret after it. As the
