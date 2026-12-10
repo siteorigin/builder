@@ -196,10 +196,13 @@ export function baselineOf(selected: readonly string[], members: readonly Family
   return { source: { conversationId: from.id, at: 'base' }, from, shared };
 }
 
-/** What the Baseline card says it is, under its name: where the branches it is the start of were forked. */
+/**
+ * What the Baseline card says it is, under its name: where the first of them was forked, and the branches shown that
+ * were forked at the same reply (the start of each, without promising one design: see baselineTip).
+ */
 export function baselineNote(base: Baseline): string {
-  const names = base.shared.map((c) => `“${c.title}”`);
-  return names.length > 1 ? `Where ${listOf(names)} were forked` : `Where ${names[0]} was forked`;
+  const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
+  return rest.length ? `Where ${first} was forked, at the same reply as ${listOf(rest)}` : `Where ${first} was forked`;
 }
 
 /**

@@ -584,7 +584,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Where the first forked branch on the stage was forked, named after every branch shown that was forked there with it
     // (#5408): Coastal and Bold were both forked through the same reply of Brand refresh.
     expect((await asked())[9]!.request).toEqual({ source: { conversationId: 'c_coastal', at: 'base' }, page: { pageId: 'p_home' } });
-    expect(await page.locator('.variations-card').first().textContent()).toContain('Where “Coastal” and “Bold” were forked');
+    expect(await page.locator('.variations-card').first().textContent()).toContain(
+      'Where “Coastal” was forked, at the same reply as “Bold”'
+    );
   });
 
   it('moves the chat to a branch from its artboard, the stage staying open with its ring on that branch', async () => {
@@ -879,6 +881,16 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.store.getState().chatUnread')).toEqual({ c_other: true });
     expect(await page.evaluate('window.store.getState().chatSiteGrants')).toEqual({});
     expect(await page.evaluate('window.store.getState().conversation.id')).toBe('c_bold');
+    // Two left of a family of two: neither hides, with nothing to put on in its place, and deleting one leaves nothing to
+    // compare, which the question says first.
+    const hide = (await more('Brand refresh')).getByRole('menuitem', { name: /Hide from the stage/ });
+    expect(await hide.textContent()).toContain('The stage compares 2 branches at least.');
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.getConfirm().details.map((d) => d.text)')).toContain(
+      'No other branch is left to compare, so Design Variations closes.'
+    );
+    await page.evaluate('window.getConfirm().resolve(false)');
   });
 
   it('closes the stage once the branch on the canvas is deleted from its card, saying so first (#5408)', async () => {
@@ -930,6 +942,31 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(percent).toBe([25, 50, 75, 100, 125, 150].find((l) => l > out + 0.5));
     // Nothing is prepared again: the frames are drawn at another scale.
     expect(await asked()).toHaveLength(3);
+    // A report that isn't a wheel's zooms nothing.
+    const now = await percent();
+    await frameOf('k1').evaluate(`say('zoomWheel', { deltaY: -50, deltaMode: 7 }); say('zoomWheel', { deltaY: 'far', deltaMode: 0 })`);
+    await page.waitForTimeout(150);
+    expect(await percent()).toBe(now);
+  });
+
+  it('keeps every artboard where it was as a pinch gives the frames another height, a shorter page stopping short (#5408)', async () => {
+    await shown();
+    const scrollYs = () => Promise.all(['k0', 'k1', 'k2'].map((k) => frameOf(k).evaluate('Math.round(scrollY)')));
+    // Scrolled to the shorter page's end: it follows as far as it goes.
+    const end = await frameOf('k2').evaluate<number>('document.documentElement.scrollHeight - innerHeight');
+    await page.locator('.variations-card[data-variation="c_root"] .variations-frame').hover();
+    await frameOf('k0').evaluate(`window.scrollTo({ top: ${end}, behavior: "instant" })`);
+    await expect.poll(scrollYs).toEqual([end, end, end]);
+    // Zoomed out over the stage's own surface: every frame is taller inside, so the shorter page's end comes up, and it
+    // stops short of where it was. That is no scroll of the author's: the others stay.
+    const bar = (await page.getByRole('group', { name: 'Stage zoom' }).boundingBox())!;
+    await page.mouse.move(bar.x - 40, bar.y + bar.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, 100);
+    await page.keyboard.up('Control');
+    await expect.poll(() => frameOf('k2').evaluate<number>('Math.round(scrollY)')).toBeLessThan(end);
+    await page.waitForTimeout(300);
+    expect((await scrollYs()).slice(0, 2)).toEqual([end, end]);
   });
 
   it('lets Fit win over a pinch it was asked in the same moment, and zooms out no further than Fit draws (#5408)', async () => {

@@ -436,6 +436,13 @@ export function DesignVariations() {
     if (laidOut.current) settling.current = performance.now() + SETTLE_LAYOUT_MS;
     laidOut.current = true;
   }, [page, width, sync]);
+  // A zoom of the author's (a pinch, the bar, the keys) gives every frame another height: a shorter page that must stop
+  // short of where it was follows no scroll of the author's, and leads none (#5408).
+  const zoomDrawn = useRef(false);
+  useEffect(() => {
+    if (zoomDrawn.current) settling.current = performance.now() + SETTLE_LAYOUT_MS;
+    zoomDrawn.current = true;
+  }, [zoom]);
   /** Where each artboard last said it was scrolled: a report that moved nothing (a new width, a hover) is no scroll. */
   const lastY = useRef(new Map<string, number>());
   const scrolled = (key: string, y: number, followed: boolean) => {
@@ -574,6 +581,8 @@ export function DesignVariations() {
     const held = conversationEditHeldNow();
     if (held) return toast(`Can’t delete “${m.title}” now: ${held}`, 'info');
     const open = getState().conversation?.id === m.id;
+    // Without it, the family may have nothing left to compare, and the stage closes as the list is read again.
+    const last = !hasBranches(family.filter((c) => c.id !== m.id));
     const sure = await askDeleteConversation(summaryOf(m), listing, {
       key: deleteKey,
       more: open
@@ -583,7 +592,9 @@ export function DesignVariations() {
               text: 'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.'
             }
           ]
-        : []
+        : last
+          ? [{ kind: 'note', text: 'No other branch is left to compare, so Design Variations closes.' }]
+          : []
     });
     if (!sure || getState().snapshot?.workspaceKey !== opening || deleting.current.has(m.id)) return;
     // A request that started while the question was open holds it: each saves its thread when it ends.
@@ -594,7 +605,8 @@ export function DesignVariations() {
       (active) => ({ ok: true as const, active }),
       (e: unknown) => ({ ok: false as const, message: errorText(e) })
     );
-    deleting.current.delete(m.id);
+    // Deleted, it stays marked until its card goes as the list is read again, so it is never asked about twice.
+    if (!r.ok) deleting.current.delete(m.id);
     // Finished whatever the stage did meanwhile, so long as the project is the one it was deleted in.
     if (getState().snapshot?.workspaceKey !== opening) return;
     if (!r.ok) {
@@ -605,14 +617,20 @@ export function DesignVariations() {
     }
     forgetConversation(m.id, r.active);
     toast(`Deleted “${m.title}”.`, 'info');
-    // Its card goes as the list is read again: focus waits on Branches, where the stage's branches are chosen.
-    branchesButton.current?.focus();
+    // Its card goes as the list is read again: focus waits on Branches, where the stage's branches are chosen, unless the
+    // author has gone on elsewhere (the chat) meanwhile.
+    const at = document.activeElement;
+    if (!at || at === document.body || stage.current?.contains(at)) branchesButton.current?.focus();
   };
-  const moreItems = (m: FamilyMember, opener: HTMLElement, folded: Folded) => (): MenuItem[] => {
-    // Read as the menu draws: a request that starts while it is open says so on the items it holds.
+  const moreItems = (m: FamilyMember, opener: HTMLElement, foldedNow: () => Folded) => (): MenuItem[] => {
+    // Read as the menu draws: a request that starts while it is open says so on the items it holds, and a card that
+    // finishes updating meanwhile offers its hand off.
     const held = conversationEditHeldNow();
     const few = shownNow.current.length <= MIN_ARTBOARDS;
+    // Every branch of the family on the stage already: there is none to put on in its place.
+    const another = family.length > shownNow.current.length ? ': put another on first' : '';
     // A narrow card's own buttons, folded in here so its head still holds Use and this.
+    const folded = foldedNow();
     const fold: MenuItem[] = [
       ...(folded.chat ? [{ id: 'chat', label: 'Open in chat', onSelect: () => openChat(m.id) }] : []),
       ...(folded.handOff ? [{ id: 'handoff', label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to a new conversation' : 'Hand off to parent', onSelect: () => handOff(m) }] : [])
@@ -622,7 +640,7 @@ export function DesignVariations() {
       {
         id: 'hide',
         label: 'Hide from the stage',
-        description: few ? `The stage compares ${MIN_ARTBOARDS} branches at least: put another on first.` : 'Branches puts it back',
+        description: few ? `The stage compares ${MIN_ARTBOARDS} branches at least${another}.` : 'Branches puts it back',
         disabled: few,
         onSelect: () => hide(m.id)
       },
@@ -871,7 +889,7 @@ export function DesignVariations() {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
                 // Focus goes back to the card's button, or to Branches once the card has gone (hidden, deleted).
                 return m
-                  ? (el: HTMLElement, folded: Folded) =>
+                  ? (el: HTMLElement, folded: () => Folded) =>
                       menu.openAt(el, moreItems(m, el, folded), `Actions for “${m.title}”`, {
                         returnTo: () => (el.isConnected ? el : branchesButton.current)
                       })
@@ -1021,8 +1039,8 @@ function Artboard({
   /** The parent was deleted, so Hand off starts a new conversation instead of opening it. */
   handOffNew?: boolean;
   /** Its branch's own actions, from the control `el` (#5408): hide it, rename it, delete it, with the buttons a narrow
-   *  card folds in (`folded`). None for the baseline. */
-  onMore?: (el: HTMLElement, folded: Folded) => void;
+   *  card folds in (`folded`, asked as the menu draws). None for the baseline. */
+  onMore?: (el: HTMLElement, folded: () => Folded) => void;
   moreTrigger?: MenuTriggerProps;
   /** A pinch or Ctrl/Cmd+wheel over its page, as its bridge said it (#5408): the stage zooms. */
   onZoomWheel: (deltaY: number, deltaMode: number) => void;
@@ -1226,6 +1244,8 @@ function Artboard({
   const chat = !!onOpenChat && !chatHolds;
   const handing = !!onHandOff && !busy;
   const folded: Folded = { chat: narrow && !!onMore && chat, handOff: narrow && !!onMore && handing };
+  const foldedNow = useRef(folded);
+  foldedNow.current = folded;
   return (
     <li
       className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
@@ -1336,7 +1356,7 @@ function Artboard({
                 aria-label={`More actions for “${board.title}”`}
                 {...moreTrigger}
                 data-variations-more
-                onClick={(e) => onMore(e.currentTarget, folded)}
+                onClick={(e) => onMore(e.currentTarget, () => foldedNow.current)}
               >
                 <Ellipsis aria-hidden="true" />
               </button>
@@ -1449,12 +1469,12 @@ function RenameBranch({
     );
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== opening) return onClose();
-    if (!r.ok)
-      return setError(
-        missingFile(r.message)
-          ? 'Its saved file is missing, so it can’t be renamed.'
-          : `It couldn’t be renamed. ${r.message || 'Try again.'}`
-      );
+    if (!r.ok) {
+      if (!missingFile(r.message)) return setError(`It couldn’t be renamed. ${r.message || 'Try again.'}`);
+      // Gone already: the stage reads the list again, and lets its card go.
+      setState({ conversationsEdited: getState().conversationsEdited + 1 });
+      return setError('Its saved file is missing, so it can’t be renamed.');
+    }
     renamedConversation(id, r.title);
     onClose();
   };

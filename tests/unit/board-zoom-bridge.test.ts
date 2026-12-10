@@ -16,7 +16,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 const FRAME = `<!doctype html><html><head><style>
 html{overflow-anchor:none}body{margin:0}#tall{height:2000px}#map{height:300px}
 </style></head><body><div id="tall"></div><div id="map"></div><script>
-document.getElementById('map').addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+document.getElementById('map').addEventListener('wheel', (e) => (e.ctrlKey || e.metaKey) && e.preventDefault(), { passive: false });
 </script><script type="module" src="/bridge.js"></script></body></html>`;
 
 const NAMES = [`${BOARD_SESSION_PREFIX}a`, `${MEASURING_SESSION_PREFIX}b`, 'so-canvas'];
@@ -90,6 +90,7 @@ describe.skipIf(!browserInstalled)('a pinch over a page on Design Variations (#5
   it('keeps the wheel as it is on the canvas’s page and on a page measured for anything else', async () => {
     await wheelOver(1, -30, 'Control');
     await wheelOver(2, -30, 'Control');
+    await wheelOver(2, -30, 'Meta');
     await wheelOver(1, 200, 'Meta');
     await page.waitForTimeout(300);
     expect(await zooms()).toEqual([]);
@@ -102,6 +103,7 @@ describe.skipIf(!browserInstalled)('a pinch over a page on Design Variations (#5
     await board.evaluate(`document.getElementById('map').scrollIntoView({ block: 'start', behavior: 'instant' })`);
     await page.evaluate(`window.replies = []`);
     await wheelOver(0, -30, 'Control');
+    await wheelOver(0, -30, 'Meta');
     await page.waitForTimeout(300);
     expect(await zooms()).toEqual([]);
   });

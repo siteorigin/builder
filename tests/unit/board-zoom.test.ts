@@ -23,6 +23,9 @@ describe('a pinch or Ctrl/Cmd+wheel over a board (#5408)', () => {
     expect(inward).toBeGreaterThan(1);
     expect(inward).toBeLessThan(1.05);
     expect(wheelZoom(1, 4)).toBeCloseTo(1 / inward, 10);
+    // A larger pinch goes further.
+    expect(wheelZoom(1, -2)).toBeLessThan(inward);
+    expect(wheelZoom(1, -8)).toBeGreaterThan(inward);
     // Out and back by the same pinch is where it started.
     expect(wheelZoom(wheelZoom(0.6, -6), 6)).toBeCloseTo(0.6, 10);
   });
@@ -31,6 +34,7 @@ describe('a pinch or Ctrl/Cmd+wheel over a board (#5408)', () => {
     for (const [delta, mode] of [
       [-100, 0],
       [-3, 1],
+      [-2, 1],
       [-1, 2],
       [-1000, 0]
     ] as const) {
