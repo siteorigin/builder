@@ -166,3 +166,83 @@ export function fitScale(room: number, count: number, width: number): number {
   const each = (room - ARTBOARD_GAP * (count + 1)) / count;
   return Math.min(1, Math.max(MIN_FIT_SCALE, each / width));
 }
+
+/** The least scale Fit lays a row of artboards out at before it wraps them into another row (#5180). */
+export const MIN_ROW_SCALE = 0.22;
+/** The narrowest an artboard is drawn in a row Fit lays out: a phone page stays side by side down to it. */
+export const MIN_CARD_WIDTH = 120;
+/** The shortest a frame is drawn when Fit stacks rows, so each shows a page's opening screen. */
+export const MIN_ROW_HEIGHT = 180;
+
+export interface FitLayout {
+  scale: number;
+  /** How many artboards each row holds. */
+  perRow: number;
+  /** Each frame's height on screen. */
+  height: number;
+}
+
+/**
+ * How Fit lays out `count` artboards, each `width` wide, in room `w` by `h` (#5180): side by side in one row while
+ * every one stays at least MIN_ROW_SCALE and MIN_CARD_WIDTH, each as tall as the room; otherwise in as few even rows as
+ * bring them to that, each row's frames sharing the height, so every artboard shows at once and large enough to read.
+ * When those rows would be shorter than MIN_ROW_HEIGHT (five desktop pages beside the chat), they keep that scale and
+ * the height of as many rows as the room does hold, and the stage scrolls down to the rest: never back to one row too
+ * small to read. `chrome` is the height each row spends on names (`label`) and the stage on its zoom bar (`bar`). When
+ * no number of rows reaches the scale (a very small stage), one row as fitScale draws it, scrolling sideways.
+ */
+export function fitLayout(room: { w: number; h: number }, count: number, width: number, chrome: { label: number; bar: number }): FitLayout {
+  const heightFor = (rows: number) =>
+    Math.max(120, Math.floor((room.h - ARTBOARD_GAP * (rows + 1) - rows * chrome.label - chrome.bar) / rows));
+  const one = { scale: fitScale(room.w, count, width), perRow: Math.max(1, count), height: heightFor(1) };
+  if (room.w <= 0 || room.h <= 0 || count <= 0 || width <= 0) return one;
+  for (let rows = 1; rows <= count; rows++) {
+    const perRow = Math.ceil(count / rows);
+    if (rows > 1 && Math.ceil(count / (rows - 1)) === perRow) continue;
+    // Whole pixels, so the row never measures a pixel wider than the room.
+    const each = Math.floor((room.w - ARTBOARD_GAP * (perRow + 1)) / perRow);
+    const scale = Math.min(1, each / width);
+    if (scale < MIN_ROW_SCALE || each < MIN_CARD_WIDTH) continue;
+    const height = heightFor(rows);
+    if (rows === 1 || height >= MIN_ROW_HEIGHT) return { scale, perRow, height };
+    return { scale, perRow, height: scrolledHeight(room, rows, chrome) };
+  }
+  return one;
+}
+
+/** How much of the next row shows under the rows the stage holds, its name and a strip of its page, clear of the zoom
+ * bar, so a stage that scrolls down says so and no card's actions sit under the bar. */
+export const ROW_PEEK = 48;
+
+/**
+ * The frames' height when `rows` rows are more than the room holds at MIN_ROW_HEIGHT: as many rows as it does hold,
+ * short enough that the next one's name and a strip of its page show above the zoom bar, never under MIN_ROW_HEIGHT.
+ */
+function scrolledHeight(room: { h: number }, rows: number, chrome: { label: number; bar: number }): number {
+  const heightFor = (n: number, peek: number) => Math.floor((room.h - ARTBOARD_GAP * (n + 1) - n * chrome.label - chrome.bar - peek) / n);
+  const peek = ARTBOARD_GAP + chrome.label + ROW_PEEK;
+  let shown = Math.max(1, rows - 1);
+  while (shown > 1 && heightFor(shown, peek) < MIN_ROW_HEIGHT) shown--;
+  return Math.max(MIN_ROW_HEIGHT, heightFor(shown, peek));
+}
+
+/**
+ * How a scale the author set lays `count` artboards out (#5180): as many to a row as the stage is wide enough for, so
+ * zooming in or out keeps them together rather than sending some sideways off the stage, each as tall as the room (one
+ * row) or as Fit's rows are (more).
+ */
+export function zoomLayout(
+  room: { w: number; h: number },
+  count: number,
+  width: number,
+  scale: number,
+  chrome: { label: number; bar: number }
+): FitLayout {
+  const card = Math.floor(width * scale + 1e-6);
+  const perRow = Math.max(1, Math.min(count, Math.floor((room.w - ARTBOARD_GAP) / (card + ARTBOARD_GAP))));
+  const rows = Math.ceil(Math.max(1, count) / perRow);
+  const one = Math.max(120, room.h - 2 * ARTBOARD_GAP - chrome.label - chrome.bar);
+  if (rows === 1) return { scale, perRow, height: one };
+  const even = Math.floor((room.h - ARTBOARD_GAP * (rows + 1) - rows * chrome.label - chrome.bar) / rows);
+  return { scale, perRow, height: even >= MIN_ROW_HEIGHT ? even : scrolledHeight(room, rows, chrome) };
+}

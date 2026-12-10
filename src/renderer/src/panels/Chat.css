@@ -83,15 +83,29 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--text-2);
   }
+  /* Told apart by shape as well as hue, so a still frame and reduced motion keep them apart (#5180): something new is a
+     plain dot, the AI at work an accent dot in a ring, waiting its turn an empty ring, a question waiting the accent's
+     diamond. */
   .chat-elsewhere.waiting {
-    background: var(--amber, var(--accent));
+    width: 9px;
+    height: 9px;
+    border-radius: 0;
+    background: var(--accent);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   }
   .chat-elsewhere.queued {
-    background: var(--text-3);
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--text-3);
   }
   .chat-elsewhere.running {
+    width: 5px;
+    height: 5px;
+    margin: 0 2px;
+    box-shadow:
+      0 0 0 1.5px var(--panel),
+      0 0 0 3px var(--accent);
     animation: chat-elsewhere-pulse 1.6s ease-in-out infinite;
   }
   @keyframes chat-elsewhere-pulse {
@@ -132,13 +146,31 @@
     width: 12px;
     height: 12px;
   }
+  /* From, the parent's name (the part that gives way, never the link as a whole), then the reply it was forked at. */
   .chat-lineage-text {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
     min-width: 0;
+  }
+  .chat-lineage-lead,
+  .chat-lineage-at {
+    flex: none;
+  }
+  .chat-lineage-name,
+  .chat-lineage-parent {
+    min-width: 2em;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .chat-lineage-parent {
     font-size: inherit;
+  }
+  .chat-lineage :is(.chat-lineage-parent, .chat-lineage-handoff)[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    text-decoration: none;
+    cursor: default;
   }
   .chat-lineage-gone {
     font-style: italic;
@@ -191,25 +223,44 @@
   .branch-row:hover {
     background: var(--hover);
   }
+  /* The keyboard's place: the focus ring, over the hover fill, so it never reads as a second open conversation. */
   .branch-row:focus-visible {
-    background: var(--accent-soft);
+    background: var(--hover);
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
+  /* The open conversation: the selected row's tint and its name in bold, kept while the keyboard moves on. */
+  .branch-row.current,
+  .branch-row.current:is(:hover, :focus-visible) {
+    background: var(--accent-soft);
+  }
   .branch-row.current .branch-title {
     font-weight: 600;
+  }
+  /* On the open row's tint, its quieter words and neutral badges a step stronger, so they keep 4.5:1 in dark too. */
+  .branch-row.current .branch-about {
+    color: var(--text-2);
+  }
+  .branch-row.current .badge:not(.accent) {
+    color: var(--text);
   }
   .branch-toggle {
     flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
+    margin-block: -3px;
     padding: 0;
     border: 0;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-3);
+  }
+  button.branch-toggle:hover {
+    background: var(--active);
+    color: var(--text);
   }
   .branch-toggle svg {
     width: 12px;
@@ -221,8 +272,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
+    margin-block: -3px;
     padding: 0;
     border: 0;
     border-radius: var(--r-sm);
@@ -238,8 +290,9 @@
     background: var(--hover);
     color: var(--text);
   }
-  .branch-handoff[aria-disabled='true'] {
-    opacity: 0.4;
+  .branch-row:is(:hover, :focus-visible) .branch-handoff[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    background: transparent;
   }
   .branch-handoff svg {
     width: 14px;
@@ -259,12 +312,17 @@
     min-width: 0;
     min-height: 18px;
   }
+  /* A long name takes a second line before it is cut, so forks named alike keep the words that tell them apart. */
   .branch-title {
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
     font-size: 12px;
+    line-height: 1.4;
     color: var(--text);
   }
   .branch-kids {
@@ -283,26 +341,47 @@
     font-size: 11px;
     color: var(--text-3);
   }
+  /* Its design on a line of its own, so a row keeps its shape when its branch settles and its own palette arrives. */
   .branch-design {
-    display: inline-flex;
+    display: flex;
+    flex-basis: 100%;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    margin-top: 2px;
   }
+  /* Separate squared chips with the app's swatch edge; one the branch changed takes the accent's ring, clear of the
+     next chip's. */
   .branch-swatches {
     display: inline-flex;
-    gap: 2px;
+    gap: 6px;
+    padding: 2px;
   }
   .branch-swatch {
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
+  /* Changed: the accent's ring a hairline clear of the chip, so it shows against a dark colour as well as a pale one. */
   .branch-swatch.changed {
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent),
-      0 0 0 1px var(--accent);
+      inset 0 0 0 1px var(--swatch-edge),
+      0 0 0 1px var(--raised),
+      0 0 0 2px var(--accent);
+  }
+  /* A request's state in words (RunBadge), the same on every branch surface. */
+  .run-badge {
+    flex: none;
+    gap: 4px;
+  }
+  .run-badge .spinner {
+    width: 9px;
+    height: 9px;
+  }
+  .run-badge > svg {
+    width: 11px;
+    height: 11px;
   }
   .branch-font {
     max-width: 96px;
@@ -323,15 +402,17 @@
     height: 14px;
     color: var(--text-3);
   }
-  .branch-action[aria-disabled='true'] {
-    color: var(--text-3);
+  .branch-action[aria-disabled='true'],
+  .branch-action[aria-disabled='true'] svg {
+    color: var(--disabled-ink);
   }
-  /* A settled reply's Fork from here, at the end of its foot (#5173). */
-  .icon-btn.turn-fork {
-    color: var(--text-3);
+  .branch-action[aria-disabled='true']:hover {
+    background: transparent;
   }
-  .icon-btn.turn-fork[aria-disabled='true'] {
-    opacity: 0.5;
+  /* A settled reply's Fork from here, at the end of its foot (#5173): quiet at rest, without outranking the
+     icon button's own hover and unavailable ink. */
+  :where(.icon-btn.turn-fork) {
+    color: var(--text-3);
   }
   /* Find in the conversation (#4541): a row at the top of the transcript, the field taking what the count and its
      buttons leave. Its matches are painted over the log's own words (CSS Custom Highlights), so nothing in the log
@@ -1100,15 +1181,23 @@
     flex-direction: column;
     gap: 8px;
   }
+  /* A card, identified by its content: the raised surface, a soft hairline and a lift (tokens.css). */
   :is(.result-body, .reply) .direction {
     display: flex;
     flex-direction: column;
     gap: 6px;
     min-width: 0;
-    padding: 10px;
+    padding: 10px 12px 12px;
     border: 1px solid var(--border);
     border-radius: var(--r-md);
-    background: var(--panel-2);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+  }
+  .direction-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }
   .direction-title {
     margin: 0;
@@ -1140,7 +1229,7 @@
     height: 20px;
     border-radius: var(--r-sm);
     /* A pale color on a pale card, or a dark one on a dark card, still shows its edge. */
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
   .direction-facts {
     margin: 0;
@@ -1166,6 +1255,19 @@
     align-self: flex-start;
     max-width: 100%;
     gap: 6px;
+  }
+  /* Compare all directions acts on the set, so it spans it, under the cards. */
+  .direction-compare {
+    align-self: stretch;
+    justify-content: center;
+  }
+  /* Its one action, a step clear of the facts above it. */
+  .direction-branch {
+    margin-top: 4px;
+  }
+  .direction-branch .spinner {
+    width: 12px;
+    height: 12px;
   }
   :is(.direction-branch, .direction-compare) svg {
     width: 14px;
@@ -3434,7 +3536,13 @@
     width: 12px;
     height: 12px;
     border-radius: 3px;
-    box-shadow: inset 0 0 0 1px var(--border);
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
+  }
+  .mention-menu:has(.described) {
+    max-width: none;
+  }
+  .mention-row.described .mention-swatch {
+    margin-top: 3px;
   }
   .mention-swatch.none {
     background: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--text-2) 50%, transparent calc(50% + 0.5px));

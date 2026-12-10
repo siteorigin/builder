@@ -16,6 +16,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { openMenus, Spinner } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
 import { runLabel } from '../../lib/conversations';
+import { RunBadge } from './RunBadge';
 import { branchForest, familyBranches, lineageOf, pathTo, replyPhrase, visibleRows, type BranchRow } from '../../lib/branch-tree';
 import { plural } from '../../lib/storage';
 
@@ -77,12 +78,14 @@ export function countWords(c: DesignCounts): string[] {
 
 /** A branch's design at a glance (#5171): the colors its head has, its fonts, and how much of each kind it changed. */
 function DesignGlance({ design }: { design: DesignSwatches }) {
-  const counts = changeCount(design.counts) ? countWords(design.counts) : [];
+  // Said as what changed, since the chips beside the count show every colour, changed or not.
+  const counts = changeCount(design.counts) ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
   if (!design.colors.length && !design.fonts.length && !counts.length) return null;
   return (
     <span className="branch-design">
       {design.colors.length > 0 && (
-        <span className="branch-swatches" role="img" aria-label={`Colors ${design.colors.map((c) => c.value).join(', ')}`}>
+        // The colours themselves, for the eye: their values say nothing read aloud, and what changed is in the words.
+        <span className="branch-swatches" aria-hidden="true">
           {design.colors.map((c) => (
             <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
           ))}
@@ -102,20 +105,15 @@ function DesignGlance({ design }: { design: DesignSwatches }) {
   );
 }
 
-/** What a row says of a request filed in its conversation now (#5169), or of something new in it, from the store. */
+/**
+ * What a row says of a request filed in its conversation now (#5169), or of something new in it, from the store: the
+ * run in the words every branch surface uses (RunBadge), or something new as plain status, the neutral badge, so a
+ * family of settled branches doesn't light up every row (#5180).
+ */
 function liveBadge(id: string, run: RunState | undefined, unread: boolean, current: boolean): ReactNode {
-  const words = run ? runLabel(id, run) : null;
-  if (words)
-    return (
-      <span
-        className={`badge ${run?.status === 'awaiting-input' ? 'amber' : run?.status === 'queued' ? '' : 'accent'}`.trim()}
-        data-branch-run={run?.status}
-      >
-        {words}
-      </span>
-    );
+  if (run && runLabel(id, run)) return <RunBadge id={id} run={run} data-branch-run={run.status ?? undefined} />;
   return unread && !current ? (
-    <span className="badge accent" data-branch-unread>
+    <span className="badge" data-branch-unread>
       Unread
     </span>
   ) : null;
@@ -202,6 +200,17 @@ function SwitcherPopover({
   // The open conversation shows as the tree opens: every row above it expanded, and its own branches.
   const shownExpanded = useMemo(() => expanded ?? new Set([...pathTo(forest, open.id), open.id]), [expanded, forest, open.id]);
   const rows = useMemo(() => visibleRows(forest, shownExpanded), [forest, shownExpanded]);
+  // Each row's place among its siblings, for a screen reader: the tree's rows are one flat list under it (#5180).
+  const kin = useMemo(() => {
+    const at = new Map<string, { size: number; pos: number }>();
+    const walk = (nodes: readonly (typeof forest)[number][]) =>
+      nodes.forEach((n, i) => {
+        at.set(n.c.id, { size: nodes.length, pos: i + 1 });
+        walk(n.children);
+      });
+    walk(forest);
+    return at;
+  }, [forest]);
   const [focus, setFocus] = useState<string | null>(null);
   const focused = rows.some((r) => r.node.c.id === focus)
     ? focus
@@ -300,18 +309,27 @@ function SwitcherPopover({
         : `Forked at ${replyPhrase(l.turnNumber)}`
       : null;
     const has = r.node.children.length > 0;
+    const badge = liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current);
+    const about = relation || listedC?.design;
+    // Named by its title (and how many branches it holds), described by its state and how it is related: never by the
+    // hand-off button's words, which are that button's own.
+    const rowId = `${id}-row-${c.id}`;
     return (
       <div
         key={c.id}
         role="treeitem"
+        aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
+        aria-describedby={[badge ? `${rowId}-s` : '', about ? `${rowId}-a` : ''].filter(Boolean).join(' ') || undefined}
         aria-level={r.depth + 1}
+        aria-setsize={kin.get(c.id)?.size}
+        aria-posinset={kin.get(c.id)?.pos}
         aria-expanded={has ? r.expanded : undefined}
         aria-selected={current}
         aria-current={current ? 'true' : undefined}
         tabIndex={c.id === focused ? 0 : -1}
         className={`branch-row${current ? ' current' : ''}`}
         data-branch-row={c.id}
-        style={{ paddingInlineStart: 6 + r.depth * INDENT }}
+        style={{ paddingInlineStart: 2 + r.depth * INDENT }}
         onClick={() => pick(c.id)}
         onFocus={() => setFocus(c.id)}
       >
@@ -333,23 +351,26 @@ function SwitcherPopover({
         )}
         <span className="branch-text">
           <span className="branch-title-row">
-            <span className="branch-title">{c.title}</span>
+            <span className="branch-title" id={`${rowId}-t`}>
+              {c.title}
+            </span>
             {has && (
-              <span className="badge branch-kids" aria-label={plural(r.node.descendants, 'branch', 'branches')}>
+              <span className="badge branch-kids" id={`${rowId}-k`} aria-label={plural(r.node.descendants, 'branch', 'branches')}>
                 <GitBranch aria-hidden="true" />
                 {r.node.descendants}
               </span>
             )}
-            {liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current)}
+            {badge && <span id={`${rowId}-s`}>{badge}</span>}
           </span>
-          {(relation || listedC?.design) && (
-            <span className="branch-about">
+          {about && (
+            <span className="branch-about" id={`${rowId}-a`}>
               {relation && <span className="branch-relation">{relation}</span>}
               {listedC?.design && <DesignGlance design={listedC.design} />}
             </span>
           )}
         </span>
-        {onHandOff && l && (
+        {/* Not while its request is filed: there is nothing finished to hand on yet. */}
+        {onHandOff && l && !(run && runLabel(c.id, run)) && (
           // A fork's work, handed to the conversation it came from in one click (#5178); from the keyboard, the
           // actions below hand off the row in focus.
           <Tooltip label={switchBlocked ?? `Hand “${c.title}” off to the conversation it was forked from`}>
@@ -380,9 +401,14 @@ function SwitcherPopover({
       ? { id: open.id, title: open.title, lineage: byId.get(open.id)?.lineage ?? open.lineage }
       : null;
 
-  const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string) => (
+  // A fork still being made has nothing finished to hand on yet, from the keyboard as from its row.
+  const subjectRun = handOffSubject ? Object.values(runs).find((x) => x.conversationId === handOffSubject.id) : undefined;
+  const subjectBusy =
+    handOffSubject && subjectRun && runLabel(handOffSubject.id, subjectRun) ? `“${handOffSubject.title}” is still being made` : null;
+
+  const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string, tip?: string) => (
     <>
-      <Tooltip label={why ? `${label}: ${why}` : undefined}>
+      <Tooltip label={why ? `${label}: ${why}` : undefined} state={why ? undefined : tip}>
         <button
           type="button"
           className="menu-item branch-action"
@@ -472,9 +498,10 @@ function SwitcherPopover({
           action(
             'Hand off to parent',
             <CornerLeftUp aria-hidden="true" />,
-            switchBlocked,
+            switchBlocked ?? subjectBusy,
             () => onHandOff(handOffSubject, list),
-            'handoff'
+            'handoff',
+            `Hand “${handOffSubject.title}” to the conversation it was forked from`
           )}
         {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
         {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
@@ -635,7 +662,7 @@ export function ConversationSwitcher({
 
   return (
     <>
-      <Tooltip label={title} state="Switch conversations and branches">
+      <Tooltip label={title} state={status ? `${status.text}. Switch conversations and branches` : 'Switch conversations and branches'}>
         <button
           ref={trigger}
           type="button"
@@ -645,7 +672,7 @@ export function ConversationSwitcher({
           // Its name is what it does; the conversation open now is what describes it, so a title never reads as another
           // control's name ("New conversation").
           aria-label="Conversations and branches"
-          aria-describedby={titleId}
+          aria-describedby={`${titleId}${branches > 0 ? ` ${titleId}-n` : ''}${status ? ` ${titleId}-e` : ''}`}
           data-conversation-switcher
           onClick={() => setShown((s) => !s)}
         >
@@ -653,7 +680,7 @@ export function ConversationSwitcher({
             {title}
           </span>
           {branches > 0 && (
-            <span className="chat-branches" data-branch-count={branches}>
+            <span className="chat-branches" id={`${titleId}-n`} data-branch-count={branches}>
               <GitBranch aria-hidden="true" />
               {branches}
               <span className="sr-only"> {branches === 1 ? 'branch' : 'branches'}</span>
@@ -661,7 +688,9 @@ export function ConversationSwitcher({
           )}
           {status && (
             <span className={`chat-elsewhere ${status.kind}`} data-elsewhere={status.kind}>
-              <span className="sr-only">{status.text}</span>
+              <span className="sr-only" id={`${titleId}-e`}>
+                {status.text}
+              </span>
             </span>
           )}
           <ChevronDown className="caret" aria-hidden="true" />
@@ -741,7 +770,13 @@ export function LineageBar({
   onHandOff?: () => void;
 }) {
   const from = lineageOf(conversation, list);
+  // A fork still being made has nothing finished to hand on yet, here as in the switcher (#5180).
+  const busy = useStore((s) => {
+    const r = Object.values(s.aiRuns ?? NO_RUNS).find((x) => x.conversationId === conversation.id);
+    return !!(r && runLabel(conversation.id, r));
+  });
   if (!from) return null;
+  const handOffWhy = switchBlocked ?? (busy ? 'This branch is still being made' : null);
   const handOff = onHandOff && (
     <Tooltip
       label={
@@ -749,36 +784,45 @@ export function LineageBar({
           ? 'Start a new conversation with this branch named in its message box'
           : `Open “${from.title}” with this branch named in its message box`
       }
+      state={handOffWhy ?? undefined}
     >
       <button
         type="button"
         className="link-btn chat-lineage-handoff"
+        aria-label="Hand off to parent"
+        aria-disabled={handOffWhy ? true : undefined}
         data-lineage-handoff
-        onClick={() => (switchBlocked ? toast(switchBlocked, 'info') : onHandOff())}
+        onClick={() => (handOffWhy ? toast(handOffWhy, 'info') : onHandOff())}
       >
-        Hand off to parent
+        Hand off
       </button>
     </Tooltip>
   );
   return (
     <div className="chat-lineage" data-lineage-parent={from.parentId}>
       <CornerLeftUp aria-hidden="true" />
+      {/* The parent first, its name the part that gives way (#5180): the reply it was forked at stays whole after it. */}
       {from.deleted ? (
         <span className="chat-lineage-text">
-          Forked at {replyPhrase(from.turnNumber)} from “{from.title}”, <span className="chat-lineage-gone">since deleted</span>
+          <span className="chat-lineage-name">From “{from.title}”</span>
+          <span className="chat-lineage-at">
+            , <span className="chat-lineage-gone">since deleted</span>, at {replyPhrase(from.turnNumber)}
+          </span>
         </span>
       ) : (
         <span className="chat-lineage-text">
-          Forked at {replyPhrase(from.turnNumber)} from{' '}
-          <Tooltip label={`Open “${from.title}”`}>
+          <span className="chat-lineage-lead">From&nbsp;</span>
+          <Tooltip label={`Open “${from.title}”`} state={switchBlocked ?? undefined}>
             <button
               type="button"
               className="link-btn chat-lineage-parent"
+              aria-disabled={switchBlocked ? true : undefined}
               onClick={() => (switchBlocked ? toast(switchBlocked, 'info') : onPick(from.parentId))}
             >
               {from.title}
             </button>
           </Tooltip>
+          <span className="chat-lineage-at">&nbsp;at {replyPhrase(from.turnNumber)}</span>
         </span>
       )}
       {handOff}

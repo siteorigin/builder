@@ -287,7 +287,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => Promise.all(previewFrames().map((f) => f.evaluate('innerWidth')))).toEqual([390, 390, 390]);
     await page.getByRole('radio', { name: 'Tablet' }).click();
     await expect.poll(() => Promise.all(previewFrames().map((f) => f.evaluate('innerWidth')))).toEqual([834, 834, 834]);
-    const zoom = page.getByRole('toolbar', { name: 'Stage zoom' });
+    const zoom = page.getByRole('group', { name: 'Stage zoom' });
     await zoom.getByRole('button', { name: /reset to 100%/ }).click();
     await expect.poll(async () => (await frameFacts()).map(([, , t]) => t)).toEqual(['scale(1)', 'scale(1)', 'scale(1)']);
     expect(await zoom.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('false');
@@ -395,8 +395,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_coastal']);
     await expect.poll(() => page.locator('.variations-card.on-canvas').getAttribute('data-variation')).toBe('c_coastal');
     expect(await page.getByTestId('design-variations').count()).toBe(1);
-    // The one on the canvas already has its chat open.
-    expect(await page.getByRole('button', { name: 'Open “Coastal” in chat' }).getAttribute('aria-disabled')).toBe('true');
+    // The one on the canvas already has its chat open, so its card offers no way to it.
+    expect(await page.getByRole('button', { name: 'Open “Coastal” in chat' }).count()).toBe(0);
     // A conversation of another family takes the stage away.
     await page.evaluate("window.setState({ conversation: window.__open('c_other') })");
     await page.getByTestId('design-variations').waitFor({ state: 'detached' });
@@ -574,9 +574,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
     );
 
-    // The branch on the canvas has nothing to take onto it.
+    // The branch on the canvas has nothing to take onto it, so its card offers no Use.
     const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
-    expect(await use('Bold').getAttribute('aria-disabled')).toBe('true');
+    expect(await use('Bold').count()).toBe(0);
     await use('Coastal').click();
     await page
       .getByRole('menu', { name: 'Use “Coastal”' })

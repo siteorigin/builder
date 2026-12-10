@@ -14,14 +14,14 @@
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, GitMerge, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
-import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } from '@shared/api';
+import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
+import type { BranchPreviewPage, BranchPreviewSource, RunState, SavedVersionPageInfo } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
 import { api, confirmDialog, errorText, getState, openThread, toast, undoAction, useStore } from '../store';
 import { Segmented, Spinner, useMenu, type MenuTriggerProps } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
 import { BranchPreviewLoader, type BranchPreviewState } from '../lib/branch-preview-loader';
 import {
@@ -33,7 +33,8 @@ import {
   baselineOf,
   familyMembers,
   firstSelection,
-  fitScale,
+  fitLayout,
+  zoomLayout,
   hasBranches,
   keptSelection,
   pageUnion,
@@ -47,13 +48,26 @@ import { closeDesignVariations, combineVariations, handOffToParent } from '../li
 import { appliedMessage } from '../lib/variation-adopt';
 import { AdoptVariation, adoptHeld } from './AdoptVariation';
 import { handoffTarget } from '../lib/branch-handoff';
+import { runLabel } from '../lib/conversations';
+import { RunBadge } from './chat/RunBadge';
 import { useEditorDirection } from '../lib/i18n';
+import { useEditorScheme } from '../lib/appearance';
 import './DesignVariations.css';
+
+/** No request going: one object, so the store's selector returns the same value each time it is asked. */
+const NO_RUNS: Record<string, RunState> = {};
 
 /** How long a page gets to load once prepared, before its artboard says it did not. */
 const LOAD_MS = 15_000;
 /** An artboard's name over its page, and the room under it. */
 const LABEL = 34;
+/** The room under a card's name, before its page: part of LABEL. */
+const HEAD_GAP = 6;
+/** A card narrower than this puts its actions on a second line under its name, which takes this much more room. */
+const NARROW_CARD = 210;
+const NARROW_EXTRA = 38;
+/** A card at least this wide says its Use action in full. */
+const WIDE_CARD = 360;
 /** The room kept free under the artboards for the zoom bar floating over the stage's foot. */
 const BAR_ROOM = 52;
 /** How long a run of saves and replies settles before the branches' heads are prepared again. */
@@ -102,7 +116,11 @@ export function DesignVariations() {
     return p === 'tablet' || p === 'phone' ? p : 'desktop';
   });
   const [zoom, setZoom] = useState<BoardZoom>('fit');
-  const [backdrop, setBackdrop] = useState<VariationBackdrop>('light');
+  // The backdrop follows the editor's appearance, so a dark editor never opens on a light slab, until the author picks one.
+  const scheme = useEditorScheme();
+  const [picked, setBackdrop] = useState<VariationBackdrop | null>(null);
+  const backdrop: VariationBackdrop = picked ?? scheme;
+  const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const [sync, setSync] = useState(true);
   /** The page every artboard shows, by ID: the canvas's as the stage opens. */
   const [page, setPage] = useState<string | null>(canvasPage);
@@ -225,11 +243,17 @@ export function DesignVariations() {
     return () => ro.disconnect();
   }, []);
   const pageWidth = variationWidth(width);
-  const scale = zoom === 'fit' ? fitScale(room.w, boards.length, pageWidth) : zoom;
+  // Fit shows every artboard at once, wrapped into even rows when one row would draw them too small to read (#5180); at a
+  // scale the author set, as many share a row as the stage holds, so zooming never sends some of them off sideways.
+  const chrome = { label: LABEL, bar: BAR_ROOM };
+  const layout =
+    zoom === 'fit' ? fitLayout(room, boards.length, pageWidth, chrome) : zoomLayout(room, boards.length, pageWidth, zoom, chrome);
+  const scale = layout.scale;
   const drawn = useRef(scale);
   drawn.current = scale;
-  // Its frames' height on screen: the room the row has, less their names and the zoom bar's room.
-  const frameHeight = Math.max(120, room.h - 2 * ARTBOARD_GAP - LABEL - BAR_ROOM);
+  // Its frames' height on screen and how many share a row: Fit's, or as many as the stage holds at the author's scale.
+  const frameHeight = layout.height;
+  const perRow = layout.perRow;
   useEffect(
     () =>
       holdBoardZoom('variations', (command) => {
@@ -330,20 +354,25 @@ export function DesignVariations() {
       toast((e as Error).message || 'That design could not be applied.', 'error');
     }
   };
-  const adoptItems = (b: Board, opener: HTMLElement) => () => [
-    {
-      id: 'whole',
-      label: 'Apply whole design…',
-      description: 'Its styles, pages and components replace the canvas’s',
-      onSelect: () => void applyWhole(b)
-    },
-    {
-      id: 'choose',
-      label: 'Choose changes…',
-      description: 'Pick styles, pages or sections to apply',
-      onSelect: () => b.conversationId && setAdopting({ conversationId: b.conversationId, title: b.title, opener })
-    }
-  ];
+  const adoptItems = (b: Board, opener: HTMLElement) => () => {
+    // Held (the AI at work, read-only, content mode): said on the item rather than by a toast once it is chosen.
+    const held = adoptHeld(getState());
+    return [
+      {
+        id: 'whole',
+        label: 'Apply whole design…',
+        description: held ?? 'Its styles, pages and components replace the canvas’s',
+        disabled: !!held,
+        onSelect: () => void applyWhole(b)
+      },
+      {
+        id: 'choose',
+        label: 'Choose changes…',
+        description: 'Pick styles, pages or sections to apply',
+        onSelect: () => b.conversationId && setAdopting({ conversationId: b.conversationId, title: b.title, opener })
+      }
+    ];
+  };
   /** The branches on the stage, in its order (the baseline aside): what Combine variations names in the chat (#5178). */
   const combined = selected.flatMap((id) => family.find((c) => c.id === id) ?? []);
   /** Hand a branch's work to the conversation it was forked from, or a new one once that is deleted (#5178). */
@@ -351,14 +380,19 @@ export function DesignVariations() {
     if (opening) void handOffToParent(m, opening, family);
   };
 
+  const runWords = (id: string) => {
+    const r = Object.values(runs).find((x) => x.conversationId === id);
+    return r ? runLabel(id, r) : null;
+  };
   const branchItems = () =>
     family.map((c) => ({
       id: c.id,
       label: c.title,
       checked: selected.includes(c.id),
       toggle: true,
-      badge: c.id === onCanvas ? 'On canvas' : undefined,
-      ariaLabel: c.id === onCanvas ? `${c.title}, on canvas` : undefined,
+      // On the canvas, or its request's state (Working, Queued, next), for a branch that may not be on the stage.
+      badge: c.id === onCanvas ? 'On canvas' : (runWords(c.id) ?? undefined),
+      ariaLabel: c.id === onCanvas ? `${c.title}, on canvas` : runWords(c.id) ? `${c.title}, ${runWords(c.id)}` : undefined,
       disabled: toggledSelection(selected, c.id, family) === null,
       description: selected.includes(c.id)
         ? selected.length <= MIN_ARTBOARDS
@@ -376,8 +410,10 @@ export function DesignVariations() {
   const headingId = `${uid}-heading`;
   return (
     <div className="variations" role="region" aria-labelledby={headingId} data-testid="design-variations" data-backdrop={backdrop}>
+      {/* Two settled rows (#5180): what is compared, and how it is shown. Each keeps its controls on one line at the
+          narrowest stage beside the chat and the drawer, and the close button stays at the end of the first. */}
       <div className="variations-head" dir={editorDir}>
-        <div className="variations-heading">
+        <div className="variations-bar">
           <h2 id={headingId} className="variations-title">
             Design Variations
           </h2>
@@ -390,6 +426,24 @@ export function DesignVariations() {
           >
             <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />
           </button>
+          <Tooltip
+            label="Baseline"
+            state={
+              base ? `Show “${base.from.title}” as it was before it was forked, first on the stage` : 'No branch on the stage was forked'
+            }
+          >
+            <label className="variations-toggle">
+              <input
+                type="checkbox"
+                checked={baseline}
+                disabled={!base}
+                onChange={(e) => setBaseline(e.target.checked)}
+                data-variations-baseline
+              />
+              Baseline
+            </label>
+          </Tooltip>
+          <span className="variations-spacer" />
           <Tooltip label="Name these branches in the chat’s message box, to say how to combine them">
             <button
               type="button"
@@ -401,101 +455,56 @@ export function DesignVariations() {
               <Merge aria-hidden="true" /> Combine variations
             </button>
           </Tooltip>
-          <label className="variations-toggle">
-            <input
-              type="checkbox"
-              checked={baseline}
-              disabled={!base}
-              onChange={(e) => setBaseline(e.target.checked)}
-              data-variations-baseline
-            />
-            Baseline
-          </label>
-          <div className="variations-pick">
-            <label htmlFor={`${uid}-page`}>Page</label>
-            <select
-              id={`${uid}-page`}
-              className="select sm"
-              value={page ?? ''}
-              disabled={!pages.length}
-              onChange={(e) => setPage(e.target.value)}
-              data-variations-page
-            >
-              {!pages.length && <option value="">Loading pages…</option>}
-              {pages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title} ({p.route})
-                </option>
-              ))}
-            </select>
-          </div>
+          <Tooltip label="Back to the canvas" state="Esc also closes Design Variations">
+            <button type="button" className="icon-btn" aria-label="Close Design Variations" aria-keyshortcuts="Escape" onClick={close}>
+              <X aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
-        <Segmented
-          label="Width"
-          value={width}
-          options={VARIATION_WIDTHS.map((w) => ({ value: w.value, label: w.label, tip: `Every artboard ${w.width} px wide` }))}
-          onChange={setWidth}
-        />
-        <label className="variations-toggle">
-          <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} data-variations-sync />
-          Sync scroll
-        </label>
-        <Segmented
-          label="Backdrop"
-          value={backdrop}
-          options={[
-            { value: 'light', label: 'Light', tip: 'Artboards on a light stage' },
-            { value: 'dark', label: 'Dark', tip: 'Artboards on a dark stage' }
-          ]}
-          onChange={setBackdrop}
-        />
-        <Tooltip label="Back to the canvas" state="Esc also closes Design Variations">
-          <button type="button" className="icon-btn" aria-label="Close Design Variations" aria-keyshortcuts="Escape" onClick={close}>
-            <X aria-hidden="true" />
-          </button>
-        </Tooltip>
+        <div className="variations-bar">
+          <select
+            id={`${uid}-page`}
+            className="select sm variations-page"
+            aria-label="Page"
+            value={page ?? ''}
+            disabled={!pages.length}
+            onChange={(e) => setPage(e.target.value)}
+            data-variations-page
+          >
+            {!pages.length && <option value="">Loading pages…</option>}
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title} ({p.route})
+              </option>
+            ))}
+          </select>
+          <Segmented
+            label="Width"
+            ringed
+            value={width}
+            options={VARIATION_WIDTHS.map((w) => ({ value: w.value, label: w.label, tip: `Every artboard ${w.width} px wide` }))}
+            onChange={setWidth}
+          />
+          <Segmented
+            label="Backdrop"
+            ringed
+            value={backdrop}
+            options={[
+              { value: 'light', label: 'Light', tip: 'Artboards on a light stage' },
+              { value: 'dark', label: 'Dark', tip: 'Artboards on a dark stage' }
+            ]}
+            onChange={setBackdrop}
+          />
+          <span className="variations-spacer" />
+          <label className="variations-toggle">
+            <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} data-variations-sync />
+            Sync scroll
+          </label>
+        </div>
       </div>
-      <ul
-        className="variations-row"
-        ref={row}
-        data-zoomed={zoom === 'fit' ? undefined : ''}
-        style={{ gap: ARTBOARD_GAP, padding: `${ARTBOARD_GAP}px ${ARTBOARD_GAP}px ${ARTBOARD_GAP + BAR_ROOM}px` }}
-      >
-        {opening &&
-          boards.map((b) => (
-            <Artboard
-              key={`${opening}:${b.key}`}
-              board={b}
-              opening={opening}
-              url={url}
-              page={asked}
-              pageWidth={pageWidth}
-              scale={scale}
-              height={frameHeight}
-              tick={b.conversationId ? tick : 0}
-              onCanvas={!!b.conversationId && b.conversationId === onCanvas}
-              onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
-              onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
-              onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
-              adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
-              onHandOff={(() => {
-                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
-                return m && handoffTarget(m, null) ? () => handOff(m) : undefined;
-              })()}
-              onLead={() => (leader.current = b.key)}
-              onScrolled={(y, followed) => scrolled(b.key, y, followed)}
-              follow={(fn) => {
-                lastY.current.delete(b.key);
-                if (fn) followers.current.set(b.key, fn);
-                else followers.current.delete(b.key);
-              }}
-              startY={startAt}
-            />
-          ))}
-      </ul>
       {/* The stage's zoom, floating over its foot: a step out, the scale (back to 100% from anywhere), a step in, and
-          every artboard fitted to the stage. */}
-      <div className="variations-zoom" role="toolbar" aria-label="Stage zoom" dir={editorDir}>
+          every artboard fitted to the stage. Ahead of the artboards in the keyboard's order, as it is how they are seen. */}
+      <div className="variations-zoom" role="group" aria-label="Stage zoom" dir={editorDir}>
         <Tooltip label="Zoom out">
           <button
             type="button"
@@ -523,16 +532,63 @@ export function DesignVariations() {
             <Plus aria-hidden="true" />
           </button>
         </Tooltip>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          aria-pressed={zoom === 'fit'}
-          data-variations-fit
-          onClick={() => setZoom('fit')}
-        >
-          Fit
-        </button>
+        <Tooltip state="Every artboard at once, as large as the stage holds">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-pressed={zoom === 'fit'}
+            data-variations-fit
+            onClick={() => setZoom('fit')}
+          >
+            Fit
+          </button>
+        </Tooltip>
       </div>
+      <ul
+        className="variations-row"
+        ref={row}
+        data-zoomed={zoom === 'fit' ? undefined : ''}
+        style={{
+          gap: ARTBOARD_GAP,
+          padding: `${ARTBOARD_GAP}px ${ARTBOARD_GAP}px ${ARTBOARD_GAP + BAR_ROOM}px`,
+          // A control the keyboard reaches is scrolled clear of the zoom bar floating over the stage's foot.
+          scrollPaddingBottom: ARTBOARD_GAP + BAR_ROOM,
+          gridTemplateColumns: `repeat(${Math.max(1, perRow)}, max-content)`
+        }}
+      >
+        {opening &&
+          boards.map((b) => (
+            <Artboard
+              key={`${opening}:${b.key}`}
+              board={b}
+              opening={opening}
+              url={url}
+              page={asked}
+              pageWidth={pageWidth}
+              scale={scale}
+              height={frameHeight}
+              tick={b.conversationId ? tick : 0}
+              onCanvas={!!b.conversationId && b.conversationId === onCanvas}
+              run={b.conversationId ? (Object.values(runs).find((r) => r.conversationId === b.conversationId) ?? null) : null}
+              onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
+              onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
+              onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
+              adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
+              onHandOff={(() => {
+                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
+                return m && handoffTarget(m, null) ? () => handOff(m) : undefined;
+              })()}
+              onLead={() => (leader.current = b.key)}
+              onScrolled={(y, followed) => scrolled(b.key, y, followed)}
+              follow={(fn) => {
+                lastY.current.delete(b.key);
+                if (fn) followers.current.set(b.key, fn);
+                else followers.current.delete(b.key);
+              }}
+              startY={startAt}
+            />
+          ))}
+      </ul>
       {menu.node}
       {adopting && opening && onCanvas && (
         <AdoptVariation
@@ -598,6 +654,7 @@ function Artboard({
   height,
   tick,
   onCanvas,
+  run,
   onPages,
   onOpenChat,
   onAdopt,
@@ -617,6 +674,8 @@ function Artboard({
   height: number;
   tick: number;
   onCanvas: boolean;
+  /** A request filed in its branch's conversation now (#5169): its design is still being made, or waits its turn. */
+  run: RunState | null;
   onPages: (pages: SavedVersionPageInfo[]) => void;
   onOpenChat?: () => void;
   /** Its design onto the canvas, from the control `el` (#5177): none for the baseline. */
@@ -726,67 +785,137 @@ function Artboard({
   const missing = state.kind === 'missing';
   const alert = state.kind === 'failed' ? state.message : (problem ?? (!url ? 'Waiting for the preview to run…' : null));
   const showing = !!framed && ready && !problem && state.kind === 'shown';
-  const cardWidth = Math.round(pageWidth * scale);
+  // Whole pixels, never rounded up past the room Fit measured.
+  const cardWidth = Math.floor(pageWidth * scale + 1e-6);
+  /** Too narrow for its name and its status and actions on one line (a phone page side by side): its name takes up to
+   * two lines of its own and the rest goes on a line under it. */
+  const narrow = cardWidth < NARROW_CARD;
+  const headHeight = narrow ? LABEL + NARROW_EXTRA : LABEL;
+  const frameHeight = narrow ? Math.max(120, height - NARROW_EXTRA) : height;
+  /** Its branch's request in words while one is filed: Working, Queued, next, Needs your answer. */
+  const working = run && board.conversationId ? runLabel(board.conversationId, run) : null;
+  // Once its branch's request ends, its page is still the one before until it is prepared again: it asks for that at
+  // once and says Updating, offering nothing to take, until main has answered since (the same page, or a new one now
+  // loaded in its frame) or the page can't be had. Then a screen reader hears that it is done, as the badge it
+  // replaces just goes. A preview that never answers lets go after LOAD_MS, saying only that the AI has finished.
+  const wasWorking = useRef(!!working);
+  const [updating, setUpdating] = useState<BranchPreviewState | null>(null);
+  const [made, setMade] = useState<'shown' | 'ended' | null>(null);
+  useEffect(() => {
+    if (working) {
+      setUpdating(null);
+      setMade(null);
+    } else if (wasWorking.current) {
+      setUpdating(state);
+      if (url) loader.refresh();
+    }
+    wasWorking.current = !!working;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working]);
+  useEffect(() => {
+    if (!updating || state === updating) return;
+    if (state.kind === 'preparing' || (state.kind === 'shown' && (framed?.key !== state.key || !ready))) return;
+    setUpdating(null);
+    setMade(state.kind === 'shown' ? 'shown' : 'ended');
+  }, [updating, state, framed, ready]);
+  useEffect(() => {
+    if (!updating) return;
+    const done = setTimeout(() => {
+      setUpdating(null);
+      setMade('ended');
+    }, LOAD_MS);
+    return () => clearTimeout(done);
+  }, [updating]);
+  /** Still being made, or made and its page not yet shown again: nothing to take from it or hand on yet. */
+  const busy = !!working || !!updating;
   return (
     <li
       className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
       style={{ width: cardWidth }}
       data-variation={board.key}
+      data-run={working ? (run?.status ?? undefined) : updating ? 'updating' : undefined}
       data-state={missing ? 'missing' : alert ? 'problem' : showing ? 'ready' : 'loading'}
     >
-      <div className="variations-card-head" style={{ height: LABEL }}>
-        {onCanvas && <span className="badge variations-badge">On canvas</span>}
-        {missing && <span className="badge amber variations-badge">Page missing</span>}
-        <span className="variations-card-title">
-          {board.title}
-          {board.note && <span className="variations-card-note">{board.note}</span>}
+      <div className={`variations-card-head${narrow ? ' narrow' : ''}`} style={{ height: headHeight - HEAD_GAP }}>
+        {/* What it is first, so the ellipsis never hides it: on the canvas, still being made, or missing the page. */}
+        <span className="variations-card-badges">
+          {onCanvas && <span className="badge variations-badge">On canvas</span>}
+          <span className="variations-status" role="status">
+            {working && board.conversationId ? (
+              <>
+                <span className="sr-only">“{board.title}”: </span>
+                <RunBadge id={board.conversationId} run={run} data-variation-run={run?.status ?? undefined} />
+              </>
+            ) : updating ? (
+              <>
+                <span className="sr-only">“{board.title}”: </span>
+                <span className="badge variations-badge">Updating</span>
+              </>
+            ) : (
+              made && (
+                <span className="sr-only">
+                  “{board.title}”: the AI has finished with this branch{made === 'shown' ? ', and its page shows it' : ''}.
+                </span>
+              )
+            )}
+          </span>
+          {missing && <span className="badge amber variations-badge">Page missing</span>}
         </span>
-        {onAdopt && (
-          <Tooltip label={onCanvas ? 'Its design is the one on the canvas' : 'Use this design'}>
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={`Use “${board.title}” on the canvas`}
-              {...adoptTrigger}
-              aria-disabled={onCanvas || undefined}
-              data-variations-adopt
-              onClick={(e) => !onCanvas && onAdopt(e.currentTarget)}
-            >
-              <GitMerge aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
-        {onOpenChat && (
-          <Tooltip label={onCanvas ? 'Its chat is open' : 'Open in chat'}>
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={`Open “${board.title}” in chat`}
-              aria-disabled={onCanvas || undefined}
-              data-variations-chat
-              onClick={() => !onCanvas && onOpenChat()}
-            >
-              <MessageSquare aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
-        {onHandOff && (
-          <Tooltip label="Hand off to parent">
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={`Hand “${board.title}” off to the conversation it was forked from`}
-              data-variations-handoff
-              onClick={onHandOff}
-            >
-              <CornerLeftUp aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
+        {/* Its whole name (and the baseline's note) where the card cuts it short. */}
+        <Tooltip label={board.note ? `${board.title}: ${board.note}` : board.title} skip={untruncated}>
+          <span className="variations-card-title">
+            {board.title}
+            {board.note && <span className="variations-card-note">{board.note}</span>}
+          </span>
+        </Tooltip>
+        {/* Its actions. The branch on the canvas has nothing to take onto it and its chat is open; one still being made
+            has nothing to take or hand on yet, only its chat to watch. */}
+        <span className="variations-card-actions">
+          {onAdopt && !onCanvas && !busy && (
+            <Tooltip label="Use this design" state="Apply all of it to the canvas, or choose its styles and sections">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost variations-use"
+                aria-label={`Use “${board.title}” on the canvas`}
+                {...adoptTrigger}
+                data-variations-adopt
+                onClick={(e) => onAdopt(e.currentTarget)}
+              >
+                {cardWidth >= WIDE_CARD ? 'Use this design' : 'Use'} <ChevronDown aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+          {onOpenChat && !onCanvas && (
+            <Tooltip label="Open in chat">
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={`Open “${board.title}” in chat`}
+                data-variations-chat
+                onClick={onOpenChat}
+              >
+                <MessageSquare aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+          {onHandOff && !busy && (
+            <Tooltip label="Hand off to parent">
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={`Hand “${board.title}” off to the conversation it was forked from`}
+                data-variations-handoff
+                onClick={onHandOff}
+              >
+                <CornerLeftUp aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+        </span>
       </div>
       <div
         className="variations-frame"
-        style={{ width: cardWidth, height }}
+        style={{ width: cardWidth, height: frameHeight }}
         tabIndex={-1}
         onPointerEnter={onLead}
         onFocus={onLead}
@@ -802,11 +931,22 @@ function Artboard({
             sandbox="allow-scripts allow-same-origin"
             style={{
               width: pageWidth,
-              height: Math.max(1, Math.round(height / scale)),
+              height: Math.max(1, Math.round(frameHeight / scale)),
               transform: `scale(${scale})`,
               visibility: showing ? undefined : 'hidden'
             }}
           />
+        )}
+        {busy && showing && (
+          <p className="variations-working" aria-hidden="true">
+            {!working
+              ? 'Updating to the new design.'
+              : run?.status === 'queued'
+                ? 'Waiting its turn. Starts from this design.'
+                : run?.status === 'awaiting-input'
+                  ? 'The AI has a question in this branch’s chat.'
+                  : 'Being made. Updates when the AI finishes.'}
+          </p>
         )}
         {missing ? (
           <p className="variations-state" role="status">

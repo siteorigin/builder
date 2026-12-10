@@ -16,6 +16,8 @@
   .variations {
     --variations-surface: #e4e8ed;
     --variations-dots: rgb(28 39 66 / 0.07);
+    /* The on-canvas ring on the dark stage: the selection blue, lighter (5.7:1 on the stage, 4:1 on a dark card head). */
+    --variations-ring-dark: #2f90f5;
     position: relative;
     flex: 1;
     min-width: 0;
@@ -29,26 +31,32 @@
     --variations-surface: #0e1217;
     --variations-dots: rgb(255 255 255 / 0.05);
   }
-  /* The controls on the editor's own surface, wrapping onto a second line in a narrow centre; the close button stays
-     at the end of the first. */
+  /* The controls on the editor's own surface, in two settled rows (#5180): what is compared (title, branches, Baseline,
+     Combine variations, close at the end), then how it is shown (page, width, backdrop, Sync scroll at the end). Each
+     row fits one line beside the chat and the drawer at 1280 px; a narrower stage wraps a row's own controls. */
   .variations-head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    padding: 8px 10px 8px 16px;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 16px;
     border-bottom: 1px solid var(--border);
-    background: var(--bg);
+    /* The editor's chrome surface, as its toolbar is: the ringed trays below are drawn for it. */
+    background: var(--panel);
     color: var(--text);
   }
-  .variations-heading {
-    flex: 1;
-    min-width: 0;
+  .variations-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
-    min-height: 30px;
+    gap: 6px 10px;
+    min-height: 28px;
+  }
+  .variations-spacer {
+    flex: 1 0 0;
+  }
+  /* The close button's glyph on the same plumb line as the artboards' edge below it. */
+  .variations-bar > .icon-btn:last-child {
+    margin-inline-end: -6px;
   }
   .variations-title {
     margin: 0;
@@ -63,33 +71,40 @@
     width: 14px;
     height: 14px;
   }
-  .variations-pick,
   .variations-toggle {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     font-size: 12px;
     color: var(--text-2);
   }
-  .variations-pick select {
-    max-width: 220px;
+  .variations-page {
+    width: auto;
+    max-width: 180px;
   }
-  .variations-head > .segmented {
+  .variations-toggle:has(input:disabled) {
+    color: var(--disabled-ink);
+  }
+  .variations-bar > .segmented {
     flex: none;
   }
-  /* The artboards in one row, scrolling sideways when they don't fit at the scale chosen. */
+  /* The artboards: under Fit, every one at once, in as few even rows as keep them readable; at a scale the author set,
+     as many to a row as fit the stage (its columns set inline). */
   .variations-row {
     flex: 1;
     min-height: 0;
-    display: flex;
-    align-items: flex-start;
+    display: grid;
+    align-content: start;
+    /* Centred while it fits; once wider than the stage, from its start, so the first artboard can be scrolled to. */
+    justify-content: safe center;
+    align-items: start;
     margin: 0;
     list-style: none;
     overflow: auto;
     scrollbar-width: thin;
   }
   .variations-card {
-    flex: none;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -98,10 +113,10 @@
   .variations-card-head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
     margin-bottom: 6px;
-    padding: 0 4px 0 8px;
+    padding: 0 8px;
     border-radius: var(--r-md);
     background: var(--raised);
     color: var(--text);
@@ -123,13 +138,104 @@
   }
   .variations-badge {
     flex: none;
+    gap: 4px;
   }
-  .variations-card .icon-btn[aria-disabled='true'] {
-    color: var(--disabled-ink);
-    cursor: default;
+  .variations-card-badges {
+    display: contents;
   }
-  .variations-card .icon-btn[aria-disabled='true']:hover {
-    background: none;
+  /* A narrow card (phone pages side by side): its name on up to two lines of its own, then its status and actions on a
+     line of fixed height under it, so every name in the row starts on one line and their pages still line up. */
+  .variations-card-head.narrow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) 24px;
+    grid-template-areas:
+      'title title'
+      'badges actions';
+    align-items: start;
+    row-gap: 2px;
+    padding-block: 5px 4px;
+  }
+  .variations-card-head.narrow .variations-card-title {
+    grid-area: title;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+  }
+  .variations-card-head.narrow .variations-card-badges {
+    grid-area: badges;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .variations-card-head.narrow .variations-card-actions {
+    grid-area: actions;
+    align-self: center;
+    justify-self: end;
+  }
+  /* Its status gives way before its actions do. */
+  .variations-card-head.narrow .variations-card-badges .badge {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The request's state (RunBadge), a live region that says so too when it ends. */
+  .variations-status {
+    display: contents;
+  }
+  .variations-card-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline: auto -5px;
+  }
+  .variations-card-actions:empty {
+    display: none;
+  }
+  /* Use this design: the card's one worded action, a menu of the two ways to take it onto the canvas. */
+  .variations-use {
+    flex: none;
+    gap: 2px;
+    padding-inline: 6px 4px;
+  }
+  .variations-use svg {
+    width: 12px;
+    height: 12px;
+  }
+  /* A branch still being made (#5180): its page is the design it started from until then, under a light veil, with that
+     said in words at its foot, clear of the page's header and hero. */
+  .variations-card[data-run] .variations-frame::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--variations-surface) 40%, transparent);
+    pointer-events: none;
+  }
+  .variations-working {
+    position: absolute;
+    inset-inline-start: 8px;
+    bottom: 8px;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    z-index: 2;
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 1.35;
+    text-wrap: pretty;
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-md);
   }
   .variations-frame {
     position: relative;
@@ -145,15 +251,25 @@
       0 0 0 1px rgb(255 255 255 / 0.14),
       var(--shadow-md);
   }
-  /* The branch on the canvas: the accent's ring, on either backdrop. */
+  /* The branch on the canvas: a ring in the fixed selection blue, which holds 3:1 on either backdrop whatever the
+     editor's theme (a theme's accent is too pale on the light stage in dark). */
   .variations-card.on-canvas .variations-frame,
   .variations[data-backdrop='dark'] .variations-card.on-canvas .variations-frame {
     box-shadow:
-      0 0 0 2px var(--accent),
+      0 0 0 2px var(--select),
       var(--shadow-md);
   }
   .variations-card.on-canvas .variations-card-head {
-    box-shadow: 0 0 0 2px var(--accent);
+    box-shadow: 0 0 0 2px var(--select);
+  }
+  /* On the dark stage, the same blue a step lighter, so the ring stands clear of the dark card heads too. */
+  .variations[data-backdrop='dark'] .variations-card.on-canvas .variations-frame {
+    box-shadow:
+      0 0 0 2px var(--variations-ring-dark),
+      var(--shadow-md);
+  }
+  .variations[data-backdrop='dark'] .variations-card.on-canvas .variations-card-head {
+    box-shadow: 0 0 0 2px var(--variations-ring-dark);
   }
   /* Laid out at the stage's width and scaled to the card; scrolled and tried as a visitor would. */
   .variations-frame iframe {
@@ -194,7 +310,7 @@
     align-items: center;
     gap: 2px;
     padding: 4px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--r-md);
     background: var(--raised);
     box-shadow: var(--shadow-md);
@@ -224,7 +340,7 @@
   }
   .variations-zoom-level:focus-visible {
     outline: 2px solid var(--focus);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
 
   /* ---------- Choose changes from a variation (#5177): styles by kind, then pages and their sections ---------- */
@@ -283,6 +399,7 @@
     cursor: default;
   }
   .adopt-group legend {
+    width: 100%;
     padding: 0;
   }
   .adopt ul {
@@ -299,8 +416,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    min-height: 26px;
+    min-height: 28px;
+    margin-inline: -6px;
+    padding-inline: 6px;
+    border-radius: var(--r-sm);
     cursor: pointer;
+  }
+  label.adopt-row:hover:not(:has(input:disabled)) {
+    background: var(--hover);
   }
   .adopt-row:has(input:disabled) {
     cursor: default;
@@ -334,12 +457,14 @@
     align-items: center;
     gap: 4px;
   }
+  /* A squared chip like every other colour chip, over the checker so a see-through colour shows as one. */
   .adopt-swatch {
     width: 12px;
     height: 12px;
     flex: none;
     border-radius: 3px;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+    background: linear-gradient(var(--chip), var(--chip)), var(--checker);
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
   .adopt-pages > li + li {
     margin-top: 4px;

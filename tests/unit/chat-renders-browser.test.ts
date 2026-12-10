@@ -1095,7 +1095,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Forked into “Coastal palette”.');
       // The fork says where it came from, in one line under the head, its parent a way back.
       const bar = page.locator('.chat-lineage');
-      expect(await bar.locator('.chat-lineage-text').innerText()).toBe('Forked at reply 20 from Renders');
+      // Its parent's name keeps a space of its own either side, so the reply never wraps away from it.
+      expect(await bar.locator('.chat-lineage-text').innerText()).toBe('From\u00a0Renders\u00a0at reply 20');
       expect(await page.locator('.chat-title').innerText()).toBe('Coastal palette');
       // Hand off to parent (#5178): the parent opens with the fork named in its message box, after what it held.
       await page.evaluate("so.setDraft('c_r', 'Bring back')");
@@ -1212,7 +1213,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Its design at a glance: its colour, its font, and what it changed, in words.
       expect(await coastal.locator('.branch-swatch').count()).toBe(1);
       expect(await coastal.locator('.branch-font').innerText()).toBe('Georgia');
-      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colors', '1 type change']);
+      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colors changed', '1 type change']);
       expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
       // The keyboard starts on the open conversation.
       await page.waitForFunction(
@@ -1355,7 +1356,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await listed([row('c_fork', 'Coastal palette', '2026-11-25T00:00:00.000Z', FORK.lineage)]);
       await page.evaluate((c) => (globalThis as unknown as { so: { show(c: unknown): void } }).so.show(c), { ...FORK, messages: [] });
       await page.waitForFunction(() => !!(globalThis as unknown as PageGlobals).document.querySelector('.chat-lineage-gone'));
-      expect(await page.locator('.chat-lineage-text').innerText()).toBe('Forked at reply 20 from “Renders”, since deleted');
+      expect(await page.locator('.chat-lineage-text').innerText()).toBe('From “Renders”, since deleted, at reply 20');
       expect(await page.locator('.chat-lineage-parent').count()).toBe(0);
       // Its work is handed to a new conversation instead (#5178), the fork named in its message box.
       await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to parent' }).click();
