@@ -630,11 +630,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   });
 
   it('keeps Send on a handed request held while the AI is set up (#5245)', async () => {
+    await page.evaluate('so.idle()');
     await page.evaluate('so.hand(true)');
     const strip = page.locator('.held-request');
     await strip.getByText('Waiting to send: Build a card').waitFor();
-    expect(await strip.getByRole('button', { name: 'Send', exact: true }).count()).toBe(1);
     expect(await strip.getByRole('button', { name: 'Connect AI to send' }).count()).toBe(0);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    await strip.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => page.evaluate("so.calls('ai.send')")).toHaveLength(1);
+    expect(await page.evaluate('so.modal()')).toBeNull();
   });
 
   it('renders no message while the composer is typed in', async () => {
