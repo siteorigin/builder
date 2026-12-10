@@ -544,6 +544,46 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(preview.sideways).toBe(false);
   });
 
+  it('brings the design’s details into view as they are opened, under the bar that stays at the top (#5216)', async () => {
+    await open({ height: 900 });
+    await card('Café').click();
+    await page.getByRole('heading', { name: 'Café' }).waitFor();
+    const fold = page.getByRole('button', { name: 'Design details' });
+    // Where the opened details sit in the dialog's body, between the stage's bar held at its top and its foot.
+    const placed = () =>
+      page.evaluate<{ top: number; bottom: number; under: number; foot: number }>(`(() => {
+        const body = document.querySelector('.modal-body');
+        const room = body.getBoundingClientRect();
+        const bar = document.querySelector('.np-stage-bar').getBoundingClientRect();
+        const details = document.querySelector('.np-details').getBoundingClientRect();
+        return { top: details.top, bottom: details.bottom, under: bar.bottom, foot: room.top + body.clientTop + body.clientHeight };
+      })()`);
+    for (const [width, height] of [
+      [1440, 900],
+      [1180, 760]
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(`document.querySelector('.modal-body').scrollTop = 0`);
+      await fold.click();
+      expect(await fold.getAttribute('aria-expanded')).toBe('true');
+      const at = await placed();
+      expect(at.bottom).toBeLessThanOrEqual(at.foot + 1);
+      expect(at.top).toBeGreaterThanOrEqual(at.under - 1);
+      // Folded again, nothing moves; opened again where it is already in view, it stays put.
+      await fold.click();
+      await fold.click();
+      expect(await placed()).toEqual(at);
+      await fold.click();
+    }
+    // A section taller than the room shows its start, under the bar, rather than its end.
+    await page.setViewportSize({ width: 1180, height: 420 });
+    await page.evaluate(`document.querySelector('.modal-body').scrollTop = 0`);
+    await fold.click();
+    const tall = await placed();
+    expect(tall.bottom).toBeGreaterThan(tall.foot);
+    expect(Math.abs(tall.top - tall.under)).toBeLessThanOrEqual(1);
+  });
+
   it('never asks for the editor while browsing, and leaves out a starting point the engine refused as it was made (#5142)', async () => {
     await open();
     expect(kitNames.length).toBeGreaterThan(1);
@@ -696,8 +736,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(
       await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colors i')].map((i) => i.style.background)`)
     ).toEqual(['rgb(16, 16, 16)', 'rgb(250, 250, 250)']);
-    // The same specimen in the details, under the styles.
-    expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
+    // Said why, once: the details show no second specimen under the stage's (#5216).
+    expect(await page.locator('.np-stage-specimen-note').innerText()).toBe(
+      'No page previews in this style. Your site’s pages are made in these colors.'
+    );
+    expect(await page.locator('.np-specimen').count()).toBe(1);
     await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true }).click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     expect(await page.locator('.np-specimen').count()).toBe(0);
@@ -764,15 +807,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       .waitFor();
     expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
     // Its colours and fonts, the fonts it sets headings and text in named in themselves (#5150), on the stage at its
-    // size, and the same in the details.
+    // size, said there to be what the site's pages are made in, and not again in the details (#5216).
     const specimen = page.locator('.np-stage').getByRole('group', { name: `${other.name} style` });
     expect(await specimen.getAttribute('data-large')).toBe('');
-    expect(
-      await page
-        .locator('.np-details')
-        .getByRole('group', { name: `${other.name} style` })
-        .count()
-    ).toBe(1);
+    expect(await page.locator('.np-stage-specimen-note').innerText()).toBe(
+      'No page previews in this style. Your site’s pages are made in these colors and fonts.'
+    );
+    expect(await page.locator('.np-details .np-specimen').count()).toBe(0);
     const typed = variationFonts(styled.tokens, styled.fonts, other);
     expect(typed.length).toBeGreaterThan(0);
     expect(await specimen.locator('.np-specimen-font').allInnerTexts()).toEqual(

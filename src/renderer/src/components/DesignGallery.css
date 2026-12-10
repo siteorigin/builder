@@ -724,8 +724,20 @@
   .np-stage-specimen {
     display: grid;
     place-items: center;
+    align-content: center;
+    gap: 16px;
     overflow: auto;
     background: var(--panel-2);
+  }
+  /* Why the stage shows a style rather than pages, under it (#5216). */
+  .np-stage-specimen-note {
+    max-inline-size: 44ch;
+    margin: 0;
+    padding-inline: 16px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-align: center;
   }
   .np-stage-specimen > .np-specimen {
     max-width: 100%;

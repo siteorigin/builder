@@ -518,9 +518,13 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.getByRole('heading', { name: 'Gallery' }).waitFor();
     await page.getByText('Design details').click();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
-    // Gallery has no pictures: Night is shown by its colours, on the stage and under the styles.
+    // Gallery has no pictures: Night is shown by its colours on the stage, saying why and what it means for the site's
+    // pages, and only there: the details show it no second time (#5216).
     await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
-    expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
+    expect(await page.locator('.np-stage-specimen-note').innerText()).toBe(
+      'No page previews in this style. Your site’s pages are made in these colors.'
+    );
+    expect(await page.locator('.np-specimen').count()).toBe(1);
     // Café was drawn in its own style only: its card shows that cover, named as Harbor's default, not a bare mark.
     const cafe = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true });
     await cafe.locator('.kit-cover-card').waitFor();
@@ -547,6 +551,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
     await page.locator('.np-stage .kit-stage').waitFor();
     expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+    expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
   });
 
   it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {
