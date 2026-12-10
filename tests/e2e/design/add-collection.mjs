@@ -128,19 +128,19 @@ await shot('custom', async () => (await form.isVisible()) && (await form.locator
 await form.locator('input').first().press('Escape');
 await until(chooserShows, 'the chooser after Back');
 
-// ---- The sidebar's Add a collection, once the blog exists ----
+// ---- Content's Add collection, once the blog exists: in the writer's wide pane (#5231) ----
 await starter('posts').click();
 await until(async () => !!(await snapshot()).state.collections.posts, 'the blog');
 await pause(800);
-await win.locator('.posts-panel .posts-head-options').click();
-await win.getByRole('menuitem', { name: /Add a collection/ }).click();
-const sidebarAdd = win.locator('.posts-panel .posts-add-collection');
-await until(() => sidebarAdd.isVisible(), 'the sidebar chooser');
+if (await win.locator('.posts-back').count()) await win.locator('.posts-back').click();
+await win.locator('.posts-index .posts-head-add').click();
+const indexAdd = win.locator('.post-writer .content-start');
+await until(() => indexAdd.isVisible(), 'the chooser from Content');
 await shot(
-  'sidebar',
-  async () => (await sidebarAdd.isVisible()) && (await sidebarAdd.locator('[data-starter="team"]').isVisible()),
+  'from-content',
+  async () => (await indexAdd.isVisible()) && (await indexAdd.locator('[data-starter="team"]').isVisible()),
   LIGHT,
-  { clip: 'sidebar' }
+  { clip: 'window' }
 );
 
 if (errors.length) console.log('page errors:', errors.join('\n'));

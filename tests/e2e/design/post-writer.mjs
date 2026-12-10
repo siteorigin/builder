@@ -201,13 +201,13 @@ await apply([
     ]
   }
 ]);
-// Records with fields and a page of their own: the writer's form for them.
+// Records with fields and a page of their own: the writer's form for them, from Content's Add collection (#5231).
+if (await win.locator('.posts-back').count()) await win.locator('.posts-back').click();
 await win
-  .locator('.posts-panel .content-collection-add, .posts-panel button:has-text("Add a collection")')
-  .first()
+  .locator('.posts-index .posts-head-add')
   .click()
   .catch(() => undefined);
-const projectStarter = win.locator('.posts-panel [data-starter="projects"]');
+const projectStarter = win.locator('.post-writer [data-starter="projects"]');
 if (await projectStarter.isVisible().catch(() => false)) {
   await projectStarter.click();
   await until(async () => !!(await snapshot()).state.collections.projects, 'the projects collection');
