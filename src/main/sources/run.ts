@@ -452,6 +452,13 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   }
   if (!Array.isArray(records)) return failed('invalid', 'the reader gave no list of records');
   if (records.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
+  try {
+    // No signed address in what an entry says (#5364), its ID included: only its pictures are fetched from one, and
+    // keep it. Checked as it is then, so two records whose IDs differed only in a signature are two with one ID.
+    records = records.map(withoutTextSignatures);
+  } catch {
+    return failed('invalid', 'a record cannot be read');
+  }
   const ids = new Set<string>();
   for (const [i, r] of records.entries()) {
     const problem = recordProblem(r, fields);
@@ -462,8 +469,6 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   let size: number;
   try {
     size = Buffer.byteLength(JSON.stringify(records));
-    // No signed address in what an entry says (#5364): only its pictures are fetched from one, and keep it.
-    records = records.map(withoutTextSignatures);
   } catch {
     return failed('invalid', 'a record cannot be read');
   }

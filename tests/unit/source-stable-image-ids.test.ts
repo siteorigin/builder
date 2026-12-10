@@ -308,8 +308,17 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     // Two files with one ID at two addresses are two pictures, and so are two IDs at one address.
     expect(key(at(1, 'https://cdn.example.test/other.png'))).not.toBe(key(at(1)));
     expect(key({ ...at(1), img: { ...at(1).img, id: 'asset-8' } })).not.toBe(key(at(1)));
-    const tagged = (etag: string) => key({ ...at(1), img: { ...at(1).img, etag } });
+    const tagged = (etag: string) => key({ ...at(1), img: { id: 'asset-7', url: at(1).img.url, etag } });
     expect(tagged('e2')).not.toBe(tagged('e1'));
+    expect(tagged('e1')).toBe(tagged('e1'));
+    // Said by the object giving the address, or with no ID at all.
+    const nested = (etag: string, read = 1) =>
+      key({ id: '1', name: 'A', img: { asset: { id: 'a1', url: notionFile('file-n', read).file.url, etag } } });
+    expect(nested('e1', 2)).toBe(nested('e1', 1));
+    expect(nested('e2')).not.toBe(nested('e1'));
+    const bare = (etag: string, read = 1) => key({ id: '1', name: 'A', img: { url: notionFile('file-b', read).file.url, etag } });
+    expect(bare('e1', 2)).toBe(bare('e1', 1));
+    expect(bare('e2')).not.toBe(bare('e1'));
   });
 
   it('knows a converter’s signed picture by its file, given no ID', () => {
@@ -405,10 +414,17 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     };
     const one = await read(1);
     const [r] = one.records;
-    // Its ID is who it is, as the source gives it.
-    expect(r.externalId).toBe(rowItem(1).id);
-    expect((r.featuredImage as { $image: { alt?: string } }).$image.alt).not.toMatch(/X-Amz/);
-    const two = await read(2, { [rowItem(2).id]: recordHash({ ...r, externalId: rowItem(2).id }) });
+    // Its ID, as every detail of it, without the signature: the same record on every read.
+    expect(r.externalId).toBe('https://api.example.test/rec1');
+    expect((r.featuredImage as { $image: { alt?: string } }).$image.alt).toBe(
+      'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-alt/file-alt.png?x-id=GetObject'
+    );
+    const { next } = land(project(), one.records);
+    const saved = Object.fromEntries(
+      Object.values(next.collections.team.entries).map((e) => [e.source!.externalId, e.source!.contentHash])
+    );
+    expect(JSON.stringify(next.collections.team.entries)).not.toMatch(/X-Amz-(Signature|Credential)|sig1|deadbeef/);
+    const two = await read(2, saved);
     expect(two.fetched).toEqual([]);
     expect((two.records[0].values!.shots as unknown as Array<{ id: string }>)[0].id).toBe(
       (r.values!.shots as unknown as Array<{ id: string }>)[0].id
@@ -461,6 +477,12 @@ describe('an address’s signature', () => {
     expect(unsignedUrl('https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&#38;w=8&#38;X-Amz-Credential=c')).toBe(
       'https://b.s3.amazonaws.com/a.png?w=8'
     );
+    // A signed address given whole to a picture service loses its signature, the service's own parameters kept.
+    const inner = notionFile('file-p', 1).file.url;
+    expect(unsignedUrl(`https://site.example.test/_next/image?url=${encodeURIComponent(inner)}&w=640`)).toBe(
+      `https://site.example.test/_next/image?url=${encodeURIComponent(unsignedUrl(inner)!)}&w=640`
+    );
+    expect(unsignedUrl('https://site.example.test/_next/image?url=https%3A%2F%2Fcdn.example.test%2Fa.png&w=640')).toBeNull();
     // Written into HTML, given back as written there.
     expect(unsignedUrl('https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&amp;w=8&amp;X-Amz-Credential=c')).toBe(
       'https://b.s3.amazonaws.com/a.png?w=8'

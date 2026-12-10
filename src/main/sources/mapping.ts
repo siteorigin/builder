@@ -123,6 +123,19 @@ const noAsset = (v: unknown): boolean => {
   return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
 };
 
+/** The places an object describing a picture says where its file is, each CMS in its own way. */
+const IMAGE_URL_PATHS = ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url'];
+
+/** The object that gives a picture's address (`asset` for `asset.url`), within the object describing it. */
+function imageHolder(o: Record<string, unknown>): Record<string, unknown> {
+  for (const path of IMAGE_URL_PATHS) {
+    if (typeof readPath(o, path) !== 'string') continue;
+    const holder = path.includes('.') ? readPath(o, path.slice(0, path.lastIndexOf('.'))) : o;
+    return holder && typeof holder === 'object' && !Array.isArray(holder) ? (holder as Record<string, unknown>) : o;
+  }
+  return o;
+}
+
 /** A web address as a picture's, from the address itself or an object holding one (a CMS's asset). */
 function imageUrl(v: unknown): string | undefined {
   if (typeof v === 'string') {
@@ -134,7 +147,7 @@ function imageUrl(v: unknown): string | undefined {
   const o = v as Record<string, unknown>;
   // Contentful's asset, Sanity's, Strapi's and WordPress's media, and Notion's file (or its link to one elsewhere):
   // each says where the file is in its own way.
-  for (const path of ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url']) {
+  for (const path of IMAGE_URL_PATHS) {
     const u = readPath(o, path);
     if (typeof u === 'string') return imageUrl(u);
   }
@@ -204,16 +217,23 @@ function replacedBy(o: Record<string, unknown>): Array<[string, string | number]
 
 /**
  * A picture's identity beyond its address (#5364), so a record whose picture addresses change on every read is neither
- * fetched nor written again while its pictures are the same, and is when one is replaced. A file the source gives an ID
- * (`id` on the object describing it) is known by that ID, what says it was replaced (REPLACED_BY), and its address
- * without any signature: all of it but the address when Airtable signs the address in its path, which then names
- * nothing. A file with no ID at an address signed in its query is known by the file's own address (signedImageId).
- * Undefined when the address is the picture's only identity.
+ * fetched nor written again while its pictures are the same, and is when one is replaced. A file the source describes
+ * with an ID or what says it was replaced (REPLACED_BY), on the object giving its address or the one describing it, is
+ * known by those and its address without any signature: all of it but the address when Airtable signs the address in
+ * its path, which then names nothing. A file described by its address alone, signed in its query, is known by the
+ * file's own address (signedImageId). Undefined when the address is the picture's only identity.
  */
 function stableImageId(v: unknown, url: string): string | undefined {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-  const id = ownId(o);
-  if (o && id !== undefined) return derivedImageId('file', [id, replacedBy(o), pathSigned(url) ? null : (unsignedUrl(url) ?? url)]);
+  // What the object giving the address says of its file, then what the object describing the picture says.
+  const holder = o && imageHolder(o);
+  const id = ownId(holder) ?? ownId(o);
+  const signals = holder && o ? [...replacedBy(holder), ...(holder === o ? [] : replacedBy(o))] : [];
+  if (id !== undefined || signals.length) {
+    // An address Airtable signs in its path names nothing, so a file with no ID there has nothing to be known by.
+    if (pathSigned(url)) return id === undefined ? undefined : derivedImageId('file', [id, signals, null]);
+    return derivedImageId('file', [id ?? null, signals, unsignedUrl(url) ?? url]);
+  }
   return pathSigned(url) ? undefined : signedImageId(url);
 }
 

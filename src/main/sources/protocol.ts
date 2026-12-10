@@ -478,10 +478,20 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
  */
 export function unsignedUrl(url: string): string | null {
   const read = signedQuery(url);
-  if (!read?.families.length) return null;
+  if (!read) return null;
   const drop = new Set(read.families.flatMap((f) => f.params));
-  const kept = read.parts.filter((p) => p && !drop.has(paramName(p)));
-  return `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}`;
+  let changed = drop.size > 0;
+  const kept = read.parts
+    .filter((p) => p && !drop.has(paramName(p)))
+    .map((p) => {
+      // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
+      const value = paramValue(p);
+      const inner = /^(?:https?:)?\/\//i.test(value) ? unsignedUrl(value) : null;
+      if (inner === null) return p;
+      changed = true;
+      return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
+    });
+  return changed ? `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}` : null;
 }
 
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
@@ -536,8 +546,7 @@ export function withoutSignedUrls<T>(v: T): T {
  * sync. Only the addresses its pictures are fetched from keep theirs: a picture reference's, and a picture in text's.
  */
 export function withoutTextSignatures(r: NormalizedRecord): NormalizedRecord {
-  // Its ID is who it is, never text: two records whose IDs differed only in a signature stay two.
-  return { ...(textWithoutSignatures(r) as NormalizedRecord), externalId: r.externalId };
+  return textWithoutSignatures(r) as NormalizedRecord;
 }
 
 /** `v`, part of a record, as withoutTextSignatures leaves it: a picture's address kept, and the words said of it not. */
