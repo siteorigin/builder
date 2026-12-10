@@ -204,7 +204,8 @@ import {
   withThemeUpdates
 } from './context';
 import { outsideOffer } from './theme-update';
-import { mentionedNow } from './mentions';
+import { CONVERSATION_MENTION_NOTE, mentionedNow } from './mentions';
+import { conversationDigests, conversationMentions, type BranchSource, type DigestDetail } from './conversation-digest';
 import { attachedComponentNow, readCopiedComponent } from './copied-component';
 import {
   maskCode,
@@ -2542,6 +2543,38 @@ export class Orchestrator extends ConversationStore {
       ? await screenshotImages((...parts) => session.local(...parts), requestShots)
       : { images: [], shown: new Set<string>() };
     /**
+     * The other conversations the request names with `@` (#5174), and those its steering messages name, each read with
+     * its branch's design comparison before the model hears of it: a digest is worked out from what main has, never by
+     * a model. One no longer in the project reads as none, so naming it never fails the run.
+     */
+    const branchSources = new Map<string, BranchSource>();
+    const readBranches = async (ids: string[]) => {
+      for (const id of new Set(ids)) {
+        if (branchSources.has(id) || id === run.conversationId) continue;
+        const conversation = await this.readConversation(id).then(
+          (s) => structuredClone(s.conversation),
+          () => null
+        );
+        const diff = conversation && session.branchDesignDiff ? await session.branchDesignDiff(id).catch(() => null) : null;
+        branchSources.set(id, { conversation, diff });
+      }
+    };
+    const steerBranches = (steers: ChatSteer[]) =>
+      steers.flatMap((s) => conversationMentions(messageMentions(s.text)).map((m) => m.conversationId));
+    const requestBranches = conversationMentions(userMsg.context?.mentions);
+    await readBranches([...requestBranches.map((m) => m.conversationId), ...steerBranches(turnSteers(msg))]);
+    /** How the request's branches are told: in full, until the window has no room for that (see the fitting below). */
+    let branchDetail: DigestDetail = 'full';
+    let branchDigests: { detail: DigestDetail; digests: Map<string, Record<string, unknown>> } | null = null;
+    const branchDigest = (m: { conversationId: string }) => {
+      if (branchDigests?.detail !== branchDetail)
+        branchDigests = {
+          detail: branchDetail,
+          digests: conversationDigests(requestBranches, branchSources, { detail: branchDetail, currentId: run.conversationId })
+        };
+      return branchDigests.digests.get(m.conversationId);
+    };
+    /**
      * The web pages this run may read (#3270): those the author's own words name, in this request (or the one a
      * "Continue" carries on), in an earlier one, in an answer they typed, or in a message they sent into a run that its
      * model heard (#4540). Never a pinned note's words, a choice the model wrote, or a collaborator's request, whose run
@@ -2979,7 +3012,9 @@ export class Orchestrator extends ConversationStore {
           // The library images and documents the user attached: their names, a document's format, and asset IDs only,
           // never the files (#679, #1924); search_assets reads what the library says about them.
           // The items the message names with `@` (#1999), by their IDs, as the site has them now.
-          ...(ctx?.mentions?.length ? { mentioned: mentionedNow(readState(), ctx.mentions) } : {}),
+          ...(ctx?.mentions?.length ? { mentioned: mentionedNow(readState(), ctx.mentions, branchDigest) } : {}),
+          // How to read the conversations among them (#5174), only when there are any.
+          ...(requestBranches.length ? { mentionedConversations: CONVERSATION_MENTION_NOTE } : {}),
           // The copied component the author attached (#3476), by its ID, as the site has it now.
           ...(attachedCopy ? { attachedComponent: attachedComponentNow(readState(), attachedCopy) } : {}),
           ...(userMsg.images?.length
@@ -3067,10 +3102,16 @@ export class Orchestrator extends ConversationStore {
     let groupsTurn = 0;
     items.push(requestItem);
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
-    const steerItem = (s: ChatSteer): CanonicalItem => ({
-      kind: 'user',
-      text: steerText(s.text, mentionedNow(readState(), messageMentions(s.text)))
-    });
+    const steerItem = (s: ChatSteer): CanonicalItem => {
+      const named = messageMentions(s.text);
+      // The conversations it names are told in short (#5174): a message added mid-run never crowds out the request's own.
+      const branches = conversationMentions(named);
+      const digests = branches.length
+        ? conversationDigests(branches, branchSources, { detail: 'compact', currentId: run.conversationId })
+        : null;
+      const text = steerText(s.text, mentionedNow(readState(), named, (m) => digests?.get(m.conversationId)));
+      return { kind: 'user', text: branches.length ? `${text}\n${CONVERSATION_MENTION_NOTE}` : text };
+    };
     /**
      * An address the author's message names is one they named (#3270), as one typed in an answer is: never one inside a
      * mention, which is the project's own.
@@ -5255,6 +5296,8 @@ export class Orchestrator extends ConversationStore {
         }
         // A step that goes ahead takes the author's messages again, after hearing those sent since the last (#4540).
         run.steerable = true;
+        // The conversations they name are read first (#5174), so the model hears each with its digest.
+        await readBranches(steerBranches(turnSteers(msg).filter((s) => !s.heard && !staged.includes(s))));
         hearSteers();
         current = runTools();
         /**
@@ -5323,6 +5366,13 @@ export class Orchestrator extends ConversationStore {
           slotDetails = false;
           if (glance && ctx && lookAgain)
             glance = pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceRoom, indent, false);
+          requestItem.text = requestMessage();
+          budget = fit();
+        }
+        // Still too long: the conversations the request names (#5174) are told in short, their latest requests and labels
+        // left out and fewer rows of their changes kept, before any of the page's sections go.
+        if (budget.overflow && firstFit && caps.contextWindowKnown && branchDetail === 'full' && requestBranches.length) {
+          branchDetail = 'compact';
           requestItem.text = requestMessage();
           budget = fit();
         }
@@ -5581,6 +5631,15 @@ export class Orchestrator extends ConversationStore {
           if (tooLong && changedHere()) {
             await stopAtLimit("the model's context limit", 'context limit');
             return;
+          }
+          // The conversations the request names are told in short (#5174), and the same step is asked again.
+          if (tooLong && firstFit && branchDetail === 'full' && requestBranches.length) {
+            branchDetail = 'compact';
+            requestItem.text = requestMessage();
+            turns--;
+            msg.text = finalText;
+            this.emitText(run, msg);
+            continue outer;
           }
           // The first request's attached files show less of their text (a quarter, then none), the rest one
           // read_attached_file away, and the same step is asked again (#1925).

@@ -155,19 +155,28 @@ export function compareDesignStates(session: DesignDiffHost, base: string, head:
 }
 
 /**
+ * The comparison of conversation `id`'s branch, its head with its base (#5171), or null for a conversation that is not
+ * a fork with a design state (one never forked has no base). What a run is told of a branch its request names (#5174).
+ */
+export async function branchDesignDiff(session: DesignDiffHost, id: string): Promise<DesignDiffResult | null> {
+  // The branch as the saves queued before the question leave it, and again if a save moved it on meanwhile.
+  const branch = () => session.serialize(async () => branchOf(session.history, id), false);
+  let r: DesignDiffResult | null = null;
+  for (let tries = 0; tries < 2; tries++) {
+    const b = await branch();
+    if (!b?.base || !b.head) return null;
+    r = await compareDesignStates(session, b.base, b.head);
+    if (r.ok || r.unavailable !== 'state-missing') return r;
+  }
+  return r;
+}
+
+/**
  * What conversation `id`'s row shows of its design at a glance (#5171): its branch's head compared with its base. Null
  * for a conversation that is not a fork with a design state (one never forked has no base), or whose states can't be
  * compared now.
  */
 export async function branchDesignSwatches(session: DesignDiffHost, id: string): Promise<DesignSwatches | null> {
-  // The branch as the saves queued before the question leave it, and again if a save moved it on meanwhile.
-  const branch = () => session.serialize(async () => branchOf(session.history, id), false);
-  for (let tries = 0; tries < 2; tries++) {
-    const b = await branch();
-    if (!b?.base || !b.head) return null;
-    const r = await compareDesignStates(session, b.base, b.head);
-    if (r.ok) return r.swatches;
-    if (r.unavailable !== 'state-missing') return null;
-  }
-  return null;
+  const r = await branchDesignDiff(session, id);
+  return r?.ok ? r.swatches : null;
 }
