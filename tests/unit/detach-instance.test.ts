@@ -12,7 +12,7 @@ import type { Component } from 'svelte';
 import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, StyleProps, TextNode } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { cascadeStyles, flattenStyles, type StyleLayer } from '@shared/styles';
+import { cascadeStyles, flattenStyles, parseCustomCss, type StyleLayer } from '@shared/styles';
 import { designLayers } from '@shared/variants';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -1093,6 +1093,65 @@ describe('flattenStyles', () => {
         }
       })
     ).toThrow('too much');
+  });
+
+  it('keeps a custom transition shorthand’s behaviour when the stronger transition list is too long to write again (#5374)', () => {
+    // A fast spring on a group of properties: its linear() timing list is longer than custom CSS can hold.
+    const list = {
+      transitions: [
+        { property: 'movement', duration: '300ms', easing: 'spring(0.13, 40)' },
+        { property: 'all', duration: '200ms' }
+      ]
+    };
+    const strong = (extra: object = {}): StyleLayer => ({
+      styles: { base: { transition: list, ...extra } },
+      strength: 3,
+      wideColumns: true
+    });
+    const weak = (customCss: string): StyleLayer => ({ styles: { base: { customCss } }, strength: 1 });
+    const tooMuch = (): never => {
+      throw new Error('too much');
+    };
+    // The list sets every other longhand, so all the shorthand still gives is its behaviour, one for each transition.
+    expect(flattenStyles([weak('transition: all 1s ease allow-discrete'), strong()], { tooMuch }).base).toEqual({
+      transition: list,
+      customCss: 'transition-behavior: allow-discrete'
+    });
+    expect(
+      flattenStyles([weak('transition: opacity 1s cubic-bezier(0.2, 0, 0, 1), display 1s allow-discrete, color 2s'), strong()], { tooMuch })
+        .base?.customCss
+    ).toBe('transition-behavior: normal, allow-discrete, normal');
+    // The keyword straight after a function's bracket, in capitals, and a CSS-wide keyword for the whole shorthand.
+    expect(flattenStyles([weak('transition: all 1s steps(2,end)ALLOW-DISCRETE'), strong()], { tooMuch }).base?.customCss).toBe(
+      'transition-behavior: allow-discrete'
+    );
+    expect(flattenStyles([weak('transition: inherit'), strong()], { tooMuch }).base?.customCss).toBe('transition-behavior: inherit');
+    // A variable's behaviour cannot be read, so nothing is made up for it.
+    expect(flattenStyles([weak('transition: var(--so-motion)'), strong()], { tooMuch }).base?.customCss).toBeUndefined();
+    // Each declaration short enough on its own, but too long together: the behaviour is kept the same way.
+    const together = { transitions: [{ property: 'movement', duration: '300ms', easing: 'spring(0.3, 24)' }] };
+    const joined = flattenStyles(
+      [weak('transition: all 1s allow-discrete'), { styles: { base: { transition: together } }, strength: 3, wideColumns: true }],
+      { tooMuch }
+    );
+    expect(joined.base?.customCss).toBe('transition-behavior: allow-discrete');
+    // What it gives is custom CSS of its own, so it can be pasted and checked like any.
+    expect(parseCustomCss('transition-behavior: normal, allow-discrete').error).toBeNull();
+    // A stronger layer's own shorthand after it still wins, written after it.
+    expect(
+      flattenStyles([weak('transition: all 1s ease allow-discrete'), strong({ customCss: 'transition: opacity 200ms linear' })], {
+        tooMuch
+      }).base?.customCss
+    ).toBe('transition-behavior: allow-discrete; transition: opacity 200ms linear');
+    // A list short enough to write again keeps the shorthand, with the list's own longhands after it.
+    const short: StyleLayer = {
+      styles: { base: { transition: { transitions: [{ property: 'opacity', duration: '200ms', easing: 'spring(0.5, 12)' }] } } },
+      strength: 3,
+      wideColumns: true
+    };
+    expect(String(flattenStyles([weak('transition: all 1s ease allow-discrete'), short], { tooMuch }).base?.customCss)).toMatch(
+      /^transition: all 1s ease allow-discrete; transition-property: opacity;.*transition-timing-function: linear\(/
+    );
   });
 
   it('leaves a link’s custom background colour to it, as its background goes through the button variable', () => {
