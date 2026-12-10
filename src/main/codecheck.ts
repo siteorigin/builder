@@ -1622,7 +1622,7 @@ export async function codePropsTaken(
     props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
-  const pattern = propsPattern(ast, source);
+  const pattern = propsPattern(ast);
   return { props, handed: whole.handed, axes: [...axisProps], ...(pattern ? { pattern } : {}) };
 }
 
@@ -1630,7 +1630,7 @@ export async function codePropsTaken(
  * Where new props can be written into the code's `$props()` (#5239): its one destructuring, when the script calls
  * `$props()` exactly once and writes no type on it (a typed one would need its type to change too). Null otherwise.
  */
-function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | null {
+function propsPattern(ast: Node): CodePropsTaken['pattern'] | null {
   const calls: Node[] = [];
   const found: { id?: Node; declaration?: Node } = {};
   walkAst(ast.instance, (n, around) => {
