@@ -21,6 +21,7 @@ import {
   easingSamples,
   easingSpring,
   parseEasing,
+  sampleSpring,
   springError,
   springResidual,
   SPRING_LIMITS,
@@ -170,6 +171,12 @@ describe('easing grammar', () => {
     for (const bad of ['spring(0.5)', 'spring(0.5, 12, 1)', 'spring(0.5px, 12)', 'spring(, 12)', 'spring(1e0, 12)', 'spring 0.5 12'])
       expect(validateStyleValue('transitionEasing', bad), bad).not.toBeNull();
     expect(easingError('spring(0.5)')).toMatch(/two numbers/);
+    expect(easingError('spring(0.5, 12.)')).toMatch(/two numbers/);
+    // The same limit on length as any easing: 120 characters, counted once trimmed.
+    const padded = (n: number) => `spring(0.5,${' '.repeat(n - 'spring(0.5,12)'.length)}12)`;
+    expect(padded(120)).toHaveLength(120);
+    expect(easingError(padded(120))).toBeNull();
+    expect(easingError(padded(121))).toMatch(/too long/);
   });
 
   it('refuses a spring out of range, at both ends of each number', () => {
@@ -185,6 +192,8 @@ describe('easing grammar', () => {
     // The ends themselves are taken where the spring settles there.
     expect(easingError(`spring(${zeta.max}, ${omega.max})`)).toBeNull();
     expect(easingError(`spring(0.5, ${omega.max})`)).toBeNull();
+    // The lowest frequency is in range, so it is refused only for not settling.
+    expect(easingError(`spring(0.5, ${omega.min})`)).toMatch(/still moving/);
     // Rounded first, so what passes is what is stored: 2.0004 rounds to 2.
     expect(canonicalEasing('spring(2.0004, 40)')).toBe('spring(2, 40)');
   });
@@ -200,7 +209,10 @@ describe('easing grammar', () => {
     expect(easingError('spring(0.13, 14.39)')).toMatch(/still moving/);
     expect(springResidual({ zeta: 0.1, omega: 10 })).toBeGreaterThan(SPRING_SETTLE);
     // Heavily damped and slow: still creeping in at the end, short of rest.
-    expect(easingError('spring(2, 10)')).toMatch(/still moving/);
+    expect(easingError('spring(2, 10)')).toMatch(/still moving.*Lower its damping toward 1/);
+    expect(easingError('spring(0.1, 10)')).toMatch(/Raise its damping or its frequency/);
+    // One that does not settle is drawn as it is, ending where it has got to, not pulled to 1.
+    expect(sampleSpring({ zeta: 0.1, omega: 10 }).at(-1)).toBe(1.337);
     expect(springResidual({ zeta: 2, omega: 10 })).toBeGreaterThan(0.05);
     // Lightly damped and fast, but at rest by the end and never swinging far after it.
     expect(springError({ zeta: 0.15, omega: 40 })).toBeNull();
@@ -217,6 +229,13 @@ describe('easing grammar', () => {
     expect((5 * Math.PI) / w).toBeLessThan(1);
     const atEnd = Math.abs(1 - easingSamplesRaw(0.3, 17, 1));
     expect(springResidual({ zeta: 0.3, omega: 17 }, 1)).toBeCloseTo(Math.max(atEnd, Math.exp(-0.3 * 17 * turn)), 12);
+    // Passing through rest at the end, its first turn after it is what counts: n = 5 for ζ 0.13, ω 14.39.
+    const w2 = 14.39 * Math.sqrt(1 - 0.13 ** 2);
+    expect(Math.ceil(w2 / Math.PI)).toBe(5);
+    expect(springResidual({ zeta: 0.13, omega: 14.39 }, 1)).toBeCloseTo(Math.exp((-0.13 * 14.39 * 5 * Math.PI) / w2), 12);
+    // Over critical damping it creeps in, so the time checked from is furthest out, and far past the run it stays finite.
+    expect(springResidual({ zeta: 2, omega: 10 })).toBeCloseTo(1 - easingSamplesRaw(2, 10, 0.95), 12);
+    expect(Number.isFinite(springResidual({ zeta: 2, omega: 40 }, 11))).toBe(true);
     // And never less than any later point sampled densely, from the end or from the 95% it is checked from.
     for (const from of [0.95, 1])
       for (const [zeta, omega] of [
@@ -244,6 +263,13 @@ describe('easing grammar', () => {
       expect(Math.abs(near[0][i] - near[1][i])).toBeLessThanOrEqual(0.002);
       expect(Math.abs(near[2][i] - near[1][i])).toBeLessThanOrEqual(0.002);
     }
+    // Each matches the closed form, rounded, on both sides of the near-critical cutoff, up to where the end is faded.
+    for (const [zeta, samples] of [
+      [0.999, near[0]],
+      [1, near[1]],
+      [1.001, near[2]]
+    ] as const)
+      for (let i = 1; i < 38; i++) expect(samples[i], `${zeta} at ${i}`).toBe(Math.round(easingSamplesRaw(zeta, 12, i / 40) * 1000) / 1000);
     // The values themselves either side of exactly 1, far closer than the samples are rounded.
     for (const zeta of [1 - 1e-9, 1 + 1e-9, 1 - 1e-13])
       for (const t of [0.1, 0.5, 1]) expect(easingSamplesRaw(zeta, 12, t)).toBeCloseTo(easingSamplesRaw(1, 12, t), 6);
@@ -258,6 +284,8 @@ describe('easing grammar', () => {
     expect(samples.at(-1)).toBe(1);
     expect(easingSamples('spring(0.40, 14.000)')).toEqual(samples);
     expect(samples.slice(0, 6)).toEqual([0, 0.055, 0.197, 0.389, 0.599, 0.8]);
+    // Faded to rest over the last stretch: still short of 1 just before the end, and arriving without a jump.
+    expect(samples.slice(-3)).toEqual([0.996, 0.998, 1]);
     expect(easingCss(value)).toBe(`linear(${samples.join(', ')})`);
     const fallback = easingFallbackCss(value)!;
     expect(fallback).toMatch(/^cubic-bezier\(([\d.]+), [\d.]+, \1, 1\)$/);
@@ -286,8 +314,15 @@ describe('easing grammar', () => {
     expect(easingCurve('spring(1, 40)')![0]).toBeLessThan(easingCurve('spring(1, 8)')![0] / 3);
     // A fast spring is sampled more finely, so a swing is never cut short between two samples.
     expect(easingSamples('spring(0.13, 40)')).toHaveLength(101);
+    expect(easingSamples('spring(0.5, 20)')).toHaveLength(51);
+    // The fallback written is the curve fitted: read back from its CSS, it reaches halfway when the spring does.
+    const written = /^cubic-bezier\(([^)]*)\)$/.exec(fallback)![1].split(', ').map(Number);
+    expect(written).toEqual(easingCurve(value));
+    expect(written[0]).toBeGreaterThan(0);
+    expect(written[1]).toBeGreaterThan(1);
     expect(easingSamples('spring(0.75, 14)')).toHaveLength(41);
-    // The named springs keep their own stand-ins.
+    // The named springs keep their own stand-ins, and the bouncy one its settled tail.
+    expect(easingSamples('spring-bouncy')!.slice(-3)).toEqual([1.007, 1.004, 1]);
     expect(easingFallbackCss('spring-snappy')).toBe('cubic-bezier(0.3, 1.2, 0.5, 1)');
     expect(styleToCss('transitionEasing', value)).toEqual([
       `transition-timing-function: ${fallback}`,
@@ -306,9 +341,17 @@ describe('easing grammar', () => {
       ]
     };
     expect(transitionError(value)).toBeNull();
-    const css = transitionCss(value).join('\n');
-    expect(css).toContain(`transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}, ease-out`);
-    expect(css).toContain(`transition-timing-function: ${easingCss('spring(0.4, 14)')}, ease-out`);
+    expect(transitionCss(value)).toEqual([
+      'transition-property: opacity, transform',
+      'transition-duration: 200ms, 300ms',
+      `transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}, ease-out`,
+      `transition-timing-function: ${easingCss('spring(0.4, 14)')}, ease-out`,
+      'transition-delay: 0s, 0s'
+    ]);
+    // Stored as the canonical spring, whatever was typed.
+    expect(transitionCss({ transitions: [{ property: 'opacity', duration: '200ms', easing: ' SPRING(.40, 14.0001) ' }] })).toContain(
+      `transition-timing-function: ${easingCss('spring(0.4, 14)')}`
+    );
     expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'spring(0.1, 10)' }] })).toMatch(
       /"easing": spring\(0\.1, 10\) is still moving/
     );
@@ -346,8 +389,10 @@ describe('the easing style', () => {
     s = set(s, ' Spring(0.40, 14.0004) ');
     expect(styles(s)?.base?.transitionEasing).toBe('spring(0.4, 14)');
     const css = generateSiteCss(s);
-    expect(css).toContain(`transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}`);
-    expect(css).toContain(`transition-timing-function: ${easingCss('spring(0.4, 14)')}`);
+    // The fallback first, so a browser with linear() keeps the spring that follows it.
+    const fallbackAt = css.indexOf(`transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}`);
+    expect(fallbackAt).toBeGreaterThan(-1);
+    expect(css.indexOf(`transition-timing-function: ${easingCss('spring(0.4, 14)')}`)).toBeGreaterThan(fallbackAt);
   });
 
   it('refuses what is not an easing', () => {

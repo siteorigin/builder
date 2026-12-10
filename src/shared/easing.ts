@@ -78,7 +78,10 @@ function springPosition(spring: Spring, t: number): number {
   // Near critical damping cos and sin(wt)/w tend to 1 and t; the error there is far below the samples' rounding.
   if (w < NEAR_CRITICAL) return 1 - decay * (1 + a * t);
   if (swings) return 1 - decay * (Math.cos(w * t) + (a / w) * Math.sin(w * t));
-  return 1 - decay * (Math.cosh(w * t) + (a / w) * Math.sinh(w * t));
+  // Over critical damping, e^(−at)·cosh and sinh written as their two decaying parts, which never overflow.
+  const slow = Math.exp(-(a - w) * t);
+  const fast = Math.exp(-(a + w) * t);
+  return 1 - (slow + fast) / 2 - (a / (2 * w)) * (slow - fast);
 }
 
 /**
@@ -102,7 +105,10 @@ export function springError(spring: Spring): string | null {
   if (!(zeta >= z.min && zeta <= z.max && omega >= o.min && omega <= o.max))
     return `A spring() easing's damping must be from ${z.min} to ${z.max}, and its frequency from ${o.min} to ${o.max}.`;
   if (springResidual(spring) > SPRING_SETTLE)
-    return `${springText(spring)} is still moving as its run ends, so it would jump to rest. Raise its damping or its frequency.`;
+    return `${springText(spring)} is still moving as its run ends, so it would jump to rest. ${
+      // Over critical damping, more damping only slows it further.
+      zeta > 1 ? 'Lower its damping toward 1, or raise its frequency.' : 'Raise its damping or its frequency.'
+    }`;
   return null;
 }
 
@@ -112,18 +118,17 @@ const stepsFor = (spring: Spring, named: boolean) =>
 
 /**
  * A spring's progress sampled evenly from 0 to 1, both ends included, rounded as the editor writes numbers. One that
- * settles has what is left of its distance to rest eased away over the last stretch, so it ends exactly at 1 with no
+ * settles has its distance from rest faded out over the last stretch, so it comes to rest exactly at 1, still, with no
  * jump; one that does not (a draft being tuned) is drawn as it is, ending wherever it has got to.
  */
 export function sampleSpring(spring: Spring, steps = stepsFor(spring, false)): number[] {
   const settles = springError(spring) === null;
-  const left = 1 - springPosition(spring, 1);
   return Array.from({ length: steps + 1 }, (_, i) => {
     if (i === 0) return 0;
     if (i === steps && settles) return 1;
     const t = i / steps;
     const u = settles ? Math.min(1, Math.max(0, (t - SETTLE_FROM) / (1 - SETTLE_FROM))) : 0;
-    return easingNumber(springPosition(spring, t) + left * u * u * (3 - 2 * u));
+    return easingNumber(1 + (springPosition(spring, t) - 1) * (1 - u * u * (3 - 2 * u)));
   });
 }
 
@@ -278,6 +283,7 @@ export function easingCss(value: unknown): string | null {
   if (e.kind === 'curve') return bezierCss(e.points);
   const samples = e.kind === 'spring' ? sampleSpring(e.spring) : springSamples(e.name);
   if (samples) return `linear(${samples.join(', ')})`;
+  if (e.kind === 'spring') return null;
   return e.name === 'smooth' || e.name === 'overshoot' ? bezierCss(EASING_KEYWORDS[e.name]) : e.name;
 }
 

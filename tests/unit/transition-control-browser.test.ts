@@ -21,6 +21,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   `import { TransitionControl } from ${renderer('panels/TransitionControl')};`,
   'window.sets = [];',
+  'window.revs = [];',
   'function Fixture() {',
   '  const [value, setValue] = useState(undefined);',
   '  const [timing, setTiming] = useState({});',
@@ -28,7 +29,7 @@ const ENTRY = [
   '  window.setTiming = setTiming;',
   '  return h("div", { style: { width: "260px", padding: "40px" } },',
   '    h(TransitionControl, { label: "Animate changes", value, under: undefined, underText: "", clears: true, presetTiming: timing,',
-  '      onSet: (v) => { window.sets.push(v); setValue(v === null ? undefined : v); } }));',
+  '      onSet: (v, rev) => { window.sets.push(v); window.revs.push(rev); setValue(v === null ? undefined : v); } }));',
   '}',
   'createRoot(document.getElementById("root")).render(h(Fixture));'
 ].join('\n');
@@ -212,5 +213,16 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await page.getByRole('group', { name: 'Shadow easing presets' }).getByRole('button', { name: 'Default' }).click();
     await expect.poll(async () => (await last())?.transitions[1]).toEqual({ property: 'box-shadow', duration: '1.2s', delay: '100ms' });
     await expect.poll(() => toggle.getAttribute('aria-label')).toBe('Shadow easing: Ease');
+  });
+
+  it("tunes a layer's spring, saved against the revision its change started from (#5374)", async () => {
+    const toggle = layer(1).getByTestId('style-easing-toggle');
+    await toggle.click();
+    await page.getByRole('group', { name: 'Shadow easing presets' }).getByRole('button', { name: 'Bouncy spring' }).click();
+    await expect.poll(async () => (await last())?.transitions[1].easing).toBe('spring-bouncy');
+    await page.getByRole('slider', { name: 'Shadow easing spring damping' }).press('ArrowRight');
+    await expect.poll(async () => (await last())?.transitions[1].easing).toBe('spring(0.31, 17)');
+    // The project's revision where the change started, passed on with the whole list, so a change landing first refuses it.
+    expect((await page.evaluate(() => (globalThis as never as { revs: unknown[] }).revs)).at(-1)).toBe(0);
   });
 });

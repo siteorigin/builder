@@ -66,7 +66,8 @@ export function TransitionControl({
   /** How a preset is timed where it is read: Duration (milliseconds) and Easing, as set here or showing through. */
   presetTiming: { durationMs?: number; easing?: string };
   describedBy?: string;
-  onSet: (v: StyleValue | null) => unknown;
+  /** May be given the revision a change was made against (a drag's start), so a change landing first refuses it. */
+  onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
 }) {
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next
   // change is made to the newest, so two made before the first save lands both hold.
@@ -113,7 +114,7 @@ export function TransitionControl({
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
-  const save = (next: TransitionLayer[], restructured = false) => {
+  const save = (next: TransitionLayer[], restructured = false, expectedRevision?: number) => {
     latest.current = next;
     const list: TransitionValue | null =
       !next.length && clears
@@ -134,13 +135,13 @@ export function TransitionControl({
       if (restructured) keys.current = [];
       setPending(sent.current.at(-1) ?? null);
     };
-    const result = onSet(list);
+    const result = onSet(list, expectedRevision);
     void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
     return result;
   };
 
   // By key, read when the change is made: a field can commit after its layer has moved or gone.
-  const change = (key: number, patch: Patch) => {
+  const change = (key: number, patch: Patch, expectedRevision?: number) => {
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
     if (!layer) return;
@@ -151,7 +152,11 @@ export function TransitionControl({
     // A change the stored list cannot hold apart (a zero delay, Ease written out) changes nothing, and saves nothing.
     const stored = (l: TransitionLayer) => JSON.stringify(canonicalTransition({ transitions: [l] }));
     if (stored(next) === stored(layer)) return;
-    return save(latest.current.map((l, i) => (i === at ? next : l)));
+    return save(
+      latest.current.map((l, i) => (i === at ? next : l)),
+      false,
+      expectedRevision
+    );
   };
   const move = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= latest.current.length || to >= latest.current.length) return;
@@ -264,7 +269,13 @@ export function TransitionControl({
                 {problem ? (
                   <p className="style-custom-hint">{problem} Remove it to go on.</p>
                 ) : (
-                  <LayerFields layer={layer} name={name} draft={draft} describedBy={describedBy} onChange={(patch) => change(key, patch)} />
+                  <LayerFields
+                    layer={layer}
+                    name={name}
+                    draft={draft}
+                    describedBy={describedBy}
+                    onChange={(patch, rev) => change(key, patch, rev)}
+                  />
                 )}
               </li>
             );
@@ -296,7 +307,7 @@ function LayerFields({
   name: string;
   draft: boolean;
   describedBy?: string;
-  onChange: (patch: Patch) => unknown;
+  onChange: (patch: Patch, expectedRevision?: number) => unknown;
 }) {
   const pickerName = useId();
   const state = draft ? ' is-inherited' : ' is-set';
@@ -475,7 +486,7 @@ function Easing({
   layer: TransitionLayer;
   name: string;
   describedBy?: string;
-  onChange: (patch: Patch) => unknown;
+  onChange: (patch: Patch, expectedRevision?: number) => unknown;
 }) {
   return (
     <div className="style-transition-field style-transition-easing">
@@ -487,7 +498,7 @@ function Easing({
         underText=""
         duration={transitionMs(layer.duration) ?? undefined}
         describedBy={describedBy}
-        onSet={(v) => onChange({ easing: v === null || v === 'ease' ? undefined : typeof v === 'string' ? v : undefined })}
+        onSet={(v, rev) => onChange({ easing: v === null || v === 'ease' ? undefined : typeof v === 'string' ? v : undefined }, rev)}
       />
     </div>
   );
