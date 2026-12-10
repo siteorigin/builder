@@ -189,9 +189,7 @@ export function* commandSearch(
     if (i && i % SECTION_SLICE === 0) yield;
     const x = sections[i];
     if (!sectionMatches(x, t) || (role && !guestReachesOwner(state, x.ref.owner))) continue;
-    const where =
-      x.ref.owner.kind === 'page' ? (state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer';
-    named.push({ x, where, name: x.label.slice(0, x.label.length - where.length - 3) });
+    named.push({ x, where: x.where, name: x.name });
   }
   const sharing = new Map<string, number>();
   for (const m of named) sharing.set(m.name, (sharing.get(m.name) ?? 0) + 1);

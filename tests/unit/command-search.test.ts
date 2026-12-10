@@ -152,8 +152,7 @@ describe('the command menu’s search of the site’s content', () => {
     const names = new Map<string, number>();
     for (const x of placedSections(state)) {
       if (x.ref.owner.kind !== 'page') continue;
-      const name = x.label.slice(0, x.label.length - state.pages[x.ref.owner.id].title.length - 3);
-      names.set(name, (names.get(name) ?? 0) + 1);
+      names.set(x.name, (names.get(x.name) ?? 0) + 1);
     }
     const shared = [...names].find(([, n]) => n > 1)?.[0];
     expect(shared).toBeTruthy();
@@ -161,6 +160,23 @@ describe('the command menu’s search of the site’s content', () => {
     const same = found.sections.filter((s) => s.name === shared);
     expect(same.length).toBeGreaterThan(1);
     expect(same.every((s) => s.rank >= 2.5)).toBe(true);
+  });
+
+  it('names a header or footer section in full, without the words saying where it is (#5298)', () => {
+    const state = site();
+    for (const part of ['header', 'footer'] as const) {
+      const shell = answer(state, { query: part, role: null }).sections.filter(
+        (s) => s.ref.owner.kind === 'shell' && s.ref.owner.id === part
+      );
+      expect(shell.length).toBeGreaterThan(0);
+      for (const s of shell) {
+        expect(s.where).toBe(part === 'header' ? 'Header' : 'Footer');
+        expect(s.label).toBe(`${s.name} in the ${part}`);
+      }
+    }
+    // A page's section keeps its whole name too.
+    const page = answer(state, { query: 'split hero', role: null }).sections.find((s) => s.ref.owner.kind === 'page');
+    expect(page).toMatchObject({ name: 'Split hero', where: 'Home', label: 'Split hero on Home' });
   });
 
   it('starts the listing of the site’s words again after one that failed, rather than waiting on it forever', () => {
