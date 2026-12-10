@@ -948,6 +948,10 @@ describe('what only the whole design changes (#5407)', () => {
     moved.tokens.elementDefaults = { h2: { color: { token: 'color.brand' } } };
     expect(wholeOnly(linked, moved)).toEqual([{ kind: 'styles' }]);
     expect(wholeOnly(linked, linked)).toEqual([]);
+    // Named as well when every row the list offers can be taken.
+    const branded = structuredClone(plain);
+    branded.tokens.elementDefaults = { h2: { color: { token: 'color.text' } } };
+    expect(wholeOnly(branded, moved)).toEqual([{ kind: 'styles' }]);
   });
 
   it('leaves out what offered pages could bring when a style beside them can’t be taken', () => {

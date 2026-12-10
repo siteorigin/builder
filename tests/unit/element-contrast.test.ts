@@ -1834,6 +1834,11 @@ describe("the site's default colour for headings and paragraphs (#5386)", () => 
     expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
     // Its Heading 1 keeps it large.
     expect(lows(sized(grey, 'text.h1'))).toEqual([]);
+    // A large size set on the rich text itself doesn't reach the heading, which its own rule sizes.
+    const big = grey.pages[grey.site.homePageId].nodes.n_rich as { styles?: unknown };
+    big.styles = { base: { fontSize: '32px' } };
+    expect(lows(grey)).toEqual([]);
+    expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
     // Paragraphs beside it in a lighter grey (3.36:1) pass at 3:1 while the heading may be large, as rich text holding a
     // heading did; once the heading is small, so is the rest, and they need 4.5:1 too.
     const both = rich(s);

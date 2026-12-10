@@ -429,10 +429,11 @@ function richHeading(n: TextView): boolean {
 
 /**
  * Whether text may be large enough to need only 3:1. Rich text holding a heading may be, unless `headsLarge` says one of
- * its headings is sized small (by its tag's site text style).
+ * its headings is sized small (by its tag's site text style): then it is held to small text's, whatever size is set
+ * around the heading, which its own rule sizes.
  */
 function mayBeLarge(n: TextView, p0: Paint, headsLarge = true): boolean {
-  if (headsLarge && richHeading(n)) return true;
+  if (richHeading(n)) return headsLarge;
   // Bold words in rich text are bold, whatever weight is set around them.
   const p = n.rich && JSON.stringify(n.text ?? null).includes('"strong":true') ? { ...p0, weight: null } : p0;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
