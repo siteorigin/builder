@@ -376,7 +376,7 @@ describe('theme component updates', () => {
       }
     });
 
-    it('reads a list connected to a collection as its connection shows it, erring toward a slot that may disappear (#5355)', () => {
+    it('reads a list connected to a collection as its connection shows it (#5355)', () => {
       const { state, sections } = project([]);
       const node = state.pages[state.site.homePageId].nodes[sections[0]] as InstanceNode;
       const next = theme.components[at];
@@ -386,12 +386,10 @@ describe('theme component updates', () => {
           props: { rows: [{ id: 'i_1', text: 'Stored' }] },
           listSources: { rows: { query: { collectionId: 'team', ...(limit === undefined ? {} : { limit }) }, fields: {} } }
         }) as InstanceNode;
-      // Rows come from the entries, whatever the placement stores, so an empty stored list hides nothing.
-      expect(shownSlots(next, { ...connected(), props: { rows: [] } }, undefined, undefined, 'after').has('content')).toBe(true);
-      // A query that takes none shows no entry: afterwards its stored rows count for nothing, while before (a menu's
-      // language links still show there) it may show any.
-      expect(shownSlots(next, connected(0), undefined, undefined, 'after').has('content')).toBe(false);
-      expect(shownSlots(next, { ...connected(0), props: { rows: [] } }, undefined, undefined, 'before').has('content')).toBe(true);
+      // Rows come from the entries, whatever the placement stores, so an empty stored list hides nothing; a query that
+      // takes none shows no entry, whatever rows it stores.
+      expect(shownSlots(next, { ...connected(), props: { rows: [] } }, undefined, undefined, true).has('content')).toBe(true);
+      expect(shownSlots(next, connected(0), undefined, undefined, true).has('content')).toBe(false);
       // Every other check reads what the placement stores, as before.
       expect(shownSlots(next, { ...connected(), props: { rows: [] } }).has('content')).toBe(false);
     });
