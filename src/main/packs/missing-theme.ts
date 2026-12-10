@@ -73,13 +73,23 @@ export function missingThemeOffer(
   // Installed meanwhile (from Settings, or another project's download): reopening it is all that is left.
   if (!themePinProblem(state)) return { state: 'installed', theme, pinned, digest };
   if (committed.has(theme)) {
-    const update = updateOffer(state, revoked);
-    return update?.committed
-      ? {
-          ...update,
-          reason: `This copy of SiteOrigin Builder uses its own release of ${update.name} in place of any other, so ${update.name} ${pinned}, the release the project was made with, can’t be downloaded here.`
-        }
-      : null;
+    const update = updateOffer(state, () => false);
+    if (update?.committed && !revoked(update.digest))
+      return {
+        ...update,
+        reason: `This copy of SiteOrigin Builder uses its own release of ${update.name} in place of any other, so ${update.name} ${pinned}, the release the project was made with, can’t be downloaded here.`
+      };
+    // Said, rather than nothing offered, when the project was told to look here: its update is withdrawn, or a
+    // development release stands in for the committed one (themeRepairable).
+    if (update?.committed)
+      return {
+        state: 'unavailable',
+        theme,
+        pinned,
+        reason: `SiteOrigin withdrew ${update.name} ${update.version}, the release this copy of SiteOrigin Builder has, so the project can’t be updated to it, and ${update.name} ${pinned} can’t be downloaded here. Open the project where ${pinned} is installed to edit it.`
+      };
+    const problem = themePinProblem(state);
+    return findTheme(theme)?.source === 'dev' && problem ? { state: 'unavailable', theme, pinned, reason: problem } : null;
   }
   const found = catalogue.forPin(pin);
   // The very release, downloaded (beside a newer one installed, which stays the theme's): nothing about the site changes.

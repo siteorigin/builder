@@ -12,7 +12,7 @@ import { formatRefusal } from '@shared/format';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, coreValidation, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { contentModeRefusal } from '@pipeline/content-mode';
-import { findTheme, listThemes, themePinProblem } from '@catalogue/index';
+import { findTheme, listThemes, recordsRelease, themePinProblem } from '@catalogue/index';
 import { madeRequiredBy } from '@engine/required';
 import { EngineError } from '@engine/tree';
 import {
@@ -229,7 +229,7 @@ export function cliThemeProblem(state: ProjectState): string | null {
   const id = state.site.themeId;
   if (findTheme(id)) return pin;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
-  return missingThemeText(id, lock?.version, !!lock?.digest);
+  return missingThemeText(id, lock?.version, recordsRelease(lock));
 }
 
 const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(state).core.filter(blocksSaving);

@@ -731,6 +731,7 @@ describe('reloading development themes (#3781)', () => {
       const rebuilt: ThemePack = {
         ...shipped,
         source: 'dev',
+        signed: undefined,
         digest: 'rebuilt',
         baseCss: `${shipped.baseCss}\n.so-rebuilt { color: red; }\n`,
         components: shipped.components.map((c) =>

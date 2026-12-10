@@ -24,7 +24,7 @@ import { toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
-import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogue/index';
+import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
@@ -1231,7 +1231,9 @@ function BlockedTheme({
                   ? 'Rebuild its development release, then reload development themes in App settings › Themes and open the project again.'
                   : !lock?.digest
                     ? 'The site doesn’t record which copy of the theme it was made with, so installing one won’t open it: open it in the copy of SiteOrigin Builder it was made with.'
-                    : `${ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then open the project again.`}
+                    : !recordsRelease(lock)
+                      ? 'The site’s record of its theme release is damaged: restore siteorigin/theme-lock.json from the copy the site was made with.'
+                      : `${ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then open the project again.`}
               </>
             ) : (
               <>
@@ -1379,17 +1381,19 @@ function ThemeCard({
           ? 'A different release of a theme with the same name as this site’s is loaded here. Open the site in the version of SiteOrigin Builder it was made with and switch it to another theme there.'
           : lock && (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
             ? 'The site’s record of its theme version is damaged: restore siteorigin/theme-lock.json from the copy the site was made with.'
-            : lock && comparePackVersions(theme.version, lock.version) < 0
-              ? committed
-                ? `The site was made with version ${lock.version} of this theme, and this copy of SiteOrigin Builder has the older ${theme.version}. Open the project where ${lock.version} or a newer version is installed.`
-                : `The site was made with version ${lock.version} of this theme, and the installed copy is the older ${theme.version}. Install ${lock.version} or a newer version, then open the project again.`
-              : lock && comparePackVersions(theme.version, lock.version) > 0
+            : committed && !recordsRelease(lock)
+              ? 'The site’s record of its theme release is damaged: restore siteorigin/theme-lock.json from the copy the site was made with.'
+              : lock && comparePackVersions(theme.version, lock.version) < 0
                 ? committed
-                  ? `The site was made with version ${lock.version} of this theme, which isn’t on this computer, and this copy of SiteOrigin Builder has the newer ${theme.version}. Update the site to ${theme.version} in Project health.`
-                  : `The site was made with version ${lock.version} of this theme, which isn’t on this computer, and the newer ${theme.version} is installed. Download ${lock.version}, or update the site to ${theme.version}, in Project health.`
-                : committed
-                  ? 'The copy of the theme this copy of SiteOrigin Builder has isn’t the one the site was made with: open the project where that copy is installed.'
-                  : 'The installed copy isn’t the one the site was made with: reinstall that copy, then open the project again.';
+                  ? `The site was made with version ${lock.version} of this theme, and this copy of SiteOrigin Builder has the older ${theme.version}. Open the project where ${lock.version} is installed.`
+                  : `The site was made with version ${lock.version} of this theme, and the installed copy is the older ${theme.version}. Install ${lock.version} or a newer version, then open the project again.`
+                : lock && comparePackVersions(theme.version, lock.version) > 0
+                  ? committed
+                    ? `The site was made with version ${lock.version} of this theme, which isn’t on this computer, and this copy of SiteOrigin Builder has the newer ${theme.version}. Update the site to ${theme.version} in Project health.`
+                    : `The site was made with version ${lock.version} of this theme, which isn’t on this computer, and the newer ${theme.version} is installed. Download ${lock.version}, or update the site to ${theme.version}, in Project health.`
+                  : committed
+                    ? 'The copy of the theme this copy of SiteOrigin Builder has isn’t the one the site was made with: open the project where that copy is installed.'
+                    : 'The installed copy isn’t the one the site was made with: reinstall that copy, then open the project again.';
   const kept = changedCount
     ? `Your content and the ${plural(changedCount, 'style', 'styles')} you changed are kept.`
     : 'Your content and any style changes are kept.';

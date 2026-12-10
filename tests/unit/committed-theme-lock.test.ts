@@ -5,7 +5,7 @@
  * offers the update explicitly (#5350) rather than restyling the site with the newer release. A development release
  * (#3781) and an unsigned committed release (`foundation-alt`) keep recording no digest.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { pinnedReleaseDisplaced } from '../../src/main/packs/dev-packs';
+import { newPackKeyPair, PACK_SIGNATURE, signPackManifest } from '../../src/main/packs/signing';
 import {
   adoptionProblem,
   downloadablePin,
@@ -50,6 +51,25 @@ const offering = (name: string): Pick<ThemeCatalogue, 'forPin'> => ({
     }) as unknown as ReturnType<ThemeCatalogue['forPin']>
 });
 
+/** A catalogue that can't be read, which records each pin it is asked for. */
+const offline = () => {
+  const asked: unknown[] = [];
+  const catalogue: Pick<ThemeCatalogue, 'forPin'> = {
+    forPin: (pin) => (asked.push(pin), { ok: false, code: 'no-catalog', reason: 'The theme catalog has not been read yet.' })
+  };
+  return { asked, catalogue };
+};
+
+/** A copy of the committed Foundation's release folder whose pack.sig is signed by a key this app does not trust. */
+function strangerSigned(): string {
+  const root = mkdtempSync(join(tmpdir(), 'so-committed-sig-'));
+  dirs.push(root);
+  const dir = join(root, 'foundation');
+  cpSync(join(ROOT, 'resources/packs/foundation'), dir, { recursive: true });
+  writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), newPackKeyPair().privateKey, 'stranger'));
+  return root;
+}
+
 describe('a release committed to a checkout that SiteOrigin signed (#5459)', () => {
   it('loads as signed, and the unsigned development fixture does not', async () => {
     const foundation = await loadPackDir(join(ROOT, 'resources/packs/foundation'), {
@@ -65,11 +85,22 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
     expect(committed().signed).toBe(true);
   });
 
+  it('loads a committed release whose signature does not check unsigned, where an installed one is refused', async () => {
+    const root = strangerSigned();
+    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    expect(pack).toMatchObject({ source: 'bundled', digest: FOUNDATION_DIGEST });
+    expect(pack.signed).toBeUndefined();
+    // So a project made with it records no release, as before.
+    expect(themeLockEntry(pack)).toEqual({ id: 'foundation', version: '0.1.0' });
+    await expect(loadPackDir(join(root, 'foundation'), { dir: root, source: 'user' })).rejects.toThrow(/does not trust/);
+  });
+
   it('is recorded in the theme lock of a project made with it, as the catalogue’s copy would be', () => {
     expect(themeLockEntry(committed())).toEqual({ id: 'foundation', version: '0.1.0', digest: FOUNDATION_DIGEST });
     expect(madeInCheckout().themeLock.theme).toEqual({ id: 'foundation', version: '0.1.0', digest: FOUNDATION_DIGEST });
     // A switch to it records it too.
     const alt = applyOperations(madeInCheckout(), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+    expect(alt.themeLock.theme).toEqual({ id: 'foundation-alt', version: getTheme('foundation-alt').version });
     expect(applyOperations(alt, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual({
       id: 'foundation',
       version: '0.1.0',
@@ -115,8 +146,20 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
   it('never tells someone to install a theme that would not open a project whose lock records no release', () => {
     registerPacks([]);
     const problem = themePinProblem({ site: { themeId: 'foundation' }, themeLock: { theme: { id: 'foundation', version: '0.1.0' } } });
-    expect(problem).toMatch(/"foundation" 0\.1\.0/);
+    expect(problem).toMatch(/"foundation" 0\.1\.0, .*Open the project in the copy of SiteOrigin Builder it was made with to edit it\.$/);
     expect(problem).not.toMatch(/install/i);
+    // Nor one whose lock records a copy by something that is not a release digest, which no download could match.
+    const damaged = {
+      site: { themeId: 'foundation' },
+      themeLock: { theme: { id: 'foundation', version: '0.1.0', digest: `sha256:${'0'.repeat(64)}` } }
+    };
+    expect(themePinProblem(damaged)).toMatch(/does not record a release it can be matched to\. Restore siteorigin\/theme-lock\.json/);
+    expect(themePinProblem(damaged)).not.toMatch(/install it/i);
+    expect(themeRepairable(damaged)).toBe(false);
+    // Beside a newer committed release, it is not offered an update it could not take.
+    registerPacks([{ ...committed(), version: '0.1.2', digest: 'b'.repeat(64) }]);
+    expect(themePinProblem(damaged)).toMatch(/does not record a release it can be matched to/);
+    expect(themePinProblem(damaged)).not.toMatch(/update/i);
   });
 
   it('offers the newer release a checkout has committed as an update, and never switches the project to it', async () => {
@@ -142,6 +185,24 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
       digest: newer.digest,
       committed: true,
       reason: expect.stringMatching(/Foundation 0\.1\.0, the release the project was made with, can’t be downloaded here/)
+    });
+    // Whatever the catalogue says, which is never asked: nothing it has would load here.
+    const { asked, catalogue } = offline();
+    expect(missingThemeOffer({ state, readOnly: { themeMissing: true } }, catalogue, new Set(['foundation']))).toEqual(offer);
+    expect(asked).toEqual([]);
+    // Withdrawn by SiteOrigin: said, never offered.
+    expect(
+      missingThemeOffer(
+        { state, readOnly: { themeMissing: true } },
+        offering('Foundation'),
+        new Set(['foundation']),
+        (d) => d === newer.digest
+      )
+    ).toEqual({
+      state: 'unavailable',
+      theme: 'foundation',
+      pinned: '0.1.0',
+      reason: expect.stringMatching(/^SiteOrigin withdrew Foundation 0\.1\.2.*Open the project where 0\.1\.0 is installed to edit it\.$/)
     });
     // Taken, it is recorded in the project's theme lock as it reopens.
     const adopt = {
@@ -181,6 +242,20 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
     }
   });
 
+  it('says why, rather than offering nothing, when a development release stands in for the committed release', () => {
+    const state = madeInCheckout();
+    registerPacks([{ ...committed(), source: 'dev', signed: undefined, digest: 'd'.repeat(64) }]);
+    expect(themeRepairable(state)).toBe(true);
+    const { asked, catalogue } = offline();
+    expect(missingThemeOffer({ state, readOnly: { themeMissing: true } }, catalogue, new Set(['foundation']))).toEqual({
+      state: 'unavailable',
+      theme: 'foundation',
+      pinned: '0.1.0',
+      reason: expect.stringMatching(/a development release with that ID is loaded in its place/)
+    });
+    expect(asked).toEqual([]);
+  });
+
   it('keeps refusing a committed release that is not the one a project recorded when SiteOrigin did not sign it', () => {
     const state = madeInCheckout();
     registerPacks([{ ...committed(), version: '0.1.2', digest: 'b'.repeat(64), signed: undefined }]);
@@ -203,5 +278,11 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
     expect(
       pinnedReleaseDisplaced([{ ...dev, digest: 'e'.repeat(64) }, alt], [dev, alt], [{ id: 'foundation', digest: 'e'.repeat(64) }])
     ).toBeNull();
+    // Nor one pinned to a release that was not loaded before the reload either.
+    expect(pinnedReleaseDisplaced([foundation, alt], [dev, alt], [{ id: 'foundation', digest: 'f'.repeat(64) }])).toBeNull();
+    // A committed release changed on disk since is another release in its place; one kept beside a newer one stays.
+    const newer = { ...foundation, version: '0.1.2', digest: 'b'.repeat(64) };
+    expect(pinnedReleaseDisplaced([foundation, alt], [newer, alt], pins)).toBe(foundation);
+    expect(pinnedReleaseDisplaced([newer, foundation], [newer, foundation], pins)).toBeNull();
   });
 });

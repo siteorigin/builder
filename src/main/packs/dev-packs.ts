@@ -67,20 +67,20 @@ export function withoutInstalled(dirs: readonly string[], installedDir: string):
 }
 
 /**
- * The release an open project is pinned to (`pins`, its theme lock's and an AI run's checkpoint's) that a reload of the
- * development folders would put a development release in the place of, or null. Only a checkout's committed release can
- * be (#5459): a project made with one SiteOrigin signed records it by digest, as it would the catalogue's copy, and with
- * a development release under its ID the editor would show a design the project was not made with and refuse every save.
- * An installed release never is: a development release with its ID does not load (loader.ts resolvePacks).
+ * The release an open project is pinned to (`pins`, its theme lock's and an AI run's checkpoint's) that is loaded now
+ * and that a reload of the themes would no longer have, under its ID or kept (#5459), or null. A development release in
+ * the place of a checkout's committed release is the usual one: a project made with one SiteOrigin signed records it by
+ * digest, as it would the catalogue's copy, and the reloaded themes would have the editor show and generate a design the
+ * project was not made with while its pin refused every save. A committed release changed on disk since is another.
  */
 export function pinnedReleaseDisplaced<T extends Pick<ThemePack, 'id' | 'digest' | 'source'>>(
   loaded: readonly T[],
-  reloaded: readonly Pick<ThemePack, 'id' | 'source'>[],
+  reloaded: readonly Pick<ThemePack, 'id' | 'digest'>[],
   pins: readonly { id: string; digest: string }[]
 ): T | null {
   for (const pin of pins) {
     const now = loaded.find((p) => p.id === pin.id && p.digest === pin.digest && p.source !== 'dev');
-    if (now && reloaded.find((p) => p.id === pin.id)?.source === 'dev') return now;
+    if (now && !reloaded.some((p) => p.id === pin.id && p.digest === pin.digest)) return now;
   }
   return null;
 }

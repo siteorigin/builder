@@ -433,11 +433,29 @@ describe('a project that cannot be generated or read', () => {
         version: foundation.version,
         digest: foundation.digest
       });
-      // Installed from the catalogue (or from Settings): the very release, as an installed one.
-      registerPacks([{ ...foundation, source: 'user', installOrigin: 'catalog', signed: true }]);
-      expect(missingThemeOffer(project, exactCatalogue, new Set())).toMatchObject({ state: 'installed' });
-      expect(await c.reopenWithTheme(project.opening)).toEqual({ ok: true });
+      // Downloaded from the catalogue: the very release, which registers as an installed one, and the project reopens.
+      const installs: unknown[] = [];
+      const offer = () => {
+        const p = c.missingThemeProject();
+        return p ? missingThemeOffer(p, exactCatalogue, new Set()) : null;
+      };
+      const result = await installMissingTheme(
+        { opening: project.opening, requestId: 'r1', version: foundation.version, digest: foundation.digest! },
+        {
+          current: () => c.missingThemeProject(),
+          offer,
+          install: async (r, how) => {
+            installs.push({ ...r, ...how });
+            registerPacks([{ ...foundation, source: 'user', installOrigin: 'catalog', signed: true }]);
+            return { ok: true, id: 'foundation', name: 'Foundation', version: foundation.version, replaced: null };
+          },
+          reopen: (opening, adopt) => c.reopenWithTheme(opening, adopt)
+        }
+      );
+      expect(installs).toEqual([{ requestId: 'r1', theme: 'foundation', version: foundation.version, digest: foundation.digest }]);
+      expect(result).toEqual({ ok: true });
       expect(c.session?.readOnly).toBeNull();
+      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/theme-lock.json'), 'utf8')).theme.digest).toBe(foundation.digest);
     } finally {
       registerPacks(themes);
     }
@@ -491,6 +509,8 @@ describe('a project that cannot be generated or read', () => {
       expect(installs).toEqual([]);
       expect(c.session?.readOnly).toBeNull();
       expect(JSON.parse(readFileSync(lockFile, 'utf8')).theme).toEqual({ id: 'foundation', version: '0.1.2', digest: newer.digest });
+      // Restyled only now, from the release it was updated to.
+      await until(() => readFileSync(css, 'utf8').includes('.so-newer'), 'the newer release’s stylesheet');
     } finally {
       registerPacks(themes);
     }

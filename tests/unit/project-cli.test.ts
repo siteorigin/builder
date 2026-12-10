@@ -298,7 +298,7 @@ describe('project CLI: golden envelopes and exit codes', () => {
       'a theme the CLI has no release of, with no copy recorded',
       () => ({ id: 'studio', version: '1.2.3', site: 'studio' }),
       // Installing it would not open it (#5459): the CLI never says to.
-      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. Its theme lock does not record which copy of the theme it was made with, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.'
+      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.'
     ],
     [
       'an installed theme with the ID of one the app ships',

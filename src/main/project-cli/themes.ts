@@ -111,14 +111,14 @@ export async function loadCliThemes(sources: CliThemeSources): Promise<void> {
 /**
  * Why the CLI has no theme `id` to load, in words for the terminal: where it looked, why a release there was refused,
  * and how to give it the theme. `release` is the version the project's theme lock pins, if it pins one. `recorded`:
- * the lock records which copy (its digest); one that does not is met by no installed release (themePinProblem), so
- * installing the theme would not help (#5459).
+ * the lock records a release by version and digest (recordsRelease); one that does not is met by no installed release
+ * (themePinProblem), so installing the theme would not help (#5459).
  */
 export function missingThemeText(id: string, release: string | undefined, recorded = true): string {
   const refusal = loaded?.refused.find((r) => r.packId === id || (!r.packId && basename(r.dir) === id));
   const theme = `the theme "${id}"${release ? ` ${release}` : ''}`;
   if (!recorded)
-    return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. Its theme lock does not record which copy of the theme it was made with, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.`;
+    return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.`;
   const want = release ? `${release} or a newer release of "${id}"` : `the theme "${id}"`;
   const where = loaded?.named ? `in ${loaded.installed}, the folder named with --themes-dir` : 'installed in SiteOrigin Builder';
   const why = refusal
