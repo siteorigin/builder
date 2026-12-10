@@ -183,6 +183,7 @@ import type { Recipient } from '@shared/turn-model';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation, type RunHost } from '@agent/orchestrator';
+import { DESIGN_GOES_NOW } from '@agent/orchestrator-conversations';
 import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
@@ -3823,6 +3824,11 @@ function registerIpc() {
       throw new Error('The project changed, so the conversation was not deleted.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
+    // Its question said its design stays (#5429): one that would go now is refused before its unsent message is let go
+    // of. The delete checks again in its turn, after any delete queued before it.
+    const session = controller.session;
+    if (designKept && session && (await session.designsLost([id])).includes(id)) throw new Error(DESIGN_GOES_NOW);
+    if (key !== controller.openingKey) throw new Error('The project changed, so the conversation was not deleted.');
     // Its unsent message goes first, while this opening is current: it never outlives the conversation, even if the
     // project closes during the delete. A delete that fails puts it back.
     const restore = controller.forgetConversation(id, key);
