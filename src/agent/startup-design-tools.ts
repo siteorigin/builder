@@ -295,26 +295,15 @@ function searchFields(theme: InventoryTheme, kit: InventoryKit): string[] {
 }
 
 /**
- * Words a padded query carries that say nothing of a design ("a new website for our bakery"): with words shorter than
- * three letters, never counted when no design has every word, since nearly every description holds them.
+ * Words a padded query carries that say nothing of a design ("a new website for my bakery"), never counted when no
+ * design has every word, since nearly every description holds them. Only these: a short word of its own ("UI", "寿司")
+ * still counts.
  */
-const FILLER = new Set([
-  'and',
-  'the',
-  'for',
-  'with',
-  'our',
-  'your',
-  'new',
-  'site',
-  'website',
-  'web',
-  'want',
-  'need',
-  'make',
-  'build',
-  'like'
-]);
+const FILLER = new Set(
+  (
+    'a an the and or of to in on at by for with from is it be as my me we us our your i ' + 'new site website web want need make build like'
+  ).split(' ')
+);
 
 function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: DesignInventory): ToolOutcome {
   let rows = inventory.themes.flatMap((theme) => theme.kits.map((kit) => ({ theme, kit })));
@@ -345,7 +334,7 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
     if (every.length) rows = every;
     else {
       // None has every word: a model's query is likely padded, so the designs with the most of its telling words.
-      const telling = words.filter((w) => w.length > 2 && !FILLER.has(w));
+      const telling = words.filter((w) => !FILLER.has(w));
       const scored = rows.map((row) => ({ row, hits: hits(row, telling) }));
       const best = Math.max(0, ...scored.map((s) => s.hits));
       rows = best ? scored.filter((s) => s.hits === best).map((s) => s.row) : [];
@@ -383,8 +372,8 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
 
 /**
  * How many of each list a design's result shows, from the most to the fewest, until it fits: `styles` with their
- * colours and fonts, then `styleNames` more by ID and name only, so a theme's every style can be named. Past the last,
- * the longest list loses one at a time until it fits.
+ * colours and fonts, then `styleNames` more by ID and name only, so a theme's every style can be named (the first thing
+ * each level gives up). Past the last, the longest list loses one at a time until it fits.
  */
 const DESIGN_CAPS = [
   { pages: 12, styles: 8, styleNames: 16, fonts: 8, tags: 8, collections: 6, groupings: 4, kits: 8, text: 320 },
@@ -463,8 +452,12 @@ function readDesign(a: z.infer<typeof READ_DESIGN_ARGS>, inventory: DesignInvent
   const found = resolve(inventory, a.themeId, a.kitId, []);
   if (!found.ok) return refused([found.problem]);
   const fits = (r: ReturnType<typeof designResult>) => JSON.stringify(r).length <= DESIGN_RESULT_CHARS;
-  let result = designResult(inventory, found.theme, found.kit, DESIGN_CAPS[0]);
-  for (const caps of DESIGN_CAPS.slice(1)) {
+  // At each level the styles named by ID alone go first, so naming more styles never costs a page or a style's colours.
+  const attempts = DESIGN_CAPS.flatMap((caps) =>
+    [caps.styleNames, Math.floor(caps.styleNames / 2), 0].map((styleNames) => ({ ...caps, styleNames }))
+  );
+  let result = designResult(inventory, found.theme, found.kit, attempts[0]);
+  for (const caps of attempts.slice(1)) {
     if (fits(result)) break;
     result = designResult(inventory, found.theme, found.kit, caps);
   }
