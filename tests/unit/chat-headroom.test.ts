@@ -94,7 +94,7 @@ describe('composer headroom for a local model', () => {
     expect(SMALL_OVERHEAD_TOKENS - selection).toBeLessThan(1536);
   }, 60000);
 
-  it('keeps a small model’s first request about a selection well under half of an 8K window, advanced styles a request away (#5306)', async () => {
+  it('keeps a small model’s first request about a selection well under half of an 8K window (#5306)', async () => {
     for (const caps of [
       { toolCalling: 'native', contextWindowTokens: 8192 },
       { toolCalling: 'constrained-json', contextWindowTokens: 8192 }
@@ -162,6 +162,13 @@ describe('composer headroom for a local model', () => {
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native' })?.kind).toBe('setup');
   });
 
+  it('lets a small model’s selection send a draft a question or a component design could not (#5306)', () => {
+    // Between the two reserves: room for it about a selection, not for the same words about anything else.
+    const draft = a(8192 - 1024 - NARROW_OVERHEAD_TOKENS + 200);
+    expect(warn(draft, { contextWindow: 8192, toolMode: 'native', pageTools: false, selection: true })).toBeNull();
+    expect(warn(draft, { contextWindow: 8192, toolMode: 'native', pageTools: false })?.kind).toBe('draft');
+  });
+
   it('charges the page tools only to a request that may build pages', () => {
     // "Change this heading" about a selection on a small native window fits; the same words for the whole page do not.
     expect(warn('Change this heading to Services', { contextWindow: 8192, toolMode: 'native', pageTools: false })).toBeNull();
@@ -178,17 +185,19 @@ describe('composer headroom for a local model', () => {
     // A hand-built layout element (its content is in its children) and a text, at the top of the page.
     home.nodes.el_box = { id: 'el_box', kind: 'element', tag: 'div', children: ['tx_hi'] } as never;
     home.nodes.tx_hi = { id: 'tx_hi', kind: 'text', tag: 'p', text: 'Hi' } as never;
-    home.rootIds.push('el_box');
+    home.nodes.dv_line = { id: 'dv_line', kind: 'divider' } as never;
+    home.rootIds.push('el_box', 'dv_line');
     const page = { kind: 'page' as const, id: home.id };
     const hero = home.rootIds[0];
     const heroDef = state.components[(home.nodes[hero] as InstanceNode).definitionId];
     const refs: Array<[string, ElementRef, boolean]> = [
       ...home.rootIds
-        .filter((r) => r !== 'el_box')
+        .filter((r) => r !== 'el_box' && r !== 'dv_line')
         .map((r): [string, ElementRef, boolean] => [`section ${r}`, { owner: page, instancePath: [], nodeId: r }, true]),
       ['a part of the hero', { owner: page, instancePath: [hero], nodeId: heroDef.parts.heading.nodeId, partId: 'heading' }, true],
       ['the shared header', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] }, true],
       ['a text', { owner: page, instancePath: [], nodeId: 'tx_hi' }, true],
+      ['a divider', { owner: page, instancePath: [], nodeId: 'dv_line' }, true],
       ['a layout element', { owner: page, instancePath: [], nodeId: 'el_box' }, false],
       ['a part nested in a placement inside another', { owner: page, instancePath: [hero, 'inner'], nodeId: 'x' }, false],
       ["a component's own design", { owner: { kind: 'component', id: heroDef.id }, instancePath: [], nodeId: 'root' }, false],
@@ -374,6 +383,10 @@ describe("the context ring's estimate (#4543)", () => {
     expect(requestOverhead(8192, 'native', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
     expect(requestOverhead(32_768, 'constrained-json', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
     expect(requestOverhead(8192, 'native', false)).toBe(NARROW_OVERHEAD_TOKENS);
+    // The small set is a native model's under the focused cutoff, and a constrained one's at any size.
+    expect(requestOverhead(FOCUSED_WINDOW_TOKENS - 1, 'native', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(FOCUSED_WINDOW_TOKENS, 'native', false, false, false, true)).toBe(NARROW_OVERHEAD_TOKENS);
+    expect(requestOverhead(FOCUSED_WINDOW_TOKENS, 'constrained-json', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
     expect(requestOverhead(200_000, 'native', true, false, true)).toBe(SITE_OVERHEAD_TOKENS);
     // Under the focused cutoff a whole-site request gets the small set too.
     expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.focused);

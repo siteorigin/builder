@@ -25,6 +25,7 @@ import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { SMALL_WINDOW_TOKENS } from '@shared/context-usage';
+import { estimateRequestTokens } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
 import { activityHint, activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
 
@@ -1350,16 +1351,20 @@ describe('compacting a conversation (#4543)', () => {
     await env.orch.newConversation();
     let id = '';
     for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
-    // A large window: nothing chosen leaves it alone.
+    const share = (r: CanonicalModelRequest, window: number) => (estimateRequestTokens(r.system, r.tools, r.items, false) / window) * 100;
+    // Just over the cutoff, nothing chosen leaves the conversation alone, though the request takes more than the share a
+    // small window compacts at.
+    env.adapter.window = 20_000;
     env.adapter.seen = [];
     await env.ask('First follow-up');
+    expect(share(env.adapter.seen[0], env.adapter.window)).toBeGreaterThan(80);
     expect(env.stored(id).compactions).toBeUndefined();
     // A window of 16K or less: turned off, it is still left alone.
     env.adapter.window = SMALL_WINDOW_TOKENS;
     env.settings.autoCompact = 'off';
     await env.ask('Second follow-up');
     expect(env.stored(id).compactions).toBeUndefined();
-    // Nothing chosen, it compacts past SMALL_WINDOW_AUTO_COMPACT before the request goes.
+    // Nothing chosen, it compacts before the request goes.
     env.settings.autoCompact = null;
     env.adapter.seen = [];
     await env.ask('Third follow-up');

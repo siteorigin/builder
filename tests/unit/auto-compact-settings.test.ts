@@ -3,7 +3,7 @@
  * author chooses, which compacts a small window at its default (#5306), and 'off' when they turn it off.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,18 +32,20 @@ describe('automatic compaction settings', () => {
     expect(s.ai.autoCompact).toBe(80);
     s = await updateSettings({ ai: { autoCompact: 'off' } });
     expect(s.ai.autoCompact).toBe('off');
-    expect((await loadSettings()).settings.ai.autoCompact).toBe('off');
+    // Off is kept on disk as it was chosen, not as no choice.
+    expect(JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).settings.ai.autoCompact).toBe('off');
     s = await updateSettings({ ai: { autoCompact: null } });
     expect(s.ai.autoCompact).toBeNull();
   });
 
   it('compacts a window of 16K or less at its default while nothing is chosen, and never once turned off (#5306)', () => {
-    for (const window of [4096, 8192, SMALL_WINDOW_TOKENS]) {
-      expect(autoCompactAt(null, window)).toBe(SMALL_WINDOW_AUTO_COMPACT);
+    expect([SMALL_WINDOW_TOKENS, SMALL_WINDOW_AUTO_COMPACT]).toEqual([16_384, 80]);
+    for (const window of [1, 4096, 8192, 16_384]) {
+      expect(autoCompactAt(null, window)).toBe(80);
       expect(autoCompactAt('off', window)).toBeNull();
       expect(autoCompactAt(70, window)).toBe(70);
     }
-    expect(autoCompactAt(null, SMALL_WINDOW_TOKENS + 1)).toBeNull();
+    expect(autoCompactAt(null, 16_385)).toBeNull();
     expect(autoCompactAt(null, 200_000)).toBeNull();
     expect(autoCompactAt(90, 200_000)).toBe(90);
     // A window not known yet is not taken for a small one.

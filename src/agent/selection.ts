@@ -183,6 +183,7 @@ export const CORE_STYLE_PROPS: readonly string[] = [
   'rowGap',
   'columnGap',
   'alignSelf',
+  'containerType',
   'paddingBlock',
   'paddingInline',
   'marginBlockStart',
@@ -223,7 +224,7 @@ export const CORE_STYLE_PROPS: readonly string[] = [
 ];
 /** What the compact style tool says the advanced_styles group brings: a small model reads only the group's name in the menu. */
 const ADVANCED_STYLES_NUDGE =
-  ' For a background photo or picture, background layers or gradients, filters, blend modes, clip shapes, one corner\'s radius, outlines, moving, scaling or rotating, transitions, text decoration or shadows, text columns, grid areas, float or font features, first call request_tools with "advanced_styles": they come in your next step.';
+  ' To set or clear any other style property (a background photo or layered background, frosted glass, filters, blend modes, clip shapes, one corner\'s radius, outlines, moving, scaling or rotating, transitions, text decoration or shadows, text columns, grid areas, float or font features), first call request_tools with "advanced_styles": they come in your next step.';
 const COMPACT_STYLE_DESCRIPTION_HEAD =
   'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only; ';
 const COMPACT_STYLE_DESCRIPTION_TAIL =

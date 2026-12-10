@@ -43,9 +43,9 @@ export const NARROW_OVERHEAD_TOKENS = 4741;
  * About what a small model's request about one selected element the small selection tools cover takes before its
  * message (smallToolsCover): its style tool offers the core properties alone until the run asks for advanced_styles
  * (#5306), down from NARROW_OVERHEAD_TOKENS. Measured as that one was, on an edit of Home's first section with the small
- * native tools, and rounded up (3094 measured).
+ * native tools, and rounded up (3106 measured).
  */
-export const SMALL_OVERHEAD_TOKENS = 3104;
+export const SMALL_OVERHEAD_TOKENS = 3120;
 /** What a request without the page tools is charged: a small model's covered selection less than the others. */
 function narrowOverhead(windowTokens: number, toolMode: LocalToolMode, selection: boolean): number {
   const small = toolMode !== 'native' || windowTokens < FOCUSED_WINDOW_TOKENS;
@@ -111,7 +111,7 @@ export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageT
 /**
  * Whether the small selection tools cover a selected element, so its request carries them rather than the general
  * tools: as the assistant decides it (selectionTools in src/agent/selection.ts, which tests keep this in step with). A
- * placed component with properties, or a text, image, button or icon; not a layout element, whose content lives in
+ * placed component with properties, or a text, image, button, icon or divider; not a layout element, whose content lives in
  * its children, a part nested deeper than one placement, or a component's own design.
  */
 export function smallToolsCover(state: ProjectState, ref: ElementRef): boolean {
@@ -125,7 +125,7 @@ export function smallToolsCover(state: ProjectState, ref: ElementRef): boolean {
     return false;
   }
   if (node?.kind === 'instance') return Object.keys(state.components[node.definitionId]?.properties ?? {}).length > 0;
-  return !!node && ['text', 'image', 'link', 'icon'].includes(node.kind);
+  return !!node && ['text', 'image', 'link', 'icon', 'divider'].includes(node.kind);
 }
 
 export { replayedWords };

@@ -4637,13 +4637,23 @@ export class Orchestrator extends ConversationStore {
             message: `${unknown.map((g) => `"${g}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not offered to this request.${offered.length ? ` It can ask for: ${offered.join(', ')}.` : ''}`
           };
         const groups = [...new Set(asked as ToolGroup[])];
-        for (const g of groups) for (const opened of [g, ...(GROUP_IMPLIES[g] ?? [])]) requested.add(opened);
+        const added = groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).filter((g) => !requested.has(g));
+        for (const g of added) requested.add(g);
         const before = current;
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
         const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) =>
           changesTools(before, next, [name])
         );
+        // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
+        // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.
+        if (!tools.length) {
+          for (const g of added) requested.delete(g);
+          return {
+            ok: false,
+            message: `${groups.map((g) => `"${g}"`).join(', ')} no longer ${groups.length === 1 ? 'brings' : 'bring'} any tool to this request: what it may change has changed since this step's tools were sent.`
+          };
+        }
         return { ok: true, opened: groups, tools };
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
