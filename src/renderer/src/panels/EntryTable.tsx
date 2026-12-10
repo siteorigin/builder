@@ -341,7 +341,7 @@ export function EntryTable({
     expected: { value: unknown } | undefined,
     wanted: () => boolean,
     ask: typeof confirmDialog
-  ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown }; gone?: boolean }> => {
+  ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown }; gone?: boolean; ask?: boolean }> => {
     // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
     let askedAt = -1;
@@ -370,12 +370,14 @@ export function EntryTable({
         if (asked !== null && s.revision !== askedAt && (q?.subject ?? '') === asked)
           return {
             done: false,
+            ask: true,
             reason: `The project changed meanwhile, so the ${noun} stays a draft. Choose Published again to check it as it is now.`
           };
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
         if (asked !== null && (q?.subject ?? '') !== asked)
           return {
             done: false,
+            ask: true,
             reason: `The ${noun}’s date changed meanwhile, so it was not published. Choose Published again to check it.`
           };
       }
@@ -498,7 +500,9 @@ export function EntryTable({
           busy: false,
           error: r.reason,
           from: r.conflict ? r.conflict.now : ed.from,
-          conflicted: !!r.conflict || ed.conflicted
+          // Changed meanwhile, or a publish asked about that changed since: only the author saving it again (and asked
+          // again) sends it, never a blur or a project save.
+          conflicted: !!r.conflict || !!r.ask || ed.conflicted
         };
         return gone ? putAside(kept, r.reason) : setEditing(kept);
       }
