@@ -69,6 +69,8 @@ export function TransformControl({
   // change is made to the newest, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : JSON.stringify(value);
   const sent = useRef<string[]>([]);
+  // This control's saves not answered yet (see `saving`).
+  const inFlight = useRef(0);
   const [pending, setPending] = useState<string | null>(null);
 
   // A key per layer, moved with it, so what is being typed in one stays with it through a reorder or a removal.
@@ -155,7 +157,11 @@ export function TransformControl({
       setPending(sent.current.at(-1) ?? null);
     };
     const result = onSet(stored, revision, opts);
-    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
+    inFlight.current++;
+    const answered = () => void inFlight.current--;
+    void Promise.resolve(result)
+      .then((r) => (r === null || r === false ? refused() : undefined), refused)
+      .finally(answered);
     return result;
   };
   const withLayers = (transforms: TransformLayer[]): TransformValue => ({ ...latest.current, transforms });
@@ -238,9 +244,9 @@ export function TransformControl({
     else void Promise.resolve(result).then((r) => (r === null || r === false ? off() : undefined), off);
   };
 
-  // A save of the stack still on its way: an axis is dragged only from a stack the project holds, so each drag let go is
+  // A save of the stack still unanswered: an axis is dragged only from a stack the project holds, so each drag let go is
   // saved, never put in the place of another still waiting.
-  const saving = () => sent.current.length > 0;
+  const saving = () => inFlight.current > 0;
   const isLinked = (key: number, layer: TransformLayer) => linked.get(key) ?? layer.x.trim() === layer.y.trim();
   // X and Y of a linked scale move as one: a drag or a typed value on either writes both, in one save.
   const patchFor = (key: number, layer: TransformLayer, axis: Axis, text: string): Patch =>

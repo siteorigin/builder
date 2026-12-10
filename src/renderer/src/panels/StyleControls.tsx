@@ -2116,8 +2116,8 @@ function Control({
   // Each drag's number: a save answered late never takes a newer drag's value off the field.
   const scrubTurn = useRef(0);
   const scrub = useScrub({
-    // What a drag starts from: the value here, or the one showing through.
-    source: `${here}:${JSON.stringify(under ?? null)}`,
+    // What a drag starts from: the value here, or, with none, the one showing through.
+    source: set ? here : `${here}:${JSON.stringify(under ?? null)}`,
     read: (text) => {
       // Only from what is saved: text refused and kept, or a drag's save still on its way, is not dragged on from.
       if (!scrubs || scrubbed !== null || text.trim() !== (set ? String(value) : '')) return null;
@@ -2146,9 +2146,10 @@ function Control({
       // the preview over to itself; a refused one takes it off.
       const turn = ++scrubTurn.current;
       const done = () => requestAnimationFrame(() => scrubTurn.current === turn && setScrubbed((at) => (at === text ? null : at)));
+      // Taken off only while no newer drag shows its own in the same place.
       const off = () => {
         done();
-        shownBy?.(null);
+        if (scrubTurn.current === turn) shownBy?.(null);
       };
       void Promise.resolve(result).then((r) => (r === null || r === false ? off() : done()), off);
     }

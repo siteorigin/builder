@@ -141,7 +141,8 @@ export function useScrub(opts: ScrubOptions) {
         document.body.classList.add(SCRUBBING_CLASS);
       }
       ev.preventDefault();
-      follow(ev);
+      // Only sideways movement moves it: a key let go while the pointer only moves up or down never rounds it again.
+      if (ev.clientX !== g.x) follow(ev);
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
