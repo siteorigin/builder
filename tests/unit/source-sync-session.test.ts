@@ -855,3 +855,137 @@ describe('a source’s settings in the project', () => {
     expect(existsSync(join(dest, 'siteorigin/sources'))).toBe(false);
   });
 });
+
+describe('syncing a Notion data source into a project (#5367)', () => {
+  it('keeps every entry as it was when a later page of its pages will not load, then syncs on when it does', async () => {
+    const { createServer } = await import('node:http');
+    const { ADAPTERS } = await import('../../src/main/sources/adapters');
+    const token = 'ntn_0a1b2c3d4e5f6a7b8c9d';
+    const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
+    const notionPage = (n: number, title: string) => ({
+      object: 'page',
+      id: `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`,
+      created_time: '2026-03-01T09:00:00.000Z',
+      last_edited_time: '2026-03-02T09:00:00.000Z',
+      properties: {
+        Name: { type: 'title', title: [{ plain_text: title }] },
+        Role: { type: 'select', select: { name: 'Maker' } }
+      }
+    });
+    const world = { pages: [notionPage(1, 'Ana'), notionPage(2, 'Ben'), notionPage(3, 'Cy')], failLater: false, asked: 0 };
+    const api = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        world.asked++;
+        const start = (JSON.parse(body || '{}') as { start_cursor?: string }).start_cursor;
+        const ok = req.headers.authorization === `Bearer ${token}`;
+        if (!ok || (start && world.failLater)) {
+          res.writeHead(ok ? 503 : 401, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ object: 'error', code: ok ? 'service_unavailable' : 'unauthorized', message: '' }));
+        }
+        const at = start ? 2 : 0;
+        const results = world.pages.slice(at, at + 2);
+        const more = at + 2 < world.pages.length;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ object: 'list', results, next_cursor: more ? 'cur-2' : null, has_more: more }));
+      });
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    open.push({ close: () => new Promise((r) => (api.closeAllConnections(), api.close(r))) });
+    const addr = api.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const dir = temp('so-sync-notion-');
+    env.userData = temp('so-userdata-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Sync', false));
+    open.push(s);
+    const made = await s.apply(
+      {
+        operations: [
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Team',
+            kind: 'structured',
+            pages: { detail: true, archive: false },
+            route: '/team/',
+            fields: { role: { type: 'string', label: 'Role', default: '' } }
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'people',
+            name: 'Team in Notion',
+            adapter: 'notion',
+            collectionId: 'team',
+            config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } },
+            mapping: { values: { role: 'properties.Role' } }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Add the Notion source' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    await secrets.set(s.state.manifest.projectId, 'notion-token', token);
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: ADAPTERS,
+            env: { endpoints: { notion: origin } },
+            fetchImage: async () => {
+              throw new Error('no picture is fetched here');
+            }
+          }).then((reply: SyncReply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      session: s,
+      runner: createSyncRunner(spawn),
+      secrets,
+      approvals: { approved: async () => true },
+      current: () => true,
+      spoolRoot: join(env.userData, 'source-sync'),
+      importImage: async () => {
+        throw new Error('no picture is imported here');
+      }
+    };
+
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 3 });
+    const titles = () => orderedEntries(s.state.collections.team).map((e) => [e.title, e.draft, e.values?.role]);
+    expect(titles()).toEqual([
+      ['Ana', false, 'Maker'],
+      ['Ben', false, 'Maker'],
+      ['Cy', false, 'Maker']
+    ]);
+    const before = structuredClone(s.state.collections.team.entries);
+    const revision = s.revision;
+    const files = readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
+      readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
+    );
+
+    // Ana renamed on the first page, and the page after it will not load: nothing lands, and Cy, on that page, is never
+    // taken for gone.
+    world.pages[0] = notionPage(1, 'Ana Ruiz');
+    world.failLater = true;
+    world.asked = 0;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'network' });
+    expect(world.asked).toBe(2);
+    expect(s.state.collections.team.entries).toEqual(before);
+    expect(s.revision).toBe(revision);
+    expect(
+      readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
+        readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
+      )
+    ).toEqual(files);
+
+    // Loaded again, the whole read lands.
+    world.failLater = false;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, unchanged: 2 });
+    expect(titles()[0]).toEqual(['Ana Ruiz', false, 'Maker']);
+  });
+});

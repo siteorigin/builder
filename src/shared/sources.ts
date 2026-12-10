@@ -294,12 +294,13 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
   },
   // A Notion data source's pages (#5367), each property under `properties` by its name (notion.ts): its title read from
   // whichever property is its title, so a database whose title column is named "Name" reads as one named "Title" does.
+  // Its cover is read only when the mapping says: a picture Notion keeps has an address that changes on every read.
   notion: {
     label: 'Notion',
     keys: ['dataSourceId'],
     required: ['dataSourceId'],
     credentials: { token: 'required' },
-    defaults: { externalId: 'id', title: 'title', publishedAt: 'createdTime', updatedAt: 'lastEditedTime', featuredImageUrl: 'cover' }
+    defaults: { externalId: 'id', title: 'title', publishedAt: 'createdTime', updatedAt: 'lastEditedTime' }
   }
 });
 
