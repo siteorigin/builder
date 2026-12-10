@@ -1,115 +1,16 @@
 /** Theme switching (`theme.apply`). */
-import {
-  type PropSchema,
-  type ProjectState,
-  type InstanceNode,
-  type ComponentDefinition,
-  isBinding,
-  isBindingRef,
-  type VariantAxis
-} from '@shared/types';
+import { type ProjectState, type InstanceNode, type ComponentDefinition } from '@shared/types';
 import { collectionKind } from '@shared/collections';
 import { isDefaultLayout, defaultLayout, installLayoutComponents } from './collection-layouts';
-import { axesOf } from '@shared/variants';
-import { teaserFields } from '@shared/page-teasers';
 import { projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
 import { listThemes, getTheme, themeLockEntry } from '@catalogue/index';
 import { EngineError, fail, allTrees, instancesOf } from './tree';
 import { clone, definitionHash } from './install';
-import { normalizeProp } from './values';
 import { dependentsOf } from './definitions';
 import { contractConflicts, hiddenSlotContent } from './theme-updates';
 import type { ApplyContext, OpResult } from './apply-types';
 import { own } from './apply-helpers';
-
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isItem = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
-/**
- * Whether the generator shows a schema's default for what a placement (or a list item) stores: nothing, null, or a
- * value of the wrong kind where `resolveValue` falls back (a boolean that is not one, a list that is not an array).
- */
-function showsDefault(schema: PropSchema, has: boolean, v: unknown): boolean {
-  if (!has || v == null) return true;
-  if (schema.type === 'boolean') return typeof v !== 'boolean';
-  if (schema.type === 'list') return !Array.isArray(v);
-  return false;
-}
-
-/**
- * The values a placement shows from `was` without setting them, wherever `next` would show something else: properties
- * it leaves unset, list item fields left empty, and variant axes it has not chosen on. Each is written as `was`
- * stores it (never resolved). An item field that follows its linked page is left alone unless it is missing, where
- * the old default decides whether it follows. A value `next` cannot hold is a conflict, named for the placement.
- */
-function inheritedValues(state: ProjectState, node: InstanceNode, was: ComponentDefinition, next: ComponentDefinition, label: string) {
-  const props: Record<string, unknown> = {};
-  const variants: Record<string, string> = {};
-  const conflicts: string[] = [];
-  const check = (schema: PropSchema, value: unknown, what: string) => {
-    try {
-      // Stored as the old theme has it, so a value only the editor would refuse to take in afresh still counts.
-      normalizeProp(schema, value, state, `${label}: ${was.name} → ${what}`, value);
-      return true;
-    } catch (e) {
-      conflicts.push(e instanceof EngineError ? e.message : `${label}: ${was.name} shows a “${what}” the new theme cannot keep.`);
-      return false;
-    }
-  };
-  for (const [name, schema] of Object.entries(was.properties)) {
-    const now = own(next.properties, name);
-    // A list that fills itself (a collection's entries) ignores what is stored, so nothing is kept for it.
-    if (!now || isBinding(node.props[name]) || (schema.type === 'list' && schema.feed)) continue;
-    const inherited = showsDefault(schema, Object.hasOwn(node.props, name), node.props[name]);
-    let value = inherited ? schema.default : node.props[name];
-    if (inherited && value !== undefined && !sameValue(value, now.default)) {
-      if (!check(now, value, now.label)) continue;
-      // Styles a placement keeps for items its inherited list does not show now wait for them; once the list is its
-      // own, they would be dropped as styles of removed items.
-      const rows = new Set((Array.isArray(value) ? value : []).map((it) => (isItem(it) ? it.id : undefined)));
-      const waiting = Object.values(node.itemOverrides ?? {}).some(
-        (e) => e?.list === name && Object.keys(e.items ?? {}).some((id) => !rows.has(id))
-      );
-      if (schema.type === 'list' && waiting) {
-        conflicts.push(
-          `${label}: ${was.name} keeps styles for “${now.label}” items its list does not show now, which the switch would drop.`
-        );
-        continue;
-      }
-      value = props[name] = clone(value);
-    }
-    // Item fields left empty show their field's default, which the new version may have changed too.
-    if (schema.type !== 'list' || now.type !== 'list' || !Array.isArray(value)) continue;
-    const follows = new Set(schema.pageTeaser ? teaserFields(schema.pageTeaser).map(([f]) => f) : []);
-    const empty = (it: Record<string, unknown>, f: string, field: PropSchema) =>
-      follows.has(f) ? !Object.hasOwn(it, f) : showsDefault(field, Object.hasOwn(it, f), it[f]);
-    const fill = Object.entries(schema.fields).filter(([f, field]) => {
-      const nf = own(now.fields, f);
-      return (
-        nf &&
-        field.default !== undefined &&
-        !sameValue(field.default, nf.default) &&
-        value.some((it: unknown) => isItem(it) && empty(it, f, field))
-      );
-    });
-    if (!fill.length || !fill.every(([f, field]) => check(now.fields[f], field.default, `${now.label} → ${now.fields[f].label}`))) continue;
-    const items = (props[name] ?? clone(value)) as unknown[];
-    for (const it of items) if (isItem(it)) for (const [f, field] of fill) if (empty(it, f, field)) it[f] = clone(field.default);
-    props[name] = items;
-  }
-  const nextAxes = new Map(axesOf(next));
-  for (const [axis, a] of axesOf(was)) {
-    const chosen = node.variants && Object.hasOwn(node.variants, axis) ? node.variants[axis] : undefined;
-    // A bound axis is the placement's own; a code placement's choice naming no option passes nothing at all.
-    if (isBindingRef(chosen) || (was.kind === 'code' && typeof chosen === 'string' && !Object.hasOwn(a.options, chosen))) continue;
-    const now = nextAxes.get(axis);
-    if (!now) continue;
-    const pick = (x: VariantAxis) => (typeof chosen === 'string' && Object.hasOwn(x.options, chosen) ? chosen : x.default);
-    const shown = pick(a);
-    if (pick(now) !== shown && Object.hasOwn(now.options, shown)) variants[axis] = shown;
-  }
-  return { props, variants, conflicts };
-}
+import { inheritedValues } from './inherited-values';
 
 /**
  * Switch to a compatible theme: theme-owned definitions are replaced by the new theme's implementation of the

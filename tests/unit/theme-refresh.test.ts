@@ -10,9 +10,10 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { themeUpdates } from '@engine/theme-updates';
+import { shownSlots, themeUpdates } from '@engine/theme-updates';
+import { inheritedValues } from '@engine/inherited-values';
 import { validateState } from '@pipeline/validate';
-import { generateProject } from '@generator/index';
+import { generateProject, resolveInstanceProps } from '@generator/index';
 import { examplesFor } from '@agent/examples';
 import { item } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
@@ -374,6 +375,33 @@ describe('theme component updates', () => {
         expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason, JSON.stringify(order)).toMatch(/"content" slot/);
       }
     });
+
+    it('reads a list connected to a collection as its connection shows it (#5355)', () => {
+      const { state, sections } = project([]);
+      const node = state.pages[state.site.homePageId].nodes[sections[0]] as InstanceNode;
+      const next = theme.components[at];
+      const connected = (limit?: number) =>
+        ({
+          ...node,
+          props: { rows: [{ id: 'i_1', text: 'Stored' }] },
+          listSources: { rows: { query: { collectionId: 'team', ...(limit === undefined ? {} : { limit }) }, fields: {} } }
+        }) as InstanceNode;
+      // Rows come from the entries, whatever the placement stores, so an empty stored list hides nothing; a query that
+      // takes none shows no entry, whatever rows it stores.
+      expect(shownSlots(next, { ...connected(), props: { rows: [] } }, undefined, undefined, true).has('content')).toBe(true);
+      expect(shownSlots(next, connected(0), undefined, undefined, true).has('content')).toBe(false);
+      // Every other check reads what the placement stores, as before.
+      expect(shownSlots(next, { ...connected(), props: { rows: [] } }).has('content')).toBe(false);
+    });
+
+    it('holds it when the list a placement inherits stays empty, though the new version’s own default has an item (#5355)', () => {
+      const { state, sections } = project([]);
+      // The new version's default would show the content once; the placement keeps the empty list it shows now.
+      theme.components[at].properties.rows = rows([{ id: 'i_d', text: 'Default' }]);
+      expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason).toMatch(/"content" slot/);
+      const { state: after } = applyOperations(state, [{ type: 'theme.refresh' }]);
+      expect(Object.hasOwn((after.pages[after.site.homePageId].nodes[sections[0]] as InstanceNode).props, 'rows')).toBe(false);
+    });
   });
 
   /** The project's gallery placement and the page it is on. */
@@ -618,6 +646,229 @@ describe('theme component updates', () => {
     });
     const kept = themeUpdates(state).kept.find((k) => k.id === 'foundation.hero.centered');
     expect(kept?.reason).toMatch(/part "retired"/);
+  });
+
+  describe('values placements show from the installed version (#5355)', () => {
+    type Prop = ComponentDefinition['properties'][string];
+    /** The placements of a definition on pages and in the shell. */
+    const placed = (s: ProjectState, id: string) =>
+      [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer].flatMap((t) =>
+        Object.values(t.nodes).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === id)
+      );
+    const shown = (s: ProjectState, n: InstanceNode) => ({
+      props: resolveInstanceProps(s.components[n.definitionId], n, { state: s }),
+      variants: n.variants
+    });
+    /**
+     * An installed hero, questions list and header whose defaults the current versions change: the hero's heading text,
+     * its tone and a heading level that follows the tone; the questions' item question; the header's stickiness.
+     */
+    function olderDefaults(s: ProjectState) {
+      const hero = s.components['foundation.hero.centered'];
+      hero.properties.heading.default = 'Older heading';
+      hero.variantAxes!.tone.default = 'muted';
+      (hero.properties.headingLevel as Prop).conditionalDefaults = [{ when: { axis: 'tone', equals: 'muted' }, value: 'h3' }];
+      const faq = s.components['foundation.faq.list'];
+      (faq.properties.items as Extract<Prop, { type: 'list' }>).fields.question.default = 'Older question?';
+      const header = s.components['foundation.shell.header'];
+      header.properties.sticky.default = false;
+      for (const d of [hero, faq, header]) s.themeLock.components[d.id].hash = definitionHash(d);
+      const [heroAt] = placed(s, hero.id);
+      delete heroAt.props.heading;
+      delete heroAt.props.headingLevel;
+      delete heroAt.variants;
+      const [faqAt] = placed(s, faq.id);
+      const items = structuredClone(current(faq.id).properties.items.default) as Array<Record<string, unknown>>;
+      delete items[0].question;
+      faqAt.props.items = items;
+      for (const h of placed(s, header.id)) delete h.props.sticky;
+    }
+
+    it('keeps each property, item field, variant and conditional default a placement inherits', () => {
+      const state = installed();
+      olderDefaults(state);
+      const ids = ['foundation.hero.centered', 'foundation.faq.list', 'foundation.shell.header'];
+      expect(themeUpdates(state).available.map((u) => u.id)).toEqual(expect.arrayContaining(ids));
+      const before = ids.flatMap((id) => placed(state, id)).map((n) => shown(state, n));
+      expect(before[0].props).toMatchObject({ heading: 'Older heading', headingLevel: 'h3' });
+      const { state: next } = applyOperations(state, [{ type: 'theme.refresh' }]);
+      for (const id of ids) expect(definitionHash(next.components[id])).toBe(definitionHash(current(id)));
+      // Every placement shows what it did, the hero's tone now chosen as its own.
+      expect(ids.flatMap((id) => placed(next, id)).map((n) => shown(next, n).props)).toEqual(before.map((b) => b.props));
+      const [hero] = placed(next, 'foundation.hero.centered');
+      expect(hero.props).toMatchObject({ heading: 'Older heading', headingLevel: 'h3' });
+      expect(hero.variants).toEqual({ tone: 'muted' });
+      const [faq] = placed(next, 'foundation.faq.list');
+      expect((faq.props.items as Array<Record<string, unknown>>)[0].question).toBe('Older question?');
+      // A field it set itself, and a default the new version shares, stay as they were.
+      expect((faq.props.items as Array<Record<string, unknown>>)[1]).toEqual(
+        (current('foundation.faq.list').properties.items.default as unknown[])[1]
+      );
+      expect(Object.hasOwn(hero.props, 'eyebrow')).toBe(false);
+      for (const h of placed(next, 'foundation.shell.header')) expect(h.props.sticky).toBe(false);
+      expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('settles conditional defaults in the order they read each other, keeping only what would change', () => {
+      const theme = getTheme('foundation');
+      const at = theme.components.findIndex((c) => c.id === 'foundation.hero.centered');
+      const released = theme.components[at];
+      const levels = [
+        { value: 'h2', label: 'H2' },
+        { value: 'h3', label: 'H3' },
+        { value: 'h4', label: 'H4' }
+      ];
+      /** The hero with a level that follows `compact`, which follows `enabled`: declared in that order, readers first. */
+      const chained = (def: ComponentDefinition, enabled: boolean, level: [string, string]) => {
+        const d = structuredClone(def);
+        d.properties.level = {
+          type: 'enum',
+          label: 'Level',
+          options: levels,
+          default: level[0],
+          conditionalDefaults: [{ when: { prop: 'compact', equals: true }, value: level[1] }]
+        } as Prop;
+        d.properties.compact = {
+          type: 'boolean',
+          label: 'Compact',
+          default: false,
+          conditionalDefaults: [{ when: { prop: 'enabled', equals: true }, value: true }]
+        } as Prop;
+        d.properties.enabled = { type: 'boolean', label: 'Enabled', default: enabled } as Prop;
+        return d;
+      };
+      try {
+        // Installed: enabled, so compact, so an H3. Released: not enabled by default, and a compact hero is an H4.
+        theme.components[at] = chained(released, false, ['h3', 'h4']);
+        const state = installed();
+        const hero = chained(released, true, ['h2', 'h3']);
+        hero.description = 'An older description';
+        state.components[hero.id] = hero;
+        state.themeLock.components[hero.id].hash = definitionHash(hero);
+        const [at0] = placed(state, hero.id);
+        expect(shown(state, at0).props).toMatchObject({ enabled: true, compact: true, level: 'h3' });
+        const { state: next } = applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }]);
+        const [after] = placed(next, hero.id);
+        expect(next.components[hero.id].description).toBe(released.description);
+        // Keeping `enabled` keeps `compact` as it was, so only the level the new rule would change is stored.
+        expect(after.props.enabled).toBe(true);
+        expect(Object.hasOwn(after.props, 'compact')).toBe(false);
+        expect(after.props.level).toBe('h3');
+        expect(shown(next, after).props).toMatchObject({ enabled: true, compact: true, level: 'h3' });
+      } finally {
+        theme.components[at] = released;
+      }
+    });
+
+    it('holds a list connected to a collection only where a field its rows show from the definition changes', () => {
+      const state = applyOperations(createStarterState('business', 'Team', false), [
+        {
+          type: 'collection.create',
+          collectionId: 'team',
+          kind: 'structured',
+          singularName: 'Team member',
+          hasBody: false,
+          pages: { detail: false, archive: false },
+          fields: { role: { type: 'string', label: 'Role' } }
+        },
+        { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana', draft: false, values: { role: 'Architect' } }
+      ]).state;
+      type Fields = Record<string, { type: 'string'; label: string; default: string; sampleDefault?: true }>;
+      const team = (fields: Fields) =>
+        ({
+          id: 'foundation.team.test',
+          name: 'Team',
+          properties: { people: { type: 'list', label: 'People', itemLabel: 'Person', titleField: 'name', fields, default: [] } },
+          parts: {}
+        }) as unknown as ComponentDefinition;
+      const fields: Fields = {
+        name: { type: 'string', label: 'Name', default: 'Name' },
+        role: { type: 'string', label: 'Role', default: 'Role' },
+        note: { type: 'string', label: 'Note', default: 'Unmapped' },
+        blurb: { type: 'string', label: 'Blurb', default: 'Sample words', sampleDefault: true }
+      };
+      const node = {
+        id: 'n_team',
+        kind: 'instance',
+        definitionId: 'foundation.team.test',
+        props: {},
+        listSources: { people: { query: { collectionId: 'team' }, fields: { name: 'title', role: 'field.role' } } }
+      } as unknown as InstanceNode;
+      const held = (next: Fields) => inheritedValues(state, node, team(fields), team(next), 'Home').conflicts;
+      // A field the map fills, sample copy reworded, or the fields in another order: every row shows the same.
+      expect(held({ ...fields, role: { ...fields.role, default: 'Job' }, name: { ...fields.name, default: 'Who' } })).toEqual([]);
+      expect(held({ ...fields, blurb: { ...fields.blurb, default: 'Other sample words' } })).toEqual([]);
+      expect(held(Object.fromEntries(Object.entries(fields).reverse()))).toEqual([]);
+      // A field no entry fills shows its default on every row.
+      expect(held({ ...fields, note: { ...fields.note, default: 'Changed' } })).toEqual([
+        'Home: Team shows the entries of its “People” list with values from defaults the new version changes.'
+      ]);
+      expect(held({ ...fields, blurb: { type: 'string', label: 'Blurb', default: 'Sample words' } })).toHaveLength(1);
+      // Sample copy shows as nothing, the same as an empty default; and a query that takes no entry shows no row.
+      expect(held({ ...fields, blurb: { type: 'string', label: 'Blurb', default: '' } })).toEqual([]);
+      const none = { ...node, listSources: { people: { ...node.listSources!.people, query: { collectionId: 'team', limit: 0 } } } };
+      expect(
+        inheritedValues(state, none, team(fields), team({ ...fields, note: { ...fields.note, default: 'Changed' } }), 'Home').conflicts
+      ).toEqual([]);
+    });
+
+    it('leaves a placement that set its own values untouched', () => {
+      const state = installed();
+      olderDefaults(state);
+      const [hero] = placed(state, 'foundation.hero.centered');
+      hero.props.heading = 'My heading';
+      hero.props.headingLevel = 'h2';
+      hero.variants = { tone: 'inverse' };
+      const before = JSON.stringify(hero);
+      const { state: next } = applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.hero.centered'] }]);
+      expect(definitionHash(next.components['foundation.hero.centered'])).toBe(definitionHash(current('foundation.hero.centered')));
+      expect(JSON.stringify(placed(next, 'foundation.hero.centered')[0])).toBe(before);
+    });
+
+    it('holds an update whose new version cannot take a value a placement inherits, naming it', () => {
+      const state = installed();
+      const hero = state.components['foundation.hero.centered'];
+      const level = hero.properties.headingLevel as Extract<Prop, { type: 'enum' }>;
+      level.options = [...level.options, { value: 'h7', label: 'H7' }];
+      level.default = 'h7';
+      state.themeLock.components[hero.id].hash = definitionHash(hero);
+      delete placed(state, hero.id)[0].props.headingLevel;
+      expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason).toMatch(/Heading level: must be one of/);
+      expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }])).toThrow(/cannot be updated/);
+    });
+
+    it('holds an update that changes the default a placement shows from a value only the site knows', () => {
+      const state = installed();
+      const hero = state.components['foundation.hero.centered'];
+      (hero.properties.headingLevel as Prop).conditionalDefaults = [{ when: { axis: 'tone', equals: 'muted' }, value: 'h3' }];
+      state.themeLock.components[hero.id].hash = definitionHash(hero);
+      const [at] = placed(state, hero.id);
+      delete at.props.headingLevel;
+      // A tone read where the site runs (as a collection layout's entry field is): which heading level shows is known only there.
+      at.variants = { tone: { $prop: 'tone' } } as never;
+      expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason).toMatch(/Heading level.* the site decides/);
+    });
+
+    it('is undone through a session, back to the values each placement stored', async () => {
+      const dir = tempDir();
+      const start = installed();
+      olderDefaults(start);
+      const s = await ProjectSession.create(dir, start);
+      open.push(s);
+      const stored = (st: ProjectState) =>
+        Object.fromEntries(
+          ['foundation.hero.centered', 'foundation.faq.list', 'foundation.shell.header'].map((id) => [
+            id,
+            placed(st, id).map((n) => JSON.stringify({ props: n.props, variants: n.variants }))
+          ])
+        );
+      const before = stored(s.state);
+      expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
+      const after = stored(s.state);
+      for (const id of Object.keys(before)) expect(after[id], id).not.toEqual(before[id]);
+      expect((await s.undo()).ok).toBe(true);
+      expect(stored(s.state)).toEqual(before);
+    });
   });
 
   it('is undoable through a session, and reaches the disk through the journal', async () => {

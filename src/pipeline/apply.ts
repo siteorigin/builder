@@ -800,7 +800,8 @@ export function applyOperations(
   recordCreator(state, draft, ctx.author ?? 'user');
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
   let step = span('apply.translationReview');
-  settleTranslationReview(state, draft);
+  // A theme update keeps what every page shows, though it may store on a page a value it showed from its definition.
+  if (!ops.every((op) => op.type === 'theme.refresh')) settleTranslationReview(state, draft);
   step();
   // Synced collections' entries are what the batch began with, unless it detached them (see syncedEntryChange), or
   // the batch is the sync of the one collection it writes.

@@ -10,7 +10,7 @@
  * - neither version places another component: nested theme components only make sense as a matched set;
  * - the new version keeps the public contract its placements rely on, and accepts the content they hold.
  */
-import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
@@ -24,8 +24,10 @@ import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
 import { normalizeProp, refuseTopLevelGrowth } from './values';
 import { cardKey, cardLinkProblems, type CardProblem } from '@engine/card-links';
+import { normalizeConnection } from '@shared/collection-rows';
 import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
+import { inheritedValues } from './inherited-values';
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
@@ -46,8 +48,16 @@ function usedValues(state: ProjectState, defId: string, prop: string, field?: st
   return [...out];
 }
 
-/** Why `next` cannot stand in for `def` in this project: each entry names a contract it breaks. */
-export function contractConflicts(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition): string[] {
+/**
+ * Why `next` cannot stand in for `def` in this project: each entry names a contract it breaks. `placed` gives a
+ * placement as it will stand with `next` (the values it keeps from `def`), where that differs from how it stands now.
+ */
+export function contractConflicts(
+  state: ProjectState,
+  def: ComponentDefinition,
+  next: ComponentDefinition,
+  placed?: (node: InstanceNode) => InstanceNode
+): string[] {
   const conflicts: string[] = [];
   for (const [p, was] of Object.entries(def.properties)) {
     const now = own(next.properties, p);
@@ -103,7 +113,7 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
   for (const { axis, id } of variantOptions(def))
     if (!own(own(next.variantAxes ?? {}, axis)?.options ?? {}, id)) conflicts.push(`${def.name}: ${axis} variant "${id}" is missing.`);
   for (const sl of Object.keys(def.slots ?? {})) if (!own(next.slots ?? {}, sl)) conflicts.push(`${def.name}: slot "${sl}" is missing.`);
-  conflicts.push(...itemStyleConflicts(state, def, next));
+  conflicts.push(...itemStyleConflicts(state, def, next, placed));
   return conflicts;
 }
 
@@ -111,7 +121,12 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
  * Placements whose single-item styles `next` would stop showing (for a theme switch and an update alike): the part
  * must still repeat over the same list, and items shown from the definition's defaults must keep their IDs.
  */
-function itemStyleConflicts(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition): string[] {
+function itemStyleConflicts(
+  state: ProjectState,
+  def: ComponentDefinition,
+  next: ComponentDefinition,
+  placed: (node: InstanceNode) => InstanceNode = (n) => n
+): string[] {
   const out = new Set<string>();
   for (const { node, owner, label } of instancesOf(state, def.id)) {
     if (owner.kind === 'component' || !node.itemOverrides) continue;
@@ -120,7 +135,7 @@ function itemStyleConflicts(state: ProjectState, def: ComponentDefinition, next:
       if (!live) continue;
       // Only items shown now count: styles of a default item the current version no longer has show nothing anyway.
       const shown = new Set(placementItems(def, node, live.list).map((i) => i.id));
-      const after = new Set(placementItems(next, node, live.list).map((i) => i.id));
+      const after = new Set(placementItems(next, placed(node), live.list).map((i) => i.id));
       const kept = repeatedPartList(next, partId) === live.list && Object.keys(live.items).every((id) => !shown.has(id) || after.has(id));
       if (!kept) out.add(`${label}: ${def.name} would lose the styles set on a single item of its "${partId}" part.`);
     }
@@ -168,12 +183,15 @@ function pinnedByProject(state: ProjectState): Map<string, ComponentDefinition> 
  * or through the fallback of a slot the placement fills. `tree` is the tree the placement sits in: in a design, a slot
  * given only that design's own slot, handed on as it is, is empty wherever the design's placement leaves it empty.
  * `takes` says which slots of a component placed in the design show what it is handed there; without it, all do.
+ * `connected` reads a list connected to a collection as its connection shows it: one that may show rows, whatever the
+ * placement stores, or none at all where its query takes no entry.
  */
 export function shownSlots(
   next: ComponentDefinition,
   node: InstanceNode,
   tree?: NodeTree,
-  takes?: (placed: InstanceNode) => (slot: string) => boolean
+  takes?: (placed: InstanceNode) => (slot: string) => boolean,
+  connected = false
 ): Set<string> {
   const mayBeEmpty = (slot: string) => {
     const ids = slotChildren(node, slot);
@@ -197,7 +215,11 @@ export function shownSlots(
       const schema = typeof prop === 'string' ? own(next.properties, prop) : undefined;
       // A list that fills itself (articles, the current page) has rows only the site can tell, so it may show them,
       // unless it may hold none at all.
-      const computed = schema?.type === 'list' && !!schema.feed && schema.max !== 0;
+      // So may a list connected to a collection, when asked (`connected`): its rows are its entries, whatever it stores,
+      // and there are none where its query takes no entry.
+      const source = connected && typeof prop === 'string' ? normalizeConnection(own(node.listSources ?? {}, prop)) : null;
+      if (source && source.query.limit === 0) return;
+      const computed = schema?.type === 'list' && schema.max !== 0 && (!!schema.feed || !!source);
       // As the generator reads it: the placement's own list, or the default for anything that is not one.
       const mine = typeof prop === 'string' && Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
       const v = Array.isArray(mine) || isBinding(mine) ? mine : schema?.default;
@@ -216,7 +238,7 @@ export function shownSlots(
  * code cannot be read; undefined when there is nothing to tell by (code, without the code check's reading).
  */
 function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: ApplyContext['codeNames']): Set<string> | null | undefined {
-  if (def.kind === 'managed') return def.tree ? shownSlots(def, node) : undefined;
+  if (def.kind === 'managed') return def.tree ? shownSlots(def, node, undefined, undefined, true) : undefined;
   if (!codeNames) return undefined;
   const declared = Object.keys(def.slots ?? {});
   // A slot the code does not declare shows nothing, whatever the code does with it.
@@ -256,12 +278,36 @@ export function hiddenSlotContent(
   );
 }
 
-/** What placements on pages and in the shell hold that `next` would no longer show or accept. */
-function placementConflicts(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition): string[] {
-  const out = new Set<string>();
-  const rendered = new Set(next.tree ? next.tree.rootIds.flatMap((r) => subtreeIds(next.tree!, r)) : []);
+/**
+ * What each placement on pages and in the shell shows from `def` without setting it that `next` would show differently,
+ * to be kept as its own (`inheritedValues`), and the placement as it would stand then.
+ */
+function keptValues(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition) {
+  const out: Array<{ node: InstanceNode; owner: OwnerRef; label: string; kept: ReturnType<typeof inheritedValues>; after: InstanceNode }> =
+    [];
+  // Placements inside project components stay pinned to the old definition, so only pages and the shell count.
   for (const { node, owner, label } of instancesOf(state, def.id)) {
     if (owner.kind === 'component') continue;
+    const kept = inheritedValues(state, node, def, next, label);
+    const after = { ...node, props: { ...node.props, ...kept.props } };
+    if (Object.keys(kept.variants).length) after.variants = { ...(node.variants ?? {}), ...kept.variants };
+    out.push({ node, owner, label, kept, after });
+  }
+  return out;
+}
+
+/** What placements on pages and in the shell would hold that `next` would no longer show or accept. */
+function placementConflicts(
+  state: ProjectState,
+  def: ComponentDefinition,
+  next: ComponentDefinition,
+  plan: ReturnType<typeof keptValues>
+): string[] {
+  const out = new Set<string>();
+  const rendered = new Set(next.tree ? next.tree.rootIds.flatMap((r) => subtreeIds(next.tree!, r)) : []);
+  for (const { after: node, owner, label, kept } of plan) {
+    // A value it shows now that the new version cannot hold, or cannot be kept for it, holds the update.
+    for (const m of kept.conflicts) out.add(m);
     for (const [name, schema] of Object.entries(next.properties)) {
       if (!Object.hasOwn(node.props, name) || isBinding(node.props[name])) continue;
       try {
@@ -372,7 +418,9 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep('It is part of a nested theme component, so it can only change together with the others.');
       continue;
     }
-    const conflicts = [...contractConflicts(state, def, next), ...placementConflicts(state, def, next)];
+    const plan = keptValues(state, def, next);
+    const placed = new Map(plan.map((p) => [p.node, p.after]));
+    const conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
     if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
     if (conflicts.length) {
       keep(conflicts.join(' '));
@@ -396,6 +444,11 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
   for (const id of targets) {
     const { pack, next } = themeVersionOf(state.components[id])!;
+    // Placements keep what they show from the installed version where the new one's defaults differ.
+    for (const { node, kept } of keptValues(state, state.components[id], next)) {
+      Object.assign(node.props, kept.props);
+      if (Object.keys(kept.variants).length) node.variants = { ...(node.variants ?? {}), ...kept.variants };
+    }
     state.components[id] = clone(next);
     state.themeLock.components[id] = { componentId: next.componentId, version: pack.version, hash: definitionHash(next) };
   }
