@@ -197,6 +197,8 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'copy',
   'copyComponent',
   'reviewAiTurn',
+  'reviewVariation',
+  'checkVariation',
   'aiTurnCaptures',
   'aiTurnChanges',
   'reviewImport',
