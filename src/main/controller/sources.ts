@@ -36,8 +36,17 @@ import { SOURCE_SYNC_COOLDOWN_MS, syncCooldownMessage } from '@shared/sources';
 import { createAgentSources } from '../sources/agent';
 import { editsDrafts, effectiveMapping, sourceFingerprint, writeSecretName } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import { collectionSheet, planRecordImport, recordImportTargetProblem, type RecordMapping } from '@pipeline/record-import';
-import { MAX_RECORD_FILE_BYTES, RecordFileError, columnName, readRecordTable, recordName, type RecordFormat } from '@shared/record-table';
+import { collectionSheet, planRecordImport, recordImportTargetProblem, recordTargets, type RecordMapping } from '@pipeline/record-import';
+import {
+  MAX_RECORD_COLUMNS,
+  MAX_RECORD_FILE_BYTES,
+  MAX_RECORD_ROWS,
+  RecordFileError,
+  columnName,
+  readRecordTable,
+  recordName,
+  type RecordFormat
+} from '@shared/record-table';
 import { readTextFile } from '../text-file';
 import { csvText } from '@shared/csv';
 import { atomicWrite } from '../project/fsutil';
@@ -286,6 +295,21 @@ export class SourceCoordinator {
     if (!s || this.recordImports.has(requestId)) return closed;
     const before = now();
     if (before) return before;
+    // The table as the file reader makes one, and a choice for each column of it: anything else is no review's.
+    const c = s.state.collections[collectionId];
+    const targets = new Set<string>(c ? recordTargets(c) : []);
+    const chosen = request.mapping.filter((t): t is string => t !== null);
+    if (
+      !c ||
+      table.columns.length > MAX_RECORD_COLUMNS ||
+      table.rows.length > MAX_RECORD_ROWS ||
+      request.mapping.length !== table.columns.length ||
+      table.rows.some((r) => r.length > table.columns.length) ||
+      (table.rowNumbers !== undefined && table.rowNumbers.length !== table.rows.length) ||
+      chosen.some((t) => !targets.has(t)) ||
+      new Set(chosen).size !== chosen.length
+    )
+      return { ok: false, message: 'The import can’t be read as the review gave it, so nothing was imported. Review it again.' };
     const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, { newStatus });
     if (plan.problems.length)
       return { ok: false, problems: plan.problems.map((message) => ({ message, column: plan.problemColumn[message] })) };
@@ -392,10 +416,16 @@ export class SourceCoordinator {
             return [out as EditOperation];
           });
           const operations: EditOperation[] = [...added.map((asset) => ({ type: 'asset.add' as const, asset })), ...ops];
+          if (abort.signal.aborted) return canceled;
           // Every record already as the file has it, pictures and all: nothing to save.
           if (!operations.length) return { ok: true, revision: s.revision, workspaceKey: opening, ...counts, pictures: 0 };
-          const r = await this.peers.editing.apply({ operations, expectedRevision }, { opening, label });
-          if (!r.ok) return { ok: false, message: r.error?.message ?? 'The records could not be imported.' };
+          // Called off until the last moment the change can be turned away whole (CommitOptions.guard): after that, it
+          // lands, and the editor says so.
+          const guard = () =>
+            abort.signal.aborted ? { code: 'CANCELLED' as const, message: 'The import was called off.', recoverable: true } : null;
+          const r = await this.peers.editing.apply({ operations, expectedRevision }, { opening, label, guard });
+          if (!r.ok)
+            return abort.signal.aborted ? canceled : { ok: false, message: r.error?.message ?? 'The records could not be imported.' };
           // Their words are written once they have landed (#4269), as any imported picture's are.
           this.peers.assets.admitAlt(s, added, altRoute);
           return { ...r, ok: true, workspaceKey: opening, ...counts, pictures: added.length };

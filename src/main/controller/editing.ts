@@ -99,7 +99,19 @@ function editOptions(opts: unknown): EditOptions | null {
   };
 }
 
-type EditOptions = { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole; preview?: string };
+type EditOptions = {
+  label?: string;
+  coalesceKey?: string;
+  steps?: string[];
+  opening?: string;
+  viewAs?: ViewAsRole;
+  preview?: string;
+  /**
+   * The main process's own say over its edit (a record import called off, #5394), asked as the session checks the
+   * change and again as its journal is about to take its place. Never one the editor window sends: editOptions drops it.
+   */
+  guard?: CommitOptions['guard'];
+};
 
 /** The label a batch carries, when it is text. */
 const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' ? batch.label : undefined);
@@ -118,8 +130,9 @@ export class EditingCoordinator {
 
   apply(batch: unknown, opts: EditOptions = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.context.session));
-    const checked = editOptions(opts);
-    if (!checked) return Promise.resolve(otherOpening(this.context.session));
+    const options = editOptions(opts);
+    if (!options) return Promise.resolve(otherOpening(this.context.session));
+    const checked = typeof opts.guard === 'function' ? { ...options, guard: opts.guard } : options;
     // An edit's whole time in the main process, from the editor's request to its answer (src/shared/perf.ts).
     return timed(
       'controller.apply',
@@ -211,9 +224,13 @@ export class EditingCoordinator {
     };
     // A page layout or pattern showing sample pictures the library lacks adds them in the same change (#4055). A batch
     // saved as steps keeps one operation to a step, and adds none.
+    // The edit's own guard, asked with any the save adds.
+    const own = opts.guard;
+    const saveHeld = (b: EditBatch, guard?: CommitOptions['guard']) =>
+      save(b, own && guard ? (next) => guard(next) ?? own(next) : (guard ?? own));
     return !opts.steps && samplesWanted(session.state, batch.operations).length
-      ? this.peers.library.saveWithSamples(session, batch, save)
-      : save(batch);
+      ? this.peers.library.saveWithSamples(session, batch, saveHeld)
+      : saveHeld(batch);
   }
 
   /**

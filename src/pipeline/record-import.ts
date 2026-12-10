@@ -51,6 +51,7 @@ import {
   linkFromTarget,
   linkToTarget,
   richTextToMarkdown,
+  asPlainLine,
   withoutArticleForms
 } from '@shared/richtext';
 import { htmlToRichText } from '@shared/html-reader';
@@ -287,7 +288,9 @@ function cellText(state: ProjectState, schema: CollectionFieldSchema, v: unknown
     case 'link':
       return v && typeof v === 'object' ? linkText(state, v as LinkValue) : '';
     case 'richtext':
-      return Array.isArray(v) ? richTextToMarkdown(v, state.pages, schema.plainAs) : '';
+      if (!Array.isArray(v)) return '';
+      // Text that starts as a tag would be read back as HTML (#5394): its first line is marked as a paragraph's words.
+      return ((md) => (isHtmlCell(md) ? asPlainLine(md) : md))(richTextToMarkdown(v, state.pages, schema.plainAs));
     case 'reference': {
       // The slugs of the entries named, joined by a semicolon; one that has gone is written as its ID.
       const target = own(state.collections, (schema as ReferenceFieldSchema).collection);
@@ -596,25 +599,36 @@ function referenceCell(state: ProjectState, schema: ReferenceFieldSchema, cell: 
   return parts.length ? idOf(parts[0]) : '';
 }
 
-/** The elements a cell of HTML starts with, as another tool's CMS writes formatted text (Webflow's, Framer's). */
+/**
+ * The whole opening tag of an element a cell of HTML starts with, as another tool's CMS writes formatted text (Webflow's,
+ * Framer's), or a whole document's.
+ */
 const HTML_START =
-  /^<(?:p|div|h[1-6]|ul|ol|blockquote|figure|table|pre|section|article|header|footer|aside|main|hr|br|img|span|strong|b|em|i|u|a|code|small|sup|sub|s|del|ins|mark)(?=[\s/>])/i;
+  /^<(?:html|body|p|div|h[1-6]|ul|ol|blockquote|figure|table|pre|section|article|header|footer|aside|main|hr|br|img|span|strong|b|em|i|u|a|code|small|sup|sub|s|del|ins|mark)(?:\s[^<>]*)?\/?>/i;
+/** The furthest into a cell its first tag is looked for: an opening tag with its attributes is far shorter. */
+const HTML_START_READ = 4096;
 
 /**
- * Whether a formatted text cell is HTML rather than Markdown (#5394): it starts with an element of formatted text,
- * after any comments. Markdown with a tag further in stays Markdown, which keeps the tag as its words.
+ * Whether a formatted text cell is HTML rather than Markdown (#5394): it starts with the whole opening tag of an element
+ * of formatted text, after any comments and a doctype. Markdown with a tag further in stays Markdown, which keeps the
+ * tag as its words, as does a cell that only starts like a tag ("<p is the opening tag").
  */
-function isHtmlCell(t: string): boolean {
+export function isHtmlCell(t: string): boolean {
   let i = 0;
-  // Comments skipped one after another, each read once.
+  // Comments and a doctype skipped one after another, each read once.
   for (;;) {
     while (i < t.length && /\s/.test(t[i])) i++;
-    if (!t.startsWith('<!--', i)) break;
-    const end = t.indexOf('-->', i + 4);
-    if (end < 0) return false;
-    i = end + 3;
+    if (t.startsWith('<!--', i)) {
+      const end = t.indexOf('-->', i + 4);
+      if (end < 0) return false;
+      i = end + 3;
+    } else if (/^<!doctype[\s>]/i.test(t.slice(i, i + 10))) {
+      const end = t.indexOf('>', i + 9);
+      if (end < 0) return false;
+      i = end + 1;
+    } else break;
   }
-  return HTML_START.test(t.slice(i, i + 16));
+  return HTML_START.test(t.slice(i, i + HTML_START_READ));
 }
 
 /** The site's indexes and entries by their addresses, worked out once for each state a file's links are read against. */
@@ -630,17 +644,35 @@ function siteAddresses(state: ProjectState) {
  * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, and what a field's
  * text has no form for (pictures, rules, tables, section headings) as withoutArticleForms leaves it. A link goes to a
  * web address, an email or a telephone number, or to a page, index or entry of this site by its address; any other
- * keeps its words.
+ * keeps its words. A link to an entry the same file makes (`made`, by its address) can only be found once it is made:
+ * the cell is then given as Markdown, linked as a Markdown cell's links are, by the engine's check of the whole import.
  */
-function htmlCellText(state: ProjectState, html: string): RichText {
+function htmlCellText(
+  state: ProjectState,
+  schema: CollectionFieldSchema,
+  html: string,
+  made?: (path: string) => boolean
+): RichText | string {
+  let later = false;
   const link = (href: string, newTab: boolean, rel: string[]): LinkValue | null => {
     const t = href.trim();
     if (/^(?:https?|mailto|tel):/i.test(t)) return linkFromTarget(t, state.pages, newTab, rel);
     if (!t.startsWith('/') || t.startsWith('//')) return null;
     const { indexes, routes } = siteAddresses(state);
-    return linkFromTarget(t, state.pages, newTab, rel, indexes, routes);
+    const found = linkFromTarget(t, state.pages, newTab, rel, indexes, routes);
+    if (found || !made?.(t)) return found;
+    later = true;
+    // Its address as written: a page link naming no page is written back as its target (linkToTarget).
+    return { type: 'page', target: t, ...(newTab ? { newTab: true } : {}) };
   };
-  return withoutArticleForms(htmlToRichText(html, { image: () => null, link }));
+  let blocks: RichText;
+  try {
+    blocks = withoutArticleForms(htmlToRichText(html, { image: () => null, link }));
+  } catch (e) {
+    // The reader's own limit ("it is too long to read."), said at the cell.
+    return refuse((e as Error).message.replace(/\.$/, ''));
+  }
+  return later ? richTextToMarkdown(blocks, state.pages, schema.plainAs) : blocks;
 }
 
 /**
@@ -653,8 +685,9 @@ function pictureAddress(cell: unknown): string {
   const shown = `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
   if (s.length > MAX_PICTURE_ADDRESS)
     return refuse(`the address is longer than ${MAX_PICTURE_ADDRESS.toLocaleString('en')} characters, the most a picture’s can be`);
-  // Several addresses in a row, as a gallery's cell lists them: an address inside another's query is still one.
-  if (s.split(/[\s,;|]+/).filter((p) => /^https?:\/\//i.test(p)).length > 1)
+  // Several addresses in a row, as a gallery's cell lists them, apart by spaces, semicolons or bars: a comma belongs to
+  // an address (a CDN's options), and an address inside another's query is still one.
+  if (s.split(/[\s;|]+/).filter((p) => /^https?:\/\//i.test(p)).length > 1)
     return refuse('it gives more than one address, and the field holds one picture');
   if (/[\s\u0000-\u001f\u007f]/.test(s)) return refuse(`${shown} is not a web address: it has spaces in it`);
   let u: URL;
@@ -664,13 +697,14 @@ function pictureAddress(cell: unknown): string {
     return refuse(`${shown} is not a picture’s whole web address, starting with https://`);
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return refuse(`${shown} is not a web address starting with https:// or http://`);
-  if (u.username || u.password) return refuse(`${shown} holds a user name or password: give the picture’s public address`);
+  // Never repeated, since it holds a password: the host alone says which address it is.
+  if (u.username || u.password) return refuse(`its address on ${u.host} holds a user name or password: give the picture’s public address`);
   if (hostRefusal(u.hostname)) return refuse(`${shown} is on this computer or a private network, which pictures are never downloaded from`);
   return s;
 }
 
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
-function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown): unknown {
+function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown, made?: (path: string) => boolean): unknown {
   if (schema.type === 'reference') return referenceCell(state, schema, cell);
   // Formatted text and links in a JSON file may be given as the project stores them: blocks, or a link with its kind.
   if (schema.type === 'richtext' && Array.isArray(cell)) return cell;
@@ -729,7 +763,7 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       return s.startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.slice(ENTRY_LINK_PREFIX.length)) } : s;
     case 'richtext':
       // HTML, as another tool's CMS exports formatted text (#5394); anything else Markdown, as the inspector's text form writes it.
-      return isHtmlCell(t) ? htmlCellText(state, t) : t;
+      return isHtmlCell(t) ? htmlCellText(state, schema, t, made) : t;
     default:
       // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it, unless it holds lines.
       return schema.type === 'string' && schema.multiline ? t : s;
@@ -1043,6 +1077,14 @@ export function planRecordImport(
     const route = `${prefix}${slug}/`;
     return !taken.has(lower(route)) && !archiveRouteOwner(state, route);
   };
+  // Whether a site address is an entry this file makes, by its slug (#5394): an HTML cell's link to one waits until it is.
+  const made =
+    prefix === undefined
+      ? undefined
+      : (path: string) => {
+          const route = lower(normalizeRoute(path.split(/[?#]/)[0]));
+          return route.startsWith(lower(prefix)) && planned.has(route.slice(prefix.length, -1));
+        };
   rows.forEach((cells, row) => {
     if (refused.has(row)) return;
     const slug = given.get(row);
@@ -1192,7 +1234,7 @@ export function planRecordImport(
       }
       let given: unknown;
       try {
-        given = cellValue(state, schema, v);
+        given = cellValue(state, schema, v, made);
         let kept = fieldValue(state, schema, given, schema.label, stored);
         // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel, its count
         // while it is still the same kind of link).

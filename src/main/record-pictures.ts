@@ -7,7 +7,7 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { downloadRemoteImage } from './remote-image';
+import { downloadRemoteImage, platformFetchImage } from './remote-image';
 import type { ImageFetcher } from './sources/run';
 
 /** How many pictures are fetched at once. */
@@ -63,6 +63,34 @@ export async function stageRecordPictures(
   const ended = AbortSignal.any([signal, halt.signal]);
   const maxBytes = opts.maxBytes ?? MAX_RECORD_PICTURE_BYTES;
   let bytes = 0;
+  const count = (n: number) => {
+    bytes += n;
+    if (bytes > maxBytes) stop('too-large');
+  };
+  // Every answer counts as it arrives, chunk by chunk, a picture or not: a page, a file of another kind or one cut off
+  // as too large is downloaded all the same.
+  const fetcher = opts.fetchImage ?? platformFetchImage;
+  const fetchImage: ImageFetcher = async (url, most, sig, check, _sink, own) => {
+    const chunks: Uint8Array[] = [];
+    const got = await fetcher(
+      url,
+      most,
+      sig,
+      check,
+      async (chunk) => {
+        count(chunk.byteLength);
+        if (halt.signal.aborted) throw new Error('Canceled');
+        chunks.push(chunk);
+      },
+      own
+    );
+    // A fetcher that answers with the bytes rather than giving them to the sink (a test's).
+    if (got.bytes) {
+      if (!chunks.length) count(got.bytes.byteLength);
+      return got;
+    }
+    return { mime: got.mime, bytes: Buffer.concat(chunks) };
+  };
   let next = 0;
   const worker = async () => {
     while (next < urls.length && !ended.aborted) {
@@ -70,7 +98,7 @@ export async function stageRecordPictures(
       const url = urls[i];
       const got = await downloadRemoteImage(url, {
         signal: ended,
-        ...(opts.fetchImage ? { fetchImage: opts.fetchImage } : {}),
+        fetchImage,
         ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {})
       });
       if (ended.aborted) return;
@@ -78,8 +106,6 @@ export async function stageRecordPictures(
         out.failed.set(url, got.message);
         continue;
       }
-      bytes += got.bytes.byteLength;
-      if (bytes > maxBytes) return stop('too-large');
       const path = join(dir, `${i + 1}${got.ext}`);
       try {
         await writeFile(path, got.bytes, { flag: 'wx', mode: 0o600 });

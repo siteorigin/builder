@@ -3,6 +3,7 @@ import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import type { RecordImportProblem } from '@shared/api';
 import { columnName } from '@shared/record-table';
+import { viewAsRole } from '../lib/view-as';
 import {
   fieldsLeftOut,
   fromText,
@@ -115,8 +116,19 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const [downloading, setDownloading] = useState<string | null>(null);
   const calledOff = useRef<string | null>(null);
   calledOff.current = downloading;
+  // Whether the review was closed meanwhile: an import called off with it says nothing, unless it had already landed.
+  const gone = useRef(false);
   // Closed while its pictures download (the project closing, the collection gone): called off with it.
-  useEffect(() => () => void (calledOff.current && api.project.cancelRecordImport(calledOff.current).catch(() => undefined)), []);
+  useEffect(() => {
+    // Mounted again (as a development build's strict mode does): open again.
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (calledOff.current) void api.project.cancelRecordImport(calledOff.current).catch(() => undefined);
+    };
+  }, []);
+  // Viewing the editor as another role (#5206): pictures are downloaded into Assets in the author's own editor only.
+  const viewing = useStore(viewAsRole);
   // The pictures the last Import couldn't download, for the plan it was made from: said as that plan's problems.
   const [pictureProblems, setPictureProblems] = useState<{ plan: RecordImportPlan; problems: RecordImportProblem[] } | null>(null);
   // The column that just took another's place, and the one left out by it: said beside it until the next choice.
@@ -153,11 +165,19 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     [existing, planned, state, collection, collectionId, table, mapping, newStatus]
   );
   if (!snap || !collection || !planned) return null;
+  // In a preview, each column of pictures stops the import, marked at its column, until it is left out.
+  const previewed =
+    viewing && planned.pictures && !planned.problems.length
+      ? [...new Set(planned.records.flatMap((r) => r.pictures ?? []).map((p) => p.column))].map((column) => ({
+          message: `${columnName(table, column)}: pictures are downloaded into Assets in Author view only. Leave the column out, or go back to Author view to import them.`,
+          column
+        }))
+      : [];
   // Pictures that couldn't be downloaded stop the import as a cell's problem does, until a choice or the project
   // changes; nothing else stops it then, so it can be tried again.
-  const failed = pictureProblems?.plan === planned ? pictureProblems.problems : [];
+  const failed = previewed.length ? previewed : pictureProblems?.plan === planned ? pictureProblems.problems : [];
   const plan = failed.length ? withPictureProblems(planned, failed) : planned;
-  const retry = failed.length > 0;
+  const retry = !previewed.length && failed.length > 0;
   const name = collection.settings.name;
   const noun = entryNounLower(collection);
   const nouns = pluralNoun(noun);
@@ -235,6 +255,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           .catch((e: Error) => ({ ok: false as const, message: `The records couldn’t be imported: ${e.message}`, problems: undefined }));
         setDownloading(null);
         if (!got.ok) {
+          if (gone.current) return;
           if (got.problems?.length) setPictureProblems({ plan: planned, problems: got.problems });
           else if (got.message) toast(got.message, 'error');
           return;
@@ -564,7 +585,10 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               className="btn"
               // While its pictures download, Cancel calls the import off: nothing of it lands.
               onClick={() => {
-                if (downloading) void api.project.cancelRecordImport(downloading).catch(() => undefined);
+                if (downloading) {
+                  gone.current = true;
+                  void api.project.cancelRecordImport(downloading).catch(() => undefined);
+                }
                 onClose();
               }}
               disabled={busy && !downloading}

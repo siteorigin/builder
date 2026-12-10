@@ -57,6 +57,7 @@ const { stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createFetchImage } = await import('../../src/main/sources/fetch-image');
+const { stageRecordPictures } = await import('../../src/main/record-pictures');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { csvText } = await import('@shared/csv');
@@ -151,7 +152,8 @@ describe('importing records with pictures by their addresses', () => {
     const clay = await png(200);
     const { c, s, dir, net, request } = await opened({
       'https://cdn.prod.website-files.com/65/soil.png': image(soil),
-      'https://framerusercontent.com/images/clay.png': image(clay)
+      'https://framerusercontent.com/images/clay.png': image(clay),
+      'https://cdn.example.com/copy-of-it.png': image(soil)
     });
     const before = { revision: s.revision, steps: s.historyInfo().entries.length, assets: Object.keys(s.state.assets.assets).length };
     const r = await c.importRecords(
@@ -159,16 +161,19 @@ describe('importing records with pictures by their addresses', () => {
         HEADER,
         ['Soil', 'soil', 'published', '<h2>Soil</h2><p>Dig <strong>deep</strong>.</p>', 'https://cdn.prod.website-files.com/65/soil.png'],
         ['Loam', 'loam', 'published', '<p>Both.</p>', 'https://cdn.prod.website-files.com/65/soil.png'],
-        ['Clay', 'clay', 'draft', '', 'https://framerusercontent.com/images/clay.png']
+        ['Clay', 'clay', 'draft', '', 'https://framerusercontent.com/images/clay.png'],
+        ['Silt', 'silt', 'draft', '', 'https://cdn.example.com/copy-of-it.png']
       ])
     );
     if (!r.ok) throw new Error(JSON.stringify(r));
-    expect([r.creates, r.published, r.updates, r.pictures]).toEqual([3, 2, 0, 2]);
+    expect([r.creates, r.published, r.updates, r.pictures]).toEqual([4, 2, 0, 2]);
     // Each address asked for once, however many records give it.
     expect(net.asked.filter((u) => u.includes('soil.png'))).toHaveLength(1);
     const entries = Object.values(s.state.collections.courses.entries);
     const photo = (slug: string) => (entries.find((e) => e.slug === slug)!.values!.photo as { assetId: string }).assetId;
     expect(photo('soil')).toBe(photo('loam'));
+    // The same picture at another address is the same image in the library.
+    expect(photo('silt')).toBe(photo('soil'));
     expect(photo('soil')).not.toBe(photo('clay'));
     for (const slug of ['soil', 'clay']) {
       const asset = s.state.assets.assets[photo(slug)];
@@ -268,6 +273,45 @@ describe('importing records with pictures by their addresses', () => {
     expect(Object.keys(s.state.collections.courses.entries)).toHaveLength(0);
     expect(Object.keys(s.state.assets.assets).some((id) => s.state.assets.assets[id].name === 'slow')).toBe(false);
     expect(staging()).toEqual([]);
+  });
+
+  it('lands nothing when called off as the records are saved', async () => {
+    const { c, s, request } = await opened({ 'https://cdn.example.com/a.png': image(await png(40)) });
+    const req = request([HEADER, ['A', 'a', '', '', 'https://cdn.example.com/a.png']]);
+    const steps = s.historyInfo().entries.length;
+    // Cancel pressed once the pictures are in the library, as the change is about to be saved.
+    const save = s.apply.bind(s);
+    s.apply = ((batch, opts) => {
+      c.cancelRecordImport(req.requestId);
+      return save(batch, opts);
+    }) as typeof s.apply;
+    expect(await c.importRecords(req)).toEqual({ ok: false });
+    expect(Object.keys(s.state.collections.courses.entries)).toHaveLength(0);
+    expect(s.historyInfo().entries.length).toBe(steps);
+  });
+
+  it('refuses a request whose table or choices are not a review’s', async () => {
+    const { c, request } = await opened({});
+    const req = request([HEADER, ['A', 'a', '', '', '']]);
+    const refused = { ok: false, message: 'The import can’t be read as the review gave it, so nothing was imported. Review it again.' };
+    const at = (column: number, target: string) => req.mapping.map((t, i) => (i === column ? target : t));
+    expect(await c.importRecords({ ...req, mapping: req.mapping.slice(1) })).toEqual(refused);
+    expect(await c.importRecords({ ...req, mapping: at(3, 'field:titel') })).toEqual(refused);
+    expect(await c.importRecords({ ...req, mapping: at(3, 'title') })).toEqual(refused);
+    expect(await c.importRecords({ ...req, table: { ...req.table, rows: [[...req.table.rows[0], 'one more']] } })).toEqual(refused);
+    expect(await c.importRecords(req)).toMatchObject({ ok: true, creates: 1 });
+  });
+
+  it('counts every answer against what one import downloads, a picture or not', async () => {
+    const net = await cannedWeb({ '*': () => new Response('x'.repeat(600), { headers: { 'content-type': 'text/html' } }) });
+    const got = await stageRecordPictures(
+      ['https://a.example.com/1.png', 'https://a.example.com/2.png', 'https://a.example.com/3.png'],
+      temp('stage'),
+      new AbortController().signal,
+      { fetchImage: createFetchImage(net.fetch), maxBytes: 1000 }
+    );
+    expect(got.stopped).toBe('too-large');
+    expect(got.staged.size).toBe(0);
   });
 
   it('leaves an entry whose picture is already the one the file gives as it is, its description kept', async () => {

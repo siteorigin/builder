@@ -1762,6 +1762,73 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect(summaryOf(s, p, 'inline')).toEqual([{ type: 'p', spans: [{ text: 'Only', strong: true }, { text: ' this' }] }]);
   });
 
+  it('reads a cell that only starts like a tag as its words, and a whole HTML document as HTML', () => {
+    const s = courses();
+    const p = plan(s, [
+      header,
+      ['Tag', 'tag', '<p is the opening tag of a paragraph', ''],
+      ['Page', 'page', '<!DOCTYPE html>\n<html><body><p>From a <em>whole</em> page</p></body></html>', '']
+    ]);
+    expect(p.problems).toEqual([]);
+    expect(summaryOf(s, p, 'tag')).toEqual([{ type: 'p', spans: [{ text: '<p is the opening tag of a paragraph' }] }]);
+    expect(summaryOf(s, p, 'page')).toEqual([{ type: 'p', spans: [{ text: 'From a ' }, { text: 'whole', em: true }, { text: ' page' }] }]);
+  });
+
+  it('writes text that starts as a tag into the collection’s file so that it reads back as words', () => {
+    const s = courses();
+    const made = apply(s, plan(s, [header, ['Tags', 'tags', '<p>&lt;em&gt;Example&lt;/em&gt; in a sentence</p>', '']]));
+    const words = [{ type: 'p', spans: [{ text: '<em>Example</em> in a sentence' }] }];
+    expect(Object.values(made.collections.courses.entries)[0].values?.summary).toEqual(words);
+    // Into an empty collection, as another project would take it.
+    const sheet = collectionSheet(made, 'courses');
+    const back = planRecordImport(
+      s,
+      'courses',
+      readCsvTable('c.csv', csvText(sheet)),
+      suggestMapping(s.collections.courses, sheet[0]),
+      'skip'
+    );
+    expect(back.problems).toEqual([]);
+    expect(Object.values(apply(s, back).collections.courses.entries).find((e) => e.slug === 'tags')!.values?.summary).toEqual(words);
+  });
+
+  it('links an HTML cell to an entry the same file makes, once it is made', () => {
+    const s = courses();
+    const p = plan(s, [
+      header,
+      ['Soil', 'soil', '<p>Read <a href="/courses/clay/">the clay course</a> first.</p>', ''],
+      ['Clay', 'clay', '<p>Heavy ground.</p>', '']
+    ]);
+    expect(p.problems).toEqual([]);
+    const after = apply(s, p);
+    const clay = Object.values(after.collections.courses.entries).find((e) => e.slug === 'clay')!;
+    expect(Object.values(after.collections.courses.entries).find((e) => e.slug === 'soil')!.values?.summary).toEqual([
+      {
+        type: 'p',
+        spans: [{ text: 'Read ' }, { text: 'the clay course', link: { type: 'entry', target: `courses/${clay.id}` } }, { text: ' first.' }]
+      }
+    ]);
+  });
+
+  it('says an HTML cell too long to read at its column, and reads cells that would be slow to read at once', () => {
+    const s = courses();
+    const long = plan(s, [header, ['Long', 'long', `<p>${'<br>'.repeat(200_001)}</p>`, '']]);
+    expect(long.problems).toEqual(['Row 2, summary: it is too long to read.']);
+    expect(long.columnProblems[2]).toBe(1);
+    // Each read in one pass: a long email address, a long run of spaces in code, and many lists one after another.
+    const timed = (cell: string) => {
+      const started = Date.now();
+      const p = plan(s, [header, ['Slow', 'slow', cell, '']]);
+      expect(Date.now() - started).toBeLessThan(2000);
+      return (p.records[0].op as { values: { summary: Array<{ type: string; items?: unknown[]; spans?: Array<{ link?: unknown }> }> } })
+        .values.summary;
+    };
+    expect(timed(`<p><a href="mailto:a@b${'.b'.repeat(50_000)}@">mail</a></p>`)).toEqual([{ type: 'p', spans: [{ text: 'mail' }] }]);
+    expect(timed(`<pre>${' '.repeat(200_000)}x</pre>`).length).toBe(1);
+    const lists = timed('<ul><li>a</li></ul>'.repeat(50_000));
+    expect([lists.length, lists[0].items?.length]).toEqual([1, 50_000]);
+  });
+
   it('holds a picture’s address beside its record, out of the entry’s values, and counts each address once', () => {
     const s = courses();
     const url = 'https://cdn.prod.website-files.com/6571d2a0/65f0-soil.jpg';
@@ -1794,20 +1861,25 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       ['E', 'e', '', 'http://192.168.1.20/e.png'],
       ['F', 'f', '', 'https://example.com/f.jpg; https://example.com/g.jpg'],
       ['G', 'g', '', 'https://nas/g.png'],
-      ['H', 'h', '', 'https://images.example.com/fit?src=https://cdn.example.com/h.jpg']
+      ['H', 'h', '', 'https://images.example.com/fit?src=https://cdn.example.com/h.jpg'],
+      ['I', 'i', '', 'https://res.example.com/w_400,h_300/fallback=one,https://cdn.example.com/i.jpg']
     ]);
     expect(p.problems).toEqual([
       'Row 2, photo: “not an address” is not a web address: it has spaces in it.',
       'Row 3, photo: “ftp://example.com/b.png” is not a web address starting with https:// or http://.',
-      'Row 4, photo: “https://ana:secret@example.com/c.png” holds a user name or password: give the picture’s public address.',
+      // Its password never shown again.
+      'Row 4, photo: its address on example.com holds a user name or password: give the picture’s public address.',
       'Row 5, photo: “http://localhost:8080/d.png” is on this computer or a private network, which pictures are never downloaded from.',
       'Row 6, photo: “http://192.168.1.20/e.png” is on this computer or a private network, which pictures are never downloaded from.',
       'Row 7, photo: it gives more than one address, and the field holds one picture.',
       'Row 8, photo: “https://nas/g.png” is on this computer or a private network, which pictures are never downloaded from.'
     ]);
     expect(p.columnProblems[3]).toBe(7);
-    // An address inside another's query is one address.
-    expect(p.problems.some((m) => m.startsWith('Row 9'))).toBe(false);
+    // An address inside another's query is one address, as is one with commas in it.
+    expect(p.records.flatMap((r) => r.pictures ?? []).map((x) => x.url)).toEqual([
+      'https://images.example.com/fit?src=https://cdn.example.com/h.jpg',
+      'https://res.example.com/w_400,h_300/fallback=one,https://cdn.example.com/i.jpg'
+    ]);
     const json = planRecordImport(
       s,
       'courses',
@@ -1879,10 +1951,19 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect([back.problems, back.updates]).toEqual([[], 0]);
   });
 
+  it('counts an entry whose only change is another picture as updated', () => {
+    const s = apply(courses(), plan(courses(), [header, ['Soil', 'soil', '', '']]));
+    const p = plan(s, [header, ['Soil', 'soil', '', 'https://example.com/new-soil.jpg']], 'update');
+    expect([p.problems, p.updates, p.unchanged, p.pictures]).toEqual([[], 1, 0, 1]);
+    expect(p.records[0].pictures).toEqual([{ field: 'photo', column: 3, url: 'https://example.com/new-soil.jpg' }]);
+  });
+
   it('refuses a file giving more pictures than one import downloads', () => {
     const s = courses();
-    const rows = Array.from({ length: 501 }, (_, i) => [`Course ${i}`, `course-${i}`, '', `https://example.com/${i}.jpg`]);
-    const p = plan(s, [header, ...rows]);
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => [`Course ${i}`, `course-${i}`, '', `https://example.com/${i}.jpg`]);
+    const most = plan(s, [header, ...rows(500)]);
+    expect([most.pictures, most.problems]).toEqual([500, []]);
+    const p = plan(s, [header, ...rows(501)]);
     expect(p.pictures).toBe(501);
     expect(p.problems).toEqual([
       'The file gives 501 pictures to download, and one import downloads at most 500: split it into smaller files.'
