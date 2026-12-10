@@ -1814,40 +1814,62 @@ describe("the site's default colour for headings and paragraphs (#5386)", () => 
   });
 
   it('holds rich text’s headings to the size their tag’s site text style gives them, its paragraphs as before', () => {
-    // A grey at 3.95:1 on white: enough for large text, not for small.
-    const s = slated();
-    s.tokens.custom.push({ id: 'color.custom-grey', label: 'Grey', group: 'color', value: '#808080' } as never);
-    const rich = (x: ProjectState) =>
-      page(
-        [
-          el('n_box', { base: { layout: 'stack', background: '#ffffff' } }, ['n_rich']),
-          text('n_rich', '', undefined, { tag: 'div', rich: true, text: [{ type: 'h3', spans: [{ text: 'Opening hours' }] }] } as never)
-        ],
-        x
+    const H2 = { type: 'h2', spans: [{ text: 'Visit us' }] };
+    const H3 = { type: 'h3', spans: [{ text: 'Opening hours' }] };
+    const P = { type: 'p', spans: [{ text: 'Fresh bread every morning' }] };
+    /**
+     * Rich text of `blocks` in a white box, each time on a site of its own: Grey is 3.95:1 on white (enough for large
+     * text, not for small), Light grey 3.36:1. `colors` and `styles` are the site's defaults by tag.
+     */
+    const rich = (
+      blocks: unknown[],
+      colors: Record<string, string>,
+      styles: Record<string, string> = {},
+      box: Record<string, unknown> = {},
+      own?: ResponsiveStyles
+    ) => {
+      const s = slated();
+      s.tokens.custom.push(
+        { id: 'color.custom-grey', label: 'Grey', group: 'color', value: '#808080' } as never,
+        { id: 'color.custom-light', label: 'Light grey', group: 'color', value: '#8c8c8c' } as never
       );
-    const grey = defaults(rich(s), { h3: 'color.custom-grey' });
-    const sized = (x: ProjectState, token: string) =>
-      apply(x, [{ type: 'token.setElementDefault', tag: 'h3', patch: { textStyle: { token } } } as unknown as EditOperation]);
-    // As the theme's rule sizes it, it may be large.
-    expect(lows(grey)).toEqual([]);
-    // The site's Small makes it small: it needs 4.5:1.
-    expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
-    // Its Heading 1 keeps it large.
-    expect(lows(sized(grey, 'text.h1'))).toEqual([]);
+      const placed = page(
+        [
+          el('n_box', { base: { layout: 'stack', background: '#ffffff', ...box } }, ['n_rich']),
+          text('n_rich', '', own, { tag: 'div', rich: true, text: blocks } as never)
+        ],
+        s
+      );
+      return apply(
+        defaults(placed, colors),
+        Object.entries(styles).map(
+          ([tag, token]) => ({ type: 'token.setElementDefault', tag, patch: { textStyle: { token } } }) as unknown as EditOperation
+        )
+      );
+    };
+    const grey = { h3: 'color.custom-grey' };
+    // As the theme's rule sizes it, a heading may be large; the site's Small makes it small, and it needs 4.5:1; its
+    // Heading 1 keeps it large.
+    expect(lows(rich([H3], grey))).toEqual([]);
+    expect(lows(rich([H3], grey, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    expect(lows(rich([H3], grey, { h3: 'text.h1' }))).toEqual([]);
+    // One small heading among large ones is enough.
+    expect(lows(rich([H2, H3], grey))).toEqual([]);
+    expect(lows(rich([H2, H3], grey, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
     // A large size set on the rich text itself doesn't reach the heading, which its own rule sizes.
-    const big = grey.pages[grey.site.homePageId].nodes.n_rich as { styles?: unknown };
-    big.styles = { base: { fontSize: '32px' } };
-    expect(lows(grey)).toEqual([]);
-    expect(lows(sized(grey, 'text.small'))).toEqual([[LOW, 'n_rich']]);
-    // Paragraphs beside it in a lighter grey (3.36:1) pass at 3:1 while the heading may be large, as rich text holding a
-    // heading did; once the heading is small, so is the rest, and they need 4.5:1 too.
-    const both = rich(s);
-    const block = both.pages[both.site.homePageId].nodes.n_rich as unknown as { text: unknown[] };
-    block.text = [{ type: 'p', spans: [{ text: 'Fresh bread every morning' }] }, ...block.text];
-    both.tokens.custom.push({ id: 'color.custom-light', label: 'Light grey', group: 'color', value: '#8c8c8c' } as never);
-    const mixed = defaults(both, { h3: 'color.custom-grey', p: 'color.custom-light' });
-    expect(lows(mixed)).toEqual([]);
-    expect(lows(sized(mixed, 'text.small'))).toEqual([[LOW, 'n_rich']]);
+    const big = { base: { fontSize: '32px' } };
+    expect(lows(rich([H3], grey, {}, {}, big))).toEqual([]);
+    expect(lows(rich([H3], grey, { h3: 'text.small' }, {}, big))).toEqual([[LOW, 'n_rich']]);
+    // Paragraphs beside it in Light grey pass at 3:1 while the heading may be large, as rich text holding a heading did;
+    // once the heading is small, so is the rest, and they need 4.5:1 too.
+    const mixed = { h3: 'color.custom-grey', p: 'color.custom-light' };
+    expect(lows(rich([P, H3], mixed))).toEqual([]);
+    expect(lows(rich([P, H3], mixed, { h3: 'text.small' }))).toEqual([[LOW, 'n_rich']]);
+    // Paragraphs alone in a box set at 32px are large, until the site's style for paragraphs, which the site's rule gives
+    // the rich text itself, makes them small.
+    const prose = { p: 'color.custom-grey' };
+    expect(lows(rich([P], prose, {}, { fontSize: '32px' }))).toEqual([]);
+    expect(lows(rich([P], prose, { p: 'text.small' }, { fontSize: '32px' }))).toEqual([[LOW, 'n_rich']]);
   });
 
   it('measures a heading with no text style of its own at the size of its tag’s site text style', () => {

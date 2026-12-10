@@ -907,10 +907,9 @@ function treeContrast(
     const surfaceRule = strongest(design?.surface?.lookup(ownClasses, design.around), surfaceRules.lookup(ownClasses));
     const inkTag = rich ? 'p' : typeof tag === 'string' && INK_TAGS.has(tag) ? tag : undefined;
     const inkUnknown = linked && !acts;
-    // The text style the site gives its tag, where nothing of its own sets one: a shipped section's stylesheet sizes its
-    // text by rules this doesn't read, and rich text's paragraphs are not sized by it here.
-    const typed =
-      !rich && !inkUnknown && design?.authored === undefined && typeof tag === 'string' && INK_TAGS.has(tag) ? typeOf.get(tag) : undefined;
+    // The text style the site gives its tag, where nothing of its own sets one (rich text's paragraphs', which the site's
+    // rule gives the rich text itself): a shipped section's stylesheet sizes its text by rules this doesn't read.
+    const typed = !inkUnknown && design?.authored === undefined && inkTag !== undefined ? typeOf.get(inkTag) : undefined;
     /** What the author's layers set at each size, where a shipped section's own rules come before them. */
     const mine = design?.authored ? cascadeStyles(layers.slice(design.authored)) : undefined;
     const picked = (size: Size, prop: string) => !mine || (mine[size] ?? {})[prop] !== undefined;
