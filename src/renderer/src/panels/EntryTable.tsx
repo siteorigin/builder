@@ -168,8 +168,8 @@ export function EntryTable({
   };
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   const tokens = useRef(0);
-  /** The edit Escape last put back: a save of it still trying again stops. */
-  const putBack = useRef(0);
+  /** The edits Escape put back: a save of one still trying again stops. */
+  const putBack = useRef(new Set<number>());
   const live = useRef(true);
   /** A change the author made that the table let go of unsaved, said with why: nothing typed goes without a word. */
   const lost = (ed: Editing, reason?: string) => {
@@ -177,7 +177,10 @@ export function EntryTable({
     const title = entryOf(ed.entryId)?.title;
     const what = `Your change to ${label}${title ? ` for “${title}”` : ''} wasn’t saved`;
     const why = reason && reason !== NOT_SAVED ? reason.split(/(?<=\.)\s/)[0] : '';
-    toast(why ? `${what}: ${why}` : `${what}.`, 'error');
+    const said = why ? `${what}: ${why}` : `${what}.`;
+    toast(said, 'error');
+    // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
+    if (isSettling()) reportRefused(said);
   };
   const inputOf = (ed: Editing) => (grid.find((c) => c?.key === ed.column)?.editor === 'boolean' ? ed.value === 'true' : ed.value);
   // Gone with a change open (the view changed, the find left no rows, the list closed): saved as leaving it would, and
@@ -276,11 +279,15 @@ export function EntryTable({
       );
     };
     follow();
+    // The question held open as a draft of its own while it waits, so leaving asks first, the table gone or not.
+    const asking = `${draftKey}:asking`;
     const ask = async (q: Parameters<typeof confirmDialog>[0]) => {
       release();
+      markDraft(asking, true, 'A question about publishing is waiting for your answer.');
       try {
         return await confirmDialog(q);
       } finally {
+        markDraft(asking, false);
         follow();
       }
     };
@@ -302,7 +309,8 @@ export function EntryTable({
       // Gone with the table, a save still goes on (the author left the cell to save it); put back, it stops.
       if (!wanted()) return { done: false };
       const s = getState().snapshot;
-      if (!s || s.workspaceKey !== opening) return { done: false };
+      // The project closed or changed meanwhile (a live session ended): not saved, and said so.
+      if (!s || s.workspaceKey !== opening) return { done: false, reason: NOT_SAVED };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
       if (!plan.ok) {
         if (plan.gone) toast(plan.reason, 'error');
@@ -390,11 +398,13 @@ export function EntryTable({
     const unchanged = ed.value === ed.initial && !ed.error;
     if (!unchanged) {
       setEditing({ ...ed, busy: true, error: undefined });
-      const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => putBack.current !== ed.token);
+      const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => !putBack.current.has(ed.token));
       // Its editor gone meanwhile (another cell taken up, the table closed): a refusal is said, as nowhere keeps it.
       if (!live.current || editingRef.current?.token !== ed.token) return void (r.reason && lost(ed, r.reason));
       if (r.reason) {
-        // Refused, its value kept to correct; changed meanwhile, saving again (Enter, Tab) replaces what it holds now.
+        // Refused, its value kept to correct; changed meanwhile, saving again (Enter, Tab) replaces what it holds now. Left
+        // while it was saving, it is put aside as a blur would.
+        const gone = away || !document.activeElement?.closest('[data-editor]');
         const kept = {
           ...ed,
           busy: false,
@@ -402,7 +412,7 @@ export function EntryTable({
           from: r.conflict ? r.conflict.now : ed.from,
           conflicted: !!r.conflict || ed.conflicted
         };
-        return away ? putAside(kept, r.reason) : setEditing(kept);
+        return gone ? putAside(kept, r.reason) : setEditing(kept);
       }
     }
     setEditing(null);
@@ -423,7 +433,11 @@ export function EntryTable({
       setEditing({ ...ed, busy: false, error: reason });
       const col = grid.findIndex((c) => c?.key === ed.column);
       reportRefused(reason, draftKey, {
-        focus: () => focusCell(ed.entryId, col),
+        focus: () => {
+          const input = rowsApi.current?.reveal(ed.entryId)?.querySelector<HTMLElement>(`:scope > [data-col="${col}"] [data-editor]`);
+          if (input) input.focus();
+          else focusCell(ed.entryId, col);
+        },
         get isConnected() {
           return live.current && editingRef.current?.token === ed.token;
         }
@@ -436,7 +450,7 @@ export function EntryTable({
   const cancel = () => {
     const ed = editingRef.current;
     if (!ed) return;
-    putBack.current = ed.token;
+    putBack.current.add(ed.token);
     setEditing(null);
     const col = grid.findIndex((c) => c?.key === ed.column);
     requestAnimationFrame(() => land(ed.entryId, col, ed.entryId));

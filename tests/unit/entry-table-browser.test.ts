@@ -34,6 +34,7 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
+  `import { settleEdits } from ${src('renderer/src/lib/leave')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let root = null;',
@@ -63,7 +64,9 @@ const ENTRY = [
   '  post: () => useStore.getState().post?.entryId ?? null,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
-  "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text)",
+  "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text),",
+  // What saving the project (Cmd+S) says could not be saved, the field typed in left as a save leaves it.
+  '  settle: async () => { const r = await settleEdits(); r.finish(); return r.problems; }',
   '};'
 ].join('\n');
 
@@ -349,6 +352,10 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.type('many');
     await page.keyboard.press('Enter');
     await expect.poll(() => cell(second, years).locator('[role="alert"]').count()).toBe(1);
+    expect(await so('drafts')).toBe(1);
+    // Saving the project says it wasn't saved, and keeps it open to correct.
+    expect(await so<string[]>('settle')).toHaveLength(1);
+    expect(await cell(second, years).locator('input').inputValue()).toBe('many');
     expect(await so('drafts')).toBe(1);
     await page.getByRole('radio', { name: 'List' }).click();
     await expect.poll(() => grid().count()).toBe(0);
