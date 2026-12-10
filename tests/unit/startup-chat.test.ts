@@ -395,6 +395,35 @@ describe('a startup chat run', () => {
     expect(last).toMatchObject({ type: 'answer', message: { text: 'It looks calm and orderly.' } });
   });
 
+  it('sends every picture again while the request fits its share of the window, then the latest alone', async () => {
+    // Pictures of about 5,300 tokens each: a 20,000-token window takes one beside the instructions and tools, not two.
+    const big: ToolImage = { mediaType: 'image/jpeg', data: 'AAAA', width: 2000, height: 2000, bytes: 3 };
+    const looking: StartupChatTool = {
+      definition: { name: 'inspect_cover', description: 'Look at a kit’s cover.', parameters: { type: 'object', properties: {} } },
+      vision: true,
+      run: async () => ({ ok: true, content: { picture: { attached: true, width: 2000, height: 2000 } }, image: big })
+    };
+    const replies = () => [calls('', ['inspect_cover', {}]), calls('', ['inspect_cover', {}]), said('The second is calmer.')];
+    const pictures = (req: CanonicalModelRequest) => req.items.filter((i) => i.kind === 'tool_result' && i.image).length;
+
+    const small = new FakeAdapter(replies(), { vision: true, contextWindowTokens: 20_000 });
+    const h = harness({ bundled: { adapter: small, state: 'ready' }, tools: [looking] });
+    await h.ended(await started(h.chat, 'Compare two'));
+    expect(small.requests.map(pictures)).toEqual([0, 1, 1]);
+    const [first, second] = small.requests[2].items.filter((i) => i.kind === 'tool_result');
+    expect(first).not.toHaveProperty('image');
+    expect(JSON.parse(first.kind === 'tool_result' ? first.content : '{}').picture).toEqual({
+      attached: false,
+      why: expect.stringMatching(/context window/)
+    });
+    expect(second).toMatchObject({ image: big });
+
+    const roomy = new FakeAdapter(replies(), { vision: true, contextWindowTokens: 200_000 });
+    const r = harness({ bundled: { adapter: roomy, state: 'ready' }, tools: [looking] });
+    await r.ended(await started(r.chat, 'Compare two'));
+    expect(roomy.requests.map(pictures)).toEqual([0, 1, 2]);
+  });
+
   it('registers a scoped tool once, refusing a name already taken', () => {
     const h = harness();
     const tool: StartupChatTool = {

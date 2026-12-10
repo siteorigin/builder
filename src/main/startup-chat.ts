@@ -1,5 +1,5 @@
 import type { DesignInventory, RecommendedDesign } from '@catalogue/design-inventory';
-import { estimateRequestTokens } from '@agent/budget';
+import { dropPicture, estimateRequestTokens } from '@agent/budget';
 import { serializeResult, toolError, type ToolOutcome, type UnrevisedResult } from '@agent/result';
 import {
   runStartupDesignTool,
@@ -81,6 +81,7 @@ const LIMIT = 'The model kept searching without answering. Try describing the si
 const LAST_STEP = 'Answer the author now, without calling a tool: this is the last reply this answer may take.';
 const TOOLS_SPENT =
   'No more tool calls in this answer. Answer the author now with what the tools returned, and recommend designs only with recommend_designs results you already have.';
+const PICTURE_LEFT_OUT = 'Left out so the request fits the model’s context window: go by what you saw of it before.';
 
 const STOPPED_MESSAGE: Record<StartupChatStopReason, string> = {
   user: 'Stopped.',
@@ -295,6 +296,14 @@ export function createStartupChat(deps: StartupChatDeps) {
         stableTools: tools.length,
         stableSystem: STARTUP_SYSTEM_PROMPT.length
       };
+      // Every picture a tool gave goes again with each request while it fits its share of the window: a model comparing
+      // covers sees them side by side. Past that the oldest are left out first, each result saying so, and the latest
+      // always goes, as it was asked for to be looked at now.
+      const pictured = items.filter((i) => i.kind === 'tool_result' && !!i.image);
+      for (const item of pictured.slice(0, -1)) {
+        if (estimateRequestTokens(request.system, tools, items, constrained, !!caps.sharedSchemas) <= room) break;
+        dropPicture(item, PICTURE_LEFT_OUT);
+      }
       let done: Extract<ModelEvent, { type: 'done' }> | null = null;
       let failed: Extract<ModelEvent, { type: 'error' }> | null = null;
       // A step's text follows the last step's, as the answer will.
