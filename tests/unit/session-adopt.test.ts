@@ -4,7 +4,7 @@
  * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord } from '@shared/types';
@@ -209,6 +209,7 @@ describe('adopting a design variation (#5177)', () => {
     expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
     expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CANVAS_ELSEWHERE });
     owner.branchOwner = 'c_a';
+    expect(await s.reviewVariation('c_a', 'c_a')).toEqual({ ok: false, message: 'That design is the one on the canvas.' });
     // A stamp naming the open conversation as the one adopted from, which no review issues.
     expect(
       await s.adoptVariation({ ...r.stamp, conversationId: 'c_a', head: heads(dir).c_a.head! }, { tokens: ['color.brand'] }, 'A')
@@ -226,6 +227,8 @@ describe('adopting a design variation (#5177)', () => {
     expect(variationStamp({ ...stamp, head: 'not-a-state' })).toBeNull();
     expect(variationStamp({ ...stamp, conversationId: '../c_b' })).toBeNull();
     expect(variationStamp({ ...stamp, revision: -1 })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: 1.5 })).toBeNull();
+    expect(variationStamp({ ...stamp, into: '../c_a' })).toBeNull();
     expect(variationStamp(null)).toBeNull();
   });
 
@@ -244,6 +247,12 @@ describe('adopting a design variation (#5177)', () => {
     });
     expect(await s.checkVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { pages: [home] }, 'Shore')).toMatchObject({
       stale: true
+    });
+    // Its image's file gone from the project folder since: the same ticks can't be applied now.
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toEqual({
+      ok: false,
+      message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.'
     });
     expect({ revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length }).toEqual(before);
     expect(s.state.assets.assets.a_shore).toBeUndefined();
@@ -266,5 +275,64 @@ describe('adopting a design variation (#5177)', () => {
     const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore');
     expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
     expect(s.state.pages[home].rootIds).not.toContain('n_shore');
+  });
+
+  it('refuses a section whose image is reached through a link, which is never exported', async () => {
+    const { dir, s, home } = await variations();
+    const gone = { ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' };
+    const pick = { sections: [{ pageId: home, sectionId: 'n_shore' }] };
+    // The file a link to another.
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    symlinkSync(join(dir, 'static/assets', FILES[0]), join(dir, 'static/assets', FILES[1]));
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toEqual(gone);
+    // The folder it is in a link to another folder of the project.
+    rmSync(join(dir, 'static/assets'), { recursive: true });
+    mkdirSync(join(dir, 'kept'));
+    for (const f of FILES) writeFileSync(join(dir, 'kept', f), Buffer.alloc(1000, 1));
+    symlinkSync(join(dir, 'kept'), join(dir, 'static/assets'));
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toEqual(gone);
+  });
+
+  it('refuses a pick that leaves a link going to a section the page no longer has, as the pages render', async () => {
+    const { dir, s, home } = await variations();
+    const about = s.state.site.pageOrder.find((id) => id !== home)!;
+    const on = (id: string) => ({ kind: 'page' as const, id });
+    // In c_c, another page has a Team section, and the shore section's button goes to it.
+    await checkout(s, 'c_c');
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'node.insert', owner: on(about), parentId: null, newNodeId: 'n_team', componentId: 'layout.section' },
+            { type: 'node.setContent', owner: on(about), nodeId: 'n_team', field: 'anchor', value: 'team' },
+            { type: 'node.insert', owner: on(home), parentId: 'n_shore', slot: 'content', newNodeId: 'n_golink', primitive: 'button' },
+            {
+              type: 'node.setContent',
+              owner: on(home),
+              nodeId: 'n_golink',
+              field: 'link',
+              value: { type: 'page', target: about, anchor: 'team' }
+            }
+          ]
+        },
+        { label: 'Team link' }
+      )
+    );
+    await checkout(s, 'c_a');
+    const r = await review(s, 'c_c');
+    const before = { revision: s.revision, heads: heads(dir) };
+    const shore = { pageId: home, sectionId: 'n_shore' };
+    const refused = await s.adoptVariation(r.stamp, { sections: [shore] }, 'Shore');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(
+      new RegExp(
+        `link in the “${s.state.pages[home].title}” page would go to “#team” on the “${s.state.pages[about].title}” page, which would have no section with that ID\\. Pick the section with that ID as well, or leave out the change that takes it away\\.$`
+      )
+    );
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    // With the section it goes to, the link has somewhere to go.
+    const both = await s.adoptVariation(r.stamp, { sections: [shore, { pageId: about, sectionId: 'n_team' }] }, 'Shore');
+    expect(both).toMatchObject({ ok: true });
+    expect(s.state.pages[about].rootIds).toContain('n_team');
   });
 });

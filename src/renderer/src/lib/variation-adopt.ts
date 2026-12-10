@@ -147,13 +147,14 @@ export function pickedCount(picks: Picks): number {
 }
 
 /** Only what the review still lists: a tick on something it no longer offers is let go. */
-export function keptPicks(picks: Picks, rows: { styles: StyleGroup[]; pages: PageRow[] }): Picks {
-  const tokens = new Set(rows.styles.flatMap((g) => g.styles.map((s) => s.id)));
+export function keptPicks(picks: Picks, rows: { styles: StyleGroup[]; pages: PageRow[] }, otherTheme = false): Picks {
+  // A branch on another theme offers no styles to pick: one ticked before it changed theme can't stay ticked.
+  const tokens = new Set(otherTheme ? [] : rows.styles.flatMap((g) => g.styles.map((s) => s.id)));
   const pages = new Set(rows.pages.map((r) => r.page.id));
   const sections = new Set(rows.pages.flatMap((r) => r.sections.map((s) => sectionKey(r.page.id, s.id))));
   return {
     tokens: new Set([...picks.tokens].filter((id) => tokens.has(id))),
-    colorScheme: picks.colorScheme && rows.styles.some((g) => !!g.colorScheme),
+    colorScheme: picks.colorScheme && !otherTheme && rows.styles.some((g) => !!g.colorScheme),
     pages: new Set([...picks.pages].filter((id) => pages.has(id))),
     sections: new Set([...picks.sections].filter((k) => sections.has(k)))
   };

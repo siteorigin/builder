@@ -10,15 +10,15 @@
  * the same ID but different (a component changed in either design, an image replaced) is never overwritten, since
  * everything else of the site that uses it would change too: the item is refused, saying why.
  */
-import type { AssetRecord, ComponentDefinition, GraphNode, OwnerRef, PageDoc, ProjectState, TokenDef, TokensDoc } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, GraphNode, PageDoc, ProjectState, TokenDef, TokensDoc } from '@shared/types';
 import { otherThemeRefusal, type VariationPick } from '@shared/variation-adopt';
 import { sameValue } from '@shared/same';
 import { findEntry } from '@shared/collections';
 import { fontStackEntries, isGenericEntry, projectFontFamilies, stackEntryName } from '@shared/fonts';
 import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
-import { findTokenRefs, tokenVarIndex, type TokenVarTarget } from '@shared/token-refs';
+import { tokenVarIndex, type TokenVarTarget } from '@shared/token-refs';
 import { defFile } from '@shared/component-paths';
-import { anchorsInUse, fail, subtreeIds } from './tree';
+import { fail, subtreeIds } from './tree';
 import { clone } from './install';
 import { isDocumentLink, own } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
@@ -26,7 +26,7 @@ import { codeImports } from './code-imports';
 import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
 import { settleTranslationReview } from './translation-review';
 import { placePage } from './page-place';
-import { effectiveTokens } from './effective-tokens';
+import { effectiveTokens, siteTokens } from './effective-tokens';
 import { literalTokenUses } from './tokens';
 
 /** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
@@ -93,7 +93,8 @@ export function adoptPicked(
   const next = clone(current);
   const picked = new Set<string>(pick.tokens ?? []);
   const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>() };
-  const shown = effectiveTokens(source);
+  // As the variation shows its styles: those left at its theme's value as the release it was made with had them.
+  const shown = opts.themeTokens ? siteTokens(source.site.themeId, source.tokens, 'light', opts.themeTokens) : effectiveTokens(source);
   const ctx: Ctx = {
     current,
     source,
@@ -102,6 +103,7 @@ export function adoptPicked(
     carried,
     picked,
     used: new Set(),
+    removed: [],
     shown: new Map(shown.map((t) => [t.id, t.value])),
     vars: tokenVarIndex(shown),
     themeTokens: opts.themeTokens
@@ -120,11 +122,12 @@ export function adoptPicked(
       const to = mode === 'system' || mode === 'toggle' ? mode : 'single';
       const dark = source.tokens.darkOverrides;
       if (to !== 'single' && !darkOn(current) && record(dark)) {
-        // Turned on here, the dark palette is the variation's as it shows it, never one made from this site's colours.
+        // Turned on here, the dark palette is the variation's as it shows it, never one made from this site's colours:
+        // with the site's own colours it gives a dark colour to, and those its dark colours link to.
         next.tokens.colorSchemeMode = to;
         next.tokens.darkOverrides = clone(dark);
         delete next.tokens.darkPending;
-        carryMissingStyles(ctx, Object.values(dark));
+        carryMissingStyles(ctx, Object.values(dark), Object.keys(dark));
       } else tokenSetColorScheme(next, { type: 'token.setColorScheme', mode: to });
     }
   }
@@ -144,7 +147,7 @@ export function adoptPicked(
     placePage(next, pageId, page, was);
     // Its search and sharing settings name media too, as the library counts its uses (engine/asset-places.ts).
     const sharing = typeof page.seo?.socialImage === 'string' ? [page.seo.socialImage] : [];
-    items.push({ label: pageName(page), nodes: Object.values(page.nodes), page: pageId, extra: [page.seo], assets: sharing });
+    items.push({ label: pageName(page), nodes: Object.values(page.nodes), extra: [page.seo], assets: sharing });
   }
   // Every page picked is in before their languages are compared: two that swap languages are each other's.
   for (const pageId of pages) {
@@ -166,6 +169,12 @@ export function adoptPicked(
   // What they need, then the styles' own needs, which those may have added to.
   for (const item of items) bringNeeds(ctx, item);
   for (const id of [...picked, ...carried.tokens]) takeFonts(ctx, id);
+  // A style of the site's own taken away, never from under CSS text that still names its variable once all is in.
+  for (const { id, label } of ctx.removed) {
+    const literal = literalTokenUses(next, id);
+    if (literal.length)
+      fail(`${quoted(from)} has no ${quoted(label)} style, and here it is written into ${literal.join(', ')}. Change those first.`);
+  }
   assertNoTokenCycles(next);
   return {
     state: next,
@@ -175,13 +184,12 @@ export function adoptPicked(
 }
 
 /**
- * A picked page or section: its name, its nodes, the page they are on, what else of it may name media or styles, and
- * library items it names by ID alone (a page's sharing image).
+ * A picked page or section: its name, its nodes, what else of it may name media or styles, and library items it names
+ * by ID alone (a page's sharing image).
  */
 interface Item {
   label: string;
   nodes: GraphNode[];
-  page: string;
   extra?: unknown[];
   assets?: string[];
 }
@@ -197,6 +205,8 @@ interface Ctx {
   picked: ReadonlySet<string>;
   /** The library media the picked items use, whether the site had them already or they came with the items. */
   used: Set<string>;
+  /** The site's own styles taken away, as the variation has none of them. */
+  removed: Array<{ id: string; label: string }>;
   /** Each style's value as the variation shows it, theme defaults included. */
   shown: ReadonlyMap<string, TokenDef['value']>;
   /** The CSS variables the variation's styles write, back to the style (`var(--so-color-brand)`). */
@@ -231,23 +241,20 @@ function takeToken(ctx: Ctx, id: string) {
     if (at >= 0) t.custom[at] = clone(src.custom);
     else t.custom.push(clone(src.custom));
   } else if (at >= 0) {
-    // Taken away as the variation has none of it, never from under CSS text that names its variable.
-    const literal = literalTokenUses(next, id);
-    if (literal.length)
-      fail(
-        `${quoted(ctx.from)} has no ${quoted(t.custom[at].label)} style, and here it is written into ${literal.join(', ')}. Change those first.`
-      );
+    // Taken away as the variation has none of it: what CSS text still names it is checked once everything is in.
+    ctx.removed.push({ id, label: t.custom[at].label });
     t.custom.splice(at, 1);
   }
   if (!record(t.overrides)) t.overrides = {};
   if (src.override !== undefined) t.overrides[id] = clone(src.override);
   else delete t.overrides[id];
   // Left at its theme's value in a release of the theme this site doesn't have: set here as the variation shows it.
-  const stored = !src.custom && src.override === undefined ? ctx.themeTokens?.find((d) => d.id === id) : undefined;
-  const here = stored && effectiveTokens(next).find((d) => d.id === id);
-  if (stored && here && !sameValue(stored.value, here.value)) t.overrides[id] = clone(stored.value);
-  // A dark colour only where the variation keeps a dark palette: one without leaves the site's dark palette as it is.
-  if (record(source.tokens.darkOverrides)) {
+  const archived = archivedValue(ctx, id, src);
+  if (archived !== undefined) t.overrides[id] = clone(archived);
+  // A dark colour only where the variation shows a dark palette: one without (a dark record it keeps while its palette
+  // is off included) leaves the site's dark colour as it is, as the list of changes shows only the light one.
+  const dark = darkOn(source) ? src.dark : undefined;
+  if (darkOn(source) && record(source.tokens.darkOverrides)) {
     if (src.dark !== undefined) {
       // Never made here: it waits, as an imported component's dark colours do, for the palette to be turned on.
       if (!record(t.darkOverrides)) {
@@ -257,7 +264,18 @@ function takeToken(ctx: Ctx, id: string) {
       t.darkOverrides[id] = clone(src.dark);
     } else if (now.dark !== undefined && record(t.darkOverrides)) delete t.darkOverrides[id];
   }
-  followLinks(ctx, [src.custom?.value, src.override ?? ctx.shown.get(id), src.dark], new Set([id]));
+  followLinks(ctx, [src.custom?.value, src.override ?? ctx.shown.get(id), dark], new Set([id]));
+}
+
+/**
+ * The value the variation shows for style `id` (whose entry there is `src`) when it leaves it at its theme's value as a
+ * release this site doesn't have gave it, and that differs from this site's: undefined otherwise.
+ */
+function archivedValue(ctx: Ctx, id: string, src: ReturnType<typeof tokenEntry>): TokenDef['value'] | undefined {
+  if (src.custom || src.override !== undefined) return undefined;
+  const stored = ctx.themeTokens?.find((d) => d.id === id);
+  const here = stored && effectiveTokens(ctx.next).find((d) => d.id === id);
+  return stored && here && !sameValue(stored.value, here.value) ? stored.value : undefined;
 }
 
 /**
@@ -270,8 +288,11 @@ function followLinks(ctx: Ctx, values: unknown[], seen: Set<string>) {
     seen.add(linked);
     if (ctx.picked.has(linked) || ctx.carried.tokens.has(linked)) continue;
     const src = tokenEntry(ctx.source.tokens, linked);
-    if (sameValue(src, tokenEntry(ctx.next.tokens, linked))) {
-      followLinks(ctx, [src.custom?.value, src.override ?? ctx.shown.get(linked), src.dark], seen);
+    const now = tokenEntry(ctx.next.tokens, linked);
+    // The same here, its dark colour aside where the variation shows none, and its theme's value the same too.
+    const same = darkOn(ctx.source) ? sameValue(src, now) : sameValue({ ...src, dark: undefined }, { ...now, dark: undefined });
+    if (same && archivedValue(ctx, linked, src) === undefined) {
+      followLinks(ctx, [src.custom?.value, src.override ?? ctx.shown.get(linked), darkOn(ctx.source) ? src.dark : undefined], seen);
       continue;
     }
     ctx.carried.tokens.add(linked);
@@ -279,9 +300,9 @@ function followLinks(ctx: Ctx, values: unknown[], seen: Set<string>) {
   }
 }
 
-/** The site's own styles `values` name that the site lacks: each comes as the variation has it. */
-function carryMissingStyles(ctx: Ctx, values: unknown[]) {
-  for (const ref of tokenRefs(ctx, values)) {
+/** The site's own styles `values` name, and those `ids` are, that the site lacks: each comes as the variation has it. */
+function carryMissingStyles(ctx: Ctx, values: unknown[], ids: Iterable<string> = []) {
+  for (const ref of new Set([...tokenRefs(ctx, values), ...ids])) {
     if (ctx.picked.has(ref) || ctx.carried.tokens.has(ref)) continue;
     if (!tokenEntry(ctx.source.tokens, ref).custom || tokenEntry(ctx.next.tokens, ref).custom) continue;
     ctx.carried.tokens.add(ref);
@@ -297,7 +318,11 @@ function tokenRefs(ctx: Pick<Ctx, 'vars'>, values: unknown[]): Set<string> {
   const out = new Set<string>();
   const walk = (v: unknown) => {
     if (typeof v === 'string') {
-      if (v.includes('var(')) for (const r of findTokenRefs(v, ctx.vars)) out.add(r.id);
+      // As CSS reads it: the function's name in any case, with or without a fallback (as literalTokenUses finds them).
+      for (const m of v.matchAll(CSS_VAR_RE)) {
+        const target = ctx.vars.get(m[1]);
+        if (target) out.add(target.id);
+      }
       return;
     }
     if (Array.isArray(v)) return v.forEach(walk);
@@ -308,6 +333,9 @@ function tokenRefs(ctx: Pick<Ctx, 'vars'>, values: unknown[]): Set<string> {
   values.forEach(walk);
   return out;
 }
+
+/** A variable CSS text reads, by its name: `var(--so-color-brand)`, `VAR(--so-color-brand, red)`. */
+const CSS_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*[,)]/gi;
 
 /**
  * The project fonts (uploaded font files) the variation's style `id` names that the site has no family of: their
@@ -329,10 +357,15 @@ function takeFonts(ctx: Ctx, id: string) {
   // By face: a family the site has may lack the weight, style or characters a picked style uses.
   const faceKey = (a: AssetRecord) =>
     `${a.font?.family.toLowerCase()}|${a.font?.weight}|${a.font?.style}|${a.fontSource?.unicodeRange ?? ''}`;
-  const have = new Set(projectFontFamilies(next).flatMap((f) => f.faces.map(faceKey)));
+  const have = new Map(projectFontFamilies(next).flatMap((f) => f.faces.map((face) => [faceKey(face), face.id] as const)));
   for (const family of projectFontFamilies(source)) {
     if (!names.has(family.family.toLowerCase())) continue;
-    for (const face of family.faces) if (!have.has(faceKey(face))) takeAsset(ctx, face.id);
+    for (const face of family.faces) {
+      const mine = have.get(faceKey(face));
+      // The site's own face of it is used as it is: its file must be there all the same.
+      if (mine !== undefined) ctx.used.add(mine);
+      else takeAsset(ctx, face.id);
+    }
   }
 }
 
@@ -363,7 +396,7 @@ function takeSections(ctx: Ctx, pageId: string, ids: ReadonlySet<string>): Item[
           `${quoted(label)} can’t be brought on its own: part of it is in another section of ${quoted(pageName(page))} here. Pick the whole page instead.`
         );
     const nodes = inside.map((n) => (page.nodes[n] = clone(src.nodes[n])));
-    brought.push({ label, nodes, page: pageId });
+    brought.push({ label, nodes });
     if (page.rootIds.includes(id)) continue;
     // After the nearest section before it in the variation that this page has, else before the nearest after it, else
     // at its place in the variation as far as this page goes.
@@ -397,7 +430,7 @@ function sectionName(node: GraphNode, s: ProjectState): string {
  * they show or link to, and the site's own styles they use; refused when the site lacks a page, collection or entry
  * they link to, or has a component or medium of the same ID but different.
  */
-function bringNeeds(ctx: Ctx, { label: item, nodes, page, extra = [], assets = [] }: Item) {
+function bringNeeds(ctx: Ctx, { label: item, nodes, extra = [], assets = [] }: Item) {
   const { source, from } = ctx;
   ctx.item = item;
   const defs = new Set<string>();
@@ -431,7 +464,7 @@ function bringNeeds(ctx: Ctx, { label: item, nodes, page, extra = [], assets = [
   for (const id of assets) takeAsset(ctx, id);
 
   for (const n of visit) {
-    walkRefs(ctx, n, nodes.includes(n) ? page : undefined);
+    walkRefs(ctx, n);
     iconTokenPlaces(n, (assetId) => takeAsset(ctx, assetId), source);
   }
   for (const v of settings) walkRefs(ctx, v);
@@ -478,17 +511,12 @@ function takeAsset(ctx: Ctx, id: string) {
 }
 
 /**
- * The media, pages, collections, entries and anchors `v` names (a node, or settings), each the site must have. `page`
- * is the page a node is on, whose anchors its in-page links jump to.
+ * The media, pages, collections and entries `v` names (a node, or settings), each the site must have. A link to a
+ * section is checked by the session, on the pages as they render (missingSectionLinks).
  */
-function walkRefs(ctx: Ctx, v: unknown, page?: string) {
+function walkRefs(ctx: Ctx, v: unknown) {
   const { source, next } = ctx;
   const item = quoted(ctx.item ?? ctx.from);
-  /** An anchor `owner` has in the variation and lacks here: a jump to it would go nowhere. */
-  const lost = (owner: OwnerRef, anchor: unknown) => {
-    const id = typeof anchor === 'string' ? anchor.replace(/^#/, '') : '';
-    return !!id && anchorsInUse(source, owner).has(id) && !anchorsInUse(next, owner).has(id) ? id : null;
-  };
   const walk = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!record(v)) return;
@@ -500,17 +528,6 @@ function walkRefs(ctx: Ctx, v: unknown, page?: string) {
       fail(
         `${item} links to ${title ? `the ${quoted(pageName(title))} page` : 'a page'}, which this site doesn’t have. Pick that page too.`
       );
-    }
-    if (o.type === 'page' && typeof o.target === 'string') {
-      const anchor = lost({ kind: 'page', id: o.target }, o.anchor);
-      if (anchor)
-        fail(
-          `${item} links to “#${anchor}” on the ${quoted(pageName(next.pages[o.target]))} page, which this site’s page doesn’t have. Pick that section too.`
-        );
-    }
-    if (o.type === 'anchor' && page) {
-      const anchor = lost({ kind: 'page', id: page }, o.target);
-      if (anchor) fail(`${item} jumps to “#${anchor}”, which isn’t on this site’s page. Pick that section too.`);
     }
     if (o.type === 'collection' && typeof o.target === 'string' && !own(next.collections ?? {}, o.target))
       fail(`${item} links to a collection this site doesn’t have, so it can’t be brought on its own. Apply the whole design instead.`);

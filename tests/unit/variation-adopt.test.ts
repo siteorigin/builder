@@ -51,7 +51,15 @@ const DIFF: DesignDiff = {
         { id: 'n_new', label: 'Pricing', change: 'added', index: 1, components: [], edits: 0 },
         { id: 'n_moved', label: 'Footer note', change: 'moved', index: 2, components: [], edits: 0 },
         { id: 'n_gone', label: 'Banner', change: 'removed', index: 3, components: [], edits: 0 },
-        { id: 'n_shifted', label: 'Testimonials', change: 'moved', index: 4, components: [], edits: 3 }
+        { id: 'n_shifted', label: 'Testimonials', change: 'moved', index: 4, components: [], edits: 3 },
+        {
+          id: 'n_restyled',
+          label: 'Team',
+          change: 'moved',
+          index: 5,
+          components: [{ id: 'n_card', label: 'Card', definitionId: 'c_card', change: 'modified' }],
+          edits: 0
+        }
       ]
     },
     { id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] },
@@ -80,7 +88,7 @@ describe('choosing changes from a variation (#5177)', () => {
     // offered, and one it removed is listed as going with the whole page alone.
     const rows = adoptRows(DIFF);
     expect(rows.pages.map((r) => [r.page.id, r.sections.map((s) => s.id), r.removed.map((s) => s.id)])).toEqual([
-      ['p_home', ['n_hero', 'n_new', 'n_shifted'], ['n_gone']],
+      ['p_home', ['n_hero', 'n_new', 'n_shifted', 'n_restyled'], ['n_gone']],
       ['p_faq', [], []]
     ]);
   });
@@ -102,6 +110,12 @@ describe('choosing changes from a variation (#5177)', () => {
       }
     };
     expect(adoptRows(darkOnly).styles[0].styles).toEqual([]);
+    // Turned off in the variation, the same.
+    const off = adoptRows({ ...DIFF, colorScheme: { before: 'system', after: 'single' } }).styles[0];
+    expect(off.styles.map((s) => [s.id, s.changes.map((c) => c.scheme ?? 'light')])).toEqual([
+      ['color.brand', ['light']],
+      ['color.accent', ['light']]
+    ]);
   });
 
   it('ticks a kind of style whole, palettes included, and clears it when it was all ticked', () => {
@@ -135,6 +149,11 @@ describe('choosing changes from a variation (#5177)', () => {
     picks = toggleSection(togglePage(picks, 'p_faq'), 'p_home', 'n_new');
     const smaller: DesignDiff = { ...DIFF, colorScheme: undefined, tokens: { ...DIFF.tokens, color: [] }, pages: [DIFF.pages[0]] };
     expect(pickOf(keptPicks({ ...picks, colorScheme: true }, adoptRows(smaller)))).toEqual({
+      sections: [{ pageId: 'p_home', sectionId: 'n_new' }]
+    });
+    // A review that finds the branch on another theme now lets go of every style ticked, palettes included.
+    expect(pickOf(keptPicks({ ...picks, colorScheme: true }, adoptRows(DIFF), true))).toEqual({
+      pages: ['p_faq'],
       sections: [{ pageId: 'p_home', sectionId: 'n_new' }]
     });
   });

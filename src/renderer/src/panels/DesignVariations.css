@@ -275,6 +275,10 @@
     margin: 0;
     color: var(--text-2);
   }
+  .adopt-recheck {
+    flex: none;
+    margin-left: auto;
+  }
   .adopt-removed {
     cursor: default;
   }

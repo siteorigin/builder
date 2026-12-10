@@ -516,11 +516,24 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
     await expect.poll(() => said.textContent()).toContain('The “Promo” component is different here.');
     expect(await apply.isDisabled()).toBe(true);
+    // Put right outside the app, the same ticks are asked about again.
     await page.evaluate(
       `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
     );
-    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    const asked = (await page.evaluate('window.__checks.length')) as number;
+    await dialog.getByRole('button', { name: 'Check again' }).click();
     await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
+    expect(await page.evaluate('window.__checks.length')).toBe(asked + 1);
+    expect(await apply.isDisabled()).toBe(false);
+    // While the answer for new ticks is still to come, Apply waits for it.
+    await page.evaluate(
+      `window.__hold = new Promise((r) => (window.__release = r)); const answer = window.__checked; window.__checked = (sel) => window.__hold.then(() => answer(sel));`
+    );
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 2);
+    expect(await apply.isDisabled()).toBe(true);
+    await page.evaluate('window.__release()');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
     await apply.click();
     await dialog.waitFor({ state: 'detached' });
     expect(await page.evaluate('window.__adopts')).toEqual([
@@ -548,6 +561,20 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.__adopts[1].selection')).toEqual({ whole: true });
     // The stage stays open, every artboard with it.
     expect(await cards().count()).toBe(3);
+
+    // Another conversation opened in the chat while the author was asked: nothing is applied to it.
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate("window.store.setState((s) => ({ conversation: { ...s.conversation, id: 'c_other' } }))");
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect
+      .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('Another conversation is open in the chat now, so nothing was applied.');
+    expect(await page.evaluate('window.__adopts.length')).toBe(2);
   });
 
   it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {
@@ -563,12 +590,14 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
           spacing: [],
           shape: []
         },
-        pages: [],
+        pages: [{ id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] }],
         definitions: [],
-        counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }
+        counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 0, components: 0 }
       }
     };
-    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 };`);
+    await page.evaluate(
+      `window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 }; window.__adopted = { ok: true, revision: 2, entryId: 'e2' };`
+    );
     await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
     await page
       .getByRole('menu', { name: 'Use “Coastal”' })
@@ -579,7 +608,14 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // A legend's controls escape its fieldset's disabling: this one is disabled itself.
     expect(await dialog.getByRole('checkbox', { name: 'All colors' }).isDisabled()).toBe(true);
     expect(await dialog.locator('[data-adopt-style] input').isDisabled()).toBe(true);
-    await page.keyboard.press('Escape');
+    // Its pages can still be picked and applied.
+    const faq = dialog.getByRole('checkbox', { name: 'FAQ' });
+    expect(await faq.isDisabled()).toBe(false);
+    await faq.check();
+    const apply = dialog.locator('[data-adopt-apply]');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    await apply.click();
     await dialog.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__adopts.at(-1).selection')).toEqual({ pages: ['p_faq'] });
   });
 });

@@ -67,10 +67,13 @@ export function AdoptVariation({
   const [problem, setProblem] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   // The comparison the list shows answers this one: while a newer one is being made, Apply waits for it.
-  const wanted = `${revision ?? ''}:${asked}`;
+  const wanted = JSON.stringify([conversationId, into, revision ?? null, asked]);
   const [reviewedFor, setReviewedFor] = useState<string | null>(null);
-  // What applying the ticked changes would bring, or why it can't, as main answers for exactly these ticks.
-  const [checked, setChecked] = useState<{ for: string; result: AdoptVariationResult } | null>(null);
+  // What applying the ticked changes would bring, or why it can't, as main answers for exactly these ticks (null when
+  // it couldn't say: applying checks again).
+  const [checked, setChecked] = useState<{ for: string; result: AdoptVariationResult | null } | null>(null);
+  // Asked again for the same ticks, when the author has put right outside the app what a refusal named.
+  const [recheck, setRecheck] = useState(0);
 
   // Compared as it opens, and again as the canvas changes or a review turns out to have moved on.
   useEffect(() => {
@@ -80,7 +83,7 @@ export function AdoptVariation({
         if (!live) return;
         setReview(r);
         setReviewedFor(wanted);
-        if (r.ok) setPicks((was) => keptPicks(was, adoptRows(r.diff)));
+        if (r.ok) setPicks((was) => keptPicks(was, adoptRows(r.diff), !!r.otherTheme));
       },
       (e: Error) => {
         if (!live) return;
@@ -110,7 +113,7 @@ export function AdoptVariation({
           if (result.stale) setAsked((n) => n + 1);
           else setChecked({ for: pickKey, result });
         },
-        () => undefined
+        () => live && setChecked({ for: pickKey, result: null })
       );
     }, 250);
     return () => {
@@ -119,12 +122,14 @@ export function AdoptVariation({
     };
     // pickKey stands for the stamp and the ticks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickKey, current, held, title, opening]);
-  const check = checked && checked.for === pickKey ? checked.result : null;
+  }, [pickKey, current, held, title, opening, recheck]);
+  // Apply waits for the answer for exactly these ticks, so what they bring is said before they are applied.
+  const answered = !!checked && checked.for === pickKey;
+  const check = answered ? checked.result : null;
   const refused = check && !check.ok ? (check.message ?? null) : null;
 
   const apply = async () => {
-    if (!review?.ok || !count || held || busy || !current || refused) return;
+    if (!review?.ok || !count || held || busy || !current || !answered || refused) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -164,7 +169,7 @@ export function AdoptVariation({
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!review?.ok || !count || !!held || busy || !current || !!refused}
+        disabled={!review?.ok || !count || !!held || busy || !current || !answered || !!refused}
         onClick={() => void apply()}
         data-adopt-apply
       >
@@ -330,6 +335,11 @@ export function AdoptVariation({
         {review?.ok && !problem && (refused || brings) && (
           <p className={refused ? 'adopt-problem' : 'adopt-brings'} role="status" data-adopt-check>
             {refused && <CircleAlert aria-hidden="true" />} {refused ?? brings}
+            {refused && (
+              <button type="button" className="btn btn-sm adopt-recheck" onClick={() => setRecheck((n) => n + 1)}>
+                Check again
+              </button>
+            )}
           </p>
         )}
         {problem && (

@@ -9,7 +9,6 @@
  * checked as a restore from a saved version is (restoreVersionItem): nothing it would break, and every medium it brings
  * still in the project folder. ProjectSession delegates each of these to the function of the same name here.
  */
-import { promises as fs } from 'node:fs';
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
@@ -29,12 +28,13 @@ import {
 import { getTheme, themePinProblem } from '@catalogue/index';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
+import { missingSectionLinks, type SectionLinkIssue } from '@generator/checks';
 import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, designStateSite, loadProblem, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
 import { stateToDocs } from './documents';
-import { safeJoin, sha } from './fsutil';
+import { safeJoinLooking, sha } from './fsutil';
 
 /** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
 export type AdoptHost = Pick<
@@ -172,23 +172,57 @@ function libraryFiles(state: ProjectState, id: string): string[] {
 
 /**
  * The first library item `next` brings, has differently, or `used` names (one picked items use that the site had
- * already), whose file is not in the project folder now as a file of its own: a design state holds documents, never
- * media, so a file deleted since can't come back with it, and a link in its place is never exported.
+ * already), whose file is not in the project folder now as a file of its own, reached with no link on the way: a design
+ * state holds documents, never media, so a file deleted since can't come back with it, and a link is never exported.
  */
-async function missingMedium(dir: string, state: ProjectState, next: ProjectState, used: readonly string[] = []): Promise<string | null> {
+function missingMedium(dir: string, state: ProjectState, next: ProjectState, used: readonly string[] = []): string | null {
   const check = new Set(used.filter((id) => Object.hasOwn(next.assets.assets, id)));
   for (const [id, rec] of Object.entries(next.assets.assets))
     if (!sameValue(Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined, rec)) check.add(id);
   for (const id of check) {
     for (const file of libraryFiles(next, id)) {
-      const found = await fs.lstat(safeJoin(dir, file)).then(
-        (st) => st.isFile(),
-        () => false
-      );
+      let found = false;
+      try {
+        found = !!safeJoinLooking(dir, file).st;
+      } catch {
+        // Outside the project folder, or through a link out of it.
+      }
       if (!found) return next.assets.assets[id].name || file;
     }
   }
   return null;
+}
+
+/** The links to sections each state's pages render with no section to go to, by link, worked out once per state. */
+const brokenLinks = new WeakMap<ProjectState, Set<string>>();
+const linkKey = (i: SectionLinkIssue) => JSON.stringify([i.owner.kind, i.owner.id, i.key, i.fragment, i.pageId ?? '']);
+function brokenLinkKeys(state: ProjectState): Set<string> {
+  let keys = brokenLinks.get(state);
+  if (!keys) brokenLinks.set(state, (keys = new Set(missingSectionLinks(state).map(linkKey))));
+  return keys;
+}
+
+/**
+ * A link that picked items leave going to a section no longer there, on the pages as they render (a component's own
+ * sections included), said as the author would look for it: a picked link to a section of a page the site has
+ * otherwise, or a section the site's links go to that a picked one takes the place of. Null when there is none.
+ */
+function sectionLinkBroken(state: ProjectState, next: ProjectState): string | null {
+  const had = brokenLinkKeys(state);
+  const i = missingSectionLinks(next).find((x) => !had.has(linkKey(x)));
+  if (!i) return null;
+  const page = (id: string) => quoted(next.pages[id]?.title || 'Untitled page');
+  const where =
+    i.owner.kind === 'shell'
+      ? `the ${i.owner.id === 'header' ? 'header' : 'footer'}`
+      : i.owner.kind === 'page'
+        ? `the ${page(i.owner.id)} page`
+        : i.owner.kind === 'template'
+          ? `the ${quoted(next.collections[i.owner.id]?.settings.name ?? 'collection')} layout`
+          : 'a collection entry';
+  const what = i.label ? `The ${quoted(i.label)} link` : 'A link';
+  const to = i.pageId ? `“#${i.fragment}” on the ${page(i.pageId)} page` : `“#${i.fragment}”`;
+  return `${what} in ${where} would go to ${to}, which would have no section with that ID. Pick the section with that ID as well, or leave out the change that takes it away.`;
 }
 
 /** Whether `a` and `b` are the same site, document for document. */
@@ -284,7 +318,11 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
   // What it brings must still make sense with the site as it is now: refused for anything it would break, as an edit is.
   const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));
   if (introduced.length) return refuse(`${what} can’t be applied: ${refusalText(next, introduced)}`);
-  const missing = await missingMedium(session.dir, state, next, used);
+  if (!selection.whole) {
+    const broken = sectionLinkBroken(state, next);
+    if (broken) return refuse(broken);
+  }
+  const missing = missingMedium(session.dir, state, next, used);
   if (missing) return refuse(`${what} can’t be applied: ${quoted(missing)} is no longer in the project folder.`);
   // Those checks read the project as loaded: a document changed on disk and not loaded yet makes them stale.
   const unloaded = await session.unloadedEdit(new Set());
