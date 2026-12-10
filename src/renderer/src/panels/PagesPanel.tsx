@@ -521,8 +521,8 @@ export function PagesPanel() {
     const note = noteRef.current;
     const port = note?.closest<HTMLElement>('.panel-body');
     if (!noteShown || !note || !port) return;
-    // Whether the author is still with the note: some of it in the list's view, or focus in it. Every scroll says, but
-    // for a smooth reveal of ours on its way there, until it ends or the author takes the list over.
+    // Whether the author is still with the note: some of it in the list's view (a button focused shows). Every scroll
+    // says, but for a smooth reveal of ours on its way there, until it ends or the author takes the list over.
     let near = true;
     let flying = false;
     const reveal = (now = false) => ((flying = revealNote(note, now)), (near = true));
@@ -530,7 +530,7 @@ export function PagesPanel() {
       if (flying) return;
       const r = note.getBoundingClientRect();
       const p = port.getBoundingClientRect();
-      near = note.contains(document.activeElement) || (r.bottom > p.top && r.top < p.bottom);
+      near = r.bottom > p.top && r.top < p.bottom;
     };
     const landed = () => ((flying = false), follow());
     let first = 0;
@@ -560,7 +560,7 @@ export function PagesPanel() {
       if (!changed) return;
       cancelAnimationFrame(fix);
       // A hidden sidebar (another view, a collapsed panel) has nothing to show.
-      fix = requestAnimationFrame(() => port.clientHeight && (near || note.contains(document.activeElement)) && reveal(true));
+      fix = requestAnimationFrame(() => port.clientHeight && near && reveal(true));
     });
     sized.observe(note);
     sized.observe(port);
