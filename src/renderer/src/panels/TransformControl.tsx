@@ -238,6 +238,9 @@ export function TransformControl({
     else void Promise.resolve(result).then((r) => (r === null || r === false ? off() : undefined), off);
   };
 
+  // A save of the stack still on its way: an axis is dragged only from a stack the project holds, so each drag let go is
+  // saved, never put in the place of another still waiting.
+  const saving = () => sent.current.length > 0;
   const isLinked = (key: number, layer: TransformLayer) => linked.get(key) ?? layer.x.trim() === layer.y.trim();
   // X and Y of a linked scale move as one: a drag or a typed value on either writes both, in one save.
   const patchFor = (key: number, layer: TransformLayer, axis: Axis, text: string): Patch =>
@@ -263,6 +266,7 @@ export function TransformControl({
               describedBy={describedBy}
               onDrag={(next) => dragTo({ key, patch: patchFor(key, layer, axis, next) })}
               onDragEnd={endDrag}
+              busy={saving}
               onCommit={(next) => change(key, patchFor(key, layer, axis, next))}
             />
           );
@@ -306,6 +310,7 @@ export function TransformControl({
           describedBy={describedBy}
           onDrag={(next) => dragTo({ key: 'perspective', perspective: next })}
           onDragEnd={endDrag}
+          busy={saving}
           onCommit={(next) => setPerspective(next)}
         />
       </div>
@@ -417,6 +422,7 @@ function AxisField({
   describedBy,
   onDrag,
   onDragEnd,
+  busy,
   onCommit
 }: {
   name: string;
@@ -430,6 +436,8 @@ function AxisField({
   onDrag: (text: string) => void;
   /** `commit`: false calls the drag off. */
   onDragEnd: (commit: boolean) => void;
+  /** Whether a save of the stack is on its way: its text is not dragged until it is answered. */
+  busy?: () => boolean;
   onCommit: (text: string) => unknown;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -446,7 +454,7 @@ function AxisField({
   const scrub = useScrub({
     source: value,
     showsDrag: true,
-    read: (text) => axisScrub(text === '' && blank !== undefined ? NEUTRAL[grammar] : text, grammar),
+    read: (text) => (busy?.() ? null : axisScrub(text === '' && blank !== undefined ? NEUTRAL[grammar] : text, grammar)),
     onMove: onDrag,
     onEnd: (text) => {
       if (text !== null) onDrag(text);

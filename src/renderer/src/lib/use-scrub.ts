@@ -25,8 +25,8 @@ export interface ScrubOptions {
   /** What the field holds: a value arriving from elsewhere (an undo) calls a press or a drag off. */
   source: string;
   /**
-   * The field shows the drag through `source` itself (a transform axis): once the drag is under way, its owner calls it
-   * off when a value arrives from elsewhere, and only a press not yet moved is called off by `source` changing.
+   * The field shows the drag through `source` itself (a transform axis): once it has been told a value, its owner calls
+   * the drag off when a value arrives from elsewhere, and `source` changing calls off only a drag not yet shown.
    */
   showsDrag?: boolean;
 }
@@ -38,6 +38,8 @@ interface Gesture {
   spec: ScrubSpec;
   x: number;
   started: boolean;
+  /** Whether the field has been told a value yet: until then, a value arriving from elsewhere calls the drag off. */
+  shown: boolean;
   raw: number;
   last: number;
   frame: number;
@@ -83,7 +85,7 @@ export function useScrub(opts: ScrubOptions) {
   // before is never saved over it.
   useEffect(() => {
     const g = gesture.current;
-    if (g && (!g.started || !latest.current.showsDrag)) finishRef.current(false);
+    if (g && (!g.shown || !latest.current.showsDrag)) finishRef.current(false);
   }, [opts.source]);
 
   const begin = (e: ReactPointerEvent<HTMLElement>, input: HTMLInputElement, from: HTMLElement) => {
@@ -100,6 +102,7 @@ export function useScrub(opts: ScrubOptions) {
       spec,
       x: e.clientX,
       started: false,
+      shown: false,
       raw: spec.seed,
       last: spec.seed,
       frame: 0,
@@ -117,7 +120,9 @@ export function useScrub(opts: ScrubOptions) {
       if (g.frame) return;
       g.frame = requestAnimationFrame(() => {
         g.frame = 0;
-        if (gesture.current === g) latest.current.onMove(scrubText(spec, g.last));
+        if (gesture.current !== g) return;
+        g.shown = true;
+        latest.current.onMove(scrubText(spec, g.last));
       });
     };
     const move = (ev: PointerEvent) => {
@@ -134,10 +139,6 @@ export function useScrub(opts: ScrubOptions) {
           // A pointer already gone: its release still ends the drag.
         }
         document.body.classList.add(SCRUBBING_CLASS);
-        // The drag begins from the value it starts at, at once: its owner holds it from here (a transform axis takes the
-        // project as it is now), and a value arriving from elsewhere after this calls it off.
-        latest.current.onMove(scrubText(spec, spec.seed));
-        if (gesture.current !== g) return;
       }
       ev.preventDefault();
       follow(ev);
@@ -145,8 +146,9 @@ export function useScrub(opts: ScrubOptions) {
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const click = !g.started;
-      // Movement told only with the release counts.
-      if (!click) follow(ev);
+      // Movement told only with the release counts; a release where the pointer stopped keeps the value it shows, though
+      // a key let go since would round it otherwise.
+      if (!click && ev.clientX !== g.x) follow(ev);
       finishRef.current(true);
       if (click) {
         if (input.isConnected) {

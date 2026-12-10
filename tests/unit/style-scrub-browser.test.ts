@@ -34,7 +34,10 @@ const ENTRY = [
   '  window.setFromElsewhere = (prop, value) => setStyles((s) => ({ base: { ...(s.base ?? {}), [prop]: value } }));',
   '  const onSet = (prop, value, revision, inState, opts) => {',
   '    window.sets.push([prop, value, opts ?? null]);',
-  '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
+  '    const apply = () => setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
+  // A slow project takes a while to save, as a real one can.
+  '    if (!window.slow) return apply();',
+  '    return new Promise((done) => setTimeout(() => { apply(); done(undefined); }, window.slow));',
   '  };',
   '  const onPreview = (prop, value) => (value === null ? window.ends.push(prop) : window.previews.push([prop, value]));',
   '  return h(StyleControls, { styles, inherited: undefined, allowed: window.__allowed, tokens: window.__theme.tokens, onSet, onPreview });',
@@ -132,9 +135,10 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + Math.sign(by || 1) * 4, y);
+    // Exactly the threshold: the drag starts there, and moves from there.
+    await page.mouse.move(x + Math.sign(by || 1) * 3, y);
     for (const k of keys) await page.keyboard.down(k);
-    await page.mouse.move(x + Math.sign(by || 1) * 4 + by, y, { steps: 4 });
+    await page.mouse.move(x + Math.sign(by || 1) * 3 + by, y, { steps: 4 });
     // A frame for the value to show.
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => r(undefined)))');
     return async () => {
@@ -258,6 +262,50 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
     await letGo();
     expect(await sets()).toEqual([]);
     expect(await ends()).toEqual(['opacity']);
+  });
+
+  it('saves the value shown where it is let go, though a key was let go first', async () => {
+    await open({ base: { fontSize: '16px' } });
+    const size = field('fontSize');
+    const letGo = await press(size, 2, ['Alt']);
+    expect(await size.inputValue()).toBe('16.1px');
+    await page.keyboard.up('Alt');
+    await page.mouse.up();
+    expect(await sets()).toEqual([['fontSize', '16.1px', OWN]]);
+    await letGo();
+  });
+
+  it('calls a press off when the value changes before it moves', async () => {
+    await open({ base: { opacity: 0.5 } });
+    const opacity = field('opacity');
+    const box = (await opacity.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 10, y);
+    await page.mouse.down();
+    await page.evaluate("window.setFromElsewhere('opacity', 0.2)");
+    await expect.poll(() => opacity.inputValue()).toBe('0.2');
+    await page.mouse.move(box.x + 30, y, { steps: 4 });
+    await page.mouse.up();
+    expect(await scrubbing()).toBe(false);
+    expect(await sets()).toEqual([]);
+    expect(await previews()).toEqual([]);
+  });
+
+  it('drags a transform axis again only once the stack’s save is answered', async () => {
+    await open({ base: { transform: { transforms: [], perspective: '500px' } } });
+    await page.evaluate('window.slow = 1500');
+    const distance = page.getByRole('textbox', { name: 'Transforms perspective' });
+    let letGo = await press(distance, 4);
+    await letGo();
+    expect(await sets()).toHaveLength(1);
+    // Its save still on its way: a second drag starts from nothing the project holds yet, and is not one.
+    letGo = await press(distance, 10);
+    expect(await scrubbing()).toBe(false);
+    await letGo();
+    expect(await sets()).toHaveLength(1);
+    // Off the field (nothing typed in it), the saved stack shows.
+    await page.mouse.click(1, 1);
+    await expect.poll(() => distance.inputValue(), { timeout: 5000 }).toBe('520px');
   });
 
   it('drags a transform axis past the end of its slider, saving the stack once as a step of its own', async () => {

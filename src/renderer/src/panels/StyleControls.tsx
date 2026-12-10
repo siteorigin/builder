@@ -2113,8 +2113,11 @@ function Control({
   const scrubValueOf = (text: string): StyleValue => (scrubs === 'number' ? Number(text) : text);
   // Where the drag's preview shows: taken off there, though the control has since moved to a state that shows none.
   const scrubShownBy = useRef<((v: StyleValue | null) => void) | undefined>(undefined);
+  // Each drag's number: a save answered late never takes a newer drag's value off the field.
+  const scrubTurn = useRef(0);
   const scrub = useScrub({
-    source: here,
+    // What a drag starts from: the value here, or the one showing through.
+    source: `${here}:${JSON.stringify(under ?? null)}`,
     read: (text) => {
       // Only from what is saved: text refused and kept, or a drag's save still on its way, is not dragged on from.
       if (!scrubs || scrubbed !== null || text.trim() !== (set ? String(value) : '')) return null;
@@ -2123,6 +2126,7 @@ function Control({
       return lengthScrub(def, own, scrubs === 'inset' ? (under ?? 'auto') : under, { autoAtZero: scrubs === 'inset' });
     },
     onMove: (text) => {
+      if (scrubShownBy.current === undefined) scrubTurn.current++;
       setScrubbed(text);
       scrubShownBy.current ??= onPreview;
       scrubShownBy.current?.(scrubValueOf(text));
@@ -2140,7 +2144,8 @@ function Control({
       const result = onSet(scrubValueOf(text), undefined, { ownStep: true });
       // Once it is answered the field shows what is saved: the drag's value, or, refused, what was there. A save hands
       // the preview over to itself; a refused one takes it off.
-      const done = () => requestAnimationFrame(() => setScrubbed((at) => (at === text ? null : at)));
+      const turn = ++scrubTurn.current;
+      const done = () => requestAnimationFrame(() => scrubTurn.current === turn && setScrubbed((at) => (at === text ? null : at)));
       const off = () => {
         done();
         shownBy?.(null);
