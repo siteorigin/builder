@@ -5291,6 +5291,14 @@ export function replaceThread(c: Conversation, extra?: Partial<State>) {
 }
 
 /**
+ * The opening whose follow (followSite) a newer move overtook before it showed: if that move is refused, nothing else
+ * shows what main moved to, so the follow asks main again.
+ */
+let followOwed: string | null = null;
+/** The claim of the latest follow's move (followSite), whose own refusal asks nothing again. */
+let followClaim: (() => boolean) | null = null;
+
+/**
  * Show the conversation `pick` opens in main (Earlier conversations, New conversation, the manager, or a way back to
  * the thread a request runs in) in opening `opening`, with what `extra(c)` gives then. Only the latest move shows: one
  * that answers after another was asked for, or after the project changed, shows nothing and fails silently. A thread
@@ -5306,7 +5314,15 @@ export async function openThread(
   // Given as a function, the pick is made under this move's claim: a second step it takes (Hand off to parent opening a
   // new conversation, #5178) can check the move is still the latest before asking main for it.
   const picked = await (typeof pick === 'function' ? pick(current) : pick).catch((e: unknown) => {
-    if (current()) throw e;
+    if (current()) {
+      // The latest move refused, over a follow it overtook (#5397): what main shows now is asked for again.
+      if (followOwed === opening && followClaim !== current) {
+        // Unless a newer move began meanwhile: it shows what main does.
+        const mark = navigationMark();
+        queueMicrotask(() => followOwed === opening && navigationMark() === mark && followSite({ workspaceKey: opening }));
+      }
+      throw e;
+    }
     return null;
   });
   if (!picked || !current()) return false;
@@ -5318,7 +5334,25 @@ export async function openThread(
   if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
     await showConversation(c, opening, current, () => extra?.(c) ?? {});
   else setState({ conversation: c, ...extra?.(c) });
-  return current();
+  const shown = current();
+  // Shown from main's answer after the follow: main's state as of then.
+  if (shown && followOwed === opening) followOwed = null;
+  return shown;
+}
+
+/**
+ * Main opened the conversation whose design History put on the site (#5397), in opening `workspaceKey`: the chat shows
+ * what main shows once its moves between conversations under way are done, as a move of its own. One asked for later
+ * is newer and shows instead; one asked for earlier has been answered or refused in main by then.
+ */
+export function followSite({ workspaceKey }: { workspaceKey: string }) {
+  if (getState().snapshot?.workspaceKey !== workspaceKey) return;
+  followOwed = workspaceKey;
+  const pick = (current: () => boolean) => {
+    followClaim = current;
+    return api.ai.shownConversation(workspaceKey);
+  };
+  void openThread(pick, workspaceKey).catch(() => undefined);
 }
 
 /**

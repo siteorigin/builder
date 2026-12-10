@@ -1028,7 +1028,11 @@ describe('checking out a conversation’s design (#5170)', () => {
 
     // Undo takes the switch back: the site as A left it, and A's again, each branch's design kept.
     const marked = s.checkouts;
+    // The editor's chat is told whose design each step across the switch puts on the site (#5397), and no other's.
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await ok(s.undo());
+    expect(told).toEqual(['c_a']);
     expect(s.state.site.name).toBe('By the AI');
     expect(diskName(dir)).toBe('By the AI');
     expect(s.branchNow()).toBe('c_a');
@@ -1037,6 +1041,7 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('By the AI');
     // Redo puts B's back, and B's saves with it.
     await ok(s.redo());
+    expect(told).toEqual(['c_a', 'c_b']);
     expect(s.state.site.name).toBe('Branches');
     expect(s.branchNow()).toBe('c_b');
     expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
@@ -1046,6 +1051,7 @@ describe('checking out a conversation’s design (#5170)', () => {
     await ok(s.undo());
     await ok(s.undo());
     expect(s.state.site.name).toBe('Edited in A');
+    expect(told).toEqual(['c_a', 'c_b', 'c_a']);
     expect(standing()).toBe(false);
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Edited in A');
     expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
@@ -1055,9 +1061,11 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.historyInfo().entries).toHaveLength(entries);
     await ok(s.redo());
     expect(standing()).toBe(true);
+    expect(told).toEqual(['c_a', 'c_b', 'c_a']);
     await ok(s.redo());
     expect(s.state.site.name).toBe('Branches');
     expect(s.branchNow()).toBe('c_b');
+    expect(told).toEqual(['c_a', 'c_b', 'c_a', 'c_b']);
   });
 
   it('writes nothing when the site holds the conversation’s design already, or it has none of its own', async () => {
@@ -1737,6 +1745,8 @@ describe('checking out a conversation’s design (#5170)', () => {
   it('gives the site back to the conversation a stopped switch left when Retry finds nothing to finish', async () => {
     const { dir, s } = await diverged();
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(open(s, 'c_b')).rejects.toThrow(/ENOSPC/);
     rmSync(join(dir, '.siteorigin', 'journal.json'));
     // What the site keeps whichever design it holds changes meanwhile: its project name, its brief.
@@ -1745,17 +1755,24 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Edited in A');
     expect(ownerOf(s)).toBe('c_a');
+    // The design it held kept: the editor's chat stays as it is (#5397).
+    expect(told).toEqual([]);
   });
 
   it('gives the site, once Retry finishes an Undo of a switch that stopped after its journal, to the conversation it went back to', async () => {
     const { dir, s } = await diverged();
     expect((await open(s, 'c_b')).status).toBe('applied');
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(s.undo()).rejects.toThrow(/ENOSPC/);
     expect(ownerOf(s)).toBeNull();
+    // The chat follows once Retry has put the design there (#5397), not before.
+    expect(told).toEqual([]);
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Edited in A');
     expect(ownerOf(s)).toBe('c_a');
+    expect(told).toEqual(['c_a']);
     await rename(s, 'Back in A');
     expect(siteName(dir, history(dir).branches!.c_a.head!)).toBe('Back in A');
   });
@@ -1765,12 +1782,43 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect((await open(s, 'c_b')).status).toBe('applied');
     expect((await s.undo()).ok).toBe(true);
     failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
     await expect(s.redo()).rejects.toThrow(/ENOSPC/);
     expect(ownerOf(s)).toBeNull();
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Branches');
     expect(ownerOf(s)).toBe('c_b');
+    expect(told).toEqual(['c_b']);
     expect(s.branchNow()).toBe('c_b');
+  });
+
+  it('tells the editor whose design an Undo of a switch put on the site when a listener of its save threw (#5397)', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
+    s.once('changed', () => {
+      throw new Error('A listener failed');
+    });
+    await expect(s.undo()).rejects.toThrow('A listener failed');
+    expect([s.state.site.name, ownerOf(s), told]).toEqual(['Edited in A', 'c_a', ['c_a']]);
+  });
+
+  it('tells the editor the site is no conversation’s once Retry finishes a Redo to one deleted since (#5397)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    // Deleted: its file and its branch gone.
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
+    await expect(s.redo()).rejects.toThrow(/ENOSPC/);
+    expect(told).toEqual([]);
+    expect((await s.retrySave()).ok).toBe(true);
+    expect([s.state.site.name, ownerOf(s), told]).toEqual(['Branches', null, [null]]);
   });
 
   it('puts a switch back with the site for the conversation that took it as it was, so its steps stay its own', async () => {

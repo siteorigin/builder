@@ -118,7 +118,10 @@ export interface BranchesHost {
   putBlob: (content: string) => Promise<string>;
   getBlob: (h: string) => Promise<string>;
   installHistory: (history: HistoryFile) => Promise<void>;
-  /** Tell the editor History changed (`history`), as a step does. */
+  /**
+   * Tell the editor History changed (`history`), as a step does, or that the site is now conversation `id`'s design
+   * (`site-conversation`, #5397), so its chat follows.
+   */
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   stillOwner: () => Promise<boolean>;
@@ -706,8 +709,12 @@ export function settleStoppedSwitch(session: BranchesHost): void {
     return sha(manifestText(leaves));
   };
   const here = design(session.committedDocs());
-  const [id, unknown] = here === design(at.docs) ? [at.to, false] : here === design(at.before) ? [at.from, at.unknown] : [null, false];
+  const landed = here === design(at.docs);
+  const [id, unknown] = landed ? [at.to, false] : here === design(at.before) ? [at.from, at.unknown] : [null, false];
   if (id !== null) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [id, id, unknown];
+  // The switch's design put on the site, whoever's it is: the editor's chat follows, as it follows Undo and Redo of one
+  // (#5397). One that kept the design it held leaves the chat as it is.
+  if (landed) session.emit('site-conversation', at.to);
 }
 
 /** The project file as a design has it, whatever order its fields are in; as it is, when it can't be read. */

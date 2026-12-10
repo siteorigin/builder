@@ -51,6 +51,7 @@ const store = (await load('../../src/renderer/src/store')) as {
   detachedRun: () => Partial<ChatState>;
   showConversation: (fallback: Conversation, opening: string, current: () => boolean) => Promise<void>;
   openThread: (pick: Promise<Conversation>, opening: string) => Promise<boolean>;
+  followSite: (followed: { workspaceKey: string }) => void;
   openRunThread: (id?: string | null) => Promise<boolean>;
   setPageOpener: (open: (pageId: string) => void) => void;
   setEditorOpener: (open: (opening: EditorOpening, still: () => boolean) => void) => void;
@@ -1002,6 +1003,91 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     // Another opening by the time it answers.
     expect(await store.openThread(Promise.resolve(b), 'w0')).toBe(false);
     expect(store.getState().conversation?.id).toBe('c_a');
+  });
+});
+
+describe('the conversation main follows as History puts its design on the site (#5397)', () => {
+  const w = () => (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
+  const time = '2026-12-10T00:00:00.000Z';
+  const a: Conversation = { id: 'c_a', title: 'A', createdAt: time, messages: [] };
+  const b: Conversation = { id: 'c_b', title: 'B', createdAt: time, messages: [] };
+  const c: Conversation = { id: 'c_c', title: 'C', createdAt: time, messages: [] };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('shows what main shows once its moves are done, and only in the opening it is for', async () => {
+    const shownConversation = vi.fn(async (key: string) => (key === 'w1' ? a : Promise.reject(new Error('The project changed.'))));
+    w().builder.ai = { shownConversation };
+    store.setState({ conversation: b, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.followSite({ workspaceKey: 'w0' });
+    await settle();
+    expect(shownConversation).not.toHaveBeenCalled();
+    expect(store.getState().conversation?.id).toBe('c_b');
+    store.followSite({ workspaceKey: 'w1' });
+    await settle();
+    expect(shownConversation.mock.calls).toEqual([['w1']]);
+    expect(store.getState().conversation?.id).toBe('c_a');
+  });
+
+  it('gives way to a move asked for after it, and overtakes one asked for before it', async () => {
+    let answer!: (c: Conversation) => void;
+    w().builder.ai = { shownConversation: vi.fn(() => new Promise<Conversation>((r) => (answer = r))) };
+    store.setState({ conversation: b, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    // Asked for before: main answered it before what it shows after its moves, which shows.
+    let answerC!: (c: Conversation) => void;
+    const toC = store.openThread(new Promise<Conversation>((r) => (answerC = r)), 'w1');
+    store.followSite({ workspaceKey: 'w1' });
+    answerC(c);
+    expect(await toC).toBe(false);
+    answer(a);
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_a');
+    // Asked for after: it is newer than what main showed when the follow was answered.
+    store.followSite({ workspaceKey: 'w1' });
+    expect(await store.openThread(Promise.resolve(c), 'w1')).toBe(true);
+    answer(a);
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_c');
+    // Overtaken by a move main refuses: main is asked again, and what it shows shows.
+    let calls = 0;
+    w().builder.ai = { shownConversation: vi.fn(async () => (++calls, a)) };
+    store.followSite({ workspaceKey: 'w1' });
+    await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow();
+    await settle();
+    expect([calls, store.getState().conversation?.id]).toEqual([2, 'c_a']);
+    // Overtaken while it reads a thread whose request is still going, by a move main refuses: main is asked again.
+    const running: Conversation = {
+      ...a,
+      messages: [{ id: 'm1', role: 'assistant', text: '', time, runId: 'r_going' } as Conversation['messages'][number]]
+    };
+    let reads = 0;
+    w().builder.ai = {
+      shownConversation: vi.fn(async () => (++reads, running)),
+      readConversation: vi.fn(() => new Promise(() => undefined))
+    };
+    store.followSite({ workspaceKey: 'w1' });
+    await settle();
+    await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow();
+    await settle();
+    expect(reads).toBe(2);
+    // Not when a newer move began after the refusal: that one shows what main shows.
+    reads = 0;
+    w().builder.ai = { shownConversation: vi.fn(async () => (++reads, a)) };
+    store.followSite({ workspaceKey: 'w1' });
+    const refusal = Promise.reject(new Error('Unknown conversation.'));
+    const refused = store.openThread(refusal, 'w1');
+    let newer: Promise<boolean> | null = null;
+    // Begun as the refusal is heard, before main could be asked again.
+    void refusal.catch(() => (newer = store.openThread(Promise.resolve(c), 'w1')));
+    await refused.catch(() => undefined);
+    expect(await newer).toBe(true);
+    await settle();
+    expect([reads, store.getState().conversation?.id]).toEqual([1, 'c_c']);
+    // A follow main can't answer (the project changed) shows nothing and says nothing.
+    w().builder.ai = { shownConversation: vi.fn(() => Promise.reject(new Error('The project changed.'))) };
+    store.setState({ conversation: c } as Partial<ChatState>);
+    store.followSite({ workspaceKey: 'w1' });
+    await settle();
+    expect(store.getState().conversation?.id).toBe('c_c');
   });
 });
 

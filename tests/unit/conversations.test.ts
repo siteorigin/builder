@@ -2309,6 +2309,192 @@ describe('forking a conversation (#5166)', () => {
       expect(env.session.state.site.name).toBe('Studio');
     });
 
+    /** The chat following what History puts on the site, as main wires it (src/main/index.ts): what it opened. */
+    const follow = (env: Awaited<ReturnType<typeof setup>>) => {
+      const followed: string[] = [];
+      env.session.on(
+        'site-conversation',
+        (id: string | null) => void env.orch.followSite(env.session, id).then((c) => c && followed.push(c.id))
+      );
+      return followed;
+    };
+
+    it('opens the conversation whose design Undo or Redo of a switch puts back, so the chat and the site agree (#5397)', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect(followed).toEqual([]);
+      const steps = env.session.historyInfo().entries.length;
+
+      expect((await env.session.undo()).ok).toBe(true);
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      expect(followed).toEqual([env.parent]);
+      expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['In the parent', env.parent]);
+      // Sent in the fork, as a chat still showing it would: it is not open, so nothing is put on the site.
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: false });
+      // Sent in the parent, it goes on the site as it is: no design is put back first.
+      expect(await env.orch.send('Make it bold', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the request to finish');
+      expect(env.session.state.site.name).toBe('In the parent');
+      expect(env.session.historyInfo().entries.some((e, i) => i >= steps && /^Switch to/.test(e.label))).toBe(false);
+      // The author's saves are the parent's.
+      await rename(env, 'Back in the parent');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('Back in the parent');
+      expect(siteName(env.dir, history(env.dir).branches![env.fork].head)).toBe('Studio');
+    });
+
+    it('opens the conversation a Redo of a switch puts back, with nothing put on the site again', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect((await env.session.undo()).ok).toBe(true);
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      const revision = env.session.revision;
+      expect((await env.session.redo()).ok).toBe(true);
+      await until(() => env.orch.conversation?.id === env.fork, 'the chat to follow Redo');
+      expect(followed).toEqual([env.parent, env.fork]);
+      expect([env.session.state.site.name, env.session.branchNow(), env.session.revision]).toEqual(['Studio', env.fork, revision + 1]);
+      // Opened again, it is the site's already: nothing to do.
+      expect((await env.orch.openConversation(env.fork)).checkout).toBeUndefined();
+      expect(env.session.revision).toBe(revision + 1);
+    });
+
+    it('opens a new conversation when a Redo puts back the design of one deleted since, whose design it is no longer', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect((await env.session.undo()).ok).toBe(true);
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      await env.orch.deleteConversation(env.fork);
+      expect((await env.session.redo()).ok).toBe(true);
+      await until(() => followed.length === 2, 'the chat to follow Redo');
+      // No conversation's design is on the site: the chat shows a new one, and the parent no longer claims it.
+      const shown = env.orch.conversation!;
+      expect([shown.id === env.parent, shown.id === env.fork, shown.messages]).toEqual([false, false, []]);
+      expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['Studio', null]);
+    });
+
+    it('sends nothing in the conversation the chat showed while it follows an Undo, and never puts its design back', async () => {
+      const env = await diverged();
+      follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      // The parent's thread is read from its file, which waits here.
+      const release = hold(env.orch);
+      expect((await env.session.undo()).ok).toBe(true);
+      // A message sent in the fork meanwhile, the chat still showing it: refused, the site left as Undo left it.
+      const sent = await env.orch.send('Make it blue', env.ctx, env.fork);
+      expect(sent).toEqual({ ok: false, message: expect.stringContaining('no longer open') });
+      expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['In the parent', env.parent]);
+      release();
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      expect(env.session.state.site.name).toBe('In the parent');
+    });
+
+    it('still follows an Undo when a conversation asked for meanwhile cannot be opened', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const release = hold(env.orch);
+      expect((await env.session.undo()).ok).toBe(true);
+      const opening = env.orch.openConversation('c_missing');
+      release();
+      await expect(opening).rejects.toThrow();
+      await until(() => env.orch.conversation?.id === env.parent, 'the chat to follow Undo');
+      expect(followed).toEqual([env.parent]);
+    });
+
+    it('leaves a new conversation with nothing in it shown, taking whichever design Undo puts back', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const fresh = await env.orch.newConversation();
+      expect((await env.session.undo()).ok).toBe(true);
+      await new Promise((r) => setTimeout(r, 20));
+      expect([env.orch.conversation, followed]).toEqual([fresh, []]);
+      // Sent in it, it goes on the site as it is.
+      expect(await env.orch.send('Make it bold', env.ctx, fresh.id)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the request to finish');
+      expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['In the parent', fresh.id]);
+    });
+
+    it('refuses an open asked for before the Undo it follows, and shows the editor what main shows once both are done', async () => {
+      const env = await diverged();
+      follow(env);
+      env.write(thread('c_stored', [['Plan the gallery page', '2026-11-18T09:00:00.000Z']]));
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const release = hold(env.orch);
+      const opening = env.orch.openConversation('c_stored');
+      expect((await env.session.undo()).ok).toBe(true);
+      const shown = env.orch.shownConversation();
+      release();
+      await expect(opening).rejects.toThrow(/opened meanwhile/);
+      expect((await shown)?.id).toBe(env.parent);
+      expect([env.orch.conversation?.id, env.session.branchNow()]).toEqual([env.parent, env.parent]);
+    });
+
+    it('follows a design put back for a conversation deleted since as no conversation’s', async () => {
+      const env = await diverged();
+      const other = await env.orch.forkConversation(env.parent);
+      await env.orch.openConversation(other.id);
+      await env.orch.deleteConversation(env.fork);
+      // As Retry may report the conversation it finished a switch for, deleted while the save was stopped.
+      const shown = await env.orch.followSite(env.session, env.fork);
+      expect([shown?.id === other.id, shown?.messages]).toEqual([false, []]);
+      expect(env.orch.conversation).toBe(shown);
+    });
+
+    it('restores the remembered conversation with the site as it is while the chat follows an Undo as the project opens', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const twin = await env.orch.forkConversation(env.fork);
+      // As the project opens again: the conversation continued most recently, the fork's own fork, is picked first.
+      const again = env.make();
+      expect((await again.loadConversations()).active.id).toBe(twin.id);
+      env.session.on('site-conversation', (id: string | null) => void again.followSite(env.session, id));
+      const release = hold(again);
+      // Undo puts the parent's design back, and the chat follows it while the editor restores the fork it remembers.
+      expect((await env.session.undo()).ok).toBe(true);
+      const revision = env.session.revision;
+      const restoring = again.openConversation(env.fork, { adopt: true });
+      release();
+      // Shown to be read, as a restore is: the design Undo put back stays, and nothing is written.
+      expect((await restoring).checkout).toBeUndefined();
+      expect([env.session.state.site.name, env.session.revision, env.session.branchNow()]).toEqual(['In the parent', revision, env.parent]);
+    });
+
+    it('answers a restore asked for once the chat has followed an Undo with the followed conversation, opening nothing', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const twin = await env.orch.forkConversation(env.fork);
+      const again = env.make();
+      expect((await again.loadConversations()).active.id).toBe(twin.id);
+      env.session.on('site-conversation', (id: string | null) => void again.followSite(env.session, id));
+      expect((await env.session.undo()).ok).toBe(true);
+      await until(() => again.conversation?.id === env.parent, 'the chat to follow Undo');
+      // The editor restores the fork it remembers, as it read the list before the Undo.
+      const revision = env.session.revision;
+      expect((await again.openConversation(env.fork, { adopt: true })).id).toBe(env.parent);
+      expect([env.session.state.site.name, env.session.revision, env.session.branchNow()]).toEqual(['In the parent', revision, env.parent]);
+    });
+
+    it('lets a conversation opened while the chat follows an Undo show, with its design', async () => {
+      const env = await diverged();
+      const followed = follow(env);
+      const other = await env.orch.forkConversation(env.parent);
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const release = hold(env.orch);
+      expect((await env.session.undo()).ok).toBe(true);
+      // Asked for after the Undo: it wins over the conversation Undo put back.
+      const opening = env.orch.openConversation(other.id);
+      release();
+      expect((await opening).id).toBe(other.id);
+      await new Promise((r) => setTimeout(r, 20));
+      // Followed first, as main reads the threads in turn, then opened: the one asked for last is the one shown.
+      expect(followed).toEqual([env.parent]);
+      expect(env.orch.conversation?.id).toBe(other.id);
+      expect(env.session.branchNow()).toBe(other.id);
+    });
+
     it('keeps the site’s saves with its design when the conversation open to be read is deleted', async () => {
       const env = await diverged();
       env.adapter.hold = true;
@@ -2416,9 +2602,12 @@ describe('forking a conversation (#5166)', () => {
       expect(env.session.state.site.name).toBe('Edited outside');
       expect(env.session.revision).toBe(revision);
       expect(env.session.branchNow()).toBe(remembered);
-      // Once restored, opening is opening: adopt is for the conversation the project opens with.
+      // Once restored, adopt is for nothing: the conversation open is answered, and nothing is opened over it (#5397).
       const other = remembered === env.fork ? env.parent : env.fork;
-      expect((await again.openConversation(other, { adopt: true })).checkout?.status).toBe('applied');
+      expect((await again.openConversation(other, { adopt: true })).id).toBe(remembered);
+      expect([env.session.state.site.name, env.session.revision]).toEqual(['Edited outside', revision]);
+      // An open as any other puts its design on the site.
+      expect((await again.openConversation(other)).checkout?.status).toBe('applied');
       expect(env.session.state.site.name).toBe(other === env.fork ? 'Studio' : 'In the parent');
     });
   });

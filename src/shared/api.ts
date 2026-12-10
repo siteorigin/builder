@@ -5634,6 +5634,8 @@ export interface BuilderApi {
       list: ConversationSummary[];
       organization: ConversationOrganization;
       revision: number;
+      /** The open conversation was picked as the project opened, without being asked for: the editor may restore another. */
+      picked?: true;
     }>;
     newConversation(): Promise<Conversation>;
     /**
@@ -5647,6 +5649,12 @@ export interface BuilderApi {
      * stays as it is. Refused once that opening has closed.
      */
     readConversation(id: string, workspaceKey: string): Promise<ConversationState>;
+    /**
+     * The conversation main shows in the opening `workspaceKey`, once its moves between conversations under way are
+     * done: what the chat shows when History put a conversation's design on the site (#5397). Refused once that opening
+     * has closed.
+     */
+    shownConversation(workspaceKey: string): Promise<Conversation>;
     /**
      * Name a stored conversation (or the open one). `workspaceKey` is the opening of the project it was renamed in;
      * main refuses any other. Resolves with its new title.
@@ -5954,6 +5962,11 @@ export interface BuilderApi {
   /** A code workspace check moved on or ended (BuilderApi.project.runCheck). */
   on(channel: 'project-check:update', cb: (run: ProjectCheckRun) => void): () => void;
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
+  /**
+   * History put a conversation's design on the site of opening `workspaceKey` (#5397), an Undo or Redo of a switch:
+   * main opened that conversation, and the chat shows what main shows (ai.shownConversation).
+   */
+  on(channel: 'ai:followSite', cb: (followed: { workspaceKey: string }) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
   /** The editor's language as saved, and the locale it reads in, when either changes (#4565). */

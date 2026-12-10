@@ -937,6 +937,7 @@ export const IPC = {
   'ai:newConversation': ch('ai.newConversation'),
   'ai:openConversation': ch('ai.openConversation', str, opt(shape({ adopt: opt(bool) }))),
   'ai:readConversation': ch('ai.readConversation', str, str),
+  'ai:shownConversation': ch('ai.shownConversation', str),
   'ai:renameConversation': ch('ai.renameConversation', str, str, str),
   'ai:deleteConversation': ch('ai.deleteConversation', str, str),
   // The organization's own checks are main's: normalizeOrganization reads it in full.
