@@ -1054,6 +1054,34 @@ describe('the conversation main follows as History puts its design on the site (
     await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow();
     await settle();
     expect([calls, store.getState().conversation?.id]).toEqual([2, 'c_a']);
+    // Overtaken while it reads a thread whose request is still going, by a move main refuses: main is asked again.
+    const running: Conversation = {
+      ...a,
+      messages: [{ id: 'm1', role: 'assistant', text: '', time, runId: 'r_going' } as Conversation['messages'][number]]
+    };
+    let reads = 0;
+    w().builder.ai = {
+      shownConversation: vi.fn(async () => (++reads, running)),
+      readConversation: vi.fn(() => new Promise(() => undefined))
+    };
+    store.followSite({ workspaceKey: 'w1' });
+    await settle();
+    await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow();
+    await settle();
+    expect(reads).toBe(2);
+    // Not when a newer move began after the refusal: that one shows what main shows.
+    reads = 0;
+    w().builder.ai = { shownConversation: vi.fn(async () => (++reads, a)) };
+    store.followSite({ workspaceKey: 'w1' });
+    const refusal = Promise.reject(new Error('Unknown conversation.'));
+    const refused = store.openThread(refusal, 'w1');
+    let newer: Promise<boolean> | null = null;
+    // Begun as the refusal is heard, before main could be asked again.
+    void refusal.catch(() => (newer = store.openThread(Promise.resolve(c), 'w1')));
+    await refused.catch(() => undefined);
+    expect(await newer).toBe(true);
+    await settle();
+    expect([reads, store.getState().conversation?.id]).toEqual([1, 'c_c']);
     // A follow main can't answer (the project changed) shows nothing and says nothing.
     w().builder.ai = { shownConversation: vi.fn(() => Promise.reject(new Error('The project changed.'))) };
     store.setState({ conversation: c } as Partial<ChatState>);

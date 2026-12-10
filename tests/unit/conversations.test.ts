@@ -2411,8 +2411,6 @@ describe('forking a conversation (#5166)', () => {
       const shown = await env.orch.followSite(env.session, env.fork);
       expect([shown?.id === other.id, shown?.messages]).toEqual([false, []]);
       expect(env.orch.conversation).toBe(shown);
-      // Its saves are no deleted conversation's.
-      await until(() => env.session.branchNow() === null, 'the saves to be no conversation’s');
     });
 
     it('restores the remembered conversation with the site as it is while the chat follows an Undo as the project opens', async () => {
@@ -2431,6 +2429,21 @@ describe('forking a conversation (#5166)', () => {
       release();
       // Shown to be read, as a restore is: the design Undo put back stays, and nothing is written.
       expect((await restoring).checkout).toBeUndefined();
+      expect([env.session.state.site.name, env.session.revision, env.session.branchNow()]).toEqual(['In the parent', revision, env.parent]);
+    });
+
+    it('answers a restore asked for once the chat has followed an Undo with the followed conversation, opening nothing', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const twin = await env.orch.forkConversation(env.fork);
+      const again = env.make();
+      expect((await again.loadConversations()).active.id).toBe(twin.id);
+      env.session.on('site-conversation', (id: string | null) => void again.followSite(env.session, id));
+      expect((await env.session.undo()).ok).toBe(true);
+      await until(() => again.conversation?.id === env.parent, 'the chat to follow Undo');
+      // The editor restores the fork it remembers, as it read the list before the Undo.
+      const revision = env.session.revision;
+      expect((await again.openConversation(env.fork, { adopt: true })).id).toBe(env.parent);
       expect([env.session.state.site.name, env.session.revision, env.session.branchNow()]).toEqual(['In the parent', revision, env.parent]);
     });
 
@@ -2559,9 +2572,12 @@ describe('forking a conversation (#5166)', () => {
       expect(env.session.state.site.name).toBe('Edited outside');
       expect(env.session.revision).toBe(revision);
       expect(env.session.branchNow()).toBe(remembered);
-      // Once restored, opening is opening: adopt is for the conversation the project opens with.
+      // Once restored, adopt is for nothing: the conversation open is answered, and nothing is opened over it (#5397).
       const other = remembered === env.fork ? env.parent : env.fork;
-      expect((await again.openConversation(other, { adopt: true })).checkout?.status).toBe('applied');
+      expect((await again.openConversation(other, { adopt: true })).id).toBe(remembered);
+      expect([env.session.state.site.name, env.session.revision]).toEqual(['Edited outside', revision]);
+      // An open as any other puts its design on the site.
+      expect((await again.openConversation(other)).checkout?.status).toBe('applied');
       expect(env.session.state.site.name).toBe(other === env.fork ? 'Studio' : 'In the parent');
     });
   });

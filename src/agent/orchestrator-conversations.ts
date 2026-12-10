@@ -492,9 +492,12 @@ export abstract class ConversationStore {
     // The open conversation is newer than its file, which a finished request may still be writing; a running
     // request's is newer still (see runThread). A request elsewhere goes on in the background: it saves only its own.
     this.notClearing();
+    // Restoring is for the conversation picked as the project opened: once one has been asked for, or the chat followed
+    // History to one (#5397), it is the one shown, and the remembered one is not opened over it (which would put its
+    // design back on the site).
+    if (opts.adopt && !this.provisional && this.conversation) return this.read(this.conversation);
     const pick = ++this.picks;
-    // Restoring takes the site as it is only as it was asked for: the chat following History meanwhile (#5397) makes
-    // the open one asked for, and the restore an open as any other would put back the design History took away.
+    // Decided as it is asked for: a follow landing while it reads is the newer move, and refuses it.
     const adopting = !!opts.adopt && this.provisional;
     // Open already, with its design on the site (or none of its own): nothing to do.
     if (this.conversation?.id === id && !this.switches.size && this.hasSite(this.conversation, session) && !adopting)
@@ -546,16 +549,16 @@ export abstract class ConversationStore {
   private async followNow(session: RunSession, given: string | null): Promise<Conversation | null> {
     if (this.deps.session() !== session) return null;
     const opening = this.opening;
-    // One deleted since holds the site as no conversation does (a Retry may put its design back): its saves go to none.
-    const deleted = given !== null && this.gone(given);
-    if (deleted) void session.ownBranch?.(null).catch(() => undefined);
-    const id = deleted ? null : given;
+    // One deleted since holds the site as no conversation does (a Retry may put its design back).
+    const id = given !== null && this.gone(given) ? null : given;
     ++this.picks;
     const mine = { opening };
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.
     this.following = mine;
     try {
       const was = this.conversation;
+      // Shown already: it is the one the site is, as asked for, which a restore of another remembered one leaves.
+      if (was && was.id === id) this.provisional = false;
       if (!was || (!was.messages.length && !this.runThread(was.id)) || was.id === id) return null;
       let c: Conversation | null;
       if (id === null) c = this.freshConversation();

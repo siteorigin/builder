@@ -5246,15 +5246,16 @@ export async function openThread(
   const picked = await (typeof pick === 'function' ? pick(current) : pick).catch((e: unknown) => {
     if (current()) {
       // The latest move refused, over a follow it overtook (#5397): what main shows now is asked for again.
-      if (followOwed === opening && followClaim !== current)
-        queueMicrotask(() => followOwed === opening && followSite({ workspaceKey: opening }));
+      if (followOwed === opening && followClaim !== current) {
+        // Unless a newer move began meanwhile: it shows what main does.
+        const mark = navigationMark();
+        queueMicrotask(() => followOwed === opening && navigationMark() === mark && followSite({ workspaceKey: opening }));
+      }
       throw e;
     }
     return null;
   });
   if (!picked || !current()) return false;
-  // Shown from main's answer after the follow: main's state as of then.
-  if (followOwed === opening) followOwed = null;
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
   if (checkout) designNotice(checkout, c.id, opening);
@@ -5263,7 +5264,10 @@ export async function openThread(
   if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
     await showConversation(c, opening, current, () => extra?.(c) ?? {});
   else setState({ conversation: c, ...extra?.(c) });
-  return current();
+  const shown = current();
+  // Shown from main's answer after the follow: main's state as of then.
+  if (shown && followOwed === opening) followOwed = null;
+  return shown;
 }
 
 /**
