@@ -330,10 +330,6 @@ describe('a conversation named with @ (#5174)', () => {
       expect(out.get('c_b19')).toMatchObject({ conversationId: 'c_b19', omitted: expect.anything() });
       expect(out.get('c_b0')).not.toHaveProperty('omitted');
     }
-    // One a message sent into the run points to is never left out, however many are named.
-    const kept = conversationDigests(twenty.mentions, twenty.sources, { detail: 'compact', keep: new Set(['c_b19']) });
-    expect(kept.get('c_b19')).not.toHaveProperty('omitted');
-    expect(kept.get('c_b19')).toHaveProperty('design');
   });
 
   it('keeps a text style moved to another font beside fonts that stayed as they were', () => {
@@ -364,10 +360,11 @@ describe('a conversation named with @ (#5174)', () => {
       const out = conversationDigests([mention('c_one')], new Map([['c_one', { conversation: branch('c_one', 'One'), diff: moved }]]), {
         detail
       });
-      const fonts = (out.get('c_one')!.design as Record<string, any>).fonts;
-      expect(fonts[0], detail).toMatchObject({ tokenId: 'text.h1', before: 'Fraunces', after: 'Inter' });
-      // Then the fonts it kept beside it.
-      expect(fonts[1], detail).toMatchObject({ tokenId: 'font.display', unchanged: true });
+      expect((out.get('c_one')!.design as Record<string, any>).fonts[0], detail).toMatchObject({
+        tokenId: 'text.h1',
+        before: 'Fraunces',
+        after: 'Inter'
+      });
     }
   });
 

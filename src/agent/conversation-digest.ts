@@ -291,14 +291,14 @@ const withoutDigest = (m: ConversationMention, source: BranchSource | undefined)
  * Every conversation a message names, as the run is told them (#5174), within DIGEST_CHARS together: each starts at
  * the most detail (or in short, `compact`, once the window has no room for them in full), and while they are too long
  * the most detailed one steps down, the last named first among equals, so every branch keeps concrete values as long
- * as any does. Past the least detail, the last named are named without their digests, all but those `keep` names. A conversation no longer in the project is
+ * as any does. Past the least detail, the last named are named without their digests. A conversation no longer in the project is
  * `removed`, and the one the request is in is only named, so neither fails the run. The same every time for the same
  * inputs.
  */
 export function conversationDigests(
   mentions: ConversationMention[],
   sources: ReadonlyMap<string, BranchSource>,
-  opts: { detail: DigestDetail; currentId?: string | null; keep?: ReadonlySet<string> }
+  opts: { detail: DigestDetail; currentId?: string | null }
 ): Map<string, Record<string, unknown>> {
   const cap = DIGEST_CHARS[opts.detail];
   const current = opts.currentId ?? null;
@@ -314,7 +314,7 @@ export function conversationDigests(
     rows[at] = digestAt(mentions[at], sources.get(mentions[at].conversationId), LEVELS[levels[at]], current);
   }
   for (let i = mentions.length - 1; i >= 0 && size() > cap; i--)
-    if (!opts.keep?.has(mentions[i].conversationId)) rows[i] = withoutDigest(mentions[i], sources.get(mentions[i].conversationId));
+    rows[i] = withoutDigest(mentions[i], sources.get(mentions[i].conversationId));
   return new Map(mentions.map((m, i) => [m.conversationId, rows[i]]));
 }
 

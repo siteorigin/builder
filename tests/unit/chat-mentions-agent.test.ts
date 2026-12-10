@@ -671,10 +671,7 @@ describe('a conversation named with @ (#5174)', () => {
     expect(env.adapter.requests.length).toBe(before + 1);
   });
 
-  it.each([
-    ['only the messages name it', false],
-    ['the request names it too', true]
-  ])('tells a branch once when several messages name it, and names it after that: %s', async (_, inRequest) => {
+  it('tells a branch once when several messages name it, and names it after that, whatever the request told', async () => {
     const env = await setup();
     expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
     const root = env.orch.conversation!.id;
@@ -688,25 +685,15 @@ describe('a conversation named with @ (#5174)', () => {
       expect(env.orch.steer(env.orch.runId!, `Use the brand of ${token}`)).toMatchObject({ ok: true });
       expect(env.orch.steer(env.orch.runId!, `And the spacing of ${token}`)).toMatchObject({ ok: true });
     };
-    const mentions = inRequest ? [named(dark, 'Editorial Dark')] : [];
-    expect(await env.send(`Refresh the hero${inRequest ? ` like ${token}` : ''}`, { ...env.base, mentions })).toMatchObject({ ok: true });
-    const last = env.adapter.requests.at(-1)!;
-    const heard = userTexts(last).filter((t) => t.includes(token) && !t.includes('<editor_context>'));
+    // The request names it too: its digest there can be told in short or left out later, so the first message tells it.
+    const mentions = [named(dark, 'Editorial Dark')];
+    expect(await env.send(`Refresh the hero like ${token}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const heard = userTexts(env.adapter.requests.at(-1)!).filter((t) => t.includes(token) && !t.includes('<editor_context>'));
     expect(heard).toHaveLength(2);
-    if (inRequest) {
-      // The request tells it, and keeps telling it however short its digests go: both messages only name it.
-      expect(editorContext(last).mentioned[0]).toMatchObject({ conversationId: dark, design: expect.any(Object) });
-      for (const t of heard) {
-        expect(t).not.toContain('"design":');
-        expect(t).toContain('"toldAbove":true');
-        expect(t).not.toContain(CONVERSATION_MENTION_NOTE);
-      }
-    } else {
-      expect(heard.filter((t) => t.includes(CONVERSATION_MENTION_NOTE))).toHaveLength(1);
-      expect(heard[0]).toContain('"design":');
-      expect(heard[1]).not.toContain('"design":');
-      expect(heard[1]).toContain('"toldAbove":true');
-    }
+    expect(heard.filter((t) => t.includes(CONVERSATION_MENTION_NOTE))).toHaveLength(1);
+    expect(heard[0]).toContain('"design":');
+    expect(heard[1]).not.toContain('"design":');
+    expect(heard[1]).toContain('"toldAbove":true');
   });
 
   it('tells the branches in short and asks again when the provider finds a step too long after an edit', async () => {

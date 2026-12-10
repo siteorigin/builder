@@ -2564,15 +2564,10 @@ export class Orchestrator extends ConversationStore {
     const requestBranches = conversationMentions(userMsg.context?.mentions);
     await readBranches([...requestBranches.map((m) => m.conversationId), ...steerBranches(turnSteers(msg))]);
     /**
-     * The branches a message sent into the run told the model in a digest of its own (#5174): a later one that names one
-     * again only names it.
+     * The branches a message sent into the run told the model in full digest (#5174): a later one that names one again
+     * only names it. Those of the request are not counted, as its digests can be told in short or left out later.
      */
     const toldBranches = new Set<string>();
-    /**
-     * The request's branches a message sent into the run named as told above (#5174): the request's digests, however
-     * short they go, never leave them out, so what the message points to stays.
-     */
-    const pinnedBranches = new Set<string>();
     /** How the request's branches are told: in full, until the window has no room for that (see the fitting below). */
     let branchDetail: DigestDetail = 'full';
     let branchDigests: { detail: DigestDetail; digests: Map<string, Record<string, unknown>> } | null = null;
@@ -2580,11 +2575,7 @@ export class Orchestrator extends ConversationStore {
       if (branchDigests?.detail !== branchDetail)
         branchDigests = {
           detail: branchDetail,
-          digests: conversationDigests(requestBranches, branchSources, {
-            detail: branchDetail,
-            currentId: run.conversationId,
-            keep: pinnedBranches
-          })
+          digests: conversationDigests(requestBranches, branchSources, { detail: branchDetail, currentId: run.conversationId })
         };
       return branchDigests.digests.get(m.conversationId);
     };
@@ -3119,17 +3110,9 @@ export class Orchestrator extends ConversationStore {
     const steerItem = (s: ChatSteer): CanonicalItem => {
       const named = messageMentions(s.text);
       // The conversations it names are told in short (#5174), so a message added mid-run never crowds out the request's
-      // own; one the request or an earlier message told the model of is named, never told again.
+      // own; one an earlier message told the model of is named, never told again.
       const branches = conversationMentions(named);
-      // One the request tells with its design is pinned there and named here, so it is never told twice.
-      for (const m of branches)
-        if (
-          !toldBranches.has(m.conversationId) &&
-          requestBranches.some((r) => r.conversationId === m.conversationId) &&
-          branchDigest(m)?.design
-        )
-          pinnedBranches.add(m.conversationId);
-      const fresh = branches.filter((m) => !toldBranches.has(m.conversationId) && !pinnedBranches.has(m.conversationId));
+      const fresh = branches.filter((m) => !toldBranches.has(m.conversationId));
       const digests = fresh.length ? conversationDigests(fresh, branchSources, { detail: 'compact', currentId: run.conversationId }) : null;
       for (const m of fresh) if (digests?.get(m.conversationId)?.design) toldBranches.add(m.conversationId);
       const text = steerText(
