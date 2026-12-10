@@ -1,7 +1,8 @@
 /**
- * The article writer bar's details button (#3030): from deep in a long post it opens the collapsed details, brings them
- * under the bar and focuses them, whether they were closed or already open, and on a synced (read-only) entry.
- * A structured collection already shows its fields inline, so it has no button.
+ * The article writer bar's details button (#3030): from deep in a long post it shows the Inspector, where the details are
+ * beside the writer (#5309), opens them and focuses them, whether they were closed or already open, and on a synced
+ * (read-only) entry, leaving the text where the author was. A structured collection already shows its fields inline, so
+ * it has no button.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -22,11 +23,12 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { PublishControls } from ${src('renderer/src/panels/PublishChanges')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
-  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishControls, { keys: (k) => k, unpublished: false, unpublishedNote: "", compact: false })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" })));',
+  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishControls, { keys: (k) => k, unpublished: false, unpublishedNote: "", compact: false })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }), h("div", { style: { position: "fixed", top: 0, right: 0, width: "320px", height: "100vh", overflow: "auto" } }, h(PostInspectorHost))));',
   '}',
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
@@ -37,6 +39,7 @@ const ENTRY = [
   '};',
   'window.so = {',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  '  state: () => useStore.getState(),',
   // A change as it arrives from main: the whole project, new objects throughout.
   '  change: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, assetUsage: { ...s.assetUsage }, revision: s.revision + 1 } }); }),',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
@@ -114,6 +117,8 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
   const more = () => page.locator('#writer .post-bar').getByRole('button', { name: 'More post actions' });
   const button = () => ({
     click: async () => {
+      // The dock put away on another view: the jump shows it, on the Inspector (#5309).
+      await page.evaluate(`window.so.set({ dockOpen: false, rightTab: 'styles' })`);
       await more().click();
       await page.getByRole('menuitem', { name: /^Go to post details/ }).click();
     }
@@ -140,15 +145,13 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
       scroller.style.height = '500px';
       scroller.scrollTop = 4000;
     })()`);
-  const scrolledTo = async () => {
-    await page.waitForFunction(`(() => {
-      const scroller = document.querySelector('#writer .post-scroll');
-      const section = document.querySelector('#writer [data-section="post-details"]');
-      // Brought to the top, with a little room above its heading for the focus ring.
-      return Math.abs(section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12) < 4;
-    })()`);
+  /** The Inspector asked for, and the text left where the author was in it. */
+  const shownBeside = async () => {
+    expect(await page.evaluate(`(() => { const s = window.so.state(); return [s.dockOpen, s.rightTab]; })()`)).toEqual([true, 'inspect']);
+    expect(await page.evaluate(`document.querySelector('#writer .post-scroll').scrollTop`)).toBe(4000);
   };
-  const focused = () => page.evaluate(`document.activeElement.matches('#writer [data-section="post-details"] .section-head')`);
+  const focused = () =>
+    page.waitForFunction(`document.activeElement.matches('#writer .post-entry-details [data-section="post-details"] .section-head')`);
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -190,8 +193,8 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
     await makeLong();
     await button().click();
     expect(await head().getAttribute('aria-expanded')).toBe('true');
-    await scrolledTo();
-    expect(await focused()).toBe(true);
+    await focused();
+    await shownBeside();
   });
 
   it('scrolls to details that are already open and focuses them', async () => {
@@ -201,8 +204,8 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
     await makeLong();
     await button().click();
     expect(await head().getAttribute('aria-expanded')).toBe('true');
-    await scrolledTo();
-    expect(await focused()).toBe(true);
+    await focused();
+    await shownBeside();
   });
 
   it('opens the details of a synced, read-only article', async () => {
@@ -214,8 +217,8 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
     await makeLong();
     await button().click();
     expect(await head().getAttribute('aria-expanded')).toBe('true');
-    await scrolledTo();
-    expect(await focused()).toBe(true);
+    await focused();
+    await shownBeside();
   });
 
   it('gives a structured collection no jump to details', async () => {

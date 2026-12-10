@@ -298,12 +298,13 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     for (const dockOpen of [true, false]) {
       for (const rightTab of ['chat', 'inspect', 'styles']) {
         await show({ leftTab: null, dockOpen, rightTab });
-        // Each twice: the second press hides what the first opened. A workspace's first press puts the panel aside for
-        // it (#2899), and its second, leaving it, brings the panel back as it was.
+        // Each twice: the second press hides what the first opened. The SEO view's and Site settings' first press puts
+        // the panel aside for them (#2899), and the second, leaving, brings it back as it was. Content keeps it: the
+        // writer's details are in it (#5309).
         for (const name of [...TOOLS, ...WORKSPACES]) {
           for (let press = 0; press < 2; press++) {
             await item(name).click();
-            const aside = WORKSPACES.includes(name) && press === 0;
+            const aside = WORKSPACES.includes(name) && name !== 'Content' && press === 0;
             expect(await read(), `${name} press ${press + 1} with the panel ${dockOpen ? 'open' : 'closed'} on ${rightTab}`).toMatchObject({
               dockOpen: dockOpen && !aside,
               rightTab

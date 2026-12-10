@@ -343,7 +343,12 @@ await modal.waitFor({ state: 'detached' });
 await writer.waitFor();
 assert.equal(await writer.locator('.post-title-input').inputValue(), 'Spring pottery classes');
 await eventually(async () =>
-  assert.equal(await isFocused(writer.locator('[data-entry-field="excerpt"] textarea')), true, 'the excerpt has focus')
+  // In the Inspector beside the writer, where the post's details are (#5309).
+  assert.equal(
+    await isFocused(win.locator('#dock-panel-inspect .post-entry-details [data-entry-field="excerpt"] textarea')),
+    true,
+    'the excerpt has focus'
+  )
 );
 
 step('entry: Go to picture, from a page, opens the post at its second picture; the project’s own warning does too');

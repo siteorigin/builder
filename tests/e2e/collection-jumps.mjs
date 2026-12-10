@@ -59,7 +59,8 @@ await apply(
 );
 
 const inspector = win.locator('#dock-panel-inspect');
-const inspected = inspector.locator('.insp-name h3');
+// The name the Inspector shows: an entry's details kept beside the writer (#5309) are hidden while it is away.
+const inspected = inspector.locator('.insp-name h3:visible');
 const writer = win.locator('.post-writer');
 const hannah = frame.locator('.team__member', { hasText: 'Hannah Wells' }).first();
 await eventually(async () => assert.equal(await frame.locator('.team__member').count(), 3, 'the grid shows Team'), 30000);

@@ -38,7 +38,8 @@ const holder = win.locator('.seo-view-holder');
 const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
 const inspector = win.locator('#dock-panel-inspect');
-const inspected = inspector.locator('.insp-name h3');
+// The name the Inspector shows: an entry's details kept beside the writer (#5309) are hidden while it is away.
+const inspected = inspector.locator('.insp-name h3:visible');
 /** Whether the right panel shows: it steps aside for the SEO view (#2899). */
 const dockShown = () => win.locator('#editor-dock').isVisible();
 const placeShown = win.locator('.toolbar .toolbar-page .page');
@@ -1421,7 +1422,8 @@ await win.locator('.post-row', { hasText: 'Winter hours' }).click({ position: { 
 await eventually(async () =>
   assert.equal(await writerHolder.locator('.post-title-input').inputValue(), 'Winter hours', 'the writer holds Winter')
 );
-const writerSeo = writerHolder.locator('.post-seo');
+// The post's Search & sharing settings are beside the writer, in the Inspector (#5309).
+const writerSeo = win.locator('#dock-panel-inspect .post-entry-details .post-seo');
 await writerSeo.locator('.section-head').first().click();
 const writerField = (name) => writerSeo.getByLabel(name, { exact: true });
 assert.equal(await writerField('Search title').inputValue(), 'Winter hours by the river', 'the writer shows the title saved in the view');

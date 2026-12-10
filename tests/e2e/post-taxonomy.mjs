@@ -111,9 +111,12 @@ await manager.getByRole('button', { name: 'Done' }).click();
 step('a post filed under a category and two tags in the writer, one tag added as it is typed');
 await win.locator('.post-row[data-post="en_kiln"] ').click({ position: { x: 48, y: 12 } });
 await win.locator('.post-body').waitFor();
-await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
-const writerCategories = win.locator('.post-terms[data-taxonomy="categories"]');
-const writerTags = win.locator('.post-terms[data-taxonomy="tags"]');
+// The post's details are in the Inspector beside the writer (#5309): shown from its rail button if the dock is away.
+if (!(await win.locator('#dock-panel-inspect').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
+const entryDetails = win.locator('#dock-panel-inspect .post-entry-details');
+await entryDetails.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
+const writerCategories = entryDetails.locator('.post-terms[data-taxonomy="categories"]');
+const writerTags = entryDetails.locator('.post-terms[data-taxonomy="tags"]');
 // Each grouping shows what the post is filed under; its terms are in the chooser its Choose button opens.
 await writerCategories.locator('.post-terms-choose').click();
 await writerTags.locator('.post-terms-choose').click();

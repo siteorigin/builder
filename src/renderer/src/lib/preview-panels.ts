@@ -8,7 +8,7 @@
  * The record is the editor's own, never saved: the author's saved layout is what it held before Preview
  * (`chosenLeftTab`), and a project opening starts without one. Pure, for the store and the tests.
  */
-import { activeWorkspace, canvasCovered } from './workspace';
+import { activeWorkspace, canvasCovered, dockStepsAsideFor } from './workspace';
 
 /** What site Preview put away, in the opening it was entered in, and the sides the author has chosen for since. */
 export interface PreviewPanels {
@@ -112,9 +112,9 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
   const leftShown = chose.left ? !!after.leftTab : !!was.leftTab;
   const restoreRight = !chose.right && !(o.compact && chose.left && leftShown);
   if (restoreRight) {
-    if (canvasCovered(activeWorkspace(after))) {
-      // Back to the writer (or under the SEO view or Site settings), which the dock steps aside for (#2899): it is owed
-      // for when they are left, as it was before the post's preview.
+    if (dockStepsAsideFor(activeWorkspace(after))) {
+      // Back under the SEO view or Site settings, which the dock steps aside for (#2899): it is owed for when they are
+      // left, as it was before the post's preview. The writer keeps it: its details are there (#5309).
       back.aiOpen = was.right === 'ai';
       back.dockOpen = false;
       if (was.right === 'dock') back.dockSteppedAside = true;

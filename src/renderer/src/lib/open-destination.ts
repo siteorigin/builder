@@ -17,7 +17,7 @@ import { ITEM_REACH_EVENT, itemReachKey, reachByItem } from './item-reach';
 import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
-import { siteEntries } from '@shared/collections';
+import { collectionKind, siteEntries } from '@shared/collections';
 import {
   openCollectionFromDialog,
   openComponentStudio,
@@ -335,11 +335,16 @@ export async function openEntryField(
     field === 'body' && !!picture && alt
   );
   // A field whose control isn't showing (a gallery's photo, a list's row, folded) is still shown, its section opened.
+  // Only the title and a record's own fields are in the writer's column: the rest of an entry's details are beside it,
+  // in the Inspector (#5309), which is shown for them.
+  const collection = getState().snapshot?.state.collections[collectionId];
+  const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
   if (ok && writer && getState().post?.entryId === entryId)
     revealInWriter(
       writer,
       valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined,
-      () => getState().post?.entryId === entryId
+      () => getState().post?.entryId === entryId,
+      inInspector
     );
   return ok;
 }
@@ -602,9 +607,12 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(control: string, field?: string, still: () => boolean = () => true) {
+function revealInWriter(control: string, field?: string, still: () => boolean = () => true, inInspector = false) {
   let frames = 0;
-  const find = (selector: string) => document.querySelector<HTMLElement>(`.post-writer-holder:not([hidden]) ${selector}`);
+  // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
+  if (inInspector) setState({ rightTab: 'inspect', dockOpen: true });
+  const find = (selector: string) =>
+    document.querySelector<HTMLElement>(`${inInspector ? '.post-inspector' : '.post-writer-holder'}:not([hidden]) ${selector}`);
   const step = () => {
     // Another post opened meanwhile: its fields are not this one's.
     if (!still()) return;

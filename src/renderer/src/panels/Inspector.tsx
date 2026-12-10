@@ -27,6 +27,7 @@ import { ImagePlaceContext, type ImagePlace } from '../components/AltWriter';
 import type { ElementRef } from '@shared/types';
 import { placementRequest } from '../lib/image-placement';
 import { selectedEarly } from '../lib/stand-ins';
+import { PostInspectorHost } from '../lib/post-inspector';
 
 export function Inspector() {
   useFocusRecovery();
@@ -36,6 +37,8 @@ export function Inspector() {
       <ContentLanguageScope>
         <InspectorBody />
       </ContentLanguageScope>
+      {/* The post writer's entry details (#5309), kept from the Inspector's first showing whatever it shows meanwhile. */}
+      <PostInspectorHost />
     </>
   );
 }
@@ -97,10 +100,11 @@ function InspectorBody() {
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!snap) return null;
   const st = snap.state;
-  // The SEO view, Site settings and the post writer cover the canvas and edit what they show themselves: nothing here is
-  // theirs, nor the page or selection under them (#700, #2894, #578). The dock steps aside for them (#2899); shown anyway,
-  // it says so in a line.
-  if (workspace === 'seo' || workspace === 'site' || workspace === 'write') return <WorkspaceNote workspace={workspace} />;
+  // The post writer's own details are drawn beside this, into PostInspectorHost (#5309): nothing else shows.
+  if (workspace === 'write') return null;
+  // The SEO view and Site settings cover the canvas and edit what they show themselves: nothing here is theirs, nor the
+  // page or selection under them (#700, #2894). The dock steps aside for them (#2899); shown anyway, it says so in a line.
+  if (workspace === 'seo' || workspace === 'site') return <WorkspaceNote workspace={workspace} />;
   // A post previewed is on the canvas: the post, or where a visitor went on to, never the page under it.
   if (workspace) return <PostOverview state={st} />;
   // A theme component shown over the canvas from the Components tab (#5236): that component, read-only, never the page

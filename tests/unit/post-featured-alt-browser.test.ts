@@ -22,13 +22,14 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'window.mount = (state, entryId) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: { collectionId: 'projects', entryId }, postView: 'write'",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }), h(PostInspectorHost))));",
   '};'
 ].join('\n');
 

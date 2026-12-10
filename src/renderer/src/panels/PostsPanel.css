@@ -376,52 +376,36 @@
     margin: 6px 0 0;
     color: var(--text-2);
   }
-  /* The entry's settings: closed sections between the title and the text, each heading saying what it holds. */
-  .post-sections {
-    margin: 12px 0 10px;
-    border-top: 1px solid var(--border);
-  }
-  /* A record with no text ends at its last section: the paper closes under it rather than leaving a gap for text. */
+  /* A record with no text ends at its last field: the paper closes under it rather than leaving a gap for text. */
   .post-page:not(:has(.post-body)) {
     padding-bottom: 36px;
   }
-  .post-page:not(:has(.post-body)) .post-sections {
-    margin-bottom: 0;
+  /* The open entry's details, in the Inspector beside the writer (#5309): one column at the dock's width. */
+  .post-entry-details-note {
+    margin: 0;
+    padding: 8px 16px 0;
   }
-  /* After a record's groups the sections start at the groups' own spacing (a fieldset keeps the margins apart). */
-  .post-fieldset:has(> .post-record) + .post-sections {
-    margin-top: 0;
+  .post-entry-details :is(.post-fields, .post-details-fields) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
   }
-  /* A record's sections close with a rule above its Text, as its groups are ruled off from each other. */
-  .post-sections:has(+ .post-fieldset > .post-record-section) {
-    margin-bottom: 0;
-    border-bottom: 1px solid var(--border);
+  .post-entry-details .post-group-hint {
+    margin: 0 0 8px;
   }
-  .post-sections .section > .row {
-    padding-inline-end: 0;
+  .post-entry-details .post-image-field > :is(.switch-row, p.post-image-hint, .post-image-alt, .post-image-note),
+  .post-entry-details .post-image-field > .post-fields-lock > .switch-row {
+    margin-inline-start: 0;
   }
-  /* Back to the text, beside the article's details heading while they are open. */
-  .post-sections .section-head[aria-expanded='false'] ~ .post-to-text {
-    display: none;
-  }
-  .post-sections .section > .row > .post-to-text {
-    align-self: center;
-    margin-inline-start: 12px;
-  }
-  .post-sections .section-head {
-    height: 34px;
-    padding: 0 2px;
-    gap: 8px;
-    white-space: nowrap;
-  }
-  /* The column has room around its rows for the house ring, drawn outside as on every other control here. */
-  .post-sections .section-head:focus-visible {
-    outline-offset: 2px;
+  .post-entry-details .insp-image .field-frame,
+  .post-entry-details [data-entry-field='excerpt'] .field-frame,
+  .post-entry-details .entry-value .field-frame {
+    --field-rows: 2;
+    min-height: calc(2lh + 31px);
   }
   /* Open, a section's fields say what its summary did: the heading keeps only its name. */
   /* Closed details say what they hold in one line, in parts (the date, the author, categories, tags): each part's names
      shorten on their own, the count after them stays whole, so a long name never pushes the other parts out. */
-  .post-sections .section-head .scope:has(> .scope-part) {
+  .post-entry-details .section-head .scope:has(> .scope-part) {
     display: flex;
     justify-content: flex-end;
     /* The parts are told apart by spacing (a gap each side of the empty separator), not by a character. */
@@ -447,20 +431,8 @@
     flex: none;
     white-space: pre;
   }
-  .post-sections .section-head[aria-expanded='true'] .scope {
+  .post-entry-details .section-head[aria-expanded='true'] .scope {
     display: none;
-  }
-  .post-sections .section-head .scope {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: end;
-    font-weight: 400;
-  }
-  .post-sections .section-body {
-    padding: 2px 2px 20px;
-    gap: 0;
   }
   /* An article's own fields open the details, set apart from the details that follow by a rule. */
   .post-custom {
@@ -1518,16 +1490,11 @@
     justify-content: space-between;
     gap: 12px;
   }
-  /* Back to the text, beside an article's open details heading and again after its last field; Go to text, beside each
-     of a record's group headings. */
+  /* Go to text, beside a record's group heading. */
   .post-to-text {
     flex: none;
     min-height: 24px;
     font-size: 12px;
-  }
-  .post-details .section-body > .post-to-text {
-    align-self: flex-start;
-    margin-top: 16px;
   }
   /* The record's text, set apart from the sections above it as its groups are from each other. */
   .post-group-title.post-record-section {

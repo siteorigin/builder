@@ -1,6 +1,7 @@
 /**
- * A record's excerpt and featured image (#2745): its cards and page are made of them, so they stand in its form, in
- * view without opening Publishing, which keeps the dates, address and author. An article keeps them in its details.
+ * A record's excerpt and featured image (#2745): its cards and page are made of them, so they stand open under Cards and
+ * lists beside the writer (#5309), in view without opening Publishing, which keeps the dates, address and author. An
+ * article keeps them in its details.
  * The real writer and store run in a real browser, over a stand-in for the preload bridge.
  */
 import { existsSync } from 'node:fs';
@@ -21,6 +22,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   // `copyEditor`: admitted to a host\u2019s live session to change words only (#2187).
   'window.mount = (state, collectionId, entryId, copyEditor) => {',
@@ -30,7 +32,7 @@ const ENTRY = [
   "    screen: 'editor', remote, snapshot: { workspaceKey: copyEditor ? 'remote:join-1' : 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: { collectionId, entryId }, postView: 'write'",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }), h(PostInspectorHost))));",
   '};',
   // A change as it arrives from main.
   'window.change = (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } }); });'
@@ -174,7 +176,7 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
     expect(errors).toEqual([]);
   });
 
-  it('stand in the record’s form, once each, with Publishing closed', async () => {
+  it('stand open under Cards and lists, once each, with Publishing closed', async () => {
     await mount('services', 'en_audit');
     expect(await details().locator('.section-head').getAttribute('aria-expanded')).toBe('false');
     expect(await excerpt().count()).toBe(1);
@@ -182,8 +184,12 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
     expect(await excerpt().inputValue()).toBe('45-minute visit, R500.');
     expect(await image().count()).toBe(1);
     expect(await image().isVisible()).toBe(true);
-    expect(await form().locator('[data-entry-field="excerpt"]').count()).toBe(1);
-    expect(await form().getByRole('group', { name: 'Featured image' }).count()).toBe(1);
+    // Under Cards and lists, not in the record's own form (#5309).
+    const cards = page.locator('[data-section="post-record-cards"]');
+    expect(await cards.locator('.section-head').getAttribute('aria-expanded')).toBe('true');
+    expect(await cards.locator('[data-entry-field="excerpt"]').count()).toBe(1);
+    expect(await cards.getByRole('group', { name: 'Featured image' }).count()).toBe(1);
+    expect(await form().locator('[data-entry-field="excerpt"]').count()).toBe(0);
     expect(await details().locator('[data-entry-field="excerpt"]').count()).toBe(0);
   });
 

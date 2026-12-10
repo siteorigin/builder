@@ -231,17 +231,27 @@ describe('site Preview and the editor panels', () => {
     expect(panels()).toEqual({ leftTab: null, dockOpen: true, aiOpen: false });
   });
 
-  it('gives a post previewed from the writer the width too, and the writer still has the dock owed', () => {
+  it('gives a post previewed from the writer the width too, and gives the writer its dock back (#5309)', () => {
     store.setState({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' });
-    expect(store.getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
+    expect(store.getState()).toMatchObject({ dockOpen: true, dockSteppedAside: false });
     store.setState({ postView: 'preview' });
     store.setState({ mode: 'preview' });
     expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
-    // Back to writing: the Posts list, with the dock still aside for the writer.
+    // Back to writing: the Posts list, and the dock with the entry's details beside the writer.
     store.setState({ postView: 'write', leftTab: 'posts', mode: 'edit' });
-    expect(store.getState()).toMatchObject({ leftTab: 'posts', dockOpen: false, dockSteppedAside: true, previewPanels: null });
+    expect(store.getState()).toMatchObject({ leftTab: 'posts', dockOpen: true, dockSteppedAside: false, previewPanels: null });
     store.setState({ leftTab: 'layers' });
     expect(panels()).toEqual({ leftTab: 'layers', dockOpen: true, aiOpen: false });
+  });
+
+  it('leaves a dock the author put away beside the writer put away after a post’s preview (#5309)', () => {
+    store.setState({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' });
+    store.setState({ dockOpen: false });
+    store.setState({ postView: 'preview' });
+    store.setState({ mode: 'preview' });
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
+    store.setState({ postView: 'write', leftTab: 'posts', mode: 'edit' });
+    expect(store.getState()).toMatchObject({ leftTab: 'posts', dockOpen: false, dockSteppedAside: false, previewPanels: null });
   });
 
   it('leaves Component Studio as it was: its Inspector belongs beside the preview', () => {

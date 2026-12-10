@@ -37,6 +37,12 @@ export function activeWorkspace(s: {
  */
 export const canvasCovered = (w: Workspace): boolean => w === 'seo' || w === 'site' || w === 'write';
 
+/**
+ * Whether the dock steps aside for a workspace (#2899): the SEO view and Site settings, which have nothing for it to
+ * inspect. The post writer's details are in it (#5309), so it stays for the writer.
+ */
+export const dockStepsAsideFor = (w: Workspace): boolean => w === 'seo' || w === 'site';
+
 type RailState = Parameters<typeof activeWorkspace>[0] & { leftTab: string | null };
 
 /**
