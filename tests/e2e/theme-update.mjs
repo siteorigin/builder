@@ -52,10 +52,18 @@ await win.locator('.status-bar button.problems').click();
 const health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 await eventually(async () => assert.ok(await health.getByText('1 theme component has an update.').isVisible(), 'the update is listed'));
+// What the update changes is said before it is taken (#5358): this one changes only the theme's details about the hero.
+const offer = health.locator(`[data-item="update:${HERO}"]`);
+await eventually(async () =>
+  assert.ok(
+    await offer.getByText('Changes only the theme’s details about it, not how its sections look.').isVisible(),
+    'the update says what it changes'
+  )
+);
 await win.screenshot({ path: join(SHOTS, 'theme-update-offered.png') });
 
 step('Update replaces the definition and its lock entry with the theme’s');
-await health.getByRole('button', { name: 'Update 1 component', exact: true }).click();
+await offer.getByRole('button', { name: `Update ${current.def.name}`, exact: true }).click();
 await eventually(() => {
   assert.deepEqual(json(DEF), current.def, 'the hero is the theme’s current version');
   assert.deepEqual(json(LOCK).components[HERO], current.entry, 'the lock records the current version and its hash');
@@ -67,7 +75,7 @@ await health.getByRole('button', { name: 'Close', exact: true }).last().click();
 await health.waitFor({ state: 'detached' });
 
 step('Undo puts the older definition back');
-await win.getByRole('button', { name: 'Undo Update theme components' }).click();
+await win.getByRole('button', { name: `Undo Update ${current.def.name}` }).click();
 await eventually(() => {
   assert.deepEqual(json(DEF), older, 'the older hero is back');
   assert.deepEqual(json(LOCK).components[HERO], olderEntry, 'and its lock entry');

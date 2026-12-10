@@ -518,7 +518,7 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect((await c.trustAndOpen(target)).ok).toBe(true);
     const s = c.session!;
     const older = structuredClone(s.state.components[PRICING]);
-    expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
+    expect(themeUpdates(s.state).available).toMatchObject([{ id: PRICING, name: 'Pricing' }]);
     const before = Object.keys(s.state.components).length;
     const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
     expect(r).toMatchObject({
@@ -529,7 +529,7 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     // Its own version, unchanged by the paste, and still the theme's: the update is still on offer.
     expect(s.state.components[PRICING]).toEqual(older);
     expect(Object.keys(s.state.components)).toHaveLength(before);
-    expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
+    expect(themeUpdates(s.state).available).toMatchObject([{ id: PRICING, name: 'Pricing' }]);
     expect(s.state.pages[home(s).id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: PRICING });
     // The theme update reaches the pasted placement too: it is the theme's Pricing, brought up to date.
     ok(await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update' }));
