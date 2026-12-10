@@ -38,6 +38,12 @@
     flex-direction: column;
     max-height: max(min(40%, max(100% - 256px, 108px)), 100% - 288px, 92px);
   }
+  /* While Add page or the header menu order note is open in the list, the card gives way to it (#5215): their buttons sit
+     at their foot, so it leaves Pages what they need with its header and Find (`--pages-open`, measured by PagesPanel),
+     down to its heading over a step, whose steps scroll. Its own margins come off too. */
+  .side-panel-view:has(> .pages-panel > .panel-body > :is(.pages-add-form, .pages-order-note)) > .get-started:not(.folded) {
+    max-height: max(100% - var(--pages-open, 520px) - 14px, 92px);
+  }
   .get-started-head,
   .get-started-meter {
     flex: none;

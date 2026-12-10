@@ -50,6 +50,8 @@ const ENTRY = [
 /** The preload bridge: every call answers nothing. */
 const BRIDGE = `
   window.edits = [];
+  window.errors = [];
+  window.addEventListener('error', (e) => window.errors.push(e.message));
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -176,11 +178,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   }, 60_000);
 
   /** The Pages view in a sidebar `width` wide and `height` tall: the editor's chrome above and below it left out. */
-  async function open(state: ProjectState, width: number, height: number, folded = false, wide = 1100): Promise<Page> {
+  async function open(state: ProjectState, width: number, height: number, folded = false, wide = 1100, motion = false): Promise<Page> {
     const page = await (
       await browser.newContext({
         viewport: { width: wide, height },
-        reducedMotion: 'reduce'
+        reducedMotion: motion ? 'no-preference' : 'reduce'
       })
     ).newPage();
     const errors: string[] = [];
@@ -519,6 +521,150 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       expect(seen.whole).toBe(true);
       expect(seen.buttons.length).toBeGreaterThanOrEqual(3);
       expect(seen.buttons.every(Boolean)).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  /** Whether each of what the selector finds is whole in the list's view and under the pointer, as drawn: nothing is
+   *  scrolled to look. */
+  const inView = (p: Page, selector: string) =>
+    p.evaluate<boolean[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => {
+      const port = el.closest('.panel-body');
+      const top = port.getBoundingClientRect().top + port.clientTop;
+      const bottom = top + port.clientHeight;
+      const r = el.getBoundingClientRect();
+      return r.top >= top - 0.5 && r.bottom <= bottom + 0.5 && (${HIT})(el);
+    })`);
+  const NOTE_BUTTONS = '.pages-order-note .pages-order-actions button';
+  /** All of the note's buttons are drawn whole in the list's view. */
+  const noteButtonsShown = async (p: Page) => {
+    const shown = await inView(p, NOTE_BUTTONS);
+    expect(shown.length).toBeGreaterThanOrEqual(3);
+    expect(shown.every(Boolean)).toBe(true);
+  };
+
+  // #5215: a laptop's sidebar (a 1200x780 window), where the open card left the list about 330px, so Add page opened from
+  // Get started showed its title field with Add page and Cancel cut off under the card.
+  it('makes room for Add page and Cancel when Get started opens the form', async () => {
+    const page = await open(business, 200, 700, false, 1200);
+    try {
+      await page.getByRole('button', { name: 'Add a page' }).click();
+      await page.locator('#pages-add-form').waitFor();
+      await page.waitForTimeout(150);
+      expect(await page.evaluate(`document.activeElement?.closest('#pages-add-form') !== null`)).toBe(true);
+      // The title field the caret is in, Add page and Cancel, all at once; and the card keeps its heading.
+      const fields = '#pages-add-form > input, #pages-add-form .pages-add-actions button';
+      expect(await inView(page, fields)).toEqual([true, true, true]);
+      expect((await measure(page)).cardHead).toBe(true);
+      // A Find count coming in over the list, with a titled form waiting: the card gives way to it.
+      await page.keyboard.type('Team');
+      await page.locator('.pages-find input').fill('o');
+      await page.locator('.pages-find-count').waitFor();
+      await page.waitForTimeout(150);
+      expect(await inView(page, fields)).toEqual([true, true, true]);
+      await page.locator('.pages-find input').fill('');
+      await page.locator('#pages-add-form > input').focus();
+      // A title over the limit adds a line under the field: the card gives way to that too.
+      await page.keyboard.type('x'.repeat(90));
+      await page.locator('#pages-add-title-note').waitFor();
+      await page.waitForTimeout(150);
+      expect(await inView(page, fields)).toEqual([true, true, true]);
+      // Cancel gives the card its room back.
+      const before = (await measure(page)).card.height;
+      await page.locator('#pages-add-form').getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('#pages-add-form').waitFor({ state: 'detached' });
+      expect((await measure(page)).card.height).toBeGreaterThan(before);
+      expect(await page.evaluate('window.errors')).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // #5215: in a narrow, laptop-height sidebar the order note was sliced mid-line above the card, and narrowing the
+  // sidebar later (its lines wrapping taller) pushed its buttons back under the card.
+  /** Moves the second page down in a long list whose header menu keeps its own order, so the order note opens. */
+  async function moveForNote(page: Page) {
+    const ids = longList.site.pageOrder;
+    const moving = page.locator(`.pages-list [data-page="${ids[1]}"]`);
+    await moving.focus();
+    await moving.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+ArrowDown`);
+    await page.waitForFunction(`window.edits.length === 1`);
+    const moved = (await page.evaluate<Array<Array<{ pageIds: string[] }>>>('window.edits'))[0][0].pageIds;
+    await page.evaluate(
+      `window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(moved)} } } } }))`
+    );
+    await page.locator('.pages-order-note').waitFor();
+  }
+  const listTop = (p: Page) => p.evaluate<number>(`document.querySelector('.pages-panel .panel-body').scrollTop`);
+  /** The author's own wheel over the list, slowly up to its top: a gesture that runs on for well over a second. */
+  async function wheelToTop(page: Page) {
+    const port = (await page.locator('.pages-panel .panel-body').boundingBox())!;
+    await page.mouse.move(port.x + port.width / 2, port.y + 40);
+    const started = Date.now();
+    while ((await listTop(page)) > 0 || Date.now() - started < 1500) {
+      await page.mouse.wheel(0, -40);
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(150);
+  }
+
+  it('keeps the header menu order note and its buttons in view as the sidebar narrows', async () => {
+    const page = await open(longList, 220, 700, false, 1200);
+    try {
+      await moveForNote(page);
+      await page.waitForTimeout(150);
+      await noteButtonsShown(page);
+      // The sidebar narrows: the note's lines wrap and it grows past where it was revealed.
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
+      await page.waitForTimeout(150);
+      await noteButtonsShown(page);
+      // The window gets shorter: the list's view shrinks under the note, and the card gives way to it, its steps
+      // scrolling under its heading.
+      await page.setViewportSize({ width: 1200, height: 640 });
+      await page.waitForTimeout(150);
+      await noteButtonsShown(page);
+      const room = await measure(page);
+      expect(room.cardHead).toBe(true);
+      expect(room.steps.scroll).toBeGreaterThan(room.steps.client);
+      // Shorter still, the note runs taller than the list's view: its buttons show, at the view's foot.
+      await page.setViewportSize({ width: 1200, height: 440 });
+      await page.waitForTimeout(150);
+      expect(
+        await page.evaluate<boolean>(
+          `document.querySelector('.pages-order-note').offsetHeight > document.querySelector('.pages-panel .panel-body').clientHeight`
+        )
+      ).toBe(true);
+      await noteButtonsShown(page);
+      // An author who scrolled away from the note is left where they are when the sidebar reflows, however long after
+      // they last touched the list the scroll came (a scrollbar drag, a pan, momentum).
+      await page.waitForTimeout(1200);
+      await page.evaluate(`document.querySelector('.pages-panel .panel-body').scrollTop = 0`);
+      await page.waitForTimeout(150);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '240px'`);
+      await page.setViewportSize({ width: 1200, height: 620 });
+      await page.waitForTimeout(150);
+      expect(await listTop(page)).toBe(0);
+      expect(await page.evaluate('window.errors')).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // The note's first reveal scrolls smoothly: the sidebar reflowing while it runs still ends with the buttons in view,
+  // and the author's own scroll away is still theirs.
+  it('keeps the order note revealed through a reflow while it scrolls into view', async () => {
+    const page = await open(longList, 220, 700, false, 1200, true);
+    try {
+      await moveForNote(page);
+      await page.setViewportSize({ width: 1200, height: 620 });
+      await page.waitForTimeout(1000);
+      await noteButtonsShown(page);
+      await wheelToTop(page);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
+      await page.waitForTimeout(600);
+      expect(await listTop(page)).toBe(0);
+      expect(await page.evaluate('window.errors')).toEqual([]);
     } finally {
       await page.context().close();
     }
