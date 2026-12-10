@@ -256,6 +256,8 @@ const MODE_CHANGED =
 interface Job {
   id: string;
   opening: string;
+  /** The snapshot's designPuts as it was asked for (#5406): main stops it if another design lands before its capture. */
+  designSeen: number | undefined;
   source: HostingRunView['source'];
   /** The way of publishing chosen when it was asked for: a project set the other way since is never published this way. */
   mode: HostingPublishMode;
@@ -349,6 +351,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   const j: Job = {
     id: newPublishId(),
     opening: o.opening,
+    designSeen: getState().snapshot?.designPuts,
     source: o.source,
     mode: o.mode,
     asked: false,
@@ -454,6 +457,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
           ...(o.replaceSite ? { replaceSite: true as const } : {}),
           ...(o.hostProtected ? { hostProtected: true } : {}),
           ...(o.intent ? { intent: o.intent } : {}),
+          ...(j.designSeen !== undefined ? { designSeen: j.designSeen } : {}),
           ...(go === true ? {} : go)
         });
       }

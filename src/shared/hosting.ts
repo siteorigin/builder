@@ -1478,6 +1478,8 @@ export interface HostingRollbackRequest {
  * refused (`unsupported-target`), never published the other way.
  */
 export interface HostingPublishRequest {
+  /** The snapshot's designPuts as it was asked for (#5406): another design landed since stops it. */
+  designSeen?: number;
   bindingId: string;
   mode: HostingPublishMode;
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */

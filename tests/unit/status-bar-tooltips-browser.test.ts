@@ -139,6 +139,42 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(await page.locator('.status-bar [title]').count()).toBe(0);
   });
 
+  it('names the design branch on the canvas with the chat closed, with a way back to the main design (#5406)', async () => {
+    const lineage = {
+      rootId: 'c_root',
+      parentId: 'c_root',
+      parentTitle: 'Homepage',
+      throughMessageId: 'm1',
+      turnNumber: 1,
+      ancestorIds: []
+    };
+    const badge = page.locator('.status-bar button.design-branch');
+    // The main design on the canvas: nothing said.
+    await set({ aiOpen: false, conversation: { id: 'c_root', title: 'Homepage', createdAt: '', messages: [] } });
+    await snapshot({ designOwner: 'c_root' });
+    expect(await badge.count()).toBe(0);
+    // A fork's design, its conversation the one open: said with its name, whether the chat shows it or not.
+    await set({ conversation: { id: 'c_fork', title: 'Coastal', createdAt: '', messages: [], lineage } });
+    await snapshot({ designOwner: 'c_fork' });
+    expect(await badge.innerText()).toContain('Coastal');
+    expect(await badge.getAttribute('data-design-branch')).toBe('c_fork');
+    expect((await hoverTip(page, badge)).name).toBe('Design branch “Coastal”');
+    await badge.click();
+    const rows = page.locator('[role="menu"] [role="menuitem"]');
+    await rows.first().waitFor();
+    const labels = await rows.allInnerTexts();
+    expect(labels.some((l) => l.includes('Switch to “Homepage”'))).toBe(true);
+    expect(labels.some((l) => l.includes('Open “Coastal” in chat'))).toBe(true);
+    expect(labels.some((l) => l.includes('Design Variations'))).toBe(true);
+    await rows.filter({ hasText: 'Switch to “Homepage”' }).click();
+    await page.waitForFunction(() =>
+      (globalThis as unknown as { calls: unknown[][] }).calls.some((c) => c[0] === 'ai.openConversation' && c[1] === 'c_root')
+    );
+    // The site handed back to the main design: nothing said.
+    await snapshot({ designOwner: 'c_root' });
+    expect(await badge.count()).toBe(0);
+  });
+
   it('says the preview is starting, then the page opening, while the canvas outlines the first page (#3767)', async () => {
     const status = page.locator('.status-bar .preview-status');
     await set({ openingPage: true, runtime: { state: 'starting' }, frameReady: false });

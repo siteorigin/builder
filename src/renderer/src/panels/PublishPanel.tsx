@@ -69,7 +69,8 @@ import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@pipeline/validate';
 import { publishedState } from '@engine/published-state';
-import { api, getState, useStore } from '../store';
+import { api, getState, toast, useStore } from '../store';
+import { DESIGN_CHANGED } from '../lib/canvas-branch';
 import {
   hostingStageText,
   cancelHostingRun,
@@ -1878,10 +1879,18 @@ export function PublishPanel({
                     className="btn btn-primary"
                     aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`}
                     aria-disabled={locked || (unavailable && !outcome.restart) || !hosting.publishable || undefined}
-                    onClick={() =>
-                      !(locked || (unavailable && !outcome.restart) || !hosting.publishable) &&
-                      void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))
-                    }
+                    onClick={() => {
+                      if (locked || (unavailable && !outcome.restart) || !hosting.publishable) return;
+                      // The design it was pressed on (#5406): another put on the canvas while the server is trusted
+                      // publishes nothing.
+                      const seen = getState().snapshot?.designPuts;
+                      void hosting.trustServer().then((ok) => {
+                        if (!ok) return;
+                        if (outcome.restart) return void hosting.restartApp();
+                        if (getState().snapshot?.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
+                        onPublish();
+                      });
+                    }}
                   >
                     {outcome.restart
                       ? outcome.identity.changed

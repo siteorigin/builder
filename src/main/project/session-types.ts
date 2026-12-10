@@ -94,6 +94,11 @@ export interface HistoryEntry {
    */
   switched?: {
     from: string | null;
+    /**
+     * Set when the design the switch left was no conversation's known one (ProjectSession.ownerUnknown, #5406): taken
+     * back, it is told as such, never as the main design.
+     */
+    fromUnknown?: true;
     to: string;
     /**
      * The conversation holding the site as the switch was last taken back, when the site was known to be its design: put
@@ -335,11 +340,18 @@ export interface CommitOptions {
    * the author's saves going to no branch): recorded on its step (HistoryEntry.switched), so Undo and Redo move the
    * site back and forth with it.
    */
-  switched?: { from: string | null };
+  switched?: { from: string | null; unknown?: true };
   /** Taking back switch step `entry`, the conversation holding the site now, which putting it back gives the site to. */
   switchedBack?: { entry: string; id: string | undefined };
   /** The conversation the change gives the site to, a switch's or Undo or Redo of one (HistoryFile.holder). */
   holder?: string;
+  /** The change puts another design on the site, a switch's or Undo or Redo across one (designPuts, #5406). */
+  designMoves?: true;
+  /**
+   * Set (true or false) when the change hands the site to no conversation: whether the design it puts there is one no
+   * conversation is known to have, told with its documents (ProjectSession.designUnknown, #5406).
+   */
+  arrivesUnknown?: boolean;
   /**
    * The change takes back or puts back a step conversation `follows` made (HistoryEntry.branch, #5170) while another
    * holds the site: one that took it as it was, a fork or a new conversation. Its branch moves with the site too when

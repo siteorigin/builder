@@ -503,6 +503,71 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('opens the dialog, publishing nothing, while a forked conversation’s design is on the canvas (#5406)', async () => {
+    const lineage = {
+      rootId: 'c_root',
+      parentId: 'c_root',
+      parentTitle: 'Homepage',
+      throughMessageId: 'm1',
+      turnNumber: 1,
+      ancestorIds: []
+    };
+    // The branch's conversation is the one open in the chat: named before the list is read.
+    open(clean, { designOwner: 'c_fork' });
+    store.setState({
+      conversation: { id: 'c_fork', title: 'Coastal', createdAt: '', messages: [], lineage },
+      canvasConversations: null
+    } as never);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    expect(store.getState().hostingRun).toBeNull();
+    // Another conversation is open in the chat, the site still the branch's (an Undo of a switch): known from the list.
+    open(clean, { designOwner: 'c_fork' });
+    store.setState({
+      conversation: { id: 'c_root', title: 'Homepage', createdAt: '', messages: [] },
+      canvasConversations: {
+        opening: 'w1',
+        list: [
+          { id: 'c_root', title: 'Homepage' },
+          { id: 'c_fork', title: 'Coastal', lineage }
+        ]
+      }
+    } as never);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
+    // A conversation whose lineage isn't known yet (the list still on its way) is never taken for the main design.
+    open(clean, { designOwner: 'c_fork' });
+    store.setState({ conversation: { id: 'c_root', title: 'Homepage', createdAt: '', messages: [] }, canvasConversations: null } as never);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
+    // The main design on the canvas publishes in one click, as before.
+    open(clean, { designOwner: 'c_root' });
+    changes.publishChanges();
+    expect(store.getState().modal).toBeNull();
+    await until(() => host.publishes.length === 1);
+    store.setState({ conversation: null, canvasConversations: null } as never);
+  });
+
+  it('opens the dialog, publishing nothing, when another conversation’s design takes the canvas while the checks run (#5406)', async () => {
+    host.holdEndpoints = true;
+    open(clean, { designOwner: 'c_root' });
+    store.setState({ conversation: { id: 'c_root', title: 'Homepage', createdAt: '', messages: [] }, canvasConversations: null } as never);
+    changes.publishChanges();
+    await until(() => !!host.releaseEndpoints);
+    // An Undo of a switch hands the site back to a branch meanwhile.
+    store.setState({ snapshot: { ...store.getState().snapshot, designOwner: 'c_fork' } } as never);
+    host.releaseEndpoints!();
+    await until(() => (store.getState().modal as { kind?: string } | null)?.kind === 'export');
+    // At its notice, never at Publish, so the design it now holds is read before anything is pressed.
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'design-branch' });
+    expect(host.publishes).toHaveLength(0);
+    store.setState({ conversation: null, canvasConversations: null } as never);
+  });
+
   it('publishes past what is only worth checking, and opens the dialog at a blocker instead (#2898)', async () => {
     // The business starter's forms and sample details are worth checking, nothing stops it.
     const business = { ...createStarterState('business', 'Studio', false) };

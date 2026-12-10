@@ -102,11 +102,13 @@ export interface BranchesHost {
   tookFrom: { id: string; from: string | null; unknown: boolean; checkouts: number } | null;
   /** A switch whose save stopped with its journal on disk, until Retry is done with it (stopMidSwitch). */
   stoppedSwitch: StoppedSwitch | null;
-  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
+  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, toUnknown?: boolean) => void;
   /**
    * How many times another conversation's design has been put on the site (checkoutBranch, #5170): a save asked for
    * before the latest of them lands on that design, never as the conversation it was asked in.
    */
+  /** How many times another design has been put on the site, as the editor is told it (#5406). */
+  designPuts: number;
   checkouts: number;
   readonly designCache: DesignCache;
   /**
@@ -616,7 +618,9 @@ async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk):
         restore: true,
         wholeProject: true,
         branch: id,
-        switched: { from },
+        // Left a design no conversation was known to have (#5406): recorded, so taking the switch back says so.
+        switched: { from, ...(from === null && (ask.unknownOwner || session.ownerUnknown) ? { unknown: true as const } : {}) },
+        designMoves: true,
         holder: id
       })
     );
@@ -682,6 +686,8 @@ export async function loadProblem(session: BranchesHost, next: ProjectState): Pr
  */
 export interface StoppedSwitch {
   to: string | null;
+  /** `to` is null for a design no conversation was known to have (#5406). */
+  toUnknown: boolean;
   docs: ReadonlyMap<string, string>;
   from: string | null;
   before: ReadonlyMap<string, string>;
@@ -698,9 +704,10 @@ export function stopMidSwitch(
   session: BranchesHost,
   to: string | null,
   docs: ReadonlyMap<string, string>,
-  before: ReadonlyMap<string, string>
+  before: ReadonlyMap<string, string>,
+  toUnknown = false
 ): void {
-  session.stoppedSwitch = { to, docs, from: session.branchOwner, before, unknown: session.ownerUnknown };
+  session.stoppedSwitch = { to, toUnknown, docs, from: session.branchOwner, before, unknown: session.ownerUnknown };
   session.checkouts++;
   [session.branchOwner, session.branchWanted] = [null, null];
 }
@@ -712,7 +719,7 @@ export function stopMidSwitch(
 export function settleStoppedSwitch(session: BranchesHost): void {
   const at = session.stoppedSwitch;
   session.stoppedSwitch = null;
-  if (!at || session.branchOwner !== null) return;
+  if (!at) return;
   // Compared as designs (sameDesign): what the site keeps as it is (its brief, Content mode, the project file's own
   // fields) may have changed meanwhile.
   const design = (docs: ReadonlyMap<string, string>) => {
@@ -723,8 +730,17 @@ export function settleStoppedSwitch(session: BranchesHost): void {
     return sha(manifestText(leaves));
   };
   const here = design(session.committedDocs());
+  const was = design(at.before);
   const landed = here === design(at.docs);
-  const [id, unknown] = landed ? [at.to, false] : here === design(at.before) ? [at.from, at.unknown] : [null, false];
+  // Another design than the one there as the switch stopped (#5406): put on the site now, so a publish or an export
+  // asked for in between doesn't capture it.
+  if (here !== was) session.designPuts++;
+  // Given to a conversation meanwhile (a fresh one, as the chat's history was cleared): its, whatever design this left.
+  if (session.branchOwner !== null) return;
+  // Neither design: one no conversation is known to have (#5406).
+  const [id, unknown] = landed ? [at.to, at.toUnknown] : here === was ? [at.from, at.unknown] : [null, true];
+  // No conversation's: whether any is known to have it, told so, never as the main design when none is (#5406).
+  if (id === null) session.ownerUnknown = unknown;
   if (id !== null) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [id, id, unknown];
   // The switch's design put on the site, whoever's it is: the editor's chat follows, as it follows Undo and Redo of one
   // (#5397). One that kept the design it held leaves the chat as it is.

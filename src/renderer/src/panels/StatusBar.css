@@ -257,6 +257,34 @@
     color: var(--amber);
     font-weight: 600;
   }
+  /* The design branch on the canvas (#5406): amber, as a project open read-only is, and its name capped so the rest
+     of the bar keeps its room. */
+  /* Its glyph and word stay whole however narrow the bar: only the name gives way. */
+  .status-bar > button.design-branch {
+    flex: 0 1 auto;
+    min-width: min-content;
+    max-width: 260px;
+  }
+  .status-bar > button.design-branch > .design-branch-label {
+    flex: none;
+  }
+  .status-bar > button.design-branch,
+  .status-bar > button.design-branch > svg:not(.go) {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .status-bar > button.design-branch > svg:not(.go) {
+    flex: none;
+  }
+  .status-bar > button.design-branch > .design-branch-name {
+    min-width: 0;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .status-bar > button.design-branch:hover,
   .status-bar > button.read-only:hover,
   .status-bar > button.dev-themes:hover {
     background: var(--amber-soft);

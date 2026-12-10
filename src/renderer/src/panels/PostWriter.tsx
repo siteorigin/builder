@@ -2297,7 +2297,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // toolbar's popover as for Publish changes. The entry's change is saved whatever that publish comes to.
     if (bound && opening && r.workspaceKey === opening) {
       const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
-      const went = await updateLiveAfterPublish(opening, bound, r.revision);
+      const went = await updateLiveAfterPublish(opening, bound, r.revision, clicked.snapshot?.designPuts);
       if (went === 'started')
         return toast(
           draftOn ? `Moved to drafts: publishing the site to ${site}.` : `Publishing the site to ${site}, with this ${noun}.`,

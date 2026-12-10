@@ -4410,6 +4410,11 @@ export function Chat() {
     : sending
       ? 'Your message is still being sent. Switch conversations once it is.'
       : null;
+  // Said to the store too, so the status bar's branch menu (#5406) waits for the same things.
+  useEffect(() => {
+    setState({ chatSwitchBlocked: switchBlocked });
+    return () => setState({ chatSwitchBlocked: null });
+  }, [switchBlocked]);
   const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>

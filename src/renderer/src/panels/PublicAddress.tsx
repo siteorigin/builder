@@ -15,7 +15,8 @@ import {
   type HostingProductionUrlResult
 } from '@shared/hosting';
 import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
-import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
+import { api, applyOps, getState, keepPublicUrl, toast, useStore } from '../store';
+import { DESIGN_CHANGED } from '../lib/canvas-branch';
 import { contentMode } from '../lib/content-mode';
 import type { PublishPress } from './PublishPanel';
 
@@ -280,8 +281,12 @@ function AskPublicUrl({
   /** Make the edit, then publish: the publish goes only once it has landed, to the target asked about. */
   const then = async (url: string, without: string | null) => {
     setSaving(true);
+    // The design it was pressed on (#5406): another put on the canvas while the address is saved publishes nothing.
+    const seen = getState().snapshot?.designPuts;
     try {
-      if (await address.save(url)) onPublish({ key: ask.key, without, ...(ask.press ? { press: ask.press } : {}) });
+      if (!(await address.save(url))) return;
+      if (getState().snapshot?.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
+      onPublish({ key: ask.key, without, ...(ask.press ? { press: ask.press } : {}) });
     } finally {
       setSaving(false);
     }

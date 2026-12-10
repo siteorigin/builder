@@ -8,6 +8,7 @@
 import type { ProjectSnapshot } from '@shared/api';
 import { api, getState, shownAt, toast, type State } from '../store';
 import { hostingRunBusy } from './hosting-run';
+import { DESIGN_CHANGED } from './canvas-branch';
 import { publishChanges, publishesInOneClick } from './publish-changes';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { isRemoteShell } from './remote-session';
@@ -51,11 +52,17 @@ export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'> & Partial<Pick
 export async function updateLiveAfterPublish(
   opening: string,
   bindingId: string,
-  revision: number
+  revision: number,
+  designSeen?: number
 ): Promise<'started' | 'review' | 'busy' | 'skipped'> {
   if (!(await shownAt(revision, opening))) return 'skipped';
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || liveBinding(s) !== bindingId || s.modal) return 'skipped';
+  // Another design put on the canvas since it was clicked (#5406): the site it would publish is not the one shown then.
+  if (designSeen !== undefined && s.snapshot.designPuts !== designSeen) {
+    toast(DESIGN_CHANGED, 'info');
+    return 'skipped';
+  }
   // Only a publish of this project's: one a project closed since left behind is let go when the next starts.
   if (hostingRunBusy() && s.hostingRun?.opening === opening) return 'busy';
   publishChanges();

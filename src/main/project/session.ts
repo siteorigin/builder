@@ -175,7 +175,7 @@ import * as designDiffs from './session-design-diff';
 import * as variationAdoption from './session-adopt';
 import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
-import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
+import { DesignCache, type DesignRoots, type Manifest, usableDesignStates, branchOf } from './design-state';
 import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
 import { type KeptScan, type ScannedDoc, SETTLE_MS } from './settled-scan';
@@ -544,32 +544,109 @@ export class ProjectSession extends EventEmitter {
   private history: HistoryFile = emptyHistory();
   /**
    * The conversation whose branch a save belongs to (#5168), as of the save's turn (session-branches.ts ownBranch).
-   * Whoever it passes to, the editor is told (canvasMoved).
+   * Whoever it passes to, the editor is told (canvasMoved, and design-owner for #5406).
    */
   private get branchOwner(): string | null {
-    return this.branchOwnerId;
+    return this.owner;
   }
   private set branchOwner(id: string | null) {
-    if (id === this.branchOwnerId) return;
-    this.branchOwnerId = id;
-    this.canvasMoved();
+    // Until now the editor was told History's holder (designOwner): a change is told from that.
+    if (!this.ownerSettled && !this.ownerTelling) this.toldOwner = this.ownerKey();
+    const moved = id !== this.owner;
+    this.owner = id;
+    this.ownerSettled = true;
+    this.arriving = null;
+    this.landingUnknown = null;
+    this.ownerMoved();
+    if (moved) this.canvasMoved();
   }
-  private branchOwnerId: string | null = null;
+  /**
+   * Whose design the site holds has been decided in this opening (settleBranch, a checkout): until it is, the editor is
+   * told the conversation History says held the site when it was last saved (#5406), so a branch's design reopened is
+   * never taken for the main one meanwhile.
+   */
+  private ownerSettled = false;
+  private owner: string | null = null;
   /** The conversation the editor has open now, which branchOwner becomes in its turn. */
   private branchWanted: string | null = null;
-  /**
-   * Whose design the site held was not known as the project opened (session-branches.ts settleBranch): the editor is
-   * told as that changes too (canvasMoved).
-   */
+  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
   private get ownerUnknown(): boolean {
-    return this.ownerUnknownNow;
+    return this.unknownOwner;
   }
   private set ownerUnknown(unknown: boolean) {
-    if (unknown === this.ownerUnknownNow) return;
-    this.ownerUnknownNow = unknown;
-    this.canvasMoved();
+    const moved = unknown !== this.unknownOwner;
+    this.unknownOwner = unknown;
+    this.ownerMoved();
+    if (moved) this.canvasMoved();
   }
-  private ownerUnknownNow = false;
+  private unknownOwner = false;
+  /**
+   * How many times another design has been put on the site in this opening (#5406), counted as its documents become the
+   * project's (a switch, Undo or Redo across one, Retry finishing one): the editor sends the count it showed with an
+   * export or a publish, which stops if another landed before its capture (design-asked.ts).
+   */
+  designPuts = 0;
+  /** Whether the site holds a design no conversation is known to have (ownerUnknown), as the editor is told it. */
+  get designUnknown(): boolean {
+    if (this.arriving) return false;
+    if (this.landingUnknown !== null) return this.landingUnknown;
+    return this.ownerSettled && this.unknownOwner;
+  }
+  /**
+   * The conversation whose design the site holds, as the editor is told it (#5406): null while that is not known. Its
+   * changes are told with `design-owner`, once a turn, so the fields set together in one step are told as one.
+   */
+  get designOwner(): string | null {
+    if (this.arriving) return this.arriving;
+    if (this.landingUnknown !== null) return null;
+    // Until the reopened project settles it: History's holder, while History still keeps its branch (a conversation
+    // deleted since holds nothing).
+    if (!this.ownerSettled) {
+      const holder = this.history.holder ?? null;
+      return holder && branchOf(this.history, holder) ? holder : null;
+    }
+    return this.unknownOwner ? null : this.owner;
+  }
+  /**
+   * The conversation a switch's save hands the site to, from the moment its documents are announced until the site is
+   * handed over (branchOwner), so no snapshot shows its design as another's.
+   */
+  private get arrivingOwner(): string | null {
+    return this.arriving;
+  }
+  private set arrivingOwner(id: string | null) {
+    this.arriving = id;
+    this.ownerMoved();
+  }
+  private arriving: string | null = null;
+  /**
+   * From the moment the documents of a change handing the site to no conversation are the project's until it is done
+   * (an Undo or Redo across a switch): whether no conversation is known to have its design; null otherwise.
+   */
+  private get arrivingUnknown(): boolean | null {
+    return this.landingUnknown;
+  }
+  private set arrivingUnknown(unknown: boolean | null) {
+    this.landingUnknown = unknown;
+    this.ownerMoved();
+  }
+  private landingUnknown: boolean | null = null;
+  private toldOwner = JSON.stringify([null, false]);
+  private ownerTelling = false;
+  /** What the editor is told of whose design the site holds, compared to tell it once it changes. */
+  private ownerKey(): string {
+    return JSON.stringify([this.designOwner, this.designUnknown]);
+  }
+  private ownerMoved() {
+    if (this.ownerTelling) return;
+    this.ownerTelling = true;
+    queueMicrotask(() => {
+      this.ownerTelling = false;
+      if (this.ownerKey() === this.toldOwner) return;
+      this.toldOwner = this.ownerKey();
+      this.emit('design-owner', this.designOwner);
+    });
+  }
   /** A `canvas` event is queued (canvasMoved): the moves made before it is sent go with it. */
   private canvasTold = false;
   /**
@@ -3388,8 +3465,13 @@ export class ProjectSession extends EventEmitter {
   private headIsDesign(id: string, docs: ReadonlyMap<string, string>): Promise<boolean> {
     return conversationBranches.headIsDesign(this.host, id, docs);
   }
-  private stopMidSwitch(to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>): void {
-    return conversationBranches.stopMidSwitch(this.host, to, docs, before);
+  private stopMidSwitch(
+    to: string | null,
+    docs: ReadonlyMap<string, string>,
+    before: ReadonlyMap<string, string>,
+    toUnknown?: boolean
+  ): void {
+    return conversationBranches.stopMidSwitch(this.host, to, docs, before, toUnknown);
   }
   private settleStoppedSwitch(): void {
     return conversationBranches.settleStoppedSwitch(this.host);
@@ -4340,6 +4422,9 @@ type SessionSees = {
   writeRunMarker: ProjectSession['writeRunMarker'];
   writeState: ProjectSession['writeState'];
   branchOwner: ProjectSession['branchOwner'];
+  arrivingOwner: ProjectSession['arrivingOwner'];
+  arrivingUnknown: ProjectSession['arrivingUnknown'];
+  designPuts: ProjectSession['designPuts'];
   branchWanted: ProjectSession['branchWanted'];
   ownerUnknown: ProjectSession['ownerUnknown'];
   tookFrom: ProjectSession['tookFrom'];

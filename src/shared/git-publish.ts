@@ -174,6 +174,8 @@ export type GitRemoteRelation = 'absent' | 'current' | 'behind' | 'ahead' | 'div
 export type GitRemoteCheckResult = { ok: true; relation: GitRemoteRelation; tip: string | null; local: string | null } | GitRemoteFailure;
 
 export interface GitRemotePublishRequest {
+  /** The snapshot's designPuts as it was asked for (#5406): another design landed since stops it. */
+  designSeen?: number;
   /** The connection the author was shown (GitRemote.bindingId): one changed since publishes nothing. */
   bindingId: string;
   /** The opening of the project the author asked in (ProjectSnapshot.workspaceKey): one closed since publishes nothing. */

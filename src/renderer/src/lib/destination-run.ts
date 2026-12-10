@@ -6,13 +6,14 @@
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOSTING_CANCELLED, type HostingProgress, type HostingPublishOutcome } from '@shared/hosting';
-import { api, getState, setState, toast } from '../store';
+import { api, confirmDialog, getState, setState, toast } from '../store';
 import { hostingRunBusy, publishModeOf } from './hosting-run';
 import { settleEdits } from './leave';
 import { afterEditsSettle } from './pending';
 import { firstBlocker, publishStopsNow } from './publish-readiness';
 import { openPublishDialog } from './publish-changes';
 import { isRemoteShell } from './remote-session';
+import { branchName, canvasBranch, canvasMayBeBranch, DESIGN_CHANGED } from './canvas-branch';
 
 /** What a publish to a destination came to. */
 export type DestinationOutcome =
@@ -38,6 +39,8 @@ export interface DestinationRunView {
 /** What a publish says when the way the website goes out changed between asking for it and its start. */
 const MODE_CHANGED =
   'How the website is published changed before publishing started, so nothing was published. Check it, then publish again.';
+
+/** What a publish says when another conversation's design took the canvas between asking for it and its start (#5406). */
 
 let runs = 0;
 const nextId = () => `dest-${Date.now().toString(36)}-${++runs}`;
@@ -85,6 +88,28 @@ export async function publishToDestination(destinationId: string, name: string):
   if (!mode) return;
   const first = firstBlocker(publishStopsNow(s));
   if (first) return openPublishDialog(first.at);
+  // A forked conversation's design on the canvas (#5406), or one not known yet to be the main design, is confirmed
+  // first, outside the Publish dialog, which names it already. The popover it was asked from shows the run after.
+  // The design it is asked for on (#5406): main stops it if another lands before its capture.
+  const seen = snap.designPuts;
+  if (s.modal?.kind !== 'export' && canvasMayBeBranch(s)) {
+    const branch = canvasBranch(s);
+    const popover = s.publishOpen;
+    const ok = await confirmDialog({
+      title: branch ? `Publish the design branch ${branchName(branch)}?` : 'Publish the design on the canvas?',
+      body: branch
+        ? `The canvas shows this branch, not the main design, so it is what goes to ${name}.`
+        : `Whose design it is isn’t known yet, so it may not be the main design. It is what goes to ${name}.`,
+      confirmLabel: branch ? 'Publish branch' : 'Publish'
+    });
+    const now = getState();
+    if (!ok || now.snapshot?.workspaceKey !== snap.workspaceKey) return;
+    // Another design put on the canvas while it was asked: not the one confirmed.
+    if (now.snapshot.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
+    if (hostingRunBusy() || destinationRunBusy())
+      return void toast('A publish is already under way. Publish again once it finishes.', 'info');
+    if (popover && !now.modal) setState({ publishOpen: popover });
+  }
   const id = nextId();
   const opening = snap.workspaceKey;
   const mine = { id, asked: false };
@@ -104,6 +129,9 @@ export async function publishToDestination(destinationId: string, name: string):
       async () => {
         if (!current() || getState().destinationRun?.stopping) return null;
         const now = getState().snapshot;
+        // Another design put on the site since it was asked for (#5406): not the one confirmed.
+        if (now?.designPuts !== seen)
+          return { ok: false as const, code: 'cancelled' as const, message: DESIGN_CHANGED, warnings: [] as string[] };
         if (publishModeOf(now) !== mode)
           return { ok: false as const, code: 'unsupported-target' as const, message: MODE_CHANGED, warnings: [] as string[] };
         mine.asked = true;
@@ -111,6 +139,7 @@ export async function publishToDestination(destinationId: string, name: string):
           mode,
           id,
           intent: { kind: 'destination', destinationId },
+          ...(seen !== undefined ? { designSeen: seen } : {}),
           published: now ? publicationIds(publicationPlan(now.state)) : undefined,
           ...(now ? { checked: now.revision, publicUrl: now.state.site.baseUrl ?? '' } : {})
         });

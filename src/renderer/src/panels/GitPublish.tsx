@@ -794,6 +794,8 @@ export function GitPublish({
     const opening = workspaceKey;
     const shown = remote;
     const dialog = getState().modal;
+    // The design it is asked for on (#5406): main stops it if another lands before its capture.
+    const designSeen = getState().snapshot?.designPuts;
     // Push can go with what the push finds (history of its own on the branch): focus then goes to what is there instead.
     if (!focusAfter.current && document.activeElement?.id === `${formId}-push`) focusAfter.current = `${formId}-push`;
     // Publishing over the host's history is asked every time; a shared branch holding commits, until the author says to
@@ -960,7 +962,8 @@ export function GitPublish({
             opening,
             ...(host ? { host: host.provider } : {}),
             ...(overTip ? { over: overTip } : {}),
-            ...(sharedConfirmed ? { sharedBranchConfirmed: true as const } : {})
+            ...(sharedConfirmed ? { sharedBranchConfirmed: true as const } : {}),
+            ...(designSeen !== undefined ? { designSeen } : {})
           });
         }
       );

@@ -1,3 +1,4 @@
+import { designSeen } from './design-asked';
 import {
   app,
   autoUpdater as nativeUpdater,
@@ -3346,7 +3347,8 @@ function registerIpc() {
         Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined,
         typeof id === 'string' ? id : undefined,
         {
-          cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true
+          cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true,
+          designSeen: options && typeof options === 'object' ? designSeen((options as { designSeen?: unknown }).designSeen) : undefined
         }
       )
     )

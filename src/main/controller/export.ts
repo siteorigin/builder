@@ -3,6 +3,7 @@
  * a folder or ZIP file, the builds behind them and their page checks, review editions, the publication prepared for
  * a Git repository or host, and what the open project last published where.
  */
+import { designMoved, DESIGN_MOVED, designSeen, onDesignAsked } from '../design-asked';
 import { app, dialog } from 'electron';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
@@ -342,6 +343,8 @@ const PUBLISHED_ONLY_LEFT_OUT =
 /** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
 export interface SourceExportOptions {
   publishedOnly?: boolean;
+  /** The snapshot's designPuts as it was asked for (#5406). */
+  designSeen?: number;
 }
 
 /** Why an editable export asked for with options that make no sense was refused. */
@@ -352,9 +355,10 @@ export const BAD_SOURCE_EXPORT_OPTIONS =
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return null;
-  const { publishedOnly, ...rest } = value as Record<string, unknown>;
+  const { publishedOnly, designSeen: seen, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length || (publishedOnly !== undefined && typeof publishedOnly !== 'boolean')) return null;
-  return publishedOnly ? { publishedOnly: true } : {};
+  if (seen !== undefined && designSeen(seen) === -1) return null;
+  return { ...(publishedOnly ? { publishedOnly: true } : {}), ...(seen !== undefined ? { designSeen: seen as number } : {}) };
 }
 
 /** The automatic versions a delivered export is listed as (#1156). */
@@ -747,10 +751,15 @@ export class ExportCoordinator {
    * (#2194); asked of an opening since closed, it never sends another's. With `publishedOnly`, only what the website
    * publishes (#2140).
    */
-  async exportSource(
-    format: ExportFormat = 'folder',
-    notes?: ExportNotesConsent,
-    options: SourceExportOptions = {}
+  exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent, options: SourceExportOptions = {}): Promise<ExportResult> {
+    // The design it was asked for (#5406): a switch landing while the folder is chosen stops it.
+    return onDesignAsked(this.context.session, options.designSeen, () => this.exportSourceAsked(format, notes, options));
+  }
+
+  private async exportSourceAsked(
+    format: ExportFormat,
+    notes: ExportNotesConsent | undefined,
+    options: SourceExportOptions
   ): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
@@ -782,7 +791,11 @@ export class ExportCoordinator {
   ): Promise<ExportResult> {
     return timed(
       'controller.exportStatic',
-      () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job, options)),
+      // The design it was asked for (#5406): a switch landing while the folder is chosen stops it.
+      () =>
+        onDesignAsked(this.context.session, options.designSeen, () =>
+          this.siteExport(id, (job) => this.exportStaticNow(format, published, job, options))
+        ),
       (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) })
     )();
   }
@@ -2018,6 +2031,8 @@ export class ExportCoordinator {
         if (blocked) return stop(blocked.message);
         // Another app may have taken the project over meanwhile: only the lock's owner exports it (spec 20).
         if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
+        // Another conversation's design put on the site since it was asked for (#5406): not the one the author saw.
+        if (designMoved(s)) return stop(DESIGN_MOVED);
         // Files left alone since an earlier pass (this export's, or the last one's) are known by their stamps.
         const cache = this.exportHashes.get(s) ?? new Map();
         this.exportHashes.set(s, cache);
