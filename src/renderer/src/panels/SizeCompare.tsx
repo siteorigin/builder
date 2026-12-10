@@ -53,13 +53,17 @@ export function SizeCompare({ width }: { width: number }) {
   const latest = useRef(target);
   latest.current = target;
   const first = useRef(!target);
+  // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
+  // show: the page the canvas still reports is the one it is leaving.
+  const canvasReady = useStore((s) => s.frameReady);
   useEffect(() => {
     if (!targetKey) return setShown(null);
+    if (!canvasReady) return;
     const wait = first.current ? 0 : COMPARE_SETTLE_MS;
     first.current = false;
     const timer = setTimeout(() => setShown(latest.current), wait);
     return () => clearTimeout(timer);
-  }, [targetKey]);
+  }, [targetKey, canvasReady]);
   // Never a page of another opening or server, for as long as the next one takes to settle.
   const now = shown && target && shown.opening === target.opening && shown.url === target.url ? shown : null;
 
@@ -225,15 +229,19 @@ function CompareFrame({
     };
   }, [origin, session]);
 
-  // The wheel over the size scrolls its page, at the page's own scale. A pinch or a modified wheel is left alone, and so
-  // is any wheel while the pane itself has more sizes than room, which it scrolls through instead.
+  // The wheel over the size scrolls its page, at the page's own scale. A pinch or a modified wheel is left alone.
   useEffect(() => {
     const target = box.current;
     if (!target) return;
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !view.current) return;
+      // A pane with more sizes than room scrolls itself until this size is wholly in view, then scrolls its page.
       const pane = body.current;
-      if (pane && pane.scrollHeight > pane.clientHeight + 1) return;
+      if (pane && pane.scrollHeight > pane.clientHeight + 1) {
+        const at = target.getBoundingClientRect();
+        const room = pane.getBoundingClientRect();
+        if (at.top < room.top - 1 || at.bottom > room.bottom + 1) return;
+      }
       // A page's worth is the page's own height as shown; lines and pixels are the editor's, scaled up to the page's.
       const y =
         e.deltaMode === 2 ? e.deltaY * height.current : (e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1)) / Math.max(scale.current, 0.01);

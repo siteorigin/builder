@@ -934,16 +934,18 @@ export function Canvas() {
     [url, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
-  // Nor is it anywhere yet, for Compare sizes (#5380): another server or Try again at the same address included.
   useEffect(() => {
-    setState({ frameReady: false, ...(getState().canvasAt ? { canvasAt: null } : {}) });
+    setState({ frameReady: false });
     setReady(false);
     endKeptHold(false);
   }, [url, session]);
   // Nor to a page kept on screen while it loads (#4508): its port for styles is closed in the commit that leaves it.
+  // Nor is the new frame anywhere yet, for Compare sizes (#5380), another server or Try again at the same address
+  // included: forgotten in that same commit, before the new frame's first report can be heard.
   useLayoutEffect(() => {
     stylePort.current?.close();
     stylePort.current = null;
+    if (getState().canvasAt) setState({ canvasAt: null });
   }, [url, session]);
 
   // The page shown stays on screen, out of reach, while the frame that replaces it loads (#4508): for a reload the

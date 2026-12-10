@@ -31,7 +31,7 @@ const ENTRY = [
   `import { sizeCompareShown } from ${renderer('lib/size-compare')};`,
   `import { toggleSizeCompare } from ${renderer('lib/canvas-commands')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {}, tokens: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, canvasAt: { opening: 'w1', url: window.__preview, path: '/' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', frameReady: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {}, tokens: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, canvasAt: { opening: 'w1', url: window.__preview, path: '/' } }));",
   'const App = () => { const shown = useStore(sizeCompareShown); return shown ? h(SizeCompare, { width: 360 }) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '900px' } }, h(App))));",
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
@@ -286,9 +286,13 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     const collections = { c1: { settings: { id: 'c1', name: 'Posts', template: { sections: [] } }, entries: {} } };
     await set({ snapshot: { ...shot, state: { ...shot.state, collections } }, templateMode: { collectionId: 'c1', entryId: null } });
     expect(await page.locator('.size-compare iframe').count()).toBe(0);
-    // Another page chosen: the canvas still says it is on the page it kept behind the layout until the new one arrives.
-    await set({ templateMode: null });
+    // Another page chosen: the canvas still says it is on the page it kept behind the layout until the new one arrives,
+    // however long that takes, and is not ready meanwhile.
+    await set({ templateMode: null, frameReady: false });
+    await page.waitForTimeout(600);
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
     await arrive('/next/');
+    await set({ frameReady: true });
     await ready(3);
     expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/next/`));
     expect(loads).toEqual([...Array(3).fill('/'), ...Array(3).fill('/next/')]);

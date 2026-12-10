@@ -726,8 +726,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           notePostPreviewAt(path);
           // Where the canvas stays, for Compare sizes (#5380) to show at its other sizes: never a page the frame is
           // being sent on from (its arrival there is noted instead), nor the editor's own page while it is not served
-          // yet. A visitor's dead link is where the canvas is, and is noted.
-          if (!nav.current.request && !s.definitionMode?.studio && !(brokenPage && intended?.route && samePath(intended.route, path)))
+          // yet (asked for without a query). A visitor's dead link is where the canvas is, and is noted, a query link to
+          // the editor's page that answers an error included.
+          if (
+            !nav.current.request &&
+            !s.definitionMode?.studio &&
+            !(brokenPage && !p.search && intended?.route && samePath(intended.route, path))
+          )
             noteCanvasAt(path, p.search);
           break;
         }
@@ -778,13 +783,6 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
-          // Where the canvas went (Compare sizes, #5380), unless it is the editor's own page answering an error while
-          // it is not served yet.
-          {
-            const st = getState().snapshot?.state;
-            const intended = st ? shownView(st, getState().pageId, getState().templateMode)?.route : null;
-            if (!nav.current.request && !(p.error === true && intended && samePath(intended, path))) noteCanvasAt(path, p.search);
-          }
           // A page that works, reached in place from an error page: where the author scrolls it is kept. One a new frame
           // opened on its way to a visitor's address goes back to where the author had that page (#4511).
           {
@@ -820,6 +818,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A visitor's step followed in Edit (the frame was never asked for a page, so any address is followed) that
           // left the editor's page goes back to it.
           if (typeof p.navId !== 'number') backToShownPage(path);
+          // Where the canvas went (Compare sizes, #5380): never a page it is being sent back from, nor the editor's own
+          // page answering an error while it is not served yet.
+          {
+            const st = getState().snapshot?.state;
+            const intended = st ? shownView(st, getState().pageId, getState().templateMode)?.route : null;
+            if (!nav.current.request && !(p.error === true && !p.search && intended && samePath(intended, path)))
+              noteCanvasAt(path, p.search);
+          }
           // What is outlined may be shown through a different placement on this page.
           syncTrack();
           // What the panel said about the last page's sends is not about this one, and nor is a live test's answer.

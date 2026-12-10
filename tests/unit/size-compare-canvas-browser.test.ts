@@ -162,6 +162,9 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await set({ mode: 'preview' });
     await send(frame, 'navigated', { path: '/gone/', error: true });
     await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: '/gone/' });
+    // And a link to the editor's own page with a query its loader answers with an error: that is not the page unserved.
+    await send(frame, 'navigated', { path: home(), search: '?id=missing', error: true });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: `${home()}?id=missing` });
   });
 
   it('never notes a page the canvas is sending its frame on from', async () => {
@@ -169,6 +172,10 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
     // A document a visitor opened in full that loads after Edit began: the canvas sends it back to the editor's page.
     await send(frame, 'ready', { path: '/elsewhere/', title: 'Elsewhere' });
+    await settle();
+    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
+    // And one it opened in place: the canvas follows it, and sends it back.
+    await send(frame, 'navigated', { path: '/archive/' });
     await settle();
     expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
   });
