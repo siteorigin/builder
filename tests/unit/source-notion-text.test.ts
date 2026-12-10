@@ -192,6 +192,57 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     expect(lastPicture).toEqual({ type: 'image', assetId: at('last.jpg'), alt: '' });
   });
 
+  it('puts a list’s pictures in the order they come, before whatever ends the list, and a caption without its signature (#5369)', () => {
+    const picture = (url: string, caption: unknown[] = []) =>
+      nb('image', { type: 'external', external: { url: `https://images.example/${url}` }, caption });
+    const at = (file: string) => ({ type: 'image', assetId: `$image:https://images.example/${file}`, alt: '' });
+    expect(
+      notionBlocks([
+        // The picture in the list inside the item comes first, as it does in Notion.
+        nb('numbered_list_item', [t('One')], [nb('bulleted_list_item', [t('Inner')], [picture('a.jpg')]), picture('b.jpg')]),
+        // A list of another kind is another list.
+        nb('bulleted_list_item', [t('Other')], [picture('c.jpg')]),
+        nb('heading_2', [t('Next')]),
+        nb('numbered_list_item', [t('Two')], [picture('d.jpg')]),
+        nb('divider'),
+        nb('bulleted_list_item', [t('Three')], [picture('e.jpg')]),
+        nb('quote', [t('Said')]),
+        nb('bulleted_list_item', [t('Four')], [picture('f.jpg')]),
+        nb('code', { rich_text: [t('dig()')], language: 'js' }),
+        nb('to_do', { rich_text: [t('Five')], checked: false }, [picture('g.jpg')]),
+        picture('h.jpg')
+      ])
+    ).toEqual([
+      { type: 'ol', items: [[{ text: 'One' }]] },
+      { type: 'ul', items: [[{ text: 'Inner' }]], depth: 1 },
+      at('a.jpg'),
+      at('b.jpg'),
+      { type: 'ul', items: [[{ text: 'Other' }]] },
+      at('c.jpg'),
+      { type: 'h2', spans: [{ text: 'Next' }] },
+      { type: 'ol', items: [[{ text: 'Two' }]] },
+      at('d.jpg'),
+      { type: 'hr' },
+      { type: 'ul', items: [[{ text: 'Three' }]] },
+      at('e.jpg'),
+      { type: 'blockquote', spans: [{ text: 'Said' }] },
+      { type: 'ul', items: [[{ text: 'Four' }]] },
+      at('f.jpg'),
+      { type: 'pre', spans: [{ text: 'dig()' }], lang: 'js' },
+      { type: 'ul', items: [[{ text: '☐ Five' }]] },
+      at('g.jpg'),
+      at('h.jpg')
+    ]);
+    // A signed address in a caption loses its signature before the caption is cut, its brackets its own.
+    const signed = signedFile('file-c', 1).replace('garden.png', 'garden(1).png');
+    const [captioned] = notionBlocks([picture('c.jpg', [t(`From ${signed}, as sent`)])]) as Array<{ caption?: string }>;
+    expect(captioned.caption).toBe(
+      'From https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-c/garden(1).png?x-id=GetObject, as sent'
+    );
+    const [cut] = notionBlocks([picture('c.jpg', [t(`${'word '.repeat(55)}${signed}`)])]) as Array<{ caption?: string }>;
+    expect(cut.caption).not.toMatch(/X-Amz|deadbeef/);
+  });
+
   it('nests lists inside list items, keeps an item’s own paragraphs as its lines, and says whether a to-do is done', () => {
     const blocks = [
       nb(
@@ -630,6 +681,7 @@ describe('a Notion source’s pages’ text', () => {
       { type: 'file_upload', file_upload: { id: 'upload-1' } },
       { type: 'file', file: { expiry_time: '2026-12-10T01:00:00.000Z' } },
       { type: 'external', external: { url: 'notion://nowhere' } },
+      { type: 'external', external: { url: 'https://' } },
       'image'
     ]) {
       tree(children, pageId(1), [['image', image as Record<string, unknown>]]);

@@ -546,8 +546,11 @@ export function signedImageId(url: string): string | undefined {
   return unsigned === null ? undefined : derivedImageId('url', [unsigned]);
 }
 
-/** A web address in text (written whole, or starting `//`), up to what ends one in prose, HTML, Markdown or JSON. */
-const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
+/**
+ * A web address in text (written whole, or starting `//`), up to what ends one in prose, HTML, Markdown or JSON. A
+ * part of it in brackets, "garden(1).png", is its own: only a closing bracket with no opening one ends it.
+ */
+const URL_IN_TEXT = /(?:https?:)?\/\/(?:[^\s"'<>()[\]{}\\`]|\([^\s"'<>()[\]{}\\`]*\))+/gi;
 
 /** `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one left after it. */
 export function unsignedText(text: string): string {

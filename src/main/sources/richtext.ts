@@ -615,38 +615,36 @@ const isBlock = (b: unknown): b is NotionBlock & { type: string } =>
 /**
  * What a list item holds besides the lists inside it, as more of its own words, each block on a line of its own (an
  * article's list item holds only words): a paragraph, quote, heading, toggle or callout by its words, a block of code by
- * its lines, and what those hold in turn. The lists found inside it, however deep in what it holds, go to `lists`, to
- * be read one level below it, so a quote inside a numbered item never ends its list; its pictures go to `pictures`, to
- * follow the list it is in.
+ * its lines, and what those hold in turn. The lists and pictures found inside it, however deep in what it holds, go to
+ * `lists` in the order they come: the lists to be read one level below it, so a quote inside a numbered item never ends
+ * its list, and the pictures to follow the list it is in.
  */
-function notionItemWords(
-  kids: unknown[],
-  read: LinkRead,
-  spans: RichSpan[],
-  lists: NotionBlock[],
-  pictures: RichImageBlock[],
-  level: number
-) {
+function notionItemWords(kids: unknown[], read: LinkRead, spans: RichSpan[], lists: NotionBlock[], level: number) {
   if (level > MAX_DEPTH) return;
   for (const k of kids) {
     if (!isBlock(k)) continue;
-    if (Object.hasOwn(NOTION_LIST_ITEMS, k.type)) {
+    if (Object.hasOwn(NOTION_LIST_ITEMS, k.type) || k.type === 'image') {
       lists.push(k);
       continue;
     }
     const own = notionOwn(k);
-    if (k.type === 'image') {
-      const img = notionImage(k, own);
-      if (img) pictures.push(img);
-      continue;
-    }
     const words = k.type === 'code' ? [{ text: codeOf(own) }] : NOTION_TEXT_WORDS.has(k.type) ? notionSpans(own.rich_text, read) : [];
     if (words.some((w) => w.text.trim())) {
       if (spans.some((s) => s.text.trim())) spans.push({ text: '\n' });
       for (const w of words) spans.push(w);
     }
-    if (NOTION_TEXT_PARENTS.has(k.type)) notionItemWords(notionChildren(k), read, spans, lists, pictures, level + 1);
+    if (NOTION_TEXT_PARENTS.has(k.type)) notionItemWords(notionChildren(k), read, spans, lists, level + 1);
   }
+}
+
+/** The kind of the list at the top that `out` ends with (its last item at no depth), or none when it ends with no list. */
+function endingList(out: RichBlock[]): string | undefined {
+  for (let i = out.length - 1; i >= 0; i--) {
+    const b = out[i] as { type: string; depth?: number };
+    if (!Object.values(NOTION_LIST_ITEMS).includes(b.type as 'ul' | 'ol')) return undefined;
+    if (!b.depth) return b.type;
+  }
+  return undefined;
 }
 
 /** The longest caption a picture in an entry's text takes (MAX_CAPTION in engine/values.ts): a longer one stops the sync. */
@@ -660,7 +658,9 @@ export function notionPictureAddress(own: unknown): string | undefined {
   if (!own || typeof own !== 'object' || Array.isArray(own)) return undefined;
   const kind = (own as { type?: unknown }).type;
   const at = kind === 'file' || kind === 'external' ? (own as Record<string, unknown>)[kind] : undefined;
-  return pictureAddress(at && typeof at === 'object' ? (at as { url?: unknown }).url : undefined);
+  const url = pictureAddress(at && typeof at === 'object' ? (at as { url?: unknown }).url : undefined);
+  // An address with no host to fetch it from is none.
+  return url && URL.canParse(url) && new URL(url).hostname ? url : undefined;
 }
 
 /**
@@ -681,10 +681,19 @@ function notionImage(b: NotionBlock, own: Record<string, unknown>): RichImageBlo
 
 /**
  * Notion blocks as an entry's blocks, in the order they are read: `listDepth` is how deep a list item among them sits,
- * one deeper than the item they are inside. The pictures inside list items wait in `pictures` until the list they are
- * in ends, as an article's list holds only words and a picture between its items would start it again.
+ * one deeper than the item they are inside. The pictures inside list items (`inItem`: these blocks are what an item
+ * holds) wait in `pictures`, in the order they come, until the list they are in ends, as an article's list holds only
+ * words and a picture between its items would start it again.
  */
-function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: RichBlock[], pictures: RichImageBlock[], level: number) {
+function notionWalk(
+  blocks: unknown[],
+  listDepth: number,
+  read: LinkRead,
+  out: RichBlock[],
+  pictures: RichImageBlock[],
+  level: number,
+  inItem = false
+) {
   if (level > MAX_DEPTH) return;
   /** A block that is no list item, after the pictures of the list it ends. */
   const put = (block: RichBlock) => out.push(...pictures.splice(0), block);
@@ -699,10 +708,12 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
         ...(type === 'to_do' ? [{ text: own.checked === true ? '☑ ' : '☐ ' }] : []),
         ...notionSpans(own.rich_text, read)
       ];
+      // A list of another kind at the top is another list: the one before it has ended, its pictures with it.
+      if (!listDepth && pictures.length && endingList(out) !== NOTION_LIST_ITEMS[type]) out.push(...pictures.splice(0));
       const lists: NotionBlock[] = [];
-      notionItemWords(kids, read, spans, lists, pictures, level + 1);
+      notionItemWords(kids, read, spans, lists, level + 1);
       out.push({ type: NOTION_LIST_ITEMS[type], items: [spans], ...(listDepth ? { depth: listDepth } : {}) });
-      notionWalk(lists, Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, pictures, level + 1);
+      notionWalk(lists, Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, pictures, level + 1, true);
       continue;
     }
     if (NOTION_HOLDERS.has(type)) {
@@ -723,7 +734,8 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
       continue;
     } else if (type === 'image') {
       const img = notionImage(b, own);
-      if (img) put(img);
+      if (img && inItem) pictures.push(img);
+      else if (img) put(img);
       continue;
     } else continue;
     // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a tab's own blocks.
