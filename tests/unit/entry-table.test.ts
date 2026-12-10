@@ -119,7 +119,10 @@ describe('the collection table view', () => {
     const undated = listed.filter((id) => id !== 'en_soup');
     expect(sorted(s, 'field.served', 'asc')).toEqual(['en_soup', ...undated]);
     expect(sorted(s, 'field.served', 'desc')).toEqual(['en_soup', ...undated]);
-    expect(sorted(s, 'field.course', 'asc')).toEqual(['en_tart', 'en_steak', 'en_bread', 'en_soup']);
+    // A choice in its options' order (Starter, Main, Dessert), not its labels'.
+    const mains = listed.filter((id) => id === 'en_steak' || id === 'en_bread');
+    expect(sorted(s, 'field.course', 'asc')).toEqual(['en_soup', ...mains, 'en_tart']);
+    expect(sorted(s, 'field.course', 'desc')).toEqual(['en_tart', ...mains, 'en_soup']);
     // A heading cycles ascending, descending, then the list's own order.
     expect(nextSort(null, 'title')).toEqual({ column: 'title', dir: 'asc' });
     expect(nextSort({ column: 'title', dir: 'asc' }, 'title')).toEqual({ column: 'title', dir: 'desc' });

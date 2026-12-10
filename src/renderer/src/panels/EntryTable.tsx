@@ -404,7 +404,7 @@ export function EntryTable({
           type="text"
           inputMode={c.editor === 'number' ? 'decimal' : undefined}
           placeholder={c.editor === 'date' ? 'YYYY-MM-DD' : c.editor === 'datetime' ? 'YYYY-MM-DD HH:MM' : undefined}
-          spellCheck={c.editor === 'text' || c.editor === 'multiline'}
+          spellCheck={c.editor === 'text'}
           value={ed.value}
           onChange={(e) => set(e.target.value)}
           onKeyDown={keys}

@@ -190,7 +190,10 @@ export function nextSort(sort: EntrySort | null, column: string): EntrySort | nu
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
-/** A cell's sort key: a number for a number, a stored date, or its text; null for an empty cell, which sorts last. */
+/**
+ * A cell's sort key: a number for a number, a stored date, a choice's place among its options, or its text; null for an
+ * empty cell, which sorts last.
+ */
 function sortKey(state: ProjectState, collection: Collection, entry: EntryDoc, column: EntryColumn): string | number | null {
   if (column.kind === 'date' || column.schema?.type === 'date' || (column.schema?.type === 'string' && column.schema.format === 'date')) {
     const v = cellValue(collection, entry, column);
@@ -201,6 +204,11 @@ function sortKey(state: ProjectState, collection: Collection, entry: EntryDoc, c
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
   if (column.schema?.type === 'boolean') return cellValue(collection, entry, column) === true ? 1 : 0;
+  // A choice sorts in its options' order, as the author set them out ("Small, Medium, Large").
+  if (column.schema?.type === 'enum') {
+    const at = (column.options ?? []).findIndex((o) => o.value === cellValue(collection, entry, column));
+    return at < 0 ? null : at;
+  }
   const text = cellText(state, collection, entry, column).trim();
   return text ? text : null;
 }
