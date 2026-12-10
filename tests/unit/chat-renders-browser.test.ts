@@ -1231,6 +1231,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.waitForFunction(
         () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_a'
       );
+      // The pointer's tooltip comes back after the hand-off button's, without leaving the row.
+      const tipOf = page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' });
+      await coastal.locator('.branch-design').hover();
+      await tipOf.waitFor();
+      await coastal.locator('[data-branch-handoff]').hover();
+      await tipOf.waitFor({ state: 'detached' });
+      await coastal.locator('.branch-design').hover();
+      await tipOf.waitFor();
+      await page.mouse.move(0, 0);
       // Focus on the row opens its breakdown, the same words the pointer's tooltip says.
       await page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' }).waitFor();
       await page.keyboard.press('ArrowRight');
