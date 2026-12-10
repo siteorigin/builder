@@ -2017,11 +2017,26 @@ function markerName(attr: Node): string | null {
  * its script takes from $props(); and the list each part repeated once per item is shown over (see itemHooks).
  * `shown` is the slot props (slot_content, as the generator names each slot's snippet) it takes and its markup renders
  * or hands on, so content placed there can reach the page: a slot only taken, or only tested ({#if slot_content}),
- * shows nothing. Comments, strings and a script's own logic declare nothing. Null when the code cannot be parsed.
+ * shows nothing. `styled` is the parts a placement's styles reach: each its markup gives a class through so_o, and the
+ * root when the code takes the `class` every code component places on its root. A written-out marker only lets the
+ * editor find a part; it carries no style. Comments, strings and a script's own logic declare nothing. Null when the
+ * code cannot be parsed.
  */
-export async function codeContractNames(
-  source: string
-): Promise<{ parts: string[]; slots: string[]; shown: string[]; lists: Record<string, string> } | null> {
+export async function codeContractNames(source: string): Promise<CodeContractNames | null> {
+  return codeContractNamesNow(source);
+}
+
+/** What codeContractNames reads of a code component's source. */
+export interface CodeContractNames {
+  parts: string[];
+  slots: string[];
+  shown: string[];
+  styled: string[];
+  lists: Record<string, string>;
+}
+
+/** codeContractNames, read here and now: for the few callers that must answer at once and keep what they read. */
+export function codeContractNamesNow(source: string): CodeContractNames | null {
   const { parse } = svelteCompiler();
   let ast: Node;
   try {
@@ -2034,9 +2049,13 @@ export async function codeContractNames(
     const id = markerName(attr);
     if (id !== null) parts.add(id);
   }
+  const styled = new Set<string>();
   walkAst(ast.fragment, (n) => {
     const id = hookedPart(n);
-    if (id !== null) parts.add(id);
+    if (id !== null) {
+      parts.add(id);
+      styled.add(id);
+    }
   });
   // A part given one item's class is one of the parts the code shows, repeated over the list that item is in.
   const hooks = itemHooks(ast);
@@ -2049,7 +2068,9 @@ export async function codeContractNames(
   const shown = [...locals].flatMap(([prop, { local }]) =>
     prop.startsWith('slot_') && (rendered.has(local) || handed.has(local)) ? [prop] : []
   );
-  return { parts: [...parts], slots, shown, lists: hookLists(hooks) };
+  // A placement's root styles also reach the code through `class` (generator/markup.ts).
+  if (locals.has('class')) styled.add('root');
+  return { parts: [...parts], slots, shown, styled: [...styled], lists: hookLists(hooks) };
 }
 
 /** What a code component's markup can give a part's class to, or mark as a part: an element or a component it places. */

@@ -595,7 +595,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'pattern.insert':
       return patternInsert(state, op);
     case 'theme.refresh':
-      return themeRefresh(state, op);
+      return themeRefresh(state, op, ctx.codeNames);
     case 'asset.add':
       return assetAdd(state, op);
     case 'asset.update':

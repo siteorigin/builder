@@ -10,8 +10,8 @@
  * - neither version places another component: nested theme components only make sense as a matched set;
  * - the new version keeps the public contract its placements rely on, and accepts the content they hold.
  */
-import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import { conditionRef, repeatProp, isBinding, isBindingRef, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
 import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
@@ -19,7 +19,7 @@ import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
 import { clone } from './install';
-import { EngineError, childLists, fail, getTree, instancesOf, subtreeIds } from './tree';
+import { EngineError, childLists, displayName, fail, getTree, instancesOf, subtreeIds } from './tree';
 import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
 import { normalizeProp, refuseTopLevelGrowth } from './values';
@@ -29,6 +29,12 @@ import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { inheritedValues } from './inherited-values';
 import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-changes';
+import { collectionSourceProblems } from './collection-sources';
+import { entryBindingProblems } from './entry-bindings';
+import { bindingSlots } from './schema';
+
+/** How the code check reads a code component's source (ApplyContext['codeNames']). */
+type CodeReader = ApplyContext['codeNames'];
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
@@ -268,8 +274,8 @@ function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: A
 
 /**
  * The filled slots of a placement that `was` shows and `next` would no longer show. A code version is judged only
- * with the code check's reading of it (`codeNames`, which the session gives a theme switch); one whose code cannot be
- * read holds back content it might hide.
+ * with the code check's reading of it (`codeNames`, which the session gives a theme switch and a theme update); one
+ * whose code cannot be read holds back content it might hide.
  */
 export function hiddenSlotContent(
   was: ComponentDefinition,
@@ -296,6 +302,96 @@ export function hiddenSlotContent(
 }
 
 /**
+ * The styles a placement set on a code component's parts that `next`'s code would no longer reach: a part its markup
+ * stops giving a class (`styled`), or a part styled one item at a time that it stops repeating over that list
+ * (`lists`). Read as hiddenSlotContent reads slots: a part the installed code already leaves unstyled loses nothing to
+ * this one, and new code that cannot be read holds back the styles it might drop. A part `next` no longer declares is
+ * contractConflicts' to report.
+ */
+function codeStylesLost(
+  was: ComponentDefinition,
+  next: ComponentDefinition,
+  node: InstanceNode,
+  label: string,
+  codeNames: CodeReader
+): string[] {
+  if (!codeNames || next.kind !== 'code') return [];
+  const parts = Object.keys(node.overrides ?? {}).filter((p) => own(next.parts, p));
+  const items = Object.keys(node.itemOverrides ?? {}).flatMap((p) => {
+    const live = own(next.parts, p) ? liveItemStyles(was, node, p) : undefined;
+    // Only styles of an item shown now count, as for itemStyleConflicts.
+    const shown = live ? new Set(placementItems(was, node, live.list).map((i) => i.id)) : undefined;
+    return live && Object.keys(live.items).some((id) => shown!.has(id)) ? [{ part: p, list: live.list }] : [];
+  });
+  if (!parts.length && !items.length) return [];
+  const read = (d: ComponentDefinition) => (typeof d.source === 'string' ? (codeNames(d.source) ?? null) : null);
+  const now = read(next);
+  // Only an installed code version can tell what it already leaves out; anything else counts as showing it.
+  const before = was.kind === 'code' ? read(was) : null;
+  const lost = (reaches: (names: NonNullable<typeof now>) => boolean) => !(now && reaches(now)) && !(before && !reaches(before));
+  const said = (part: string, single: boolean) => {
+    const what = `the styles set on ${single ? 'a single item of ' : ''}its "${part}" part`;
+    return now
+      ? `${label}: ${was.name} would lose ${what}.`
+      : `${label}: the new ${was.name}'s code could not be read, so it may lose ${what}.`;
+  };
+  return [
+    ...parts.filter((p) => lost((n) => n.styled.includes(p))).map((p) => said(p, false)),
+    ...items.filter(({ part, list }) => lost((n) => own(n.lists ?? {}, part) === list)).map(({ part }) => said(part, true))
+  ];
+}
+
+/** Whether a placement reads anything from a collection: a connected list, a question's choices, or a bound value. */
+function readsCollection(n: GraphNode): boolean {
+  if (n.kind === 'instance' && (n.listSources || n.choiceSources)) return true;
+  return bindingSlots(n).some((sl) => isBindingRef(conditionRef(sl.value) ?? sl.value));
+}
+
+/**
+ * What placements read from a collection (a connected list, a question's choices, a loop's row, a layout's entry) that
+ * `next` in place of `def` would no longer take: the problems the collection-source check and validation would refuse
+ * the update for, worked out in the trees holding such a placement as it would stand (`plan`). `before` keeps each
+ * tree's collection-source problems now, worked out once for all the candidates.
+ */
+function bindingsLostTo(
+  state: ProjectState,
+  def: ComponentDefinition,
+  next: ComponentDefinition,
+  plan: ReturnType<typeof keptValues>,
+  before: Map<string, Set<string>>
+): string[] {
+  const trees = new Map<string, { owner: OwnerRef; label: string; placed: ReturnType<typeof keptValues> }>();
+  for (const p of plan) {
+    if (!readsCollection(p.node)) continue;
+    const key = `${p.owner.kind}:${p.owner.id}`;
+    const t = trees.get(key) ?? trees.set(key, { owner: p.owner, label: p.label, placed: [] }).get(key)!;
+    t.placed.push(p);
+  }
+  if (!trees.size) return [];
+  const after: ProjectState = { ...state, components: { ...state.components, [def.id]: next } };
+  const out = new Set<string>();
+  for (const [key, { owner, label, placed }] of trees) {
+    const tree = getTree(state, owner);
+    const ids = new Set(placed.map((p) => p.node.id));
+    const nodes = { ...tree.nodes };
+    for (const p of placed) nodes[p.node.id] = p.after;
+    const was =
+      before.get(key) ?? before.set(key, new Set(collectionSourceProblems(state, [{ owner, tree, label }]).map((p) => p.key))).get(key)!;
+    for (const p of collectionSourceProblems(after, [{ owner, tree: { ...tree, nodes }, label }]))
+      if (ids.has(p.nodeId) && !was.has(p.key)) out.add(`${label}: ${displayName(state, p.node)} ${p.message}`);
+    // What a collection's layout reads of its entry, which validation checks.
+    const collection = owner.kind === 'template' && Object.hasOwn(state.collections, owner.id) ? state.collections[owner.id] : undefined;
+    if (!collection) continue;
+    for (const p of placed) {
+      const had = new Set(entryBindingProblems(state, collection, p.node).map((e) => e.place));
+      for (const e of entryBindingProblems(after, collection, p.after))
+        if (!had.has(e.place)) out.add(`${label}: ${displayName(state, p.node)} ${e.message}`);
+    }
+  }
+  return [...out];
+}
+
+/**
  * What each placement on pages and in the shell shows from `def` without setting it that `next` would show differently,
  * to be kept as its own (`inheritedValues`), and the placement as it would stand then.
  */
@@ -318,7 +414,8 @@ function placementConflicts(
   state: ProjectState,
   def: ComponentDefinition,
   next: ComponentDefinition,
-  plan: ReturnType<typeof keptValues>
+  plan: ReturnType<typeof keptValues>,
+  codeNames: CodeReader
 ): string[] {
   const out = new Set<string>();
   const rendered = new Set(next.tree ? next.tree.rootIds.flatMap((r) => subtreeIds(next.tree!, r)) : []);
@@ -346,8 +443,10 @@ function placementConflicts(
       else if (decl?.max !== undefined && fill && fill.count > decl.max)
         out.add(`${label}: ${def.name}'s “${decl.label}” slot would hold at most ${decl.max}.`);
     }
+    // Content in a slot the new version would not show: a managed tree's as it walks, a code version's as its code reads.
+    for (const m of hiddenSlotContent(def, next, node, label, codeNames)) out.add(m);
+    for (const m of codeStylesLost(def, next, node, label, codeNames)) out.add(m);
     if (next.kind !== 'managed' || !next.tree) continue;
-    for (const m of hiddenSlotContent(def, next, node, label)) out.add(m);
     for (const partId of Object.keys(node.overrides ?? {})) {
       const target = own(next.parts, partId)?.nodeId;
       const kind = target && rendered.has(target) ? next.tree.nodes[target].kind : undefined;
@@ -406,7 +505,12 @@ export function themeVersionOf(def: ComponentDefinition): { pack: ThemePack; nex
   return pack && next ? { pack, next } : undefined;
 }
 
-export function themeUpdates(state: ProjectState): ThemeUpdates {
+/**
+ * Which installed theme definitions can take their theme's current version, and why the rest stay. `codeNames` reads a
+ * code version's source as the code check does, so content or styles its code would stop showing hold it back; without
+ * it, code is not judged.
+ */
+export function themeUpdates(state: ProjectState, codeNames?: CodeReader): ThemeUpdates {
   const out: ThemeUpdates = { available: [], kept: [] };
   // Only a definition whose pack is installed and still ships it has a current version to compare.
   const latest = new Map<string, ComponentDefinition>();
@@ -426,6 +530,7 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   const pinned = pinnedByProject(state);
   let broken: Set<string> | undefined;
   const brokenNow = () => (broken ??= new Set(cardLinkProblems(state).map(problemKey)));
+  const sourcesNow = new Map<string, Set<string>>();
   const nestedInTheme = new Set(
     Object.values(state.components)
       .filter((d) => d.owner === 'theme')
@@ -477,7 +582,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
     try {
       const plan = keptValues(state, def, next);
       const placed = new Map(plan.map((p) => [p.node, p.after]));
-      conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
+      conflicts = [
+        ...contractConflicts(state, def, next, (n) => placed.get(n) ?? n),
+        ...placementConflicts(state, def, next, plan, codeNames),
+        ...bindingsLostTo(state, def, next, plan, sourcesNow)
+      ];
       if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
     } catch {
       keep(unreadable);
@@ -499,10 +608,14 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   return out;
 }
 
-/** Replace installed theme definitions with the theme's current versions, wherever that is safe. */
-export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { updated: string[]; kept: ThemeUpdates['kept'] } {
+/** Replace installed theme definitions with the theme's current versions, wherever that is safe (themeUpdates). */
+export function themeRefresh(
+  state: ProjectState,
+  op: Op<'theme.refresh'>,
+  codeNames?: CodeReader
+): { updated: string[]; kept: ThemeUpdates['kept'] } {
   const theme = getTheme(state.site.themeId);
-  const updates = themeUpdates(state);
+  const updates = themeUpdates(state, codeNames);
   const ready = new Map(updates.available.map((u) => [u.id, u]));
   // The updates named, or with `expected` alone, those it names: never one nobody was shown.
   const asked = op.definitionIds ?? (op.expected ? Object.keys(op.expected) : undefined);
@@ -533,7 +646,7 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
     state.themeLock.components[id] = { componentId: next.componentId, version: pack.version, hash: definitionHash(next) };
   }
   // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
-  const left = themeUpdates(state);
+  const left = themeUpdates(state, codeNames);
   if (!left.available.length && !left.kept.length) state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
   return { updated: targets, kept: updates.kept };
 }

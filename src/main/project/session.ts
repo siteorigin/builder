@@ -69,7 +69,7 @@ import { outsideExportDay } from '../export-day';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
-import { codePartTexts, componentSources, projectTokenVars } from '../codecheck';
+import { codePartTexts, componentSources, projectTokenVars, type CodeContractNames } from '../codecheck';
 import {
   checkSvelteSource,
   codeAxisPropProblems,
@@ -78,6 +78,7 @@ import {
   compileFiles,
   inOrder
 } from '../codecheck-offload';
+import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
 import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
@@ -2297,7 +2298,7 @@ export class ProjectSession extends EventEmitter {
             };
           // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
           // so its own later operations can fill a slot or style a part the code just gained.
-          const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
+          const names = new Map<string, CodeContractNames | null>();
           /** The code sources whose names the batch reads, as the themes loaded now have them. */
           const reading = () => {
             const sources = new Set<string>();
@@ -2367,7 +2368,8 @@ export class ProjectSession extends EventEmitter {
           }
           const context = {
             clipboards: this.clipboards,
-            codeNames: (source: string) => names.get(source),
+            // A theme update reads its code versions as its offer did, from what is kept of them (code-names-cache).
+            codeNames: (source: string) => names.get(source) ?? cachedCodeNames(source),
             ...(opts.componentImport ? { componentImport: opts.componentImport } : {}),
             ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
             ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
