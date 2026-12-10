@@ -89,7 +89,7 @@ import { openNotesByPage } from '../lib/notes';
 import { isDraftPage } from '@engine/published-state';
 import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
-import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
+import { followsPageOrder, headerMenuPages, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listOf } from '../lib/list-of';
 import { languageFound, pageLanguageMarks, type PageLanguageMark } from './page-language-marks';
@@ -262,6 +262,20 @@ export function PagesPanel() {
   const pageId = useStore((s) => s.pageId);
   // Each page's language mark, while the site's pages are in more than one.
   const marks = useMemo(() => (snap ? pageLanguageMarks(snap.state) : null), [snap?.state]);
+  // The pages the header menu of each page's own language links to (#5218): a quiet menu cue on their rows. A page whose
+  // header has no menu of its own links (none, or one filled from somewhere else) shows none.
+  const inHeader = useMemo(() => {
+    if (!snap) return () => false;
+    const state = snap.state;
+    const menus = new Map<string | undefined, Set<string> | null>();
+    return (id: string) => {
+      const page = state.pages[id];
+      if (!page) return false;
+      const language = pageLanguage(state.site, page);
+      if (!menus.has(language)) menus.set(language, headerMenuPages(state, language));
+      return !!menus.get(language)?.has(id);
+    };
+  }, [snap?.state]);
   // The page the canvas shows: none while the site's preview is somewhere with no page of its own (a collection's
   // index, #3102), though the page under it stays the one Edit returns to.
   const openId = useStore((s) => (previewAddress(s) === null ? s.pageId : null));
@@ -1928,9 +1942,11 @@ export function PagesPanel() {
               const markFound = !!mark && words.some((w) => languageFound(mark, w));
               const noted = noteCounts.get(id) ?? 0;
               const openNoted = `${noted} open ${noted === 1 ? 'note' : 'notes'}`;
+              const linked = inHeader(id);
               const status = [
                 isHome && 'home page',
                 draft && 'draft, left out of the website',
+                linked && 'in the header menu',
                 behind.length && 'translation needs review',
                 mark && `${mark.name}, ${versions}`,
                 noted && openNoted
@@ -2147,6 +2163,14 @@ export function PagesPanel() {
                           <span className={`badge page-language${markFound ? ' found' : ''}`} aria-hidden="true">
                             {mark.translations.length > 0 && <Link2 />}
                             <span className="page-language-code">{mark.code}</span>
+                          </span>
+                        </Tooltip>
+                      )}
+                      {/* In the header menu: a quiet mark, so the pages left out of it stand apart without a word (#5218). */}
+                      {linked && (
+                        <Tooltip side="right" label="In the header menu">
+                          <span className="page-in-menu" aria-hidden="true">
+                            <Menu />
                           </span>
                         </Tooltip>
                       )}

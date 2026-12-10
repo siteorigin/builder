@@ -6,6 +6,7 @@ import {
   countLabel,
   countText,
   listEditLabel,
+  menuCountText,
   moveAnnouncement,
   moveFocusTarget,
   moveStep,
@@ -19,7 +20,7 @@ import { getTheme } from '../../src/catalogue/index';
 
 describe('list capacity', () => {
   it('shows the maximum next to the count only when the list has one', () => {
-    expect(countText(4, 8)).toBe('4 / 8');
+    expect(countText(4, 8)).toBe('4 of 8');
     expect(countText(4)).toBe('4');
     expect(countLabel(4, 'Contact method', 8)).toBe('4 of 8 items');
     expect(countLabel(1, 'Card')).toBe('1 card');
@@ -35,7 +36,10 @@ describe('list capacity', () => {
   });
 
   it('counts a menu’s top level apart, and says how to add a link once it is full (#1931)', () => {
-    expect(topLevelCountText(4, 10)).toBe('4 / 10 top level');
+    expect(topLevelCountText(4, 10)).toBe('4 of 10 top level');
+    // The whole count after it says it is the whole, so neither number is left without a word (#5218).
+    expect(menuCountText(4, 10, 5, 40)).toBe('4 of 10 top level, 5 of 40 in all');
+    expect(menuCountText(4, 10, 5)).toBe('4 of 10 top level, 5 in all');
     expect(topLevelCountLabel(4, 10)).toBe('4 of 10 at the top level');
     expect(topLevelFullNote(9, 10, 'Link', true)).toBeNull();
     expect(topLevelFullNote(10, undefined, 'Link', true)).toBeNull();
@@ -67,7 +71,7 @@ describe('list capacity', () => {
     const list = contact.properties.items;
     expect(list.type === 'list' && list.max).toBe(8);
     if (list.type !== 'list') return;
-    expect(countText(8, list.max)).toBe('8 / 8');
+    expect(countText(8, list.max)).toBe('8 of 8');
     expect(addLimitNote(8, list.itemLabel, list.max)).toContain('at most 8 items');
   });
 });

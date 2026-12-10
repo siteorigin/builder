@@ -1409,11 +1409,11 @@ const rows = cards.locator('.list-editor-head button.title');
 const titles = async () => (await rows.allInnerTexts()).map((t) => t.trim());
 const shownCount = cards.locator('.insp-count [aria-hidden="true"]');
 const max = Object.values((await projectSnapshot()).state.components).find((d) => d.componentId === 'features.grid').properties.items.max;
-assert.equal(await shownCount.innerText(), `${await rows.count()} / ${max}`, 'the count shows the maximum from the schema');
+assert.equal(await shownCount.innerText(), `${await rows.count()} of ${max}`, 'the count shows the maximum from the schema');
 await cards.getByRole('button', { name: /^Add / }).click(); // Four cards, so a middle card can move without reaching an end.
 await eventually(async () => assert.equal(await rows.count(), 4, 'a card is added'));
 const count = 4;
-assert.equal(await shownCount.innerText(), `4 / ${max}`, 'the count shows the schema maximum');
+assert.equal(await shownCount.innerText(), `4 of ${max}`, 'the count shows the schema maximum');
 const subject = (await titles())[1];
 const focusedId = () => win.evaluate(() => document.activeElement?.id ?? '');
 // The list's own announcement: each card's image field has a live region of its own.
@@ -1490,7 +1490,7 @@ await addButton.click({ force: true });
 await win.waitForTimeout(400);
 assert.equal(await rows.count(), max, 'a click at the maximum adds nothing');
 assert.equal(await revision(), before, 'and sends no edit');
-assert.equal(await shownCount.innerText(), `${max} / ${max}`);
+assert.equal(await shownCount.innerText(), `${max} of ${max}`);
 
 step('site styles and chat panels');
 await showRightPanel(win, 'styles');

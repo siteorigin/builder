@@ -204,7 +204,7 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     const others = () => page.locator(`.page-row:not([data-page="${home.id}"])`).allInnerTexts();
     const before = await others();
     expect(await row().locator('.page-notes').count()).toBe(0);
-    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page`);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, in the header menu`);
 
     await selectDrawn(section);
     await openMore();
@@ -223,19 +223,19 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await page.keyboard.press('Enter');
     await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['1']);
     expect(await page.evaluate<unknown[]>('window.added')).toMatchObject([{ pageId: home.id, target: section }]);
-    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, 1 open note`);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, in the header menu, 1 open note`);
 
     await page.keyboard.type('And the heading');
     await page.keyboard.press('Enter');
     await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['2']);
-    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, 2 open notes`);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, in the header menu, 2 open notes`);
     expect(await others()).toEqual(before);
 
     await page.getByRole('button', { name: 'Resolve: Swap this photo' }).click();
     await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['1']);
     await page.getByRole('button', { name: 'Resolve: And the heading' }).click();
     await expect.poll(() => row().locator('.page-notes').count()).toBe(0);
-    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page`);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, in the header menu`);
   });
 
   it('pins to the element its menu names, letting go of what was selected meanwhile', async () => {

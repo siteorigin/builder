@@ -231,6 +231,11 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
       .toEqual(['Home', 'Contact', 'Services', '  Web', '  Page', 'About', ...[1, 2, 3, 4, 5, 6].map((k) => `More ${k}`)]);
   });
 
+  it('counts the top level and the whole menu in words, never as bare fractions (#5218)', async () => {
+    expect(await list().locator('.insp-count [aria-hidden="true"]').textContent()).toBe('4 of 10 top level, 5 of 40 in all');
+    expect(await list().locator('.insp-count .sr-only').textContent()).toBe('4 of 10 at the top level, 5 of 40 items');
+  });
+
   it('adds a link under Services with room at the top level, at the end of its submenu', async () => {
     expect(await list().getByRole('button', { name: 'Add link', exact: true }).getAttribute('aria-disabled')).toBeNull();
     await list().getByRole('button', { name: 'Add a link under Services' }).click();
