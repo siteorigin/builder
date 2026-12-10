@@ -917,7 +917,8 @@ export function DesignPreview({
   // far past the pixels they were drawn with. A blank site has no pictures to come in, so it keeps its drawn page.
   const stageSpecimen = specimenShown && specimenStyle && (theme.download || kit) ? specimenStyle : undefined;
   // Why the stage shows no pages, and that the site's pages still come in what it does show (#5216).
-  const stageSpecimenNote = stageSpecimen && specimenNote(stageSpecimen.swatches.length > 0, !!specimenType?.length || theme.fonts.length > 0);
+  const stageSpecimenNote =
+    stageSpecimen && specimenNote(stageSpecimen.swatches.length > 0, !!specimenType?.length || theme.fonts.length > 0);
   const contents = themeContentFacts(theme);
   // A design's styles are chosen in sight of its pages, with the details folded: the one shown is checked.
   const stylePicker = styles.length > 1 && (
