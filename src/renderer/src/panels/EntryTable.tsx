@@ -527,12 +527,11 @@ export function EntryTable({
    */
   const putAside = (ed: Editing, reason = NOT_SAVED) => {
     setEditing({ ...ed, busy: false, error: reason });
-    const col = grid.findIndex((c) => c?.key === ed.column);
     const field = {
+      // Its row's open editor, wherever its column is now (the columns may have moved since), else the row.
       focus: () => {
-        const input = rowsApi.current?.reveal(ed.entryId)?.querySelector<HTMLElement>(`:scope > [data-col="${col}"] [data-editor]`);
-        if (input) input.focus();
-        else focusCell(ed.entryId, col);
+        const tr = rowsApi.current?.reveal(ed.entryId);
+        (tr?.querySelector<HTMLElement>('[data-editor]') ?? tr?.querySelector<HTMLElement>('[data-col]'))?.focus();
       },
       get isConnected() {
         return live.current && editingRef.current?.token === ed.token;
