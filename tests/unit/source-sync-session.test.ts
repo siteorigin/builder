@@ -1141,4 +1141,199 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     ]);
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 0, unchanged: 2 });
   });
+
+  it('brings a page’s pictures into the library by their blocks, never again for a new signature, and lands nothing when one has expired (#5369)', async () => {
+    const { createServer } = await import('node:http');
+    const { ADAPTERS } = await import('../../src/main/sources/adapters');
+    const { AdapterError } = await import('../../src/main/sources/registry');
+    const token = 'ntn_0a1b2c3d4e5f6a7b8c9d';
+    const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
+    const pid = '00000001-aaaa-4bbb-8ccc-dddddddddddd';
+    /** A file Notion keeps, at the address it signs for an hour at `read`: its path the file's own. */
+    const signed = (file: string, read: number) =>
+      `https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/${file}/garden.png?X-Amz-Algorithm=AWS4-HMAC-SHA256` +
+      `&X-Amz-Credential=ASIAEXAMPLE${read}%2F20261210%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261210T0${read}0000Z` +
+      `&X-Amz-Expires=3600&X-Amz-Security-Token=tok${read}&X-Amz-Signature=deadbeef${read}&X-Amz-SignedHeaders=host&x-id=GetObject`;
+    const words = (text: string) => [{ type: 'text', text: { content: text, link: null }, plain_text: text }];
+    const world = {
+      text: 'The beds in spring.',
+      file: 'file-1',
+      read: 1,
+      /** The addresses whose signature has expired: S3 refuses them. */
+      expired: new Set<string>(),
+      files: {} as Record<string, Buffer>,
+      fetched: [] as string[]
+    };
+    world.files['file-1'] = await png(30);
+    world.files['file-2'] = await png(220);
+    const api = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        const send = (status: number, body: unknown) => {
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(body));
+        };
+        if (req.headers.authorization !== `Bearer ${token}`) return send(401, { object: 'error', code: 'unauthorized' });
+        if (req.method === 'POST') {
+          const page = {
+            object: 'page',
+            id: pid,
+            created_time: '2026-03-01T09:00:00.000Z',
+            last_edited_time: '2026-03-02T09:00:00.000Z',
+            properties: { Name: { type: 'title', title: [{ plain_text: 'Garden' }] } }
+          };
+          return send(200, { object: 'list', results: [page], next_cursor: null, has_more: false });
+        }
+        const blocks = [
+          { object: 'block', id: 'blk-text', type: 'paragraph', has_children: false, paragraph: { rich_text: words(world.text) } },
+          {
+            object: 'block',
+            id: 'blk-picture',
+            type: 'image',
+            has_children: false,
+            image: {
+              type: 'file',
+              file: { url: signed(world.file, world.read), expiry_time: '2026-12-10T11:00:00.000Z' },
+              caption: words('Our garden')
+            }
+          }
+        ];
+        send(200, { object: 'list', results: blocks, next_cursor: null, has_more: false, type: 'block' });
+      });
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    open.push({ close: () => new Promise((r) => (api.closeAllConnections(), api.close(r))) });
+    const addr = api.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const dir = temp('so-sync-notion-pictures-');
+    env.userData = temp('so-userdata-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Sync', false));
+    open.push(s);
+    const made = await s.apply(
+      {
+        operations: [
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Garden',
+            kind: 'structured',
+            pages: { detail: true, archive: false },
+            route: '/garden/'
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'people',
+            name: 'Garden in Notion',
+            adapter: 'notion',
+            collectionId: 'team',
+            config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } },
+            mapping: { body: 'body' }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Add the Notion source' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    await secrets.set(s.state.manifest.projectId, 'notion-token', token);
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: ADAPTERS,
+            env: { endpoints: { notion: origin } },
+            // S3, as it answers each address: the file at its path while its signature holds.
+            fetchImage: async (url) => {
+              world.fetched.push(url);
+              if (world.expired.has(url)) throw new AdapterError('image', 'a picture could not be loaded (403)');
+              const file = /\/ws-1111\/([^/]+)\//.exec(url)?.[1] ?? '';
+              return { bytes: new Uint8Array(world.files[file]), mime: 'image/png' };
+            }
+          }).then((reply: SyncReply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      session: s,
+      runner: createSyncRunner(spawn),
+      secrets,
+      approvals: { approved: async () => true },
+      current: () => true,
+      spoolRoot: join(env.userData, 'source-sync'),
+      importImage: async (
+        img: { name: string; mime: string; ext: string; bytes: Uint8Array },
+        known: Parameters<typeof importPackageImage>[2],
+        createdAt: string
+      ) => importPackageImage(dir, { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) }, known, undefined, createdAt)
+    };
+    const entry = () => orderedEntries(s.state.collections.team)[0];
+    const picture = () => entry().body?.find((b) => b.type === 'image') as { assetId: string; alt: string; caption?: string };
+    const entryFiles = () =>
+      readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
+        readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
+      );
+    /** Every file of a project as it is kept, its pictures aside: where a signed address would be if one were kept. */
+    const kept = (root = dir) =>
+      files(root)
+        .filter((f) => !/\.(png|jpe?g|webp|avif|gif)$/i.test(f))
+        .map((f) => readFileSync(f, 'utf8'))
+        .join('\n');
+
+    // Fresh: the picture comes into the library, and the entry's text shows it there.
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 1, images: 1 });
+    expect(world.fetched).toEqual([signed('file-1', 1)]);
+    const first = picture();
+    expect(entry().body).toEqual([{ type: 'p', spans: [{ text: 'The beds in spring.' }] }, { ...first, alt: '', caption: 'Our garden' }]);
+    expect(Object.hasOwn(s.state.assets.assets, first.assetId)).toBe(true);
+    expect(kept()).not.toMatch(/X-Amz|deadbeef|prod-files-secure|\$image:/);
+    const exported = temp('so-sync-notion-export-');
+    await copyProjectSource(dir, exported);
+    expect(kept(exported)).toContain(first.assetId);
+    expect(kept(exported)).not.toMatch(/X-Amz|deadbeef|prod-files-secure|\$image:/);
+    const revision = s.revision;
+    const files1 = entryFiles();
+
+    // Read again an hour later at an address signed anew: the same picture, so nothing is fetched or written.
+    world.read = 2;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 1, images: 0 });
+    expect(world.fetched).toEqual([signed('file-1', 1)]);
+    expect(s.revision).toBe(revision);
+    expect(entryFiles()).toEqual(files1);
+
+    // Another picture put in the block: fetched, brought into the library, and shown in the entry's text.
+    world.file = 'file-2';
+    world.read = 3;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, images: 1 });
+    expect(world.fetched.at(-1)).toBe(signed('file-2', 3));
+    const second = picture();
+    expect(second.assetId).not.toBe(first.assetId);
+    expect(Object.hasOwn(s.state.assets.assets, second.assetId)).toBe(true);
+    expect(kept()).not.toMatch(/X-Amz|deadbeef|prod-files-secure|\$image:/);
+
+    // The page changed and its picture's address has expired by the time it is fetched: nothing lands, not the text,
+    // not a library image.
+    const before = structuredClone(s.state.collections.team.entries);
+    const assets = Object.keys(s.state.assets.assets).sort();
+    const at = s.revision;
+    const files2 = entryFiles();
+    world.text = 'The beds in summer.';
+    world.file = 'file-1';
+    world.read = 4;
+    world.expired.add(signed('file-1', 4));
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'image' });
+    expect(world.fetched.at(-1)).toBe(signed('file-1', 4));
+    expect(s.state.collections.team.entries).toEqual(before);
+    expect(Object.keys(s.state.assets.assets).sort()).toEqual(assets);
+    expect(s.revision).toBe(at);
+    expect(entryFiles()).toEqual(files2);
+
+    // Synced again, Notion signs it anew and it all lands.
+    world.read = 5;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1 });
+    expect(entry().body?.[0]).toEqual({ type: 'p', spans: [{ text: 'The beds in summer.' }] });
+    expect(picture().assetId).toBe(first.assetId);
+  });
 });
