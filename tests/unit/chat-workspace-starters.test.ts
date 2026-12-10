@@ -304,3 +304,53 @@ describe('workspace starters', () => {
     });
   });
 });
+
+describe('workspace starters in Content mode (#5244)', () => {
+  const locked = () => {
+    const state = withCollection(biz(), 'posts', { name: 'Journal' });
+    state.manifest = { ...state.manifest, editingMode: 'content' };
+    return state;
+  };
+
+  it('offer no change to a layout, a component or a collection’s own search details, and keep questions', () => {
+    const state = locked();
+    const component = { id: 'design_split_hero', name: 'Split hero' };
+    expect(run(state, { template: { collectionId: 'posts', name: 'Journal' } })).toEqual([]);
+    expect(run(state, { template: { collectionId: 'posts', archive: true, name: 'Journal' } })).toEqual([]);
+    expect(run(state, { component })).toEqual([]);
+    // A code component, which Developer mode would let a change reach.
+    const code = Object.values(state.components).find((d) => d.kind === 'code')!;
+    const codeScope = { component: { id: code.id, name: code.name } };
+    state.manifest = { ...state.manifest, editingMode: undefined };
+    expect(texts(run(state, codeScope, { developerMode: true })).length).toBeGreaterThan(0);
+    state.manifest = { ...state.manifest, editingMode: 'content' };
+    expect(run(state, codeScope, { developerMode: true })).toEqual([]);
+    expect(run(state, { empty: true, seo: { view: 'archive', collectionId: 'posts', title: 'Journal' } })).toEqual([]);
+    for (const scope of [{ component }, { template: { collectionId: 'posts', name: 'Journal' } }])
+      expect(texts(run(state, scope, { ask: true })).length).toBeGreaterThan(0);
+  });
+
+  it('keep a post’s words and the pages’ search details, without an audit that reaches the site’s settings', () => {
+    const state = locked();
+    expect(texts(run(state, { post: { collectionId: 'posts', entryId: 'e', title: 'Kiln care' } }, { entryNoun: 'post' }))[0]).toBe(
+      'Proofread the post “Kiln care” and fix spelling and grammar'
+    );
+    const overview = texts(run(state, { empty: true, seo: { view: 'overview' } }, { seoFindings: runSeoAudit(state) }));
+    expect(overview).toContain(SITE_TEXTS);
+    expect(overview).not.toContain(AUDIT);
+    expect(overview.join('\n')).not.toMatch(/structured data/);
+    const siteOnly = {
+      code: 'SEO_SEARCH_CRAWLERS_BLOCKED',
+      severity: 'info',
+      message: '',
+      pillar: 'agentic',
+      explanation: '',
+      aiFixable: true
+    } as SeoFinding;
+    expect(texts(run(state, { empty: true, seo: { view: 'overview' } }, { seoFindings: [siteOnly] }))).toEqual([SITE_TEXTS]);
+    // A site with no words on its pages has nothing to describe yet.
+    const blank = createStarterState('blank', 'Kloof', false);
+    blank.manifest = { ...blank.manifest, editingMode: 'content' };
+    expect(run(blank, { empty: true, seo: { view: 'overview' } }, { seoFindings: [siteOnly] })).toEqual([]);
+  });
+});

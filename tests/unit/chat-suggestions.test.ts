@@ -16,6 +16,8 @@ import { sectionDesign } from './fixtures/unlinked-buttons-designs';
 import { managedFoundation } from './fixtures/agent-designs';
 import { withManaged } from './fixtures/component-contract-designs';
 import { useManaged } from './fixtures/engine-designs';
+import { projectDesign } from './fixtures/packs';
+import { P, prop } from '@catalogue/dsl';
 
 const ALL = { page: true, selection: true };
 
@@ -1048,5 +1050,223 @@ describe('the timing marks', () => {
     } finally {
       countChatStarters(null);
     }
+  });
+});
+
+describe('Content mode keeps the starters to what it lets through (#5244)', () => {
+  /** Anything Content mode refuses: a layout, a look, a new page or section, the brand's colours, the site's settings. */
+  const REFUSED =
+    /layout|polished|stand out|spacing|brand color|Create a new|Add a heading|icon|build out|Start the|where it fits best|placement|Audit|structured data/i;
+  const locked = (state: ProjectState): ProjectState => {
+    state.manifest = { ...state.manifest, editingMode: 'content' };
+    return state;
+  };
+  const onPage = (pageId: string, nodeId: string): ElementRef => ({ owner: { kind: 'page', id: pageId }, instancePath: [], nodeId });
+  const noneRefused = (list: ChatSuggestion[]) => {
+    for (const t of texts(list)) expect(t).not.toMatch(REFUSED);
+  };
+
+  it('offers a selected Split hero its words alone, not polish or a new layout', () => {
+    const state = createStarterState('business', 'Harbour Lane', false);
+    const home = state.site.homePageId;
+    const hero = state.pages[home].rootIds.find((id) => {
+      const n = state.pages[home].nodes[id];
+      return n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'hero.split';
+    })!;
+    const ref = onPage(home, hero);
+    // Outside Content mode, the reported starters.
+    expect(texts(starters(state, home, { selection: ref }))).toEqual([
+      'Make the Split hero more polished and easier to scan',
+      'Rewrite the text in the Split hero to sound warmer',
+      'Suggest a better layout for the Split hero'
+    ]);
+    expect(starters(locked(state), home, { selection: ref })).toEqual([
+      { kind: 'selection', text: 'Rewrite the text in the Split hero to sound warmer' },
+      { kind: 'selection', text: 'Make the text in the Split hero shorter and easier to scan' }
+    ]);
+    // A section that places a contact form may pass any of its properties to it: where it sends is the site's setup.
+    const heroDef = (state.pages[home].nodes[hero] as InstanceNode).definitionId;
+    const formDestination = (definitionId: string) => definitionId === heroDef;
+    expect(starters(state, home, { selection: ref, formDestination })).toEqual([]);
+    // A selection that is gone still leaves the page's starters.
+    expect(starters(state, home, { selection: onPage(home, 'n_removed') })).toEqual(starters(state, home));
+  });
+
+  it('keeps the page to its copy and images: no new page, placed image, built-out page or brand colour', () => {
+    const { state, second } = lighthouse();
+    state.assets.assets.a_harbor = asset('a_harbor', 'Harbor light');
+    // Outside Content mode, each refused kind is offered.
+    expect(texts(starters(state, second))).toEqual([
+      'Place the “Harbor light” image on the “お問い合わせ” page, where it fits best',
+      'Build out the mostly empty “お問い合わせ” page with the copy I paste below',
+      'On another page, “Home”: build out its content, it is mostly empty',
+      'Create a new About page with who is behind the site, what it stands for and a call to action, and link it from the header menu'
+    ]);
+    locked(state);
+    expect(starters(state, second)).toEqual([
+      { kind: 'page', text: 'Tighten the wording on the “お問い合わせ” page' },
+      { kind: 'cross-page', text: 'On another page, “Home”: tighten its wording' }
+    ]);
+    // An image on the page without alt text is described; one with it is left as it is.
+    const hero = addHero(state, second, { assetId: 'a_harbor', alt: '' });
+    expect(starters(state, second)[0].text).toBe('Write alt text for the “Harbor light” image on the “お問い合わせ” page');
+    // Not while the picture comes from somewhere else, which Content mode keeps.
+    hero.listSources = { image: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/alt text/);
+    delete hero.listSources;
+    (hero.props.image as { alt: string }).alt = 'The harbor at dusk';
+    noneRefused(starters(state, second));
+    // An empty image the page holds is filled.
+    hero.props.image = { assetId: null, alt: '' };
+    state.assets.assets.a_new = asset('a_new', 'Sea wall', { createdAt: '2026-11-23T10:00:00.000Z' });
+    expect(starters(state, second)[0].text).toBe('Place the “Sea wall” image in the empty image on the “お問い合わせ” page');
+    // Not while the picture comes from somewhere else.
+    hero.listSources = { image: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
+    delete hero.listSources;
+    // An empty page has no words to rewrite, and Home's are still offered.
+    const blank = locked(createStarterState('blank', 'Kloof', false));
+    expect(starters(blank, blank.site.homePageId)).toEqual([]);
+    const again = lighthouse();
+    expect(texts(starters(locked(again.state), again.home))).toEqual([
+      'Tighten the wording on the “Home” page',
+      'On another page, “お問い合わせ”: tighten its wording'
+    ]);
+  });
+
+  it('offers a small site a new post in a collection written here, never one synced from elsewhere', () => {
+    const state = locked(createStarterState('blank', 'Kloof', false));
+    const add = (id: string, settings: Record<string, unknown>) =>
+      (state.collections[id] = { settings: { id, name: id, ...settings }, entries: {} } as unknown as ProjectState['collections'][string]);
+    add('feed', { name: 'Feed', sourceId: 'src_1' });
+    expect(starters(state, state.site.homePageId)).toEqual([]);
+    add('journal', { name: 'Field Notes', singularName: 'Field note' });
+    expect(starters(state, state.site.homePageId)).toEqual([
+      { kind: 'site', text: 'Draft a new field note for “Field Notes” and ask me what it should cover' }
+    ]);
+  });
+
+  it('leaves words written into a design, an icon and a part of a code component alone', () => {
+    const { state, home } = lighthouse();
+    const def = sectionDesign(state);
+    const inComponent: ElementRef = { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: def.tree!.rootIds[0] };
+    expect(starters(state, home, { selection: inComponent }).length).toBeGreaterThan(0);
+    locked(state);
+    expect(starters(state, home, { selection: inComponent })).toEqual([]);
+    state.pages[home].nodes.n_icon = { id: 'n_icon', kind: 'icon', icon: 'star' } as GraphNode;
+    state.pages[home].rootIds.push('n_icon');
+    expect(starters(state, home, { selection: onPage(home, 'n_icon') })).toEqual([]);
+    // A placed section whose only words are written into its design has none to rewrite.
+    const managed = projectDesign(state, {
+      componentId: 'project.kept-copy',
+      name: 'Kept copy',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('r', 'section', { name: 'Section' }, [b.text('t', 'p', 'Words the design holds', { name: 'Words' })])
+    });
+    const placed = makeInstance(managed, {});
+    state.pages[home].nodes[placed.id] = placed;
+    state.pages[home].rootIds.push(placed.id);
+    expect(starters(state, home, { selection: onPage(home, placed.id) })).toEqual([]);
+    expect(starters(state, home, { selection: { owner: { kind: 'page', id: home }, instancePath: [placed.id], nodeId: 't' } })).toEqual([]);
+    const biz = locked(createStarterState('business', 'Harbour Lane', false));
+    const bizHome = biz.site.homePageId;
+    const inst = Object.values(biz.pages[bizHome].nodes).find(
+      (n): n is InstanceNode =>
+        n.kind === 'instance' &&
+        !biz.components[n.definitionId]?.tree &&
+        Object.keys(biz.components[n.definitionId]?.parts ?? {}).length > 0
+    )!;
+    const [partId, part] = Object.entries(biz.components[inst.definitionId].parts)[0];
+    expect(
+      starters(biz, bizHome, { selection: { owner: { kind: 'page', id: bizHome }, instancePath: [inst.id], nodeId: part.nodeId, partId } })
+    ).toEqual([]);
+  });
+
+  it('leaves an element inside a placed design to the placement’s own starters', () => {
+    const { state, home } = lighthouse();
+    const def = projectDesign(state, {
+      componentId: 'project.bound',
+      name: 'Bound',
+      properties: { heading: P.str('Heading', 'Hello there'), photo: P.image('Photo') },
+      parts: {},
+      build: (b) =>
+        b.el('r', 'section', { name: 'Section' }, [
+          b.text('h', 'h2', prop('heading'), { name: 'Heading' }),
+          b.text('lit', 'p', 'Words the design holds', { name: 'Words' }),
+          b.image('img', { $prop: 'photo' }, { name: 'Photo' })
+        ])
+    });
+    const placed = makeInstance(def, {});
+    state.pages[home].nodes[placed.id] = placed;
+    state.pages[home].rootIds.push(placed.id);
+    const inside = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [placed.id], nodeId });
+    // Outside Content mode, each is offered its own.
+    for (const id of ['h', 'lit', 'img']) expect(starters(state, home, { selection: inside(id) }).length).toBeGreaterThan(0);
+    locked(state);
+    for (const id of ['h', 'lit', 'img']) expect(starters(state, home, { selection: inside(id) })).toEqual([]);
+    // The placement itself rewrites the words it holds.
+    expect(texts(starters(state, home, { selection: onPage(home, placed.id) }))).toEqual([
+      'Rewrite the text in the Bound to sound warmer',
+      'Make the text in the Bound shorter and easier to scan'
+    ]);
+  });
+
+  it('does not offer to fill an empty picture a design draws', () => {
+    const { state, second } = lighthouse();
+    state.assets.assets.a_new = asset('a_new', 'Sea wall');
+    const def = projectDesign(state, {
+      componentId: 'project.art',
+      name: 'Art',
+      properties: { photo: P.image('Photo') },
+      parts: {},
+      build: (b) => b.el('r', 'section', { name: 'Section' }, [b.image('art', { assetId: null, alt: '' }, { name: 'Art' })])
+    });
+    const placed = makeInstance(def, {});
+    state.pages[second].nodes[placed.id] = placed;
+    state.pages[second].rootIds.push(placed.id);
+    expect(starters(state, second)[0].text).toBe('Place the “Sea wall” image in the empty image on the “お問い合わせ” page');
+    expect(texts(starters(locked(state), second)).join('\n')).not.toMatch(/empty image/);
+  });
+
+  it('keeps search starters to the pages’ own titles and descriptions', () => {
+    const state = locked(createStarterState('business', 'Studio', false));
+    const home = state.site.homePageId;
+    const about = state.site.pageOrder.find((id) => state.pages[id].title === 'About')!;
+    const site = (code: string): SeoFinding => ({
+      code,
+      severity: 'info',
+      message: code,
+      pillar: 'agentic',
+      explanation: '',
+      aiFixable: true
+    });
+    const page = (pageId: string): SeoFinding => ({
+      ...site('SEO_DESCRIPTION_MISSING'),
+      owner: { kind: 'page', id: pageId },
+      destination: { kind: 'pageSeo', pageId, field: 'description' }
+    });
+    expect(starters(state, home, { seoFindings: [page(home)] })[1]).toEqual({
+      kind: 'page',
+      text: 'Write the missing meta description for the “Home” page'
+    });
+    expect(
+      starters(state, home, {
+        seoFindings: [{ ...page(home), code: 'SEO_TITLE_LENGTH', destination: { kind: 'pageSeo', pageId: home, field: 'title' } }]
+      })[1]
+    ).toEqual({ kind: 'page', text: 'Improve the search title of the “Home” page for search results and AI answers' });
+    // Home's own setting can be changed; the whole site hidden from search engines is the site's settings.
+    const noindex: SeoFinding = { ...site('SEO_HOME_NOINDEX'), owner: { kind: 'page', id: home } };
+    expect(starters(state, home, { seoFindings: [noindex] })[1].text).toBe('Let search engines list the “Home” page again');
+    state.site.noindex = true;
+    expect(starters(state, home, { seoFindings: [noindex] })).toEqual(starters(state, home));
+    state.site.noindex = false;
+    expect(starters(state, home, { seoFindings: [page(about)] })[1]).toEqual({
+      kind: 'site',
+      text: 'Write the missing meta descriptions for the site’s pages'
+    });
+    for (const code of ['SEO_ENTITY_IDENTITY_MISSING', 'SEO_SEARCH_CRAWLERS_BLOCKED'])
+      expect(starters(state, home, { seoFindings: [site(code)] })).toEqual(starters(state, home));
+    noneRefused(starters(state, home, { seoFindings: runSeoAudit(state) }));
   });
 });
