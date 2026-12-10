@@ -131,6 +131,7 @@ interface HarnessOptions {
   projectOpen?: () => boolean;
   tools?: StartupChatTool[];
   open?: StartupModelDeps['open'];
+  localServer?: StartupModelDeps['localServer'];
 }
 
 function harness(o: HarnessOptions = {}) {
@@ -162,6 +163,7 @@ function harness(o: HarnessOptions = {}) {
           ...(want.localServer ? { localServer: want.localServer } : {})
         };
       }),
+    ...(o.localServer ? { localServer: o.localServer } : {}),
     inventory: async () => INVENTORY,
     emit: (e) => events.push(e),
     tools: o.tools,
@@ -704,6 +706,27 @@ describe('the model a startup chat run goes to', () => {
     expect(other.requests).toEqual([]);
   });
 
+  it('opens nothing for a local model meant for a server Settings no longer name', async () => {
+    let settingsServer: string | null = 'http://10.0.0.6:8080/v1';
+    const adapter = new FakeAdapter([said('Hi.')]);
+    const opened: string[] = [];
+    const h = harness({
+      open: async (want) => {
+        opened.push(settingsServer ?? '');
+        return { adapter, model: want.model ?? 'qwen', provider: 'local', localServer: settingsServer ?? undefined };
+      },
+      localServer: async () => settingsServer
+    });
+    const choice = { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' };
+    expect(await h.ended(await started(h.chat, 'A blog', choice))).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
+    expect(opened).toEqual([]);
+    expect(adapter.requests).toEqual([]);
+    // Once Settings name it, it is opened.
+    settingsServer = 'http://10.0.0.5:8080/v1';
+    expect((await h.ended(await started(h.chat, 'A blog', choice))).type).toBe('answer');
+    expect(opened).toEqual(['http://10.0.0.5:8080/v1']);
+  });
+
   it('names a server on another machine it would go to, and asks again for another one', async () => {
     const adapter = new FakeAdapter([said('Here.'), said('There.')]);
     const h = harness({
@@ -716,7 +739,7 @@ describe('the model a startup chat run goes to', () => {
     const refused = await h.ended(asked);
     expect(refused).toMatchObject({
       type: 'failed',
-      error: { code: 'share', message: expect.stringContaining('http://10.0.0.5:8080/v1') }
+      error: { code: 'share', message: expect.stringMatching(/http:\/\/10\.0\.0\.5:8080\/v1.*with a later message/) }
     });
     // An agreement to this server doesn't reach the same model on another one, nor the other way round.
     const other = { ...first, localServer: 'http://10.0.0.5:8080/team/v1' };
@@ -1181,9 +1204,10 @@ describe('the startup chat’s IPC contract', () => {
     expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toEqual([
       { text: 'A blog', shareHistory: 'run-1' }
     ]);
-    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model: 'automatic', shareHistory: 'run-1' }])).toEqual([
-      { text: 'A blog', model: 'automatic', shareHistory: 'run-1' }
-    ]);
+    for (const model of ['automatic', { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' }])
+      expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model, shareHistory: 'run-1' }])).toEqual([
+        { text: 'A blog', model, shareHistory: 'run-1' }
+      ]);
     for (const bad of [
       [],
       ['A blog'],

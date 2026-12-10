@@ -34,6 +34,11 @@ export interface StartupModelDeps {
   offline(): boolean;
   /** The adapter for `want`, from Settings as they are now, or why there is none. */
   open(want: Recipient, signal: AbortSignal): Promise<OpenedProvider | { error: string; repair?: 'settings' | 'key' }>;
+  /**
+   * The local server Settings name now (as `localServerKey` gives it): `open` reaches that one, so a local model meant
+   * for another is refused before anything, a probe included, is sent to it. Without it, only the opened one is checked.
+   */
+  localServer?(): Promise<string | null>;
 }
 
 /** The model a run goes to: its adapter, how the chat names it, and the bundled model's generation it was opened in. */
@@ -119,6 +124,7 @@ export async function resolveStartupModel(
   }
   // A request bound to a model over the network is not sent while the computer is offline, as the editor's chat (#5178).
   if (want.provider !== 'local' && deps.offline()) return unavailable(OFFLINE);
+  if (want.provider === 'local' && deps.localServer && (want.localServer ?? null) !== (await deps.localServer())) return unavailable(MOVED);
   const opened = await deps.open(want, signal);
   if ('error' in opened) return unavailable(opened.error, opened.repair);
   // The request goes only to the model it was meant for, as the editor's chat checks it: a local server may offer

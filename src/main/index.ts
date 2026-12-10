@@ -1539,6 +1539,7 @@ const startupChat = createStartupChat({
   routes: routeOptions,
   offline: () => !net.isOnline(),
   open: (want, signal) => orchestratorDeps.adapter(signal, want),
+  localServer: async () => localServerKey((await localEndpoint((await loadSettings()).settings.ai)).baseURL),
   // The designs New project's gallery offers now: the installed themes and the theme catalogue's.
   inventory: async () => designInventory(await themeCatalogueService().view(), installedCatalogue().packs),
   emit: (event) => controller.send('ai:startupChat', event)
