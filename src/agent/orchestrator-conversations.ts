@@ -152,7 +152,8 @@ export abstract class ConversationStore {
     return c;
   }
 
-  async loadConversations(): Promise<{
+  /** `opts.design`: each fork's design at a glance too (ConversationSummary.design, #5171), compared from its branch. */
+  async loadConversations(opts: { design?: boolean } = {}): Promise<{
     active: Conversation;
     list: ConversationSummary[];
     organization: ConversationOrganization;
@@ -201,6 +202,16 @@ export abstract class ConversationStore {
     // A fork whose parent is no longer listed says so (#5166): it is whole without it, and keeps its family.
     const listed = new Set(summaries.map((s) => s.id));
     for (const s of summaries) if (s.lineage && !listed.has(s.lineage.parentId)) s.lineage.parentDeleted = true;
+    if (opts.design && session?.branchDesignSwatches) {
+      for (const s of summaries) {
+        // A comparison that fails leaves its row without a design: the list is never lost for it.
+        const design = await session.branchDesignSwatches(s.id).catch(() => null);
+        if (design) s.design = design;
+        // Closed or opened again meanwhile: what follows would be another opening's.
+        this.sameSession(session);
+        if (this.opening !== opening) throw new Error('The project changed while its conversations were loading.');
+      }
+    }
     // Each thread's request, working or waiting its turn, and whether it has news to read (#5169), as they are now.
     const threads = this.threadRuns();
     for (const s of summaries) {

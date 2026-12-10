@@ -3512,7 +3512,7 @@ function registerIpc() {
       testAborts.delete(abort);
     }
   });
-  handle('ai:conversations', () => orchestrator.loadConversations());
+  handle('ai:conversations', (opts?: { design?: boolean }) => orchestrator.loadConversations({ design: opts?.design === true }));
   handle('ai:newConversation', () => orchestrator.newConversation());
   handle('ai:openConversation', (id: string) => orchestrator.openConversation(id));
   // Read only for the opening of the project it was asked about, and answered only while that opening lasts.

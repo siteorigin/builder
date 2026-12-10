@@ -16,8 +16,10 @@ import {
   manifestText,
   readManifest,
   withBranches,
+  withTheme,
   withTurnState
 } from './design-state';
+import { getTheme } from '@catalogue/index';
 import { sha } from './fsutil';
 import type { ActiveRunInfo, BranchState, HistoryFile, ReadOnlyInfo } from './session-types';
 import { LOCK_UNCHECKED, UNSETTLED } from './session-shared';
@@ -30,6 +32,8 @@ export interface ForkStart {
   ref: string;
   enrolled: string | null;
 }
+
+const SITE_DOC = 'siteorigin/site.json';
 
 /** The design state a turn left (turnDesignState), or why it can't be had. */
 export type TurnDesign = { ref: string } | { unavailable: 'history-pruned' | 'state-unreadable' };
@@ -88,13 +92,27 @@ export async function designStateOf(session: BranchesHost, docs: ReadonlyMap<str
       await session.putBlob(docs.get(path)!);
       cache.stored.add(hash);
     }
-  const text = manifestText(leaves);
+  // The theme's own tokens as the pack installed now gives them (#5171): a state compared later resolves its tokens as
+  // the site showed them, whatever release is installed by then. One blob per release, written once.
+  const pack = getTheme(cache.themeOf(docs.get(SITE_DOC)));
+  let theme = cache.themeTokens.get(pack);
+  if (!theme) {
+    const text = JSON.stringify(pack.tokens);
+    theme = { text, hash: sha(text) };
+    cache.themeTokens.set(pack, theme);
+  }
+  if (!cache.stored.has(theme.hash)) {
+    await session.putBlob(theme.text);
+    cache.stored.add(theme.hash);
+  }
+  const manifest = withTheme(leaves, theme.hash);
+  const text = manifestText(manifest);
   const ref = sha(text);
   if (!cache.stored.has(ref)) {
     await session.putBlob(text);
     cache.stored.add(ref);
   }
-  cache.manifests.set(ref, leaves);
+  cache.manifests.set(ref, manifest);
   return ref;
 }
 
@@ -136,6 +154,7 @@ export async function designRoots(session: BranchesHost): Promise<DesignRoots> {
     const manifest = await session.designManifest(ref);
     if (!manifest) continue;
     blobs.add(ref);
+    if (manifest.theme) blobs.add(manifest.theme);
     for (const [path, hash] of manifest) {
       blobs.add(hash);
       // Most states share most of their documents: each version of each document is searched once.
@@ -147,7 +166,8 @@ export async function designRoots(session: BranchesHost): Promise<DesignRoots> {
     if (held.has(t.ref)) continue;
     const manifest = await session.designManifest(t.ref);
     if (!manifest) continue;
-    turns.push({ runId: t.runId, blobs: [t.ref, ...manifest.values()], docs: [...manifest] });
+    const theme = manifest.theme ? [manifest.theme] : [];
+    turns.push({ runId: t.runId, blobs: [t.ref, ...theme, ...manifest.values()], docs: [...manifest] });
   }
   return { blobs, docs: [...docs.values()], turns };
 }

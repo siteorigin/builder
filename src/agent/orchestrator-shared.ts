@@ -1,4 +1,5 @@
 import type { EarlierSummary } from '@shared/earlier-summary';
+import type { DesignSwatches } from '@shared/design-diff';
 import type { PaletteScheme } from '@shared/color-scheme';
 import {
   type SavedComponent,
@@ -230,6 +231,8 @@ export interface RunSession {
   ): Promise<ConversationDesignState>;
   forkAbandon?(start: ForkStart, parentId: string, childId: string | null): Promise<void>;
   dropBranches?(ids: string[] | null): Promise<void>;
+  /** What conversation `id`'s row shows of its branch's design at a glance (#5171), or null when it can't be compared. */
+  branchDesignSwatches?(id: string): Promise<DesignSwatches | null>;
   /**
    * `guest`: the live-session guest the run was for (#769), named on its History step, and their admission. `stillWanted`: asked last
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.

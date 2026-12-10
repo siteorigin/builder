@@ -4,20 +4,33 @@
  * is stored there too, under its own hash, which is the state's ref. Nothing here touches Saved versions.
  */
 import { HISTORY_LIMIT } from '@shared/api';
+import type { DesignDiffResult } from '@shared/design-diff';
 import { sha } from './fsutil';
 import type { BranchState, HistoryFile, TurnState } from './session-types';
 
 /** A state's ref, and a document's hash in a manifest: a stored blob's name. */
 export const STATE_REF = /^[a-f0-9]{64}$/;
 
-/** A state's documents: path to the hash of its text. */
-export type Manifest = ReadonlyMap<string, string>;
+/**
+ * A state's documents: path to the hash of its text. `theme` (#5171): the hash of the stored list of its theme's own
+ * tokens as the theme installed when it was saved gave them, so a comparison resolves its tokens as the site showed
+ * them then, whatever is installed since; absent on a manifest made without one.
+ */
+export type Manifest = ReadonlyMap<string, string> & { readonly theme?: string };
 
-/** A manifest's stored text: its paths in code-unit order, so the same documents always give the same text and ref. */
+/** `leaves` as a manifest whose theme's tokens are stored as `theme`. */
+export function withTheme(leaves: ReadonlyMap<string, string>, theme: string | null): Manifest {
+  return theme ? Object.assign(new Map(leaves), { theme }) : leaves;
+}
+
+/**
+ * A manifest's stored text: its paths in code-unit order, so the same documents (and theme tokens) always give the same
+ * text and ref.
+ */
 export function manifestText(leaves: Manifest): string {
   const docs: Record<string, string> = {};
   for (const path of [...leaves.keys()].sort()) docs[path] = leaves.get(path)!;
-  return JSON.stringify({ docs });
+  return JSON.stringify(leaves.theme ? { docs, theme: leaves.theme } : { docs });
 }
 
 /** A document path a manifest may name: relative, inside the project, never a parent's. */
@@ -32,15 +45,32 @@ export function readManifest(text: string): Manifest | null {
   } catch {
     return null;
   }
-  const docs = (raw as { docs?: unknown } | null)?.docs;
+  const { docs, theme } = (raw ?? {}) as { docs?: unknown; theme?: unknown };
   if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
+  if (theme !== undefined && (typeof theme !== 'string' || !STATE_REF.test(theme))) return null;
   const out = new Map<string, string>();
   for (const [path, hash] of Object.entries(docs)) {
     if (!docPath(path) || typeof hash !== 'string' || !STATE_REF.test(hash)) return null;
     out.set(path, hash);
   }
-  return out;
+  return withTheme(out, theme ?? null);
 }
+
+/** A comparison of design states `base` and `head` kept (DesignCache.diffs). */
+export interface CachedDiff {
+  base: string;
+  head: string;
+  /**
+   * The theme packs installed now that its tokens were resolved against, by theme ID: only for a state stored without
+   * its theme's tokens. Filled once it is worked out.
+   */
+  themes: Array<[string, object]>;
+  result: Promise<DesignDiffResult>;
+}
+
+/** At most this many comparisons, and parsed documents, are kept. */
+export const DIFF_CACHE = 32;
+export const DOC_CACHE = 256;
 
 /** A conversation's ID, as the conversation store makes them: also its file's name. */
 export const CONVERSATION_ID = /^c_[a-z0-9]+$/;
@@ -77,14 +107,45 @@ export class DesignCache {
     return out;
   }
 
-  /** Blobs a sweep removed: neither stored nor, for a manifest, still read. */
+  /**
+   * Comparisons of two design states made (#5171, session-design-diff.ts), by `base:head`, the latest used last: at
+   * most DIFF_CACHE. Each notes the theme packs its tokens were resolved against, so a pack replaced since is compared
+   * again.
+   */
+  readonly diffs = new Map<string, CachedDiff>();
+  /** Documents read for comparisons, parsed, by their blob's hash, the latest used last: at most DOC_CACHE. */
+  readonly parsed = new Map<string, unknown>();
+  /** Each theme pack's own tokens as a manifest stores them (designStateOf): their text and its hash, by pack. */
+  readonly themeTokens = new WeakMap<object, { text: string; hash: string }>();
+  /** The theme ID of the last site document read for a state, by its text. */
+  private site: { text: string; themeId: string } | null = null;
+
+  /** The theme a site document `text` names ('' when it names none or is not one). */
+  themeOf(text: string | undefined): string {
+    if (text === undefined) return '';
+    if (this.site?.text === text) return this.site.themeId;
+    let themeId = '';
+    try {
+      const id = (JSON.parse(text) as { themeId?: unknown } | null)?.themeId;
+      if (typeof id === 'string') themeId = id;
+    } catch {
+      /* not a site document: no theme */
+    }
+    this.site = { text, themeId };
+    return themeId;
+  }
+
+  /** Blobs a sweep removed: neither stored nor, for a manifest, still read, and no comparison of a state among them kept. */
   forget(removed: Iterable<string>) {
     // Bumped before and after the blobs go (as the sweeps call it): a read that overlapped a removal is never cached.
     this.generation++;
-    for (const h of removed) {
+    const gone = new Set(removed);
+    for (const h of gone) {
       this.stored.delete(h);
       this.manifests.delete(h);
+      this.parsed.delete(h);
     }
+    if (gone.size) for (const [key, entry] of this.diffs) if (gone.has(entry.base) || gone.has(entry.head)) this.diffs.delete(key);
   }
 
   clear() {
@@ -92,6 +153,8 @@ export class DesignCache {
     this.hashes.clear();
     this.stored.clear();
     this.manifests.clear();
+    this.diffs.clear();
+    this.parsed.clear();
   }
 }
 

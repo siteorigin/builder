@@ -3,18 +3,20 @@
  * the site's documents in History's blob store, a head per branch that the saves of its conversation move, the state
  * each recent chat turn left, and what sweeps and Free up space keep for them. Never a Saved version.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HISTORY_LIMIT } from '@shared/api';
+import { changeCount } from '@shared/design-diff';
 import type { AssetRecord } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
 import { readFields } from '@shared/held';
 import { ProjectSession } from '../../src/main/project/session';
 import { sha } from '../../src/main/project/fsutil';
-import { manifestText, readManifest } from '../../src/main/project/design-state';
+import { manifestText, readManifest, withTheme } from '../../src/main/project/design-state';
+import { getTheme } from '@catalogue/index';
 import { asRequest } from '../../src/main/project/asked-branch';
 import { stateToDocs } from '../../src/main/project/documents';
 
@@ -110,7 +112,9 @@ describe('design states (#5168)', () => {
       expect(sha(readFileSync(blob(dir, hash), 'utf8'))).toBe(hash);
     }
     // Written in path order whatever order the documents came in.
-    expect(manifestText(new Map([...docs].reverse()))).toBe(readFileSync(blob(dir, a.ref), 'utf8'));
+    expect(manifestText(withTheme(new Map([...docs].reverse()), docs.theme ?? null))).toBe(readFileSync(blob(dir, a.ref), 'utf8'));
+    // With the theme's own tokens as the installed release gives them (#5171), stored once.
+    expect(JSON.parse(readFileSync(blob(dir, docs.theme!), 'utf8'))).toEqual(getTheme(s.state.site.themeId).tokens);
     await s.forkAbandon(a, 'c_a', null);
     await s.forkAbandon(b, 'c_a', null);
   });
@@ -392,8 +396,9 @@ describe('design states (#5168)', () => {
     await rename(s, 'After the fork');
     const head = history(dir).branches!.c_a.head!;
     await s.collectGarbage();
-    // The fork's state, and every document it names, even one the project no longer has as it was.
+    // The fork's state, and every document it names, even one the project no longer has as it was, and its theme's tokens.
     expect(existsSync(blob(dir, forked))).toBe(true);
+    expect(existsSync(blob(dir, manifest(dir, forked).theme!))).toBe(true);
     for (const h of manifest(dir, forked).values()) expect(existsSync(blob(dir, h))).toBe(true);
     expect(existsSync(blob(dir, head))).toBe(true);
 
@@ -572,5 +577,91 @@ describe('design states (#5168)', () => {
     await s.collectGarbage();
     expect(s.versionsInfo().list.map((v) => v.id)).toEqual(versions);
     expect(existsSync(join(dir, '.siteorigin', 'versions.git'))).toBe(git);
+  });
+});
+
+describe('structural design diffs between states (#5171)', () => {
+  const brand = (value: string) => ({ type: 'token.set' as const, tokenId: 'color.brand', value });
+
+  it('compares a branch’s base with its head from the blob store, and keeps the comparison by the pair', async () => {
+    const { dir, s } = await make();
+    await s.ownBranch('c_a');
+    const base = (await fork(s, 'c_a', 'c_b')).baseStateRef!;
+    await s.ownBranch('c_b');
+    await ok(
+      s.apply(
+        {
+          operations: [
+            brand('#ff3366'),
+            { type: 'token.set', tokenId: 'font.display', value: "'Playfair Display', Georgia, serif" },
+            { type: 'page.create', title: 'Pricing', route: '/pricing' }
+          ]
+        },
+        { label: 'Branch' }
+      )
+    );
+    const head = history(dir).branches!.c_b.head!;
+    const r = await s.compareDesignStates(base, head);
+    if (!r.ok) throw new Error(r.unavailable);
+    expect(r.diff.tokens.color).toEqual([expect.objectContaining({ id: 'color.brand', before: '#1f5a4c', after: '#ff3366' })]);
+    // The family as the font stack the edit stored names it first.
+    const family = r.diff.tokens.typography.find((t) => t.id === 'font.display')?.family;
+    expect(family).toEqual({ before: 'Fraunces Variable', after: expect.stringMatching(/^Playfair Display/) });
+    expect(r.diff.pages).toEqual([expect.objectContaining({ change: 'added', title: 'Pricing', route: '/pricing/' })]);
+    expect(r.swatches.colors[0]).toEqual({ id: 'color.brand', value: '#ff3366', changed: true });
+    expect(r.swatches.fonts).toEqual([family!.after]);
+    expect(await s.branchDesignSwatches('c_b')).toEqual(r.swatches);
+    // A was never forked from anything: no base to compare its head with.
+    expect(await s.branchDesignSwatches('c_a')).toBeNull();
+    expect(await s.branchDesignSwatches('c_none')).toBeNull();
+
+    // Asked again, from the list or a prompt, the pair is answered as it was, with nothing read.
+    const reads = vi.spyOn(s as unknown as { getBlob: (h: string) => Promise<string> }, 'getBlob');
+    expect(await s.compareDesignStates(base, head)).toBe(r);
+    // The other way round is another comparison, the same two states read already: still nothing read.
+    const [back, backAgain] = await Promise.all([s.compareDesignStates(head, base), s.compareDesignStates(head, base)]);
+    expect(backAgain).toBe(back);
+    if (!back.ok) throw new Error(back.unavailable);
+    expect(back.diff.tokens.color).toEqual([expect.objectContaining({ before: '#ff3366', after: '#1f5a4c' })]);
+    expect(back.diff.pages).toEqual([expect.objectContaining({ change: 'removed', title: 'Pricing' })]);
+    // The same state twice changes nothing.
+    const same = await s.compareDesignStates(head, head);
+    expect(same.ok && changeCount(same.diff.counts)).toBe(0);
+    expect(reads).not.toHaveBeenCalled();
+
+    // A head that moves on is a new pair: only the document that changed is read.
+    await ok(s.apply({ operations: [brand('#00aa55')] }, { label: 'Brand again' }));
+    const moved = history(dir).branches!.c_b.head!;
+    const next = await s.compareDesignStates(base, moved);
+    expect(next.ok && next.diff.tokens.color[0].after).toBe('#00aa55');
+    expect(reads.mock.calls.map(([h]) => h)).toEqual([manifest(dir, moved).get('siteorigin/tokens.json')]);
+    reads.mockRestore();
+  });
+
+  it('says a state is gone or can’t be read, keeps neither, and lets a comparison go when a sweep takes its state', async () => {
+    const { dir, s } = await make();
+    await s.ownBranch('c_a');
+    const base = (await fork(s, 'c_a', 'c_b')).baseStateRef!;
+    await s.ownBranch('c_b');
+    await rename(s, 'One');
+    const first = history(dir).branches!.c_b.head!;
+    expect((await s.compareDesignStates(base, first)).ok).toBe(true);
+
+    // B's head moves on, and a sweep takes the state it left: kept or not before, that comparison is gone now.
+    await rename(s, 'Two');
+    await s.collectGarbage();
+    expect(existsSync(blob(dir, first))).toBe(false);
+    expect(await s.compareDesignStates(base, first)).toEqual({ ok: false, unavailable: 'state-missing' });
+    expect(await s.compareDesignStates('not-a-ref', base)).toEqual({ ok: false, unavailable: 'state-missing' });
+
+    // A document of the head damaged on disk: unreadable, and tried afresh once it is whole again.
+    const head = history(dir).branches!.c_b.head!;
+    const site = blob(dir, manifest(dir, head).get(SITE)!);
+    const text = readFileSync(site, 'utf8');
+    writeFileSync(site, '{"damaged": true}');
+    expect(await s.compareDesignStates(base, head)).toEqual({ ok: false, unavailable: 'state-unreadable' });
+    writeFileSync(site, text);
+    const r = await s.compareDesignStates(base, head);
+    expect(r.ok).toBe(true);
   });
 });

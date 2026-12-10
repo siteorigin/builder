@@ -1895,6 +1895,27 @@ describe('forking a conversation (#5166)', () => {
       expect(history(env.dir).branches![fork.id]).toEqual({ base: null, head: null });
     });
 
+    it('lists each fork with its design at a glance when asked for designs (#5171), and none otherwise', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      const fork = await env.orch.forkConversation(id);
+      await env.orch.openConversation(fork.id);
+      const set = await env.session.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#ff3366' }] },
+        { label: 'Brand colour' }
+      );
+      expect(set.ok).toBe(true);
+
+      const plain = await env.orch.loadConversations();
+      expect(plain.list.every((c) => c.design === undefined)).toBe(true);
+      const { list } = await env.orch.loadConversations({ design: true });
+      const row = list.find((c) => c.id === fork.id)!;
+      expect(row.design?.colors[0]).toEqual({ id: 'color.brand', value: '#ff3366', changed: true });
+      expect(row.design?.counts).toMatchObject({ color: 1, typography: 0, pages: 0, sections: 0 });
+      // The parent was never forked from anything: it has no base to compare its head with.
+      expect(list.find((c) => c.id === id)!.design).toBeUndefined();
+    });
+
     it('lets go of a deleted conversation’s branch, and of every branch when the history is cleared', async () => {
       const env = await setup();
       const id = await env.ask('Make a launch checklist');
