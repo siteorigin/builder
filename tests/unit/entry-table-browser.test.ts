@@ -493,10 +493,12 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     const role = await colOf('Role');
     const [first] = await drawnRows();
     const had = await so('value', { entryId: first, field: 'role' });
+    // One of the choices it becomes, so only its kind changing lets it go.
+    const typed = had === 'Glazer' ? 'Potter' : 'Glazer';
     await cell(first, role).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+A');
-    await page.keyboard.type('Pending');
+    await page.keyboard.type(typed);
     await so('change', {
       type: 'collection.update',
       collectionId: 'team',
@@ -519,7 +521,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: first, field: 'role' })).toEqual(had);
     expect(await batches()).toHaveLength(0);
     expect(await so<string[]>('errors')).toContainEqual(expect.stringMatching(/wasn’t saved: Its field became another kind meanwhile\.$/));
-    expect(await so<string[]>('copies')).toContain('Pending');
+    expect(await so<string[]>('copies')).toContain(typed);
     expect(await so('drafts')).toBe(0);
   });
 

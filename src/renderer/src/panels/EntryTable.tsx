@@ -26,6 +26,7 @@ import {
   cellStored,
   cellText,
   cellValue,
+  entryColumns,
   nextSort,
   type CellEditor,
   type EntryColumn,
@@ -42,6 +43,7 @@ export interface EntryTableApi {
 
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
 const NOT_SAVED = 'It wasn’t saved. Press Enter to try again, or Escape to put it back.';
+const KIND_CHANGED = 'Its field became another kind meanwhile.';
 
 /**
  * The cells with a save on its way, by collection, entry and column, across every table drawn meanwhile (the view
@@ -249,7 +251,7 @@ export function EntryTable({
     const col = editing ? (columns.find((c) => c.key === editing.column) ?? null) : null;
     if (!editing || (canEdit(editing.entryId, col) && col?.editor === editing.editor)) return;
     if (!editing.busy && (editing.error || editing.value !== editing.initial))
-      lost(editing, col && col.editor !== editing.editor ? `Its field became another kind meanwhile.` : undefined);
+      lost(editing, col && col.editor !== editing.editor ? KIND_CHANGED : undefined);
     setEditing(null);
   });
 
@@ -353,12 +355,18 @@ export function EntryTable({
     // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
     let askedAt = -1;
+    // The kind of field it was typed for, as the first try finds it: a later try finding another never writes it as that.
+    let kind: CellEditor | null | undefined;
     for (let tries = 0; tries < 2;) {
       // Gone with the table, a save still goes on (the author left the cell to save it); put back, it stops.
       if (!wanted()) return { done: false };
       const s = getState().snapshot;
       // The project closed or changed meanwhile (a live session ended): not saved, and said so.
       if (!s || s.workspaceKey !== opening) return { done: false, reason: NOT_SAVED };
+      const into = Object.hasOwn(s.state.collections, collectionId) ? s.state.collections[collectionId] : undefined;
+      const now = into ? (entryColumns(into).find((c) => c.key === column)?.editor ?? null) : undefined;
+      if (kind === undefined) kind = now;
+      else if (now !== undefined && now !== kind) return { done: false, gone: true, reason: KIND_CHANGED };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
       if (!plan.ok) {
         // The entry or its column gone (deleted, synced): `gone`, its words said with a copy by whoever let them go.
