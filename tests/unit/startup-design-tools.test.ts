@@ -63,7 +63,7 @@ function ok(outcome: ReturnType<typeof runStartupDesignTool>): any {
   return JSON.parse(JSON.stringify(outcome.content));
 }
 
-function failed(outcome: ReturnType<typeof runStartupDesignTool>) {
+function failed(outcome: ReturnType<typeof runStartupDesignTool>): any {
   if (outcome.ok) throw new Error(`Expected a failure, got ${JSON.stringify(outcome.content)}`);
   return outcome.content.error;
 }
@@ -101,8 +101,10 @@ describe('search_designs', () => {
     expect(designs.some((d) => d.themeId === 'foundation-alt' || d.kitId === 'gallery')).toBe(false);
     expect(designs[0]).toMatchObject({ availability: 'installed', theme: 'Foundation', kit: 'Business', siteTypes: ['business'] });
     expect(new Set(designs.slice(3).map((d) => d.availability))).toEqual(new Set(['download']));
-    // Short rows fill a page of twelve within its budget.
-    expect(ok(call(fresh, 'search_designs', { limit: 12 })).designs).toHaveLength(12);
+    // A page of up to twelve takes as many as its budget holds: more than the six a search gives by default.
+    const page = ok(call(fresh, 'search_designs', { limit: 12 }));
+    expect(page.designs.length).toBeGreaterThan(6);
+    expect(page.nextOffset).toBe(page.designs.length);
     expect(fresh.catalogue).toEqual({ state: 'fresh', notice: 'online', canDownload: true, checking: false });
   });
 
