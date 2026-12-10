@@ -81,7 +81,8 @@ export const SNAPSHOT_ROOT_FILES: readonly string[] = [
   '.gitignore',
   'README.md',
   'NOTICE.md',
-  'SAMPLE-PICTURES-NOTICE.md'
+  'SAMPLE-PICTURES-NOTICE.md',
+  'STOCK-PHOTO-CREDITS.md'
 ];
 const ROOT_FILES = new Set(SNAPSHOT_ROOT_FILES);
 /**

@@ -84,6 +84,7 @@ import {
   noticeFilesIn,
   portraitFiles,
   writeSamplePicturesNotice,
+  writeStockPhotoCredits,
   uncleanableMessage,
   unusedComponents,
   variantCredits,
@@ -712,6 +713,8 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
   await leaveOutSyncScript(dir);
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
+  // And the stock photos' credits (#5205), for the photos that ship.
+  await writeStockPhotoCredits(dir, projected);
   const readme = await readIfExists(join(dir, 'README.md'));
   if (readme !== null && isGeneratedReadme(readme))
     await fs.writeFile(

@@ -23,6 +23,7 @@ import {
   type SourceDoc
 } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
+import { stockLicenseName, stockSourceName } from '@shared/stock-photos';
 import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
@@ -2928,6 +2929,7 @@ export async function finishExportedSource(
 ) {
   const syncs = await writeSyncScript(dest, state, syncCli);
   await writeSamplePicturesNotice(dest, state);
+  await writeStockPhotoCredits(dest, state);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
@@ -3011,6 +3013,62 @@ export async function writeSamplePicturesNotice(dir: string, state: ProjectState
   if (there && !there.isFile()) return;
   if (there) await fs.rm(file, { force: true });
   if (shipsSamplePictures(dir, state)) await fs.writeFile(file, SAMPLE_PICTURES_NOTICE);
+}
+
+/**
+ * The credits a source export carries, beside package.json, for the photos the stock photo search added (#5205). The
+ * name is the app's: an export writes it while the project ships such a photo and removes it otherwise.
+ */
+export const STOCK_PHOTO_CREDITS_FILE = 'STOCK-PHOTO-CREDITS.md';
+
+/** Text from a photo's credit as Markdown shows it, never as Markdown or HTML of its own. */
+const creditText = (s: string) => s.replace(/[\\`*_{}[\]()#+!|<>~]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
+
+/**
+ * The stock photos the copy of a project in `dir` ships, each once, in the library's order: those whose record keeps a
+ * stock photo's credit (AssetRecord.stockSource) and whose file, a responsive copy, or (cropped) the original is there.
+ */
+export function shippedStockPhotos(dir: string, state: ProjectState): AssetRecord[] {
+  return Object.values(state.assets.assets).filter(
+    (record) =>
+      !!record?.stockSource &&
+      record.kind === 'image' &&
+      [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f))
+  );
+}
+
+/** What the credits say: why they are kept, then each photo, by its file, with its credit, page and licence. */
+export function stockPhotoCredits(photos: readonly AssetRecord[]): string {
+  const lines = photos.flatMap((record) => {
+    const s = record.stockSource;
+    if (!s) return [];
+    const title = s.title?.trim() ? `"${creditText(s.title.trim())}", ` : '';
+    const by = s.creator?.trim() ? `photo by ${creditText(s.creator.trim())} on ` : 'photo from ';
+    return [
+      `- \`${record.file}\`: ${title}${by}${stockSourceName(s.source)} (${stockLicenseName(s.license, s.licenseVersion)}). ` +
+        `Source: <${s.landingUrl}>. License: <${s.licenseUrl}>.`
+    ];
+  });
+  return `# Stock photo credits
+
+These photos were added with SiteOrigin Builder's stock photo search, from Openverse (https://openverse.org). Each is in the public domain, dedicated under CC0 1.0 or marked with the Public Domain Mark 1.0, so the website may use them without asking or giving credit. The credits are kept here as a record, and as a courtesy to the people who made them.
+
+${lines.join('\n')}
+`;
+}
+
+/**
+ * Write the stock photos' credits into a copy of a project that ships one, and take them out of one that ships none:
+ * an earlier pass over the same copy (a published-only one drops pictures) may have written them. A file there
+ * already is replaced, not written through (it may be read-only); a folder or link of that name is left alone.
+ */
+export async function writeStockPhotoCredits(dir: string, state: ProjectState): Promise<void> {
+  const file = join(dir, STOCK_PHOTO_CREDITS_FILE);
+  const there = await fs.lstat(file).catch(() => null);
+  if (there && !there.isFile()) return;
+  if (there) await fs.rm(file, { force: true });
+  const photos = shippedStockPhotos(dir, state);
+  if (photos.length) await fs.writeFile(file, stockPhotoCredits(photos));
 }
 
 /** SearchSocket's configuration file, at the root of the project beside package.json. */
