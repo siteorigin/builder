@@ -263,6 +263,15 @@ describe('a variation’s draft (#5176)', () => {
     expect(siteName(dir, kept)).toBe('Kept variation');
     expect(s.branchNow()).toBe('c_parent');
     expect(s.state.site.name).toBe('Parent moved on');
+    // Another variation kept since brings its design back as it was: the switch can be taken back again.
+    const back = await draftOf(s, 'c_v1');
+    await back.beginRun('run_back');
+    await rename(back, 'Draft', 'run_back');
+    expect(await back.completeRun('Rename')).toBe(true);
+    back.release();
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.branchNow()).toBe('c_v1');
+    expect(s.state.site.name).toBe('Draft');
   });
 
   it('is not put back over a variation kept since by Redo of a switch to it', async () => {
