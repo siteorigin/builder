@@ -24,6 +24,7 @@ import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar } from '@shared/styles';
+import { partVariables } from '@shared/part-variables';
 import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { itemHeadingNames } from '@shared/item-heading';
@@ -1141,9 +1142,14 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     );
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
-  if (opts.contract)
+  if (opts.contract) {
     for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties }))
       add(p.severity, p.message, p.node);
+    // The variables its parts declare, set and read by its stylesheet (as a theme's release is held to them).
+    if (opts.contract.parts)
+      for (const message of unreadVariables(source, { kind: 'code', parts: opts.contract.parts }))
+        add('error', message, { type: 'Text', start: 0 });
+  }
   if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
   if (opts.tokens)
     for (const p of tokenReadProblems(source, { vars: opts.tokens, portable: !!opts.portable }))
@@ -1736,9 +1742,38 @@ export async function packManifestProblems(components: readonly ComponentDefinit
           message: `part "${id}" declares list "${part.list}", but its code gives it ${given === null ? "no item's class inside that list" : `item classes inside the "${given}" list`}.`
         } as CodeProblem);
     }
+    for (const message of unreadVariables(def.source, def)) errors.push({ severity: 'error', message } as CodeProblem);
     if (errors.length)
       out.push(`Component ${def.componentId}: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`);
   }
+  return out;
+}
+
+/**
+ * What `def`'s stylesheet fails to do with each variable its parts declare, by the CSS name each is written as: set it
+ * (`--name: <default>`), so every
+ * placement starts from its own default rather than one inherited from a copy of the section around it, and read it
+ * (`var(--name`), so a placement's value changes what the page shows. Read from the `<style>` blocks of its code, with
+ * comments and quoted text (`content: "var(--x)"`) left out.
+ */
+export function unreadVariables(source: string, def: Pick<ComponentDefinition, 'kind' | 'parts'>): string[] {
+  const css = [...source.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
+    .map((m) => m[1].replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""'))
+    .join('\n');
+  const out: string[] = [];
+  for (const partId of Object.keys(def.parts ?? {}))
+    for (const [, { css: name }] of partVariables(def, partId)) {
+      // A declaration of its own (after a rule's { or a ;), not a condition (@supports (--x: 1)) or part of a longer
+      // name (--hero-split-wide); and read by var() itself, not a function whose name ends in var.
+      const set = new RegExp(`(^|[{;])\\s*${name}\\s*:`);
+      const read = new RegExp(`(^|[^\\w-])var\\(\\s*${name}\\s*[,)]`);
+      if (!set.test(css))
+        out.push(
+          `part "${partId}" declares a variable written as ${name}, which its stylesheet never sets: give the part its default there (${name}: …) so a copy of the section placed inside another starts from its own.`
+        );
+      if (!read.test(css))
+        out.push(`part "${partId}" declares a variable written as ${name}, which its stylesheet never reads with var(${name}).`);
+    }
   return out;
 }
 

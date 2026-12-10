@@ -62,6 +62,8 @@ import {
   hoverPresetProblem
 } from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
+import { isVariableStyleKey, partVariable, partVariables, variableStep } from '@shared/part-variables';
+import type { PartVariable } from '@shared/types';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
 import { scrollMotionPlace, type ScrollMotionPlace } from '@shared/scroll-motion';
@@ -153,6 +155,30 @@ const STYLE_DESCRIPTION_TAIL =
   'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transform {"transforms":[...]} (move, scale, rotate, skew), transformOrigin "X% Y%" such as "0% 0%" for the top left, transition {"transitions":[{"property":"opacity","duration":"200ms","delay":"0.1s","easing":"smooth"}]} (property a CSS property, "all", colors, movement or common; easing ' +
   TRANSITION_EASINGS.map((e) => e.value).join(', ') +
   ' or a cubic-bezier() or spring(damping, frequency); timed by itself, never by transitionDuration or transitionEasing). Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Text columns are apart from grids: columnCount (auto, 1 to 12) or columnWidth flows a layout "block" box\'s content down columns (set phone "1"), and multicolSpan "all" runs a heading inside across them. Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. gridTemplateAreas names a grid\'s regions (\'"hero hero" "side main"\', "." empty) and a child takes one with gridArea "main", from tablet up for all sizes. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes row heights ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+/** How the style tool takes the variables the parts declare: each a number on the part that declares it, at rest. */
+function variablesHelp(variables: Array<{ part: string; name: string; v: PartVariable }>): string {
+  const each = variables.map(
+    ({ part, name, v }) =>
+      `${name} on part "${part}" (${v.label}${v.description ? `, ${v.description.replace(/\.$/, '')}` : ''}: ${v.min} to ${v.max}${variableStep(v) !== 1 ? ` in steps of ${variableStep(v)}` : ''}, default ${v.default}${v.presets?.length ? `; ${v.presets.map((p) => `${p.value} ${p.label}`).join(', ')}` : ''})`
+  );
+  return `The component's own layout variables are set like a style of the part that declares them, by their "var:" property, at rest, a number at any scope: ${each.join('; ')}.`;
+}
+
+/**
+ * What a style brief (a small or constrained model's, which reads it in place of the description) says of the variables
+ * the parts declare, and of a leftover one the placement still sets that no part declares now, which only null takes away.
+ */
+function variablesBrief(variables: Array<{ part: string; name: string; v: PartVariable }>, leftover: boolean): string {
+  const each = variables.map(({ part, name, v }) => `${name} on partId "${part}", ${v.min} to ${v.max}`);
+  const set = each.length
+    ? ` A "var:" property is the component's own layout variable: a number on the part that declares it (${each.join('; ')}), with no state, at any scope; null clears it.`
+    : '';
+  const left = leftover
+    ? ` A "var:" property${each.length ? ' not listed' : ''} is a leftover no part declares now: it only takes null, on the part and at the scope it is set, with no state.`
+    : '';
+  return set + left;
+}
+
 /** What the style brief adds where a part repeats per item, so itemId is offered. */
 const STYLE_ITEM_BRIEF =
   ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
@@ -814,23 +840,40 @@ export function selectionTools(
       }) || presetBuckets.some((b) => (['base', 'phone', 'tablet', 'desktop'] as const).some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
   );
   const compact = !!opts.compact;
+  // A code component's parts' own variables (shared/part-variables.ts), set like a style of the part that declares them.
+  const variables = r.def ? parts.flatMap((p) => partVariables(r.def, p).map(([name, v]) => ({ part: p, name, v }))) : [];
+  // And any variable the placement still sets that its part no longer declares, so a theme update's leftover can be
+  // cleared (with null), as Project health asks.
+  const stale = presetBuckets.flatMap((b) =>
+    b && typeof b === 'object'
+      ? Object.values(b).flatMap((sc) => (sc && typeof sc === 'object' ? Object.keys(sc).filter(isVariableStyleKey) : []))
+      : []
+  );
+  const variableKeys = [...new Set([...variables.map((x) => x.name), ...stale])];
   tools.push({
     name: 'style_selected_element',
-    description: compact
-      ? COMPACT_STYLE_DESCRIPTION_HEAD +
-        (grouped ? COMPACT_STYLE_DESCRIPTION_GROUP_STATES : '') +
-        COMPACT_STYLE_DESCRIPTION_TAIL +
-        (presets.length ? ` ${hoverPresetHelp(presets)}` : '')
-      : STYLE_DESCRIPTION_HEAD +
-        (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
-        STYLE_DESCRIPTION_TAIL +
-        (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
+    description:
+      (compact
+        ? COMPACT_STYLE_DESCRIPTION_HEAD +
+          (grouped ? COMPACT_STYLE_DESCRIPTION_GROUP_STATES : '') +
+          COMPACT_STYLE_DESCRIPTION_TAIL +
+          (presets.length ? ` ${hoverPresetHelp(presets)}` : '')
+        : STYLE_DESCRIPTION_HEAD +
+          (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
+          STYLE_DESCRIPTION_TAIL +
+          (presets.length ? ` ${hoverPresetHelp(presets)}` : '')) + (variables.length ? ` ${variablesHelp(variables)}` : ''),
     // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
     brief:
       (compact ? COMPACT_STYLE_BRIEF : SELECTION_BRIEFS.style_selected_element) +
       (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') +
       (presets.length
         ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.`
+        : '') +
+      (variableKeys.length
+        ? variablesBrief(
+            variables,
+            stale.some((k) => !variables.some((x) => x.name === k))
+          )
         : ''),
     parameters: {
       type: 'object',
@@ -865,8 +908,8 @@ export function selectionTools(
           items: {
             type: 'object',
             properties: compact
-              ? { property: { type: 'string', enum: [...CORE_STYLE_PROPS] }, value: CORE_STYLE_VALUE }
-              : { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE },
+              ? { property: { type: 'string', enum: [...CORE_STYLE_PROPS, ...variableKeys] }, value: CORE_STYLE_VALUE }
+              : { property: { type: 'string', enum: [...STYLE_PROPS.map((p) => p.id), ...variableKeys] }, value: STYLE_VALUE },
             required: ['property', 'value'],
             additionalProperties: false
           }
@@ -1121,7 +1164,15 @@ export async function runSelectionTool(
   const known = new Set(STYLE_PROPS.map((p) => p.id));
   const issues: FieldIssue[] = [];
   a.styles.forEach((s, i) => {
-    if (!known.has(s.property)) issues.push({ field: `styles[${i}].property`, message: `unknown style property "${s.property}"` });
+    // A variable the part declares is checked against its declaration where it is written (node.setStyle).
+    if (isVariableStyleKey(s.property)) {
+      // Cleared, one the part no longer declares is taken: node.setStyle lets a leftover go.
+      if (s.value !== null && !partVariable(r.def, partId ?? 'root', s.property))
+        issues.push({
+          field: `styles[${i}].property`,
+          message: `${partId && partId !== 'root' ? `part "${partId}"` : 'the root'} declares no variable ${s.property}`
+        });
+    } else if (!known.has(s.property)) issues.push({ field: `styles[${i}].property`, message: `unknown style property "${s.property}"` });
     else if (a.state !== undefined && s.value !== null && !isStateStyleProp(s.property, a.state))
       issues.push({ field: `styles[${i}].property`, message: stateStyleError(s.property, a.state)! });
   });

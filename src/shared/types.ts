@@ -1300,7 +1300,56 @@ export interface PartDef {
    * the part's shared one. A managed component's repeated parts are read from its tree instead.
    */
   list?: string;
+  /**
+   * Code components only: the layout values a placement may set on the part like a style (shared/part-variables.ts),
+   * keyed by a stable ID named for what it means here (`copyShare`), each mapped to the CSS custom property the part's
+   * own stylesheet reads (`css`). Stored in the placement's overrides for the part beside its styles, by scope, under
+   * `var:<id>`, and written into the part's override class under its CSS name.
+   */
+  variables?: Record<string, PartVariable>;
 }
+
+/**
+ * A layout value only the component understands, declared on one of its parts (`PartDef.variables`): the number a
+ * placement may set, within its bounds and on its steps, which the component's own CSS turns into layout.
+ */
+export interface PartVariable {
+  /** The CSS custom property the component's stylesheet sets to `default` on the part and reads (`--hero-split`). */
+  css: string;
+  kind: 'number';
+  label: string;
+  description?: string;
+  min: number;
+  max: number;
+  /** Values are `min` plus a whole number of steps (1 when left out). */
+  step?: number;
+  /** What the component's own stylesheet sets on the part when a placement sets nothing. */
+  default: number;
+  /** Named values offered as quick choices, in order. */
+  presets?: Array<{ value: number; label: string }>;
+}
+
+/**
+ * A canvas control a code component binds to one of its part variables (`ComponentDefinition.handles`). `split`: the
+ * divider between two parts side by side, `between[0]` taking the variable's value of `of` shares and `between[1]`
+ * the rest; the variable is set on `part`.
+ */
+export interface SplitHandle {
+  kind: 'split';
+  label: string;
+  part: string;
+  /** The variable's ID on `part` (not its CSS name). */
+  variable: string;
+  between: [string, string];
+  of: number;
+  /**
+   * How the component's CSS turns the value into the two parts' widths: `tracks`, `part` is a grid and `between[0]`
+   * covers its first round(tracks × value / of) tracks (clamped to leave each part one); `space`, the two share what
+   * is left of the row after the gap between them, `between[0]` taking value / of of it.
+   */
+  sizing: 'tracks' | 'space';
+}
+export type ComponentHandle = SplitHandle;
 
 export interface VariantDef {
   label: string;
@@ -1553,6 +1602,8 @@ export interface ComponentDefinition {
    * ships (engine/shipped-copy.ts bundledClippedPictures), held to the release's code by tests.
    */
   clippedPictures?: string[];
+  /** Canvas controls bound to the variables its parts declare (code components only, shared/part-variables.ts). */
+  handles?: ComponentHandle[];
   /** Project-relative path of an authored project code component. */
   sourcePath?: string;
   /**

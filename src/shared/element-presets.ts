@@ -11,6 +11,7 @@
  * editor decide things from them (a layout's markup, what is hidden, what moves), so nothing else has to read through a
  * preset.
  */
+import { isVariableStyleKey } from './part-variables';
 import type {
   GraphNode,
   NodeTree,
@@ -51,6 +52,10 @@ export const PRESET_STYLE_PROPS: readonly string[] = Object.keys(STYLE_PROP_MAP)
 /** Why a preset can't hold `prop`, or null when it can. */
 export function presetStyleError(prop: string): string | null {
   if (isPresetStyleProp(prop)) return null;
+  // A code component's part variable (shared/part-variables.ts) means something only on that component's part, which a
+  // preset is never linked to.
+  if (isVariableStyleKey(prop))
+    return `${prop} is a layout variable a code component's part declares, set on that placement's part: a style preset holds spacing, type and appearance only.`;
   if (!Object.hasOwn(STYLE_PROP_MAP, prop)) return `Unknown style property "${prop}".`;
   return `${STYLE_PROP_MAP[prop].label} stays on the element: a style preset holds spacing, type and appearance only (colors, borders, corners, shadows).`;
 }

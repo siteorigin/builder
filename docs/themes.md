@@ -321,6 +321,132 @@ picture is given styles inline, or classes the test can't read; when a rule that
 `so-img` classes included) positions it `absolute` or `fixed`; or when the part's hook is used anywhere but an
 `SoImage`'s class list, where the test can't follow it.
 
+## Canvas handles on a section's parts
+
+A part's `styleControls` (in `component.json`) are the styles the Inspector offers on it, and they also decide which
+handles the canvas draws on it when it is picked (`handlesTarget` in `src/renderer/src/lib/spacing-drag.ts`). The
+section's code lays its parts out, so a part gets a handle only for a style it lists, the placed section itself
+included (its `root` part, measured on its code's root element):
+
+- `paddingBlock`: the top and bottom padding, both moved together; `paddingInline`: the left and right.
+- `paddingBlockStart`, `paddingBlockEnd`, `paddingInlineStart`, `paddingInlineEnd`: that one side's padding. Inline
+  start is the left side of a left-to-right page and the right side of a right-to-left one.
+- `marginBlockStart`, `marginBlockEnd`: the space above or below.
+- `gap`: both gaps between what the part holds, where it lays them out as a flex or grid box; `rowGap`, `columnGap`:
+  that one gap.
+- `width`, `maxWidth`, `height`, `minHeight`, `aspectRatio`: its size by the edges that move, and a picture's by its
+  corner.
+- `columnStart`, `columnSpan`, `rowSpan`: its edges on its grid's tracks.
+
+A part that lists none of these has no handles, and the canvas never measures it. Column sizes (`gridTemplate`,
+`columns`) have no divider on a part, whatever it lists: they are the code's (a `split` handle, below, is how a section
+offers one). A side margin (`marginInline` and its sides) has no handle on any box.
+
+A handle follows the pointer however the box answers: a box centred top to bottom grows from both edges until it is the
+tallest of a row that grows with it, and from its top alone after; a box as wide as what it holds (a button) grows with
+its side padding, so that padding's grip goes with the edge that moves.
+
+Each handle writes the styles it is named for (a corner its width and its height or shape, a start edge its start and
+span), at the size being edited, as one edit to the placement's styles for the part, which one Undo takes back. Where
+the placement already has a value that would win at the size shown (one for that size under All sizes, a side of its
+own over a pair, Custom CSS, a card's own for a change to every card), the handle is not drawn, as on any element. A
+placement's styles for a part are written `!important`, so the section's own rules for it are where a drag starts and
+never beat it, unless one is `!important` too: a part whose spacing the code sets `!important` should not declare it.
+
+## Part variables
+
+A proportion only the section understands (how many of the grid's twelve columns its copy takes beside its picture, how
+far a picture overlaps the panel beside it) is a CSS custom property its own stylesheet reads, declared on the part that
+sets it, under `variables` (`src/shared/part-variables.ts`), keyed by a stable ID:
+
+```json
+"container": {
+  "nodeId": "container", "label": "Container", "styleControls": ["maxWidth", "gap"],
+  "variables": {
+    "copyShare": {
+      "css": "--hero-split",
+      "kind": "number", "label": "Copy width", "description": "Columns of twelve the copy takes from desktop up.",
+      "min": 3, "max": 9, "step": 1, "default": 5,
+      "presets": [{ "value": 4, "label": "Wide picture" }, { "value": 6, "label": "Even" }]
+    }
+  }
+}
+```
+
+- The ID names what the value means in this component (`copyShare`, `headingShare`, `pictureShare`): a lower-case
+  letter, then up to 47 letters and digits. It is what a placement saves, what Paste style and a section swap match, and
+  the assistant's name for it, so keep it from release to release. One ID is declared on one part only, and a part
+  declares at most 8.
+- `css` is the custom property the stylesheet reads: `--`, a lower-case letter, then up to 47 lower-case letters, digits
+  and hyphens, never `--so-` (the theme contract's). No two of the section's variables share one. It may change between
+  releases without touching what placements saved.
+- `kind` is `"number"`. `min` is below `max`; `step` (1 when left out) is above 0; `default` is one of its values: within
+  the bounds and `min` plus a whole number of steps. `label` (up to 60 characters) is required, `description` (up to 300)
+  is not: say what the number is a share of, which the assistant reads. `presets` (at most 12) are values it takes, once
+  each, each with a label.
+- A variable is not listed in `styleControls`.
+- Only a code component declares variables. Its `<style>` must set each one's `css` to its `default` on the part's own
+  class (`.hero__inner { --hero-split: 5; }`) and read it with `var(--hero-split)`; the loader refuses a release whose
+  code does either only in a comment or quoted text, or not at all. Never rely on a `var()` fallback alone: custom
+  properties inherit, so a copy of the same section placed inside another (in a slot) would take the outer placement's
+  value instead of its own default, while its Inspector and divider showed the default. A placement's value is written on
+  the same part, `!important`, so it wins over the default there.
+
+A placement sets a variable like any style of the part, by size (container widths included), in its overrides for the
+part under `var:` and its ID (`overrides.container.desktop["var:copyShare"] = 6`, or one card's in `itemOverrides` for a
+part repeated per item), and the stylesheet writes it into the part's override class under its CSS name
+(`--hero-split: 6`, `!important` like the rest); live previews do the same. The Builder never writes layout for it: the
+section's CSS turns the number into columns. The Inspector shows each one in the part's Layout group as a slider and a
+number, with its presets as quick choices; Reset clears it with the part's other styles. The assistant reads each part's
+variables (`inspect_component`, the selected element, with their descriptions) and sets them with its style tools as the
+property `var:<id>`, on a placed section or one nested in a design it builds. A value is refused when it is off the
+bounds or steps, set in a state (hover, focus), or on a part that does not declare it.
+
+A value means something only on its own component: Paste style carries it only onto the same part of a placement of the
+same component (its `componentId`) whose part declares the same ID and takes the value, and a section swap carries it
+only the same way, listing each one it leaves behind in its preview. A theme update or a switch to another family keeps
+what was saved; a value the new declaration does not take (or an ID it no longer declares) is not written into the page,
+and Project health reports it so it can be cleared.
+
+## Handles
+
+A section may bind a canvas control to one of its variables, under a top-level `handles` list. A `split` is a divider
+between two parts that sit side by side, which the author drags to share the row between them:
+
+```json
+"handles": [
+  { "kind": "split", "label": "Copy and picture", "part": "container", "variable": "copyShare",
+    "between": ["content", "figure"], "of": 12, "sizing": "tracks" }
+]
+```
+
+- `part`, a named part (not `root`, nor one repeated per item of a list), declares the variable `variable` (its ID, not
+  its CSS name), whose value is the first part's (`between[0]`'s) number of `of` shares; the second takes the rest. The
+  variable steps by 1 from a whole number at least 1, to a whole number at most `of - 1`, and `of` is a whole number from
+  2 to 24.
+- `sizing` says how the section's CSS turns the value into the two parts' widths, and the divider follows the same rule:
+  - `"tracks"`: `part` is a CSS grid, and `between[0]` covers its first `k` tracks from its own side, where
+    `k = round(tracks × value / of)` (CSS's `round()`, halves rounding up), kept from 1 to `tracks - 1`, whatever the
+    number of tracks. The divider stands on the gap after track `k`, never where either part's box ends (a part held
+    narrower by a max width of its own still covers its tracks). A pointer snaps to the grid line nearest it and reads
+    back the value that covers as many tracks: the value it had while that is still its line, else the one nearest that
+    line's share of `of`.
+  - `"space"`: the two share what is left of `part`'s row after the gap between them, `between[0]` taking
+    `value / of` of it (`flex: 0 0 calc((100% - gap) * value / of)`, say). The divider stands in the middle of the gap.
+- `between` names two different parts, neither `root`, neither repeated per item of a list (a split is between two parts
+  shown once), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
+- `label` (up to 60 characters) is required. A variable is bound by one handle at most, and a section has at most 8.
+
+The divider shows while the placement or any part a handle names is selected, wherever the two parts sit side by side on
+the page (overlapping down it and not across it); it can be taken anywhere along the taller part's height, its grip drawn
+at the middle. It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
+shown (`part`'s columns, a part's place on them, or for `space` a part's own width), nor where another value would win at
+the size shown. A first part shown on the right (a right-to-left page, a layout that puts it second) is read from its own
+side. The page shows each value as it goes, the readout names each part's share in the order they stand on the page
+("Picture 7 · Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
+do. A gutter a split stands in offers no gap handle of its own. Focused, the arrow keys move it a value, Home and End to
+the lowest and highest it reaches, Enter saves and Escape puts it back.
+
 ## Property rules and conditional defaults
 
 A component's property may say when a placement's Content shows its field, when it must be filled in, and, for a

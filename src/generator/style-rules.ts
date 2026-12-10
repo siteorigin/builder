@@ -89,6 +89,7 @@ import { siteGlobalCss } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
+import { liveVariables, withoutVariables } from '@shared/part-variables';
 import { listEmptyMessage } from '@shared/collection-rows';
 import { brokenCardKeys, isCarouselTrack } from '@engine/card-links';
 import { declaredState, overlayProblem, repeatFilterProblem, stateEnterOf } from '@engine/schema';
@@ -232,6 +233,8 @@ export function groupStateSelector(subject: string, state: GroupStyleState): str
 }
 
 interface RuleOpts {
+  /** A code part's override, its variables already held to the part's declarations (liveVariables): they are written. */
+  variables?: boolean;
   /** Link nodes: colours also set --so-btn-bg / --so-btn-fg so button hover states follow them. */
   link?: boolean;
   /**
@@ -508,7 +511,9 @@ function pickStyles(input: ResponsiveStyles, keep: (prop: string, key: string) =
   return out as ResponsiveStyles;
 }
 
-function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefined, opts: RuleOpts = {}) {
+function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefined, opts: RuleOpts = {}) {
+  // A part variable is written only by a code part's own override that has passed its declaration (liveVariables).
+  const input = opts.variables ? given : withoutVariables(given);
   if (!input) return;
   if (opts.zoom) {
     // The box takes everything but the scale; the picture inside it scales, eased as the box is (#4096).
@@ -1604,7 +1609,8 @@ function addOverrideRules(
     // A code component's own styles are scoped, so its inner parts are reached only by the classes it is given.
     if (def.kind === 'code' && partId !== 'root') {
       const cls = nestedOverrideClass(owner, inst.id, partId);
-      addRules(rules, `.${cls}.${cls}.${cls}`, inst.overrides![partId], {
+      addRules(rules, `.${cls}.${cls}.${cls}`, liveVariables(placedDef, partId, inst.overrides![partId]), {
+        variables: true,
         ...overrideOpts(state, def, inst, partId, files),
         wrap,
         grouped
@@ -1618,7 +1624,8 @@ function addOverrideRules(
     // placed inside this one (in its slot). Its state rules name the class the part takes for this override instead,
     // as strong as the resting rule.
     const marker = nestedStateMarker(owner, def, inst, partId);
-    addRules(rules, sel, inst.overrides![partId], {
+    addRules(rules, sel, liveVariables(placedDef, partId, inst.overrides![partId]), {
+      variables: true,
       ...overrideOpts(state, def, inst, partId, files),
       wrap,
       grouped,
@@ -1811,7 +1818,10 @@ function addPlacementRules(
     const def = calledFor(placedDef, design, partId);
     // The class repeated as overrideWeight says (the editor's early preview reads it too).
     const sel = `.${overrideClass(n.id, partId)}`.repeat(overrideWeight(state, placedDef, partId).times);
-    addRules(rules, sel, n.overrides![partId], {
+    // Only the variables the part declares, each with a value it takes (liveVariables): the placed code's own, whose
+    // declaration the edit was checked against, even where a design's file styles the part.
+    addRules(rules, sel, liveVariables(placedDef, partId, n.overrides![partId]), {
+      variables: true,
       ...overrideOpts(state, def, n, partId),
       grouped: partInInteractionGroup(def, partId, placed, lookups)
     });
@@ -1832,7 +1842,8 @@ function addPlacementRules(
       const own = entry.items[itemId];
       // A hand-edited record that holds no styles writes nothing (validation reports it).
       if (!own || typeof own !== 'object') continue;
-      addRules(rules, `.${cls}`.repeat(times), keepWeakerHides(def!, n, partId, own), {
+      addRules(rules, `.${cls}`.repeat(times), liveVariables(placedDef, partId, keepWeakerHides(def!, n, partId, own)), {
+        variables: true,
         ...itemOverrideOpts(state, def!, n, partId, own),
         grouped: partInInteractionGroup(def, partId, placed, lookups)
       });

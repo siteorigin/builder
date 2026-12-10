@@ -5,9 +5,9 @@
 
 import { bridge } from './state.js';
 import { inFront } from './header.js';
-import { anchorOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
+import { anchorOf, ownBoxOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
-import { layoutReport, spacingOf } from './spacing.js';
+import { handlePartsReport, layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
 import { nearbyBoxes } from './nearby.js';
@@ -159,18 +159,20 @@ export function sendRects() {
   // The padding, border and margin of the first selected box the editor outlines, for its spacing handles, with
   // what it measured so a report from before a new selection is never taken for it.
   const first = selBoxes.findIndex(Boolean);
-  // A code component's marked part is measured only where its component lets its size be dragged (#4900): otherwise its
-  // author's code lays it out. A placement's empty slot never is: its placeholder is the editor's own.
+  // A code component's marked part is measured only where its component lets its size or spacing be dragged (#4900):
+  // otherwise its author's code lays it out. A placement's empty slot never is: its placeholder is the editor's own.
   const part = bridge.selected?.part || '';
+  // A code placement's own box is its root element, inside its wrapper (ownBoxOf).
+  const boxEl = first >= 0 ? ownBoxOf(selEls[first]) : null;
   const box =
-    bridge.mode === 'edit' && first >= 0 && (!part || bridge.sizePart) && bridge.selected.slot === undefined
-      ? spacingOf(selEls[first], !!part)
+    bridge.mode === 'edit' && boxEl && (!part || bridge.handlesPart) && bridge.selected.slot === undefined
+      ? spacingOf(boxEl, !!part)
       : null;
   // Read in the same pass, after the boxes above have brought the page's layout up to date: no further reflow.
-  const collapse = box ? collapseOf(selEls[first]) : null;
+  const collapse = box ? collapseOf(boxEl) : null;
   const spacing = box && {
     ...box,
-    layout: layoutReport(selEls[first], bridge.selected),
+    layout: layoutReport(boxEl, bridge.selected),
     ...(collapse ? { collapse } : {}),
     ctx: bridge.selected.ctx,
     node: bridge.selected.node,
@@ -206,6 +208,11 @@ export function sendRects() {
             .filter(Boolean)
         }
       : null;
+  // The parts a split handle of the selected placement names, for its divider: only while editing.
+  const handleParts =
+    bridge.mode === 'edit' && bridge.selected && bridge.handleParts.length && bridge.selected.slot === undefined
+      ? handlePartsReport(bridge.selected, bridge.handleParts)
+      : null;
   // The query container around the selection, for the Style section's container widths: while editing, for an element
   // (not a placement's empty slot).
   const queryWidth = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined ? queryWidthOf(selEls[first]) : undefined;
@@ -224,6 +231,7 @@ export function sendRects() {
     slots,
     marks,
     ...(stylePart ? { stylePart } : {}),
+    ...(handleParts ? { handleParts } : {}),
     empty: emptyArea(),
     headers,
     ...(first >= 0 && inFront(selEls[first], headers) ? { front: true } : {}),

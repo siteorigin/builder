@@ -191,6 +191,13 @@ describe('style preset operations', () => {
       { type: 'stylePreset.create', name: 'Loud', styles: { shadow: '0 0 4px #000000 ! IMPORTANT' } }
     ] as EditOperation[])
       rejects(() => apply(s, [op]), /can't be !important/);
+    // A code component's part variable means something only on that component's part, which no preset is linked to.
+    for (const op of [
+      { type: 'stylePreset.setStyle', presetId: CARD, property: 'var:copyShare', value: 6 },
+      { type: 'stylePreset.create', name: 'Split', styles: { 'var:copyShare': 6 } },
+      { type: 'stylePreset.setStyle', presetId: CARD, property: '--hero-split', value: 6 }
+    ] as EditOperation[])
+      rejects(() => apply(s, [op]), /layout variable a code component's part declares/);
     // A design's site style property is no value a site-wide preset can follow.
     expect(() => apply(s, [{ type: 'stylePreset.setStyle', presetId: CARD, property: 'color', value: { $prop: 'tone' } }])).toThrow();
     expect(isPresetStyleProp('paddingBlock') && isPresetStyleProp('textStyle') && isPresetStyleProp('border')).toBe(true);
@@ -446,6 +453,7 @@ describe('what presets reach', () => {
     delete broken.tokens.stylePresets![CARD];
     broken.tokens.stylePresets![PILL].styles.layout = 'grid';
     broken.tokens.stylePresets![PILL].styles.border = '3px solid #ff0000 !important';
+    broken.tokens.stylePresets![PILL].styles['var:copyShare'] = 6;
     const found = validateState(broken, { sectionLinks: false });
     expect(found).toContainEqual(expect.objectContaining({ code: 'STYLE_PRESET_LINK', severity: 'error', nodeId: 'n_a' }));
     expect(found).toContainEqual(
@@ -453,6 +461,9 @@ describe('what presets reach', () => {
     );
     expect(found).toContainEqual(
       expect.objectContaining({ code: 'STYLE_PRESET_INVALID', severity: 'error', message: expect.stringMatching(/can't be !important/) })
+    );
+    expect(found).toContainEqual(
+      expect.objectContaining({ code: 'STYLE_PRESET_INVALID', message: expect.stringMatching(/var:copyShare is a layout variable/) })
     );
     // A link where none may be, to a preset the site has: a placement's.
     const placement = Object.values(home(broken).nodes).find((n) => n.kind === 'instance')!;
@@ -471,6 +482,7 @@ describe('what presets reach', () => {
     expect(restingValues(css, 'n_b', 'display')).toEqual([]);
     expect(css).not.toContain('!important;');
     expect(css).not.toMatch(/3px solid #ff0000/);
+    expect(css).not.toMatch(/copyShare|--hero-split/);
     expect(validateState(s, { sectionLinks: false }).filter((d) => d.code.startsWith('STYLE_PRESET'))).toEqual([]);
     expect(presetUses(s).get(CARD)).toEqual([{ owner: owner(s), nodeId: 'n_a' }]);
   });

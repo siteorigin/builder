@@ -96,6 +96,7 @@ import { showsPart, SHELL_PARTS } from '@shared/page-shell';
 import { resolveSiteMotion } from '@catalogue/motion';
 import { resolveEntrance } from '@engine/entrance';
 import { requiredHint } from '@shared/required';
+import { partVariables, variableStep } from '@shared/part-variables';
 
 const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -1494,6 +1495,29 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
   return out;
 }
 
+/**
+ * The variables a code component's part declares (shared/part-variables.ts), as the assistant reads them: each set like
+ * a style of the part (node.setStyle with partId and its key, `var:<id>`, as its property), a number within its bounds.
+ */
+function variablesOf(def: ComponentDefinition, partId: string): Record<string, Record<string, unknown>> | undefined {
+  const vars = partVariables(def, partId);
+  if (!vars.length) return undefined;
+  return Object.fromEntries(
+    vars.map(([name, v]) => [
+      name,
+      {
+        label: v.label,
+        ...(v.description ? { description: v.description } : {}),
+        min: v.min,
+        max: v.max,
+        step: variableStep(v),
+        default: v.default,
+        ...(v.presets?.length ? { presets: v.presets } : {})
+      }
+    ])
+  );
+}
+
 export function componentDetail(def: ComponentDefinition) {
   return {
     definitionId: def.id,
@@ -1507,7 +1531,16 @@ export function componentDetail(def: ComponentDefinition) {
       Object.entries(def.parts).map(([k, p]) => {
         const list = repeatedPartList(def, k);
         // A part shown once per list item can be styled for one item alone (node.setStyle with itemId).
-        return [k, { label: p.label, styleControls: partStyleControls(def, k) ?? [], ...(list ? { repeatsPerItemOf: list } : {}) }];
+        const vars = variablesOf(def, k);
+        return [
+          k,
+          {
+            label: p.label,
+            styleControls: partStyleControls(def, k) ?? [],
+            ...(vars ? { variables: vars } : {}),
+            ...(list ? { repeatsPerItemOf: list } : {})
+          }
+        ];
       })
     ),
     // Code takes each axis through the property its manifest names, which its source must take from $props().
@@ -1945,10 +1978,13 @@ export function describeSelection(
           }
         }
       : {};
+    // The layout variables its parts declare, with what this placement sets for each (a code section's, see below).
+    const variables = selected?.kind === 'instance' ? placedVariables(state.components[selected.definitionId], selected) : undefined;
     return {
       owner: ref.owner,
       nodeId: ref.nodeId,
       node,
+      ...(variables ? { variables } : {}),
       ...motion,
       ...insideLocked,
       ...(update ? { themeUpdate: update } : {}),
@@ -2012,6 +2048,8 @@ export function describeSelection(
         ...[...codeReach.itemFields].flatMap(([list, fields]) => [...fields].map((f) => `${list}.${f}`))
       ]
     : [];
+  // The layout variables its parts declare, with what this placement sets for each, set like one of the part's styles.
+  const partLayoutVariables = def && inst?.kind === 'instance' ? placedVariables(def, inst) : undefined;
   // The parts its code shows only inside it, which it may style too (#2739).
   const innerStyles = codeReach?.parts?.size ? ` and those of the parts inside it (${[...codeReach.parts].sort().join(', ')})` : '';
   return {
@@ -2027,6 +2065,7 @@ export function describeSelection(
     itemId: ref.itemPath?.[ref.itemPath.length - 1] ?? null,
     boundTo: binding,
     ...(inst?.kind === 'instance' ? { currentProps: selectedProps(def, inst.props, state.pages) } : {}),
+    ...(partLayoutVariables ? { variables: partLayoutVariables } : {}),
     ...(itemReach ? { styleReach: itemReach } : {}),
     ...(feed === 'entries'
       ? {
@@ -2057,6 +2096,28 @@ export function describeSelection(
         }
       : {})
   };
+}
+
+/** Each part's variables (variablesOf) with the values `inst` sets for it, by scope; undefined when none declares any. */
+function placedVariables(def: ComponentDefinition | undefined, inst: InstanceNode): Record<string, unknown> | undefined {
+  if (!def) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const partId of Object.keys(def.parts)) {
+    const vars = variablesOf(def, partId);
+    if (!vars) continue;
+    const styles = inst.overrides?.[partId] ?? {};
+    out[partId] = Object.fromEntries(
+      Object.entries(vars).map(([name, v]) => {
+        const set = Object.fromEntries(
+          Object.entries(styles).flatMap(([scope, s]) =>
+            s && typeof s === 'object' && Object.hasOwn(s, name) ? [[scope, (s as Record<string, unknown>)[name]]] : []
+          )
+        );
+        return [name, Object.keys(set).length ? { ...v, set } : v];
+      })
+    );
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function ownerLabel(state: ProjectState, owner: OwnerRef): string {

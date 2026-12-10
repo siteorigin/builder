@@ -5,8 +5,9 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
-import { emptySections, headingOutline } from '@generator/checks';
+import { codePartsHidden, emptySections, headingOutline } from '@generator/checks';
 import { buildSearchIndex } from '@generator/search';
+import { codePartAncestors } from '@shared/code-part-nesting';
 
 /** A late programme an author has reordered: an undated item, then Saturday again after Sunday. */
 const ITEMS = [
@@ -129,5 +130,28 @@ describe('the Schedule outside its code (#4206)', () => {
     expect(empty(hide(state, owner, node.id, 'item'))).toBe(1);
     node.props.items = [{ id: 'a', day: 'Saturday', time: ' ', title: '', details: '', place: '' }];
     expect(empty(state)).toBe(1);
+  });
+
+  it('counts what a hidden wrapper part holds as hidden, though the parts inside it are not hidden themselves', () => {
+    const { state, node } = withSchedule();
+    // A release whose markup wraps the intro and the days in parts of their own (as the Markdown readers ask, by part).
+    const def = structuredClone(state.components[node.definitionId]);
+    def.parts = { ...def.parts, container: { nodeId: 'container', label: 'Container' }, intro: { nodeId: 'intro', label: 'Intro' } };
+    def.source = def
+      .source!.replace('<div class="schedule__inner">', "<div class={['schedule__inner', so_o?.container]}>")
+      .replace('<div class="schedule__intro">', "<div class={['schedule__intro', so_o?.intro]}>");
+    expect(codePartAncestors(def).get('heading')).toEqual(['root', 'container', 'intro']);
+    expect(codePartAncestors(def).get('time')).toEqual(['root', 'container', 'item']);
+    const hidden = (overrides: InstanceNode['overrides'], parts: string[]) => codePartsHidden(def, { ...node, overrides }, parts);
+    expect(hidden({}, ['heading'])).toBe(false);
+    expect(hidden({ intro: { base: { hidden: true } } }, ['heading'])).toBe(true);
+    expect(hidden({ intro: { base: { hidden: true } } }, ['item', 'time'])).toBe(false);
+    expect(hidden({ container: { base: { hidden: true } } }, ['item', 'time'])).toBe(true);
+    expect(hidden({ container: { base: { hidden: true } } }, ['action'])).toBe(true);
+    // Hidden on phones alone, larger screens still show it; hidden on phones and the rest by the part inside, nowhere.
+    expect(hidden({ container: { phone: { hidden: true } } }, ['heading'])).toBe(false);
+    expect(
+      hidden({ container: { phone: { hidden: true } }, heading: { tablet: { hidden: true }, desktop: { hidden: true } } }, ['heading'])
+    ).toBe(true);
   });
 });

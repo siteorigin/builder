@@ -49,6 +49,9 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import type { PartVariable } from '@shared/types';
+import { VariableField } from './VariableField';
+import { variableValueProblem } from '@shared/part-variables';
 import { hasGroupStyles } from '@shared/interaction-groups';
 import { changedStyles, styleRuleChanged } from '@shared/start-styles';
 import {
@@ -683,7 +686,8 @@ export function StyleControls({
   spacingHints,
   stacksInCode,
   laidOutInCode,
-  layoutActions
+  layoutActions,
+  variables
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -806,6 +810,8 @@ export function StyleControls({
    * grid's column actions, offered from a menu in the Layout group's header.
    */
   layoutActions?: MenuItem[];
+  /** The variables a code component's part declares (shared/part-variables.ts), set at rest in the Layout group. */
+  variables?: Array<[string, PartVariable]>;
 }) {
   const scope = useEditedScope();
   const fixedScope = useContext(FixedStyleScope) !== null;
@@ -1812,10 +1818,64 @@ export function StyleControls({
             const sides = rows.filter((r) => isInsetSide(r.id));
             return sides[0] === p ? insetBox(sides) : null;
           })}
+          {g === 'layout' && variableFields}
         </div>
       </div>
     );
   };
+  // A code part's own variables, at rest: in the Layout group, or a Layout group of their own where it offers none.
+  const variableFields =
+    !state && variables?.length
+      ? variables.map(([name, spec]) => {
+          // What shows through is what the page writes: a value the part does not take (a theme update put it out of
+          // range) is left out of every layer, as the stylesheet leaves it out, so the one under it shows.
+          const sieved = new Map<ResponsiveStyles, ResponsiveStyles>();
+          const valid = (rs: ResponsiveStyles | undefined): ResponsiveStyles | undefined => {
+            if (!rs || typeof rs !== 'object') return rs;
+            let out = sieved.get(rs);
+            if (!out) {
+              out = Object.fromEntries(
+                Object.entries(rs).map(([k, r]) => {
+                  if (!r || typeof r !== 'object' || !Object.hasOwn(r, name)) return [k, r];
+                  const value = (r as Record<string, unknown>)[name];
+                  if (variableValueProblem(spec, value) === null) return [k, r];
+                  const { [name]: _dropped, ...rest } = r as Record<string, unknown>;
+                  return [k, rest];
+                })
+              ) as ResponsiveStyles;
+              sieved.set(rs, out);
+            }
+            return out;
+          };
+          const shows = range
+            ? rangeUnder(name, preview, {
+                styles: valid(styles),
+                inherited: valid(inherited),
+                cascadeLayers: cascadeLayers.map((l) => ({ ...l, styles: valid(l.styles) }))
+              })
+            : styleUnder({
+                prop: name,
+                scope: scope as ResponsiveScope,
+                styles: valid(styles),
+                inherited: valid(inherited),
+                designSizesWin,
+                wideColumns
+              });
+          return (
+            <VariableField
+              key={name}
+              name={name}
+              spec={spec}
+              value={own[name]}
+              under={shows.value}
+              underFrom={shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'size' ? `From ${SCOPE_LABEL[preview]}` : undefined}
+              onSet={(v) => onSet(name, v)}
+              onPreview={onPreview ? (v) => onPreview(name, v) : undefined}
+            />
+          );
+        })
+      : null;
+  const variablesAlone = !!variableFields && !groupList.some((x) => x.g === 'layout');
 
   const size = scopeLabel(scope);
   const subject = target ? ` to ${target}` : '';
@@ -1900,6 +1960,14 @@ export function StyleControls({
       )}
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
+      {variablesAlone && (
+        <div className="style-group" role="group" aria-label={STYLE_GROUP_LABELS.layout} data-group="layout">
+          <div className="style-group-title" aria-hidden="true">
+            {STYLE_GROUP_LABELS.layout}
+          </div>
+          <div className="style-group-body">{variableFields}</div>
+        </div>
+      )}
       {provenance.node}
       {stateResets.length > 0 && (
         <div className="style-footer">

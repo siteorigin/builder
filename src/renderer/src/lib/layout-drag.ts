@@ -5,6 +5,7 @@
  */
 import { parseRatioPair } from '@shared/ratio';
 import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
+import { CONTAINER_SCOPES } from '@shared/types';
 import { STYLE_PROP_MAP, cascadeStyles, gridTemplateShares, styleToCss, tokenVar, type StyleLayer } from '@shared/styles';
 import { designLayers } from '@shared/variants';
 import type { FrameLayout, FrameRect, FrameSides } from './payload';
@@ -256,7 +257,11 @@ export function planGap(axis: GapAxis, target: SpacingTarget, scope: ResponsiveS
   const other = OTHER[axis];
   if (property === 'gap' && !beaten(target.styles, scope, shown, LONGHAND[other], 'gap', 'gap', GAP_NAMES[other])) axes.push(other);
   const cardKeeps = (own: SpacingTarget['styles']) =>
-    axes.some((a) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, LONGHAND[a], 'gap', GAP_NAMES[a])));
+    axes.some((a) =>
+      [rulesAt(own, 'base'), rulesAt(own, shown), ...CONTAINER_SCOPES.map((c) => own?.[c] ?? {})].some((r) =>
+        setsSide(r, LONGHAND[a], 'gap', GAP_NAMES[a])
+      )
+    );
   if (target.everyItem && target.items && Object.values(target.items).some(cardKeeps)) return null;
   return { axis, property, label: STYLE_PROP_MAP[property]?.label ?? property, axes };
 }
@@ -562,6 +567,28 @@ export interface HeightSizePlan {
   start: number;
   /** As tall as its content (no min height holds it taller): the content's height, the least it can show. */
   floor: number | null;
+  /** With 2: how far its bottom goes before it is the tallest of a row that grows with it, after which it grows from
+   *  its top alone (null where its row does not grow, or that is not known: both edges move however far it goes). */
+  slack: number | null;
+}
+
+/**
+ * How far its bottom edge goes, in frame pixels, as it grows from `start` to `value`: as far as it grows where its top
+ * holds; half as far where its container centres it, until it is the tallest of a row that grows with it (`slack`
+ * along), and as far again past that. Shrinking, a centred box stays centred.
+ */
+export function heightTravel(plan: Pick<HeightSizePlan, 'factor' | 'start' | 'slack'>, value: number): number {
+  const grown = value - plan.start;
+  if (plan.factor === 1) return grown;
+  const s = plan.slack;
+  return s === null || grown <= 2 * s ? grown / 2 : s + (grown - 2 * s);
+}
+
+/** The height that puts its bottom edge `travel` frame pixels from where it was: the inverse of heightTravel. */
+export function heightAtTravel(plan: Pick<HeightSizePlan, 'factor' | 'start' | 'slack'>, travel: number): number {
+  if (plan.factor === 1) return plan.start + travel;
+  const s = plan.slack;
+  return plan.start + (s === null || travel <= s ? travel * 2 : 2 * s + (travel - s));
 }
 
 /**
@@ -605,7 +632,8 @@ export function planSizeHeight(
     label: STYLE_PROP_MAP[property]?.label ?? property,
     factor: rise === 'middle' ? 2 : 1,
     start,
-    floor: content || grows ? start : null
+    floor: content || grows ? start : null,
+    slack: rise === 'middle' ? (size.slack ?? null) : null
   };
 }
 

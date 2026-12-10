@@ -296,6 +296,39 @@
   .style-group-body:empty {
     display: none;
   }
+  /* A code part's own variable (VariableField): its label and reset, a slider beside its number, then its presets. */
+  .style-variable {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .style-variable-head,
+  .style-variable-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .style-variable-head {
+    justify-content: space-between;
+    min-height: 24px;
+  }
+  .style-variable-control input[type='range'] {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-variable-number {
+    width: 56px;
+    text-align: end;
+  }
+  .style-variable-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .style-variable-preset[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
   /* A group's name stands a step above its rows' labels, so the list can be scanned by group. */
   .style-group-title {
     display: flex;

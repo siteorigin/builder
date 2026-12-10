@@ -8,9 +8,10 @@
  * one with nothing carried as encoded JSON (#359): every map the operation takes is a list of named rows here, and the
  * design is a flat list of nodes that name their children, so a design of any depth has the same, fixed-depth schema.
  */
+import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
 import { z } from 'zod';
 import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
-import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
+import type { ComponentDefinition, LinkValue, PartVariable, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
 import { linkCount, withCount } from '@shared/link-count';
 import {
@@ -1477,7 +1478,8 @@ function placedComponent(
       rows.map((j) => n.styles![j]),
       `${at}.styles`,
       issues,
-      rows
+      rows,
+      { part, of: (key) => partVariable(def, part, key) }
     );
     if (rules) overrides[part] = rules;
   }
@@ -1648,12 +1650,26 @@ function styleRules(
   rows: StyleRow[],
   at: string,
   issues: FieldIssue[],
-  positions?: number[]
+  positions?: number[],
+  variables?: { part: string; of: (key: string) => PartVariable | undefined }
 ): Record<string, Record<string, unknown>> | null {
   const out: Record<string, Record<string, unknown>> = {};
   rows.forEach((r, k) => {
     const row = `${at}[${positions?.[k] ?? k}]`;
-    if (!Object.hasOwn(STYLE_PROP_MAP, r.property))
+    // A placed code component's part takes the variables it declares (`var:<id>`), at rest, within their bounds.
+    if (isVariableStyleKey(r.property)) {
+      const spec = variables?.of(r.property);
+      if (!spec)
+        return issues.push({
+          field: `${row}.property`,
+          message: variables
+            ? `part "${variables.part}" declares no variable ${r.property}`
+            : `${r.property} is a variable only a placed code component's part declares`
+        });
+      if (r.state) return issues.push({ field: `${row}.state`, message: `${spec.label} is set at rest only` });
+      const problem = variableValueProblem(spec, r.value);
+      if (problem) return issues.push({ field: `${row}.value`, message: problem });
+    } else if (!Object.hasOwn(STYLE_PROP_MAP, r.property))
       return issues.push({ field: `${row}.property`, message: `"${r.property}" is not a style property` });
     const key = `${r.scope ?? 'base'}${r.state ? `:${r.state}` : ''}`;
     const rules = (out[key] ??= {});

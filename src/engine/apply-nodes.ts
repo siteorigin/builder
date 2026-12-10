@@ -54,7 +54,8 @@ import {
   isStateEnter,
   type OverlayMode,
   type FilterValue,
-  type ButtonClickAction
+  type ButtonClickAction,
+  type PartVariable
 } from '@shared/types';
 import { clickActionConflict, clickActionProblem } from '@shared/button-actions';
 import type { Op } from '@shared/ops';
@@ -89,6 +90,7 @@ import { findEntry } from '@shared/collections';
 import { projectAuthors } from '@shared/authors';
 import { collectionIndexRoutes } from '@shared/archives';
 import { variantOptions } from '@shared/variants';
+import { isVariableStyleKey, partVariable, partVariables, variableValueProblem } from '@shared/part-variables';
 import { videoAssetId } from '@shared/video';
 import { audioAssetId } from '@shared/audio';
 import { resolveFontStack } from '@catalogue/fonts';
@@ -1588,6 +1590,28 @@ export function checkedStyleValue(state: ProjectState, property: string, value: 
   return value;
 }
 
+/**
+ * The variable a `node.setStyle` names (`var:<id>`, `var:copyShare`): one the placed code component's part
+ * declares, or `undefined` for one it does not that is being cleared, which is always allowed so a value a theme update
+ * left behind can be taken away. Fails for anything else.
+ */
+function declaredVariable(state: ProjectState, node: GraphNode, op: Op<'node.setStyle'>): PartVariable | undefined {
+  const name = op.property;
+  if (node.kind !== 'instance')
+    fail(`${name} is a variable a code component's part declares: set it on a placed component's part, not on an element.`);
+  if (op.variant !== undefined) fail(`${name} is set on a placement's part, never in one of a design's options.`);
+  const def = own(state.components, (node as InstanceNode).definitionId);
+  const partId = op.partId ?? 'root';
+  const v = partVariable(def, partId, name);
+  if (v || op.value === null) return v;
+  if (!name.startsWith('var:'))
+    fail(`${name} is a variable's CSS name; set the variable by its ID, as "var:<id>" (the part's variables list them).`);
+  const offered = Object.keys(def?.parts ?? {}).flatMap((id) => partVariables(def, id).map(([n]) => `${n} on ${id}`));
+  return fail(
+    `"${def?.name ?? 'This component'}" declares no variable ${name} on ${partId === 'root' ? 'its root' : `its part "${partId}"`}. ${offered.length ? `It declares ${offered.join(', ')}.` : 'It declares none.'}`
+  );
+}
+
 export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to style.');
   if (op.itemId !== undefined && op.variant !== undefined)
@@ -1598,38 +1622,50 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
   // Clearing one is always allowed, so a hand-edited document can be cleaned up.
   if (op.value !== null && (node.kind === 'repeat' || node.kind === 'slot')) fail(STRUCTURAL_STYLE);
   const itemTarget = op.itemId !== undefined ? itemStyleTarget(state, op.owner, node, op.partId, op.itemId) : undefined;
-  if (!own(STYLE_PROP_MAP, op.property)) fail(`Unknown style property "${op.property}". Valid: ${Object.keys(STYLE_PROP_MAP).join(', ')}.`);
-  // Clearing a value a state cannot hold is always allowed, so a hand-edited document can be cleaned up.
-  if (op.state !== undefined && op.value !== null) {
-    const err = stateStyleError(op.property, op.state);
-    if (err) fail(err);
-  }
-  // Code is told which picture to frame by its own placement only (the generator's instanceFrame), so a look's Parallax on
-  // a placed component would be saved and move nothing. Clearing one is always allowed.
-  if (op.property === 'parallax' && op.value !== null && op.variant !== undefined && node.kind === 'instance')
-    fail('Parallax on a placed component is set on that placement itself, not in a look: set it on the placement, with no variant.');
-  // A hex colour typed without its # is saved with one.
-  if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
-  // An easing curve is stored rounded, its times brought inside 0 to 1 as CSS requires, before it is checked.
-  if (op.property === 'transitionEasing' && typeof op.value === 'string') op = { ...op, value: canonicalEasing(op.value) ?? op.value };
-  if (isStylePropRef(op.value)) {
-    // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
-    // another component's element, painted by its own rules.
-    const def = op.owner.kind === 'component' ? own(state.components, op.owner.id) : undefined;
-    if (!def)
-      fail(
-        "Only an element of a managed component's design can follow a component property in its styles; a page or the shared header and footer has no properties."
-      );
-    if (op.itemId !== undefined || op.partId !== undefined)
-      fail("A placement's part or item cannot follow a component property; style the element in that component's own design instead.");
-    const problem = styleBindingProblem(def!, node, op.property, op.value);
-    if (problem) fail(problem);
-    op = { ...op, value: { $prop: op.value.$prop } };
-  } else if (op.value !== null) {
-    // Clearing one is always allowed, as for a state, so a hand-edited document can be cleaned up.
-    const inContainer = isContainerScope(op.scope) ? containerStyleError(op.property) : null;
-    if (inContainer) fail(inContainer);
-    op = { ...op, value: checkedStyleValue(state, op.property, op.value) };
+  // A variable a code component's part declares (shared/part-variables.ts) is set like a style of the part, at rest,
+  // within its bounds and on its steps.
+  const variable = isVariableStyleKey(op.property) ? declaredVariable(state, node, op) : null;
+  if (variable) {
+    if (op.value !== null) {
+      if (op.state !== undefined) fail(`${variable.label} (${op.property}) is set at rest only: leave out "state".`);
+      const err = variableValueProblem(variable, op.value);
+      if (err) fail(err);
+    }
+  } else if (variable === null) {
+    if (!own(STYLE_PROP_MAP, op.property))
+      fail(`Unknown style property "${op.property}". Valid: ${Object.keys(STYLE_PROP_MAP).join(', ')}.`);
+    // Clearing a value a state cannot hold is always allowed, so a hand-edited document can be cleaned up.
+    if (op.state !== undefined && op.value !== null) {
+      const err = stateStyleError(op.property, op.state);
+      if (err) fail(err);
+    }
+    // Code is told which picture to frame by its own placement only (the generator's instanceFrame), so a look's Parallax on
+    // a placed component would be saved and move nothing. Clearing one is always allowed.
+    if (op.property === 'parallax' && op.value !== null && op.variant !== undefined && node.kind === 'instance')
+      fail('Parallax on a placed component is set on that placement itself, not in a look: set it on the placement, with no variant.');
+    // A hex colour typed without its # is saved with one.
+    if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
+    // An easing curve is stored rounded, its times brought inside 0 to 1 as CSS requires, before it is checked.
+    if (op.property === 'transitionEasing' && typeof op.value === 'string') op = { ...op, value: canonicalEasing(op.value) ?? op.value };
+    if (isStylePropRef(op.value)) {
+      // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
+      // another component's element, painted by its own rules.
+      const def = op.owner.kind === 'component' ? own(state.components, op.owner.id) : undefined;
+      if (!def)
+        fail(
+          "Only an element of a managed component's design can follow a component property in its styles; a page or the shared header and footer has no properties."
+        );
+      if (op.itemId !== undefined || op.partId !== undefined)
+        fail("A placement's part or item cannot follow a component property; style the element in that component's own design instead.");
+      const problem = styleBindingProblem(def!, node, op.property, op.value);
+      if (problem) fail(problem);
+      op = { ...op, value: { $prop: op.value.$prop } };
+    } else if (op.value !== null) {
+      // Clearing one is always allowed, as for a state, so a hand-edited document can be cleaned up.
+      const inContainer = isContainerScope(op.scope) ? containerStyleError(op.property) : null;
+      if (inContainer) fail(inContainer);
+      op = { ...op, value: checkedStyleValue(state, op.property, op.value) };
+    }
   }
   const scope = styleScopeKey(op.scope, op.state);
   if (op.variant !== undefined) {
