@@ -283,48 +283,74 @@ describe('an installed kit’s own covers (#5301)', () => {
         }))
       )
     ),
-    renders: [
-      {
-        ...cover('start', 'desktop'),
+    renders: (['desktop', 'phone'] as const).flatMap((viewport) =>
+      (['start', 'about'] as const).map((page) => ({
+        ...cover(page, viewport),
         height: 4000,
         kit: 'shop',
         url: 'https://themes.example/full.webp',
         size: 1,
-        sha256: sha('start', 'full')
-      }
-    ]
+        sha256: sha(page, `full-${viewport}`)
+      }))
+    )
   };
 
   it('pictures an installed kit by the covers its release carries, Home first, with no catalogue to ask', () => {
-    const pages = installedKitCovers(null, kit, undefined, 'shop-theme');
+    const pages = installedKitCovers(null, kit, undefined, { pack: 'shop-theme' });
     expect(pages.map((p) => [p.key, p.title, p.desktop?.source, p.phone?.source])).toEqual([
       ['start', 'Start', { pack: 'shop-theme', file: file('start', 'desktop') }, { pack: 'shop-theme', file: file('start', 'phone') }],
       ['about', 'About', { pack: 'shop-theme', file: file('about', 'desktop') }, { pack: 'shop-theme', file: file('about', 'phone') }]
     ]);
     expect(pages[0].desktop).toMatchObject({ width: 1280, height: 800, alt: 'start on desktop' });
     // In a style the release drew them in, those; in one it drew none in, none.
-    expect(installedKitCovers(null, kit, 'night', 'shop-theme')[1].desktop?.source).toEqual({
+    expect(installedKitCovers(null, kit, 'night', { pack: 'shop-theme' })[1].desktop?.source).toEqual({
       pack: 'shop-theme',
       file: file('about', 'desktop', 'night')
     });
-    expect(installedKitCovers(null, kit, 'mono', 'shop-theme')).toEqual([]);
+    expect(installedKitCovers(null, kit, 'mono', { pack: 'shop-theme' })).toEqual([]);
     // A release that carries no covers, or no release named, has none of its own.
-    expect(installedKitCovers(null, { ...kit, covers: undefined }, undefined, 'shop-theme')).toEqual([]);
+    expect(installedKitCovers(null, { ...kit, covers: undefined }, undefined, { pack: 'shop-theme' })).toEqual([]);
     expect(installedKitCovers(null, kit)).toEqual([]);
   });
 
-  it('prefers the release’s own first screens to the catalogue’s, keeps the catalogue’s full-length renders, and takes the catalogue’s in a style the release drew none in', () => {
-    const pages = installedKitCovers(catalogue, kit, undefined, 'shop-theme');
-    expect(pages.map((p) => p.desktop?.source)).toEqual([
-      { pack: 'shop-theme', file: file('start', 'desktop') },
-      { pack: 'shop-theme', file: file('about', 'desktop') }
+  it('prefers the release’s own first screens to the catalogue’s, keeps the catalogue’s full-length renders of that very release, and takes the catalogue’s in a style the release drew none in', () => {
+    const pages = installedKitCovers(catalogue, kit, undefined, { pack: 'shop-theme', exact: true });
+    expect(pages.map((p) => [p.desktop?.source, p.phone?.source])).toEqual([
+      [
+        { pack: 'shop-theme', file: file('start', 'desktop') },
+        { pack: 'shop-theme', file: file('start', 'phone') }
+      ],
+      [
+        { pack: 'shop-theme', file: file('about', 'desktop') },
+        { pack: 'shop-theme', file: file('about', 'phone') }
+      ]
     ]);
-    expect(pages[0].full?.desktop?.source).toEqual({ sha256: sha('start', 'full') });
-    expect(pages[1].full).toBeUndefined();
-    expect(installedKitCovers(catalogue, kit, 'mono', 'shop-theme').map((p) => p.desktop?.source)).toEqual([
+    expect(pages.map((p) => [p.full?.desktop?.source, p.full?.phone?.source])).toEqual([
+      [{ sha256: sha('start', 'full-desktop') }, { sha256: sha('start', 'full-phone') }],
+      [{ sha256: sha('about', 'full-desktop') }, { sha256: sha('about', 'full-phone') }]
+    ]);
+    // A newer release's renders, when the catalogue no longer lists the one installed, would show another release's
+    // page under the installed one's first screen: the release's own covers stand alone.
+    const newer = installedKitCovers(catalogue, kit, undefined, { pack: 'shop-theme' });
+    expect(newer.map((p) => p.desktop?.source)).toEqual(pages.map((p) => p.desktop?.source));
+    expect(newer.some((p) => p.full)).toBe(false);
+    expect(installedKitCovers(catalogue, kit, 'mono', { pack: 'shop-theme', exact: true }).map((p) => p.desktop?.source)).toEqual([
       { sha256: sha('start', 'desktop', 'mono') },
       { sha256: sha('about', 'desktop', 'mono') }
     ]);
+    // The catalogue listing the kit in another style than the installed one still leaves the release's own covers.
+    const restyled = { ...catalogue, siteKits: [{ ...catalogue.siteKits[0], variation: 'mono' }] };
+    expect(installedKitCovers(restyled, kit, undefined, { pack: 'shop-theme' })[0].desktop?.source).toEqual({
+      pack: 'shop-theme',
+      file: file('start', 'desktop')
+    });
+  });
+
+  it('takes a kit made in a named style variation to be in its own style when that one is shown', () => {
+    const night = { ...kit, variation: 'night', covers: kit.covers.filter((c) => !c.variation) };
+    const pages = installedKitCovers(null, night, 'night', { pack: 'shop-theme' });
+    expect(pages[0].desktop?.source).toEqual({ pack: 'shop-theme', file: file('start', 'desktop') });
+    expect(installedKitCovers(null, night, undefined, { pack: 'shop-theme' })).toEqual(pages);
   });
 });
 

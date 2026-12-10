@@ -29,6 +29,7 @@ import {
   themeContentFacts,
   type Design
 } from '../../src/renderer/src/lib/design-gallery';
+import { defaultKitCovers } from '../../src/renderer/src/components/KitCoverPreview';
 import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const foundation = getTheme('foundation');
@@ -189,6 +190,19 @@ describe('New project gallery', () => {
     expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
     expect(own.kits.some((k) => k.samples)).toBe(true);
     expect(own.variations.map((v) => v.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));
+  });
+
+  it('pictures an installed theme’s default kit by its release’s own covers, for My themes and Site styles, with no catalogue to ask (#5301)', () => {
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
+    const home = kit.pages.find((p) => p.route === '/')!.key;
+    const shown = defaultKitCovers(foundation, null);
+    expect(shown?.kit.id).toBe(kit.id);
+    expect(shown?.pages[0].desktop?.source).toEqual({
+      pack: 'foundation',
+      file: kit.covers!.find((c) => c.page === home && c.viewport === 'desktop' && !c.variation)!.file
+    });
+    // A release that carries none, and that the catalogue pictures nowhere, has nothing to show.
+    expect(defaultKitCovers({ ...foundation, siteKits: foundation.siteKits!.map((k) => ({ ...k, covers: undefined })) }, null)).toBeNull();
   });
 
   it('leaves out a kit the engine refuses to make, and puts the open site’s theme last for a redesign', () => {

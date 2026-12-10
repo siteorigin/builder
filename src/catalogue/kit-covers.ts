@@ -129,7 +129,8 @@ export function releaseKitCovers(pack: string, kit: InstalledCoverKit, shown?: s
  * An installed kit's covers in style `shown` (none: the kit's own). The covers its release `pack` carries come first
  * (#5301): they picture exactly the release installed, and are there with no catalogue to ask (a launch that reads
  * none, an index expired, a theme the catalogue doesn't list). Each such page keeps the catalogue's full-length renders
- * of it, where the catalogue lists them. Without covers of its own in that style, the kit is pictured by what the
+ * of it only when `offers` are of that very release (`exact`): a newer release's would replace the installed page's
+ * first screen with another release's page on the stage. Without covers of its own in that style, the kit is pictured by what the
  * catalogue lists of its release (`offers`, installedReleaseOffers): catalogueKitCovers, held to what the installed
  * kit is. When the catalogue lists another release than the one installed (only its newest), a page the installed kit
  * doesn't have is left out, and a kit the catalogue lists as made in another style than the installed one has no
@@ -139,7 +140,7 @@ export function installedKitCovers(
   offers: Pick<CatalogueOffers, 'siteKits' | 'covers' | 'renders'> | null | undefined,
   kit: InstalledCoverKit,
   shown?: string,
-  pack?: string
+  { pack, exact = false }: { pack?: string; exact?: boolean } = {}
 ): KitCoverPage[] {
   const listed = offers?.siteKits.find((k) => k.id === kit.id);
   const keys = new Set(kit.pages.map((p) => p.key));
@@ -149,6 +150,7 @@ export function installedKitCovers(
       : catalogueKitCovers(offers, kit.id, shown).filter((p) => keys.has(p.key));
   const own = pack === undefined ? [] : releaseKitCovers(pack, kit, shown);
   if (!own.length) return catalogue;
+  if (!exact) return own;
   return own.map((p) => {
     const full = catalogue.find((c) => c.key === p.key)?.full;
     return full ? { ...p, full } : p;

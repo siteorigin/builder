@@ -117,7 +117,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
         pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => p.title),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: !!s.samples,
-        coversIn: (shown?: string) => installedKitCovers(offers, kit, shown, theme.id)
+        coversIn: (shown?: string) => installedKitCovers(offers, kit, shown, { pack: theme.id, exact: !!choice.exact })
       }
     ];
   });

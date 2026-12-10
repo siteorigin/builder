@@ -644,13 +644,22 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       await page.locator('.np-stage .kit-stage .kit-cover img').first().waitFor();
       expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
       expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
-      expect(await pictured('.np-stage .kit-cover img')).toEqual([own(home.key, 'desktop')]);
-      // Each other page is its own picture.
-      const other = kit.pages.find((p) => p.route !== '/')!;
-      await page.locator('.np-stage-page select').selectOption(other.key);
-      await expect.poll(() => pictured('.np-stage .kit-cover img')).toEqual([own(other.key, 'desktop')]);
+      const shown = () => pictured('.np-stage .kit-stage-layer:not([data-hidden]) .kit-cover img');
+      await expect.poll(shown).toEqual([own(home.key, 'desktop')]);
+      // Each other page is its own picture, each page's file another.
+      for (const other of kit.pages.filter((p) => p.route !== '/')) {
+        await page.locator('.np-stage-page select').selectOption(other.key);
+        await expect.poll(shown).toEqual([own(other.key, 'desktop')]);
+      }
+      expect(new Set(kit.pages.map((p) => own(p.key, 'desktop'))).size).toBe(kit.pages.length);
       await page.getByRole('button', { name: 'Back to designs' }).click();
     }
+    // Every cover was read from the installed release, by its theme and the digest of the release loaded.
+    const reads = await page.evaluate<string[][]>(
+      `window.__calls.filter((c) => c[0] === 'app.packPreview' && String(c[2]).startsWith('covers/'))`
+    );
+    expect(reads.length).toBeGreaterThan(0);
+    for (const [, pack, , release] of reads) expect([pack, release]).toEqual(['foundation', foundation.digest]);
   });
 
   it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {

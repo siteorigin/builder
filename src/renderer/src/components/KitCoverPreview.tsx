@@ -89,14 +89,16 @@ interface CoverProps {
 
 /**
  * One cover's picture as it stands, from wherever its source names (#5301): the catalogue's, asked for as `active` and
- * `priority` say (useCatalogueImage), or the installed release's own file, read from main at once (usePackPreviewState),
- * whose Try again has nothing to ask again, since the release's files never change.
+ * `priority` say (useCatalogueImage), or the installed release's own file, read from main as `active` says
+ * (usePackPreviewState), with no Try again: a release's files never change.
  */
 function useCoverImage(source: KitCoverSource, active: boolean | null, priority: 'gallery' | 'open'): CoverState & { retry?: () => void } {
   const sha256 = 'sha256' in source ? source.sha256 : null;
   const file = 'sha256' in source ? null : source;
   const catalogue = useCatalogueImage(sha256, sha256 ? active : false, priority);
-  const own = usePackPreviewState(file?.pack, file?.file);
+  // A gallery card's is read only once it is near the screen, as a catalogue picture is asked for; one already read is
+  // drawn at once.
+  const own = usePackPreviewState(file?.pack, file?.file, active === true);
   if (!file) return catalogue;
   if (own.state === 'ready') return { state: 'ready', url: own.url };
   if (own.state === 'loading') return { state: 'loading' };
@@ -220,7 +222,7 @@ export const hasCovers = (pages: readonly KitCoverPage[]) => leadCover(pages) !=
 export function defaultKitCovers(theme: Pick<ThemePack, 'id' | 'siteKits' | 'defaults'>, offers: CatalogueOffers | null) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
   if (!kit) return null;
-  const pages = installedKitCovers(offers, kit, undefined, theme.id);
+  const pages = installedKitCovers(offers, kit, undefined, { pack: theme.id });
   return hasCovers(pages) ? { kit, pages } : null;
 }
 
