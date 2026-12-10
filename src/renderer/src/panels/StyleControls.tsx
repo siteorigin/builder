@@ -65,6 +65,7 @@ import {
   STYLE_GROUP_LABELS,
   STYLE_PROPS,
   STYLE_PROP_MAP,
+  STYLE_CONTROL_LABELS,
   colorAtStrength,
   hasStateStyles,
   isStateStyleProp,
@@ -189,8 +190,6 @@ function focusWords(v: string): string {
   const m = /^(-?[\d.]+%)\s+(-?[\d.]+%)$/.exec(v.trim());
   return m ? `${m[1]}, ${m[2]}` : v;
 }
-/** Where a label in the shared list would repeat its own group heading. */
-const LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size', customCss: 'Extra CSS' };
 /** The Position box's cells; each control keeps the full name ("Top offset"). */
 const INSET_NAMES: Record<InsetSide, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
 /**
@@ -219,7 +218,7 @@ function withSidesUnderPairs(rows: StylePropDef[]): StylePropDef[] {
   const nested = (p: StylePropDef) => Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair);
   return rows.flatMap((p) => (nested(p) ? [] : [p, ...rows.filter((r) => nested(r) && SIDES[r.id].pair === p.id)]));
 }
-const labelOf = (p: StylePropDef) => LABELS[p.id] ?? p.label;
+const labelOf = (p: StylePropDef) => (Object.hasOwn(STYLE_CONTROL_LABELS, p.id) ? STYLE_CONTROL_LABELS[p.id] : p.label);
 /** A property's name as the inspector shows it, for other views of the same styles (Paste style). */
 export const styleLabel = (id: string, fallback: string) => (Object.hasOwn(STYLE_PROP_MAP, id) ? labelOf(STYLE_PROP_MAP[id]) : fallback);
 

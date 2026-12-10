@@ -23,13 +23,14 @@ import { diagnosticKey } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
 import {
   api,
-  applyOps,
+  commitOps,
   confirmDialog,
   getState,
   keepSamples,
   projectHistory,
   retryUnfinishedSave,
   setState,
+  shownAt,
   toast,
   trackHistory,
   undoAvailable,
@@ -43,6 +44,8 @@ import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb } from '@shared/model';
 import { themeToName } from '../../lib/theme-source';
 import { otherReleaseSections } from '../../lib/other-release-sections';
+import { themeUpdateLines } from '../../lib/theme-update-description';
+import type { ThemeUpdates } from '@engine/theme-updates';
 import { saveFailureNotice } from '../../lib/savestate';
 import { damagedReply } from '../../lib/damaged-project';
 import { isRemoteOpening } from '@shared/remote-snapshot';
@@ -132,6 +135,8 @@ const keptReason = (reason: string) =>
     : reason;
 
 type PlaceKind = 'page' | 'component' | 'entry';
+/** A theme component's update the project can take, with what it changes. */
+type ThemeUpdate = ThemeUpdates['available'][number];
 
 /**
  * The page, component or collection entry a diagnostic is about, when its message opens with that name ("About: …"):
@@ -275,7 +280,7 @@ function SampleActions({
   );
 }
 
-/** Up to this many theme components with an update are named in the row; more are listed on request. */
+/** Up to this many theme components the update can't bring onto the release installed are named in their row. */
 const UPDATES_NAMED = 4;
 
 /** What a list's Show more names its findings, by the list's key. */
@@ -469,7 +474,8 @@ export function HealthModal() {
     diagnostics.length,
     snap?.conflicts.length ?? 0,
     snap?.cloudCopies?.length ?? 0,
-    snap?.themeUpdates?.available.length ?? 0,
+    // By ID: an update taken as another is offered leaves the count as it was.
+    snap?.themeUpdates?.available.map((u) => u.id).join(' ') ?? '',
     otherRelease?.held.length ?? 0,
     snap?.savedCopies?.length ?? 0,
     !!snap?.saveFailure,
@@ -490,12 +496,15 @@ export function HealthModal() {
       if (!row && Date.now() < settled.back.until) return;
       if (row) {
         settledAt.current = null;
-        return row.querySelector<HTMLElement>('.health-actions button')?.focus();
+        return row.querySelector<HTMLElement>('.health-actions button:not(:disabled)')?.focus();
       }
     }
     settledAt.current = null;
     const rows = settled ? [...(bodyRef.current?.querySelectorAll<HTMLElement>(`[data-item^="${settled.rows}"]`) ?? [])] : [];
-    const next = rows.length ? rows[Math.min(settled!.at, rows.length - 1)].querySelector<HTMLElement>('.health-actions button') : null;
+    // A button the same change disabled (updates wait on a file conflict) can't take focus: the summary does.
+    const next = rows.length
+      ? rows[Math.min(settled!.at, rows.length - 1)].querySelector<HTMLElement>('.health-actions button:not(:disabled)')
+      : null;
     (next ?? summaryRef.current)?.focus();
   }, [listed, status, busy]);
   // A new keep of sample content takes the footer's receipt over from what was said before it.
@@ -600,14 +609,40 @@ export function HealthModal() {
       setBusy(null);
     }
   };
-  const updateTheme = async () => {
-    const count = plural(snap.themeUpdates?.available.length ?? 0, 'component');
-    setBusy('theme');
-    setStatus(`Updating ${count}…`);
+  /**
+   * Take the updates listed, or `one` of them (at `at` among its rows), each at the version its row described: one its
+   * theme has changed since (a release installed meanwhile) is refused, to be looked at again, never taken unseen. Focus
+   * carries on from the next update once its row goes.
+   */
+  const updateTheme = async (one?: ThemeUpdate, at = 0) => {
+    const list = one ? [one] : (snap.themeUpdates?.available ?? []);
+    if (!list.length) return;
+    const what = one ? withTheme(one) : plural(list.length, 'component');
+    const pressed = document.activeElement;
+    setBusy(one ? `theme:${one.id}` : 'theme');
+    setStatus(`Updating ${what}…`);
+    if (one) settledAt.current = { rows: 'update:', at };
     try {
-      const done = await applyOps([{ type: 'theme.refresh' }], 'Update theme components');
-      setStatus(done ? `${count} updated.` : '');
+      const r = await commitOps(
+        [
+          {
+            type: 'theme.refresh',
+            definitionIds: list.map((u) => u.id),
+            expected: Object.fromEntries(list.map((u) => [u.id, { from: u.from, to: u.to }]))
+          }
+        ],
+        one ? `Update ${one.name}` : 'Update theme components'
+      );
+      // Said as main answers, so a receipt given while the editor catches up (Keep it's, with its Undo) stays the newest.
+      setStatus(r?.ok ? `${capitalise(what)} updated.` : '');
+      // Held until the editor shows what it made (main's reply comes before its snapshot): until then its row is still
+      // listed, and is not taken again. A snapshot that slow means main is busy with more than this.
+      if (r?.ok) await shownAt(r.revision, r.workspaceKey, 15_000);
+      // Refused, or the author has moved on while it saved: focus stays where it is.
+      const now = document.activeElement;
+      if (!r?.ok || (now && now !== pressed && now !== document.body && !now.closest('[data-item^="update:"]'))) settledAt.current = null;
     } catch (e) {
+      settledAt.current = null;
       setStatus('');
       throw e;
     } finally {
@@ -1595,7 +1630,8 @@ export function HealthModal() {
                 tone="quiet"
                 icon={<RefreshCw />}
                 actions={
-                  readOnly ? undefined : (
+                  // One update is taken from its own row below; more can be taken all at once here.
+                  readOnly || updates.length < 2 ? undefined : (
                     // Held, not disabled, while busy: focus stays on it.
                     <button
                       className={`btn btn-sm${busy === 'theme' ? ' running' : ''}`}
@@ -1609,35 +1645,16 @@ export function HealthModal() {
                   )
                 }
                 details={
-                  // A few are named in the row itself; a longer list waits here. What the update leaves alone says why.
-                  updates.length > UPDATES_NAMED || kept.length ? (
+                  // What the update leaves alone says why; what each one changes is listed below.
+                  kept.length ? (
                     <Disclosure
                       label={
-                        updates.length > UPDATES_NAMED
-                          ? kept.length
-                            ? `See which components, and why ${kept.length === 1 ? 'one is' : `${kept.length} are`} left as ${kept.length === 1 ? 'it is' : 'they are'}`
-                            : 'See which components'
-                          : kept.length === 1
-                            ? `Why ${withTheme(kept[0])} is left as it is`
-                            : `Why ${kept.length} components are left as they are`
+                        kept.length === 1
+                          ? `Why ${withTheme(kept[0])} is left as it is`
+                          : `Why ${kept.length} components are left as they are`
                       }
                     >
-                      {updates.length > UPDATES_NAMED ? (
-                        <dl className="health-terms">
-                          <dt>Will update</dt>
-                          <dd>{updates.map((u) => withTheme(u)).join(', ')}</dd>
-                          {kept.length > 0 && (
-                            <>
-                              <dt>Left as {kept.length === 1 ? 'it is' : 'they are'}</dt>
-                              {kept.map((k) => (
-                                <dd key={k.id}>
-                                  <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
-                                </dd>
-                              ))}
-                            </>
-                          )}
-                        </dl>
-                      ) : kept.length === 1 ? (
+                      {kept.length === 1 ? (
                         // The fold's label names it: what is left is why.
                         <p className="health-kept">{keptReason(kept[0].reason)}</p>
                       ) : (
@@ -1654,15 +1671,14 @@ export function HealthModal() {
                 }
               >
                 <strong>
-                  {updates.length > UPDATES_NAMED ? `${updates.length} theme components` : namesText(updates.map((u) => withTheme(u)))}{' '}
-                  {updates.length === 1 ? 'has' : 'have'} an update.
+                  {plural(updates.length, 'theme component')} {updates.length === 1 ? 'has' : 'have'} an update.
                 </strong>{' '}
                 {readOnly
                   ? `${updates.length === 1 ? 'It' : 'They'} can be updated once the project is editable.`
                   : 'Your pages’ content and settings stay, and you can undo this.'}
                 {/* A theme updated in App settings left them on its older release (#4997): what they lack until then. */}
                 {!!otherRelease?.updatable.length &&
-                  ` Until then, ${otherRelease.updatable.length === updates.length ? 'their sections' : `the sections of ${namesText(otherRelease.updatable.map((u) => withTheme(u)))}`} don’t offer copy editing or outlines, since they come from another release of their theme than the one installed.`}
+                  ` Until then, ${otherRelease.updatable.length === updates.length ? (updates.length === 1 ? 'its sections' : 'their sections') : `the sections of ${namesText(otherRelease.updatable.map((u) => withTheme(u)))}`} don’t offer copy editing or outlines, since they come from another release of their theme than the one installed.`}
                 {/* Held by the files changed in two places, with the way to them. */}
                 {!!snap.conflicts.length && !readOnly && (
                   <span className="health-hint">
@@ -1673,6 +1689,54 @@ export function HealthModal() {
                   </span>
                 )}
               </HealthRow>
+            )}
+            {/* Each update with what it changes (#5358), to take on its own: a long list a batch at a time. */}
+            {updates.slice(0, batches.limit('u')).map((u, i) => {
+              const lines = themeUpdateLines(u.changes);
+              return (
+                <HealthRow
+                  key={u.id}
+                  item={`update:${u.id}`}
+                  tone="quiet"
+                  icon={<RefreshCw />}
+                  actions={
+                    readOnly ? undefined : (
+                      <button
+                        className={`btn btn-sm${busy === `theme:${u.id}` ? ' running' : ''}`}
+                        aria-label={`Update ${withTheme(u)}`}
+                        aria-disabled={!!busy || undefined}
+                        disabled={!!snap.conflicts.length}
+                        onClick={() => !busy && void updateTheme(u, i)}
+                      >
+                        {busy === `theme:${u.id}` && <Spinner decorative />}
+                        Update
+                      </button>
+                    )
+                  }
+                >
+                  <strong>{withTheme(u)}</strong>
+                  {lines.length === 1 ? (
+                    <span className="health-hint">{lines[0]}</span>
+                  ) : (
+                    <ul className="health-hint health-changes">
+                      {lines.map((line, k) => (
+                        <li key={k}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </HealthRow>
+              );
+            })}
+            {updates.length > batches.limit('u') && (
+              <ShowMore
+                label="Show more updates"
+                shown={batches.limit('u')}
+                total={updates.length}
+                onMore={() => {
+                  const next = updates[batches.limit('u')].id;
+                  batches.more('u', () => bodyRef.current?.querySelector<HTMLElement>(`[data-item="update:${CSS.escape(next)}"]`));
+                }}
+              />
             )}
             {stranded.length > 0 && (
               // Never lost without a word (#4997): the update can't bring these onto the release installed.

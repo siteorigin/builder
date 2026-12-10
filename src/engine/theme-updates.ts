@@ -28,6 +28,7 @@ import { normalizeConnection } from '@shared/collection-rows';
 import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { inheritedValues } from './inherited-values';
+import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-changes';
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
@@ -144,8 +145,21 @@ function itemStyleConflicts(
 }
 
 export interface ThemeUpdates {
-  /** Installed definitions that can safely take the theme's current version. */
-  available: Array<{ id: string; name: string }>;
+  /**
+   * Installed definitions that can safely take the theme's current version, each with what taking it changes (#5358),
+   * from the same version the checks passed, so Project health describes exactly the update it applies.
+   */
+  available: Array<{
+    id: string;
+    name: string;
+    /**
+     * The installed version and the one it would take, as definitionHash has them: theme.refresh's `expected` names
+     * both, so an update is taken only as it was described.
+     */
+    from: string;
+    to: string;
+    changes: ThemeUpdatePreview;
+  }>;
   /**
    * Definitions whose installed theme version differs that stay as they are, and why. `newer` marks one placed from a
    * later release than the theme installed now: the theme's copy is older, never an update.
@@ -373,6 +387,12 @@ function catalogueText(def: ComponentDefinition): string {
   if (t === undefined) catalogueTexts.set(def, (t = JSON.stringify(def)));
   return t;
 }
+const catalogueHashes = new WeakMap<ComponentDefinition, string>();
+function catalogueHash(def: ComponentDefinition): string {
+  let h = catalogueHashes.get(def);
+  if (h === undefined) catalogueHashes.set(def, (h = definitionHash(def)));
+  return h;
+}
 
 /**
  * The current version of an installed theme definition, from the release it came from (its provenance's pack), and
@@ -417,7 +437,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
     // Before any other reason, so the theme's older copy is never described as a newer version.
     const placedVersion: unknown = state.themeLock.components[def.id]?.version;
     const installed = release.get(def.id)!;
-    if (typeof placedVersion === 'string' && PACK_VERSION_RE.test(placedVersion) && comparePackVersions(placedVersion, installed.version) > 0) {
+    if (
+      typeof placedVersion === 'string' &&
+      PACK_VERSION_RE.test(placedVersion) &&
+      comparePackVersions(placedVersion, installed.version) > 0
+    ) {
       out.kept.push({
         id: def.id,
         name: def.name,
@@ -426,7 +450,8 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       });
       continue;
     }
-    if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
+    const from = definitionHash(def);
+    if (state.themeLock.components[def.id]?.hash !== from) {
       keep('Its stored definition was changed outside the theme.');
       continue;
     }
@@ -444,15 +469,32 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep('It is part of a nested theme component, so it can only change together with the others.');
       continue;
     }
-    const plan = keptValues(state, def, next);
-    const placed = new Map(plan.map((p) => [p.node, p.after]));
-    const conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
-    if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
+    // What the newer version keeps and adds, read from a release whose settings a pack's manifest checks only in part:
+    // one Project health can't read is held, never taken unseen (#5358), and the rest are offered as ever. A reason
+    // found before that is said as it is.
+    const unreadable = 'What its theme’s newer version changes could not be read.';
+    let conflicts: string[];
+    try {
+      const plan = keptValues(state, def, next);
+      const placed = new Map(plan.map((p) => [p.node, p.after]));
+      conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
+      if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
+    } catch {
+      keep(unreadable);
+      continue;
+    }
     if (conflicts.length) {
       keep(conflicts.join(' '));
       continue;
     }
-    out.available.push({ id: def.id, name: def.name });
+    let changes: ThemeUpdatePreview;
+    try {
+      changes = themeUpdatePreview(def, next);
+    } catch {
+      keep(unreadable);
+      continue;
+    }
+    out.available.push({ id: def.id, name: def.name, from, to: catalogueHash(next), changes });
   }
   return out;
 }
@@ -461,13 +503,25 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
 export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { updated: string[]; kept: ThemeUpdates['kept'] } {
   const theme = getTheme(state.site.themeId);
   const updates = themeUpdates(state);
-  const ready = new Set(updates.available.map((u) => u.id));
-  for (const id of op.definitionIds ?? []) {
+  const ready = new Map(updates.available.map((u) => [u.id, u]));
+  // The updates named, or with `expected` alone, those it names: never one nobody was shown.
+  const asked = op.definitionIds ?? (op.expected ? Object.keys(op.expected) : undefined);
+  for (const id of asked ?? []) {
     if (ready.has(id)) continue;
     const held = updates.kept.find((k) => k.id === id);
     fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : `"${id}" has no theme update.`);
   }
-  const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
+  const targets = asked ? [...new Set(asked)] : [...ready.keys()];
+  // Each as it was described before it was chosen (Project health's list): a theme installed or reloaded since, or the
+  // installed copy changed on disk, makes it another update, which is shown again rather than taken unseen.
+  if (op.expected)
+    for (const id of targets) {
+      const want = Object.hasOwn(op.expected, id) ? op.expected[id] : undefined;
+      const now = ready.get(id)!;
+      if (!want) fail(`"${now.name}" was not among the updates listed.`);
+      if (want.from !== now.from || want.to !== now.to)
+        fail(`"${now.name}" has changed since its update was listed. Look at what the update changes again before taking it.`);
+    }
   for (const id of targets) {
     const { pack, next } = themeVersionOf(state.components[id])!;
     // Placements keep what they show from the installed version where the new one's defaults differ.

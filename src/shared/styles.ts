@@ -1303,6 +1303,12 @@ export const STYLE_PROPS: StylePropDef[] = [
 
 export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(STYLE_PROPS.map((p) => [p.id, p]));
 
+/** The Inspector's own names for style controls whose shared label would repeat their group's heading. */
+export const STYLE_CONTROL_LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size', customCss: 'Extra CSS' };
+/** A style control as the Inspector names it: its own name, else the shared label, else its ID. */
+export const styleControlLabel = (id: string): string =>
+  Object.hasOwn(STYLE_CONTROL_LABELS, id) ? STYLE_CONTROL_LABELS[id] : Object.hasOwn(STYLE_PROP_MAP, id) ? STYLE_PROP_MAP[id].label : id;
+
 /**
  * Appearance a state never changes: a clip shape changes where the element can be hovered or pressed, so a shape set on
  * hover could take the pointer off it and flicker, and it can cut away a focus ring.

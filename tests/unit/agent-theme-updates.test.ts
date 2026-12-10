@@ -20,7 +20,8 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { describeSelection, projectSummary } from '@agent/context';
-import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
+import { themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
+import { themeUpdateChanges } from '@engine/theme-update-changes';
 import { releasedSource, themeDesignReference } from '@agent/theme-design-reference';
 import { describeOps } from '@agent/report';
 import { ProjectSession } from '../../src/main/project/session';
@@ -287,7 +288,16 @@ describe('update_theme_component', () => {
     const out = await tool(h, 'update_theme_component', { definitionId: HEADER });
     expect(out.ok).toBe(true);
     expect(out.mutated).toBe(true);
-    expect(applied).toEqual([[{ type: 'theme.refresh', definitionIds: [HEADER] }]]);
+    // At the versions it read: a theme reloaded meanwhile is refused rather than taken with another version's additions.
+    expect(applied).toEqual([
+      [
+        {
+          type: 'theme.refresh',
+          definitionIds: [HEADER],
+          expected: { [HEADER]: { from: definitionHash(s.components[HEADER]), to: definitionHash(current(HEADER)) } }
+        }
+      ]
+    ]);
     expect((out.content as unknown as { component: { properties: Record<string, unknown> } }).component.properties.ctaStyle).toBeTruthy();
     expect(definitionHash(now().components[HEADER])).toBe(definitionHash(current(HEADER)));
     // Only the header: the hero the request did not need stays as it was.
@@ -337,6 +347,34 @@ describe('update_theme_component', () => {
     s.themeLock.components[code.id].version = `${major}.${minor}.${patch + 1}`;
     expect(note(s)).toContain('comes from a newer release of the theme than the one installed now');
     expect(note(s)).not.toContain('an older version');
+  });
+
+  it('takes no other version than the one it read, when a theme is reloaded as it applies', async () => {
+    const s = beforeActionStyle({ hero: true });
+    const { h, applied, now } = host(s);
+    // A newer Foundation lands between the tool reading the header and its update applying.
+    const apply = h.apply;
+    h.apply = (...args) => {
+      const foundation = getTheme('foundation');
+      registerPacks([
+        ...listThemes().filter((p) => p.id !== 'foundation'),
+        {
+          ...foundation,
+          version: '9.0.0',
+          components: foundation.components.map((c) => (c.id === HEADER ? { ...c, description: `${c.description} Newer.` } : c))
+        }
+      ]);
+      return apply(...args);
+    };
+    try {
+      const out = await tool(h, 'update_theme_component', { definitionId: HEADER });
+      expect(out.ok).toBe(false);
+      expect(JSON.stringify(out.content)).toMatch(/has changed since its update was listed/);
+      expect(applied).toEqual([]);
+      expect(definitionHash(now().components[HEADER])).toBe(definitionHash(s.components[HEADER]));
+    } finally {
+      await restorePacks();
+    }
   });
 
   it('refuses a component with no newer version, and a raw or bulk theme.refresh', async () => {
