@@ -617,6 +617,14 @@ function isHtmlCell(t: string): boolean {
   return HTML_START.test(t.slice(i, i + 16));
 }
 
+/** The site's indexes and entries by their addresses, worked out once for each state a file's links are read against. */
+const addressTables = new WeakMap<object, { indexes: Record<string, string>; routes: ReturnType<typeof linkRoutes> }>();
+function siteAddresses(state: ProjectState) {
+  let found = addressTables.get(state);
+  if (!found) addressTables.set(state, (found = { indexes: collectionIndexRoutes(state), routes: linkRoutes(state) }));
+  return found;
+}
+
 /**
  * A cell of HTML as a field's formatted text (#5394), read as an imported post's HTML is (shared/html-reader.ts): its
  * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, and what a field's
@@ -625,13 +633,12 @@ function isHtmlCell(t: string): boolean {
  * keeps its words.
  */
 function htmlCellText(state: ProjectState, html: string): RichText {
-  let indexes: Record<string, string> | undefined;
-  let routes: ReturnType<typeof linkRoutes> | undefined;
   const link = (href: string, newTab: boolean, rel: string[]): LinkValue | null => {
     const t = href.trim();
     if (/^(?:https?|mailto|tel):/i.test(t)) return linkFromTarget(t, state.pages, newTab, rel);
     if (!t.startsWith('/') || t.startsWith('//')) return null;
-    return linkFromTarget(t, state.pages, newTab, rel, (indexes ??= collectionIndexRoutes(state)), (routes ??= linkRoutes(state)));
+    const { indexes, routes } = siteAddresses(state);
+    return linkFromTarget(t, state.pages, newTab, rel, indexes, routes);
   };
   return withoutArticleForms(htmlToRichText(html, { image: () => null, link }));
 }
@@ -646,7 +653,9 @@ function pictureAddress(cell: unknown): string {
   const shown = `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
   if (s.length > MAX_PICTURE_ADDRESS)
     return refuse(`the address is longer than ${MAX_PICTURE_ADDRESS.toLocaleString('en')} characters, the most a picture’s can be`);
-  if ((s.match(/https?:\/\//gi) ?? []).length > 1) return refuse('it gives more than one address, and the field holds one picture');
+  // Several addresses in a row, as a gallery's cell lists them: an address inside another's query is still one.
+  if (s.split(/[\s,;|]+/).filter((p) => /^https?:\/\//i.test(p)).length > 1)
+    return refuse('it gives more than one address, and the field holds one picture');
   if (/[\s\u0000-\u001f\u007f]/.test(s)) return refuse(`${shown} is not a web address: it has spaces in it`);
   let u: URL;
   try {

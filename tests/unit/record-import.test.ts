@@ -1793,7 +1793,8 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       ['D', 'd', '', 'http://localhost:8080/d.png'],
       ['E', 'e', '', 'http://192.168.1.20/e.png'],
       ['F', 'f', '', 'https://example.com/f.jpg; https://example.com/g.jpg'],
-      ['G', 'g', '', 'https://nas/g.png']
+      ['G', 'g', '', 'https://nas/g.png'],
+      ['H', 'h', '', 'https://images.example.com/fit?src=https://cdn.example.com/h.jpg']
     ]);
     expect(p.problems).toEqual([
       'Row 2, photo: “not an address” is not a web address: it has spaces in it.',
@@ -1805,6 +1806,8 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       'Row 8, photo: “https://nas/g.png” is on this computer or a private network, which pictures are never downloaded from.'
     ]);
     expect(p.columnProblems[3]).toBe(7);
+    // An address inside another's query is one address.
+    expect(p.problems.some((m) => m.startsWith('Row 9'))).toBe(false);
     const json = planRecordImport(
       s,
       'courses',
