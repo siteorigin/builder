@@ -423,8 +423,10 @@ try {
 
   step('thread A reopened from the history: its own turns, and none of B’s');
   const bIds = new Set((await shown()).messages.map((m) => m.messageId));
-  await click('button', 'Earlier conversations');
-  await click('menuitemradio', 'What does the hero heading say?', { exact: false });
+  await click('button', 'Conversations and branches');
+  // The switcher reads the list before it shows the rows.
+  const rowA = await ok('ui.waitFor', { role: 'treeitem', name: 'What does the hero heading say?', exact: false, scope: 'editor' });
+  await ok('ui.click', { target: { ref: rowA.node.ref } });
   const reopened = await eventually(async () => {
     const s = await shown();
     assert.equal(s.conversationId, threadA);

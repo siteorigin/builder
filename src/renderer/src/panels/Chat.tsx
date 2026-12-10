@@ -10,11 +10,9 @@ import {
   Clock,
   Columns3,
   Component,
-  Copy,
   Cpu,
   FileText,
   Globe,
-  History,
   ImagePlus,
   Info,
   KeyRound,
@@ -26,12 +24,10 @@ import {
   Paperclip,
   Pencil,
   Plus,
-  Search,
   Settings2,
   Shuffle,
   Sparkles,
   Square,
-  Trash2,
   TriangleAlert
 } from 'lucide-react';
 import {
@@ -46,7 +42,6 @@ import {
   type ChatMessage,
   type ConversationSummary,
   type ProviderId,
-  type RunState,
   type SteerResult
 } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
@@ -107,7 +102,6 @@ import {
   moveTextFiles,
   screenshotsFor,
   textFilesFor,
-  unsentDrafts,
   withDraft,
   withImages,
   withScreenshots,
@@ -238,7 +232,7 @@ import {
   type ShownMention
 } from '../lib/chatMentions';
 import { ChipList, ChipValue, CodePreview, type ChipAnchor, type ChipRow } from './chat/ChipPopover';
-import { MAX_MENTIONS, messageMentions, plainMentions } from '@shared/chat-mentions';
+import { MAX_MENTIONS, messageMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
 import { DisclosureMark, openDialogs, Spinner, useMenu, type MenuItem } from '../components/ui';
@@ -257,7 +251,7 @@ import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
-import { activityHint, activityPhrase, queuedLabel, runLabel } from '../lib/conversations';
+import { queuedLabel } from '../lib/conversations';
 import { clearHistoryDetails, designsLost } from '../lib/conversation-edits';
 import {
   type TurnActions,
@@ -319,13 +313,6 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   const { [key]: _gone, ...rest } = record;
   return rest;
 }
-
-/** Every request's thread, status and place in line (#5169): the history menu that labels them closes when one changes. */
-const threadRunsKey = (runs: Record<string, RunState>) =>
-  Object.values(runs)
-    .map((r) => `${r.conversationId}:${r.status}:${r.position ?? ''}`)
-    .sort()
-    .join(' ');
 
 /** Some request is admitted, going or waiting its turn: clearing the history waits for every one. */
 const aiAdmitted = () => {
@@ -501,7 +488,6 @@ export function Chat() {
   // Scrolled back far enough that the latest turn is out of sight: offer the way back.
   const [away, setAway] = useState(false);
   const frozenScope = useRef<{ run: string | null; text: string; from: string }>({ run: null, text: '', from: '' });
-  const menu = useMenu();
   const attachMenu = useMenu();
   const scopeMenu = useMenu();
   const modeMenu = useMenu();
@@ -615,7 +601,8 @@ export function Chat() {
   }, []);
   /**
    * Ctrl+Tab and Ctrl+Shift+Tab with focus anywhere in the AI column open the next or previous conversation in the order
-   * the history menu lists them (#4546): each section, then the rest, pinned ones first, archived ones passed over.
+   * the conversation switcher lists them (#4546, #5430): each section, then the rest, pinned ones first, archived ones
+   * passed over.
    * Pressed again before it shows, it goes on from the one asked for.
    */
   // Presses run one after another, each once the conversation the one before opened shows, so each steps from the
@@ -1001,7 +988,7 @@ export function Chat() {
   // Work that has been undone is not continued from (its card offers a fresh attempt instead): History says which.
   const resumable = running ? undefined : resumableId(msgs, history);
   const retryable = running ? undefined : retryableId(msgs);
-  // The title Earlier conversations lists it by: the author's name for it, or its first request cut at a word.
+  // The title the conversation switcher lists it by: the author's name for it, or its first request cut at a word.
   const title = conversation && (msgs.length || conversation.named) ? storedTitle(conversation) : NEW_CONVERSATION;
 
   /** The reader is scrolling the log themselves, or just was. */
@@ -3735,15 +3722,6 @@ export function Chat() {
   useEffect(() => {
     if (managing && managing.opening !== snap.workspaceKey) setManaging(null);
   }, [managing, snap.workspaceKey]);
-  // The history menu labels the running conversation as it was when opened, so it closes when that changes.
-  const historyRun = useRef<string | null>(null);
-  const runKey = useStore((s) => threadRunsKey(s.aiRuns ?? {}));
-  useEffect(() => {
-    if (historyRun.current !== null && historyRun.current !== runKey) {
-      historyRun.current = null;
-      menu.close();
-    }
-  }, [runKey]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The conversation open now, copied as Markdown (#4541): what was asked and answered in order, attachments by name. */
   const copyChat = (): Promise<boolean> => {
     const c = getState().conversation;
@@ -3766,134 +3744,72 @@ export function Chat() {
         () => (toast('Could not copy the conversation. Try again.', 'error'), false)
       );
   };
+  /**
+   * A message left unsent in a new conversation that was never saved (`draftId`), offered back by the switcher (#5430),
+   * picked up in a new conversation of its own with everything attached to it and the model it was to go to.
+   */
+  const recoverDraft = (draftId: string) =>
+    show(
+      api.ai.newConversation(),
+      (c) => (
+        moveWidened(draftId, c.id),
+        {
+          chatDrafts: moveDraft(getState().chatDrafts, draftId, c.id),
+          chatImages: moveImages(getState().chatImages, draftId, c.id),
+          chatTextFiles: moveTextFiles(getState().chatTextFiles, draftId, c.id),
+          chatScreenshots: moveScreenshots(getState().chatScreenshots, draftId, c.id),
+          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, draftId, c.id),
+          chatModels: carryPick(getState().chatModels, draftId, c.id)
+        }
+      )
+    );
   /** A Clear history being asked about, as main reads what it would lose (#5429). */
   const askingClear = useRef(false);
-  const openHistory = async (el: HTMLElement) => {
-    // After any save of the organization a manager closed with: the list says how it ended.
-    await afterOrganizing();
-    const listed = await api.ai.conversations().catch((e: Error) => {
-      if (stillOpen()) toast(errorText(e) || 'Could not list the earlier conversations.', 'error');
-      return null;
-    });
-    if (!stillOpen()) return;
-    // What main says has something new to read (#5169), which this window may never have heard end.
-    if (listed) noteUnread(listed.list);
-    // A list that could not be read still leaves the conversation open now to copy.
-    const list = listed?.list ?? [];
-    if (!listed && !getState().conversation?.messages.length) return;
-    // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    // Without the list, which drafts belong to saved conversations is unknown: none is offered.
-    const unsent = !listed
-      ? []
-      : unsentDrafts(
-          getState().chatDrafts,
-          list.map((c) => c.id),
-          getState().conversation?.id,
-          getState().chatImages,
-          getState().chatTextFiles,
-          getState().chatCopiedComponent,
-          getState().chatScreenshots
-        );
-    // The conversation open now, as it is at the moment of the copy: a reply still arriving is copied as far as it has come.
-    const current = getState().conversation;
-    const copyable = !!current?.messages.length;
-    if (!list.length && !unsent.length && !copyable) return toast('No earlier conversations yet.', 'info');
-    const now = new Date();
-    const sectioned = !!listed?.organization.sections.length;
-    const shownGroups = listed
-      ? arrange(list, listed.organization, {}, new Set(Object.keys(getState().chatUnread))).filter((g) => g.rows.length)
-      : [];
-    historyRun.current = threadRunsKey(getState().aiRuns ?? {});
-    menu.openAt(
-      el,
-      [
-        ...(unsent.length
-          ? [
-              { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({
-                label:
-                  plainMentions(d.text).trim().split('\n')[0].slice(0, 60) ||
-                  `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`,
-                hint: d.images ? `Draft with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
-                onSelect: () =>
-                  show(
-                    api.ai.newConversation(),
-                    (c) => (
-                      moveWidened(d.id, c.id),
-                      {
-                        chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id),
-                        chatImages: moveImages(getState().chatImages, d.id, c.id),
-                        chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id),
-                        chatScreenshots: moveScreenshots(getState().chatScreenshots, d.id, c.id),
-                        chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, d.id, c.id),
-                        chatModels: carryPick(getState().chatModels, d.id, c.id)
-                      }
-                    )
-                  )
-              }))
-            ]
-          : []),
-        // As the manager lists them (#4546): each section, then the rest; pinned ones first, archived ones left out.
-        // Without sections, by their latest activity, so a conversation continued today is near the top.
-        ...shownGroups.flatMap((g) => [
-          { heading: sectioned ? g.name : 'Recent conversations' },
-          ...g.rows.map(({ c, pinned, unread }) => {
-            // A request at work says so first, then whether it has something new or is pinned, then when it was last
-            // active, in words.
-            const thread = Object.values(getState().aiRuns ?? {}).find((r) => r.conversationId === c.id);
-            const run = thread ? runLabel(c.id, thread) : null;
-            const notes = [run, unread && c.id !== conversation?.id && 'Unread', pinned && 'Pinned'].filter(Boolean);
-            return {
-              label: c.title,
-              hint: notes.length ? `${notes.join(', ')}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
-              checked: c.id === conversation?.id,
-              onSelect: () => show(afterEditsOpen(c.id))
-            };
-          })
-        ]),
-        ...(list.length || unsent.length ? [{ separator: true }] : []),
-        ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => void copyChat() }] : []),
-        ...(list.length
-          ? [
-              {
-                label: 'Find, rename or delete…',
-                icon: <Search />,
-                onSelect: () => stillOpen() && listed && setManaging({ opening, listing: listed })
-              }
-            ]
-          : []),
-        // Unsent drafts belong to the conversations being removed, so they go with them.
-        // A request saves its own thread when it ends, which would bring a cleared conversation back.
-        {
-          label: 'Clear history…',
-          icon: <Trash2 />,
-          danger: true,
-          disabled: aiAdmitted(),
-          ...(aiAdmitted() ? { description: 'Available when the AI finishes.' } : {}),
-          // The designs that go with them are read from main as it is asked (#5429): each conversation's that isn't on
-          // the canvas can't be reopened once it goes. Pressed again meanwhile, it asks nothing more.
-          onSelect: () => {
-            if (askingClear.current) return;
-            askingClear.current = true;
-            void designsLost(null, opening)
-              .then((lost) =>
-                !stillOpen() || aiAdmitted()
-                  ? undefined
-                  : confirmDialog({
-                      title: 'Clear AI conversation history?',
-                      body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
-                      details: [...clearHistoryDetails(lost), { kind: 'final', text: 'Deleted conversations can’t be brought back.' }],
-                      confirmLabel: 'Clear history',
-                      tone: 'danger',
-                      icon: 'delete'
-                    }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory(lost))
-              )
-              .finally(() => (askingClear.current = false));
-          }
-        }
-      ],
-      'Conversations'
-    );
+  /**
+   * Clear history (the switcher's More actions): every conversation of the project goes, once the author says so.
+   * Unsent drafts belong to the conversations being removed, so they go with them. A request saves its own thread when
+   * it ends, which would bring a cleared conversation back, so it waits for every request to end.
+   */
+  const askClearHistory = (opener?: HTMLElement | null) => {
+    // The designs that go with them are read from main as it is asked (#5429): each conversation's that isn't on the
+    // canvas can't be reopened once it goes. Chosen again meanwhile, it asks nothing more.
+    if (askingClear.current) return;
+    askingClear.current = true;
+    const held = () => !stillOpen() || !!getState().snapshot?.readOnly || aiAdmitted() || sendingNow.current;
+    // A key that would act (Enter, Space, Escape) pressed before the question is up, where the keyboard is left by the
+    // menu it was chosen from (the switcher's title, or nothing yet), answers it as its safe choice would, as the question
+    // itself takes such a key: nothing is cleared, and the title does not open the switcher behind the question. A key
+    // anywhere else (another control, the message box) goes on as pressed.
+    let answered = false;
+    const early = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (
+        !['Enter', ' ', 'Escape'].includes(e.key) ||
+        !(t === document.body || t === document.documentElement || (!!opener && t === opener))
+      )
+        return;
+      answered = true;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', early, true);
+    const stopEarly = () => window.removeEventListener('keydown', early, true);
+    void designsLost(null, opening)
+      .then((lost) =>
+        (stopEarly(), answered || held())
+          ? undefined
+          : confirmDialog({
+              title: 'Clear AI conversation history?',
+              body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
+              details: [...clearHistoryDetails(lost), { kind: 'final', text: 'Deleted conversations can’t be brought back.' }],
+              confirmLabel: 'Clear history',
+              tone: 'danger',
+              icon: 'delete',
+              // Back to the switcher's title, which has the keyboard by then or is about to.
+              opener
+            }).then((ok) => ok === true && !held() && clearHistory(lost))
+      )
+      .finally(() => (stopEarly(), (askingClear.current = false)));
   };
 
   // A sent comment pin's Show in chat (#4548): its turn, once the conversation it was sent in shows with it. The message
@@ -4069,7 +3985,7 @@ export function Chat() {
 
   /**
    * `/clear` typed in the composer (#1356): once confirmed, the same new conversation as the New conversation button,
-   * with the earlier one kept under Earlier conversations. When the button would not start one, or a request is still
+   * with the earlier one kept in the conversation switcher. When the button would not start one, or a request is still
    * running, the chat says why and the text stays in the box.
    */
   const composerNow = useRef({ configured, clearingHistory, sending });
@@ -4097,7 +4013,7 @@ export function Chat() {
         title: 'Start a new conversation?',
         body: 'The chat is cleared so the AI starts fresh, without this conversation’s messages.',
         details: [
-          { kind: 'keep', text: 'This conversation stays under Earlier conversations.' },
+          { kind: 'keep', text: 'This conversation stays in the conversation list.' },
           { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' }
         ],
         confirmLabel: 'Clear chat'
@@ -4403,7 +4319,7 @@ export function Chat() {
           return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
         })()
       : null;
-  // Opening another conversation waits, as Earlier conversations does, for Clear history and a message being sent: it
+  // Opening another conversation, or picking up an unsent draft, waits for Clear history and a message being sent: it
   // is sent from this one (#5173).
   const switchBlocked = clearingHistory
     ? 'The conversation history is being cleared.'
@@ -4444,26 +4360,29 @@ export function Chat() {
                       ? 'This conversation is new already.'
                       : null
             }
+            canCopy={msgs.length > 0}
+            clearBlocked={
+              // Main deletes nothing in a project open read-only here: the question would say otherwise.
+              snap.readOnly
+                ? 'This project is open read-only here.'
+                : clearingHistory
+                  ? 'The conversation history is being cleared.'
+                  : sending
+                    ? 'Your message is still being sent.'
+                    : anyRun
+                      ? 'Available when the AI finishes.'
+                      : null
+            }
             onPick={(id) => show(afterEditsOpen(id))}
+            onRecoverDraft={recoverDraft}
             onFork={() => void forkFrom({})}
             onNew={() => show(api.ai.newConversation())}
             manageBlocked={switchBlocked}
             onManage={manageConversations}
+            onCopyChat={() => void copyChat()}
+            onClearHistory={askClearHistory}
             onHandOff={(c, list) => handOff(c, list)}
           />
-          {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear
-              history. A request goes on in its own thread meanwhile. */}
-          <Tooltip label="Earlier conversations">
-            <button
-              className="icon-btn sm"
-              aria-label="Earlier conversations"
-              {...menu.triggerProps()}
-              onClick={(e) => void openHistory(e.currentTarget)}
-              disabled={clearingHistory || sending || !conversation}
-            >
-              <History />
-            </button>
-          </Tooltip>
           {/* Design Variations (#5175), once the conversation's family has branches to compare: pressed while it shows. */}
           {(branched || comparing) && (
             <Tooltip
@@ -5985,7 +5904,6 @@ export function Chat() {
           )}
         </div>
       )}
-      {menu.node}
       {attachMenu.node}
       {scopeMenu.node}
       {modeMenu.node}

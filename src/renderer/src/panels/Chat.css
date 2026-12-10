@@ -210,6 +210,29 @@
     min-height: 0;
     overflow-y: auto;
   }
+  /* A section of the author's, or the messages not sent yet (#5430): named over its rows, as the manager names it. */
+  .branch-group + .branch-group,
+  .branch-group + [role='tree'] {
+    margin-top: 4px;
+  }
+  .branch-group-head {
+    margin: 0;
+    padding: 6px 8px 2px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  /* A draft offered back is a row like a conversation's, as a button. */
+  .branch-draft {
+    width: 100%;
+    padding-inline-start: 2px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    color: inherit;
+  }
   .branch-row {
     display: flex;
     align-items: flex-start;
@@ -328,6 +351,31 @@
   .branch-kids {
     flex: none;
     gap: 2px;
+  }
+  .branch-pinned {
+    flex: none;
+    display: inline-flex;
+    color: var(--text-3);
+  }
+  .branch-pinned svg {
+    width: 11px;
+    height: 11px;
+  }
+  /* When it was last active, at the row's end on the title's first line, so conversations named alike can be told
+     apart. */
+  .branch-when {
+    flex: none;
+    align-self: flex-start;
+    margin-inline-start: auto;
+    padding-inline-start: 4px;
+    font-size: 11px;
+    line-height: calc(12px * 1.4);
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .branch-row.current .branch-when,
+  .branch-row.current .branch-pinned {
+    color: var(--text-2);
   }
   .branch-kids svg {
     width: 10px;
@@ -3422,41 +3470,6 @@
     flex: none;
     margin-inline-start: -1px;
   }
-  /* The history menu: up to two lines per title, so similar conversations and drafts stay distinguishable; the day sits
-     on the first line. Titles wrap, which the menu's one-line rule would otherwise prevent. */
-  .menu[aria-label='Conversations'] {
-    width: 300px;
-  }
-  .menu[aria-label='Conversations'] .menu-item:is([role='menuitemradio'], :has(.hint)) {
-    height: auto;
-    min-height: 30px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    align-items: flex-start;
-    line-height: 18px;
-  }
-  .menu[aria-label='Conversations'] .menu-item[role='menuitemradio'] .check {
-    height: 18px;
-    display: grid;
-    place-items: center;
-  }
-  .menu[aria-label='Conversations'] .menu-item .grow:not(.menu-text) {
-    min-width: 0;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  /* A row with a reason under its label (a disabled Clear history) keeps the menu's own two-line layout. */
-  .menu[aria-label='Conversations'] .menu-item .menu-text {
-    display: flex;
-  }
-  .menu[aria-label='Conversations'] .menu-item .hint {
-    flex: none;
-  }
-
   /* Focused, the box's own edge becomes the house ring: one 2px line in the focus colour, not a ring around a border. */
   .composer:has(textarea:focus),
   .composer:has(textarea:focus):hover {

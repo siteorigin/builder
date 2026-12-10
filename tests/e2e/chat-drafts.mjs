@@ -32,10 +32,12 @@ const type = async (text) => {
   await message().fill(text);
   await composerIs(text);
 };
-/** Pick an entry in the Earlier conversations menu. */
+/** Pick a conversation, or a draft not sent yet, in the conversation switcher. */
+const switcher = () => win.getByRole('dialog', { name: 'Conversations and branches' });
+const entries = () => switcher().locator('[role="treeitem"], [data-unsent-draft]');
 const pick = async (name) => {
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.locator('.menu [role^="menuitem"]', { hasText: name }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  await entries().filter({ hasText: name }).click();
 };
 const workspace = (dir) => {
   const f = join(dir, '.siteorigin', 'workspace.json');
@@ -116,10 +118,11 @@ await pick('Write a calmer About page');
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
 await composerIs('Write a calmer About page');
 // Picked up, it is the open conversation's draft, no longer one waiting in the list.
-await win.getByRole('button', { name: 'Earlier conversations' }).click();
-await win.locator('.menu [role^="menuitem"]', { hasText: 'Add a photo to the home page' }).waitFor();
-assert.equal(await win.locator('.menu [role^="menuitem"]', { hasText: 'Write a calmer About page' }).count(), 0);
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+await entries().filter({ hasText: 'Add a photo to the home page' }).waitFor();
+assert.equal(await switcher().locator('[data-unsent-draft]').count(), 0);
 await win.keyboard.press('Escape');
+await switcher().waitFor({ state: 'detached' });
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
 

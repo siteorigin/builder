@@ -5843,6 +5843,11 @@ export interface ConfirmRequest {
   /** Names a question its asker may take back unanswered (withdrawConfirm), once it no longer needs an answer. */
   key?: string;
   /**
+   * What focus goes back to once it is answered, named by an asker whose control has gone by the time the question
+   * opens (a menu's item, its menu closed while main was read): otherwise whatever has focus as it opens.
+   */
+  opener?: HTMLElement | null;
+  /**
    * A choice to make with the answer, as a checkbox under the details, unticked each time: its label. Keeping the answer
    * (#4623), or archiving the other variations with a promoted one (#5435). Asked with confirmRemembering, which says
    * whether it was ticked when the question was confirmed.

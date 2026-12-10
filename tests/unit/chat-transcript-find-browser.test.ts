@@ -302,10 +302,19 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     ).toBe('STRONG');
   });
 
-  it('copies the conversation as Markdown from the header menu', async () => {
+  /** The conversation switcher's More actions (#5430), which holds Copy chat as Markdown. */
+  const moreActions = async () => {
+    await page.getByRole('button', { name: /Conversations and branches/ }).click();
+    await page.getByRole('button', { name: 'More actions' }).click();
+  };
+
+  it('copies the conversation as Markdown from the conversation switcher’s More actions', async () => {
     await open();
-    await page.getByRole('button', { name: 'Earlier conversations' }).click();
+    await moreActions();
     await page.getByRole('menuitem', { name: 'Copy chat as Markdown' }).click();
+    // The switcher is put away, and the keyboard is back on its title.
+    await page.getByRole('dialog', { name: 'Conversations and branches' }).waitFor({ state: 'detached' });
+    await expect.poll(() => page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
     await expect.poll(() => page.evaluate<number>('window.copied.length')).toBe(1);
     const md = await page.evaluate<string>('window.copied[0]');
     expect(
@@ -360,7 +369,8 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
   it('still offers the copy when the earlier conversations cannot be listed', async () => {
     await open();
     await page.evaluate("window.rejectNext = 'ai.conversations'");
-    await page.getByRole('button', { name: 'Earlier conversations' }).click();
+    await moreActions();
+    expect(await page.locator('.branch-switcher [role="alert"]').count()).toBe(1);
     await page.getByRole('menuitem', { name: 'Copy chat as Markdown' }).click();
     await expect.poll(() => page.evaluate<number>('window.copied.length')).toBe(1);
   });

@@ -1,5 +1,5 @@
 /**
- * How Earlier conversations and the conversation manager word what they list (issue 235).
+ * How the conversation switcher and the conversation manager word what they list (issue 235).
  */
 import type { ConversationSummary } from '@shared/api';
 import type { ConversationMatch } from '@shared/conversations';

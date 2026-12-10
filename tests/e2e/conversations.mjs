@@ -53,14 +53,16 @@ const gateState = async (name) => (await observe({ after: latest })).script.gate
 const page = () => session.page;
 const saved = () => page().evaluate(() => window.builder.project.snapshot());
 const applied = async () => (await saved()).history.entries.filter((e) => e.applied).length;
-/** The saved conversations, as Earlier conversations lists them: newest activity first. */
+/** The saved conversations, as the conversation switcher lists them: newest activity first. */
 const listed = async () => (await page().evaluate(() => window.builder.ai.conversations())).list;
 
 const manager = () => page().getByRole('dialog', { name: 'AI conversations' });
 const row = (id) => manager().locator(`li[data-conversation-id="${id}"]`);
 const openManager = async () => {
-  await page().getByRole('button', { name: 'Earlier conversations' }).click();
-  await page().getByRole('menuitem', { name: 'Find, rename or delete…' }).click();
+  await page()
+    .getByRole('button', { name: /^Conversations and branches/ })
+    .click();
+  await page().getByRole('button', { name: 'Find, rename or delete…' }).click();
   await manager().waitFor();
 };
 
@@ -166,11 +168,17 @@ try {
       'the keeper, continued last, comes first'
     )
   );
-  await page().getByRole('button', { name: 'Earlier conversations' }).click();
-  const menuItems = page().locator('.menu [role="menuitemradio"]');
-  await menuItems.first().waitFor();
-  assert.equal(await menuItems.first().getAttribute('aria-checked'), 'true', 'the open conversation, first in the menu');
-  assert.match(await menuItems.first().innerText(), /\d{1,2}[:.]\d{2}/, 'today’s activity is a time of day, not just “Today”');
+  await page()
+    .getByRole('button', { name: /^Conversations and branches/ })
+    .click();
+  const rows = page().locator('.branch-switcher [role="treeitem"]');
+  await rows.first().waitFor();
+  assert.equal(await rows.first().getAttribute('aria-current'), 'true', 'the open conversation, first in the switcher');
+  assert.match(
+    await rows.first().locator('.branch-when').innerText(),
+    /\d{1,2}[:.]\d{2}/,
+    'today’s activity is a time of day, not just “Today”'
+  );
   await press('Escape');
 
   step('the keeper renamed in the manager; the chat shows its name');
