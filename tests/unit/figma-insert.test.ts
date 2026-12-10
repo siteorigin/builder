@@ -225,6 +225,31 @@ describe('Import from Figma', () => {
     expect(getState().slotTarget).toBe(slot);
   });
 
+  it('selects nothing once the author has gone to another view of the same collection’s layout while it saved', async () => {
+    const posts = applyOperations(session.state, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two' }
+    ]);
+    const dir = mkdtempSync(join(tmpdir(), 'so-figma-insert-'));
+    dirs.push(dir);
+    await session.close();
+    session = await ProjectSession.create(dir, posts.state);
+    setState({ templateMode: { collectionId: 'posts', entryId: 'en_one' }, selection: null });
+    refresh();
+    chosen = { ok: true, name: 'pricing.json', text: JSON.stringify(frame) };
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    const done = importFigma();
+    for (let i = 0; i < 5 && !applies; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(applies).toBe(1);
+    // The same collection, its entry shown changed: followChange reads only the collection.
+    setState({ templateMode: { collectionId: 'posts', entryId: 'en_two' } });
+    open();
+    expect(await done).toBeTruthy();
+    expect(getState().selection).toBeNull();
+  });
+
   it('says there is nowhere for a frame to go without opening the chooser', async () => {
     setState({ pageId: null });
     await importFigma();

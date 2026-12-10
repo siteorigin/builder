@@ -29,7 +29,12 @@ export async function importFigma(): Promise<string | undefined> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening) return;
   // Nowhere to put it: said before a file is chosen, rather than after.
-  if (!placeNow()) return void toast(FIGMA_NO_PLACE, 'info');
+  const first = placeNow();
+  if (!first) return void toast(FIGMA_NO_PLACE, 'info');
+  // A place that takes no container (a slot for text, or one that is full) says why before a file is chosen.
+  const snapNow = getState().snapshot;
+  const early = snapNow && placeRefusal(snapNow.state, first, { primitive: 'stack' });
+  if (early) return void toast(early, 'error');
   importing = true;
   try {
     const chosen = await api.dialogs
@@ -55,7 +60,9 @@ export async function importFigma(): Promise<string | undefined> {
     if (refused) return void toast(refused, 'error');
     const plan = figmaImportOps(json, at);
     if (!plan.ok) return void toast(plan.message, 'error');
-    // What the author picks, or where they go, while it is saved stays theirs (as a pattern's insert keeps it).
+    // What the author picks, or where they go, while it is saved stays theirs (as a pattern's insert keeps it), down to
+    // the collection layout and the entry it is shown on, which followChange reads only by collection.
+    const from = getState();
     const watch = followChange(opening);
     const done = await commitOps(
       plan.ops,
@@ -68,9 +75,10 @@ export async function importFigma(): Promise<string | undefined> {
     // Anything left out or changed stays said until it is read and dismissed.
     const changed = Object.values(notes).some((list) => list.length > 0);
     toast(figmaFeedback(plan), 'info', undoAction(done), changed);
-    if (!watch.still()) return done.entryId;
-    const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: plan.rootId };
     const now = getState();
+    const moved = now.pageId !== from.pageId || now.templateMode !== from.templateMode || now.definitionMode !== from.definitionMode;
+    if (!watch.still() || moved) return done.entryId;
+    const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: plan.rootId };
     if (now.mode === 'edit') markArrival(ref);
     setState({ selection: ref, ...placedPanel(now) });
     return done.entryId;

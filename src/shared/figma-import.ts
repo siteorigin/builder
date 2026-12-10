@@ -140,7 +140,7 @@ const px = (n: number) => `${Math.round(Math.min(MAX_LENGTH, Math.max(0, n)) * 1
 const channel = (v: unknown) => Math.round(Math.min(1, Math.max(0, num(v) ?? 0)) * 255);
 
 /** How opaque a paint shows: its own opacity times its color's alpha, from 0 to 1. */
-const alphaOf = (p: Paint) => Math.round(Math.min(1, Math.max(0, (num(p.color?.a) ?? 1) * (num(p.opacity) ?? 1))) * 1000) / 1000;
+const alphaOf = (p: Paint) => Math.min(1, Math.max(0, (num(p.color?.a) ?? 1) * (num(p.opacity) ?? 1)));
 
 /**
  * The topmost visible solid paint (Figma lists paints bottom first, as it does layers) as a CSS color, with the
@@ -153,7 +153,8 @@ function solidFill(fills: unknown): { color?: string; left: boolean } {
   if (!solid) return { left: visible.some((p) => p.type !== 'SOLID') };
   const c = solid.color!;
   const [r, g, b] = [channel(c.r), channel(c.g), channel(c.b)];
-  const alpha = alphaOf(solid);
+  // Written to three places, never as nothing for a paint that shows at all.
+  const alpha = Math.max(0.001, Math.round(alphaOf(solid) * 1000) / 1000);
   const hex = (v: number) => v.toString(16).padStart(2, '0');
   return {
     color: alpha >= 1 ? `#${hex(r)}${hex(g)}${hex(b)}` : `rgba(${r}, ${g}, ${b}, ${alpha})`,
