@@ -1087,8 +1087,10 @@ export abstract class ConversationStore {
       await this.queueFileChange(async () => {
         if (session.readOnly) throw new Error(session.readOnly.reason);
         if (this.deps.session() !== session) throw new Error('The project changed, so the conversation was not deleted.');
-        // Read in turn with the deletes before it, whose branches are gone by now.
+        // Read in turn with the deletes before it, whose branches are gone by now; and the project, which may have become
+        // read-only here while it was read, checked again.
         if (designKept && (await session.designsLost?.([id]))?.includes(id)) throw new Error(DESIGN_GOES_NOW);
+        if (session.readOnly) throw new Error(session.readOnly.reason);
         // Its generated files go first (#1926): a delete that can't remove them fails with the conversation still
         // listed, so it can be asked for again, and never leaves them behind a conversation that is gone. Only a folder
         // reached through plain folders is removed: never whatever a link leads to.
@@ -1143,7 +1145,6 @@ export abstract class ConversationStore {
     // No request may start while the files are going: it would add to a conversation that is being removed.
     this.clearing++;
     this.clearingAll++;
-    this.clears++;
     const { opening } = this;
     this.clearingIn.set(opening, (this.clearingIn.get(opening) ?? 0) + 1);
     try {
@@ -1156,14 +1157,21 @@ export abstract class ConversationStore {
           if (designsTold && session && this.deps.session() === session) {
             const lost = (await session.designsLost?.(null)) ?? [];
             if (lost.some((id) => !designsTold.includes(id))) throw new Error(DESIGNS_GO_NOW);
+            if (session.readOnly) throw new Error(session.readOnly.reason);
           }
+          // Cleared from here: work begun before it never lands in it. A clear refused above leaves it as it was, and
+          // `clearing` held that work meanwhile.
+          this.clears++;
           // Only this opening's: a clear an earlier opening queued never turns this one's lists away.
           if (this.opening === opening) this.organizationRevision++;
           await fs.rm(dir, { recursive: true, force: true });
           // Every branch goes with its conversation (#5168).
           if (session && this.deps.session() === session) await session.dropBranches?.(null).catch(() => undefined);
         });
-      else await this.saving;
+      else {
+        this.clears++;
+        await this.saving;
+      }
     } finally {
       this.clearing--;
       this.clearingAll--;

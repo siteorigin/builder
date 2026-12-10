@@ -2011,9 +2011,12 @@ describe('forking a conversation (#5166)', () => {
       // The open conversation moves on: both forks keep the design it was forked at, off the canvas now.
       await rename(env, 'Moved on');
       expect((await env.session.designsLost([fork.id, other.id])).sort()).toEqual([fork.id, other.id].sort());
-      // Each was asked about while the other kept that design: the first goes, and the second would lose it now.
-      await env.orch.deleteConversation(fork.id, { designKept: true });
-      await expect(env.orch.deleteConversation(other.id, { designKept: true })).rejects.toThrow(DESIGN_GOES_NOW);
+      // Each was asked about while the other kept that design, and both are confirmed together: the first goes, and the
+      // second, checked once the first's branch has gone, would lose it now.
+      const first = env.orch.deleteConversation(fork.id, { designKept: true });
+      const second = env.orch.deleteConversation(other.id, { designKept: true });
+      await first;
+      await expect(second).rejects.toThrow(DESIGN_GOES_NOW);
       expect(existsSync(env.file(other.id))).toBe(true);
       expect(Object.keys(history(env.dir).branches!).sort()).toEqual([id, other.id].sort());
       // A Clear history told of none of it is refused too; told of it, it goes.

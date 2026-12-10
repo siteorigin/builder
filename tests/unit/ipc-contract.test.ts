@@ -167,6 +167,8 @@ describe('the IPC contract', () => {
     expect(() => checkIpcArgs('ai:designsLost', [null, 3])).toThrow();
     // A delete or a clear says what its question promised of the designs, for main to check again as it goes.
     expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', true])).toEqual(['c_1', 'w1', true]);
+    expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', false])).toEqual(['c_1', 'w1', false]);
+    expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(() => checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', 'yes'])).toThrow();
     expect(checkIpcArgs('ai:clearHistory', ['w1', ['c_1']])).toEqual(['w1', ['c_1']]);
     expect(() => checkIpcArgs('ai:clearHistory', ['w1', [3]])).toThrow();
