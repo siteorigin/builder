@@ -399,9 +399,7 @@ export function DesignVariations() {
   };
 
   // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
-  const [adopting, setAdopting] = useState<{ conversationId: string; title: string; into: string; opener: HTMLElement } | null>(
-    null
-  );
+  const [adopting, setAdopting] = useState<{ conversationId: string; title: string; into: string; opener: HTMLElement } | null>(null);
   // Choosing changes is for the conversation that held the canvas, and had the chat, as it began: done once either moves.
   useEffect(() => {
     if (adopting && adopting.into !== adoptInto) setAdopting(null);
