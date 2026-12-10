@@ -1,0 +1,229 @@
+/**
+ * Importing a Figma variables export from Site styles (#5375): the real dialog and project worker in a real browser,
+ * the file chooser answered by the test. The author picks a collection, its mode and a mode for the dark palette; the
+ * review is worked out for that pick, Apply waits for it, and what is applied is what was reviewed.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
+import { DARK, FILE, LIGHT, PRIMITIVES, THEME } from './helpers/figma-variables';
+// The dialog reaches the page through the bundle alone: imported here too, so a change to it runs this file.
+import '../../src/renderer/src/panels/TokenImport.tsx?raw';
+import '../../src/shared/figma-variables.ts?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://token-import.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  `import ${src('renderer/src/styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { TokenImport } from ${src('renderer/src/panels/TokenImport')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { projectWorker } from ${src('renderer/src/lib/project-worker')};`,
+  'window.__worker = projectWorker;',
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
+  'const state = window.__project;',
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  'window.said = [];',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(TokenImport, { state, say: (t) => window.said.push(t), disabled: false })));"
+].join('\n');
+
+/** The preload bridge: the chooser answers with `window.__file`, an edit is kept unanswered, and every other call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
+      if (path === 'dialogs.chooseTokenFile') return Promise.resolve(window.__file);
+      if (path === 'project.apply') return window.calls.push(args), new Promise(() => {});
+      if (path === 'app.info') return Promise.resolve({ dev: false });
+      return Promise.resolve(undefined);
+    }
+  });
+  window.calls = [];
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"', ...workerUrlBase(SITE) },
+    plugins: [
+      {
+        name: 'token-import',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the dialog did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles, workers: bundledWorkers(files) };
+}
+
+type Call = [{ operations: EditOperation[]; expectedRevision?: number }, { label: string }];
+
+describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (#5375)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string; workers: Record<string, string> };
+  let page: Page;
+  let errors: string[];
+  /** The project worker's script held back until the test lets it go, while set. */
+  let workerHeld: Promise<void> | null = null;
+  const project = JSON.stringify(createStarterState('business', 'Test Studio', false)).replace(/</g, '\\u003c');
+  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  const file = JSON.stringify({ ok: true, name: 'variables.json', text: JSON.stringify(FILE) }).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(15_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (Object.hasOwn(built.workers, path))
+        return Promise.resolve(workerHeld).then(() =>
+          route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[path] })
+        );
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs}; window.__file = ${file};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+  });
+
+  const dialog = () => page.getByTestId('token-import');
+  const collection = () => page.getByRole('combobox', { name: 'Collection', exact: true });
+  const mode = () => page.getByRole('combobox', { name: 'Mode', exact: true });
+  const dark = () => page.getByRole('combobox', { name: 'Dark palette', exact: true });
+  const apply = () => page.locator('[data-token-import-apply]');
+  const open = async () => {
+    await page.locator('[data-token-import-open]').click();
+    await dialog().waitFor();
+  };
+
+  it('picks a collection, its mode and a dark palette, and applies the styles reviewed for that pick', async () => {
+    await open();
+    // The first of the file's own collections, in its default mode; a library's and an extended one are said, not offered.
+    expect(await collection().inputValue()).toBe(PRIMITIVES);
+    expect(await dark().inputValue()).toBe('');
+    expect(
+      await page.locator('[data-token-import-excluded]').evaluateAll((els) => els.map((e) => e.getAttribute('data-token-import-excluded')))
+    ).toEqual(['Library colors', 'Theme extension']);
+    await page.locator('[data-preset-change="light:space.md"]').waitFor();
+
+    await collection().selectOption(THEME);
+    expect(await mode().inputValue()).toBe(LIGHT);
+    // The dark palette can't be the mode already picked.
+    expect(
+      await dark()
+        .locator('option')
+        .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+    ).toEqual(['', DARK]);
+    await dark().selectOption(DARK);
+    await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
+    expect(await page.locator('[data-preset-change="light:color.brand"]').innerText()).toContain('#0066cc');
+    expect(await page.locator('[data-preset-change="dark:color.brand"]').innerText()).toContain('#6699ff');
+    expect(await page.locator('[data-preset-setting="scheme"]').innerText()).toContain('A dark palette that follows the device');
+    // What it left out, by the variable's name, the library variable the export lacks said plainly.
+    expect(await page.locator('[data-token-import-skipped="color/library-ink"]').innerText()).toContain(
+      'It follows a variable from a Figma library that this export doesn’t include'
+    );
+    expect(await page.locator('[data-token-import-skipped="color/no-dark (Dark)"]').innerText()).toContain(
+      'It has no value in the Dark mode.'
+    );
+    expect(await page.locator('[data-token-import-summary]').textContent()).toBe(
+      'variables.json: 20 variables read, 11 of them for Site styles.'
+    );
+
+    await apply().click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [{ operations, expectedRevision }, { label }] = await page.evaluate<Call>('window.calls[0]');
+    expect(label).toBe('Import Figma variables from variables.json');
+    expect(expectedRevision).toBe(1);
+    expect(operations).toHaveLength(1);
+    const op = operations[0] as Extract<EditOperation, { type: 'token.applyPreset' }>;
+    expect(op.type).toBe('token.applyPreset');
+    expect(op.styles.overrides['color.brand']).toBe('#0066cc');
+    expect(op.styles.colorSchemeMode).toBe('system');
+    expect(op.styles.darkOverrides?.['color.brand']).toBe('#6699ff');
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps Apply off after a new pick until the review of that pick arrives', async () => {
+    await open();
+    await collection().selectOption(THEME);
+    await page.locator('[data-preset-change="light:color.brand"]').waitFor();
+    expect(await apply().isEnabled()).toBe(true);
+
+    // A project worker slow to start again: the Dark mode's review can't come yet.
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await mode().selectOption(DARK);
+      expect(await apply().isDisabled()).toBe(true);
+      await page.evaluate('new Promise((r) => setTimeout(r, 300))');
+      expect(await apply().isDisabled()).toBe(true);
+      expect(await page.evaluate('window.calls.length')).toBe(0);
+    } finally {
+      release();
+      workerHeld = null;
+    }
+    await expect.poll(() => page.locator('[data-preset-change="light:color.brand"]').innerText()).toContain('#6699ff');
+    expect(await apply().isEnabled()).toBe(true);
+    await apply().click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [{ operations }] = await page.evaluate<Call>('window.calls[0]');
+    expect((operations[0] as Extract<EditOperation, { type: 'token.applyPreset' }>).styles.overrides['color.brand']).toBe('#6699ff');
+    expect(errors).toEqual([]);
+  });
+
+  it('starts afresh when a file is chosen again', async () => {
+    await open();
+    await collection().selectOption(THEME);
+    await dark().selectOption(DARK);
+    await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
+    await page.locator('[data-token-import-choose]').click();
+    await expect.poll(() => collection().inputValue()).toBe(PRIMITIVES);
+    expect(await dark().inputValue()).toBe('');
+    await page.locator('[data-preset-change="light:space.md"]').waitFor();
+    expect(errors).toEqual([]);
+  });
+});

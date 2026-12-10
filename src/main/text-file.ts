@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import type { ChosenTableFile, ChosenTokenFile } from '@shared/api';
 import { MAX_TABLE_FILE_BYTES } from '@shared/table-paste';
 import { MAX_FIGMA_FILE_BYTES } from '@shared/figma-import';
-import { DTCG_MAX_TEXT } from '@shared/dtcg';
+import { TOKEN_FILE_MAX_BYTES } from '@shared/token-file';
 
 export type TextFile =
   { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
@@ -65,13 +65,20 @@ export async function readFigmaFile(path: string): Promise<ChosenTableFile> {
   return { ok: false, message: `${name} isn’t saved as UTF-8 text, as Figma saves its JSON.` };
 }
 
-/** A design tokens file to import into Site styles (#5371): its name and text, or why it can't be read. */
+/**
+ * A design tokens file to import into Site styles (#5371), or a Figma variables export (#5375): its name and text, or
+ * why it can't be read. What kind of file it is, and the DTCG reader's own smaller limit, are the renderer's to read
+ * (shared/token-file.ts).
+ */
 export async function readTokenFile(path: string): Promise<ChosenTokenFile> {
   const name = basename(path);
-  const read = await readTextFile(path, DTCG_MAX_TEXT);
+  const read = await readTextFile(path, TOKEN_FILE_MAX_BYTES);
   if (read.ok) return { ok: true, name, text: read.text };
   if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
   if (read.problem === 'large')
-    return { ok: false, message: `${name} is larger than ${DTCG_MAX_TEXT / 1_000_000} MB, more than a design tokens file holds.` };
+    return {
+      ok: false,
+      message: `${name} is larger than ${TOKEN_FILE_MAX_BYTES / 1024 / 1024} MB, more than a design tokens file or Figma variables export holds.`
+    };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text, so it can’t be read as design tokens.` };
 }

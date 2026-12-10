@@ -15,6 +15,25 @@
     display: grid;
     gap: 16px;
   }
+  /* A Figma variables export (#5375): the collection, its mode, and a mode for the dark palette. */
+  .ps-pick {
+    display: grid;
+    gap: 6px;
+  }
+  .ps-pick-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .ps-pick-field {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .ps-pick-field .select {
+    width: 100%;
+  }
   .ps h3 {
     margin: 0 0 6px;
     font-size: 12px;

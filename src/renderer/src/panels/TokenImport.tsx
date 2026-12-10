@@ -1,13 +1,17 @@
 /**
  * Design tokens from a file (#5371), in Site styles' Basics beside saved styles. The author chooses a W3C DTCG token
- * file; its colors, font families, spacing and corner sizes and typography are read (shared/dtcg.ts), and the dialog
- * reviews what they change here, as saved styles do, with every token of the file left out and why. Applying is one
- * change (`token.applyPreset`), so one Undo puts the site's styles back.
+ * file (with a companion dark file, #5372) or a saved Figma variables export (#5375, where they pick a collection, its
+ * mode, and a mode for the dark palette); its colors, font families, spacing and corner sizes and typography are read
+ * (shared/dtcg.ts, shared/figma-variables.ts), and the dialog reviews what they change here, as saved styles do, with
+ * every token of the file left out and why. Applying is one change (`token.applyPreset`), so one Undo puts the site's
+ * styles back.
  */
 import { useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { dtcgThemeTokens, readDtcgTokens, type DtcgDark } from '@shared/dtcg';
+import { dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@shared/dtcg';
+import { figmaChoice, importFigmaVariables, type FigmaChoice, type FigmaVariables } from '@shared/figma-variables';
+import { readTokenSource } from '@shared/token-file';
 import { colorSchemeMode } from '@shared/color-scheme';
 import { getTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
@@ -51,23 +55,35 @@ function TokenImportDialog({
   const shown = useShownProject();
   const themeId = (shown?.state ?? state).site.themeId;
   const packs = shown?.packs ?? 0;
+  // The file's JSON, parsed once (a companion dark file aside): a Figma export, then, is read again for each collection
+  // and mode picked.
+  const text = file.text;
+  const source = useMemo(() => readTokenSource(text), [text]);
+  const figma = 'kind' in source && source.kind === 'figma' ? source.figma : null;
+  // The collection and modes picked, for this file: another file (or the same one chosen again) starts afresh.
+  const [picked, setPicked] = useState<(Partial<FigmaChoice> & { n: number }) | null>(null);
+  const choice = figma ? figmaChoice(figma, picked?.n === file.n ? picked : {}) : null;
+  const pick = (want: Partial<FigmaChoice>) => setPicked({ ...choice, ...want, n: file.n });
+  const collectionId = choice?.collectionId;
+  const modeId = choice?.modeId;
+  const darkModeId = choice?.darkModeId ?? null;
   // Read against the theme the site has now, as the catalogue has it: a path matches its styles, so another theme, or
   // the same one loaded again, reads it again.
   const overrides = (shown?.state ?? state).tokens.overrides;
   // A site that already has a dark palette keeps the way visitors get it; otherwise they follow their device.
   const siteMode = colorSchemeMode((shown?.state ?? state).tokens);
   const darkMode = siteMode === 'toggle' ? 'toggle' : 'system';
-  const read = useMemo(
-    () =>
-      readDtcgTokens(
-        file.text,
-        dtcgThemeTokens(getTheme(themeId).tokens, overrides),
-        file.dark ? { text: file.dark.text, mode: darkMode } : undefined
-      ),
-    [file, themeId, packs, overrides, darkMode]
-  );
+  const read = useMemo(() => {
+    if ('error' in source) return source;
+    const theme = dtcgThemeTokens(getTheme(themeId).tokens, overrides);
+    if (source.kind === 'dtcg') return readDtcgRoot(source.root, theme, file.dark ? { text: file.dark.text, mode: darkMode } : undefined);
+    return collectionId && modeId
+      ? importFigmaVariables(source.figma, { collectionId, modeId, darkModeId }, theme, darkMode)
+      : { error: 'The file has no variable collections to import.' };
+  }, [source, file.dark, collectionId, modeId, darkModeId, themeId, packs, overrides, darkMode]);
   const parsed = 'error' in read ? null : read;
-  const asked = `${file.n}@${themeId}@${packs}`;
+  // Everything the styles reviewed were read from: an answer to another file or pick is not this one's.
+  const asked = JSON.stringify([file.n, themeId, packs, collectionId ?? null, modeId ?? null, darkModeId]);
   const [answer, retry] = useProjectAnswer(reviewStylePreset, parsed ? { styles: parsed.styles } : null, asked, shown);
   const current = !!parsed && !!answer && answer.key === asked && sameProject(answer.of, shown);
   const plan = current && answer.value ? answer.value : null;
@@ -77,19 +93,21 @@ function TokenImportDialog({
   const aiBusy = !!snap?.aiBusy;
   // The file's path for each style it brings, so a style this site refuses is said by the token's name too.
   const paths = useMemo(() => new Map(parsed?.mapped.map((m) => [m.id, m.path]) ?? []), [parsed]);
+  const what = figma ? 'Figma variables' : 'Design tokens';
   const apply = async () => {
-    if (!parsed || !plan?.changed || revision === undefined) return;
+    if (!answer || !current || !plan?.changed || revision === undefined) return;
     setBusy(true);
+    // The styles the review was worked out for, at the revision it read.
     const r = await commitOps(
-      [{ type: 'token.applyPreset', styles: parsed.styles }],
-      `Import design tokens from ${file.name}`,
+      [{ type: 'token.applyPreset', styles: answer.input.styles }],
+      `Import ${figma ? 'Figma variables' : 'design tokens'} from ${file.name}`,
       undefined,
       revision
     );
     setBusy(false);
     if (r?.ok) {
-      say(`Design tokens from ${file.name} applied. You can undo this.`);
-      toast(`Design tokens from ${file.name} applied.`, 'info', undoAction(r));
+      say(`${what} from ${file.name} applied. You can undo this.`);
+      toast(`${what} from ${file.name} applied.`, 'info', undoAction(r));
       onClose();
     }
   };
@@ -101,7 +119,8 @@ function TokenImportDialog({
       <button type="button" className="btn" disabled={busy || choosing || readOnly} onClick={onChoose} data-token-import-choose>
         Choose another file…
       </button>
-      {file.dark ? (
+      {/* A Figma export's dark palette is one of its modes, picked above, never a second file. */}
+      {figma ? null : file.dark ? (
         <button type="button" className="btn" disabled={busy || choosing} onClick={onRemoveDark} data-token-import-dark-remove>
           Remove dark file
         </button>
@@ -122,13 +141,15 @@ function TokenImportDialog({
     </>
   );
   const coming = parsed?.mapped.length ?? 0;
+  const unit = figma ? 'variable' : 'token';
   return (
     <Modal title="Import design tokens" icon={<FileJson />} onClose={onClose} busy={busy} wide footer={footer}>
       <div className="ps" data-testid="token-import">
         <p className="ps-note" data-token-import-summary>
           <span className="mono">{file.name}</span>
-          {parsed && `: ${parsed.tokens} token${parsed.tokens === 1 ? '' : 's'} read, ${coming} of them for Site styles.`}
+          {parsed && `: ${parsed.tokens} ${unit}${parsed.tokens === 1 ? '' : 's'} read, ${coming} of them for Site styles.`}
         </p>
+        {figma && choice && <FigmaPicker figma={figma} choice={choice} disabled={busy} onPick={pick} />}
         {'error' in read && (
           <p className="ps-note" role="alert" data-token-import-error>
             {read.error}
@@ -139,7 +160,9 @@ function TokenImportDialog({
         {parsed && coming > 0 && plan && (
           <PlanReview plan={plan} testId="token-import-review" pathOf={(id) => paths.get(id)}>
             <p className="ps-hint">
-              Tokens named like this theme’s styles (such as color.brand or spacing.md) set them; the rest are added as your own styles.
+              {figma
+                ? 'Variables named like this theme’s styles (such as color/brand or spacing/md) set them; the rest are added as your own styles.'
+                : 'Tokens named like this theme’s styles (such as color.brand or spacing.md) set them; the rest are added as your own styles.'}
             </p>
           </PlanReview>
         )}
@@ -171,6 +194,90 @@ function TokenImportDialog({
         )}
       </div>
     </Modal>
+  );
+}
+
+/** The collection of a Figma export to import, its mode for the site's styles, and a mode for the dark palette. */
+function FigmaPicker({
+  figma,
+  choice,
+  disabled,
+  onPick
+}: {
+  figma: FigmaVariables;
+  choice: FigmaChoice;
+  disabled: boolean;
+  onPick: (want: Partial<FigmaChoice>) => void;
+}) {
+  const uid = useId();
+  const collection = figma.collections.find((c) => c.id === choice.collectionId)!;
+  return (
+    <div className="ps-pick" data-token-import-figma>
+      <div className="ps-pick-row">
+        <label className="ps-pick-field" htmlFor={`${uid}-collection`}>
+          <span className="field-label">Collection</span>
+          <select
+            id={`${uid}-collection`}
+            className="select"
+            value={collection.id}
+            disabled={disabled || figma.collections.length < 2}
+            onChange={(e) => onPick({ collectionId: e.target.value, modeId: undefined, darkModeId: null })}
+            data-token-import-collection
+          >
+            {figma.collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.variables} variable{c.variables === 1 ? '' : 's'})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ps-pick-field" htmlFor={`${uid}-mode`}>
+          <span className="field-label">Mode</span>
+          <select
+            id={`${uid}-mode`}
+            className="select"
+            value={choice.modeId}
+            disabled={disabled || collection.modes.length < 2}
+            onChange={(e) =>
+              onPick({ modeId: e.target.value, darkModeId: choice.darkModeId === e.target.value ? null : choice.darkModeId })
+            }
+            data-token-import-mode
+          >
+            {collection.modes.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ps-pick-field" htmlFor={`${uid}-dark`}>
+          <span className="field-label">Dark palette</span>
+          <select
+            id={`${uid}-dark`}
+            className="select"
+            value={choice.darkModeId ?? ''}
+            disabled={disabled || collection.modes.length < 2}
+            onChange={(e) => onPick({ darkModeId: e.target.value || null })}
+            data-token-import-dark
+          >
+            <option value="">None</option>
+            {collection.modes
+              .filter((m) => m.id !== choice.modeId)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      {choice.darkModeId && <p className="ps-hint">Each color brought in takes its value in this mode in the site’s dark palette.</p>}
+      {figma.excluded.map((x, i) => (
+        <p key={`${x.name}:${i}`} className="ps-hint" data-token-import-excluded={x.name}>
+          “{x.name}” isn’t offered. {x.reason}
+        </p>
+      ))}
+    </div>
   );
 }
 
