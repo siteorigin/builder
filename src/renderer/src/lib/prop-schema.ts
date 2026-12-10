@@ -796,9 +796,12 @@ export function writePropsToCode(
     const close = end - 1;
     // What follows the last prop on its line: its comma and a comment, which stay with it.
     const after = nl >= 0 && nl < close ? source.slice(at, source[nl - 1] === '\r' ? nl - 1 : nl) : null;
-    if (after !== null && /^[ \t]*(,[ \t]*)?((\/\/.*)|(\/\*[^\n]*?\*\/[ \t]*))?$/.test(after)) {
+    // A comment, a comma, and a comment after it, each one optional: a block comment closes on this line.
+    const block = String.raw`\/\*(?:(?!\*\/).)*\*\/[ \t]*`;
+    const tail = after === null ? null : new RegExp(String.raw`^[ \t]*(?:${block})?(,[ \t]*)?(?:\/\/.*|${block})?$`).exec(after);
+    if (tail) {
       const indent = indentAt(at);
-      const comma = /^[ \t]*,/.test(after);
+      const comma = tail[1] !== undefined;
       const lines = entries.map((e, i) => `${eol}${indent}${e}${comma || i < entries.length - 1 ? ',' : ''}`).join('');
       const eolAt = at + after.length;
       // The last prop gets the comma it had none of, ahead of its comment.

@@ -179,18 +179,24 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     });
     await page.goto(`${SITE}/`);
     await page.locator('.cm-content').waitFor();
-    // Code that never reads the starter's “Text” property.
-    const code = `<script>\n\tlet { heading = 'Hello', class: className = '', so_o } = $props();\n</script>\n\n<h2 class={className}>{heading}</h2>\n`;
+    // Code that never reads the starter's “Text” property, and takes a prop none declares: declaring would drop Text.
+    const code = `<script>\n\tlet { heading = 'Hello', subtitle, class: className = '', so_o } = $props();\n</script>\n\n<h2 class={className}>{heading}{subtitle}</h2>\n`;
     await page.locator('.cm-content').click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
     await page.keyboard.insertText(code);
     const note = page.locator('.code-props-sync');
     await note.waitFor();
-    expect(await note.textContent()).toContain('It never reads “Text”.');
-    await note.getByRole('button', { name: 'Remove “Text”' }).waitFor();
+    expect(await note.textContent()).toContain('Declaring removes “Text”, which it never reads.');
+    // Pressed from the Properties tab, where properties are added first, it shows the code it wrote.
+    await page.getByRole('tab', { name: /^Properties/ }).click();
+    await page.getByRole('tab', { name: /^Properties/, selected: true }).waitFor();
     await note.getByRole('button', { name: 'Add “Text” to code' }).click();
-    // The code now takes it with its default, shown in the Source tab, and the note goes.
     await page.getByRole('tab', { name: 'Source', selected: true }).waitFor();
+    const written = code.replace('so_o }', "so_o, text = 'A custom component.' }");
+    await page.waitForFunction(`document.querySelector('.cm-content')?.textContent?.includes("text = 'A custom component.'")`);
+    // Text is now read, so declaring keeps it and only adds Subtitle.
+    await page.waitForFunction(`!document.querySelector('.code-props-sync')?.textContent?.includes('Declaring removes')`);
+    await note.getByRole('button', { name: 'Declare from code' }).click();
     await note.waitFor({ state: 'detached' });
     await page.getByLabel('Name', { exact: true }).fill('Card');
     await page.locator('button.code-save').click();
@@ -198,8 +204,8 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     const [batch] = (await page.evaluate('window.__applied')) as Array<{
       operations: Array<{ source: string; properties: Record<string, { default: unknown }> }>;
     }>;
-    expect(batch.operations[0].source).toBe(code.replace('so_o }', "so_o, text = 'A custom component.' }"));
-    expect(Object.keys(batch.operations[0].properties)).toEqual(['heading', 'text']);
+    expect(batch.operations[0].source).toBe(written);
+    expect(Object.keys(batch.operations[0].properties)).toEqual(['heading', 'text', 'subtitle']);
   });
 
   it('explains the conventions in a Reference tab in Developer mode, and keeps the code as it was', async () => {

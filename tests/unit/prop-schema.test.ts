@@ -662,8 +662,12 @@ describe('writing the properties the code never reads into its $props() (#5239)'
     expect((await write(page(`\tlet {\n\t\ttitle,\n\t\t...rest\n\t} = $props();`), props))!.code).toBe(
       page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t\t...rest\n\t} = $props();`)
     );
-    expect((await write(page(`\tlet { title, ...rest } = $props();\n\tconsole.log(rest.x);`), props))!.code).toContain(
-      `let { title, lead = 'x', ...rest } = $props();`
+    const two = { ...props, off: { type: 'boolean', label: 'Off', default: false } };
+    expect((await write(page(`\tlet { title, ...rest } = $props();\n\tconsole.log(rest.x);`), two))!.code).toContain(
+      `let { title, lead = 'x', off = false, ...rest } = $props();`
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t\t...rest\n\t} = $props();`), two))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t\toff = false,\n\t\t...rest\n\t} = $props();`)
     );
     expect((await write(page(`\tlet {} = $props();`), props))!.code).toContain(`let { title, lead = 'x' } = $props();`);
     // Text defaults are quoted as the code quotes its own.
@@ -680,6 +684,9 @@ describe('writing the properties the code never reads into its $props() (#5239)'
     };
     expect((await write(page(`\tlet {\n\t\ttitle // the heading\n\t} = $props();`), props))!.code).toBe(
       page(`\tlet {\n\t\ttitle, // the heading\n\t\tlead = 'x',\n\t\tn = 2\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle /* heading */, /* end */\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle /* heading */, /* end */\n\t\tlead = 'x',\n\t\tn = 2,\n\t} = $props();`)
     );
     expect((await write(page(`\tlet {\r\n\t\ttitle, /* the heading */\r\n\t} = $props();`), props))!.code).toBe(
       page(`\tlet {\r\n\t\ttitle, /* the heading */\r\n\t\tlead = 'x',\r\n\t\tn = 2,\r\n\t} = $props();`)
@@ -707,6 +714,53 @@ describe('writing the properties the code never reads into its $props() (#5239)'
     expect(
       await write(`<script lang="ts">\n\tlet { title } = $props<{ title: string }>();\n</script>\n<p>{title}</p>\n`, props)
     ).toBeNull();
+  });
+
+  it('never writes a name that would change what the code already does (#5239 review)', async () => {
+    const one = { title: { type: 'string', label: 'Title' } };
+    const names = async (script: string, markup: string, props: Record<string, unknown>) =>
+      (await write(`<script>\n${script}\n</script>\n${markup}\n`, { ...one, ...props }))?.names ?? [];
+    // A rune or store read under the name: `$state` would become a store of the new prop.
+    expect(
+      await names(`\tlet { title } = $props();\n\tlet n = $state(0);`, '{title}{n}', { state: { type: 'string', label: 'State' } })
+    ).toEqual([]);
+    // A read before $props() that would fall in the new prop's dead zone.
+    expect(
+      await names(`\tconst had = typeof count !== 'undefined';\n\tlet { title } = $props();`, '{title}{had}', {
+        count: { type: 'number', label: 'Count' }
+      })
+    ).toEqual([]);
+    // A browser global the markup calls into, and names the markup binds.
+    expect(
+      await names(
+        `\tlet { title } = $props();\n\tlet p = Promise.resolve(1);`,
+        '<button onclick={() => location.reload()}>{title}</button>{#await p then got}{got}{/await}',
+        {
+          location: { type: 'string', label: 'Location' },
+          got: { type: 'string', label: 'Got' }
+        }
+      )
+    ).toEqual([]);
+    // A module script's names.
+    expect(
+      (
+        await write(`<script module>\n\tconst lead = 1;\n</script>\n<script>\n\tlet { title } = $props();\n</script>\n{title}{lead}\n`, {
+          ...one,
+          lead: { type: 'string', label: 'Lead' }
+        })
+      )?.names ?? []
+    ).toEqual([]);
+  });
+
+  it('writes nothing where $props() is a store of the code’s own, or its type is given in a comment', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead' } };
+    expect(
+      await write(
+        page(`\timport { writable } from 'svelte/store';\n\tconst props = writable(() => ({ title: 'x' }));\n\tlet { title } = $props();`),
+        props
+      )
+    ).toBeNull();
+    expect(await write(page(`\t/** @type {{ title: string }} */\n\tlet { title } = $props();`), props)).toBeNull();
   });
 
   it('writes nothing where the props are not taken once by destructuring, or a name is already declared', async () => {

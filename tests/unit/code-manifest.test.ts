@@ -367,7 +367,7 @@ describe('declaring a code component’s properties from its code (#1527)', () =
       pattern: {
         at: span(PRICING, PRICING.slice(PRICING.indexOf('{ heading'), PRICING.indexOf(' = $props'))),
         last: PRICING.indexOf(' } = $props'),
-        names: expect.any(Array)
+        names: expect.arrayContaining(['heading', 'monthly', 'discount', 'className', 'so_o'])
       }
     });
   });
@@ -417,7 +417,7 @@ describe('declaring a code component’s properties from its code (#1527)', () =
     expect(source.slice(...pattern.at)).toBe(`{ title = 'Hi', ...rest }`);
     expect(source.slice(pattern.at[0], pattern.last)).toBe(`{ title = 'Hi'`);
     expect(source.slice(pattern.rest)).toMatch(/^\.\.\.rest }/);
-    expect(new Set(pattern.names)).toEqual(new Set(['x', 'title', 'rest', 'lead', 'row']));
+    expect(new Set(pattern.names)).toEqual(new Set(['x', 'title', 'rest', 'lead', 'row', '$props', 'props']));
     // None where the props are taken twice, whole, or with a type written on them.
     for (const script of [
       `<script>\n\tlet { a } = $props();\n\tlet { b } = $props();\n</script>\n{a}{b}\n`,

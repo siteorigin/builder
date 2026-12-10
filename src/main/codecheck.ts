@@ -202,6 +202,35 @@ const DOM_ESCAPE = new Set(['createElement', 'createElementNS', 'write', 'writel
 const GLOBAL_OBJECTS = new Set(['window', 'self', 'top', 'parent', 'frames', 'document', 'globalThis', 'navigator', 'global']);
 /** Browser-only objects that break prerendering when touched while the page is rendered on the server. */
 const BROWSER_ONLY = new Set(['window', 'document', 'localStorage', 'sessionStorage', 'navigator']);
+/** Other globals a browser page has that Node's lacks, which a prop of the same name would take the place of. */
+const BROWSER_GLOBALS = new Set([
+  'location',
+  'history',
+  'screen',
+  'alert',
+  'confirm',
+  'prompt',
+  'matchMedia',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'customElements',
+  'requestIdleCallback',
+  'innerWidth',
+  'innerHeight',
+  'scrollX',
+  'scrollY',
+  'scrollTo',
+  'devicePixelRatio',
+  'IntersectionObserver',
+  'ResizeObserver',
+  'MutationObserver',
+  'Image',
+  'HTMLElement',
+  'Element',
+  'Node',
+  'CSS'
+]);
 /** Elements that embed external content, run scripts or change how the page loads. */
 const EMBEDS = new Set(['iframe', 'frame', 'frameset', 'object', 'embed', 'portal', 'script', 'base', 'link', 'meta']);
 /** Attributes that load or submit to a URL. A link's href only navigates, so it may point anywhere safe. */
@@ -1584,7 +1613,7 @@ export async function codePropsTaken(
     props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
-  const pattern = propsPattern(ast);
+  const pattern = propsPattern(ast, source);
   return { props, handed: whole.handed, axes: [...axisProps], ...(pattern ? { pattern } : {}) };
 }
 
@@ -1592,50 +1621,54 @@ export async function codePropsTaken(
  * Where new props can be written into the code's `$props()` (#5239): its one destructuring, when the script calls
  * `$props()` exactly once and writes no type on it (a typed one would need its type to change too). Null otherwise.
  */
-function propsPattern(ast: Node): CodePropsTaken['pattern'] | null {
+function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | null {
   const calls: Node[] = [];
   let pattern: Node | null = null;
+  let declaration: Node | null = null;
   walkAst(ast.instance, (n, around) => {
     if (n.type !== 'CallExpression' || (n.callee as Node)?.type !== 'Identifier' || (n.callee as Node).name !== '$props') return;
     calls.push(n);
     const parent = around[around.length - 1];
-    if (parent?.type === 'VariableDeclarator' && parent.init === n) pattern = parent.id as Node;
+    if (parent?.type === 'VariableDeclarator' && parent.init === n) {
+      pattern = parent.id as Node;
+      declaration = around[around.length - 2] ?? null;
+    }
   });
   const id = pattern as Node | null;
   const call = calls[0];
   if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation || call.typeArguments || call.typeParameters) return null;
   if (((call.arguments as Node[]) ?? []).length) return null;
   if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
+  // A type given in a JSDoc comment just above it would need the new props too.
+  const before = source
+    .slice(0, typeof (declaration as Node | null)?.start === 'number' ? ((declaration as Node).start as number) : id.start)
+    .trimEnd();
+  if (before.endsWith('*/') && /^\/\*\*[^]*@(type|param)\b/.test(before.slice(before.lastIndexOf('/**')))) return null;
   const props = (id.properties as Node[]) ?? [];
   const rest = props.find((p) => p.type === 'RestElement');
   const named = props.filter((p) => p.type === 'Property');
   const last = named[named.length - 1];
-  // Every name the code declares anywhere, and every global it reads (`fetch`, `window`): a new prop named as one would
-  // clash with it or take its place, so none is written under such a name. A name it reads that nothing declares is
-  // one a prop can give it (`{prop1}` in the markup).
-  const names = new Set<string>();
-  const globals = (n: string) => n in globalThis || BROWSER_ONLY.has(n);
-  walkAst([ast.module, ast.instance, ast.fragment], (n) => {
-    if (n.type === 'VariableDeclarator' || n.type === 'CatchClause') boundNames((n.id ?? n.param) as Node | undefined, names);
-    else if (
-      n.type === 'FunctionDeclaration' ||
-      n.type === 'FunctionExpression' ||
-      n.type === 'ArrowFunctionExpression' ||
-      n.type === 'ClassDeclaration' ||
-      n.type === 'ClassExpression'
-    ) {
-      boundNames(n.id as Node | undefined, names);
-      for (const p of (n.params as Node[]) ?? []) boundNames(p, names);
-    } else if (n.type === 'ImportSpecifier' || n.type === 'ImportDefaultSpecifier' || n.type === 'ImportNamespaceSpecifier')
-      boundNames(n.local as Node, names);
-    else if (n.type === 'SnippetBlock') {
-      boundNames(n.expression as Node, names);
-      for (const p of (n.parameters as Node[]) ?? []) boundNames(p, names);
-    } else if (n.type === 'EachBlock') {
-      boundNames(n.context as Node | undefined, names);
-      if (typeof n.index === 'string') names.add(n.index);
-    } else if (n.type === 'Identifier' && typeof n.name === 'string' && globals(n.name)) names.add(n.name);
+  // The names a new prop must not have. In the scripts, every name the code declares or reads: a new prop would clash
+  // with it, take a global's place (`fetch`), or put a read that runs before $props() in its dead zone. In the markup,
+  // every name it declares, and every global it reads a member of or calls (`location.reload()`): a name it only reads
+  // that nothing declares is one a prop can give it (`{prop1}`). Anywhere, a name read as a store or rune (`$state`).
+  const names = markupNames(ast.fragment);
+  const property = (n: Node, parent: Node | undefined) =>
+    (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) ||
+    (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n);
+  walkAst([ast.module, ast.instance], (n, around) => {
+    if (n.type === 'Identifier' && typeof n.name === 'string' && !property(n, around[around.length - 1])) names.add(n.name);
   });
+  const global = (n: string) => n in globalThis || BROWSER_ONLY.has(n) || BROWSER_GLOBALS.has(n);
+  walkAst(ast.fragment, (n, around) => {
+    if (n.type !== 'Identifier' || typeof n.name !== 'string') return;
+    const parent = around[around.length - 1];
+    const used = (parent?.type === 'MemberExpression' && parent.object === n) || (parent?.type === 'CallExpression' && parent.callee === n);
+    if (used && global(n.name)) names.add(n.name);
+  });
+  for (const n of [...names]) if (n.startsWith('$') && n.length > 1) names.add(n.slice(1));
+  // Code that declares its own `props` reads `$props()` as that store, not the rune.
+  if (scriptNames(ast.instance as Node | null, scriptNames(ast.module as Node | null)).own.has('props')) return null;
   return {
     at: [id.start, id.end],
     ...(last && typeof last.end === 'number' ? { last: last.end } : {}),

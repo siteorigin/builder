@@ -1176,8 +1176,9 @@ function CodePropsNote({
   // could not take from the code (a number outside a property's range, a choice).
   const writes = onCode ? defaultsForCode(rows, taken.props, taken.source) : [];
   const toCode = writeDefaultsToCode(taken.source, writes);
-  // The properties it never reads, written into the code's $props() rather than removed (#5239).
-  const propsToCode = onCode && unread.length ? writePropsToCode(taken.source, rows, taken.props, unread) : null;
+  // The properties it never reads, written into the code's $props() rather than removed (#5239): also a starter one
+  // declaring would remove, which this keeps instead.
+  const propsToCode = onCode && sync.unread.length ? writePropsToCode(taken.source, rows, taken.props, sync.unread) : null;
   if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
   const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
   const said: string[] = [];
