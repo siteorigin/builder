@@ -923,11 +923,12 @@ describe('last review regressions', () => {
     expect(rows.length).toBeGreaterThan(0);
     // An entry's row is no item of the placement's own list (#1341).
     expect(rows.every((t) => t.computed && !t.source)).toBe(true);
-    // The Team grid's own words are its placement's (#1341); the collection's names are changed in the collection.
-    const { findContent, planReplace } = await import('@shared/find-content');
-    const found = findContent(s, 'Ana Ruiz').filter((m) => !m.field.entry);
-    expect(found.map((m) => [m.field.section, m.blocked])).toEqual([['Team', expect.stringMatching(/collection entry/)]]);
-    expect(planReplace(s, found, 'Ana Ross').operations).toEqual([]);
+    // The Team grid's own words are its placement's (#1341); the collection's names are found and changed in the
+    // collection alone, never as a locked match on the page showing them (#5299).
+    const { findContent } = await import('@shared/find-content');
+    const found = findContent(s, 'Ana Ruiz');
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.filter((m) => !m.field.entry)).toEqual([]);
   });
 
   it('counts the shipped Team grid’s rows as the collection’s however many designs hand the connected list down', async () => {

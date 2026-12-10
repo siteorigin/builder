@@ -1331,6 +1331,7 @@ export function fieldHeld(state: ProjectState, f: ContentField): string | undefi
 
 /**
  * Every match of `query` in the site's content: visible words and destinations, each with the words around it.
+ * What a list of posts shows from an entry (`computed`) is found in that entry alone, where it is changed (#5299).
  * Matches inside one field never overlap. `fields` lets a caller reuse one listing for several searches.
  */
 export function findContent(
@@ -1361,7 +1362,7 @@ export function* findContentSteps(
   const out: ContentMatch[] = [];
   const limit = opts.limit ?? Infinity;
   for (const f of fields) {
-    for (const part of partsOf(state, f)) {
+    for (const part of f.computed ? [] : partsOf(state, f)) {
       for (const [start, end] of search(part.text)) {
         out.push(matchAt(f, part, start, end));
         if (out.length >= limit) return out;

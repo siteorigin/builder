@@ -2810,10 +2810,13 @@ const altWords = (image: ImageValue): string => (typeof image.alt === 'string' ?
 
 /**
  * Whether a value is read from a computed list's row: an item field inside a post card, or what a design is handed
- * from a connected list or one of its rows.
+ * from a connected list or one of its rows, or from its own entry feed (#5299).
  */
 export function fromRow(b: unknown, scope: Scope): boolean {
-  return isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)));
+  return (
+    isBinding(b) &&
+    ((!!scope.computed && '$item' in b) || ('$prop' in b && (!!scope.fedLists?.has(b.$prop) || !!scope.feedProps?.has(b.$prop))))
+  );
 }
 
 /**
@@ -2959,9 +2962,11 @@ export function renderedContentKnown(
       const fieldOf = (key: string): PlacementField | undefined => (inDef ? placementField(n.props[key], scope) : { prop: key });
       // A form's fields handed in by a design are edited on that design's list, where their submission keys are not kept.
       const keyless = (key: string) => isFormContract(which) && inDef && key === 'fields';
-      // A list connected to a collection, here or on a design that hands it on, shows its entries' rows, and so does a
-      // value a design hands on from one of them: nothing in them is a field of the placement.
-      const fromRows = (key: string) => Object.hasOwn(n.listSources ?? {}, key) || (inDef && fromRow(n.props[key], scope));
+      // A list connected to a collection, here or on a design that hands it on, or an entry feed (a list of posts, #5299)
+      // shows its entries' rows, and so does a value a design hands on from one of them: nothing in them is a field of
+      // the placement.
+      const fromRows = (key: string) =>
+        isFeed(def.properties[key]) || Object.hasOwn(n.listSources ?? {}, key) || (inDef && fromRow(n.props[key], scope));
       /**
        * What a bundled section's markup says of one of its fields (`list` is the list it is a field of): text it
        * marks, or the link a marked label names, is `shown`. A marked label beside its own link is a button's, which
