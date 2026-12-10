@@ -772,7 +772,12 @@ function revealBelow(el: HTMLElement, bar: HTMLElement | null) {
   const frame = page ? { top: 0 } : box.getBoundingClientRect();
   const top = frame.top + (page ? 0 : box.clientTop);
   const bottom = top + (page ? (doc.defaultView?.innerHeight ?? box.clientHeight) : box.clientHeight);
-  const held = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().height : 0;
+  // A sticky bar is held its own inset inside the scroller's padding, and covers its height under that.
+  const sticky = bar ? getComputedStyle(bar) : null;
+  const held =
+    bar && sticky?.position === 'sticky'
+      ? (parseFloat(getComputedStyle(box).paddingTop) || 0) + (parseFloat(sticky.top) || 0) + bar.getBoundingClientRect().height
+      : 0;
   const shown = el.getBoundingClientRect();
   const under = shown.bottom - bottom;
   if (under <= 0) return;
