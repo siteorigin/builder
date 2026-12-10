@@ -208,12 +208,12 @@ const ENTRY = [
   '  confirms: () => pendingConfirms().length,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  shown: () => useStore.getState().conversation?.id,',
-  "  conv: () => useStore.getState().conversation,",
+  '  conv: () => useStore.getState().conversation,',
   // The conversations changed in the editor (a rename, a delete, a fork): the head reads the list again.
   '  edited: () => flushSync(() => useStore.setState({ conversationsEdited: useStore.getState().conversationsEdited + 1 })),',
   // A request waits its turn in another conversation (#5169).
   "  waitsElsewhere: () => flushSync(() => applyAiEvent({ runId: 'run_solo', conversationId: 'c_solo', kind: 'status', status: 'queued', mode: 'ask', position: 1 })),",
-  "  title: () => useStore.getState().conversation?.title,",
+  '  title: () => useStore.getState().conversation?.title,',
   // Another conversation on screen, as opening it would show it (#5173).
   '  show: (conv) => flushSync(() => useStore.setState({ conversation: conv })),',
   // The request holding the app, as the run fields name it.
@@ -1032,18 +1032,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       row('c_solo', 'Solo', '2026-11-23T00:00:00.000Z')
     ];
     const listed = (list: unknown[]) =>
-      page.evaluate(
-        (l) => {
-          const w = window as unknown as { answers: Record<string, unknown> };
-          w.answers['ai.conversations'] = {
-            active: l[0],
-            list: l,
-            organization: { sections: [], inbox: [], pinned: [], archived: [] },
-            revision: 0
-          };
-        },
-        list as object[]
-      );
+      page.evaluate((l) => {
+        const w = window as unknown as { answers: Record<string, unknown> };
+        w.answers['ai.conversations'] = {
+          active: l[0],
+          list: l,
+          organization: { sections: [], inbox: [], pinned: [], archived: [] },
+          revision: 0
+        };
+      }, list as object[]);
     const trigger = () => page.getByRole('button', { name: /Conversations and branches/ });
 
     it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
@@ -1053,7 +1050,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await box.fill('/fork   Coastal  palette ');
       await box.press('Enter');
       await page.waitForFunction("so.shown() === 'c_fork'");
-      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { title: 'Coastal palette', requireDesign: true }]]);
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([
+        ['c_r', 'w', { title: 'Coastal palette', requireDesign: true }]
+      ]);
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_fork']]);
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
       // The command left the box it was typed in once the fork was made.
@@ -1112,12 +1111,16 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await old.getAttribute('aria-label')).toBe('Fork from here');
       // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
       await old.dispatchEvent('click');
-      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(/no longer kept, so the conversation can’t be forked from here/);
+      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(
+        /no longer kept, so the conversation can’t be forked from here/
+      );
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([]);
       // Another forks from its own reply exactly, and the fork opens.
       await page.locator('[data-fork-from="m_a5"]').click();
       await page.waitForFunction("so.shown() === 'c_fork'");
-      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { throughMessageId: 'm_a5', requireDesign: true }]]);
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([
+        ['c_r', 'w', { throughMessageId: 'm_a5', requireDesign: true }]
+      ]);
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     });
 
@@ -1187,7 +1190,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await trigger().click();
       const tree = page.getByRole('tree', { name: 'Conversations and branches' });
       await tree.waitFor();
-      await page.evaluate("so.waitsElsewhere()");
+      await page.evaluate('so.waitsElsewhere()');
       await page.locator('[data-branch-row="c_solo"] [data-branch-run="queued"]').waitFor();
       expect(await page.locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('queued');
       await page.getByRole('button', { name: 'Fork this conversation' }).click();

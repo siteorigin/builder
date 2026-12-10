@@ -17,7 +17,13 @@ const conv = (id: string, at: string, lineage?: { parentId: string; ancestorIds?
   createdAt: `2026-12-0${at}T00:00:00.000Z`,
   updatedAt: `2026-12-0${at}T00:00:00.000Z`,
   ...(lineage
-    ? { lineage: { rootId: lineage.rootId ?? lineage.ancestorIds?.at(-1) ?? lineage.parentId, parentId: lineage.parentId, ancestorIds: lineage.ancestorIds ?? [] } }
+    ? {
+        lineage: {
+          rootId: lineage.rootId ?? lineage.ancestorIds?.at(-1) ?? lineage.parentId,
+          parentId: lineage.parentId,
+          ancestorIds: lineage.ancestorIds ?? []
+        }
+      }
     : {})
 });
 
@@ -42,7 +48,11 @@ describe('branch tree (#5173)', () => {
     expect(ids(visibleRows(forest, new Set(['root', 'a'])))).toEqual(['solo', 'root', '  a', '    a1', '  b']);
     // Collapsed, a row hides every branch under it.
     expect(ids(visibleRows(forest, new Set(['a'])))).toEqual(['solo', 'root']);
-    expect(visibleRows(forest, new Set(['root'])).find((r) => r.node.c.id === 'a')).toMatchObject({ depth: 1, parent: 'root', expanded: false });
+    expect(visibleRows(forest, new Set(['root'])).find((r) => r.node.c.id === 'a')).toMatchObject({
+      depth: 1,
+      parent: 'root',
+      expanded: false
+    });
   });
 
   it('puts a family continued in any branch at the top', () => {
@@ -81,8 +91,18 @@ describe('branch tree (#5173)', () => {
   it('says where an open fork came from, and that its parent is deleted only once the list says so', () => {
     const fork = { id: 'a', lineage: { parentId: 'root', parentTitle: 'Old name', turnNumber: 2 } };
     expect(lineageOf(fork, null)).toEqual({ parentId: 'root', title: 'Old name', turnNumber: 2, deleted: false });
-    expect(lineageOf(fork, [{ id: 'root', title: 'Renamed' }])).toEqual({ parentId: 'root', title: 'Renamed', turnNumber: 2, deleted: false });
-    expect(lineageOf(fork, [{ id: 'other', title: 'Other' }])).toEqual({ parentId: 'root', title: 'Old name', turnNumber: 2, deleted: true });
+    expect(lineageOf(fork, [{ id: 'root', title: 'Renamed' }])).toEqual({
+      parentId: 'root',
+      title: 'Renamed',
+      turnNumber: 2,
+      deleted: false
+    });
+    expect(lineageOf(fork, [{ id: 'other', title: 'Other' }])).toEqual({
+      parentId: 'root',
+      title: 'Old name',
+      turnNumber: 2,
+      deleted: true
+    });
     expect(lineageOf({ id: 'root' }, [])).toBeNull();
   });
 

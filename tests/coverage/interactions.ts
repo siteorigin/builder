@@ -5661,7 +5661,8 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       {
-        missing: 'No e2e script forks from the chat’s own controls, works the branch tree in the built app or deletes a parent with branches',
+        missing:
+          'No e2e script forks from the chat’s own controls, works the branch tree in the built app or deletes a parent with branches',
         owner: 'assistant'
       }
     ]

@@ -169,7 +169,17 @@ function SwitcherPopover({
   const list = listed && 'list' in listed ? listed.list : null;
   // The open conversation as the tree knows it: listed, or, new and unsaved, as it is.
   const openRow = useMemo(
-    () => ({ id: open.id, title: open.title, createdAt: open.createdAt, prompts: [], replies: [], changes: [], updatedAt: open.createdAt, ...(open.lineage ? { lineage: open.lineage } : {}) }) as ConversationSummary,
+    () =>
+      ({
+        id: open.id,
+        title: open.title,
+        createdAt: open.createdAt,
+        prompts: [],
+        replies: [],
+        changes: [],
+        updatedAt: open.createdAt,
+        ...(open.lineage ? { lineage: open.lineage } : {})
+      }) as ConversationSummary,
     [open]
   );
   const forest = useMemo(() => (list ? branchForest(list, openRow) : []), [list, openRow]);
@@ -178,7 +188,9 @@ function SwitcherPopover({
   const shownExpanded = useMemo(() => expanded ?? new Set([...pathTo(forest, open.id), open.id]), [expanded, forest, open.id]);
   const rows = useMemo(() => visibleRows(forest, shownExpanded), [forest, shownExpanded]);
   const [focus, setFocus] = useState<string | null>(null);
-  const focused = rows.some((r) => r.node.c.id === focus) ? focus : (rows.find((r) => r.node.c.id === open.id)?.node.c.id ?? rows[0]?.node.c.id ?? null);
+  const focused = rows.some((r) => r.node.c.id === focus)
+    ? focus
+    : (rows.find((r) => r.node.c.id === open.id)?.node.c.id ?? rows[0]?.node.c.id ?? null);
   const byId = useMemo(() => new Map((list ?? []).map((c) => [c.id, c] as const)), [list]);
 
   // Under the chat's head, as wide as the chat column, kept inside the window.
@@ -189,7 +201,9 @@ function SwitcherPopover({
     const left = Math.max(EDGE, Math.min(r.left + EDGE, window.innerWidth - width - EDGE));
     const top = r.bottom + GAP;
     const maxHeight = Math.max(160, Math.min(440, window.innerHeight - top - EDGE));
-    setPos((p) => (p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }));
+    setPos((p) =>
+      p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }
+    );
   });
   useEffect(() => {
     openMenus.count++;
@@ -234,10 +248,10 @@ function SwitcherPopover({
     if (!row) return;
     const has = row.node.children.length > 0;
     const handled = () => (e.preventDefault(), e.stopPropagation());
-    if (e.key === 'ArrowDown') return handled(), moveTo(rows[Math.min(rows.length - 1, at + 1)]?.node.c.id);
-    if (e.key === 'ArrowUp') return handled(), moveTo(rows[Math.max(0, at - 1)]?.node.c.id);
-    if (e.key === 'Home') return handled(), moveTo(rows[0]?.node.c.id);
-    if (e.key === 'End') return handled(), moveTo(rows.at(-1)?.node.c.id);
+    if (e.key === 'ArrowDown') return (handled(), moveTo(rows[Math.min(rows.length - 1, at + 1)]?.node.c.id));
+    if (e.key === 'ArrowUp') return (handled(), moveTo(rows[Math.max(0, at - 1)]?.node.c.id));
+    if (e.key === 'Home') return (handled(), moveTo(rows[0]?.node.c.id));
+    if (e.key === 'End') return (handled(), moveTo(rows.at(-1)?.node.c.id));
     if (e.key === 'ArrowRight') {
       handled();
       if (has && !row.expanded) return toggle(row.node.c.id, true);
@@ -249,7 +263,7 @@ function SwitcherPopover({
       if (row.expanded) return toggle(row.node.c.id, false);
       return moveTo(row.parent ?? undefined);
     }
-    if (e.key === 'Enter' || e.key === ' ') return handled(), onPick(row.node.c.id);
+    if (e.key === 'Enter' || e.key === ' ') return (handled(), onPick(row.node.c.id));
   };
 
   const renderRow = (r: BranchRow<ConversationSummary>) => {
@@ -435,7 +449,10 @@ export function ConversationSwitcher({
     setShown(false);
     setRenaming(null);
   }, [conversation.id, opening]);
-  const branches = useMemo(() => (list ? familyBranches(branchForest(list, conversation as unknown as ConversationSummary), conversation.id) : 0), [list, conversation]);
+  const branches = useMemo(
+    () => (list ? familyBranches(branchForest(list, conversation as unknown as ConversationSummary), conversation.id) : 0),
+    [list, conversation]
+  );
   // What goes on in the other conversations, most pressing first: a question waiting, a request working, one queued,
   // something new to read.
   const elsewhere = Object.values(runs).filter((r) => r.conversationId && r.conversationId !== conversation.id);

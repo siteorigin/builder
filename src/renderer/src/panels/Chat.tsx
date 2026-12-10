@@ -2942,8 +2942,7 @@ export function Chat() {
       setAnnounce('Conversation compacted. Its earlier messages now reach the AI as a summary.');
       return true;
     } catch (e) {
-      if (getState().snapshot?.workspaceKey === opening)
-        toast(errorText(e) || 'Could not compact the conversation.', 'error');
+      if (getState().snapshot?.workspaceKey === opening) toast(errorText(e) || 'Could not compact the conversation.', 'error');
       return false;
     } finally {
       compactingNow.current = false;
@@ -3537,7 +3536,9 @@ export function Chat() {
     if (id === conversation?.id) return void focusComposer();
     show(
       api.ai.openConversation(id).catch((e: Error) => {
-        throw /Unknown conversation|deleted/.test(errorText(e)) ? new Error('That conversation is no longer in this project.') : new Error(errorText(e));
+        throw /Unknown conversation|deleted/.test(errorText(e))
+          ? new Error('That conversation is no longer in this project.')
+          : new Error(errorText(e));
       })
     );
   };
@@ -3771,7 +3772,8 @@ export function Chat() {
   const forkFrom = async ({ throughMessageId, title: name }: { throughMessageId?: string; title?: string }): Promise<boolean> => {
     const shown = getState().conversation;
     if (!shown || forkBusy.current) return false;
-    if (getState().snapshot?.readOnly) return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
+    if (getState().snapshot?.readOnly)
+      return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
     if (clearingHistory) return (toast('The conversation history is being cleared.', 'info'), false);
     if (!throughMessageId && !settledReplies(shown.messages).length)
       return (toast('There’s no finished reply in this conversation to fork from yet.', 'info'), false);
@@ -4218,8 +4220,7 @@ export function Chat() {
             head={chatHead.current}
             renameBlocked={snap.readOnly ? 'this project is read-only here.' : aiAdmitted() ? 'the AI is working.' : null}
             forkBlocked={
-              turnBlocked ??
-              (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
+              turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
             }
             newBlocked={
               clearingHistory

@@ -892,7 +892,11 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
     // A parent the site doesn't hold now (another conversation's design is on it, its own read beside it, #5173) forks
     // from its own branch's head: the design it has, never the one on the site.
     const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
-    const start: ForkStart = { ref: head ?? (await session.designStateOf(session.committedDocs())), enrolled: null, checkouts: session.checkouts };
+    const start: ForkStart = {
+      ref: head ?? (await session.designStateOf(session.committedDocs())),
+      enrolled: null,
+      checkouts: session.checkouts
+    };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
         session,
