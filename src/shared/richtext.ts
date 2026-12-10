@@ -201,7 +201,8 @@ const sameMarks = (a: RichSpan, b: RichSpan) =>
   !!a.strong === !!b.strong &&
   !!a.em === !!b.em &&
   !!a.code === !!b.code &&
-  JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
+  // The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
+  (a.link === b.link || JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null));
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };

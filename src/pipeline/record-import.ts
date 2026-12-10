@@ -44,7 +44,7 @@ import {
   routeOwners,
   termIdFor
 } from '@shared/collections';
-import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
+import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, readablePath, validateSegment } from '@shared/routes';
 import {
   DOCUMENT_LINK_PREFIX,
   ENTRY_LINK_PREFIX,
@@ -685,7 +685,7 @@ function htmlCellText(
       for (const sp of run)
         if (sp.link && (addresses += linkToTarget(sp.link, state.pages).length) > MAX_CELL_LINK_CHARS)
           return refuse(
-            `its links’ addresses add up to more than ${MAX_CELL_LINK_CHARS.toLocaleString('en')} characters, the most a field’s text keeps`
+            `its links’ addresses add up to more than ${MAX_CELL_LINK_CHARS.toLocaleString('en')} characters, the most one cell’s links can have: shorten or remove some`
           );
   return later ? richTextToMarkdown(blocks, state.pages, plainAs) : blocks;
 }
@@ -1094,15 +1094,17 @@ export function planRecordImport(
   };
   // Whether a site address is an entry a row before `row` makes, by its slug (#5394): an HTML cell's link to one waits
   // until it is made. A slug the file gives belongs to its row; one made from a title, to a row already planned.
-  // Only an address written as the entry's own is, with no section or query, which the engine reads as written.
+  // Read as the engine reads an address (linkFromTarget): unescaped, its slashes trimmed. One with a section or a query
+  // keeps its words, since the engine keeps no section on an entry's link and a query may be one it refuses.
   const madeBefore = (row: number) =>
     prefix === undefined
       ? undefined
       : (path: string) => {
-          const m = /^(\/[A-Za-z0-9/_-]*?)\/?$/.exec(path);
-          if (!m || !lower(`${m[1]}/`).startsWith(lower(prefix))) return false;
-          const slug = lower(m[1].slice(prefix.length));
-          return !slug.includes('/') && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
+          if (/[?#]/.test(path)) return false;
+          const route = lower(`/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`);
+          if (!route.startsWith(lower(prefix))) return false;
+          const slug = route.slice(prefix.length, -1);
+          return !!slug && !slug.includes('/') && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
         };
   rows.forEach((cells, row) => {
     if (refused.has(row)) return;

@@ -1803,8 +1803,14 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       header,
       ['Clay', 'clay', '<p>Then <a href="/courses/soil/">the soil course</a>.</p>', ''],
       ['Soil', 'soil', '<p>Read <a href="/courses/clay">the clay course</a> first.</p>', ''],
-      // A section of an entry's page is no link an entry keeps, nor is an address the engine would not read as written.
-      ['Silt', 'silt', '<p><a href="/courses/clay#beds">Beds</a> and <a href="/courses/cl%61y/">clay</a>.</p>', '']
+      // Read as the engine reads an address: escaped as a browser copies it. A section of an entry's page is no link an
+      // entry keeps, and an address that differs is no entry's.
+      [
+        'Silt',
+        'silt',
+        '<p><a href="/courses/clay#beds">Beds</a>, <a href="/courses/clay?ref=silt">soil</a>, <a href="/courses/clay-pots/">pots</a> and <a href="/courses/cl%61y/">clay</a>.</p>',
+        ''
+      ]
     ]);
     expect(p.problems).toEqual([]);
     const after = apply(s, p);
@@ -1817,7 +1823,12 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     ]);
     // The engine makes the entries in the file's order: Soil is not there yet as Clay is made.
     expect(made('clay').values?.summary).toEqual([{ type: 'p', spans: [{ text: 'Then the soil course.' }] }]);
-    expect(made('silt').values?.summary).toEqual([{ type: 'p', spans: [{ text: 'Beds and clay.' }] }]);
+    expect(made('silt').values?.summary).toEqual([
+      {
+        type: 'p',
+        spans: [{ text: 'Beds, soil, pots and ' }, { text: 'clay', link: { type: 'entry', target: made('clay').id } }, { text: '.' }]
+      }
+    ]);
   });
 
   it('says an HTML cell too long to read at its column, and reads cells that would be slow to read at once', () => {
@@ -1831,7 +1842,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       ['Wide', 'wide', `<p><a href="https://example.com/${'a'.repeat(5000)}">${'<b>x</b><i>y</i>'.repeat(30)}</a></p>`, '']
     ]);
     expect(wide.problems).toEqual([
-      'Row 2, summary: its links’ addresses add up to more than 100,000 characters, the most a field’s text keeps.'
+      'Row 2, summary: its links’ addresses add up to more than 100,000 characters, the most one cell’s links can have: shorten or remove some.'
     ]);
     // Each read in one pass: a long email address, a long run of spaces in code, and many lists one after another.
     const timed = (cell: string) => {
@@ -1844,6 +1855,11 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     };
     expect(timed(`<p><a href="mailto:a@b${'.b'.repeat(50_000)}@">mail</a></p>`)).toEqual([{ type: 'p', spans: [{ text: 'mail' }] }]);
     expect(timed(`<pre>${' '.repeat(200_000)}x</pre>`).length).toBe(1);
+    // Runs inside one long link, joined without writing the link out for each.
+    const long = `https://example.com/${'a'.repeat(90_000)}`;
+    expect(timed(`<p><a href="${long}">${'<b>x</b>'.repeat(10_000)}</a></p>`)).toEqual([
+      { type: 'p', spans: [{ text: 'x'.repeat(10_000), strong: true, link: { type: 'url', target: long } }] }
+    ]);
     const lists = timed('<ul><li>a</li></ul>'.repeat(50_000));
     expect([lists.length, lists[0].items?.length]).toEqual([1, 50_000]);
   });
