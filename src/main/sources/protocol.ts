@@ -485,35 +485,14 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
   return { base: head.slice(0, q), parts, sep, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
 }
 
+/** How many addresses deep, each given whole as a parameter of the one around it, unsignedUrl reads. */
+const NESTED_DEPTH = 8;
+
 /**
  * A web address without the signature its query carries (SIGNING), or null when it carries none: what stays is the
  * file's own address, the same on every read, with every other parameter as it was written (a size or version the
  * address chooses), in order. An address written into HTML (`&amp;`) is read and given back as written there.
  */
-/** Every parameter name that marks a signature in some family, for an address too deeply nested to be read. */
-const SIGNING_MARKS = [...new Set(SIGNING.flatMap((f) => f.marks))];
-
-/**
- * Whether an address nested past the depth unsignedUrl follows names a signature at any depth: its text, decoded
- * as many times as it was encoded (bounded), holds a signing family's parameter given a value.
- */
-function holdsSignature(value: string): boolean {
-  let text = value;
-  for (let i = 0; i < 8; i++) {
-    const lower = text.toLowerCase();
-    if (SIGNING_MARKS.some((m) => new RegExp(`[?&;]${m}=`).test(lower))) return true;
-    let next: string;
-    try {
-      next = decodeURIComponent(text);
-    } catch {
-      return false;
-    }
-    if (next === text) return false;
-    text = next;
-  }
-  return true;
-}
-
 export function unsignedUrl(url: string, depth = 0): string | null {
   const read = signedQuery(url);
   if (!read) return null;
@@ -525,19 +504,17 @@ export function unsignedUrl(url: string, depth = 0): string | null {
       // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
       const value = paramValue(p);
       if (!/^(?:https?:)?\/\//i.test(value)) return p;
-      // Three addresses deep at most: no picture service wraps its own address in more. One nested deeper that still
-      // names a signature is left out whole, never kept with it.
-      if (depth >= 3) {
-        if (!holdsSignature(value)) return p;
+      // No picture service chain wraps an address deeper than NESTED_DEPTH. One that does is not read, so it is never
+      // kept as given: it becomes its own digest, which names it without anything it carried.
+      if (depth >= NESTED_DEPTH) {
         changed = true;
-        return null;
+        return `${p.split('=')[0]}=${createHash('sha256').update(value).digest('hex')}`;
       }
       const inner = unsignedUrl(value, depth + 1);
       if (inner === null) return p;
       changed = true;
       return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
-    })
-    .filter((p): p is string => p !== null);
+    });
   return changed ? `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}` : null;
 }
 

@@ -489,27 +489,25 @@ describe('an address’s signature', () => {
       `https://site.example.test/_next/image?url=${encodeURIComponent(unsignedUrl(inner)!)}&w=640`
     );
     expect(unsignedUrl('https://site.example.test/_next/image?url=https%3A%2F%2Fcdn.example.test%2Fa.png&w=640')).toBeNull();
-    // Wrapped in more services than are followed: stripped at three, left out whole at four, never kept signed.
+    // Wrapped in as many services as are followed, each family loses its signature at the innermost address.
     const wrap = (u: string, n: number): string => (n ? wrap(`https://p${n}.example.test/i?url=${encodeURIComponent(u)}&w=1`, n - 1) : u);
-    const three = unsignedUrl(wrap(inner, 3))!;
-    expect(decodeURIComponent(decodeURIComponent(decodeURIComponent(three)))).toContain(unsignedUrl(inner)!);
-    const four = unsignedUrl(wrap(inner, 4))!;
-    expect(four).toBe(
-      'https://p1.example.test/i?url=' +
-        encodeURIComponent(
-          'https://p2.example.test/i?url=' +
-            encodeURIComponent('https://p3.example.test/i?url=' + encodeURIComponent('https://p4.example.test/i?w=1') + '&w=1') +
-            '&w=1'
-        ) +
-        '&w=1'
-    );
-    for (const out of [three, four]) {
-      let text = out;
-      for (let i = 0; i < 6; i++) text = decodeURIComponent(text);
-      expect(text).not.toMatch(/X-Amz-(Signature|Credential)/i);
+    const signed = [
+      inner,
+      'https://d.cloudfront.net/a.png?Expires=9&Signature=s~1&Key-Pair-Id=K1&w=4',
+      'https://acct.blob.core.windows.net/c/a.png?sv=2024-01-01&se=2030-01-01&sr=b&sp=r&sig=' + 'a'.repeat(40)
+    ];
+    for (const u of signed) expect(unsignedUrl(wrap(u, 8))).toBe(wrap(unsignedUrl(u)!, 8));
+    // One wrapped deeper is never kept as given: it becomes a digest of itself, so two such addresses stay two.
+    const deep = (u: string) => unsignedUrl(wrap(u, 9))!;
+    for (const u of signed) {
+      expect(deep(u)).not.toMatch(/Signature|sig%3D|X-Amz|Key-Pair/i);
+      let text = deep(u);
+      for (let i = 0; i < 9; i++) text = decodeURIComponent(text);
+      expect(text).toMatch(/p9\.example\.test\/i\?url=[0-9a-f]{64}&w=1/);
     }
-    // Deep but unsigned stays as given.
-    expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 5))).toBeNull();
+    expect(deep(signed[1])).not.toBe(deep(signed[2]));
+    // Deep but unsigned, within what is read, stays as given.
+    expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 8))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
     expect(unsignedUrl('https://imagedelivery.net/acct/img-1/public?exp=1700000000&sig=abc123')).toBe(
       'https://imagedelivery.net/acct/img-1/public'
