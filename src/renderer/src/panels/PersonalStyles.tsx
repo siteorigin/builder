@@ -292,8 +292,10 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
   // Worked out by the project worker again whenever the site changes, so what the review says is what Apply does to the
   // site as it is: Apply waits for the answer for the project shown, and commits at the revision it was worked out for.
   const shown = useShownProject();
-  const [answer, retry] = useProjectAnswer(reviewStylePreset, style ? { styles: style.styles } : null, style?.id ?? '', shown);
-  const current = !!style && !!answer && answer.key === style.id && sameProject(answer.of, shown);
+  // Saving over a saved style keeps its ID: the time it was saved says which contents the review is of.
+  const asked = style ? `${style.id}@${style.savedAt}` : '';
+  const [answer, retry] = useProjectAnswer(reviewStylePreset, style ? { styles: style.styles } : null, asked, shown);
+  const current = !!style && !!answer && answer.key === asked && sameProject(answer.of, shown);
   const plan = current && answer.value ? answer.value : null;
   const failure = current && answer.failed ? answer.failed : null;
   const revision = current ? answer.of.revision : undefined;
