@@ -35,7 +35,6 @@ const ENTRY = [
   `import { toggleSidebar, useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { settleEdits } from ${src('renderer/src/lib/leave')};`,
-  `import { openCollectionList } from ${src('renderer/src/lib/actions')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let root = null;',
@@ -72,8 +71,6 @@ const ENTRY = [
   "  askDrafts: () => useStore.setState({ contentRequest: { opening: 'w', collectionId: 'team', kind: 'drafts', seq: 7 } }),",
   '  request: () => useStore.getState().contentRequest,',
   '  panels: (p) => useStore.setState(p),',
-  '  where: () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, aiOpen: s.aiOpen, collection: s.contentCollection }; },',
-  '  openList: (id) => openCollectionList(id, () => true),',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -616,7 +613,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await grid().waitFor();
   });
 
-  it('leaves a sidebar hidden as the table comes to be shown beside it when asked, and keeps a small window’s right side (#5308)', async () => {
+  it('shows a sidebar hidden before or while the table shows the first time it is asked for again (#5308)', async () => {
     await mount();
     await so('panels', { leftTab: null });
     await toTable();
@@ -624,14 +621,16 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('tableShown')).toBeNull();
     await so('panels', { leftTab: 'posts' });
     expect(await so('tableShown')).toBeNull();
-    // Remembered as a table, opened from elsewhere in a small window with the AI open: the AI stays, the sidebar is not
-    // brought in to be put away.
-    await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
-    await so('panels', { leftTab: 'pages', workspace: null, aiOpen: true, contentCollection: null });
-    await page.setViewportSize({ width: 640, height: 900 });
-    await so('openList', 'team');
-    expect(await so('where')).toEqual({ leftTab: null, workspace: 'posts', aiOpen: true, collection: 'team' });
-    await page.setViewportSize({ width: 1200, height: 900 });
+    // Put away by the table, then hidden some other way (its shortcut, a small window giving the right side its room):
+    // nothing is put away any longer, so the next time it is asked for, it shows.
+    await page.getByRole('radio', { name: 'List' }).click();
+    await page.getByRole('radio', { name: 'Table' }).click();
+    expect(await so('tableShown')).toBe('w');
+    await so('panels', { leftTab: null });
+    expect(await so('tableShown')).toBeNull();
+    await so('panels', { leftTab: 'posts' });
+    expect(await so('tableShown')).toBeNull();
+    await grid().waitFor();
   });
 
   it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {

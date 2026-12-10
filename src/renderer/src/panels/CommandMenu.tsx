@@ -134,7 +134,7 @@ import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { runSelectionCommand, selectionRefusal, type SelectionCommand } from '../lib/selection-commands';
 import { rightRailPressed } from '../lib/right-rail';
-import { activeWorkspace, entryTableTakesSidebar, viewChoice, workspaceFor } from '../lib/workspace';
+import { activeWorkspace, entryTableTakesSidebar, sidebarBesideTable, viewChoice, workspaceFor } from '../lib/workspace';
 import { assetsExpandedShown, pageCanvasCovered } from '../lib/asset-view';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
@@ -1266,7 +1266,11 @@ export function CommandMenu() {
         keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`,
         group: 'View',
         icon: t.icon,
-        run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id)))
+        run: () =>
+          // Content's sidebar put away for its Table view (#5308): shown beside the table.
+          t.id === 'posts' && entryTableTakesSidebar(useStore.getState())
+            ? setState(sidebarBesideTable)
+            : keepingPages(() => setState(viewChoice(useStore.getState(), t.id)))
       })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       {
@@ -1622,7 +1626,8 @@ export function CommandMenu() {
       return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     // A page tool listed beside a post's preview still has something to do: bring the page back.
-    if (c.id === `panel:${leftTab}` && (!workspace || workspaceFor(leftTab))) return 'Already open';
+    if (c.id === `panel:${leftTab}` && !(tablePutAway && leftTab === 'posts') && (!workspace || workspaceFor(leftTab)))
+      return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.acts) return refusals[c.acts];
     if (c.id === 'inspector') return inspecting ? 'Already open' : undefined;

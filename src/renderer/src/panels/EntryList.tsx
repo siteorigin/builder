@@ -394,7 +394,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   useLayoutEffect(() => {
     if (!opening || !wide || getState().leftTab !== 'posts') return;
     setState({ entryTableShown: opening });
+    // The sidebar hidden some other way meanwhile (its shortcut, a small window giving its room to the right side):
+    // nothing is put away any longer, so asking for the sidebar again shows it at once.
+    const off = useStore.subscribe((s) => {
+      if (s.entryTableShown === opening && s.leftTab !== 'posts') setState({ entryTableShown: null });
+    });
     return () => {
+      off();
       if (getState().entryTableShown === opening) setState({ entryTableShown: null });
     };
   }, [opening, wide]);

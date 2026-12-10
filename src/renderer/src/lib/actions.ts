@@ -128,7 +128,6 @@ import { heldItems, keptByUngroup, removalKey } from './delete-content';
 import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft } from './chatDrafts';
 import { conversationChip, handoffTarget, withChips } from './branch-handoff';
 import { compactSidePanels } from './layout';
-import { rememberedEntryView } from './entry-table';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
 import { aiFeaturesOn } from './ai-features';
@@ -3461,24 +3460,7 @@ export async function openCollectionList(collectionId: string, still: () => bool
     toast('That collection is no longer in the site.', 'info');
     return false;
   }
-  const s = getState();
-  // Shown as a table in a small window with the right side open: the table takes the room, never the right side's
-  // (a compact window gives the sidebar the right side's place, and the table would put it away: #5308).
-  const tableFirst =
-    s.leftTab !== 'posts' &&
-    (s.dockOpen || s.aiOpen) &&
-    typeof window !== 'undefined' &&
-    compactSidePanels(window.innerWidth) &&
-    rememberedEntryView(s.snapshot?.state.manifest.projectId, collectionId) === 'table' &&
-    Object.keys(s.snapshot?.state.collections[collectionId]?.entries ?? {}).length > 0;
-  setState({
-    ...(tableFirst ? { workspace: 'posts' as const, leftTab: null } : { leftTab: 'posts' as const }),
-    contentCollection: collectionId,
-    contentIndex: false,
-    post: null,
-    postView: 'write',
-    postReveal: null
-  });
+  setState({ leftTab: 'posts', contentCollection: collectionId, contentIndex: false, post: null, postView: 'write', postReveal: null });
   return true;
 }
 
