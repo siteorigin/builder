@@ -2611,6 +2611,36 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'styles.library',
+    area: 'styles',
+    intent: 'Save this site’s styles to my library and apply them to another site',
+    start: 'Two projects, Site styles open',
+    routes: ['command:styles'],
+    outcome:
+      'Site styles saved in one project are listed in another’s Saved styles, reviewed against that site before anything changes (a style whose name the site already uses comes in beside it), applied as one change and taken back whole by one Undo; a saved style can be renamed or removed from the library',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/saved-styles.mjs',
+        kind: 'e2e',
+        step: 'Project A: brand, spacing, its own colours and a dark palette, saved to the library from Site styles'
+      },
+      {
+        test: 'tests/e2e/saved-styles.mjs',
+        kind: 'e2e',
+        step: 'Project B: the saved style is listed, and its review names what changes before anything does'
+      },
+      {
+        test: 'tests/e2e/saved-styles.mjs',
+        kind: 'e2e',
+        step: 'Apply is one change: the styles land beside B’s own, and one Undo takes them all back'
+      },
+      { test: 'tests/e2e/saved-styles.mjs', kind: 'e2e', step: 'Rename and remove in the library' },
+      { test: 'tests/unit/saved-styles.test.ts', kind: 'unit' },
+      { test: 'tests/unit/style-preset.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'styles.fonts',
     area: 'styles',
     intent: 'Choose the fonts and text styles for headings and body text',
