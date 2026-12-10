@@ -112,6 +112,57 @@ describe('the collection table view', () => {
     expect(entryColumns(posts).find((c) => c.key === 'date')?.label).toBe('Published');
   });
 
+  it('shows an article’s byline, categories and tags, read here and sorted by their text (#5308)', () => {
+    const s = run(site(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Homes', termId: 'homes' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Advice', termId: 'advice' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Calm', termId: 'calm' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Light', termId: 'light' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        title: 'One',
+        authors: [{ credit: 'Zoe Hart' }],
+        terms: { categories: ['homes'], tags: ['light', 'calm'] }
+      },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', authors: [{ credit: 'Ada Lee' }], terms: { categories: ['advice'] } },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_three', title: 'Three', authors: null }
+    ] as EditOperation[]);
+    const posts = s.collections.posts;
+    const cols = entryColumns(posts);
+    expect(cols.map((c) => [c.key, c.label, c.editor])).toEqual([
+      ['title', 'Title', 'text'],
+      ['status', 'Status', 'status'],
+      ['date', 'Published', 'date'],
+      ['author', 'Author', null],
+      ['terms.categories', 'Categories', null],
+      ['terms.tags', 'Tags', null]
+    ]);
+    const at = (key: string) => cols.find((c) => c.key === key)!;
+    const text = (id: string, key: string) => cellText(s, posts, posts.entries[id], at(key));
+    expect(text('en_one', 'author')).toBe('Zoe Hart');
+    expect(text('en_one', 'terms.categories')).toBe('Homes');
+    expect(text('en_one', 'terms.tags')).toBe('Light, Calm');
+    expect(text('en_three', 'author')).toBe('');
+    expect(text('en_three', 'terms.tags')).toBe('');
+    // Changed in the entry's editor, never in place, whoever looks.
+    expect(cellEditable('host', at('author'), posts.entries.en_one)).toBe(false);
+    expect(cellEditable('host', at('terms.tags'), posts.entries.en_one)).toBe(false);
+    expect(cellPlan(s, 'posts', 'en_one', 'author', 'Someone').ok).toBe(false);
+    const rows = entryListView(posts, '', 'all', s.collections).rows;
+    const order = (column: string, dir: 'asc' | 'desc') => sortEntryRows(s, posts, rows, cols, { column, dir }).map((r) => r.id);
+    // By the byline's text, an entry crediting no one last either way.
+    expect(order('author', 'asc')).toEqual(['en_two', 'en_one', 'en_three']);
+    expect(order('author', 'desc')).toEqual(['en_one', 'en_two', 'en_three']);
+    expect(order('terms.categories', 'asc')).toEqual(['en_two', 'en_one', 'en_three']);
+    // A record shows no byline until one of its entries credits someone; the menu has no groupings.
+    expect(entryColumns(s.collections.menu).some((c) => c.kind === 'author' || c.kind === 'terms')).toBe(false);
+    const credited = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', authors: [{ credit: 'Chef' }] } as EditOperation]);
+    expect(entryColumns(credited.collections.menu).map((c) => c.key)).toContain('author');
+  });
+
   it('says each cell as the entry shows it, a field left out by its default', () => {
     const s = site();
     const menu = s.collections.menu;

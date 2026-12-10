@@ -705,6 +705,11 @@ export interface State {
   /** The opening whose Content shows its main list of a collection now: a new entry begun in that list shows there. */
   entryListShown: string | null;
   /**
+   * The opening whose Content shows a collection's entries as a table now (#5308): the sidebar, which would list the same
+   * entries again, gives the table its width while it does (lib/entry-table entryTableTakesSidebar).
+   */
+  entryTableShown: string | null;
+  /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
    */
@@ -1323,6 +1328,7 @@ const live = create<State>((set) => ({
   contentRequest: null,
   newEntry: null,
   entryListShown: null,
+  entryTableShown: null,
   seoSubject: null,
   seoFilter: null,
   selection: null,

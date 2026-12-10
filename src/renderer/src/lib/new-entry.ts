@@ -48,11 +48,14 @@ let creating: string | null = null;
 export const newEntryOf = (s: Pick<State, 'newEntry' | 'snapshot'>): NewEntryDraft | null =>
   s.newEntry && s.newEntry.opening === s.snapshot?.workspaceKey ? s.newEntry : null;
 
-/** Where the new entry's form shows now: the main list, while one is on screen for a draft begun there, else the sidebar. */
-export function newEntryShownAt(s: Pick<State, 'newEntry' | 'snapshot' | 'entryListShown'>): 'sidebar' | 'list' | null {
+/**
+ * Where the new entry's form shows now: the main list, while one is on screen for a draft begun there (or begun in the
+ * sidebar, while the Table view has put the sidebar away: #5308), else the sidebar.
+ */
+export function newEntryShownAt(s: Pick<State, 'newEntry' | 'snapshot' | 'entryListShown' | 'entryTableShown'>): 'sidebar' | 'list' | null {
   const d = newEntryOf(s);
   if (!d) return null;
-  return d.at === 'list' && s.entryListShown === d.opening ? 'list' : 'sidebar';
+  return (d.at === 'list' || s.entryTableShown === d.opening) && s.entryListShown === d.opening ? 'list' : 'sidebar';
 }
 
 /**

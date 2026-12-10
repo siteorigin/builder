@@ -3516,7 +3516,8 @@ function focusContent(selector: string, from: Element | null, fallbacks: string[
     if (now && now !== document.body && now !== from) return;
     for (const s of [selector, ...fallbacks]) {
       const el = document.querySelector<HTMLElement>(s);
-      if (el) return el.focus();
+      // One put away with the sidebar (the Table view takes its width: #5308) can't take focus: the next way is tried.
+      if (el && el.getClientRects().length) return el.focus();
     }
   });
 }
@@ -3568,8 +3569,9 @@ export async function closeOpenEntry() {
     contentCollection: open.collectionId,
     contentIndex: false
   });
-  // Its row, or where the list is entered when a find or filter hides it.
+  // Its row, or where the list is entered when a find or filter hides it; its row's way in, in the Table view.
   focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, [
+    `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] .entry-table-open button`,
     '.posts-panel [role="option"][tabindex="0"]',
     '.posts-panel .posts-none .btn',
     '.posts-panel .posts-empty .btn',

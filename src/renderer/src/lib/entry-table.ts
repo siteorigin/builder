@@ -18,6 +18,8 @@ import type { RichText } from '@shared/types';
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { MAX_POST_TITLE, type PostRow } from './posts';
 import { readNumberDraft } from './number-draft';
+import type { State } from '../store';
+import { activeWorkspace } from './workspace';
 
 /** How a collection's entries are shown: a row each with its picture and facts, or a table of their fields. */
 export type EntryView = 'list' | 'table';
@@ -40,6 +42,24 @@ export function rememberedEntryView(projectId: string | undefined, collectionId:
   } catch {
     return 'list';
   }
+}
+
+/**
+ * Whether the sidebar gives its width to the Table view (#5308): while Content's main area shows a collection's entries
+ * as a table, the sidebar's list of the same entries is put away, still mounted and as it was, and comes back with List,
+ * an entry opened, Content's collections, another sidebar view or another workspace.
+ */
+export function entryTableTakesSidebar(
+  s: Pick<State, 'entryTableShown' | 'snapshot' | 'leftTab' | 'post' | 'contentIndex' | 'workspace' | 'postView' | 'mode'>
+): boolean {
+  return (
+    !!s.snapshot &&
+    s.entryTableShown === s.snapshot.workspaceKey &&
+    s.leftTab === 'posts' &&
+    !s.post &&
+    !s.contentIndex &&
+    activeWorkspace(s) === 'write'
+  );
 }
 
 /** Keep the view a collection's entries are shown in, for the next time it is listed. */
