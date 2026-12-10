@@ -146,6 +146,8 @@ function SpringFields({
   label,
   spring,
   drafting,
+  resetKey,
+  cancelHandle,
   problem,
   problemId,
   onDraft,
@@ -154,6 +156,10 @@ function SpringFields({
 }: {
   label: string;
   spring: Spring;
+  /** Changes when the value shown changes from elsewhere: a change under way is called off with the draft it made. */
+  resetKey: string;
+  /** Set to this slider pair's cancel, for an Escape the popover takes while a slider is held. */
+  cancelHandle: React.MutableRefObject<(() => void) | null>;
   /** Whether a change to the spring is shown and not yet saved. */
   drafting: boolean;
   problem: string | null;
@@ -178,6 +184,15 @@ function SpringFields({
     off.current = true;
     cancelled.current();
   };
+  cancelHandle.current = cancel;
+  useEffect(() => () => void (cancelHandle.current = null), [cancelHandle]);
+  // A value saved from elsewhere mid-change: the rest of that drag or held key moves nothing, so it never saves over it.
+  const firstKey = useRef(resetKey);
+  useEffect(() => {
+    if (firstKey.current === resetKey) return;
+    firstKey.current = resetKey;
+    off.current = true;
+  }, [resetKey]);
   const hold = (down: React.PointerEvent) => {
     held.current?.();
     off.current = false;
@@ -423,6 +438,7 @@ function EasingPopover({
   const springProblem = springDraft ? springError(springDraft) : null;
   // A value saved or shown through anew (an undo, another window, a preset) calls off a spring being tuned.
   const underKey = JSON.stringify(under ?? null);
+  const springCancel = useRef<(() => void) | null>(null);
   useEffect(() => setSpringDraft(null), [savedKey, underKey]);
   // A spring is drawn through its samples, with no control points to drag.
   const spring = draft ? null : springDraft ? sampleSpring(springDraft) : easingSamples(set ? own : under);
@@ -558,6 +574,7 @@ function EasingPopover({
       // A spring being tuned goes back to the one saved first.
       if (springDraftRef.current) {
         e.preventDefault();
+        if (springCancel.current) return springCancel.current();
         springDraftRef.current = null;
         return setSpringDraft(null);
       }
@@ -815,6 +832,8 @@ function EasingPopover({
               label={label}
               spring={tuning}
               drafting={!!springDraft}
+              resetKey={`${savedKey} ${underKey}`}
+              cancelHandle={springCancel}
               problem={springProblem}
               problemId={springProblemId}
               onDraft={draftSpring}

@@ -209,7 +209,8 @@ describe('easing grammar', () => {
     expect(easingError('spring(0.13, 14.39)')).toMatch(/still moving/);
     expect(springResidual({ zeta: 0.1, omega: 10 })).toBeGreaterThan(SPRING_SETTLE);
     // Heavily damped and slow: still creeping in at the end, short of rest.
-    expect(easingError('spring(2, 10)')).toMatch(/still moving.*Lower its damping toward 1/);
+    expect(easingError('spring(2, 10)')).toMatch(/still moving.*Raise its frequency, or lower its damping\./);
+    expect(easingError('spring(1, 4)')).toMatch(/Raise its frequency, or lower its damping\./);
     expect(easingError('spring(0.1, 10)')).toMatch(/Raise its damping or its frequency/);
     // One that does not settle is drawn as it is, ending where it has got to, not pulled to 1.
     expect(sampleSpring({ zeta: 0.1, omega: 10 }).at(-1)).toBe(1.337);

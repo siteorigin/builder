@@ -30,6 +30,7 @@ const ENTRY = [
   'window.ends = [];',
   'function Host() {',
   '  const [styles, setStyles] = useState(window.__styles);',
+  '  window.restyle = setStyles;',
   '  const onSet = (prop, value, rev) => {',
   '    window.sets.push([prop, value]);',
   '    window.revs.push(rev);',
@@ -385,6 +386,9 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     await expect.poll(() => damping.inputValue()).toBe('0.41');
     await page.keyboard.press('Escape');
     await expect.poll(() => damping.inputValue()).toBe('0.4');
+    // The key still held repeats: the change called off stays off.
+    await page.keyboard.down('ArrowRight');
+    expect(await damping.inputValue()).toBe('0.4');
     await page.keyboard.up('ArrowRight');
     expect(await dialog().count()).toBe(1);
     expect(await sets()).toEqual([]);
@@ -396,6 +400,24 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     await page.keyboard.up('ArrowRight');
     await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.41, 14)']]);
     expect(await page.evaluate<unknown[]>('window.revs')).toEqual([1]);
+  });
+
+  it('calls off a spring change held while another window saves the easing, so it never saves over it (#5374)', async () => {
+    await open({ base: { transitionEasing: 'spring(0.4, 14)', transitionDuration: 400 } });
+    await toggle().click();
+    const damping = page.getByRole('slider', { name: 'Easing spring damping' });
+    await damping.focus();
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(() => damping.inputValue()).toBe('0.41');
+    await page.evaluate(`window.restyle({ base: { transitionEasing: 'spring(0.6, 20)', transitionDuration: 400 } })`);
+    await expect.poll(() => damping.inputValue()).toBe('0.6');
+    await page.keyboard.down('ArrowRight');
+    expect(await damping.inputValue()).toBe('0.6');
+    await page.keyboard.up('ArrowRight');
+    expect(await sets()).toEqual([]);
+    // A new press starts a new change, from the spring now saved.
+    await damping.press('ArrowRight');
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring(0.61, 20)']]);
   });
 
   it('starts no spring change while its last save is on its way, and gives way to CSS typed (#5374)', async () => {

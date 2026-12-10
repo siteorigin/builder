@@ -106,8 +106,8 @@ export function springError(spring: Spring): string | null {
     return `A spring() easing's damping must be from ${z.min} to ${z.max}, and its frequency from ${o.min} to ${o.max}.`;
   if (springResidual(spring) > SPRING_SETTLE)
     return `${springText(spring)} is still moving as its run ends, so it would jump to rest. ${
-      // Over critical damping, more damping only slows it further.
-      zeta > 1 ? 'Lower its damping toward 1, or raise its frequency.' : 'Raise its damping or its frequency.'
+      // At or over critical damping, more damping only slows it further.
+      zeta >= 1 ? 'Raise its frequency, or lower its damping.' : 'Raise its damping or its frequency.'
     }`;
   return null;
 }
