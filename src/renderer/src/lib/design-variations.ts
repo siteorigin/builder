@@ -110,6 +110,42 @@ export function familyMembers(active: FamilyMember, list: readonly FamilyMember[
   );
 }
 
+/**
+ * Where a branch's design is promoted to (#5435): its family's first conversation while the project still lists it
+ * (`root`), or none once that was deleted (`gone`), when the branch carries on in its place.
+ */
+export type PromoteTarget = { kind: 'root'; id: string; title: string } | { kind: 'gone' };
+
+/**
+ * Where branch `branch` is promoted to, as `listed` (main's list of the project's conversations) has its family's first
+ * conversation: a fork of a fork goes to that first one too, not to the branch it was forked from. Null for a
+ * conversation that was never forked, which is that first one itself.
+ */
+export function promoteTarget(
+  branch: Pick<FamilyMember, 'id' | 'lineage'>,
+  listed: readonly Pick<FamilyMember, 'id' | 'title'>[]
+): PromoteTarget | null {
+  const root = branch.lineage?.rootId;
+  if (!root || root === branch.id) return null;
+  const found = listed.find((c) => c.id === root);
+  return found ? { kind: 'root', id: found.id, title: found.title } : { kind: 'gone' };
+}
+
+/**
+ * The other variations a promotion of `branch` offers to archive: every other fork of its family, shown on the stage or
+ * not, in the family's order. Never its first conversation, one already archived, or one with a request filed in it
+ * (`busy`), whose work is still coming.
+ */
+export function promoteOthers(
+  branch: Pick<FamilyMember, 'id' | 'lineage'>,
+  family: readonly FamilyMember[],
+  archived: ReadonlySet<string>,
+  busy: (id: string) => boolean
+): FamilyMember[] {
+  const root = familyOf(branch);
+  return family.filter((c) => c.id !== branch.id && c.id !== root && familyOf(c) === root && !archived.has(c.id) && !busy(c.id));
+}
+
 /** Whether the family has branches to compare: two of its conversations or more, one of them forked. */
 export const hasBranches = (members: readonly FamilyMember[]): boolean => members.length >= 2 && members.some((c) => !!c.lineage);
 
