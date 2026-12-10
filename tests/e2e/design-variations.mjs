@@ -327,6 +327,10 @@ try {
   // Then the first conversation's section alone: its image comes with it, and none of its colors.
   await use(rootId, /Choose changes/);
   await dialog.locator('[data-adopt-section="n_e2eshore"] input').check();
+  // Before it is applied, the list says the image comes with it.
+  await eventually(async () =>
+    assert.match((await dialog.locator('[data-adopt-check]').textContent()) ?? '', /“Shore” from the media library/)
+  );
   await page().screenshot({ path: `${SHOTS}/design-variations-choose.png` });
   await dialog.locator('[data-adopt-apply]').click();
   await dialog.waitFor({ state: 'detached' });
