@@ -63,6 +63,7 @@ import {
   isRuleBlock,
   isTableBlock,
   mapRuns,
+  richTextToPlain,
   spanRuns,
   withoutArticleForms,
   type RichPages
@@ -1254,8 +1255,10 @@ export function planPostImport(
           (p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && !frontText(p).cut
         )
       : undefined;
-  // Whether it brings anything to the page: text, pictures or widgets (a body of shortcodes alone, say, brings none).
-  const frontFills = !!front && (frontText(front).sections.some((s) => s.length > 0) || frontText(front).widgets.length > 0);
+  // Whether it brings words to the page, in its text or its widgets: a body of shortcodes alone brings none, and one of
+  // pictures alone may bring none once they are read for the import.
+  const frontFills =
+    !!front && (frontText(front).sections.some((s) => richTextToPlain(s).trim() !== '') || frontText(front).widgets.length > 0);
   const intoHome = opts.frontPage ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
   // Its text can take the place of Home's sections rather than go below them (#5311): while it brings something to put
@@ -4348,7 +4351,7 @@ export function planOperations(
         pageId: p.pageId,
         title: p.title,
         importedFrom: p.intoHome.importedFrom,
-        ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false } : {}),
+        ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false, canonical: '', socialImage: null } : {}),
         ...seo
       } as EditOperation);
       for (const nodeId of p.intoHome.removes ?? [])

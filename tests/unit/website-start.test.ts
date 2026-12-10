@@ -22,7 +22,9 @@ describe('siteNameOfTitle', () => {
     ['Welcome: Northwind Plumbing', 'Northwind Plumbing'],
     ['Northwind Plumbing|Home', 'Northwind Plumbing'],
     ['Home|Northwind Plumbing', 'Northwind Plumbing'],
-    ['Northwind Plumbing - Index', 'Northwind Plumbing']
+    ['Northwind Plumbing - Index', 'Northwind Plumbing'],
+    ['HOME | Northwind Plumbing', 'Northwind Plumbing'],
+    ['Front page | Northwind Plumbing', 'Northwind Plumbing']
   ])('reads %j as %j', (title, name) => {
     expect(siteNameOfTitle(title)).toBe(name);
   });
@@ -36,7 +38,8 @@ describe('siteNameOfTitle', () => {
     'Northwind Home',
     'Home-Smart Systems',
     'Plumbing / Heating',
-    'Index: Architecture Studio'
+    'Index: Architecture Studio',
+    'Index | Architecture Studio'
   ])('keeps %j as it is', (title) => {
     expect(siteNameOfTitle(title)).toBe(title);
   });

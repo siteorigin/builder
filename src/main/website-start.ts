@@ -19,7 +19,7 @@ const MAX_NAME = 80;
 /** What a home page's title calls the page itself, beside the site's name: never part of that name. */
 const HOME_WORDS = String.raw`(?:home(?:\s*page)?|front\s*page|main\s*page|index|welcome)`;
 /** Those a title starts with before the site's name (`Index: Architecture Studio` names its studio Index). */
-const HOME_FIRST = String.raw`(?:home(?:\s*page)?|welcome)`;
+const HOME_FIRST = String.raw`(?:home(?:\s*page)?|front\s*page|main\s*page|welcome)`;
 /** The most of a title read for the page's own word: past a name's length, and short enough that no title stalls the match. */
 const TITLE_READ = 400;
 /**

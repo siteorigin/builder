@@ -401,7 +401,7 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(added.pages[home.id].rootIds.slice(0, before.length)).toEqual(before);
     // In their place, they go: Home keeps its ID and address, and only the import's sections are on it.
     // What Home told search engines goes with its sections, leaving the import's own.
-    home.seo = { ...home.seo, title: 'Interiors by Riverside', noindex: true };
+    home.seo = { ...home.seo, title: 'Interiors by Riverside', noindex: true, canonical: 'https://interiors.example/' };
     const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' }), 'skip');
     expect(plan.frontPage).toMatchObject({ into: true, sections: before.length, replaceable: true, replace: true });
     expect(plan.pages.find((p) => p.from === 'index.html')?.notes).toContain(
@@ -417,6 +417,7 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(replaced.title).toBe('Riverside Bakery');
     expect(replaced.seo.title).toBeUndefined();
     expect(replaced.seo.noindex).toBeFalsy();
+    expect(replaced.seo.canonical).toBeUndefined();
     expect(replaced.seo.description).toBe('Fresh bread every morning.');
     expect(JSON.stringify(replaced.nodes)).toContain('Fresh bread');
     // The shared header and footer stay, still linking to Home.
@@ -443,6 +444,12 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(nothing.frontPage?.sections).toBeGreaterThan(0);
     expect(nothing.frontPage?.replaceable).toBeUndefined();
     expect(nothing.frontPage?.replace).toBeUndefined();
+    // Nor does one of pictures alone, which may not all be there by the time it is imported.
+    write(bare, 'index.html', '<html><head><title>Bare</title></head><body><img src="a.jpg" alt=""></body></html>');
+    write(bare, 'a.jpg', JPEG);
+    const pictures = planPostImport(business, await readStaticSite(bare, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(pictures.frontPage?.sections).toBeGreaterThan(0);
+    expect(pictures.frontPage?.replaceable).toBeUndefined();
     // A locked section stays, so nothing of Home is replaced.
     const state = createStarterState('business', 'Riverside Bakery', false);
     const home = state.pages[state.site.homePageId];
