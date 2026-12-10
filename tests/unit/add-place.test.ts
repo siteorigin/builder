@@ -127,15 +127,23 @@ describe('a container’s own Add button and the site header (#5224)', () => {
     expect(placeAdd('inside', short, frame, false, [foot])).toEqual({ left: 313.5, top: 505 });
   });
 
-  it('hangs a short container’s button from its foot while the foot shows past the header, and hides it once the foot goes under', () => {
-    // Its foot shows 10px below the header: the button hangs from that outline, clear of the header, as the edge
-    // button on that foot stays drawn below it.
-    const at = placeAdd('inside', { left: 0, top: 20, width: 800, height: 50 }, frame, false, [header])!;
-    expect(at).toEqual({ left: 776, top: 83.5 });
-    expect(clear(at, header)).toBe(true);
-    expect(placeAdd('after', { left: 0, top: 20, width: 800, height: 50 }, frame, false, [header])).not.toBeNull();
-    // Its foot under the header: nowhere to hang from, and no room inside.
-    expect(placeAdd('inside', { left: 0, top: 5, width: 800, height: 50 }, frame, false, [header])).toBeNull();
+  it('hides a short container’s button, hung clear of the header, once the header leaves too little of it showing', () => {
+    const short = (top: number) => ({ left: 0, top, width: 800, height: 50 });
+    // 10px of it shows below the header: its button would hang from that sliver.
+    expect(placeAdd('inside', short(20), frame)).toEqual({ left: 776, top: 83.5 });
+    expect(placeAdd('inside', short(20), frame, false, [header])).toBeNull();
+    // 37px shows: still too little; 38px: room for it.
+    expect(placeAdd('inside', short(47), frame, false, [header])).toBeNull();
+    expect(placeAdd('inside', short(48), frame, false, [header])).toEqual({ left: 776, top: 111.5 });
+    // Its foot under the header.
+    expect(placeAdd('inside', short(5), frame, false, [header])).toBeNull();
+    // Under a header at the foot of the window, and under two stacked at the top.
+    expect(placeAdd('inside', short(530), frame, false, [{ ...header, top: 540 }])).toBeNull();
+    const stacked = [
+      { ...header, height: 50 },
+      { ...header, top: 50, height: 50 }
+    ];
+    expect(placeAdd('inside', short(70), frame, false, stacked)).toBeNull();
   });
 
   it('keeps one beside a header it does not reach', () => {

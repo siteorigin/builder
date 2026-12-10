@@ -112,6 +112,21 @@ function clearOfHeaders(at: AddAt, edge: number, b: AddBox, h: number, headers: 
  * not drawn when that part has no such room.
  */
 function insideClear(at: AddAt, b: AddBox, h: number, headers: AddBox[]): AddAt | null {
+  // The part of the container a header leaves showing in the button's column, taken off its top or its foot (one
+  // header can sit right under another, so until nothing more is taken). Less of it than the button's clearance each
+  // way, and it is not drawn, even where a short container's button would hang clear of the header from the sliver.
+  let top = Math.max(0, b.top);
+  let foot = Math.min(h, b.top + b.height);
+  for (let taken = true; taken && top < foot;) {
+    taken = false;
+    for (const r of headers) {
+      if (at.left + reach <= r.left || at.left - reach >= r.left + r.width) continue;
+      if (r.top <= top && top < r.top + r.height) [top, taken] = [r.top + r.height, true];
+      if (r.top < foot && foot <= r.top + r.height) [foot, taken] = [r.top, true];
+    }
+  }
+  const covered = top > Math.max(0, b.top) || foot < Math.min(h, b.top + b.height);
+  if (covered && foot - top < 2 * CLEAR - SLACK) return null;
   if (!onHeader(at, headers).length) return at;
   const first = Math.max(14, Math.max(0, b.top) + CLEAR);
   const last = Math.min(h - 14, Math.min(h, b.top + b.height) - CLEAR);
