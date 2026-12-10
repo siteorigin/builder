@@ -644,8 +644,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       const home = kit.pages.find((p) => p.route === '/')!;
       const card = page.locator('.design-grid').getByRole('button', { name: kit.name, exact: true });
       // Its card shows its Home page as the release drew it, not pages sketched from the theme's section thumbnails.
-      await card.locator('.kit-cover img').waitFor();
-      expect(await pictured(`.design-card[data-design$="${kit.id}"] .kit-cover img`)).toEqual([own(home.key, 'desktop')]);
+      await card.locator('.starter-art .kit-cover img').waitFor();
+      expect(await pictured(`.design-card[data-design$="${kit.id}"] .starter-art .kit-cover img`)).toEqual([own(home.key, 'desktop')]);
       expect(await card.locator('.sheet').count()).toBe(0);
       await card.click();
       await page.getByRole('heading', { name: kit.name }).waitFor();
