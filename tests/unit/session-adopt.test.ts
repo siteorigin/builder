@@ -4,7 +4,7 @@
  * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -12,6 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
+import { readProject } from '../../src/main/project/documents';
 import {
   CANVAS_ELSEWHERE,
   CHAT_MOVED,
@@ -337,10 +338,13 @@ describe('adopting a design variation (#5177)', () => {
     expect(await s.checkVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
     expect(await s.adoptVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(readdirSync(join(components, 'PROJ.CARD-AB12C'))).toEqual(['notes.txt']);
     // Once it is gone, the component comes with the section.
     rmSync(join(components, 'PROJ.CARD-AB12C'), { recursive: true });
     expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toMatchObject({ ok: true });
     expect(s.state.components['proj.card-ab12c']?.name).toBe('Card');
+    // And the project reads back as it was saved.
+    expect((await readProject(dir)).state.components['proj.card-ab12c']?.name).toBe('Card');
   });
 
   it('refuses a pick that leaves a link going to a section the page no longer has, as the pages render', async () => {
@@ -436,11 +440,17 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     writeFileSync(join(dir, 'siteorigin/components/C_CARD/notes.txt'), 'Old notes');
     mkdirSync(join(dir, 'siteorigin/pages'), { recursive: true });
     writeFileSync(join(dir, 'siteorigin/pages/PG_HOME.json'), '{}');
-    expect(caseOnlyOnDisk(dir, ['siteorigin/components/c_card/component.json'])).toMatch(
+    // Behind a path that is fine.
+    expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_new.json', 'siteorigin/components/c_card/component.json'])).toMatch(
       /^the site would save “siteorigin\/components\/c_card\/component\.json”, and the project folder has “siteorigin\/components\/C_CARD”/
     );
     // A file at the end of the path counts as a folder on its way does.
     expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_home.json'])).toMatch(/has “siteorigin\/pages\/PG_HOME\.json”/);
+    // As the disk folds names: a long s is an s.
+    mkdirSync(join(dir, 'siteorigin/components/proj.ſtory-ab12c'));
+    expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.story-ab12c/component.json'])).toMatch(
+      /has “siteorigin\/components\/proj\.ſtory-ab12c”/
+    );
     // Folders and files spelled as they are, or not there yet, are fine.
     expect(
       caseOnlyOnDisk(dir, [
@@ -449,6 +459,21 @@ describe('what a variation applied must not leave broken (#5177)', () => {
         'siteorigin/pages/pg_new.json'
       ])
     ).toBeNull();
+  });
+
+  // Whoever runs as root reads every folder.
+  it.skipIf(process.getuid?.() === 0)('takes a folder it can’t read as one that may hold any name', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'siteorigin/components'), { recursive: true });
+    chmodSync(join(dir, 'siteorigin/components'), 0o311);
+    try {
+      expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.card-ab12c/component.json'])).toBe(
+        'the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder’s “siteorigin/components” can’t be read to make sure no file or folder there has its name in other capitals.'
+      );
+    } finally {
+      chmodSync(join(dir, 'siteorigin/components'), 0o755);
+    }
   });
 
   it('finds a file a save would write or remove that differs from another only in capital letters', () => {

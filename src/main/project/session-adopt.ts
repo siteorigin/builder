@@ -36,6 +36,8 @@ import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateToDocs } from './documents';
+import { foldName } from './snapshot-inventory';
+import { isMissing } from './stable-read';
 import { safeJoinLooking, sha } from './fsutil';
 
 /** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
@@ -259,12 +261,13 @@ export function caseOnlyFile(
   next: ProjectState,
   { before, after }: Docs = { before: stateToDocs(state), after: stateToDocs(next) }
 ): string | null {
+  // As a case-insensitive disk compares names: `ſ` (a long s) is `s` there too.
+  const folded = (path: string) => path.split('/').map(foldName).join('/');
   const spelled = new Map<string, string[]>();
-  for (const path of new Set([...before.keys(), ...after.keys()]))
-    spelled.set(path.toLowerCase(), [...(spelled.get(path.toLowerCase()) ?? []), path]);
+  for (const path of new Set([...before.keys(), ...after.keys()])) spelled.set(folded(path), [...(spelled.get(folded(path)) ?? []), path]);
   const touched = [...[...after.keys()].filter((p) => before.get(p) !== after.get(p)), ...[...before.keys()].filter((p) => !after.has(p))];
   for (const path of touched) {
-    const other = spelled.get(path.toLowerCase())!.find((p) => p !== path);
+    const other = spelled.get(folded(path))!.find((p) => p !== path);
     if (other === undefined) continue;
     const def = [...Object.values(next.components), ...Object.values(state.components)].find((d) => d.sourcePath === path);
     return def
@@ -279,18 +282,19 @@ type Docs = { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, st
 
 /**
  * A document a save would write anew in the project folder `dir`, where the folder holds a file or folder on its way
- * named the same but for its capital letters (a component's folder left with no component in it, say): a disk that
+ * named the same but for its capital letters, as the disk folds them (a component's folder left with no component in it, say): a disk that
  * doesn't tell them apart (macOS, Windows) would write it into what is there, under the other name, and the project
  * would not open again. Null when there is none.
  */
 export function caseOnlyOnDisk(dir: string, written: Iterable<string>): string | null {
-  const listed = new Map<string, string[] | null>();
+  const listed = new Map<string, string[] | null | 'unread'>();
   const names = (folder: string) => {
     if (!listed.has(folder))
       try {
         listed.set(folder, readdirSync(join(dir, folder)));
-      } catch {
-        listed.set(folder, null);
+      } catch (e) {
+        // Only a folder that isn't there is taken as empty: one that can't be read may hold anything.
+        listed.set(folder, isMissing(e) ? null : 'unread');
       }
     return listed.get(folder)!;
   };
@@ -300,7 +304,10 @@ export function caseOnlyOnDisk(dir: string, written: Iterable<string>): string |
       const there = names(at);
       // A folder that isn't there yet: nothing below it is either.
       if (!there) break;
-      const other = there.find((n) => n !== part && n.toLowerCase() === part.toLowerCase());
+      if (there === 'unread')
+        return `the site would save “${path}”, and the project folder’s “${at || '.'}” can’t be read to make sure no file or folder there has its name in other capitals.`;
+      // As the disk compares names: `ſ` (a long s) is `s` there too.
+      const other = there.find((n) => n !== part && foldName(n) === foldName(part));
       if (other !== undefined) {
         const found = at ? `${at}/${other}` : other;
         return `the site would save “${path}”, and the project folder has “${found}”, which differs from it only in capital letters: a disk that doesn’t tell capitals apart would save it there instead. Rename or remove “${found}” first.`;
