@@ -241,12 +241,22 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   }
   const labels = new Map(declaredTokens(state).map((t) => [t.id, t.label]));
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
-    add(`the site style "${labels.get(id) ?? id}"`, v, id);
+    // A text style's metrics are its own values, each of which can read another style's variable.
+    add(
+      `the site style "${labels.get(id) ?? id}"`,
+      v && typeof v === 'object'
+        ? Object.values(v)
+            .filter((x) => typeof x === 'string')
+            .join('\n')
+        : v,
+      id
+    );
   // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
   for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) add(`the dark palette's "${labels.get(id) ?? id}"`, v, id);
   add("the site's custom CSS", state.site.globalCss);
   // A <style> of the author's own in every page's <head> reads the published site's variables too (#5307).
-  add("the site's head code", state.site.headCode);
+  // An HTML comment there is left out of the published page, so a variable named only in one is no use.
+  add("the site's head code", typeof state.site.headCode === 'string' ? state.site.headCode.replace(/<!--[\s\S]*?-->/g, '') : undefined);
   return out;
 }
 
@@ -255,7 +265,8 @@ export function literalTokenUses(state: ProjectState, tokenId: string, texts: re
   // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
   // A text style is also read one metric at a time (`--so-text-h1-size`, #4530).
   const metrics = tokenId.startsWith('text.') ? `(?:-(?:${TEXT_VAR_SUFFIXES.join('|')}))?` : '';
-  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
+  // A CSS comment may sit before the name, as whitespace may (`var(/* accent */ --so-…)`).
+  const re = new RegExp(`[vV][aA][rR]\\((?:\\s|\\/\\*[\\s\\S]*?\\*\\/)*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);
   return [...out];

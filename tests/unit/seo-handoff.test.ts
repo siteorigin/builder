@@ -1090,6 +1090,12 @@ describe('the request for a Project health warning', () => {
       expect(several, code).toContain('2 places on the “About” page');
       expect(several, code).not.toContain('The check found');
     }
+    // A page title with a colon of its own is the label, not part of what the check found.
+    const titled = structuredClone(base);
+    titled.pages[about].title = 'Services: Repairs';
+    expect(
+      diagnosticHandoff(titled, { ...at, code: 'LAYOUT_SPAN_OVERFLOW', message: 'Services: Repairs: the card spans 4 columns.' })?.text
+    ).toMatch(/\. The check found: the card spans 4 columns\.$/);
     // In the shared header, a change to the whole site; an element gone since, or a component's design, gets none.
     const header = base.site.shell.header.rootIds[0];
     expect(
@@ -1147,6 +1153,7 @@ describe('the request for a Project health warning', () => {
     ).toMatchObject({
       mode: 'edit',
       scope: 'site',
+      hostOnly: true,
       text: expect.stringMatching(/^Make the text in the .+ in the “Notes” post layout readable/)
     });
   });

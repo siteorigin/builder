@@ -8,6 +8,7 @@ import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { InstanceNode, OwnerRef, ProjectState, TokenDef } from '@shared/types';
 import { P } from '@catalogue/dsl';
+import { tokenVar } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -382,11 +383,35 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
 
   it('never lists a style a <style> of the site’s head code reads, nor removes it', () => {
     const s = structuredClone(withTeal());
-    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal); }</style>';
+    // Named only in an HTML comment, left out of the published page: no use.
+    s.site.headCode = '<!-- var(--so-color-custom-teal) --><style>.promo { color: red; }</style>';
+    expect(unused(s)).toEqual([TEAL]);
+    // Read with a CSS comment before its name, as the browser reads it.
+    s.site.headCode = '<style>.promo { color: var(/* accent */ --so-color-custom-teal); }</style>';
     expect(unused(s)).toEqual([]);
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: 'color.custom-teal', replacementTokenId: 'color.brand' }])).toThrow(
       /head code/
     );
+  });
+
+  it('never lists a style a text style’s own metric reads', () => {
+    let s = run(createStarterState('business', 'Test Studio', false), {
+      type: 'token.create',
+      group: 'space',
+      label: 'Display size',
+      value: '3rem'
+    });
+    const size = s.tokens.custom[0].id;
+    s = run(s, {
+      type: 'token.create',
+      group: 'text',
+      label: 'Display',
+      value: { family: 'serif', size: `var(${tokenVar(size)})`, lineHeight: '1.1', weight: 700, tracking: '0' } as never
+    });
+    const display = s.tokens.custom[1].id;
+    // The text style itself is unused; the size it reads is not, and can't be removed from under it.
+    expect(unused(s)).toEqual([display]);
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: size, detach: true }])).toThrow(/is written into/);
   });
 
   it('never lists a text style an element names by its bare ID, which the site renders as that style', () => {

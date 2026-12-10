@@ -7,7 +7,7 @@
  */
 import { Palette } from 'lucide-react';
 import type { TokenDef } from '@shared/types';
-import { commitOps, setState, undoAction, useStore } from '../../store';
+import { api, commitOps, getState, setState, trackHistory, useStore } from '../../store';
 import { openChangeView } from '../../lib/open-destination';
 import { canSetHealthRules } from './HealthRules';
 import { STYLE_NOUNS } from '../CustomTokens';
@@ -17,22 +17,24 @@ import { HealthGroup, HealthRow } from './parts';
 export type StyleReceipt = (text: string, undo?: () => void) => void;
 
 /**
- * Remove one unused style, which the engine refuses should something have come to use it since. Its Undo is the app's
- * own (undoAction: a conflict offers History, and what came back is shown), and once pressed the receipt goes.
+ * Remove one unused style, which the engine refuses should something have come to use it since. Its Undo takes back
+ * that one History step, as a rule change's does: “Undoing…” while it runs (so it is pressed once), then what came of
+ * it, the style back or why it couldn't be.
  */
-async function removeStyle(t: TokenDef, said: StyleReceipt, pressed: () => void) {
+async function removeStyle(t: TokenDef, said: StyleReceipt) {
   const r = await commitOps([{ type: 'token.remove', tokenId: t.id }], `Remove ${t.label}`);
   if (!r?.ok) return;
-  const undo = undoAction(r)?.run;
-  said(
-    `Removed “${t.label}”.`,
-    undo
-      ? () => {
-          pressed();
-          undo();
-        }
-      : undefined
-  );
+  const { entryId, workspaceKey } = r;
+  if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return;
+  const undo = entryId
+    ? async () => {
+        said('Undoing…');
+        const res = await trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).catch(() => null);
+        if (getState().snapshot?.workspaceKey !== workspaceKey) return;
+        said(res?.ok ? `“${t.label}” is back.` : (res?.error?.message ?? 'That change could not be undone.'));
+      }
+    : undefined;
+  said(`Removed “${t.label}”.`, undo && (() => void undo()));
 }
 
 export function UnusedStyles({
@@ -45,7 +47,7 @@ export function UnusedStyles({
   checking: boolean;
   /**
    * What a removal did, with its Undo, said in the dialog's footer; `at` is the removed row's place in the list, or -1
-   * when its Undo is pressed, which takes the receipt away.
+   * for what its Undo said.
    */
   onRemoved: (text: string, undo: (() => void) | undefined, at: number) => void;
 }) {
@@ -86,12 +88,7 @@ export function UnusedStyles({
                   aria-label={`Remove ${t.label}`}
                   aria-disabled={checking || undefined}
                   onClick={() => {
-                    if (!checking)
-                      void removeStyle(
-                        t,
-                        (text, undo) => onRemoved(text, undo, i),
-                        () => onRemoved('', undefined, -1)
-                      );
+                    if (!checking) void removeStyle(t, (text, undo) => onRemoved(text, undo, undo ? i : -1));
                   }}
                 >
                   Remove

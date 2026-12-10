@@ -217,12 +217,12 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect
       .poll(() => page.evaluate('window.__applied'))
       .toEqual([[{ operations: [{ type: 'token.remove', tokenId: 'color.custom-teal' }] }, 'Remove Teal']]);
-    // Said in the footer, with its Undo: pressed once, it takes back that step and the receipt goes with it.
+    // Said in the footer, with its Undo: pressed, it takes back that step once, and says the style is back.
     const receipt = page.locator('.health-receipt-line').first();
     await expect.poll(() => receipt.locator('[id$="-did"]').textContent()).toBe('Removed “Teal”.');
     await receipt.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
-    expect(await receipt.locator('[id$="-did"]').textContent()).toBe('');
+    await expect.poll(() => receipt.locator('[id$="-did"]').textContent()).toBe('“Teal” is back.');
     expect(await receipt.getByRole('button', { name: 'Undo' }).count()).toBe(0);
   });
 

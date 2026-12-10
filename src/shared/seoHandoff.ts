@@ -225,9 +225,13 @@ const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
 
 /** A design warning's own words without the name of its page or part it opens with (“About: …”). */
 const designDetail = (state: ProjectState, d: Diagnostic): string => {
-  // The label is the owner's own name when it is one (a page title can hold a colon), else up to the first colon.
-  const label = d.owner ? `${ownerLabel(state, d.owner as ElementRef['owner'])}: ` : '';
-  return (label && d.message.startsWith(label) ? d.message.slice(label.length) : d.message.replace(/^[^:]+: /, '')).trim();
+  // The label is the owner's own name, as the checks name it (a page or collection title can hold a colon); else up to
+  // the first colon.
+  const owner = d.owner as ElementRef['owner'] | undefined;
+  const labels = owner ? [ownerLabel(state, owner)] : [];
+  if (owner?.kind === 'archive') labels.push(`${state.collections[owner.id]?.settings.name ?? 'Collection'} archive layout`);
+  const label = labels.map((l) => `${l}: `).find((l) => d.message.startsWith(l));
+  return (label ? d.message.slice(label.length) : d.message.replace(/^[^:]+: /, '')).trim();
 };
 
 /**
