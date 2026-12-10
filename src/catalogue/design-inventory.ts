@@ -279,7 +279,9 @@ export function designInventory(
 ): DesignInventory {
   const checking = options.checking ?? false;
   const none: ReadonlySet<string> = new Set();
-  const { choices, canDownload, notice } = projectThemeChoices(view, installed, checking);
+  // The assistant reads an installed theme as installed (every one is held), never as the newer release the gallery
+  // updates it to: what it describes is what is on this computer.
+  const { choices, canDownload, notice } = projectThemeChoices(view, installed, checking, new Set(installed.map((t) => t.id)));
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
       if (choice.kind === 'available') return [catalogueTheme(choice.theme, choice.release, canDownload ? 'download' : 'saved-only')];
