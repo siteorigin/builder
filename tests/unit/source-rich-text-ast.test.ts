@@ -294,5 +294,15 @@ describe('a connected source’s HTML with a picture in a table (#5300)', () => 
     const figure = htmlRichText('<figure><table><tr><td>Hours<img src="https://example.com/fig.jpg"></td></tr></table></figure>');
     expect(JSON.stringify(figure)).not.toContain('$image:');
     expect(JSON.stringify(figure)).toContain('Hours');
+    // A picture left in such a figure keeps only its own caption, and code keeps its lines as they were.
+    const captioned = htmlRichText(
+      '<figure><figure><img src="https://example.com/a.jpg"><figcaption>A</figcaption></figure>' +
+        '<table><tr><td><figure><img src="https://example.com/b.jpg"><figcaption>B</figcaption></figure></td></tr></table></figure>'
+    );
+    expect(captioned.filter((b) => b.type === 'image')).toEqual([
+      { type: 'image', assetId: '$image:https://example.com/a.jpg', alt: '', caption: 'A' }
+    ]);
+    const code = htmlRichText('<pre><table><tr><td>foo<img src="https://example.com/p.jpg">bar</td></tr></table></pre>');
+    expect(JSON.stringify(code)).toContain('foobar');
   });
 });

@@ -1045,19 +1045,20 @@ function convert(
       if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
     } else if (tag === 'figure') {
       // Left out of a table (tablePictures), a picture is never the figure's: the table, read below, leaves it out.
-      const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : descendants(node, 'img');
+      const all = descendants(node, 'img');
+      const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : all;
       if (imgs.length) {
         // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
         // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
         const own = new Map(
-          imgs.length > 1
+          all.length > 1
             ? descendants(node, 'figure').flatMap((f) =>
                 descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : []
               )
             : []
         );
         for (const img of imgs) {
-          const holder = imgs.length === 1 ? node : own.get(img);
+          const holder = all.length === 1 ? node : own.get(img);
           const caption = holder
             ? oneLine(
                 descendants(holder, 'figcaption')
@@ -1123,9 +1124,9 @@ function convert(
       // missing, like any other.
       const above: RichDomNode[] = [];
       const below: RichDomNode[] = [];
-      const children = kids().map((c) =>
-        typeof c !== 'string' && c.tag === 'caption' ? withoutPictures([c], above)[0] : withoutPictures([c], below)[0]
-      );
+      // In code, the picture is only taken out: its lines are the code's own.
+      const take = (c: RichDomNode, into: RichDomNode[]) => (pre ? picturesOut(c, into) : withoutPictures([c], into)[0]);
+      const children = kids().map((c) => (typeof c !== 'string' && c.tag === 'caption' ? take(c, above) : take(c, below)));
       if (opts.tablePictures === false) out.push({ tag, children });
       else {
         report.tablePictures += above.length + below.length;
@@ -1153,6 +1154,17 @@ function convert(
 interface Within {
   table?: boolean;
   list?: { tablePictures: boolean };
+}
+
+/** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */
+function picturesOut(node: RichDomNode, pictures: RichDomNode[]): RichDomNode {
+  if (typeof node === 'string') return node;
+  const children: RichDomNode[] = [];
+  for (const c of node.children) {
+    if (typeof c !== 'string' && c.image) pictures.push(c);
+    else children.push(picturesOut(c, pictures));
+  }
+  return { ...node, children };
 }
 
 /** Puts each of `items` at the end of `out`: a page can have more pictures than one call takes as arguments. */
