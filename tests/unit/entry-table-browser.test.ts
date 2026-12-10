@@ -337,6 +337,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     // Saving the project saves it, the choice still open.
     expect(await so<string[]>('settle')).toEqual([]);
     await expect.poll(() => so('draft', ORDER[7])).toBe(false);
+    // The keyboard is back on its cell.
+    await expect.poll(focused).toEqual({ entry: ORDER[7], col: status, editor: false });
     expect(await batches()).toHaveLength(4);
     // The only row found, moved out of the find by another's change while its cell is half changed: not saved, but
     // offered back to copy.

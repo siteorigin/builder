@@ -498,7 +498,23 @@ export function EntryTable({
   /** Saving the project or leaving it saves the cell being changed, as leaving it would: a choice has no blur to do it. */
   const commitRef = useRef(commit);
   commitRef.current = commit;
-  useEffect(() => registerFlush(() => void commitRef.current('none')), []);
+  useEffect(
+    () =>
+      registerFlush(() => {
+        const ed = editingRef.current;
+        const had = !!document.activeElement?.closest('[data-editor]');
+        // Saved where it is; the keyboard back on its cell if the editor had it, as Enter would leave it.
+        void commitRef.current('none').then(() => {
+          if (!ed || !had || !live.current || editingRef.current || document.activeElement !== document.body) return;
+          land(
+            ed.entryId,
+            grid.findIndex((c) => c?.key === ed.column),
+            ed.entryId
+          );
+        });
+      }),
+    []
+  );
   /**
    * A cell left with a value it could not save, as any field: put back and said, or while the project is being saved or
    * left, kept open with its reason, for the author to keep editing or leave without.
