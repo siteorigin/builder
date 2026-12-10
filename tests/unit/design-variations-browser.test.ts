@@ -938,7 +938,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate('window.getConfirm().resolve(false)');
     expect(await page.evaluate('window.__removed')).toEqual([]);
     // Pressed again while main reads it: one question, asked of main once.
-    await page.evaluate("window.__lost = ['c_coastal']; window.__lostGate = new Promise((r) => (window.__letGo = r))");
+    await page.evaluate("window.__lost = ['c_coastal']; window.__lostGate = new Promise((r) => (window.__letGo = r)); null");
     await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
     await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
     await page.evaluate('window.__letGo()');

@@ -1090,7 +1090,9 @@ export abstract class ConversationStore {
         // Read in turn with the deletes before it, whose branches are gone by now; and the project, which may have become
         // read-only here while it was read, checked again.
         if (designKept && (await session.designsLost?.([id]))?.includes(id)) throw new Error(DESIGN_GOES_NOW);
-        if (session.readOnly) throw new Error(session.readOnly.reason);
+        // Checked above too, but the read awaited: the lock may have gone meanwhile.
+        const lockLost = (session.readOnly as { reason: string } | null)?.reason;
+        if (lockLost) throw new Error(lockLost);
         // Its generated files go first (#1926): a delete that can't remove them fails with the conversation still
         // listed, so it can be asked for again, and never leaves them behind a conversation that is gone. Only a folder
         // reached through plain folders is removed: never whatever a link leads to.
