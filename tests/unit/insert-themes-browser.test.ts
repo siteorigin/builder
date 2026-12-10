@@ -254,6 +254,29 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await expect.poll(() => codeRow().count()).toBe(0);
   });
 
+  it('offers a Shop section first for "shop", and adds the highlighted result from a click on the line naming it, as Enter does (#5303)', async () => {
+    await show();
+    await search().fill('shop');
+    const first = panel().locator('[role="option"]').first();
+    await expect.poll(() => first.getAttribute('aria-selected')).toBe('true');
+    expect(await first.innerText()).not.toMatch(/Schedule|Map/);
+    const key = (await first.getAttribute('data-key'))!;
+    const componentId = key.replace(/^s:(?:[^:]+:)?/, '');
+    expect(componentId).toMatch(/^shop\./);
+    const strip = panel().locator('.insert-where-next');
+    await expect.poll(() => strip.getAttribute('class')).toContain('go');
+    await strip.click();
+    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
+    await expect.poll(sent).toEqual([expect.objectContaining({ type: 'node.insert', componentId })]);
+    // The cursor stays in search, so typing carries on.
+    expect(await search().evaluate((el) => el === (el.ownerDocument as unknown as { activeElement: unknown }).activeElement)).toBe(true);
+    // Nothing to add, nothing to click: a search with no results leaves the line inert.
+    await search().fill('zzzz-nothing');
+    await expect.poll(() => strip.getAttribute('class')).not.toContain('go');
+    await strip.dispatchEvent('click');
+    expect(await sent()).toHaveLength(1);
+  });
+
   // A narrow sidebar (#5226): two-up section tiles left a name 66-74px, so "Testimonials" broke to "Testimonial / s" and
   // "Page introduction" to "Page / introduc-…". Section tiles list one to a row there, as element tiles do.
   describe('in a narrow sidebar (#5226)', () => {

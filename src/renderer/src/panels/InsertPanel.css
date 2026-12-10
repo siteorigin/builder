@@ -149,6 +149,17 @@
     flex: none;
     color: var(--accent-text);
   }
+  /* The highlighted search result's line adds it, as Enter does: it answers the pointer like the result it names. */
+  .insert-where-next.go {
+    cursor: pointer;
+    margin-inline: -6px;
+    padding-inline: 6px;
+    border-radius: var(--r-xs);
+  }
+  .insert-where-next.go:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
   .insert-where-next.refused svg {
     color: var(--text-2);
   }

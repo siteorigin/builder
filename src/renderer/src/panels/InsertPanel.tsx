@@ -1813,6 +1813,9 @@ export function InsertPanel() {
   const codeActive = offersCode && at === results.length;
   const current = codeActive ? undefined : results[at];
   const writeCode = () => setState({ modal: { kind: 'new-code' } });
+  // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
+  // code editor for New code component.
+  const addAimed = () => (current ? void add(current) : writeCode());
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
   const elementAt = insertionPoint('element', selection, snap, undefined, slotTarget);
@@ -2010,8 +2013,7 @@ export function InsertPanel() {
         return;
       }
       if (e.repeat) return;
-      if (current) void add(current);
-      else writeCode();
+      addAimed();
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
@@ -2548,6 +2550,8 @@ export function InsertPanel() {
   // What the strip says next: the item about to be added and where it goes, else where the next one goes.
   // Under a confirmation there is room for one short line, so it names only the place: the tile in view says what.
   const aim = query ? (codeActive ? 'new' : (current?.key ?? null)) : (pointed ?? focused);
+  // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there.
+  const aimed = !!query && (codeActive || (!!current && !refusalOf(current)));
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
   const fallback: Kind = next
@@ -3068,14 +3072,20 @@ export function InsertPanel() {
             )}
           </div>
         )}
-        <div className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}`}>
+        {/* While searching, the strip names the highlighted result and where it goes: a click adds it there, as Enter
+            does. Pressing keeps the cursor in search, so typing carries on and Enter stays the keyboard's way. */}
+        <div
+          className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}${aimed ? ' go' : ''}`}
+          onMouseDown={aimed ? (e) => e.preventDefault() : undefined}
+          onClick={aimed ? addAimed : undefined}
+        >
           {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
             <span className={`txt${next || line.name ? ' split' : ''}`}>
               <LineText line={line} row={next} />
             </span>
           </Tooltip>
-          {query && (codeActive || (current && !refusalOf(current))) && typing && (
+          {aimed && typing && (
             <Tooltip side="right" label={codeActive ? 'Enter opens it' : 'Enter adds it'}>
               <kbd className="kbd">↵</kbd>
             </Tooltip>
