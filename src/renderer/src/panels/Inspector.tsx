@@ -10,6 +10,8 @@ import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';
 import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '@shared/model';
 import { LayoutOverview, PostOverview, WorkspaceNote } from './inspector/post-layout';
+import { ComponentPreviewOverview } from './inspector/component-preview';
+import { componentPreviewShown } from '../lib/component-open';
 import { CopyInspector } from './inspector/copy';
 import { DefinitionNodeInspector } from './inspector/definition-node';
 import { PartInspector } from './inspector/part';
@@ -86,6 +88,7 @@ function InspectorBody() {
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
   const workspace = useStore(activeWorkspace);
+  const previewing = useStore(componentPreviewShown);
   // Someone else in the live session editing what is selected (#4647): shown as it stands, read-only, until it is theirs
   // no longer. A page's or the shared header's and footer's element only: nothing else is claimed (lib/element-lock).
   const held = useStore(heldBy);
@@ -100,6 +103,9 @@ function InspectorBody() {
   if (workspace === 'seo' || workspace === 'site' || workspace === 'write') return <WorkspaceNote workspace={workspace} />;
   // A post previewed is on the canvas: the post, or where a visitor went on to, never the page under it.
   if (workspace) return <PostOverview state={st} />;
+  // A theme component shown over the canvas from the Components tab (#5236): that component, read-only, never the page
+  // or selection under it, which nothing here may change while it is out of sight.
+  if (previewing) return <ComponentPreviewOverview state={st} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
   if (grant)
