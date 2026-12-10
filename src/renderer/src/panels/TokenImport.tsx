@@ -98,16 +98,12 @@ function TokenImportDialog({
     </>
   );
   const coming = parsed?.mapped.length ?? 0;
-  // Left out: what the file holds that can't be read, and, once the review is in, what this site refuses.
-  const left = parsed && plan ? parsed.skipped.length + plan.skipped.length : null;
   return (
     <Modal title="Import design tokens" icon={<FileJson />} onClose={onClose} busy={busy} wide footer={footer}>
       <div className="ps" data-testid="token-import">
         <p className="ps-note" data-token-import-summary>
           <span className="mono">{file.name}</span>
-          {parsed && ` holds ${parsed.tokens} token${parsed.tokens === 1 ? '' : 's'}`}
-          {left !== null && `, and ${left} ${left === 1 ? 'is' : 'are'} left out`}
-          {parsed && '.'}
+          {parsed && `: ${parsed.tokens} token${parsed.tokens === 1 ? '' : 's'} read, ${coming} of them for Site styles.`}
         </p>
         {'error' in read && (
           <p className="ps-note" role="alert" data-token-import-error>

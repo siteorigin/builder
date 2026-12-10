@@ -165,6 +165,13 @@ function asKept(state: ProjectState, group: TokenGroup, v: TokenValue): TokenVal
 }
 
 /**
+ * Whether the site's `mine` is the value `v` would be kept as: the same as given, or as setting it here spells it. Only
+ * the incoming value is respelled: two stacks the project would spell alike are still two styles.
+ */
+const sameKept = (state: ProjectState, group: TokenGroup, mine: TokenValue, v: TokenValue) =>
+  sameValue(mine, v) || sameValue(mine, asKept(state, group, v));
+
+/**
  * Where each of the saved style's own styles goes in `state`: its own ID while that is free, or the ID of a style there
  * already of the same kind and value, dark colour included when the saved style gives one (the same style, from an
  * earlier apply), or the next free `-N` of it. A free ID also writes a variable no style of the site writes. The label
@@ -217,7 +224,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     const theirs =
       state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
     return (
-      sameValue(asKept(state, t.group, mine.value), asKept(state, t.group, remapValue(t.value, here, groups))) &&
+      sameKept(state, t.group, mine.value, remapValue(t.value, here, groups)) &&
       (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
     );
   };

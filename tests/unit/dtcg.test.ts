@@ -100,15 +100,8 @@ describe('reading a DTCG file', () => {
     expect(s.styles.overrides['radius.sm']).toBe('8px');
     expect(reason(s, 'size.base')).toMatch(/spacing or radius/);
     // Through every hop of a chain.
-    const chain = read({
-      color: {
-        $type: 'color',
-        a: { $value: '#123456' },
-        b: { $value: '{color.a}' },
-        c: { $value: '{color.b}' },
-        text: { $value: '{color.c}' }
-      }
-    });
+    const hops = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`h${i}`, { $value: i ? `{color.h${i - 1}}` : '#123456' }]));
+    const chain = read({ color: { $type: 'color', ...hops, text: { $value: '{color.h11}' } } });
     expect(chain.styles.overrides['color.text']).toBe('#123456');
   });
 
@@ -143,6 +136,13 @@ describe('reading a DTCG file', () => {
     expect(reason(r, 'color.chain')).toBe('It follows {color.lost}, which leads to {color.gone}, which the file doesn’t have.');
     expect(reason(r, 'color.deep')).toBe('It follows {color.chain}, which leads to {color.gone}, which the file doesn’t have.');
     expect(r.mapped).toEqual([]);
+    // However long the name a chain ends at, every reason stays short.
+    const far = `x${'y'.repeat(5000)}`;
+    const many = read({
+      color: { $type: 'color', ...Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`a${i}`, { $value: `{${far}}` }])) }
+    });
+    expect(many.skipped).toHaveLength(50);
+    expect(Math.max(...many.skipped.map((x) => x.reason.length))).toBeLessThan(160);
   });
 
   it('walks a long failing chain once, with reasons of a bounded length', () => {
@@ -204,10 +204,21 @@ describe('reading a DTCG file', () => {
     disjoint(r);
     // A pointer may be percent-encoded; a group with a $ref beside its tokens extends another, which is not read.
     const more = read({
-      color: { $type: 'color', 'Brand Blue': { $value: '#0000ff' }, link: { $ref: '#/color/Brand%20Blue' } },
+      color: {
+        $type: 'color',
+        'Brand Blue': { $value: '#0000ff' },
+        link: { $ref: '#/color/Brand%20Blue' },
+        a: { b: { $value: '#00ff00' } },
+        'a~b': { $value: '#ff0000' },
+        split: { $ref: '#/color/a%2Fb' },
+        tilde: { $ref: '#/color/a~0b' }
+      },
       kit: { $ref: '#/color', extra: { $type: 'color', $value: '#000000' } }
     });
     expect(more.styles.custom.find((t) => t.id === 'color.custom-link')?.value).toBe('#0000ff');
+    // An encoded slash parts steps, as a slash does; `~0` is a tilde in a name.
+    expect(more.styles.custom.find((t) => t.id === 'color.custom-split')?.value).toBe('#00ff00');
+    expect(more.styles.custom.find((t) => t.id === 'color.custom-tilde')?.value).toBe('#ff0000');
     expect(reason(more, 'kit')).toMatch(/extends another/);
     expect(more.mapped.map((m) => m.path)).not.toContain('kit.extra');
   });
@@ -273,7 +284,7 @@ describe('reading a DTCG file', () => {
     expect(r.styles.overrides['text.eyebrow']).toMatchObject({ size: '12px', weight: 600, transform: 'uppercase' });
     // The casing and font settings the site gave its eyebrow are kept, not the theme's.
     const own = applyOperations(s, [
-      { type: 'token.set', tokenId: 'text.eyebrow', value: { transform: 'lowercase', features: '"smcp" 1' } }
+      { type: 'token.set', tokenId: 'text.eyebrow', value: { transform: 'lowercase', features: '"smcp" 1', variations: '"wdth" 90' } }
     ]).state;
     const mine = readDtcgTokens(
       JSON.stringify({
@@ -285,7 +296,7 @@ describe('reading a DTCG file', () => {
       dtcgThemeTokens(themeOf(own), own.tokens.overrides)
     );
     if ('error' in mine) throw new Error(mine.error);
-    expect(mine.styles.overrides['text.eyebrow']).toMatchObject({ transform: 'lowercase', features: '"smcp" 1' });
+    expect(mine.styles.overrides['text.eyebrow']).toMatchObject({ transform: 'lowercase', features: '"smcp" 1', variations: '"wdth" 90' });
     const kept = applyOperations(own, [{ type: 'token.applyPreset', styles: mine.styles }]).state;
     expect(value(kept, 'text.eyebrow')).toMatchObject({ size: '12px', transform: 'lowercase', features: '"smcp" 1' });
     expect(reason(r, 'typography.broken')).toMatch(/font size: Only px and rem/);
@@ -327,6 +338,12 @@ describe('reading a DTCG file', () => {
     });
     expect(wide.skipped).toHaveLength(1);
     expect(wide.skipped[0].path.length).toBeLessThan(130);
+    // Names each within bounds, nested past the longest path, are not read below it either.
+    let tall: Record<string, unknown> = { leaf: { $type: 'color', $value: '#000000' } };
+    for (let i = 0; i < 4; i++) tall = { [`${'g'.repeat(90)}${i}`]: tall };
+    const t = read(tall);
+    expect(t.mapped).toEqual([]);
+    expect(t.skipped[0].reason).toMatch(/too long to read/);
     const junk = read({ ...Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`x${i}`, 1])) });
     expect(junk.skipped).toHaveLength(5001);
     expect(junk.skipped.at(-1)?.reason).toMatch(/more than 5000 entries/);

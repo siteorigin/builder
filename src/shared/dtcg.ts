@@ -119,22 +119,26 @@ const MAX_ENTRIES = 5000;
 /** Keys a token has beside its value: one with any other is a group. */
 const TOKEN_KEYS = new Set(['$type', '$description', '$extensions', '$deprecated', '$ref', '$value']);
 
+/** A path as a reason names it: a long one cut short, so a reason stays short whatever the file names. */
+const named = (path: string) => `{${path.length > 80 ? `${path.slice(0, 79)}…` : path}}`;
+
 /** The token path a local JSON Pointer (`#/color/sea/$value`) names, or why it names none this import reads. */
 function pointerPath(ref: string): { path: string } | { reason: string } {
-  if (!ref.startsWith('#/')) return { reason: 'Its $ref points outside the file, which is not imported.' };
-  const steps = ref
+  // A pointer in a URI fragment may be percent-encoded (RFC 6901 section 6): decoded whole, so `%2F` parts steps as
+  // `/` does, and `~1` stays the slash inside a name.
+  let pointer = ref;
+  if (ref.startsWith('#')) {
+    try {
+      pointer = `#${decodeURIComponent(ref.slice(1))}`;
+    } catch {
+      return { reason: 'Its $ref is not a pointer this import can read.' };
+    }
+  }
+  if (!pointer.startsWith('#/')) return { reason: 'Its $ref points outside the file, which is not imported.' };
+  const steps = pointer
     .slice(2)
     .split('/')
-    .map((x) => {
-      // A pointer in a URI fragment may be percent-encoded (RFC 6901 section 6).
-      let step = x;
-      try {
-        step = decodeURIComponent(x);
-      } catch {
-        // Kept as written.
-      }
-      return step.replace(/~1/g, '/').replace(/~0/g, '~');
-    });
+    .map((x) => x.replace(/~1/g, '/').replace(/~0/g, '~'));
   if (steps[steps.length - 1] === '$value') steps.pop();
   if (!steps.length || steps.some((x) => !x || (x.startsWith('$') && x !== '$root') || /[{}.]/.test(x)))
     return { reason: 'Its $ref points inside a value, or at no token: only a $ref to a whole token is imported.' };
@@ -162,10 +166,10 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): { tokens: 
       if (key.startsWith('$') && !root) continue;
       if (++entries > MAX_ENTRIES) {
         over = true;
-        skipped.push({ path: here || '(the file)', reason: `The file has more than ${MAX_ENTRIES} entries: the rest were not read.` });
+        skipped.push({ path: '(the file)', reason: `The file has more than ${MAX_ENTRIES} entries: the rest were not read.` });
         return;
       }
-      if (!root && (key.length > MAX_NAME || here.length + key.length >= MAX_PATH)) {
+      if (!root && (key.length > MAX_NAME || here.length + 1 + key.length > MAX_PATH)) {
         skipped.push({
           path: `${(here ? `${here}.` : '').slice(0, 80)}${key.slice(0, 40)}…`,
           reason: 'Its name, or its groups’ names, are too long to read: what is inside was not read.'
@@ -260,12 +264,12 @@ function resolver(tokens: ReadonlyMap<string, RawToken>) {
         loop.forEach((p, i) => {
           // The loop from `p` round to it again, or its first steps when it is long.
           const n = loop.length + 1;
-          const shown = Array.from({ length: Math.min(n, LOOP_SHOWN) }, (_, k) => `{${loop[(i + k) % loop.length]}}`);
+          const shown = Array.from({ length: Math.min(n, LOOP_SHOWN) }, (_, k) => named(loop[(i + k) % loop.length]));
           if (n > LOOP_SHOWN) shown.push('…');
           memo.set(p, {
             ok: false,
             reason: `It refers to itself in a loop: ${shown.join(' → ')}.`,
-            leads: `which leads into a loop through {${p}}`
+            leads: `which leads into a loop through ${named(p)}`
           });
         });
         walk.length = seen;
@@ -285,8 +289,8 @@ function resolver(tokens: ReadonlyMap<string, RawToken>) {
       if (!tokens.has(target)) {
         memo.set(cur, {
           ok: false,
-          reason: `It follows {${target}}, which the file doesn’t have.`,
-          leads: `which leads to {${target}}, which the file doesn’t have`
+          reason: `It follows ${named(target)}, which the file doesn’t have.`,
+          leads: `which leads to ${named(target)}, which the file doesn’t have`
         });
         break;
       }
@@ -303,7 +307,7 @@ function resolver(tokens: ReadonlyMap<string, RawToken>) {
         p,
         next.ok
           ? { ok: true, value: next.value, type: t.type ?? next.type ?? t.inherited }
-          : { ok: false, reason: `It follows {${cur}}, ${next.leads}.`, leads: next.leads }
+          : { ok: false, reason: `It follows ${named(cur)}, ${next.leads}.`, leads: next.leads }
       );
       cur = p;
     }
@@ -522,11 +526,13 @@ const TEXT_EXTRAS = ['transform', 'features', 'variations'] as const;
 
 /** Whether `v` passes the saved-styles reader as a value of `group` (shared/style-preset.ts), so applying never fails whole. */
 function storable(id: string, group: TokenGroup, v: TokenValue, theme: boolean): boolean {
-  return !!readPresetStyles(
+  const r = readPresetStyles(
     theme
       ? { overrides: { [id]: v }, themeTokens: { [id]: { group, label: 'x' } }, custom: [] }
       : { overrides: {}, themeTokens: {}, custom: [{ id, label: 'x', group, value: v }] }
   );
+  // Kept, not dropped: the reader passes over a key such as `prototype` rather than refusing it.
+  return !!r && (theme ? Object.hasOwn(r.overrides, id) : r.custom.length === 1);
 }
 
 /**
@@ -667,9 +673,9 @@ function typography(
     if (!Object.hasOwn(v, key)) return { ok: false, reason: `Its typography has no ${name}.` };
     const target = aliasOf(v[key]);
     if (target === null) return { ok: true, value: v[key] };
-    if (!byPath.has(target)) return { ok: false, reason: `Its ${name} follows {${target}}, which the file doesn’t have.` };
+    if (!byPath.has(target)) return { ok: false, reason: `Its ${name} follows ${named(target)}, which the file doesn’t have.` };
     const r = resolve(target);
-    return r.ok ? r : { ok: false, reason: `Its ${name} follows {${target}}, ${r.leads}.` };
+    return r.ok ? r : { ok: false, reason: `Its ${name} follows ${named(target)}, ${r.leads}.` };
   };
   const family = part('fontFamily', 'font family');
   if (!family.ok) return family;
