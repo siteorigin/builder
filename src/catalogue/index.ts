@@ -164,28 +164,59 @@ export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: Coll
 }
 
 /**
- * What a project's theme lock records for this pack: an installed pack is pinned to its exact release. A development
- * release (#3781) is not: it is rebuilt under the same version, and a project made with one opens with the release it
- * stands in for once that ships. A committed release keeps the pin `was` (the lock's entry now) records for it.
+ * Whether a project made with this release is pinned to it, its theme lock recording the release's digest: an installed
+ * release, or one committed to a checkout that SiteOrigin signed (#5459), which is byte for byte the release the theme
+ * catalogue publishes, so the project opens wherever that release is, however it came. Not a development release
+ * (#3781), rebuilt under the same version, nor an unsigned committed one.
+ */
+export function pinsRelease(theme: Pick<ThemePack, 'source' | 'signed' | 'digest'>): boolean {
+  return !!theme.digest && (theme.source === 'user' || signedCommitted(theme));
+}
+
+/**
+ * Whether a theme lock's entry names a release some copy of the theme could be matched to: its release version and the
+ * digest of its `pack.json`. One that does not is met by no installed release (themePinProblem), so installing or
+ * downloading the theme would not open its project (#5459).
+ */
+export function recordsRelease(lock: { version?: unknown; digest?: unknown } | undefined): boolean {
+  return (
+    typeof lock?.digest === 'string' &&
+    /^[0-9a-f]{64}$/.test(lock.digest) &&
+    typeof lock.version === 'string' &&
+    PACK_VERSION_RE.test(lock.version)
+  );
+}
+
+/** A release committed to this repository that SiteOrigin signed (#5459): the catalogue's release, loaded from a checkout. */
+const signedCommitted = (theme: Pick<ThemePack, 'source' | 'signed'>): boolean => theme.source === 'bundled' && theme.signed === true;
+
+/**
+ * What a project's theme lock records for this pack: a release it is pinned to (pinsRelease) is recorded exactly. A
+ * development release (#3781) is not: it is rebuilt under the same version, and a project made with one opens with the
+ * release it stands in for once that ships. An unsigned committed release keeps the pin `was` (the lock's entry now)
+ * records for it.
  */
 export function themeLockEntry(theme: ThemePack, was?: { id: string; digest?: string }): { id: string; version: string; digest?: string } {
   // A pin recorded for this very release stays (#4981): a checkout's committed release opens a project made with the
   // signed release it is, and must leave the project as pinned for the installation it came from.
   const kept = theme.source === 'bundled' && was?.id === theme.id && !!was.digest && was.digest === theme.digest ? was.digest : undefined;
-  const digest = theme.source === 'user' && theme.digest ? theme.digest : kept;
+  const digest = pinsRelease(theme) ? theme.digest : kept;
   return { id: theme.id, version: theme.version, ...(digest ? { digest } : {}) };
 }
 
+/** What to do about a theme lock that records no release a copy of the theme could be matched to. */
+const RESTORE_LOCK = 'Restore siteorigin/theme-lock.json from the copy the site was made with to edit it here.';
+
 /**
- * Why a project cannot be edited with the packs loaded here: its theme is not installed, or (for an installed
- * pack, which the lock pins) the release it adopted is not on this computer, kept or loaded (#5350): only an older
- * release, another copy with the same version, or a newer release is. A newer release is the project's to take
- * explicitly (Project health offers it, missing-theme.ts), never one it is switched to by opening it. Generating it
- * would restyle the site from the wrong pack before anyone edited anything.
+ * Why a project cannot be edited with the packs loaded here: its theme is not installed, or (for a release the lock
+ * pins: an installed one, or a checkout's committed one SiteOrigin signed, #5459) the release it adopted is not on this
+ * computer, kept or loaded (#5350): only an older release, another copy with the same version, or a newer release is. A
+ * newer release is the project's to take explicitly (Project health offers it, missing-theme.ts), never one it is
+ * switched to by opening it. Generating it would restyle the site from the wrong pack before anyone edited anything.
  *
- * `newer`: a strictly newer installed release stands in for the one the lock records when that one is not here, as it
- * did before releases were kept. Only for the command line and an exported site's sync script, which have no way to
- * offer the update, never move the lock, and generate from the release loaded under the ID as the app does.
+ * `newer`: a strictly newer release, installed or committed, stands in for the one the lock records when that one is
+ * not here, as it did before releases were kept. Only for the command line and an exported site's sync script, which
+ * have no way to offer the update, never move the lock, and generate from the release loaded under the ID as the app does.
  */
 export function themePinProblem(
   state: {
@@ -197,8 +228,13 @@ export function themePinProblem(
   const id = state.site.themeId;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
   const pack = findTheme(id);
+  // A lock that records no release is met by no installed one (below): installing the theme would not open the project.
   if (!pack)
-    return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not installed. Install it, then open the project again to edit it.`;
+    return recordsRelease(lock)
+      ? `This project uses the theme "${id}" ${lock!.version}, which is not installed. Install it, then open the project again to edit it.`
+      : lock?.digest
+        ? `This project uses the theme "${id}"${typeof lock.version === 'string' ? ` ${lock.version}` : ''}, which is not installed, and its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`
+        : `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not on this computer, and its theme lock does not record which copy. Open the project in the copy of SiteOrigin Builder it was made with to edit it.`;
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
     return `This project uses the installed theme "${id}", but its theme lock does not record which copy. Switch to the theme again in a version of the project that records it, or restore siteorigin/theme-lock.json.`;
@@ -207,8 +243,9 @@ export function themePinProblem(
     return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
   // A project made with an installed pack whose ID a release this copy was built with now has: that release is
   // another design under the same name, so it never stands in for the installed one, unless it is that very release
-  // (#4981): a checkout's committed release of a SiteOrigin theme is byte for byte the signed release published from it.
-  if (lock?.digest && pack.source !== 'user' && pack.digest !== lock.digest)
+  // (#4981), or another release SiteOrigin signed of the same theme (#5459): a checkout's committed release of a
+  // SiteOrigin theme is byte for byte the signed release published from it.
+  if (lock?.digest && pack.source !== 'user' && !signedCommitted(pack) && pack.digest !== lock.digest)
     return `This project uses an installed theme "${id}" ${lock.version}, but this copy of SiteOrigin Builder has its own release with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
@@ -216,6 +253,18 @@ export function themePinProblem(
   // The very release it adopted, loaded under its ID or kept beside a newer one.
   if (themeRelease(id, lock.digest)?.version === lock.version) return null;
   const order = comparePackVersions(pack.version, lock.version);
+  // A checkout's committed release takes the theme's ID from any installed one (loader.ts resolvePacks), so installing or
+  // downloading another release would not open the project here: only an update to the committed one would.
+  if (signedCommitted(pack)) {
+    if (!recordsRelease(lock))
+      return `This project uses the theme "${id}" ${lock.version}, but its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`;
+    if (order === 0)
+      return `This project uses the theme "${id}" ${lock.version}, but the release with that version this copy of SiteOrigin Builder has is a different copy. Open the project where the copy it was made with is installed to edit it.`;
+    if (order < 0)
+      return `This project needs "${id}" ${lock.version} or newer, but this copy of SiteOrigin Builder has ${pack.version}, an older release. Open the project where ${lock.version} is installed to edit it.`;
+    if (opts.newer) return null;
+    return `This project uses the theme "${id}" ${lock.version}, which is not on this computer: this copy of SiteOrigin Builder has the newer ${pack.version}. Update the project to ${pack.version} to edit it.`;
+  }
   if (order === 0 && pack.digest !== lock.digest)
     return `This project uses the theme "${id}" ${lock.version}, but the installed pack with that version is a different copy. Reinstall the copy the site was made with, or a newer version, then open the project again to edit it.`;
   // An earlier release would restyle the site with an older design than the one it was made with (#1493).

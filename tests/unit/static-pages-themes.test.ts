@@ -37,7 +37,8 @@ beforeAll(async () => {
     devOnly: undefined,
     digest: '0'.repeat(64),
     source: where.source,
-    ...(where.signed ? { signed: true } : {}),
+    // Foundation's committed release is signed (#5459): Signal is signed only where a case says so.
+    signed: where.signed ? true : undefined,
     staticHtml: { 'hero.split': row }
   });
   registerPacks([...releases, signal({ source: 'bundled' })]);

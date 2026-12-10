@@ -11,6 +11,7 @@
  */
 import { realpathSync } from 'node:fs';
 import { delimiter as pathDelimiter, resolve } from 'node:path';
+import type { ThemePack } from '@catalogue/pack';
 
 /** The environment variables development themes are read from. */
 export const DEV_PACKS_ENV = {
@@ -63,4 +64,26 @@ export function devPackDirs(
 export function withoutInstalled(dirs: readonly string[], installedDir: string): string[] {
   const installed = canonical(resolve(installedDir));
   return dirs.filter((dir) => canonical(dir) !== installed);
+}
+
+/**
+ * The release an open project is pinned to (`pins`, its theme lock's and an AI run's checkpoint's) that is loaded now
+ * and that a reload of the themes would no longer have, under its ID or kept (#5459), or null. A development release in
+ * the place of a checkout's committed release is the usual one: a project made with one SiteOrigin signed records it by
+ * digest, as it would the catalogue's copy, and the reloaded themes would have the editor show and generate a design the
+ * project was not made with while its pin refused every save. A committed release changed on disk since is another.
+ */
+export function pinnedReleaseDisplaced<T extends Pick<ThemePack, 'id' | 'digest' | 'source'>>(
+  loaded: readonly T[],
+  reloaded: readonly Pick<ThemePack, 'id' | 'digest' | 'source'>[],
+  pins: readonly { id: string; digest: string }[]
+): T | null {
+  // A development release is never the pinned one, even byte for byte the same (themePinProblem refuses it).
+  const pinned = (p: Pick<ThemePack, 'id' | 'digest' | 'source'>, pin: { id: string; digest: string }) =>
+    p.id === pin.id && p.digest === pin.digest && p.source !== 'dev';
+  for (const pin of pins) {
+    const now = loaded.find((p) => pinned(p, pin));
+    if (now && !reloaded.some((p) => pinned(p, pin))) return now;
+  }
+  return null;
 }

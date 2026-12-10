@@ -110,8 +110,9 @@ export interface ThemePack extends ThemeContent {
    */
   installOrigin?: 'catalog' | 'file';
   /**
-   * An installed pack whose release SiteOrigin signed (`pack.sig`, checked against the app's publisher keys): its own
-   * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.
+   * A release whose `pack.sig` checks against the app's publisher keys: SiteOrigin signed it. An installed one's own
+   * Svelte code is trusted as the app's own is (an unsigned installed pack brings data only). A committed one (#5459) is
+   * the very release the catalogue publishes, so a project made with it is pinned to it as to the catalogue's copy.
    */
   signed?: boolean;
   /**

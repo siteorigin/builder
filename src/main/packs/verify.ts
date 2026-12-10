@@ -28,8 +28,15 @@ export interface ManifestLimits {
 
 export interface ManifestInput {
   dir: string;
-  /** A person's own release: its signature (pack.sig), if it has one, is checked. */
+  /** A person's own release: its signature (pack.sig), if it has one, is checked, and a bad one refuses it. */
   user: boolean;
+  /**
+   * A release committed to this repository (#5459): its signature, if it has one, is checked too, so a project made with
+   * the release SiteOrigin signed records it as the catalogue's copy would be recorded. A bad one never refuses it (the
+   * app's own release needs none): it loads unsigned, and the committed releases' own check names it
+   * (scripts/packs/locked-releases.ts committedReleaseProblems).
+   */
+  bundled?: boolean;
   /** The keys a signature may be made with, by key ID, as PEM (signing.ts trustedPackKeys). */
   keys: Readonly<Record<string, string>>;
   limits: ManifestLimits;
@@ -88,7 +95,7 @@ const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
  * its shape counted, parsed, its format, its schema, its document schema version, the folder it is in, and for a
  * person's own release its signature, over the very bytes that were parsed.
  */
-export async function readPackManifest({ dir, user, keys, limits }: ManifestInput): Promise<ManifestResult> {
+export async function readPackManifest({ dir, user, bundled, keys, limits }: ManifestInput): Promise<ManifestResult> {
   let reads = 0;
   const refuse = (refusal: string) => ({ refusal, reads });
   let raw: Buffer;
@@ -120,23 +127,27 @@ export async function readPackManifest({ dir, user, keys, limits }: ManifestInpu
   const folder = dir.split(sep).pop();
   if (folder !== m.id) return refuse(`The folder is named "${folder}" but holds the pack "${m.id}". Name the folder after the pack.`);
   // An installed release may be signed (pack.sig): a bad or untrusted signature refuses it outright, never loads it as
-  // unsigned. A bundled release is the app's own and needs none, and a development one is trusted by the launch.
+  // unsigned. A bundled release is the app's own and needs none: one SiteOrigin signed is known as signed (#5459), and
+  // any other loads unsigned. A development one is trusted by the launch.
   let signed = false;
-  if (user) {
+  if (user || bundled) {
     const sigPath = join(dir, PACK_SIGNATURE);
     const sigStat = await fs.lstat(sigPath).catch(() => null);
     if (sigStat) {
-      if (!sigStat.isFile() || sigStat.size > 4096) return refuse(`${PACK_SIGNATURE} is not a signature file.`);
-      let sigText: string;
-      try {
-        sigText = (await readRegularBytes(sigPath, 4096)).toString('utf8');
-        reads++;
-      } catch (e) {
-        return { error: (e as Error).message, reads };
+      if (!sigStat.isFile() || sigStat.size > 4096) {
+        if (user) return refuse(`${PACK_SIGNATURE} is not a signature file.`);
+      } else {
+        let sigText: string | undefined;
+        try {
+          sigText = (await readRegularBytes(sigPath, 4096)).toString('utf8');
+          reads++;
+        } catch (e) {
+          if (user) return { error: (e as Error).message, reads };
+        }
+        const checked = sigText === undefined ? undefined : checkPackSignature(raw, sigText, keys);
+        if (user && checked && !checked.ok) return refuse(checked.reason);
+        signed = checked?.ok === true;
       }
-      const checked = checkPackSignature(raw, sigText, keys);
-      if (!checked.ok) return refuse(checked.reason);
-      signed = true;
     }
   }
   return { manifest: json, signed, digest: sha256(raw), bytes: raw.length, reads };

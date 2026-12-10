@@ -71,7 +71,7 @@ import {
   starterTakesSamples
 } from '@catalogue/starters';
 import { findTheme, listThemes, packsGeneration, releasesKey, themePinProblem } from '@catalogue/index';
-import { adoptionProblem, downloadablePin, type ThemeAdoption } from '../packs/missing-theme';
+import { adoptionProblem, themeRepairable, type ThemeAdoption } from '../packs/missing-theme';
 import { lockPin } from '../packs/kept-releases';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -2424,13 +2424,9 @@ export class ProjectLifecycle {
             lockToken: locked ? e.owner.token : undefined,
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
           });
-          // A theme the catalogue could bring (#4993): its lock records the copy, and no theme the app ships has its ID.
-          if (
-            e instanceof ThemeUnavailableError &&
-            downloadablePin(session.state) &&
-            findTheme(session.state.site.themeId)?.source !== 'bundled'
-          )
-            session.readOnly!.themeMissing = true;
+          // A theme the catalogue could bring (#4993): its lock records the copy, and no theme the app ships has its ID,
+          // unless that is a newer release SiteOrigin signed, which the project may be updated to (#5459).
+          if (e instanceof ThemeUnavailableError && themeRepairable(session.state)) session.readOnly!.themeMissing = true;
         } catch (again) {
           // Behind another app's lock, a damaged file is what really stops the project opening.
           if (locked && again instanceof ProjectFormatError && again.damaged)

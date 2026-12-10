@@ -502,19 +502,35 @@ describe('structural design diffs (#5171)', () => {
 
   it('notes a change of theme, by version and by copy', () => {
     const s = starter();
+    // Made with the committed Foundation, the project records its release by digest (#5459).
+    const recorded = s.themeLock!.theme.digest!;
+    expect(recorded).toMatch(/^[0-9a-f]{64}$/);
+    const copyOf = (digest: string) => `(${digest.slice(0, 12)})`;
     const next = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { ...n.themeLock!.theme, version: '0.2.0' } }));
-    expect(diffDesign(sideOf(s), sideOf(next)).theme).toEqual({ before: 'foundation 0.1.0', after: 'foundation 0.2.0' });
+    expect(diffDesign(sideOf(s), sideOf(next)).theme).toEqual({
+      before: `foundation 0.1.0 ${copyOf(recorded)}`,
+      after: `foundation 0.2.0 ${copyOf(recorded)}`
+    });
     const copy = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { ...n.themeLock!.theme, digest: 'f'.repeat(64) } }));
     expect(diffDesign(sideOf(s), sideOf(copy)).theme).toEqual({
+      before: `foundation 0.1.0 ${copyOf(recorded)}`,
+      after: `foundation 0.1.0 ${copyOf('f'.repeat(64))}`
+    });
+    // A lock that records no copy is named by its version alone.
+    const unpinned = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { id: 'foundation', version: '0.1.0' } }));
+    expect(diffDesign(sideOf(unpinned), sideOf(copy)).theme).toEqual({
       before: 'foundation 0.1.0',
-      after: `foundation 0.1.0 (${'f'.repeat(12)})`
+      after: `foundation 0.1.0 ${copyOf('f'.repeat(64))}`
     });
   });
 
   it('notes a lock of another theme as no version of this one', () => {
     const s = starter();
     const other = edited(s, (n) => (n.themeLock = { ...n.themeLock!, theme: { id: 'other', version: '9.9.9' } }));
-    expect(diffDesign(sideOf(s), sideOf(other)).theme).toEqual({ before: 'foundation 0.1.0', after: 'foundation' });
+    expect(diffDesign(sideOf(s), sideOf(other)).theme).toEqual({
+      before: `foundation 0.1.0 (${s.themeLock!.theme.digest!.slice(0, 12)})`,
+      after: 'foundation'
+    });
   });
 
   it('resolves each side against the theme tokens it was stored with, not the pack installed now', () => {

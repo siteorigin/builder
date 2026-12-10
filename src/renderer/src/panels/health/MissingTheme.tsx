@@ -174,7 +174,7 @@ export function MissingTheme({ opening }: { opening: string }) {
       <div className="missing-theme" data-missing-theme="update">
         <div className="grow">
           <p>
-            {`${offer.reason} ${offer.name} ${offer.version}, a newer release, is installed: the project can be updated to use it. Its site-wide styling then comes from ${offer.version}, and the project reopens to edit.`}
+            {`${offer.reason} ${offer.name} ${offer.version}, a newer release, ${offer.committed ? 'comes with this copy of SiteOrigin Builder' : 'is installed'}: the project can be updated to use it. Its site-wide styling then comes from ${offer.version}, and the project reopens to edit.`}
           </p>
           {status}
         </div>

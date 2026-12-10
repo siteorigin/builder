@@ -10,9 +10,13 @@
  * otherwise the project may be updated to the installed release, which the author asks for, never one it is switched
  * to by opening it: that records the release in its theme lock as it reopens to edit.
  *
+ * A checkout's committed release SiteOrigin signed (#5459) stands as an installed one does, except that it takes the
+ * theme's ID from any other release (loader.ts resolvePacks): nothing downloaded would load there, so a project that
+ * adopted an older release is offered only the update to the committed one.
+ *
  * No Electron import: the main process passes the catalogue, the install and the reopening, so a test drives it.
  */
-import { findTheme, themeLockEntry, themePinProblem } from '@catalogue/index';
+import { findTheme, themeLockEntry, themePinProblem, type ThemePack } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import type { MissingThemeInstallResult, MissingThemeOffer, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import type { ThemeCatalogue } from './theme-catalogue';
@@ -40,9 +44,20 @@ export function downloadablePin(state: MissingThemeProject['state']): { theme: s
 }
 
 /**
- * What the project can do about its missing theme, or null when it is not open read-only for want of it, or when no
- * release from the catalogue would repair it: a pin with no digest is met by no installed release (themePinProblem),
- * and a theme the app ships under that ID is never replaced by one installed.
+ * Whether a project open read-only for want of its theme can be offered a repair (`themeMissing`, #4993): its lock pins a
+ * release the catalogue could bring, and no theme the app ships under that ID stands in the way of one, unless that is a
+ * newer committed release SiteOrigin signed, which the project may be updated to (#5459).
+ */
+export function themeRepairable(state: MissingThemeProject['state']): boolean {
+  if (!downloadablePin(state)) return false;
+  return findTheme(state.site.themeId)?.source !== 'bundled' || updateOffer(state, () => false) !== null;
+}
+
+/**
+ * What the project can do about its missing theme, or null when it is not open read-only for want of it, or when nothing
+ * would repair it: a pin with no digest is met by no installed release (themePinProblem), and a theme the app ships
+ * under that ID is never replaced by one installed, so only an update to its committed release SiteOrigin signed, when
+ * that is newer (#5459), is offered for one.
  */
 export function missingThemeOffer(
   project: Pick<MissingThemeProject, 'state' | 'readOnly'>,
@@ -53,10 +68,29 @@ export function missingThemeOffer(
   if (!project.readOnly?.themeMissing) return null;
   const { state } = project;
   const pin = downloadablePin(state);
-  if (!pin || committed.has(pin.theme)) return null;
+  if (!pin) return null;
   const { theme, version: pinned, digest } = pin;
   // Installed meanwhile (from Settings, or another project's download): reopening it is all that is left.
   if (!themePinProblem(state)) return { state: 'installed', theme, pinned, digest };
+  if (committed.has(theme)) {
+    const update = updateOffer(state, () => false);
+    if (update?.committed && !revoked(update.digest))
+      return {
+        ...update,
+        reason: `This copy of SiteOrigin Builder uses its own release of ${update.name} in place of any other, so ${update.name} ${pinned}, the release the project was made with, can’t be downloaded here.`
+      };
+    // Said, rather than nothing offered, when the project was told to look here: its update is withdrawn, or a
+    // development release stands in for the committed one (themeRepairable).
+    if (update?.committed)
+      return {
+        state: 'unavailable',
+        theme,
+        pinned,
+        reason: `SiteOrigin withdrew ${update.name} ${update.version}, the release this copy of SiteOrigin Builder has, so the project can’t be updated to it, and ${update.name} ${pinned} can’t be downloaded here. Open the project where ${pinned} is installed to edit it.`
+      };
+    const problem = themePinProblem(state);
+    return findTheme(theme)?.source === 'dev' && problem ? { state: 'unavailable', theme, pinned, reason: problem } : null;
+  }
   const found = catalogue.forPin(pin);
   // The very release, downloaded (beside a newer one installed, which stays the theme's): nothing about the site changes.
   if (found.ok && found.exact) return downloadOffer(theme, pinned, found);
@@ -102,9 +136,16 @@ function downloadOffer(
 }
 
 /**
+ * A release a project may be updated to (#5350): one installed in the person's themes folder, or a checkout's committed
+ * release SiteOrigin signed (#5459), recorded in the theme lock as exactly as the catalogue's copy would be.
+ */
+const updatable = (theme: ThemePack | undefined): theme is ThemePack & { digest: string } =>
+  !!theme?.digest && (theme.source === 'user' || (theme.source === 'bundled' && theme.signed === true));
+
+/**
  * The installed release a project whose own is not on this computer may be updated to (#5350), without why yet: a newer
- * release of its theme installed in the person's themes folder, which SiteOrigin hasn't withdrawn. Null when there is
- * none.
+ * release of its theme installed in the person's themes folder, or committed to a checkout and signed (#5459), which
+ * SiteOrigin hasn't withdrawn. Null when there is none.
  */
 function updateOffer(
   state: MissingThemeProject['state'],
@@ -112,7 +153,7 @@ function updateOffer(
 ): Omit<Extract<MissingThemeOffer, { state: 'update' }>, 'reason'> | null {
   const pin = downloadablePin(state);
   const installed = pin ? findTheme(pin.theme) : undefined;
-  if (!pin || installed?.source !== 'user' || !installed.digest || revoked(installed.digest)) return null;
+  if (!pin || !updatable(installed) || revoked(installed.digest)) return null;
   if (comparePackVersions(installed.version, pin.version) <= 0) return null;
   return {
     state: 'update',
@@ -120,7 +161,8 @@ function updateOffer(
     name: installed.name,
     pinned: pin.version,
     version: installed.version,
-    digest: installed.digest
+    digest: installed.digest,
+    ...(installed.source === 'bundled' ? { committed: true as const } : {})
   };
 }
 
@@ -142,7 +184,7 @@ export function adoptionProblem(state: MissingThemeProject['state'], adopt: Them
   if (!pin || pin.theme !== adopt.theme || pin.version !== adopt.from.version || pin.digest !== adopt.from.digest)
     return 'The project’s theme lock changed since the update was shown. Check what is offered now.';
   const installed = findTheme(adopt.theme);
-  if (installed?.source !== 'user' || installed.digest !== adopt.to.digest || installed.version !== adopt.to.version)
+  if (!updatable(installed) || installed.digest !== adopt.to.digest || installed.version !== adopt.to.version)
     return `${adopt.theme} ${adopt.to.version} is no longer the release installed. Check what is offered now.`;
   if (comparePackVersions(installed.version, pin.version) <= 0)
     return `${adopt.theme} ${adopt.to.version} is not newer than the release the project uses.`;

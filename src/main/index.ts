@@ -75,7 +75,7 @@ import {
   reviewedWithout
 } from './packs/installed';
 import { readPackFile } from './packs/files';
-import { devPackDirs, withoutInstalled } from './packs/dev-packs';
+import { devPackDirs, pinnedReleaseDisplaced, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
 import { installCatalogueRelease, updateTurn } from './packs/install-catalogue';
 import { installMissingTheme, missingThemeOffer } from './packs/missing-theme';
@@ -789,22 +789,36 @@ function themeRoots() {
 async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: number } | { ok: false; message: string }> {
   if (!devThemes().length) return { ok: false, message: 'No development theme folders were named when SiteOrigin Builder started.' };
   const prepared = await preparePacks(themeRoots());
-  // Looked at and swapped while no edit of the open project is on its way: a theme switch landing meanwhile is seen.
-  const committed = await controller.whileProjectQuiet(async () => {
-    const before = installedCatalogue();
-    for (const id of controller.themeIdsInUse()) {
-      const was = before.packs.find((p) => p.id === id);
-      if (was?.source !== 'dev' || prepared.catalogue.packs.find((p) => p.id === id)?.source === 'dev') continue;
-      const why = prepared.catalogue.refused.find((r) => r.dev && (r.packId === id || basename(r.dir) === id));
-      return {
-        ok: false as const,
-        message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.`
-      };
-    }
-    const catalogue = commitPacks(prepared);
-    if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
-    return { ok: true as const, catalogue };
-  });
+  // Looked at and swapped while no project is opening (theme-holds.ts) and no edit of the open project is on its way: a
+  // project that passed its pin check is open by then, and a theme switch landing meanwhile is seen.
+  const committed = await themeHolds.change(() =>
+    controller.whileProjectQuiet(async () => {
+      const before = installedCatalogue();
+      for (const id of controller.themeIdsInUse()) {
+        const was = before.packs.find((p) => p.id === id);
+        if (was?.source !== 'dev' || prepared.catalogue.packs.find((p) => p.id === id)?.source === 'dev') continue;
+        const why = prepared.catalogue.refused.find((r) => r.dev && (r.packId === id || basename(r.dir) === id));
+        return {
+          ok: false as const,
+          message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.`
+        };
+      }
+      // Nor do the reloaded themes go without the release the open project is pinned to (#5459).
+      const displaced = pinnedReleaseDisplaced(
+        [...before.packs, ...before.kept],
+        [...prepared.catalogue.packs, ...prepared.catalogue.kept],
+        controller.themeReleasesInUse()
+      );
+      if (displaced)
+        return {
+          ok: false as const,
+          message: `The open project uses ${displaced.name} ${displaced.version}, and the reloaded themes would use another release of it in its place, so they were not reloaded. Close the project, then reload again.`
+        };
+      const catalogue = commitPacks(prepared);
+      if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+      return { ok: true as const, catalogue };
+    })
+  );
   if (!committed.ok) return committed;
   themeCatalogueService().installedChanged();
   await controller.themesReloaded();
