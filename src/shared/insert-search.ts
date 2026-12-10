@@ -277,7 +277,13 @@ const WORD_FORMS = new Map([
   ['map', ['location']]
 ]);
 
-const hasWord = (text: string, word: string) => new RegExp(`\\b${word}\\b`).test(text);
+const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const hasWord = (text: string, word: string) => new RegExp(`\\b${escape(word)}\\b`).test(text);
+
+/** Whether a typed word starts a word of the text ("sho" in "shop", not "shop" in "workshop"), or is another of its forms. */
+const startsWord = (text: string, word: string) =>
+  new RegExp(`(^|[^\\p{L}\\p{N}])${escape(word)}`, 'u').test(text) || (WORD_FORMS.get(word)?.some((form) => hasWord(text, form)) ?? false);
 
 /** Whether a name is the typed words and no others, each as typed or as another form: "Pricing" for "price". */
 const isNamed = (name: string, words: string[]) => {
@@ -297,10 +303,13 @@ const finds = (text: string, word: string) => text.includes(word) || (WORD_FORMS
 /**
  * Search: every word must match, as typed or as another of its forms (WORD_FORMS). Exact names first, then names that
  * start with the query, then names that are or start with another form of it ("Pricing" for "price"), then names that
- * hold every word as typed ("Product price"), then those that hold another form; then description and tag matches. Ties keep the panel's own order. Nothing for an empty query.
+ * hold every word as typed ("Product price"), then those that hold another form. Then what is found only by the rest of
+ * its text: first by its `keys` (its category and tags: "shop" finds the Shop sections), then where each word starts a
+ * word ("a shop's location"), and last where a word is only inside another ("workshop"). Ties keep the panel's own
+ * order. Nothing for an empty query.
  * `shown` is the name an item shows (a section in Variants adds its option's name); its own name ranks it too.
  */
-export function searchItems<T extends { name: string; hay: string }>(
+export function searchItems<T extends { name: string; hay: string; keys?: string }>(
   items: T[],
   q: string,
   shown: (it: T) => string = (it) => it.name
@@ -314,7 +323,10 @@ export function searchItems<T extends { name: string; hay: string }>(
     if (n === query || full === query) return 0;
     if (n.startsWith(query) || full.startsWith(query)) return 1;
     if (isNamed(n, words) || isNamed(full, words)) return 2;
-    if (!words.every((w) => finds(full, w))) return 6;
+    if (!words.every((w) => finds(full, w))) {
+      if (it.keys && words.every((w) => startsWord(it.keys!, w))) return 6;
+      return words.every((w) => startsWord(it.hay, w)) ? 7 : 8;
+    }
     if (startsNamed(n, words) || startsNamed(full, words)) return 3;
     return words.every((w) => full.includes(w)) ? 4 : 5;
   };

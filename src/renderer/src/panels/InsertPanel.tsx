@@ -445,6 +445,8 @@ interface Item {
   name: string;
   description: string;
   hay: string;
+  /** What search ranks ahead of the rest of `hay`: a section's category and tags, an element's tags. */
+  keys?: string;
   group: string;
   spec: InsertSpec;
   /** A section's (or block's) thumbnail, drawn when its theme pack was built. */
@@ -1640,6 +1642,7 @@ export function InsertPanel() {
           name: p.name,
           description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
           hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
+          keys: `${(p.tags ?? []).join(' ')} ${CATEGORY_LABELS[p.category] ?? p.category}`.toLowerCase(),
           group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
           spec: { componentId: shown },
           pattern: { packId: o.pack.id, id: p.id },
@@ -1653,6 +1656,7 @@ export function InsertPanel() {
     name: b.name,
     description: '',
     hay: basicHay(b),
+    keys: b.tags.toLowerCase(),
     group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
     spec: basicSpec(b),
     icon: b.icon

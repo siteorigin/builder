@@ -31,6 +31,8 @@ export interface ThemeComponentItem {
   name: string;
   description: string;
   hay: string;
+  /** Its category and tags, which search ranks ahead of the rest of its text ("shop" finds the Shop sections first). */
+  keys: string;
   group: string;
   spec: InsertSpec;
   /** Its thumbnail, drawn when its theme pack was built. */
@@ -111,6 +113,7 @@ function componentItems(
     description: c.description,
     // Found by its theme's name too, the site's own as well as another's ("aurora hero").
     hay: `${c.name} ${c.description} ${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category} ${block ? 'block' : 'section'} ${pack.name} theme`.toLowerCase(),
+    keys: `${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category}`.toLowerCase(),
     group: theme.own ? category : `${category} from ${pack.name}`,
     spec,
     theme,

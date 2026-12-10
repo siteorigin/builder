@@ -7,9 +7,11 @@ const offered = () => [
   ...catalogueEntries('foundation').map((e) => ({
     name: e.name,
     hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} section`.toLowerCase(),
+    keys: `${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category}`.toLowerCase(),
+    category: e.category,
     spec: { componentId: e.componentId }
   })),
-  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), spec: basicSpec(b) }))
+  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), keys: b.tags.toLowerCase(), category: 'element', spec: basicSpec(b) }))
 ];
 
 describe('finding lists in Insert', () => {
@@ -78,8 +80,8 @@ describe('column layouts in Insert (#514)', () => {
     expect(columns.filter((n) => n === '2 columns')).toHaveLength(1);
   });
 
-  // Release gap: searching "two columns" ranks the release's Feature bento and Testimonials, whose descriptions say two columns, ahead of the 2 columns layout.
-  it.fails('finds the two-column layout first by word', () => {
+  // Ahead of Feature bento and Testimonials, whose descriptions only say two columns: the layout's tags name it (#5303).
+  it('finds the two-column layout first by word', () => {
     expect(names('two columns')[0]).toBe('2 columns');
   });
 
@@ -193,5 +195,36 @@ describe('finding the Posts section in Insert (#2626)', () => {
   it('offers no section by the names it replaced', () => {
     expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.grid');
     expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.list');
+  });
+});
+
+describe('finding a category’s sections in Insert (#5303)', () => {
+  const found = (q: string) => searchItems(offered(), q);
+
+  it('offers the Shop sections for "shop" ahead of the sections that only mention a shop or a workshop', () => {
+    for (const q of ['shop', 'Shop', ' shop ']) {
+      const results = found(q);
+      const shop = results.filter((it) => it.category === 'commerce');
+      expect(shop.length, q).toBeGreaterThan(4);
+      // Every Shop section first, so Enter adds one of them.
+      expect(results.slice(0, shop.length).map((it) => it.category), q).toEqual(shop.map(() => 'commerce'));
+    }
+    const names = found('shop').map((it) => it.name);
+    expect(names).toEqual(expect.arrayContaining(['Product grid', 'Product card', 'Collection grid', 'Product search', 'Product details']));
+    expect(names.indexOf('Map')).toBeGreaterThan(names.indexOf('Product details'));
+  });
+
+  it('ranks a word in a category or tag, then a whole word anywhere, then a word only inside another', () => {
+    const item = (name: string, about: string, keys = '') => ({ name, hay: `${name} ${about} ${keys}`.toLowerCase(), keys });
+    // Listed worst first, so panel order alone would give the reverse.
+    const items = [item('Schedule', 'a workshop running order'), item('Map', 'for a shop’s location'), item('Product grid', 'cards', 'shop products')];
+    expect(searchItems(items, 'shop').map((it) => it.name)).toEqual(['Product grid', 'Map', 'Schedule']);
+  });
+
+  it('keeps a typed word with regular-expression characters a plain search', () => {
+    const items = [{ name: 'Notes', hay: 'notes c++ (beta) a.b', keys: 'c++ (beta)' }];
+    for (const q of ['c++', '(beta', 'a.b', '[', '\\']) expect(() => searchItems(items, q), q).not.toThrow();
+    expect(searchItems(items, 'c++').map((it) => it.name)).toEqual(['Notes']);
+    expect(searchItems(items, 'a.b').map((it) => it.name)).toEqual(['Notes']);
   });
 });
