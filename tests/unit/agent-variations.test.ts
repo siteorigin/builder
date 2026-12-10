@@ -700,6 +700,105 @@ describe('Design direction branches (#5179)', () => {
     expect(await lineageOf(env, fromFork.branches![0].conversationId)).toMatchObject({ parentId: fork.id, directionId: ids[1] });
   });
 
+  /** Sets the hero's heading on the site, as a change made by hand in the conversation holding it. */
+  const setHeading = async (env: Awaited<ReturnType<typeof setup>>, heading: string) => {
+    const home = env.session.state.site.homePageId;
+    const done = await env.session.apply(
+      {
+        operations: [
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: home },
+            nodeId: hero(env.session.state).id,
+            prop: 'heading',
+            value: heading
+          }
+        ]
+      },
+      { label: 'Heading' }
+    );
+    expect(done.ok).toBe(true);
+  };
+  /** A variation's model that changes nothing: its branch keeps the design it started from. */
+  const keeps = () => new ScriptAdapter([done('Kept it as it is.')]);
+
+  it('branches an earlier reply’s cards from the design that reply left, not the conversation’s design now', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    const original = hero(env.session.state).props.heading;
+    // The conversation goes on: its design changes, and a later reply ends.
+    await setHeading(env, 'Later');
+    env.adapters.push(new ScriptAdapter([done('You’re welcome.')]));
+    const { scope: _scope, ...asked } = env.ctx();
+    expect((await env.orch.send('Thanks', { ...asked, mode: 'ask' }, parent)).ok).toBe(true);
+    await until(() => !env.orch.busy, 'the later question to end');
+
+    env.adapters.push(keeps());
+    const made = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    expect(made.branches![0].runId).toBeTruthy();
+    await until(() => !env.orch.busy, 'the variation to end');
+    expect(await env.headingOf(made.branches![0].conversationId)).toBe(original);
+    expect(hero(env.session.state).props.heading).toBe('Later');
+  });
+
+  it('branches the rest of a reply’s cards from the design its first branch started from, whatever changed between', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    const original = hero(env.session.state).props.heading;
+    env.adapters.push(keeps());
+    const first = (await env.orch.branchDirections(parent, reply, [ids[0]])).branches![0].conversationId;
+    await until(() => !env.orch.busy, 'the first variation to end');
+    // Changed by hand before Compare all directions, with no reply since: the reply is still the latest.
+    await setHeading(env, 'Edited meanwhile');
+
+    env.adapters.push(keeps(), keeps());
+    const all = await env.orch.branchDirections(parent, reply, ids);
+    await until(() => !env.orch.busy, 'both variations to end');
+    const [, grid, craft] = all.branches!;
+    expect(baseOf(env.dir, grid.conversationId)).toBe(baseOf(env.dir, first));
+    expect(baseOf(env.dir, craft.conversationId)).toBe(baseOf(env.dir, first));
+    for (const b of all.branches!) expect(await env.headingOf(b.conversationId)).toBe(original);
+    expect(hero(env.session.state).props.heading).toBe('Edited meanwhile');
+  });
+
+  it('makes each card’s branch once when Branch variation and Compare all directions overlap', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(keeps(), keeps(), keeps(), keeps());
+    const [one, all] = await Promise.all([
+      env.orch.branchDirections(parent, reply, [ids[0]]),
+      env.orch.branchDirections(parent, reply, ids)
+    ]);
+    await until(() => !env.orch.busy, 'the variations to end');
+    expect(all.branches![0]).toEqual({ directionId: ids[0], conversationId: one.branches![0].conversationId, existing: true });
+    const listed = (await env.orch.loadConversations()).list.filter((c) => !!c.lineage?.directionId);
+    expect(listed.map((c) => c.lineage!.directionId).sort()).toEqual([...ids].sort());
+    // Three requests, one for each card: the fourth model was never asked.
+    expect(env.adapters).toHaveLength(1);
+  });
+
+  it('sends its direction to a branch made but never sent it, rather than opening it as it is or making another', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    // Forked for the card, but its request never went (stopped, or turned away, as it was made).
+    const unsent = await env.orch.forkConversation(
+      parent,
+      { throughMessageId: reply, title: DIRECTIONS[0].title },
+      undefined,
+      undefined,
+      ids[0]
+    );
+    expect(unsent.lineage?.directionId).toBe(ids[0]);
+    env.adapters.push(takes(env.session.state, 'Quiet take', null));
+    const made = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    expect(made).toEqual({ ok: true, branches: [{ directionId: ids[0], conversationId: unsent.id, runId: expect.any(String) }] });
+    await until(() => !env.orch.busy, 'the variation to end');
+    const branch = (await env.orch.readConversation(unsent.id)).conversation;
+    expect(branch.messages[2].text).toMatch(/^Design direction “Quiet Modernism”/);
+    expect(await env.headingOf(unsent.id)).toBe('Quiet take');
+    expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
+  });
+
   it('refuses a card it can’t read, a conversation not open, and new branches while a request runs in it', async () => {
     const env = await setup();
     const { parent, reply, ids } = await proposed(env);
@@ -709,7 +808,11 @@ describe('Design direction branches (#5179)', () => {
     });
     expect(await env.orch.branchDirections(parent, 'm_nope', [ids[0]])).toMatchObject({ ok: false });
     expect(await env.orch.branchDirections(parent, reply, [])).toMatchObject({ ok: false });
-    expect(await env.orch.branchDirections(parent, reply, [...ids, ids[0], 'dd_another'])).toMatchObject({ ok: false });
+    // Three cards at most: a fourth asked for is refused before any is looked for.
+    expect(await env.orch.branchDirections(parent, reply, [...ids, 'dd_another'])).toEqual({
+      ok: false,
+      message: 'Those design directions could not be read. Try again.'
+    });
     // A request going in the conversation: its directions wait for it.
     const gate = new Gate();
     env.adapters.push(new ScriptAdapter([[gate, ...done('Thinking.')]]));

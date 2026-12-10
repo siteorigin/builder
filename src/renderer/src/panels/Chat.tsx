@@ -184,7 +184,8 @@ import { closeDesignVariations, groupName, handOffToParent, liveGroup, openDesig
 import { designVariationsShown, familyMembers, hasBranches } from '../lib/design-variations';
 import { ConversationSwitcher, LineageBar, useConversationList, type HandOffSubject } from './chat/ConversationSwitcher';
 import { TurnForkContext, useForkPoints, type TurnForks } from './chat/TurnFork';
-import { directionBranches, directionKey, TurnDirectionsContext, type TurnDirections } from './chat/DesignDirections';
+import { TurnDirectionsContext, type TurnDirections } from './chat/DesignDirections';
+import { directionBranches, directionKey } from '../lib/design-directions';
 import { storedDirections } from '@shared/design-directions';
 import { settledReplies } from '@shared/conversation-fork';
 import { listedCollection, postShown } from '../lib/posts';
@@ -1365,16 +1366,21 @@ export function Chat() {
     : clearingHistory
       ? 'The conversation history is being cleared.'
       : null;
+  // The replies a branch is counted against are settled: a new message, not each streamed word, can change what is made.
+  const directionMade = useMemo(
+    () => directionBranches(conversation ?? null, conversationList),
+    [conversation?.id, conversation?.messages.length, conversationList] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const turnDirections = useMemo<TurnDirections>(() => {
     const here = `${conversation?.id ?? ''}\n`;
     return {
-      branches: directionBranches(conversation?.id ?? null, conversationList),
+      branches: directionMade,
       busy: new Set([...directionsBusy].filter((k) => k.startsWith(here)).map((k) => k.slice(here.length))),
       blocked: directionsBlocked,
       branch: (messageId, ids, compare) => void branchDirectionsRef.current(messageId, ids, compare),
       open: openNamed
     };
-  }, [conversation?.id, conversationList, directionsBusy, directionsBlocked, openNamed]);
+  }, [conversation?.id, directionMade, directionsBusy, directionsBlocked, openNamed]);
   const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
@@ -3627,11 +3633,12 @@ export function Chat() {
    * branch in Design Variations, while they are tried, and Branch variation says where its branch is.
    */
   const branchDirections = async (messageId: string, ids: string[], compare: boolean) => {
-    const shown = getState().conversation;
+    const asked = getState();
+    const shown = asked.conversation;
     if (!shown || !ids.length) return;
-    const known = directionBranches(shown.id, conversationList);
+    const known = directionBranches(shown, conversationList);
     const made = ids.map((id) => known.get(directionKey(messageId, id)) ?? null);
-    const side = (branches: string[]) => openDesignVariations({ select: [shown.id, ...branches] });
+    const side = (branches: string[]) => openDesignVariations({ select: [shown.id, ...branches], asked });
     if (!compare && made[0]) return openNamed(made[0]);
     if (compare && made.every((b): b is string => !!b)) return void side(made as string[]);
     if (!configured) return toast('Set up an AI provider to branch a direction.', 'info');
@@ -3653,18 +3660,27 @@ export function Chat() {
     if (!stillOpen()) return;
     if (r.branches?.length) setState({ conversationsEdited: getState().conversationsEdited + 1 });
     if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
-    if (r.message) toast(r.message, 'info');
     const branches = r.branches ?? [];
-    // Shown only where they were asked for: with that conversation still open, in the same opening of the project.
-    if (compare) return void (getState().conversation?.id === shown.id && side(branches.map((b) => b.conversationId)));
+    /** Whether the author is where they asked from: only then does the answer take them anywhere. */
+    const stayed = () => stillOpen() && getState().conversation?.id === shown.id;
+    if (compare) {
+      if (r.message) toast(r.message, 'info');
+      return void (stayed() && side(branches.map((b) => b.conversationId)));
+    }
     const b = branches[0];
-    if (!b) return;
-    if (b.existing) return openNamed(b.conversationId);
+    if (!b) return void (r.message && toast(r.message, 'info'));
     const title = storedDirections(shown.messages.find((m) => m.id === messageId)?.result?.directions).find((d) => d.id === ids[0])?.title;
-    toast(`Branched “${title ?? 'that direction'}”. It’s being tried as a variation in a conversation of its own.`, 'success', {
-      label: 'Open',
-      run: () => openNamed(b.conversationId)
-    });
+    const named = `“${title ?? 'That direction'}”`;
+    const open = { label: 'Open', run: () => openNamed(b.conversationId) };
+    // Made before: opened, as Open branch would have, unless the author has gone elsewhere meanwhile.
+    if (b.existing) {
+      if (r.message) toast(r.message, 'info', open);
+      else if (stayed()) openNamed(b.conversationId);
+      else toast(`${named} already has a branch.`, 'info', open);
+      return;
+    }
+    if (!b.runId) return void toast(r.message ?? `${named} was branched, but it couldn’t be tried.`, 'error', open);
+    toast(`${named} was branched. It’s being tried as a variation in a conversation of its own.`, 'success', open);
   };
   branchDirectionsRef.current = branchDirections;
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */

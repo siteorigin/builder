@@ -281,11 +281,14 @@ export interface RunSession {
    */
   variationSeed?(parentId: string, runId: string): Promise<ForkStart>;
   /**
-   * The design a reply's design directions branch from (#5179, main/project/session-branches.ts directionSeed): the
-   * conversation's design now for its latest reply, else the design that reply's turn (`runId`) left. Held until let go
-   * of (unpinDesign) or given up (forkAbandon).
+   * The design a reply's design directions branch from (#5179, main/project/session-branches.ts directionSeed): the one
+   * a direction branched from it before (`sibling`) started from, while kept; else the conversation's design now for its
+   * latest reply, else the design that reply's turn (`runId`) left. Held until let go of (unpinDesign) or given up
+   * (forkAbandon).
    */
-  directionSeed?(parentId: string, reply: { runId?: string; latest: boolean }): Promise<ForkStart>;
+  directionSeed?(parentId: string, reply: { runId?: string; latest: boolean; sibling?: string }): Promise<ForkStart>;
+  /** Whether a reply in conversation `id` could branch design directions now: they are offered only then (#5179). */
+  directionsReady?(id: string): boolean;
   /** Let go of a design held from sweeps (a variations' seed once each variation is forked from it, #5176). */
   unpinDesign?(pin: ForkStart): void;
   /** The head of conversation `id`'s branch, or null when it has no design of its own (#5168). */

@@ -20,7 +20,7 @@ import { makeDirections, MAX_DIRECTIONS, readDirection, storedDirections, swatch
 import { forkOf } from '@shared/conversation-fork';
 import { readLineage, summarize } from '@shared/conversations';
 import { answerOnly } from '../../src/renderer/src/lib/result';
-import { directionBranches, directionKey } from '../../src/renderer/src/panels/chat/DesignDirections';
+import { directionBranches, directionKey } from '../../src/renderer/src/lib/design-directions';
 import { askedSelection, firstSelection, type FamilyMember } from '../../src/renderer/src/lib/design-variations';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
@@ -124,19 +124,38 @@ describe('a design direction card', () => {
     expect(new Set(list.map((d) => d.id)).size).toBe(2);
     for (const d of list) expect(d.id).toMatch(/^dd_[a-z0-9]{10}$/);
     expect(list[0].palette).toEqual([{ color: '#f4f1ec', name: 'Paper' }, { color: '#1f2a33', name: 'Ink' }, { color: '#c8a96a' }]);
+    // Every field as it was proposed, trimmed to what a card keeps.
+    expect(list[1]).toEqual({
+      id: expect.stringMatching(/^dd_/),
+      title: 'Warm Craft',
+      rationale: PROPOSED[1].rationale,
+      palette: [
+        { color: '#b5653a', name: 'Clay' },
+        { color: '#f2e6d8', name: 'Linen' }
+      ],
+      headingFont: 'Fraunces',
+      bodyFont: 'Work Sans',
+      emphasis: PROPOSED[1].emphasis
+    });
     expect(swatchLabel(list[0].palette[0])).toBe('Paper, #f4f1ec');
     expect(swatchLabel(list[0].palette[2])).toBe('#c8a96a');
   });
 
   it('refuses one direction or four, two with the same name, and a colour that is not six hex digits', () => {
     expect(makeDirections([PROPOSED[0]])).toEqual({ error: expect.stringMatching(/^Propose 2 or 3 directions/) });
-    expect(makeDirections([...PROPOSED, ...PROPOSED].map((p, i) => ({ ...p, title: `T${i}` })))).toHaveProperty('error');
+    expect(makeDirections([...PROPOSED, ...PROPOSED].map((p, i) => ({ ...p, title: `T${i}` })))).toEqual({
+      error: expect.stringMatching(/^Propose 2 or 3 directions/)
+    });
     expect(makeDirections([PROPOSED[0], { ...PROPOSED[1], title: 'quiet  modernism' }])).toEqual({
       error: 'Direction 2 has the same title as another. Give each direction its own name.'
     });
     expect(makeDirections([PROPOSED[0], { ...PROPOSED[1], palette: [{ color: '#abc' }, { color: '#112233' }] }])).toEqual({
       error: expect.stringMatching(/^Direction 2 could not be read: .*six-digit hex values like #1f3a5c/)
     });
+    // One colour it can't read among ones it can: refused, never shown without it.
+    expect(
+      makeDirections([PROPOSED[0], { ...PROPOSED[1], palette: [{ color: '#112233' }, { color: '#445566' }, { color: 'blue' }] }])
+    ).toEqual({ error: expect.stringMatching(/^Direction 2 could not be read/) });
   });
 
   it('reads back only cards it can show: never a damaged one, a repeated one, or more than three', () => {
@@ -151,6 +170,9 @@ describe('a design direction card', () => {
     expect(readDirection({ ...a, id: 'not-an-id' })).toBeNull();
     expect(readDirection({ ...a, palette: [{ color: '#ffffff' }] })).toBeNull();
     expect(readDirection({ ...a, palette: [{ color: 'red' }, { color: '#000000' }, { color: '#ffffff' }] })?.palette).toHaveLength(2);
+    // Six colours at most: a seventh is not shown.
+    const seven = Array.from({ length: 7 }, (_, i) => ({ color: `#00000${i}` }));
+    expect(readDirection({ ...a, palette: seven })?.palette).toEqual(seven.slice(0, 6));
     expect(readDirection({ ...a, emphasis: '' })).toBeNull();
     expect(readDirection({ ...a, headingFont: 'x'.repeat(200) })).toBeNull();
   });
@@ -163,6 +185,8 @@ describe('a design direction card', () => {
       'What could the site look like if it were more playful?',
       'Can you suggest style options for the bakery?',
       'Make a moodboard for a calmer brand',
+      'Could you put together a mood board?',
+      'Give me three homepage redesign options',
       'Ideas for the site’s look and feel',
       'Two contrasting aesthetics for the portfolio'
     ])
@@ -172,12 +196,13 @@ describe('a design direction card', () => {
       'Give me ideas for blog posts',
       'What are the menu options?',
       'Add a contact page with directions to the studio',
-      'Change the button style'
+      'Change the button style',
+      'Redesign the footer'
     ])
       expect(asksForDirections(t), t).toBe(false);
   });
 
-  it('is offered to a question or an edit that asks for directions, never to a guest, a task, a small model or a variation', () => {
+  it('is offered by the tools for a request that asks for directions, never to a guest, a task, a focused model or a variation', () => {
     const caps = {
       toolCalling: 'native',
       streaming: true,
@@ -266,6 +291,20 @@ describe('design directions on a reply (#5179)', () => {
     expect(small.adapter.requests[0].tools.map((t) => t.name)).not.toContain('propose_design_directions');
   });
 
+  it('is not offered in a conversation whose cards could never be branched: one with no design of its own beside another’s', async () => {
+    const env = await setup([() => finish('Quiet, or warm.'), () => finish('Quiet, or warm.')]);
+    const open = (await env.orch.loadConversations()).active.id;
+    // The open conversation holds the site; one that neither holds it nor has a branch has no design to branch from.
+    expect(env.session.directionsReady(open)).toBe(true);
+    expect(env.session.directionsReady('c_nobody0')).toBe(false);
+    await env.run('Give me three visual directions for this studio', { mode: 'ask' });
+    expect(env.adapter.requests[0].tools.map((t) => t.name)).toContain('propose_design_directions');
+    // Asked while it is read beside another conversation's request: not offered.
+    env.session.directionsReady = () => false;
+    await env.run('Give me three visual directions for this studio', { mode: 'ask' });
+    expect(env.adapter.requests[1].tools.map((t) => t.name)).not.toContain('propose_design_directions');
+  });
+
   it('the tool itself makes the cards and changes nothing', async () => {
     const env = await setup([]);
     const host = { state: () => env.session.state, revision: () => env.session.revision } as unknown as Parameters<typeof executeTool>[2];
@@ -313,6 +352,9 @@ describe('a design direction’s branch', () => {
       mode: 'edit',
       scope: 'site'
     });
+    expect(
+      directionContext({ pageId: about, pageTitle: 'x', selection: null, selectionLabel: null, viewport: Infinity }, state).viewport
+    ).toBe(1280);
     // A page the site no longer has: the home page.
     expect(
       directionContext({ pageId: 'p_gone', pageTitle: 'Gone', selection: null, selectionLabel: null, viewport: 0 }, state)
@@ -342,8 +384,9 @@ describe('a design direction’s branch', () => {
     };
     const branch = forkOf(parent, { id: 'c_branch', createdAt: '2026-12-02T00:00:00.000Z', title: card.title, directionId: card.id });
     expect(branch.lineage).toMatchObject({ parentId: 'c_parent', throughMessageId: 'm_a', directionId: card.id });
-    expect(readLineage(JSON.parse(JSON.stringify(branch.lineage)))?.directionId).toBe(card.id);
-    expect(summarize(branch).lineage?.directionId).toBe(card.id);
+    const named = { rootId: 'c_parent', parentId: 'c_parent', throughMessageId: 'm_a', directionId: card.id };
+    expect(readLineage(JSON.parse(JSON.stringify(branch.lineage)))).toMatchObject(named);
+    expect(summarize(branch).lineage).toMatchObject(named);
     expect(readLineage({ ...branch.lineage, directionId: '../x' })).not.toHaveProperty('directionId');
     const again = forkOf(branch, { id: 'c_again', createdAt: '2026-12-03T00:00:00.000Z' });
     expect(again.lineage).not.toHaveProperty('directionId');
@@ -351,19 +394,41 @@ describe('a design direction’s branch', () => {
   });
 
   it('is found by the chat from the conversation list: the first made for each card of this conversation’s replies', () => {
-    const at = (id: string, createdAt: string, parentId: string, directionId?: string) => ({
+    const time = '2026-12-01T00:00:00.000Z';
+    const shown = {
+      id: 'c_parent',
+      messages: [
+        { id: 'm_u', role: 'user', text: 'Directions?', time },
+        { id: 'm_a', role: 'assistant', text: 'Two.', time },
+        { id: 'm_u2', role: 'user', text: 'More directions?', time },
+        { id: 'm_b', role: 'assistant', text: 'Two more.', time }
+      ] satisfies ChatMessage[]
+    };
+    const at = (id: string, createdAt: string, parentId: string, through: string, directionId?: string, prompts?: string[]) => ({
       id,
       createdAt,
-      lineage: { parentId, throughMessageId: 'm_a', ...(directionId ? { directionId } : {}) }
+      ...(prompts ? { prompts } : {}),
+      lineage: { parentId, throughMessageId: through, ...(directionId ? { directionId } : {}) }
     });
+    const sent = (...more: string[]) => ['Directions?', ...more];
     const list = [
-      at('c_late', '2026-12-03T00:00:00.000Z', 'c_parent', 'dd_one0000'),
-      at('c_early', '2026-12-02T00:00:00.000Z', 'c_parent', 'dd_one0000'),
-      at('c_plain', '2026-12-02T00:00:00.000Z', 'c_parent'),
-      at('c_elsewhere', '2026-12-02T00:00:00.000Z', 'c_other', 'dd_two0000')
+      at('c_late', '2026-12-03T00:00:00.000Z', 'c_parent', 'm_a', 'dd_one0000', sent('Design direction')),
+      at('c_early', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_a', 'dd_one0000', sent('Design direction')),
+      at('c_plain', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_a'),
+      at('c_elsewhere', '2026-12-02T00:00:00.000Z', 'c_other', 'm_a', 'dd_two0000'),
+      // The same card on another reply is another card's branch.
+      at('c_later_reply', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_b', 'dd_one0000', [...sent('More directions?'), 'Design direction']),
+      // Made but never sent its direction: it asks nothing its reply hadn't, so its card offers Branch variation again.
+      at('c_unsent', '2026-12-02T00:00:00.000Z', 'c_parent', 'm_a', 'dd_two0000', sent())
     ];
-    const found = directionBranches('c_parent', list);
-    expect([...found]).toEqual([[directionKey('m_a', 'dd_one0000'), 'c_early']]);
+    const found = directionBranches(shown, list);
+    expect([...found].sort()).toEqual(
+      [
+        [directionKey('m_a', 'dd_one0000'), 'c_early'],
+        [directionKey('m_b', 'dd_one0000'), 'c_later_reply']
+      ].sort()
+    );
+    expect(directionKey('m_a', 'dd_one0000')).not.toBe(directionKey('m_b', 'dd_one0000'));
     expect(directionBranches(null, list).size).toBe(0);
   });
 
@@ -382,6 +447,9 @@ describe('a design direction’s branch', () => {
       m('c_c', '2026-12-05')
     ];
     expect(askedSelection(['c_root', 'c_c', 'c_a', 'c_b'], family, 'c_root')).toEqual(['c_root', 'c_a', 'c_b', 'c_c']);
+    // Four boards at most: the first four asked for, in the family's order.
+    const five = [...family, m('c_d', '2026-12-06')];
+    expect(askedSelection(['c_d', 'c_c', 'c_root', 'c_b', 'c_a'], five, 'c_root')).toEqual(['c_root', 'c_b', 'c_c', 'c_d']);
     // Gone from the family, or too few to compare: the stage's own first choice.
     expect(askedSelection(['c_root', 'c_gone'], family, 'c_root')).toEqual(firstSelection(family, 'c_root'));
   });

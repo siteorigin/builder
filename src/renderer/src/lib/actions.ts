@@ -2793,10 +2793,12 @@ function panelShowingCanvas(s: State): State['leftTab'] {
  * with the chat open beside it: from `/compare` and the chat's Design Variations button. A workspace over the canvas
  * (the SEO view, Site settings, the post writer) or Assets widened gives way to it. Says why when the family has no
  * branches to compare. `select`: the branches to show, Compare all directions' (#5179), in place of the stage's own
- * first choice. Resolves with whether it opened.
+ * first choice; `asked`: the editor as it was when it was asked for, when that was before now. Resolves with whether
+ * it opened.
  */
-export async function openDesignVariations(opts: { select?: string[] } = {}): Promise<boolean> {
-  const asked = getState();
+export async function openDesignVariations(opts: { select?: string[]; asked?: State } = {}): Promise<boolean> {
+  // Asked for as the editor was then (a click whose branches were made first): a view opened since is never covered.
+  const asked = opts.asked ?? getState();
   const c = asked.conversation;
   const opening = asked.snapshot?.workspaceKey;
   if (!c || !opening) return false;

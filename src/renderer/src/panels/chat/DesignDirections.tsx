@@ -13,6 +13,7 @@ import type { ChatMessage, DesignDirection } from '@shared/api';
 import { storedDirections, swatchLabel } from '@shared/design-directions';
 import { toast } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
+import { directionKey } from '../../lib/design-directions';
 
 export interface TurnDirections {
   /** The conversation branched for each card, by `directionKey`, as the project's conversations list them. */
@@ -29,32 +30,8 @@ export interface TurnDirections {
 
 export const TurnDirectionsContext = createContext<TurnDirections | null>(null);
 
-/** How a card is known across the chat: the reply that proposed it and its own ID. */
-export const directionKey = (messageId: string, directionId: string): string => `${messageId}\n${directionId}`;
-
-/**
- * The branch made for each card of the conversation `id`, from the project's conversations (`list`): a conversation
- * forked from one of its replies for one of that reply's cards. The first made, when there are two.
- */
-export function directionBranches(
-  id: string | null,
-  list: ReadonlyArray<{
-    id: string;
-    createdAt: string;
-    lineage?: { parentId: string; throughMessageId: string; directionId?: string };
-  }> | null
-): Map<string, string> {
-  const out = new Map<string, string>();
-  if (!id || !list) return out;
-  const made = list
-    .filter((c) => c.lineage?.parentId === id && !!c.lineage.directionId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
-  for (const c of made) {
-    const key = directionKey(c.lineage!.throughMessageId, c.lineage!.directionId!);
-    if (!out.has(key)) out.set(key, c.id);
-  }
-  return out;
-}
+/** Why Compare all directions waits: a card is being branched, and the comparison is asked for once it is. */
+const COMPARE_BUSY = 'A direction is being branched. Compare them once it is.';
 
 /** A reply's design direction cards, when it has any: an ordinary reply shows nothing. */
 export function DesignDirections({ m }: { m: ChatMessage }) {
@@ -66,7 +43,7 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
   const allMade = !!actions && ids.every((id) => actions.branches.has(directionKey(m.id, id)));
   const compare = () => {
     if (!actions) return;
-    if (anyBusy) return toast('These directions are being branched. They open side by side once they are.', 'info');
+    if (anyBusy) return toast(COMPARE_BUSY, 'info');
     if (actions.blocked && !allMade) return toast(actions.blocked, 'info');
     actions.branch(m.id, ids, true);
   };
@@ -81,9 +58,13 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
         <Tooltip
           label="Compare all directions"
           state={
-            allMade
-              ? 'Show every direction’s branch side by side'
-              : 'Try every direction as a variation and show them side by side as they are made'
+            anyBusy
+              ? COMPARE_BUSY
+              : actions.blocked && !allMade
+                ? actions.blocked
+                : allMade
+                  ? 'Show every direction’s branch side by side'
+                  : 'Try every direction as a variation and show them side by side as they are made'
           }
         >
           <button
@@ -157,7 +138,6 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
             data-branch={made ?? undefined}
             aria-disabled={(!made && (busy || !!actions.blocked)) || undefined}
             aria-busy={busy || undefined}
-            aria-describedby={titleId}
             onClick={press}
           >
             {made ? <MessagesSquare aria-hidden="true" /> : <GitBranch aria-hidden="true" />}

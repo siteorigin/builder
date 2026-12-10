@@ -1237,7 +1237,9 @@ export const DIRECTIONS_NO_DESIGN =
 
 /**
  * The design a reply's design directions branch from (#5179), resolved once for every branch Branch variation or
- * Compare all directions makes from that reply at once, so they all start alike. The reply's design as Fork from here
+ * Compare all directions makes from that reply at once, so they all start alike. A reply with a direction branched
+ * before (`reply.sibling`) branches the rest from the design that one started from, while it is kept, so a change made
+ * between the clicks never sets one direction apart from another. Otherwise the reply's design as Fork from here
  * (#5173) takes it: for the conversation's latest reply (`reply.latest`), its design now (the site as its committed
  * changes leave it while the site is the parent's, else its own branch's head); for an earlier reply, or a latest one
  * whose conversation has no design of its own, the design its turn (`reply.runId`) left, while that is kept. A parent
@@ -1246,17 +1248,27 @@ export const DIRECTIONS_NO_DESIGN =
  * each is forked and it is let go of (unpinDesign), or given up (forkAbandon). Never writes a turn's state. Throws,
  * saying why, when the project can't be written here or the design can't be had.
  */
-export function directionSeed(session: BranchesHost, parentId: string, reply: { runId?: string; latest: boolean }): Promise<ForkStart> {
+export function directionSeed(
+  session: BranchesHost,
+  parentId: string,
+  reply: { runId?: string; latest: boolean; sibling?: string }
+): Promise<ForkStart> {
   return session.serialize(async () => {
     const why = await recordRefusal(session);
     if (why) throw new Error(why);
     const owns = session.branchOwner === parentId && !session.ownerUnknown;
     const branch = branchOf(session.history, parentId);
-    const site = owns ? await session.designStateOf(session.committedDocs()) : null;
+    const before = reply.sibling ? (branchOf(session.history, reply.sibling)?.base ?? null) : null;
+    const kept = before && (await headDocs(session, before)) ? before : null;
+    // The site's design, wanted to start from, or to enrol a parent that holds the site and is not a branch yet.
+    const site = owns && (!kept || !branch) ? await session.designStateOf(session.committedDocs()) : null;
     let ref: string;
-    if (reply.latest && site) ref = site;
+    if (kept) ref = kept;
+    else if (reply.latest && site) ref = site;
     else if (reply.latest && branch?.head) {
-      if (!(await session.designManifest(branch.head).catch(() => null))) throw new Error(BRANCH_STATE_DAMAGED);
+      // Read whole, as an earlier reply's is: a head whose stored documents are gone would fork a design that can never
+      // be put on the site.
+      if (!(await headDocs(session, branch.head))) throw new Error(BRANCH_STATE_DAMAGED);
       ref = branch.head;
     } else {
       const at: TurnDesign = reply.runId ? await session.turnDesign(reply.runId) : { unavailable: 'history-pruned' };
@@ -1274,6 +1286,17 @@ export function directionSeed(session: BranchesHost, parentId: string, reply: { 
     session.designPins.add(start);
     return start;
   });
+}
+
+/**
+ * Whether a reply in conversation `id` could branch design directions now (#5179): it holds the site as its own, so the
+ * design its turn leaves is kept, or it has a design of its own. One read beside another conversation's request has
+ * neither, so its directions could never be branched: they are not offered to it (directionSeed).
+ */
+export function directionsReady(session: BranchesHost, id: string): boolean {
+  // The one the editor opened holds the site once the saves queued before it are written (ownBranch), as its turn ends.
+  const holds = session.branchOwner === id ? !session.ownerUnknown : session.branchWanted === id;
+  return holds || !!branchOf(session.history, id)?.head;
 }
 
 /** The head of conversation `id`'s branch (#5168), or null when it has no design of its own. */

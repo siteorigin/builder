@@ -3361,8 +3361,12 @@ export class ProjectSession extends EventEmitter {
     return conversationBranches.variationSeed(this.host, parentId, runId);
   }
   /** The design a reply's design directions branch from (#5179): held until every branch is forked and it is let go of. */
-  directionSeed(parentId: string, reply: { runId?: string; latest: boolean }): Promise<ForkStart> {
+  directionSeed(parentId: string, reply: { runId?: string; latest: boolean; sibling?: string }): Promise<ForkStart> {
     return conversationBranches.directionSeed(this.host, parentId, reply);
+  }
+  /** Whether a reply in conversation `id` could branch design directions now (#5179). */
+  directionsReady(id: string): boolean {
+    return conversationBranches.directionsReady(this.host, id);
   }
   /** The head of conversation `id`'s branch, or null when it has no design of its own (#5168). */
   branchHead(id: string): string | null {

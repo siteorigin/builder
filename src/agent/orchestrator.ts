@@ -1632,16 +1632,19 @@ export class Orchestrator extends ConversationStore {
    * `conversationId`, the conversation branched for it. One made before and still there (its lineage names the reply and
    * the card) is given back as it is, never made again; each other is made now as a fork of that reply, named after its
    * direction, and sent the direction's brief as a variation is (#5176): on a draft of its own design, while the site
-   * stays as it is. Every branch one call makes starts from one design, the reply's as Fork from here takes it
-   * (directionSeed). Calls for the same reply go one after another, so a second click, or Compare all directions after
-   * Branch variation, finds the branches the first made. Resolves with every branch there is for the cards asked for;
-   * what could not be made or started is said in `message`.
+   * stays as it is. Every branch of one reply starts from one design: the one a direction branched from it before started
+   * from, else the reply's as Fork from here takes it (directionSeed). One made but never sent its brief (stopped, or
+   * turned away, as it was made) is sent it now rather than opened as it is. Calls for the same reply go one after
+   * another, so a second click, or Compare all directions after Branch variation, finds the branches the first made.
+   * `current` says whether the editor that asked still has this project open: once it doesn't, nothing more is made.
+   * Resolves with every branch there is for the cards asked for; what could not be made or started is said in `message`.
    */
   async branchDirections(
     conversationId: unknown,
     messageId: unknown,
     directionIds: unknown,
-    recipient?: unknown
+    recipient?: unknown,
+    current: () => boolean = () => true
   ): Promise<BranchDirectionsResult> {
     const opening = this.opening;
     const generation = this.generation;
@@ -1673,7 +1676,8 @@ export class Orchestrator extends ConversationStore {
       return await this.branchDirectionsNow(session, parent, reply, wanted as NonNullable<(typeof wanted)[number]>[], recipient, {
         opening,
         generation,
-        clears
+        clears,
+        current
       });
     } finally {
       release();
@@ -1688,15 +1692,15 @@ export class Orchestrator extends ConversationStore {
     reply: ChatMessage,
     wanted: ReturnType<typeof storedDirections>,
     recipient: unknown,
-    asked: { opening: object; generation: number; clears: number }
+    asked: { opening: object; generation: number; clears: number; current: () => boolean }
   ): Promise<BranchDirectionsResult> {
-    const { opening, generation, clears } = asked;
+    const { opening, generation, clears, current } = asked;
     const changed = () =>
       this.closing
         ? 'The project is closing.'
         : this.clears !== clears || this.clearing
           ? 'The conversation history was cleared, so no direction was branched.'
-          : this.deps.session() !== session || this.opening !== opening
+          : this.deps.session() !== session || this.opening !== opening || !current()
             ? 'The project changed, so no direction was branched.'
             : this.goneNow(parent.id)
               ? 'That conversation was deleted, so no direction was branched.'
@@ -1706,18 +1710,42 @@ export class Orchestrator extends ConversationStore {
     // The branches made before, still there: each opened again rather than made twice.
     const listed = await this.loadConversations().catch(() => null);
     if (!listed) return { ok: false, message: 'This project’s conversations could not be read, so no direction was branched.' };
+    // A history cleared, or the project closed, while the list was read: none of it is this opening's to give back.
+    const read = changed();
+    if (read) return { ok: false, message: read };
+    /** This reply's direction branches, the first made first. */
+    const made = listed.list
+      .filter((c) => c.lineage?.parentId === parent.id && c.lineage.throughMessageId === reply.id && !!c.lineage.directionId)
+      .filter((c) => !this.goneNow(c.id))
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
     const branches: NonNullable<BranchDirectionsResult['branches']> = [];
     const missing: typeof wanted = [];
+    /** Branches made before whose brief was never sent: the reply they were forked through is still their last message. */
+    const unsent: Array<{ conv: Conversation; directionId: string; brief: string }> = [];
     for (const d of wanted) {
-      const made = listed.list
-        .filter((c) => c.lineage?.parentId === parent.id && c.lineage.throughMessageId === reply.id && c.lineage.directionId === d.id)
-        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0];
-      if (made && !this.goneNow(made.id)) branches.push({ directionId: d.id, conversationId: made.id, existing: true });
-      else missing.push(d);
+      const mine = made.find((c) => c.lineage?.directionId === d.id);
+      if (!mine) {
+        missing.push(d);
+        continue;
+      }
+      const idle = !this.runIn(mine.id) && !this.variationsSending.has(mine.id);
+      const held = idle ? await this.readConversation(mine.id).catch(() => null) : null;
+      if (held && held.conversation.id === mine.id && held.conversation.messages.at(-1)?.id === reply.id) {
+        const { designState: _designState, ...conv } = held.conversation;
+        unsent.push({ conv, directionId: d.id, brief: directionAsk(d) });
+      } else branches.push({ directionId: d.id, conversationId: mine.id, existing: true });
     }
-    if (!missing.length) return { ok: true, branches };
-    const refuse = (message: string): BranchDirectionsResult =>
-      branches.length ? { ok: true, message, branches } : { ok: false, message };
+    /** In the order the cards were asked for. */
+    const sorted = (list: typeof branches) =>
+      list.sort((a, b) => wanted.findIndex((d) => d.id === a.directionId) - wanted.findIndex((d) => d.id === b.directionId));
+    if (!missing.length && !unsent.length) return { ok: true, branches: sorted(branches) };
+    const refuse = (message: string): BranchDirectionsResult => {
+      const there = [
+        ...branches,
+        ...unsent.map((u) => ({ directionId: u.directionId, conversationId: u.conv.id, existing: true as const }))
+      ];
+      return there.length ? { ok: true, message, branches: sorted(there) } : { ok: false, message };
+    };
     const late = changed();
     if (late) return refuse(late);
     if (session.readOnly) return refuse(session.readOnly.reason);
@@ -1733,39 +1761,49 @@ export class Orchestrator extends ConversationStore {
     })();
     const context = directionContext(asking?.context, session.state);
     const latest = settledReplies(parent.messages).at(-1)?.id === reply.id;
-    let seed: ForkStart;
-    try {
-      seed = await session.directionSeed(parent.id, { ...(reply.runId ? { runId: reply.runId } : {}), latest });
-    } catch (e) {
-      return refuse(e instanceof Error ? e.message : String(e));
-    }
+    // One design for every branch this makes: the one this reply's first direction branch started from, while kept.
+    let seed: ForkStart | null = null;
+    if (missing.length)
+      try {
+        seed = await session.directionSeed(parent.id, {
+          ...(reply.runId ? { runId: reply.runId } : {}),
+          latest,
+          ...(made[0] ? { sibling: made[0].id } : {})
+        });
+      } catch (e) {
+        return refuse(e instanceof Error ? e.message : String(e));
+      }
     /** Whether the fan-out still goes on: never into a history cleared, a project closed or a Stop asked for since. */
     const going = () => !changed() && this.generation === generation;
-    const children: Array<{ conv: Conversation; directionId: string; brief: string }> = [];
+    // Each is tried from now, so it opens to be read until its request is admitted, or turned away (as Try variations' are).
+    const children: Array<{ conv: Conversation; directionId: string; brief: string }> = [...unsent];
+    for (const { conv } of unsent) this.variationsSending.set(conv.id, conv);
     let failed: string | null = null;
-    try {
-      for (const d of missing) {
-        if (!going()) throw new Error(changed() ?? 'The AI was stopped.');
-        const made = await this.forkConversation(
-          parent.id,
-          { throughMessageId: reply.id, title: d.title },
-          () => this.opening === opening,
-          seed,
-          d.id
-        );
-        // Its design is its branch's, kept in the project's History: the conversation's file names none. Being tried
-        // from now, it opens to be read until its request is admitted, or turned away (as Try variations' are).
-        const { designState: _designState, ...conv } = made;
-        this.variationsSending.set(conv.id, conv);
-        children.push({ conv, directionId: d.id, brief: directionAsk(d) });
+    let forked = 0;
+    if (seed)
+      try {
+        for (const d of missing) {
+          if (!going()) throw new Error(changed() ?? 'The AI was stopped.');
+          const made = await this.forkConversation(
+            parent.id,
+            { throughMessageId: reply.id, title: d.title },
+            () => this.opening === opening && current(),
+            seed,
+            d.id
+          );
+          // Its design is its branch's, kept in the project's History: the conversation's file names none.
+          const { designState: _designState, ...conv } = made;
+          this.variationsSending.set(conv.id, conv);
+          children.push({ conv, directionId: d.id, brief: directionAsk(d) });
+          forked++;
+        }
+      } catch (e) {
+        failed = e instanceof Error ? e.message : String(e);
+      } finally {
+        if (forked) session.unpinDesign?.(seed);
+        else await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
       }
-    } catch (e) {
-      failed = e instanceof Error ? e.message : String(e);
-    } finally {
-      if (children.length) session.unpinDesign?.(seed);
-      else await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
-    }
-    const unsent: string[] = [];
+    const notStarted: string[] = [];
     try {
       for (const { conv, directionId, brief } of children) {
         // A Stop asked for during the fan-out stops the directions not sent yet too.
@@ -1778,22 +1816,18 @@ export class Orchestrator extends ConversationStore {
             }));
         this.variationsSending.delete(conv.id);
         branches.push({ directionId, conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
-        if (!r.ok) unsent.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
+        if (!r.ok) notStarted.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
       }
     } finally {
       for (const { conv } of children) this.variationsSending.delete(conv.id);
     }
     const message = [
-      failed
-        ? `${children.length ? `Only ${children.length} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}`
-        : null,
-      ...unsent
+      failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
+      ...notStarted
     ]
       .filter(Boolean)
       .join(' ');
-    // In the order the cards were asked for.
-    branches.sort((a, b) => wanted.findIndex((d) => d.id === a.directionId) - wanted.findIndex((d) => d.id === b.directionId));
-    return { ok: branches.length > 0, ...(message ? { message } : {}), branches };
+    return { ok: branches.length > 0, ...(message ? { message } : {}), branches: sorted(branches) };
   }
 
   /**
@@ -2809,7 +2843,13 @@ export class Orchestrator extends ConversationStore {
      * edit of the author's own, never in a guest's request, a variation's (which tries one) or Content mode (the
      * design is not the AI's to change), nor to a small model (smallRun), whose window and schema it would cost.
      */
-    const directionsAsked = !run.delegation && run.target !== 'draft' && !contentModeOn(session.state) && asksForDirections(masked);
+    const directionsAsked =
+      !run.delegation &&
+      run.target !== 'draft' &&
+      !contentModeOn(session.state) &&
+      // Cards it could never branch (asked beside another conversation's request, with no design of its own) are not offered.
+      session.directionsReady?.(run.conversationId) !== false &&
+      asksForDirections(masked);
     /** The author's words for the library asked for in a "continue" too: the request it carries on is theirs. */
     const libraryAsked = (asks: (text: string) => boolean) =>
       asks(masked) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate)));

@@ -17,6 +17,8 @@ const ASKS: readonly RegExp[] = [
   /\b(?:directions?|ideas?|options?|concepts?|alternatives|approaches)\s+(?:for|on)\s+(?:(?:the|a|an|its|my|our|this|their|how)\s+)?(?:(?:site|website|homepage|home\s+page|page)(?:['’]s)?\s+)?(?:look|looks|design|style|styling|aesthetic|visuals?|visual\s+identity|branding|brand|feel|redesign|art\s+direction)\b/i,
   // "a moodboard", "art direction"
   /\b(?:mood\s?boards?|art\s+direction)\b/i,
+  // "three homepage redesign options", "a few redesign ideas", "redesign concepts for the site"
+  /\bre-?designs?\s+(?:directions?|ideas?|options?|concepts?|proposals?|alternatives|approaches)\b/i,
   // "What could the homepage look like?"
   /\bwhat\s+(?:could|might|would|should|can)\b.{0,60}\blook\s+like\b/i,
   // "two different looks", "a few distinct styles", "contrasting aesthetics"
