@@ -101,6 +101,9 @@ export const figmaNodesUrl = (link: FigmaLink): string =>
   `https://api.figma.com/v1/files/${encodeURIComponent(link.fileKey)}/nodes?ids=${encodeURIComponent(link.nodeId)}` +
   (link.version ? `&version=${encodeURIComponent(link.version)}` : '');
 
+/** The address of Figma's REST API that answers with where to download every image fill's picture in a file (#5383). */
+export const figmaImagesUrl = (link: FigmaLink): string => `https://api.figma.com/v1/files/${encodeURIComponent(link.fileKey)}/images`;
+
 /** The longest access token taken: Figma's are well under a hundred characters. */
 export const FIGMA_TOKEN_MAX = 512;
 /** The shortest: Figma's are forty characters or more, and a short word saved by mistake would be searched for in every publication. */

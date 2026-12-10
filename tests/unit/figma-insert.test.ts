@@ -24,8 +24,9 @@ let gate: Promise<void> | null = null;
 /** What Figma sends for a link (#5378), the links asked for, and what runs while it is fetched. */
 let fetched: FigmaFrameFetch = { ok: false, problem: 'network', message: 'Figma couldn’t be reached.' };
 let links: string[] = [];
-/** The token each fetch was given (null: the saved one), and the fetches called off. */
+/** The token each fetch was given (null: the saved one), the opening it was for, and the fetches called off. */
 let tokens: Array<string | null> = [];
+let openings: Array<string | undefined> = [];
 let cancels = 0;
 /** Fetches wait on this while it is set, as a slow reply does. */
 let reply: Promise<void> | null = null;
@@ -51,9 +52,10 @@ const bridge = {
     }
   },
   figma: {
-    fetchFrame: async (link: string, token: string | null) => {
+    fetchFrame: async (link: string, token: string | null, forOpening?: string) => {
       links.push(link);
       tokens.push(token);
+      openings.push(forOpening);
       whileFetching();
       if (reply) await reply;
       return fetched;
@@ -156,6 +158,7 @@ beforeEach(async () => {
   fetched = { ok: false, problem: 'network', message: 'Figma couldn’t be reached.' };
   links = [];
   tokens = [];
+  openings = [];
   cancels = 0;
   reply = null;
   aiRunId = null;
@@ -348,6 +351,43 @@ describe('Import from Figma by link (#5378)', () => {
     const said = getState().toasts.at(-1)!;
     expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer Builder can’t edit yet: “Squiggle” (a vector).');
     expect(said.action?.undoes?.entryId).toBe((r as { entryId: string }).entryId);
+  });
+
+  it('fetches for the project open as it began, and shows the pictures it brought in from their Assets (#5383)', async () => {
+    const asset = {
+      id: 'a_portrait',
+      name: 'Portrait',
+      file: 'static/assets/portrait-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 10,
+      width: 96,
+      height: 64,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
+    expect((await session.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image', source: 'user' })).ok).toBe(true);
+    refresh();
+    const team = {
+      type: 'FRAME',
+      name: 'Team',
+      layoutMode: 'VERTICAL',
+      children: [
+        { type: 'RECTANGLE', name: 'Portrait', fills: [{ type: 'IMAGE', imageRef: 'ref-portrait' }] },
+        { type: 'RECTANGLE', name: 'Lost', fills: [{ type: 'IMAGE', imageRef: 'ref-lost' }] }
+      ]
+    } as unknown as Extract<FigmaFrameFetch, { ok: true }>['node'];
+    fetched = { ok: true, node: team, images: { 'ref-portrait': 'a_portrait' } };
+    const r = await importFigmaLink(LINK, asked().opts);
+    expect(r).toMatchObject({ ok: true });
+    expect(openings).toEqual(['opening#1']);
+    const section = page().nodes[page().rootIds.at(-1)!] as { children: string[] };
+    expect(section.children.map((id) => page().nodes[id])).toEqual([
+      expect.objectContaining({ kind: 'image', name: 'Portrait', image: expect.objectContaining({ assetId: 'a_portrait' }) })
+    ]);
+    expect(getState().toasts.at(-1)!.text).toBe(
+      'Imported “Team” from Figma. The images on “Lost” couldn’t be brought in from Figma, so they were left out.'
+    );
   });
 
   it('says there is nowhere for a frame to go before Figma is asked', async () => {

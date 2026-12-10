@@ -5,8 +5,11 @@
  *
  * Auto Layout frames become Stacks (vertical) and Rows (horizontal) with their gap, padding and solid fill, and explicit
  * grid frames (a column count) become Grids with their column and row sizes and gaps (#5381); strokes become borders and
- * corner radii become radii; text layers become headings and paragraphs. What Builder can't edit yet (vectors and shapes, freely positioned layers) is left out
- * and named in what the import says, never failing the frame around it. Reading the envelope is apart from the walk, so a
+ * corner radii become radii; text layers become headings and paragraphs. A frame fetched by its link brings its
+ * pictures (#5383): a rectangle or ellipse filled with an image becomes an Image, and a frame's image fill its
+ * background picture, each showing the library Asset the picture was downloaded into (figmaImageRefs says which). What
+ * Builder can't edit yet (vectors and other shapes, freely positioned layers, gradient and video fills) is left out and
+ * named in what the import says, never failing the frame around it. Reading the envelope is apart from the walk, so a
  * frame fetched from Figma's API takes the same path.
  */
 import type { EditOperation } from '@shared/ops';
@@ -32,8 +35,14 @@ export const MAX_FIGMA_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_FIGMA_DEPTH = 40;
 export const MAX_FIGMA_LAYERS = 1500;
 
+/** The most pictures one frame brings in (#5383): the first this many in the frame's order, each once however often it is used. */
+export const MAX_FIGMA_IMAGES = 20;
+
+/** The pictures of a frame fetched by its link (#5383): the library Asset each image fill's picture is now, by its imageRef. */
+export type FigmaImages = Readonly<Record<string, string>>;
+
 type Rgba = { r?: unknown; g?: unknown; b?: unknown; a?: unknown };
-type Paint = { type?: unknown; visible?: unknown; opacity?: unknown; color?: Rgba };
+type Paint = { type?: unknown; visible?: unknown; opacity?: unknown; color?: Rgba; imageRef?: unknown; scaleMode?: unknown };
 
 /** The parts of a Figma node this import reads (Figma's REST API node shape). */
 export type FigmaNode = {
@@ -68,6 +77,9 @@ export type FigmaNode = {
   paddingBottom?: unknown;
   paddingLeft?: unknown;
   fills?: unknown;
+  absoluteBoundingBox?: { width?: unknown; height?: unknown } | null;
+  layoutSizingHorizontal?: unknown;
+  layoutAlign?: unknown;
   characters?: unknown;
   style?: { fontSize?: unknown } | null;
   characterStyleOverrides?: unknown;
@@ -159,16 +171,33 @@ export type FigmaNotes = {
   grids: string[];
   /** Frames whose negative spacing (overlapping layers) became no gap. */
   overlap: string[];
-  /** Layers whose fill Builder doesn't take yet (an image or a gradient), or whose fills beyond the first were left. */
-  fills: string[];
+  /** Layers with a fill Builder doesn't take (a gradient or a video, say), or fills beyond those it takes, by kind. */
+  fills: Array<{ name: string; kind: FigmaFillKind }>;
+  /** Layers whose image fill didn't come in, and why: a saved file holds no picture, Figma didn't send it, or the frame has more than MAX_FIGMA_IMAGES. */
+  images: Array<{ name: string; why: 'file' | 'missing' | 'limit' }>;
   /** Layers whose stroke Builder doesn't take (an image or a gradient), or whose strokes beyond the first were left. */
   strokes: string[];
   /** Text layers whose mixed styling was left for their own style. */
   mixed: string[];
 };
 
+/** A kind of fill left out: one Builder can't show yet, or one beyond those a layer takes. */
+export type FigmaFillKind = 'gradient' | 'video' | 'emoji' | 'pattern' | 'translucent' | 'text' | 'extra' | 'other';
+
 export type FigmaImport =
-  { ok: true; ops: EditOperation[]; rootId: string; name: string; notes: FigmaNotes } | { ok: false; message: string };
+  | {
+      ok: true;
+      ops: EditOperation[];
+      rootId: string;
+      name: string;
+      notes: FigmaNotes;
+      /**
+       * Every picture the frame's image fills show, each once, in the frame's order (the ones it brings in, and more): its
+       * imageRef, and the name of the first layer showing it, for its file.
+       */
+      imageRefs: Array<{ ref: string; name: string }>;
+    }
+  | { ok: false; message: string };
 
 /** The most a gap or padding comes in as, so no length is written in a form CSS can't read (1e+25px). */
 const MAX_LENGTH = 10000;
@@ -188,15 +217,97 @@ function solidFill(fills: unknown): { color?: string; left: boolean } {
   const visible = paints.filter((p) => p.visible !== false && (num(p.opacity) ?? 1) > 0);
   const solid = [...visible].reverse().find((p) => p.type === 'SOLID' && isObject(p.color) && alphaOf(p) > 0);
   if (!solid) return { left: visible.some((p) => p.type !== 'SOLID') };
-  const c = solid.color!;
+  return { color: cssColor(solid), left: visible.length > 1 };
+}
+
+/** A solid paint as a CSS color, with the paint's opacity and the color's own alpha. */
+function cssColor(solid: Paint): string {
+  const c = solid.color ?? {};
   const [r, g, b] = [channel(c.r), channel(c.g), channel(c.b)];
   // Written to three places, never as nothing for a paint that shows at all.
   const alpha = Math.max(0.001, Math.round(alphaOf(solid) * 1000) / 1000);
   const hex = (v: number) => v.toString(16).padStart(2, '0');
-  return {
-    color: alpha >= 1 ? `#${hex(r)}${hex(g)}${hex(b)}` : `rgba(${r}, ${g}, ${b}, ${alpha})`,
-    left: visible.length > 1
+  return alpha >= 1 ? `#${hex(r)}${hex(g)}${hex(b)}` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** What a picture fill is drawn as, by how Figma scales it: an Image's fit, and a background picture's size. */
+const IMAGE_FIT: Record<string, { fit: string; size: 'cover' | 'contain' | 'tile' }> = {
+  FILL: { fit: 'cover', size: 'cover' },
+  FIT: { fit: 'contain', size: 'contain' },
+  STRETCH: { fit: 'fill', size: 'cover' },
+  TILE: { fit: 'cover', size: 'tile' }
+};
+
+/** What a layer's fills come in as, and the kinds of those left out. */
+type Fills = {
+  /** The topmost solid under its picture (or of them all, without one): a text's color, a frame's background color. */
+  color?: string;
+  /** A frame's see-through solid painted over its picture, as a color layer above it. */
+  tint?: string;
+  /** The topmost picture with nothing opaque painted over it, with how it is scaled and how opaque it is. */
+  image?: { ref: string; fit: string; size: 'cover' | 'contain' | 'tile'; alpha: number };
+  left: FigmaFillKind[];
+};
+
+/** What a paint left out is, in kind. */
+function leftKind(p: Paint, text: boolean): FigmaFillKind {
+  const type = typeof p.type === 'string' ? p.type : '';
+  if (type.startsWith('GRADIENT_')) return 'gradient';
+  if (type === 'VIDEO') return 'video';
+  if (type === 'EMOJI') return 'emoji';
+  if (type === 'PATTERN') return 'pattern';
+  if (type === 'IMAGE') return text ? 'text' : 'extra';
+  return type === 'SOLID' ? 'extra' : 'other';
+}
+
+/**
+ * A layer's fills (Figma lists them bottom first) as `takes` draws them: text takes a color, a shape its one picture, a
+ * frame a color under one picture and a see-through color over it. A picture painted over by an opaque solid doesn't
+ * show, and isn't taken; on a frame, one that is itself see-through is left out rather than shown at full strength.
+ */
+function fillsOf(fills: unknown, takes: 'text' | 'shape' | 'frame'): Fills {
+  const paints = ((Array.isArray(fills) ? fills.filter(isObject) : []) as Paint[]).filter(
+    (p) => p.visible !== false && (num(p.opacity) ?? 1) > 0 && !(p.type === 'SOLID' && (!isObject(p.color) || alphaOf(p) <= 0))
+  );
+  const out: Fills = { left: [] };
+  const taken = new Set<number>();
+  let at = -1;
+  if (takes !== 'text')
+    for (let i = paints.length - 1; i >= 0; i--) {
+      const p = paints[i];
+      if (p.type === 'SOLID' && alphaOf(p) >= 1) break;
+      if (p.type === 'IMAGE' && typeof p.imageRef === 'string' && p.imageRef) {
+        const alpha = Math.min(1, Math.max(0, num(p.opacity) ?? 1));
+        if (takes === 'frame' && alpha < 1) {
+          out.left.push('translucent');
+          taken.add(i);
+          break;
+        }
+        const scaled = IMAGE_FIT[typeof p.scaleMode === 'string' ? p.scaleMode : ''] ?? IMAGE_FIT.FILL;
+        out.image = { ref: p.imageRef, ...scaled, alpha };
+        taken.add(i);
+        at = i;
+        break;
+      }
+    }
+  const solid = (from: number, to: number) => {
+    for (let i = to - 1; i >= from; i--) if (paints[i].type === 'SOLID') return i;
+    return -1;
   };
+  if (takes !== 'shape') {
+    const under = solid(0, at >= 0 ? at : paints.length);
+    if (under >= 0) {
+      out.color = cssColor(paints[under]);
+      taken.add(under);
+    }
+    const over = at >= 0 && takes === 'frame' ? solid(at + 1, paints.length) : -1;
+    if (over >= 0) {
+      out.tint = cssColor(paints[over]);
+      taken.add(over);
+    }
+  }
+  paints.forEach((p, i) => taken.has(i) || out.left.push(leftKind(p, takes === 'text')));
+  return out;
 }
 
 /** A track size Figma saves ({ type: 'FIXED' | 'FLEX' | 'HUG', value }) as a CSS track. */
@@ -257,21 +368,75 @@ export function figmaTextTag(node: FigmaNode): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' 
   return size >= 32 ? 'h2' : size >= 24 ? 'h3' : 'p';
 }
 
+/** A side of a picture's box as one term of an aspect ratio: never nothing, nor past what a length is taken as. */
+const ratioTerm = (n: number) => Math.max(0.01, Math.round(Math.min(n, MAX_LENGTH) * 100) / 100);
+
+/**
+ * The pictures of a frame fetched by its link (#5383), by imageRef, each once, in the frame's order and at most
+ * MAX_FIGMA_IMAGES: those to download for figmaImportOps to place, as the walk that places them finds them. None for a
+ * frame it would refuse.
+ */
+export function figmaImageRefs(json: unknown): Array<{ ref: string; name: string }> {
+  const plan = figmaImportOps(json, { owner: { kind: 'page', id: '' }, parentId: null }, 'link');
+  return plan.ok ? plan.imageRefs.slice(0, MAX_FIGMA_IMAGES) : [];
+}
+
 /**
  * The operations that insert `json`'s frame at `at`, parent first, each node named here so one batch can fill it,
  * with what was left out. A frame at a page's top level is a section element of its own, its fill and padding on the
  * section itself. Refused (inserting nothing) when the file holds no single frame, or one too deep or too large to edit.
+ * `images` are the library Assets its pictures were downloaded into (#5383): an image fill whose picture isn't among
+ * them is left out and said.
  */
-export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource = 'file'): FigmaImport {
+export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource = 'file', images: FigmaImages = {}): FigmaImport {
   const frame = figmaFrameOf(json, from);
   if (!frame.ok) return frame;
-  const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], strokes: [], mixed: [] };
+  const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], images: [], strokes: [], mixed: [] };
   const ops: EditOperation[] = [];
   const { owner } = at;
   let layers = 0;
   let refusal: string | null = null;
-  const style = (nodeId: string, property: string, value: string) =>
+  const style = (nodeId: string, property: string, value: Extract<EditOperation, { type: 'node.setStyle' }>['value']) =>
     ops.push({ type: 'node.setStyle', owner, nodeId, scope: 'base', property, value });
+  /** Each picture the frame shows, by imageRef: where it comes in the frame's order, and the first layer showing it's name. */
+  const refs = new Map<string, { at: number; name: string }>();
+  /** The Asset showing picture `ref` on `node`, or null, said for `label`, when it isn't one this import was given. */
+  const picture = (ref: string, node: FigmaNode, label: string): string | null => {
+    if (!refs.has(ref)) refs.set(ref, { at: refs.size, name: nameOf(node) || 'Figma image' });
+    const asset = Object.hasOwn(images, ref) ? images[ref] : undefined;
+    if (typeof asset === 'string' && asset) return asset;
+    notes.images.push({ name: label, why: from === 'file' ? 'file' : refs.get(ref)!.at >= MAX_FIGMA_IMAGES ? 'limit' : 'missing' });
+    return null;
+  };
+  const leftOut = (fills: Fills, label: string) => {
+    for (const kind of fills.left) notes.fills.push({ name: label, kind });
+  };
+
+  /**
+   * A rectangle or ellipse filled with a picture as an Image showing its Asset: its box's proportions, cropped or fitted
+   * as Figma scales the picture, its width unless it fills its row, its corners (an ellipse is round), see-through as
+   * the fill is, and its stroke as a border.
+   */
+  const imageLayer = (node: FigmaNode, fill: Fills, assetId: string, where: FigmaPlace, id: string, label: string) => {
+    ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: 'image' });
+    ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'image', value: assetId });
+    const name = nameOf(node);
+    if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name: clipName(name) });
+    const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
+    if (w > 0 && h > 0) {
+      style(id, 'aspectRatio', `${ratioTerm(w)}/${ratioTerm(h)}`);
+      if (node.layoutSizingHorizontal !== 'FILL' && node.layoutAlign !== 'STRETCH') {
+        style(id, 'width', px(w));
+        style(id, 'maxWidth', '100%');
+      }
+    }
+    style(id, 'objectFit', fill.image!.fit);
+    if (node.type === 'ELLIPSE') style(id, 'radius', '50%');
+    else cornerStyles(node, id);
+    if (fill.image!.alpha < 1) style(id, 'opacity', String(Math.max(0.01, Math.round(fill.image!.alpha * 100) / 100)));
+    strokeStyles(node, id, label);
+    leftOut(fill, label);
+  };
 
   /** A uniform stroke as one border, an uneven one as the sides it has, in the topmost solid stroke's color. */
   const strokeStyles = (node: FigmaNode, id: string, label: string) => {
@@ -341,14 +506,24 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
       ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: tag === 'p' ? 'paragraph' : 'heading', text });
       // A heading starts as the theme's second level; a paragraph is a paragraph.
       if (tag !== 'p' && tag !== 'h2') ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'tag', value: tag });
-      const fill = solidFill(node.fills);
+      const fill = fillsOf(node.fills, 'text');
       if (fill.color) style(id, 'color', fill.color);
-      if (fill.left) notes.fills.push(name || text.slice(0, 40));
+      leftOut(fill, name || text.slice(0, 40));
       // Line breaks and the spaces that line up columns, as Figma shows them.
       if (text.includes('\n')) style(id, 'whiteSpace', 'pre-wrap');
       if (Array.isArray(node.characterStyleOverrides) && node.characterStyleOverrides.some((s) => s !== 0))
         notes.mixed.push(name || text.slice(0, 40));
       return id;
+    }
+    // A picture placed in Figma is a rectangle (or, cropped round, an ellipse) filled with it.
+    if (node.type === 'RECTANGLE' || node.type === 'ELLIPSE') {
+      const fill = fillsOf(node.fills, 'shape');
+      if (fill.image) {
+        const assetId = picture(fill.image.ref, node, name || 'Unnamed layer');
+        if (!assetId) return null;
+        imageLayer(node, fill, assetId, where, id, name || 'Unnamed layer');
+        return id;
+      }
     }
     if (typeof node.type !== 'string' || !CONTAINERS.has(node.type)) {
       notes.skipped.push({ name: name || 'Unnamed layer', why: kindWords(node.type) });
@@ -404,9 +579,18 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
       }
       // Laid out some other way, even one layer may have been placed where a Stack won't put it.
     } else if (kids.length) (mode === 'GRID' ? notes.grids : notes.stacked).push(name || 'Unnamed frame');
-    const fill = solidFill(node.fills);
+    const fill = fillsOf(node.fills, 'frame');
     if (fill.color) style(id, 'background', fill.color);
-    if (fill.left) notes.fills.push(name || 'Unnamed frame');
+    // Its picture as its background picture, under the see-through color painted over it; a frame holding nothing
+    // takes its box's proportions, so the picture shows.
+    const assetId = fill.image ? picture(fill.image.ref, node, name || 'Unnamed frame') : null;
+    if (fill.image && assetId) {
+      const layer = { type: 'image' as const, assetId, size: fill.image.size };
+      style(id, 'backgroundImage', { layers: fill.tint ? [{ type: 'color', color: fill.tint }, layer] : [layer] });
+      const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
+      if (!kids.length && w > 0 && h > 0) style(id, 'aspectRatio', `${ratioTerm(w)}/${ratioTerm(h)}`);
+    }
+    leftOut(fill, name || 'Unnamed frame');
     strokeStyles(node, id, name || 'Unnamed frame');
     cornerStyles(node, id);
     for (const child of kids) {
@@ -429,7 +613,14 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
   const rootId = walk(frame.node, at, 1);
   if (refusal) return { ok: false, message: refusal };
   if (!rootId) return { ok: false, message: 'That frame holds nothing Builder can edit yet.' };
-  return { ok: true, ops, rootId, name: nameOf(frame.node) || 'Figma frame', notes };
+  return {
+    ok: true,
+    ops,
+    rootId,
+    name: nameOf(frame.node) || 'Figma frame',
+    notes,
+    imageRefs: [...refs].map(([ref, { name }]) => ({ ref, name }))
+  };
 }
 
 /** A layer's name as Layers takes it: at most 60 characters, never cutting an emoji in two. */
@@ -447,8 +638,24 @@ function namesIn(names: string[], most = 20): string {
   const quoted = names.slice(0, most).map((n) => `“${n}”`);
   const more = names.length - quoted.length;
   if (more > 0) return `${quoted.join(', ')} and ${more} more`;
-  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}` : (quoted[0] ?? '');
+  return listed(quoted);
 }
+
+/** Phrases said as one list: "a", "a and b", "a, b and c". */
+const listed = (parts: string[]) =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+
+/** How each kind of fill left out is said, in the order they are said. */
+const FILL_KINDS: Array<[FigmaFillKind, (names: string) => string]> = [
+  ['gradient', (names) => `gradient fills on ${names}`],
+  ['video', (names) => `video fills on ${names}`],
+  ['emoji', (names) => `emoji fills on ${names}`],
+  ['pattern', (names) => `pattern fills on ${names}`],
+  ['translucent', (names) => `see-through image fills on ${names}`],
+  ['text', (names) => `image fills on the text ${names}`],
+  ['other', (names) => `fills Builder can’t show yet on ${names}`],
+  ['extra', (names) => `extra fills on ${names}`]
+];
 
 /** What an import says once it has landed: what came in, then each kind of thing left out or changed, by layer name. */
 export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
@@ -476,7 +683,21 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
     );
   if (notes.overlap.length)
     lines.push(`${namesIn(notes.overlap)} overlapped ${notes.overlap.length === 1 ? 'its' : 'their'} layers, which now have no gap.`);
-  if (notes.fills.length) lines.push(`Image, gradient and extra fills on ${namesIn(notes.fills)} were left out.`);
+  const images = (why: FigmaNotes['images'][number]['why']) => [...new Set(notes.images.filter((i) => i.why === why).map((i) => i.name))];
+  if (images('file').length)
+    lines.push(`Image fills on ${namesIn(images('file'))} come in only when a frame is imported by its link, so they were left out.`);
+  if (images('missing').length)
+    lines.push(`The images on ${namesIn(images('missing'))} couldn’t be brought in from Figma, so they were left out.`);
+  if (images('limit').length)
+    lines.push(`Only the first ${MAX_FIGMA_IMAGES} images in a frame come in, so the images on ${namesIn(images('limit'))} were left out.`);
+  if (notes.fills.length) {
+    const parts = FILL_KINDS.flatMap(([kind, words]) => {
+      const names = [...new Set(notes.fills.filter((f) => f.kind === kind).map((f) => f.name))];
+      return names.length ? [words(namesIn(names))] : [];
+    });
+    const said = listed(parts);
+    lines.push(`${said[0].toUpperCase()}${said.slice(1)} were left out.`);
+  }
   if (notes.strokes.length) lines.push(`Gradient, image and extra strokes on ${namesIn(notes.strokes)} were left out.`);
   if (notes.mixed.length) lines.push(`Mixed text styling in ${namesIn(notes.mixed)} was left out.`);
   return lines.join(' ');

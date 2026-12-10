@@ -3,12 +3,23 @@
 // real network, and the token never leaves the request's own header.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { serve, testNetwork, type TestServer } from './safe-fetch-harness';
-import { FIGMA_REPLY_MAX_BYTES, FIGMA_TIMEOUT_MS, fetchFigmaFrame, figmaWaitWords } from '../../src/main/figma/client';
+import { cannedWeb, closeCannedWebs, PUBLIC, serve, testNetwork, type TestServer } from './safe-fetch-harness';
+import {
+  FIGMA_REPLY_MAX_BYTES,
+  FIGMA_TIMEOUT_MS,
+  downloadFigmaImages,
+  fetchFigmaFrame,
+  fetchFigmaImageUrls,
+  figmaWaitWords,
+  type FigmaImageDownload
+} from '../../src/main/figma/client';
+import { createFigmaService } from '../../src/main/figma/service';
+import type { FigmaTokenStore } from '../../src/main/figma/tokens';
 import type { SafeFetch, SafeFetchResult } from '../../src/main/safe-fetch/types';
 
 const TOKEN = 'figd_TestToken-123_abc';
 const LINK = { fileKey: 'AbCdEf1234567890xyzQRS', nodeId: '1:2' };
+const LINK_TEXT = 'https://www.figma.com/design/AbCdEf1234567890xyzQRS/Site?node-id=1-2';
 const FRAME = {
   id: '1:2',
   type: 'FRAME',
@@ -199,5 +210,159 @@ describe('figmaWaitWords', () => {
     [20 * 86400 + 1, 'in 21 days']
   ])('%i seconds is %s', (seconds, words) => {
     expect(figmaWaitWords(seconds)).toBe(words);
+  });
+});
+
+describe('a frame’s pictures (#5383)', () => {
+  /** A 1x1 PNG. */
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const IMAGES = `https://api.figma.com/v1/files/${LINK.fileKey}/images`;
+  const NODES = `https://api.figma.com/v1/files/${LINK.fileKey}/nodes?ids=1%3A2`;
+  const png = () => new Response(PNG, { headers: { 'content-type': 'image/png' } });
+  const figmaJson = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const nodesReply = (body: string) => new Response(body, { headers: { 'content-type': 'application/json' } });
+  afterEach(closeCannedWebs);
+
+  it('asks Figma where they are with the token, and keeps only those asked for that have an address', async () => {
+    const web = await cannedWeb({
+      [IMAGES]: () =>
+        figmaJson({
+          error: false,
+          status: 200,
+          meta: { images: { r1: 'https://s3.example.com/one', r2: null, other: 'https://s3.example.com/x' } }
+        })
+    });
+    expect(await fetchFigmaImageUrls(LINK, TOKEN, ['r1', 'r2', 'r3'], web.fetch)).toEqual({ r1: 'https://s3.example.com/one' });
+    expect(web.asked).toEqual([IMAGES]);
+    expect(web.server.requests[0].headers).toMatchObject({ 'x-figma-token': TOKEN });
+  });
+
+  it.each([
+    ['a limit', () => figmaJson({ status: 429, err: 'Rate limited' }, 429)],
+    ['a refusal', () => figmaJson({ status: 403, err: 'Forbidden' }, 403)],
+    ['no images', () => figmaJson({ meta: { images: ['r1'] } })],
+    ['no JSON', () => new Response('<html>', { headers: { 'content-type': 'text/html' } })],
+    ['broken JSON', () => new Response('{ nope', { headers: { 'content-type': 'application/json' } })]
+  ])('gives no addresses for %s', async (_what, reply) => {
+    const web = await cannedWeb({ [IMAGES]: reply });
+    expect(await fetchFigmaImageUrls(LINK, TOKEN, ['r1'], web.fetch)).toBeNull();
+  });
+
+  it('downloads each over HTTPS with no token, leaving out what isn’t a picture, can’t be had or leads inward', async () => {
+    const web = await cannedWeb(
+      {
+        'https://s3.example.com/one': png,
+        'https://s3.example.com/page': () => new Response('<!doctype html><p>Hi', { headers: { 'content-type': 'text/html' } }),
+        'https://s3.example.com/gone': () => new Response('Expired', { status: 403 }),
+        'https://s3.example.com/inward': () =>
+          new Response(null, { status: 302, headers: { location: 'https://inside.example.com/x.png' } }),
+        'http://s3.example.com/plain': png
+      },
+      { resolve: (host) => (host === 'inside.example.com' ? ['10.0.0.5'] : [PUBLIC]) }
+    );
+    const got = await downloadFigmaImages(
+      [
+        { ref: 'r1', name: 'Hero photo', url: 'https://s3.example.com/one' },
+        { ref: 'r2', name: 'Page', url: 'https://s3.example.com/page' },
+        { ref: 'r3', name: 'Gone', url: 'https://s3.example.com/gone' },
+        { ref: 'r4', name: 'Inward', url: 'https://s3.example.com/inward' },
+        { ref: 'r5', name: 'Plain', url: 'http://s3.example.com/plain' },
+        { ref: 'r6', name: 'Unreadable', url: 'not an address' }
+      ],
+      web.fetch,
+      new AbortController().signal
+    );
+    expect(got).toEqual([{ ref: 'r1', name: 'Hero photo', bytes: PNG, ext: '.png' }]);
+    expect(web.asked).not.toContain('http://s3.example.com/plain');
+    expect(web.asked).not.toContain('https://inside.example.com/x.png');
+    expect(web.server.requests.some((r) => 'x-figma-token' in r.headers)).toBe(false);
+  });
+
+  it('takes no more than they may weigh in all, and nothing once called off', async () => {
+    const web = await cannedWeb({ 'https://s3.example.com/one': png, 'https://s3.example.com/two': png });
+    const both = [
+      { ref: 'r1', name: 'One', url: 'https://s3.example.com/one' },
+      { ref: 'r2', name: 'Two', url: 'https://s3.example.com/two' }
+    ];
+    const room = await downloadFigmaImages(both, web.fetch, new AbortController().signal, { maxBytes: PNG.length + 1 });
+    expect(room).toHaveLength(1);
+    const off = new AbortController();
+    off.abort();
+    expect(await downloadFigmaImages(both, web.fetch, off.signal)).toEqual([]);
+  });
+
+  describe('fetched with their frame', () => {
+    const store = (): FigmaTokenStore => ({ token: async () => TOKEN, save: async () => true });
+    const frame = {
+      id: '1:2',
+      type: 'FRAME',
+      name: 'Team',
+      layoutMode: 'VERTICAL',
+      children: [
+        { type: 'RECTANGLE', name: 'Ada', fills: [{ type: 'IMAGE', imageRef: 'r_ada' }] },
+        { type: 'RECTANGLE', name: 'Ada again', fills: [{ type: 'IMAGE', imageRef: 'r_ada' }] },
+        { type: 'ELLIPSE', name: 'Grace', fills: [{ type: 'IMAGE', imageRef: 'r_grace' }] },
+        { type: 'RECTANGLE', name: 'Hidden', visible: false, fills: [{ type: 'IMAGE', imageRef: 'r_hidden' }] }
+      ]
+    };
+
+    it('downloads the pictures the frame shows, each once, and hands them to be written into the project', async () => {
+      const images = {
+        r_ada: 'https://s3.example.com/ada',
+        r_grace: 'https://s3.example.com/grace',
+        r_hidden: 'https://s3.example.com/hidden'
+      };
+      const web = await cannedWeb({
+        [NODES]: () => nodesReply(reply({ '1:2': { document: frame } })),
+        [IMAGES]: () => figmaJson({ meta: { images } }),
+        'https://s3.example.com/ada': png,
+        'https://s3.example.com/grace': () => new Response('Expired', { status: 403 })
+      });
+      const staged: FigmaImageDownload[][] = [];
+      const service = createFigmaService({ store: store(), fetch: web.fetch });
+      const r = await service.fetchFrame(LINK_TEXT, null, async (got) => (staged.push(got), { r_ada: 'a_ada' }));
+      expect(r).toEqual({ ok: true, node: frame, images: { r_ada: 'a_ada' } });
+      expect(staged).toEqual([[{ ref: 'r_ada', name: 'Ada', bytes: PNG, ext: '.png' }]]);
+      // Figma is asked once for the frame and once for its pictures; the hidden one's is never downloaded.
+      expect(web.asked.filter((a) => a.startsWith('https://api.figma.com/'))).toEqual([NODES, IMAGES]);
+      expect(web.asked).not.toContain('https://s3.example.com/hidden');
+    });
+
+    it('brings the frame without its pictures when Figma won’t say where they are, and asks nothing for a frame without any', async () => {
+      const web = await cannedWeb({
+        [NODES]: () => nodesReply(reply({ '1:2': { document: frame } })),
+        [IMAGES]: () => figmaJson({ status: 429 }, 429)
+      });
+      let stages = 0;
+      const service = createFigmaService({ store: store(), fetch: web.fetch });
+      expect(await service.fetchFrame(LINK_TEXT, null, async () => (stages++, {}))).toEqual({ ok: true, node: frame, images: {} });
+      expect(stages).toBe(0);
+      const plain = await cannedWeb({ [NODES]: () => nodesReply(reply({ '1:2': { document: FRAME } })) });
+      const bare = createFigmaService({ store: store(), fetch: plain.fetch });
+      expect(await bare.fetchFrame(LINK_TEXT, null, async () => (stages++, {}))).toEqual({ ok: true, node: FRAME, images: {} });
+      expect(plain.asked).toEqual([NODES]);
+    });
+
+    it('writes nothing once the fetch is called off while the pictures download', async () => {
+      let started!: () => void;
+      const downloading = new Promise<void>((r) => (started = r));
+      const web = await cannedWeb({
+        [NODES]: () => nodesReply(reply({ '1:2': { document: frame } })),
+        [IMAGES]: () => figmaJson({ meta: { images: { r_ada: 'https://s3.example.com/ada' } } }),
+        // Never sends its picture.
+        'https://s3.example.com/ada': () => {
+          started();
+          return new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'image/png' } });
+        }
+      });
+      let stages = 0;
+      const service = createFigmaService({ store: store(), fetch: web.fetch });
+      const fetching = service.fetchFrame(LINK_TEXT, null, async () => (stages++, {}));
+      await downloading;
+      service.cancelFetch();
+      expect(await fetching).toMatchObject({ ok: true, images: {} });
+      expect(stages).toBe(0);
+    });
   });
 });

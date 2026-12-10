@@ -477,7 +477,7 @@ export const IPC = {
   'dialogs:chooseTokenFile': ch('dialogs.chooseTokenFile'),
   'figma:tokenStatus': ch('figma.tokenStatus'),
   'figma:setToken': ch('figma.setToken', nullable(str)),
-  'figma:fetchFrame': ch('figma.fetchFrame', str, nullable(str)),
+  'figma:fetchFrame': ch('figma.fetchFrame', str, nullable(str), opt(str)),
   'figma:cancelFetch': ch('figma.cancelFetch'),
   'dialogs:defaultProjectsFolder': ch('dialogs.defaultProjectsFolder'),
   'projects:recents': ch('projects.recents'),

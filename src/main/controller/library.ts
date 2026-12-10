@@ -35,6 +35,8 @@ import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchest
 import { downloadRemoteImage, remoteImageAddressProblem } from '../remote-image';
 import type { ImageFetcher } from '../sources/run';
 import { findMissingAssetFiles } from '../project/asset-files';
+import type { FigmaImageDownload } from '../figma/client';
+import type { FigmaImages } from '@shared/figma-import';
 import { atomicWrite, sha } from '../project/fsutil';
 import { projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from '../font-library';
@@ -310,6 +312,137 @@ export class LibraryCoordinator {
         );
       }
     };
+  }
+
+  /**
+   * Pictures a frame fetched from Figma brought (#5383), written to the project they were fetched for and waiting for
+   * the change that places the frame to add their records, by that very opening of the project (one reopened at the
+   * same folder is another), each until a few minutes have passed. Their files are young, so no sweep takes them
+   * meanwhile (ASSET_GRACE_MS); one whose change never comes is swept as any import's file that no record names.
+   */
+  private readonly figmaPending = new WeakMap<ProjectSession, Map<string, { record: AssetRecord; until: number }>>();
+
+  /** The pictures from Figma still waiting in `s`, the expired ones gone. */
+  private figmaWaiting(s: ProjectSession): Map<string, { record: AssetRecord; until: number }> {
+    let held = this.figmaPending.get(s);
+    if (!held) this.figmaPending.set(s, (held = new Map()));
+    const now = Date.now();
+    for (const [id, p] of held) if (p.until <= now) held.delete(id);
+    return held;
+  }
+
+  /**
+   * Write a Figma frame's downloaded pictures (#5383) into the project open as `opening`, as the library's importer writes
+   * any picture: checked, cleaned and given its copies, one the library (or this frame, or another frame waiting) already
+   * has being that one. Their records wait for the change that places the frame (saveWithFigmaImages), so one Undo takes
+   * them back with it. The Asset each picture is, by imageRef; none once the project is closed, read-only or another,
+   * or the fetch is called off, and none for a picture the importer refuses.
+   */
+  async stageFigmaImages(opening: string, images: FigmaImageDownload[], signal: AbortSignal): Promise<FigmaImages> {
+    const s = this.peers.lifecycle.openedAs(opening);
+    if (!s || s.readOnly || signal.aborted || !images.length) return {};
+    const held = () => {
+      if (signal.aborted || this.peers.lifecycle.openedAs(opening) !== s || s.readOnly) throw new Error('Canceled');
+    };
+    return this.peers.assets.serialImport(() =>
+      s.withImport(async () => {
+        const out: Record<string, string> = {};
+        const waiting = this.figmaWaiting(s);
+        const known = [...Object.values(s.state.assets.assets), ...[...waiting.values()].map((p) => p.record)];
+        let restored = false;
+        for (const image of images) {
+          try {
+            held();
+          } catch {
+            break;
+          }
+          try {
+            const made = await importImageBytes(
+              s.dir,
+              `${image.name}${image.ext}`,
+              image.bytes,
+              known,
+              this.peers.assets.writeFence(s, held),
+              held
+            );
+            if (made.restored) restored = true;
+            out[image.ref] = made.record.id;
+            if (!made.existing) {
+              known.push(made.record);
+              waiting.set(made.record.id, { record: made.record, until: Date.now() + FIGMA_PICTURES_WAIT_MS });
+            }
+          } catch {
+            // A picture the importer refuses is left out, said with the frame; one called off ends them all.
+            if (signal.aborted || this.peers.lifecycle.openedAs(opening) !== s) break;
+          }
+        }
+        if (restored) await this.peers.external.checkAssetFiles(s);
+        return signal.aborted || this.peers.lifecycle.openedAs(opening) !== s ? {} : out;
+      })
+    );
+  }
+
+  /** Whether `operations` place a picture from Figma still waiting for its record in `s` (#5383). */
+  figmaImagesWanted(s: ProjectSession, operations: readonly unknown[]): boolean {
+    const held = this.figmaPending.get(s);
+    return !!held?.size && [...assetIdsShown(operations)].some((id) => held.has(id));
+  }
+
+  /**
+   * Save `batch`, which places pictures a frame from Figma brought (#5383), with their records added in the same change,
+   * as saveWithSamples adds a theme's (one History step, so one Undo takes them back with the frame). Only those still
+   * waiting, not yet in the library and with their files still on disk: one whose file was removed meanwhile (Free up
+   * space) refuses the change rather than name a file that isn't there, and a picture the library has gained meanwhile
+   * under another record (the same file imported again) refuses it once it has its turn, to be imported again.
+   */
+  saveWithFigmaImages(
+    session: ProjectSession,
+    batch: EditBatch,
+    save: (batch: EditBatch, guard?: CommitOptions['guard']) => Promise<ApplyResult>
+  ): Promise<ApplyResult> {
+    return this.peers.assets.serialImport(() =>
+      session.withImport(async () => {
+        const waiting = this.figmaWaiting(session);
+        const owned = session.state.assets.assets;
+        const records = [...assetIdsShown(batch.operations)].flatMap((id) => {
+          const p = waiting.get(id);
+          return p && !Object.hasOwn(owned, id) ? [p.record] : [];
+        });
+        if (!records.length) return save(batch);
+        const refused = (message: string): ApplyResult => ({
+          ok: false,
+          revision: session.revision,
+          error: { code: 'STALE_REVISION', message, recoverable: true }
+        });
+        const missing = await findMissingAssetFiles(session.dir, Object.fromEntries(records.map((r) => [r.id, r]))).catch(() => null);
+        if (!missing || missing.length)
+          return refused('The pictures from Figma were removed before the frame could be placed. Import it again.');
+        const route = this.peers.assets.altRoute();
+        const added = records.map((r) => ({ type: 'asset.add' as const, asset: this.peers.assets.awaitingAlt(r, route) }));
+        const doubled = () => {
+          const now = Object.values(session.state.assets.assets);
+          return added.some((op) => Object.hasOwn(session.state.assets.assets, op.asset.id) || now.some((a) => a.file === op.asset.file));
+        };
+        const guard: CommitOptions['guard'] = (next) =>
+          next || !doubled()
+            ? null
+            : {
+                code: 'STALE_REVISION',
+                message: 'The project changed while the pictures from Figma were being added. Import the frame again.',
+                recoverable: true
+              };
+        const r = await save({ ...batch, operations: [...added, ...batch.operations] }, guard);
+        // Whatever the save says, a record the library now holds waits no more.
+        for (const op of added) if (Object.hasOwn(session.state.assets.assets, op.asset.id)) waiting.delete(op.asset.id);
+        if (r.ok)
+          this.peers.assets.admitAlt(
+            session,
+            added.map((op) => op.asset),
+            route
+          );
+        return { ...r, ...(r.results ? { results: r.results.slice(added.length) } : {}) };
+      })
+    );
   }
 
   /** The theme the open project uses, if a project is open. */
@@ -1188,4 +1321,26 @@ export class LibraryCoordinator {
         this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
     };
   }
+}
+
+/** How long a picture from Figma waits for the change that places its frame (#5383): well inside the asset sweep's grace. */
+const FIGMA_PICTURES_WAIT_MS = 5 * 60_000;
+
+/** The library Assets `operations` show as pictures: an Image's, or a background picture's layer. */
+function assetIdsShown(operations: readonly unknown[]): Set<string> {
+  const ids = new Set<string>();
+  for (const o of operations) {
+    if (!o || typeof o !== 'object') continue;
+    const op = o as { type?: unknown; field?: unknown; property?: unknown; value?: unknown };
+    if (op.type === 'node.setContent' && op.field === 'image' && typeof op.value === 'string') ids.add(op.value);
+    if (op.type === 'node.setStyle' && op.property === 'backgroundImage' && op.value && typeof op.value === 'object') {
+      const layers = (op.value as { layers?: unknown }).layers;
+      if (Array.isArray(layers))
+        for (const l of layers) {
+          const id = (l as { assetId?: unknown } | null)?.assetId;
+          if (typeof id === 'string') ids.add(id);
+        }
+    }
+  }
+  return ids;
 }

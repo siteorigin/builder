@@ -2526,7 +2526,14 @@ function registerIpc() {
   // Insert's Import from Figma by link (#5378): the app's own token, and a frame fetched with it.
   handle('figma:tokenStatus', () => figma.tokenStatus());
   handle('figma:setToken', (token: string | null) => figma.setToken(token));
-  handle('figma:fetchFrame', (link: string, token: string | null) => figma.fetchFrame(link, token));
+  // A frame fetched for the project open as its import began brings its pictures into that project's Assets (#5383).
+  handle('figma:fetchFrame', (link: string, token: string | null, opening?: string) =>
+    figma.fetchFrame(
+      link,
+      token,
+      opening === undefined ? undefined : (images, signal) => controller.stageFigmaImages(opening, images, signal)
+    )
+  );
   handle('figma:cancelFetch', () => figma.cancelFetch());
   handle('projects:recents', () => recents(), { anytime: true });
   handle('projects:recentChoices', () => recentChoices());
