@@ -1,0 +1,334 @@
+/**
+ * A Storyblok space's published stories as a source (#5366), read from a server of the test's own as the sync worker
+ * reads them: the space's cache version asked once, every page of stories read at it, and the read refused whenever its
+ * pages disagree (the `total` header, the version, a short or repeated page, a redirect elsewhere), so no entry is ever
+ * changed by a read that was not whole. A story's own details, its content's fields and its pictures (an asset's
+ * `filename`) are mapped as any source's are.
+ */
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { runSync } from '../../src/main/sources/run';
+import { ADAPTERS } from '../../src/main/sources/adapters';
+import type { AdapterEnv } from '../../src/main/sources/registry';
+import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
+import { sourceDocProblem, sourceEndpoint, sourceRequestChanges } from '@shared/sources';
+import type { SourceConfig, SourceDoc } from '@shared/types';
+import { CONNECT_SOURCE_ARGS } from '../../src/agent/source-tools';
+import { asksForSource } from '../../src/agent/tools';
+
+const SECRET = 'sb-5d4c3b2a1f0e9d8c&x=1';
+const servers: Server[] = [];
+afterEach(async () => {
+  for (const s of servers.splice(0)) {
+    s.closeAllConnections();
+    await new Promise((r) => s.close(r));
+  }
+});
+
+/** A Storyblok of the test's own: `stories(url)` answers each page; every address asked is in `seen`. */
+async function storyblok(stories: (url: URL, origin: string) => { status?: number; body?: unknown; headers?: Record<string, string> }) {
+  const seen: URL[] = [];
+  let origin = '';
+  const s = createServer((req, res: ServerResponse) => {
+    const url = new URL(req.url ?? '/', origin);
+    seen.push(url);
+    if (req.headers.authorization) throw new Error('Storyblok is never sent an Authorization header');
+    const reply =
+      url.pathname === '/v2/cdn/spaces/me' ? { body: { space: { id: 1, name: 'Space', version: 1700000000 } } } : stories(url, origin);
+    res.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...(reply.headers ?? {}) });
+    res.end(reply.body === undefined ? '' : JSON.stringify(reply.body));
+  });
+  servers.push(s);
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  const addr = s.address();
+  origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  return { origin, seen, stories: () => seen.filter((u) => u.pathname === '/v2/cdn/stories') };
+}
+
+const story = (n: number) => ({
+  id: n,
+  uuid: `uuid-${n}`,
+  name: `Story ${n}`,
+  slug: `story-${n}`,
+  full_slug: `blog/story-${n}`,
+  first_published_at: '2026-01-02T10:00:00.000Z',
+  published_at: '2026-03-04T10:00:00.000Z',
+  content: {
+    _uid: `c${n}`,
+    component: 'article',
+    summary: `About ${n}`,
+    hero: { id: n, fieldtype: 'asset', filename: `https://a.storyblok.com/f/1/${n}.png`, alt: `Picture ${n}` },
+    thumb: { id: null, fieldtype: 'asset', filename: '' }
+  }
+});
+
+/** Pages of `count` stories, 100 a page, each with its `total` header and cv, as Storyblok sends them. */
+const pages =
+  (count: number, cv = 1700000000) =>
+  (url: URL) => {
+    const page = Number(url.searchParams.get('page'));
+    const from = (page - 1) * 100;
+    const n = Math.max(0, Math.min(100, count - from));
+    return { body: { stories: Array.from({ length: n }, (_, i) => story(from + i + 1)), cv }, headers: { total: String(count) } };
+  };
+
+const config = (extra: SourceConfig = {}): SourceConfig => ({ credentials: { token: { $secret: 'sb' } }, ...extra });
+
+async function run(origin: string, req: Partial<SyncRequest> = {}): Promise<SyncReply> {
+  const env: AdapterEnv = { endpoints: { storyblok: origin } };
+  return runSync(
+    { id: 1, adapter: 'storyblok', config: config(), secrets: { sb: SECRET }, known: {}, ...req },
+    { adapters: ADAPTERS, env, fetchImage: async () => ({ bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }) }
+  );
+}
+
+describe('a Storyblok source read page by page', () => {
+  it('asks the space version once and reads every page at it, with the token as a query value and the filters it has', async () => {
+    const api = await storyblok(pages(101));
+    const reply = await run(api.origin, { config: config({ contentType: 'article', startsWith: 'blog/' }) });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    expect(reply.records).toHaveLength(101);
+    expect(api.seen.filter((u) => u.pathname === '/v2/cdn/spaces/me')).toHaveLength(1);
+    expect(api.seen[0].searchParams.get('token')).toBe(SECRET);
+    expect(api.stories().map((u) => Object.fromEntries(u.searchParams))).toEqual(
+      [1, 2].map((page) => ({
+        token: SECRET,
+        version: 'published',
+        cv: '1700000000',
+        page: String(page),
+        per_page: '100',
+        content_type: 'article',
+        starts_with: 'blog/'
+      }))
+    );
+  });
+
+  it('maps uuid, name, dates and content fields, a picture from its asset filename, and an empty asset as none', async () => {
+    const api = await storyblok(pages(1));
+    const reply = await run(api.origin, {
+      mapping: {
+        excerpt: 'content.summary',
+        featuredImageUrl: 'content.hero',
+        values: { thumb: 'content.thumb' }
+      },
+      fields: { thumb: 'image' }
+    });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    expect(reply.records[0]).toEqual({
+      externalId: 'uuid-1',
+      title: 'Story 1',
+      slug: 'story-1',
+      publishedAt: '2026-01-02',
+      updatedAt: '2026-03-04',
+      excerpt: 'About 1',
+      featuredImage: { $image: { url: 'https://a.storyblok.com/f/1/1.png', alt: 'Picture 1' } }
+    });
+    // An asset with no file chosen is no featured image either, never a failed sync.
+    const empty = await run(api.origin, { mapping: { featuredImageUrl: 'content.thumb' } });
+    expect(empty).toMatchObject({ ok: true });
+    expect(empty.ok && empty.records[0]).not.toHaveProperty('featuredImage');
+  });
+
+  it('reads a space with no stories, and stops at exactly the total on a full last page', async () => {
+    const none = await storyblok(pages(0));
+    expect(await run(none.origin)).toMatchObject({ ok: true, records: [] });
+    const extra = await storyblok(() => ({ body: { stories: [story(1)], cv: 1700000000 }, headers: { total: '0' } }));
+    expect(await run(extra.origin)).toMatchObject({ ok: false, code: 'invalid' });
+    const hundred = await storyblok(pages(100));
+    const reply = await run(hundred.origin);
+    expect(reply.ok && reply.records.length).toBe(100);
+    expect(hundred.stories()).toHaveLength(1);
+  });
+
+  it('reads from the region its settings name, Europe when they name none', () => {
+    const origin = (region?: SourceConfig['region']) => ADAPTERS.storyblok.origin!(config(region ? { region } : {}), {});
+    expect(origin()).toBe('https://api.storyblok.com');
+    expect(origin('us')).toBe('https://api-us.storyblok.com');
+    expect(origin('ca')).toBe('https://api-ca.storyblok.com');
+    expect(origin('ap')).toBe('https://api-ap.storyblok.com');
+    expect(origin('cn')).toBe('https://app.storyblokchina.cn');
+  });
+});
+
+describe('a Storyblok read whose pages disagree', () => {
+  const failing = async (answer: Parameters<typeof storyblok>[0], code: string, detail: RegExp) => {
+    const api = await storyblok(answer);
+    const reply = await run(api.origin);
+    expect(reply).toMatchObject({ ok: false, code });
+    expect(!reply.ok && reply.detail).toMatch(detail);
+    expect(JSON.stringify(reply)).not.toContain(SECRET);
+    return api;
+  };
+
+  it('fails with no total header, or one that is not a whole number', async () => {
+    for (const total of [undefined, '', '-1', '1.5', '1e3', '3, 3'])
+      await failing(
+        (url) => {
+          const r = pages(3)(url);
+          const headers: Record<string, string> = total === undefined ? {} : { total };
+          return { ...r, headers };
+        },
+        'invalid',
+        /did not say how many stories/
+      );
+  });
+
+  it('fails when a later page gives another total, either way, or none', async () => {
+    for (const [at, later, code] of [
+      ['2', '150', 'failed'],
+      ['3', '250', 'failed'],
+      ['2', 'x', 'invalid']
+    ] as const)
+      await failing(
+        (url) => {
+          const r = pages(300)(url);
+          return url.searchParams.get('page') === at ? { ...r, headers: { total: later } } : r;
+        },
+        code,
+        code === 'failed' ? /changed while they were read/ : /did not say how many/
+      );
+  });
+
+  it('fails when a later page is of another space version, even with the same total', async () => {
+    for (const later of [1700000099, 1699999999])
+      await failing((url) => pages(150, url.searchParams.get('page') === '2' ? later : 1700000000)(url), 'failed', /changed while/);
+  });
+
+  it('fails on a short page before the last, an empty one before the total, more than the total, or a story twice', async () => {
+    await failing(
+      (url) => {
+        const r = pages(150)(url);
+        return url.searchParams.get('page') === '1'
+          ? { ...r, body: { stories: (r.body.stories as unknown[]).slice(1), cv: 1700000000 } }
+          : r;
+      },
+      'failed',
+      /stopped before its last story/
+    );
+    await failing(() => ({ body: { stories: [], cv: 1700000000 }, headers: { total: '2' } }), 'failed', /stopped before/);
+    // A short page between two full ones leaves the stories after it unread.
+    await failing(
+      (url) => {
+        const r = pages(250)(url);
+        return url.searchParams.get('page') === '2'
+          ? { ...r, body: { stories: (r.body.stories as unknown[]).slice(1), cv: 1700000000 } }
+          : r;
+      },
+      'failed',
+      /stopped before its last story/
+    );
+    await failing(() => ({ body: { stories: [story(1), story(2)], cv: 1700000000 }, headers: { total: '1' } }), 'invalid', /more stories/);
+    await failing(
+      (url) => {
+        const r = pages(150)(url);
+        return url.searchParams.get('page') === '2'
+          ? { ...r, body: { stories: [story(1), ...(r.body.stories as unknown[]).slice(1)], cv: 1700000000 } }
+          : r;
+      },
+      'failed',
+      /changed while/
+    );
+  });
+
+  it('fails with no stories list or no cv, and refuses a total past what a sync takes', async () => {
+    await failing(() => ({ body: { cv: 1700000000 }, headers: { total: '1' } }), 'invalid', /no list of records at stories/);
+    await failing(() => ({ body: { stories: [story(1)] }, headers: { total: '1' } }), 'invalid', /which version/);
+    await failing(() => ({ body: { stories: [], cv: 1700000000 }, headers: { total: '5001' } }), 'too-large', /more than 5000/);
+  });
+
+  it('follows a redirect that moves only the cache version, and refuses one to other stories', async () => {
+    const moved = await storyblok((url, origin) => {
+      if (url.searchParams.get('cv') === '1700000000') {
+        const to = new URL(url.href.replace(url.origin, origin));
+        to.searchParams.set('cv', '1700000001');
+        return { status: 301, headers: { location: to.href } };
+      }
+      return pages(150, 1700000001)(url);
+    });
+    const reply = await run(moved.origin);
+    expect(reply).toMatchObject({ ok: true });
+    expect(reply.ok && reply.records.length).toBe(150);
+    // Page two is asked at the version page one was read at, never redirected again.
+    expect(moved.stories().map((u) => [u.searchParams.get('page'), u.searchParams.get('cv')])).toEqual([
+      ['1', '1700000000'],
+      ['1', '1700000001'],
+      ['2', '1700000001']
+    ]);
+    // A redirect that changes a value it was asked with is not followed as the page asked for.
+    await failing(
+      (url, origin) => {
+        if (url.searchParams.get('page') === '1' && url.searchParams.get('per_page') === '100') {
+          const to = new URL(url.href.replace(url.origin, origin));
+          to.searchParams.set('page', '2');
+          to.searchParams.set('per_page', '10');
+          return { status: 302, headers: { location: to.href } };
+        }
+        return pages(150)(url);
+      },
+      'failed',
+      /other than the one asked for/
+    );
+    await failing(
+      (url, origin) => {
+        if (url.searchParams.get('starts_with') === null) {
+          const to = new URL(url.href.replace(url.origin, origin));
+          to.searchParams.set('starts_with', 'news/');
+          return { status: 302, headers: { location: to.href } };
+        }
+        return pages(2)(url);
+      },
+      'failed',
+      /other than the one asked for/
+    );
+  });
+
+  it('keeps an error the server echoes the token in out of what it says', async () => {
+    const api = await storyblok(() => ({ status: 401, body: { error: `Unauthorized token ${SECRET}` } }));
+    const reply = await run(api.origin);
+    expect(reply).toMatchObject({ ok: false, code: 'auth' });
+    expect(JSON.stringify(reply)).not.toContain(SECRET);
+  });
+});
+
+describe('a Storyblok source’s settings', () => {
+  const doc = (config: SourceConfig | Record<string, unknown>): SourceDoc =>
+    ({ schemaVersion: 1, id: 'stories', name: 'Stories', adapter: 'storyblok', collectionId: 'posts', config }) as unknown as SourceDoc;
+
+  it('needs a named token, and takes a region, a content type and a folder', () => {
+    expect(sourceDocProblem(doc({}))).toMatch(/needs a secret/);
+    expect(sourceDocProblem(doc(config({ region: 'us', contentType: 'article', startsWith: 'blog/' })))).toBeNull();
+    expect(sourceDocProblem(doc(config({ region: 'mars' as never })))).toMatch(/region is not one of eu, us, ca, ap, cn/);
+    expect(sourceDocProblem(doc(config({ startsWith: '/blog' })))).toMatch(/folder/);
+    expect(sourceDocProblem(doc(config({ startsWith: ' blog/' })))).toMatch(/folder/);
+    expect(sourceDocProblem(doc(config({ startsWith: `${'a'.repeat(200)}/` })))).toMatch(/folder/);
+    expect(sourceDocProblem(doc(config({ url: 'https://api.storyblok.com' })))).toMatch(/does not take \(url\)/);
+  });
+
+  it('says where it is read, and which part changed, never the token', () => {
+    expect(sourceEndpoint(doc(config({ region: 'us', contentType: 'article', startsWith: 'blog/' })))).toEqual({
+      host: 'api-us.storyblok.com',
+      where: 'api-us.storyblok.com, published stories, content type article, stories under blog/'
+    });
+    expect(sourceEndpoint(doc(config()))).toEqual({ host: 'api.storyblok.com', where: 'api.storyblok.com, published stories' });
+    expect(sourceEndpoint(doc(config({ startsWith: 'news/' }))).where).toBe('api.storyblok.com, published stories, stories under news/');
+    expect(sourceRequestChanges(doc(config()), doc(config({ region: 'ca', startsWith: 'news/' })))).toEqual([
+      'its region',
+      'which folder its stories are read from'
+    ]);
+  });
+
+  it('is offered to the assistant, with its region, filters and named token', () => {
+    const args = {
+      collectionId: 'posts',
+      adapter: 'storyblok',
+      settings: { region: 'us', contentType: 'article', startsWith: 'blog/' },
+      token: 'storyblok-token'
+    };
+    expect(CONNECT_SOURCE_ARGS.safeParse(args).success).toBe(true);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { contentType: '', startsWith: '' } }).success).toBe(true);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { region: 'mars' } }).success).toBe(false);
+    expect(asksForSource('Connect Storyblok to Articles')).toBe(true);
+  });
+});

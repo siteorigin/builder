@@ -120,11 +120,13 @@ const absent = (v: unknown): boolean => v === undefined || v === null || (typeof
 const noAsset = (v: unknown): boolean => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
+  // A Storyblok asset field with no file chosen (#5366): `{ id: null, filename: "" }`, or null where it never had one.
+  if (o.fieldtype === 'asset' && absent(o.filename)) return true;
   return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
 };
 
 /** The places an object describing a picture says where its file is, each CMS in its own way. */
-const IMAGE_URL_PATHS = ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url'];
+const IMAGE_URL_PATHS = ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url', 'filename'];
 
 /** The object that gives a picture's address (`asset` for `asset.url`), within the object describing it. */
 function imageHolder(o: Record<string, unknown>): Record<string, unknown> {
@@ -145,8 +147,8 @@ function imageUrl(v: unknown): string | undefined {
   }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
-  // Contentful's asset, Sanity's, Strapi's and WordPress's media, and Notion's file (or its link to one elsewhere):
-  // each says where the file is in its own way.
+  // Contentful's asset, Sanity's, Strapi's and WordPress's media, Notion's file (or its link to one elsewhere) and
+  // Storyblok's asset (its `filename`, #5366): each says where the file is in its own way.
   for (const path of IMAGE_URL_PATHS) {
     const u = readPath(o, path);
     if (typeof u === 'string') return imageUrl(u);

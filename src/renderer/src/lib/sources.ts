@@ -11,7 +11,8 @@ import type {
   SourceListMapping,
   SourceMapping,
   SourcePagination,
-  SourceRemoval
+  SourceRemoval,
+  StoryblokRegion
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
@@ -97,6 +98,10 @@ export interface SourceForm {
   spaceId: string;
   environment: string;
   contentType: string;
+  /** Storyblok (#5366): the region its space is in. */
+  region: StoryblokRegion;
+  /** Storyblok (#5366): the folder its stories are read from, as typed. Empty: every story. */
+  startsWith: string;
   projectId: string;
   dataset: string;
   groq: string;
@@ -338,6 +343,8 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     spaceId: c.spaceId ?? '',
     environment: c.environment ?? '',
     contentType: c.contentType ?? '',
+    region: c.region ?? 'eu',
+    startsWith: c.startsWith ?? '',
     projectId: c.projectId ?? '',
     dataset: c.dataset ?? '',
     groq: c.groq ?? '',
@@ -455,7 +462,9 @@ export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<Sou
         cursorPath: '',
         nextPath: '',
         // Only a Sanity source's drafts are edited here.
-        ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {})
+        ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {}),
+        // Contentful's content type and token are not Storyblok's (#5366): neither is sent to the other's server.
+        ...(f.adapter === 'storyblok' || adapter === 'storyblok' ? { contentType: '', token: '' } : {})
       };
 }
 
@@ -557,6 +566,12 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
     case 'wordpress':
       set('url', f.url);
       set('resource', f.resource);
+      break;
+    case 'storyblok':
+      // Europe is where a space is unless said otherwise, so it is saved as no region.
+      if (f.region !== 'eu') config.region = f.region;
+      set('contentType', f.contentType);
+      set('startsWith', f.startsWith);
       break;
     case 'csv': {
       // Saved as the address it is read at: a Google Sheet's link as its CSV export, keeping its tab.

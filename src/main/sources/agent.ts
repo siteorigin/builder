@@ -335,6 +335,12 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
     // An empty operation name clears the one kept: the query has a single operation now.
     if (config.operationName === '') delete config.operationName;
+    // A Storyblok source's filters are cleared by "", and its region in Europe is saved as none, as the dialog saves it.
+    if (adapter === 'storyblok') {
+      if (config.contentType === '') delete config.contentType;
+      if (config.startsWith === '') delete config.startsWith;
+      if (config.region === 'eu') delete config.region;
+    }
     // A sheet's link is saved as the address it is read at (#4556), as Connect external source saves it.
     if (adapter === 'csv' && typeof config.url === 'string') {
       const link = csvLink(config.url);
