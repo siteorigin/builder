@@ -27,8 +27,6 @@ describe('Find and replace on a page that lists a collection’s entries (#5299)
   it('still finds the Posts section’s own heading on the page, changed there', () => {
     const s = journal();
     const found = findContent(s, 'Latest from the journal');
-    expect(found.map((m) => [m.field.where, m.field.section, m.field.label, m.blocked])).toEqual([
-      ['Home', 'Posts', 'Heading', undefined]
-    ]);
+    expect(found.map((m) => [m.field.where, m.field.section, m.field.label, m.blocked])).toEqual([['Home', 'Posts', 'Heading', undefined]]);
   });
 });
