@@ -196,21 +196,21 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
   const answer = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__answer(${json(v)})`);
   const emit = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__emit(${json(v)})`);
 
-  it('opens a first run on the catalogue’s designs in their Featured order, filling in under New project', async () => {
+  it('opens a first run on the catalogue’s designs in their Featured order, filling in under Browse designs', async () => {
     const { page, errors, close } = await open([]);
     try {
       const hero = page.locator('.welcome-hero');
       await hero.waitFor();
-      // The catalogue not read yet: New project is there and has focus, and the designs' places are kept.
-      await expect.poll(() => page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
+      // The catalogue not read yet: Browse designs is there and has focus, and the designs' places are kept.
+      await expect.poll(() => page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse designs');
       expect(await hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
       await answer(page, view());
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
       expect(await hero.locator('.welcome-design-place').count()).toBe(0);
-      expect(await hero.getByRole('heading', { name: 'Start from a design' }).count()).toBe(1);
-      // Their arrival leaves focus where it was.
-      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
+      expect(await hero.getByRole('heading', { name: 'Make your first website' }).count()).toBe(1);
+      // Their arrival leaves focus where it was, the button now counting the designs it leads to.
+      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toMatch(/^Browse (all \d+ )?designs$/);
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -258,15 +258,16 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
   });
 
   it('gives focus to the rail’s Themes when what opened the view went while it was open', async () => {
-    const { page, close } = await open([]);
+    const { page, close } = await open([project(1)]);
     try {
       await answer(page, NOTHING({ unanswered: true }));
-      await page.locator('.welcome-hero').getByRole('button', { name: 'See all designs' }).click();
+      await page.locator('.recent-designs').getByRole('button', { name: 'Browse designs' }).click();
       const themes = page.getByRole('dialog', { name: 'Themes' });
       await themes.waitFor();
-      // The first check fails while the view is open: the showcase, and the button that opened it, give way to the sketch.
+      // The first check fails while the view is open: the row of designs under the projects, and the button that opened
+      // the view, go.
       await emit(page, NOTHING({ reason: 'The theme catalog could not be checked.' }));
-      await page.locator('.welcome-hero svg.sketch-pic').waitFor();
+      await expect.poll(() => page.locator('.recent-designs').count()).toBe(0);
       await page.keyboard.press('Escape');
       await themes.waitFor({ state: 'detached' });
       await expect
@@ -323,10 +324,11 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     const { page, close } = await open([1, 2, 3].map(project));
     try {
       await page.locator('.recent-card').first().waitFor();
-      expect(await page.locator('.welcome-designs').count()).toBe(0);
+      // The designs' places are kept under the projects meanwhile, so the row never pushes in under the reader.
+      expect(await page.locator('.recent-designs .welcome-design-place').count()).toBeGreaterThan(0);
       await answer(page, view());
       const row = page.locator('.recent-designs');
-      await row.getByRole('heading', { name: 'Designs to explore' }).waitFor();
+      await row.getByRole('heading', { name: 'Start a new site from a design' }).waitFor();
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
     } finally {
       await close();
@@ -392,15 +394,24 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
-  it('shows no row of designs under a long list of projects', async () => {
-    // Four projects, the fewest a long list has.
-    const { page, close } = await open([1, 2, 3, 4].map(project));
+  it('keeps the row of designs under a long list of projects, showing the latest four with the rest behind Show all', async () => {
+    const { page, close } = await open([1, 2, 3, 4, 5, 6].map(project));
     try {
       await page.locator('.recent-card').first().waitFor();
       await answer(page, view());
-      // The rail's Themes entry is the way in, marked while there are New designs not seen yet.
-      await page.locator('.welcome-side .welcome-new').waitFor();
-      expect(await page.locator('.welcome-designs').count()).toBe(0);
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      expect(await page.locator('.recent-card').count()).toBe(4);
+      const more = page.locator('.recent-more');
+      expect(await more.innerText()).toBe('Show all 6 projects');
+      expect(await more.getAttribute('aria-expanded')).toBe('false');
+      await more.click();
+      await expect.poll(() => page.locator('.recent-card').count()).toBe(6);
+      expect(await more.innerText()).toBe('Show fewer projects');
+      expect(await more.getAttribute('aria-expanded')).toBe('true');
+      // The designs stay under the whole list.
+      expect(await page.locator('.recent-designs .welcome-design').count()).toBe(3);
+      await more.click();
+      await expect.poll(() => page.locator('.recent-card').count()).toBe(4);
     } finally {
       await close();
     }

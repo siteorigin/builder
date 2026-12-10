@@ -210,6 +210,12 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     page.evaluate(([f, a]) => (globalThis as unknown as Dom).so[f as string](...(a as unknown[])) as T, [fn, args] as const);
   /** Click a card, and say what the next frame to be painted shows: the clock is run to it, so it comes when paused too. */
   const clickAndLook = async (name: string) => {
+    // A project past the latest few is behind Show all while designs follow the list: shown first, as the author would.
+    await page.evaluate((n) => {
+      const g = globalThis as unknown as Dom;
+      if (![...g.document.querySelectorAll('.recent-card')].some((c) => c.textContent?.includes(n)))
+        g.document.querySelector('.recent-more')?.click();
+    }, name);
     const look = await page.evaluateHandle((n) => {
       const g = globalThis as unknown as Dom;
       const card = [...g.document.querySelectorAll('.recent-card')].find((c) => c.textContent?.includes(n));

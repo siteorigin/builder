@@ -253,8 +253,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [], bundled: READY });
     try {
-      // New project keeps the focus a first run starts on, with the prompt under it.
-      await expect.poll(() => focused(page)).toBe('New project');
+      // Browse designs keeps the focus a first run starts on, with the prompt under it.
+      await expect.poll(() => focused(page)).toMatch(/^Browse (all \d+ )?designs$/);
       const hero = page.locator('.hero-finder');
       await hero.waitFor();
       // It says where the description goes, and the box is described by it.
@@ -430,7 +430,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [], providers: FRESH });
     try {
-      await expect.poll(() => focused(page)).toBe('New project');
+      await expect.poll(() => focused(page)).toMatch(/^Browse (all \d+ )?designs$/);
       expect(await page.locator('.hero-finder').count()).toBe(0);
       await entry(page).click();
       await finder(page).waitFor();
