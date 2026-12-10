@@ -372,13 +372,17 @@ describe('the Connect dialog’s settings', () => {
     const wp = { ...form, adapter: 'wordpress' as const, url: 'https://blog.example', resource: 'pages', token: 'ghost-key' };
     const ghost = { ...wp, ...kindChange(wp, 'ghost') };
     expect(ghost.resource).toBe('');
-    const fromWp = sourceDraft(ghost, 'team');
+    // Nor a token named for another kind sent to Ghost as its key, or the other way.
+    expect(ghost.token).toBe('');
+    const notion = { ...form, adapter: 'notion' as const, token: 'notion-token' };
+    expect({ ...notion, ...kindChange(notion, 'ghost') }.token).toBe('');
+    const fromWp = sourceDraft({ ...ghost, token: 'ghost-key' }, 'team');
     expect(typeof fromWp === 'object' && fromWp.config).toEqual({
       url: 'https://blog.example',
       credentials: { token: { $secret: 'ghost-key' } }
     });
-    const pagesGhost = { ...ghost, resource: 'pages' };
-    expect({ ...pagesGhost, ...kindChange(pagesGhost, 'strapi') }.resource).toBe('');
+    const pagesGhost = { ...ghost, resource: 'pages', token: 'ghost-key' };
+    expect({ ...pagesGhost, ...kindChange(pagesGhost, 'strapi') }).toMatchObject({ resource: '', token: '' });
     for (const draft of [posts, pages]) {
       if (typeof draft === 'string') throw new Error(draft);
       const saved = applyOperations(state, [{ ...draft, type: 'source.upsert' } as EditOperation]).state;
