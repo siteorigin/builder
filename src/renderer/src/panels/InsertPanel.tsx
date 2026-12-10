@@ -109,7 +109,7 @@ import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 import { listOf } from '../lib/list-of';
 import { AUTHORS_FIELD } from '@shared/authors';
-import { importFigma } from '../lib/figma-insert';
+import { FigmaImportDialog } from './FigmaImportDialog';
 
 /** A preview card's left (it is 336px wide): past the panel's canvas-side edge, its right or, as the editor reads right to
  *  left, its left (#4564), and inside the window. */
@@ -1485,6 +1485,9 @@ export function InsertPanel() {
   // Which themes' sections and blocks browsing shows (#3797): the site's own unless another is chosen. Kept while the
   // panel is open on this project; another project, or another site theme, starts again from the site's own.
   const [themeView, setThemeView] = useState<{ view: ThemeView; for: string } | null>(null);
+  // Import from Figma (#5378): open for the project it was opened on, with the link last typed there kept for next time.
+  const [figmaFor, setFigmaFor] = useState<string | null>(null);
+  const figmaLink = useRef<{ opening: string; link: string } | null>(null);
   // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
   const packs = useStore((s) => s.packs);
   const guest = useStore(isRemoteShell);
@@ -2967,6 +2970,15 @@ export function InsertPanel() {
   return (
     <div className={`insert-panel${narrow ? ' narrow' : ''}`} onKeyDown={onPanelKey}>
       {menu.node}
+      {figmaFor && figmaFor === snap.workspaceKey && (
+        <FigmaImportDialog
+          link={figmaLink.current?.opening === figmaFor ? figmaLink.current.link : ''}
+          onClose={(link) => {
+            figmaLink.current = link.trim() ? { opening: figmaFor, link } : null;
+            setFigmaFor(null);
+          }}
+        />
+      )}
       <div className="panel-head">
         <h3>Insert</h3>
         {/* Both actions keep their places in every state: from a search, the jump clears it and goes to the elements. */}
@@ -2999,14 +3011,19 @@ export function InsertPanel() {
             <span className="lbl">Variants</span>
           </button>
         </Tooltip>
-        {/* A Figma frame's saved JSON, as editable elements where a section goes (#5377). The host chooses the file. */}
+        {/* A Figma frame, by its link (#5378) or its saved JSON (#5377), as editable elements where a section goes. */}
         {!guest && !snap.readOnly && (
           <Tooltip
             side="right"
             label="Import from Figma"
-            state="Choose a frame’s saved JSON to add it as editable elements where a section goes"
+            state="Add a Figma frame as editable elements where a section goes, from its link or its saved JSON"
           >
-            <button className="btn btn-sm btn-ghost insert-figma" aria-label="Import from Figma" onClick={() => void importFigma()}>
+            <button
+              className="btn btn-sm btn-ghost insert-figma"
+              aria-label="Import from Figma"
+              aria-haspopup="dialog"
+              onClick={() => setFigmaFor(snap.workspaceKey)}
+            >
               <Import aria-hidden="true" />
             </button>
           </Tooltip>

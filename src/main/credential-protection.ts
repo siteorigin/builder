@@ -198,6 +198,7 @@ const LABELS: Record<string, string> = {
   'web-server-credentials': 'Your saved web server passwords',
   'media-host-credentials': 'Your saved media host connections',
   'siteorigin-ai-session': 'Your SiteOrigin AI session',
+  'figma-credentials': 'Your saved Figma credentials',
   'editorial-keys': 'Your contributor link keys'
 };
 const filesIn = (dir: string) =>

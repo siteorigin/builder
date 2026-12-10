@@ -1,7 +1,7 @@
 /**
  * Private files that never leave the project folder, by name, wherever they are in it: credentials and keys (Wrangler's
  * local secrets, `.dev.vars` and `.dev.vars.<environment>`, direnv's `.envrc` and `.envrc.<name>`, and the `.auth` folder a test tool keeps a signed-in browser's cookies in, among them), and the app's own credential files
- * (`api-keys.json`, the source secrets of #676, the remote publishing tokens of #1157, the hosting tokens of #2492, the web server passwords and keys of #2659, the media host keys of #4643, the SiteOrigin AI session of #3865, the editorial keys of #4329) should a copy of one land in a project,
+ * (`api-keys.json`, the source secrets of #676, the remote publishing tokens of #1157, the hosting tokens of #2492, the web server passwords and keys of #2659, the media host keys of #4643, the SiteOrigin AI session of #3865, the editorial keys of #4329, the Figma token of #5378) should a copy of one land in a project,
  * with the copies an editor or a file manager leaves (`source-secrets.json~`, `.source-secrets.json.swp`,
  * `api-keys (1).json`, `source-secrets (copy).json`, `Copy of api-keys.json`). Only `.json` files: a library image
  * named after them is not one. Without case: on a case-insensitive disk, another spelling is the same file. Any
@@ -19,7 +19,8 @@ export const CREDENTIAL_STEMS: readonly string[] = [
   'web-server-credentials',
   'media-host-credentials',
   'siteorigin-ai-session',
-  'editorial-keys'
+  'editorial-keys',
+  'figma-credentials'
 ];
 
 /**

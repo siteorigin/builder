@@ -292,6 +292,33 @@ describe('replies', () => {
     expect(await net.fetch('https://acme.com/', { ...ok, statuses: 'any' })).toMatchObject({ ok: true, status: 404, sniffed: 'html' });
   });
 
+  it('say how long a busy server asked to be left, in seconds, and only then (#5378)', async () => {
+    const replies: Record<string, [number, string | undefined]> = {
+      '/minute': [429, '60'],
+      '/days': [429, ' 259200 '],
+      '/down': [503, '5'],
+      '/date': [429, 'Wed, 21 Oct 2026 07:28:00 GMT'],
+      '/negative': [429, '-5'],
+      '/huge': [429, '12345678901'],
+      '/none': [429, undefined],
+      '/missing': [404, '60']
+    };
+    const s = await start((q, res) => {
+      const [status, after] = replies[q.url!];
+      res.writeHead(status, after === undefined ? {} : { 'retry-after': after }).end();
+    });
+    const net = testNetwork({ port: s.port });
+    const said = async (path: string) => {
+      const r = await net.fetch(`https://acme.com${path}`, ok);
+      expect(r).toMatchObject({ ok: false, code: 'http-status', status: replies[path][0] });
+      return r.ok ? null : r.retryAfter;
+    };
+    expect(await said('/minute')).toBe(60);
+    expect(await said('/days')).toBe(259200);
+    expect(await said('/down')).toBe(5);
+    for (const path of ['/date', '/negative', '/huge', '/none', '/missing']) expect(await said(path), path).toBeUndefined();
+  });
+
   it('keep an ETag that reads as one, and only such a one', async () => {
     const tags: Record<string, string | undefined> = {
       '/strong': '"abc-123"',

@@ -1,0 +1,62 @@
+@layer components {
+  /* ---------- Import from Figma (Insert, #5378) ----------
+   * A frame's link, then the access token: its field while none is saved, or a row saying one is, with Replace and
+   * Remove. The footer starts with the saved-export way in, and says so while a frame is being fetched. */
+  .figma-import {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .figma-import-help {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .figma-import-help svg {
+    width: 12px;
+    height: 12px;
+  }
+  .figma-import-token {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .figma-import-token > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .figma-import-token-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .figma-import-keep {
+    align-self: flex-start;
+    margin-top: -8px;
+    font-size: 12px;
+  }
+  .figma-import-failed {
+    margin: 0;
+  }
+  .figma-import-foot {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .figma-import-file svg {
+    width: 14px;
+    height: 14px;
+  }
+}

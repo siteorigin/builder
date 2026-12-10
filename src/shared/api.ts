@@ -111,6 +111,7 @@ import type {
 } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
+import type { FigmaNode } from './figma-import';
 import type { LocalProviderSettings } from './local';
 import type {
   CodeFileChange,
@@ -4163,6 +4164,21 @@ export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: f
 /** A design tokens file chosen to import into Site styles (#5371): its name and text, or why it can't be read. */
 export type ChosenTokenFile = ChosenTableFile;
 
+/** Whether a Figma access token is saved on this computer (#5378), never the token itself; or why that can't be said. */
+export type FigmaTokenStatus = { ok: true; saved: boolean } | { ok: false; message: string };
+/**
+ * Why a frame couldn't be fetched from Figma, by what the author fixes: the link, the token, the file or frame it names,
+ * Figma's limit on reads, the frame's size, the connection, or a reply that couldn't be read.
+ */
+export type FigmaFetchProblem = 'link' | 'token' | 'file' | 'frame' | 'busy' | 'large' | 'network' | 'reply';
+/**
+ * A frame fetched from Figma by its link (#5378): its node as Figma's API gives it, or why there is none. `kept`, for a
+ * token typed for the fetch: whether it is now the saved one.
+ */
+export type FigmaFrameFetch = ({ ok: true; node: FigmaNode } | { ok: false; problem: FigmaFetchProblem; message: string }) & {
+  kept?: boolean;
+};
+
 /**
  * What a connection check found. A hosted check sends the model one short message, so a pass also shows the account
  * can pay for one (#3388, #3387).
@@ -4371,6 +4387,23 @@ export interface BuilderApi {
     /** Choose a W3C design tokens (DTCG) file on this computer, to import into Site styles (#5371). */
     chooseTokenFile(): Promise<ChosenTokenFile>;
     defaultProjectsFolder(): Promise<string>;
+  };
+  /**
+   * Insert's Import from Figma by link (#5378): this computer's own Figma access token, kept with the app's other saved
+   * credentials and never in a project, and the frames fetched with it. The token goes one way, in.
+   */
+  figma: {
+    /** Whether a token is saved. */
+    tokenStatus(): Promise<FigmaTokenStatus>;
+    /** Save `token` in place of the saved one, or with null remove it; says whether one is saved now. */
+    setToken(token: string | null): Promise<FigmaTokenStatus>;
+    /**
+     * Fetch the frame a pasted link names, one at a time: with `token` when one was just typed (kept once Figma takes
+     * it), or the saved token when it is null.
+     */
+    fetchFrame(link: string, token: string | null): Promise<FigmaFrameFetch>;
+    /** Call off the fetch under way, if any. */
+    cancelFetch(): Promise<void>;
   };
   projects: {
     recents(): Promise<RecentProject[]>;

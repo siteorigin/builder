@@ -259,6 +259,7 @@ import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
 import { createWebsiteInspector } from './website-inspection-window';
 import { readFigmaFile, readTableFile, readTokenFile } from './text-file';
+import { figma } from './figma';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
@@ -2519,6 +2520,11 @@ function registerIpc() {
     return r.canceled || !r.filePaths[0] ? { ok: false } : readTokenFile(r.filePaths[0]);
   });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
+  // Insert's Import from Figma by link (#5378): the app's own token, and a frame fetched with it.
+  handle('figma:tokenStatus', () => figma.tokenStatus());
+  handle('figma:setToken', (token: string | null) => figma.setToken(token));
+  handle('figma:fetchFrame', (link: string, token: string | null) => figma.fetchFrame(link, token));
+  handle('figma:cancelFetch', () => figma.cancelFetch());
   handle('projects:recents', () => recents(), { anytime: true });
   handle('projects:recentChoices', () => recentChoices());
   handle('projects:removeRecent', (dir: string) => removeRecent(dir));
