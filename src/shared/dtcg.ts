@@ -15,7 +15,7 @@
  * is not read.
  */
 import type { TokenDef, TokenGroup, TokenValue } from './types';
-import { readPresetStyles, type PresetStyles } from './style-preset';
+import { MAX_OVERRIDES, readPresetStyles, type PresetStyles } from './style-preset';
 import { MAX_FONT_STACK, fontStackEntry } from './fonts';
 
 /** The longest file read, in characters. */
@@ -769,6 +769,13 @@ function readDark(dark: { text: string; mode: 'system' | 'toggle' }, mapped: rea
         reason: seen.has(to.id) ? 'Another dark color already sets this one.' : 'Its value is longer or larger than a site style holds.'
       });
       continue;
+    }
+    if (matched.length >= MAX_OVERRIDES) {
+      skipped.push({
+        path: c.token.path,
+        reason: `A saved style holds at most ${MAX_OVERRIDES} dark colors: this one and the rest were not read.`
+      });
+      break;
     }
     seen.add(to.id);
     darkOverrides[to.id] = c.value as string;

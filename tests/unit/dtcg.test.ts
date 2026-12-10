@@ -569,6 +569,17 @@ describe('a paired dark file (#5372)', () => {
     expect('error' in bad ? 0 : bad.mapped.length).toBe(read(FILE).mapped.length);
   });
 
+  it('stops at the most dark colors a saved style holds, and says so', () => {
+    const ids = Array.from({ length: 405 }, (_, i) => `c${i}`);
+    const theme = ids.slice(0, 400).map((id) => ({ id: `color.${id}`, group: 'color' as const, label: id, value: '#000000' }));
+    const file = (v: string) => JSON.stringify({ color: { $type: 'color', ...Object.fromEntries(ids.map((id) => [id, { $value: v }])) } });
+    const r = readDtcgTokens(file('#111111'), theme, { text: file('#eeeeee'), mode: 'system' });
+    if ('error' in r) throw new Error(r.error);
+    expect(r.dark?.matched).toHaveLength(400);
+    expect(r.dark?.skipped).toHaveLength(1);
+    expect(readPresetStyles(r.styles)).not.toBeNull();
+  });
+
   it('reports a dark alias that follows a token the dark file lacks', () => {
     const r = readPair({ color: { $type: 'color', brand: { $value: '{color.palette.blue}' } } });
     expect(r.dark?.matched).toEqual([]);
