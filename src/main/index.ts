@@ -1537,6 +1537,7 @@ const startupChat = createStartupChat({
   routing: async () => (await loadSettings()).settings.ai.routing,
   defaultRecipient,
   routes: routeOptions,
+  offline: () => !net.isOnline(),
   open: (want, signal) => orchestratorDeps.adapter(signal, want),
   // The designs New project's gallery offers now: the installed themes and the theme catalogue's.
   inventory: async () => designInventory(await themeCatalogueService().view(), installedCatalogue().packs),
@@ -1882,6 +1883,7 @@ aiJournal?.onSpent(() => {
   orchestrator.stop();
   fixAbort?.abort();
   imageDescriber.stopAll();
+  startupChat.stop();
   for (const test of testAborts) test.abort();
 });
 controller.aiBusy = () => orchestrator.editing;
@@ -4146,7 +4148,10 @@ function registerIpc() {
   handle('ai:startupChatSend', async (request) => {
     if (controller.quitting) return { ok: false, error: { code: 'stopped', message: 'The app is quitting.' } };
     if (aiJournal && !aiJournal.admit()) return { ok: false, error: { code: 'unavailable', message: AI_TURNS_SPENT } };
-    return startupChat.send(request);
+    const sent = await startupChat.send(request);
+    // A request refused before it started reached no provider: its turn is given back.
+    if (!sent.ok) aiJournal?.giveBack();
+    return sent;
   });
   handle('ai:startupChatStop', (runId) => startupChat.stop(runId));
   handle('ai:startupChatReset', () => startupChat.reset());
@@ -4635,6 +4640,8 @@ async function createWindow() {
     controller.dropBackupPasswords();
     // A dictation it started ends, and the microphone is no longer granted (#4535).
     dictationService?.release();
+    // Nor is anyone left to stop the startup chat's run, which would keep asking its model (#5337).
+    startupChat.stop();
     // So does the New project form's hold on the website tools set up while it was open (#4393).
     controller.releaseWebsiteTools();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
@@ -4701,6 +4708,8 @@ async function createWindow() {
   self.webContents.on('did-navigate', () => {
     // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
     dictationService?.release();
+    // And the startup chat's run it could stop: the new page reads the conversation as it was left (#5337).
+    startupChat.stop();
     // And its New project form, which never closed as such (#4393): the website tools set up for it stop.
     controller.releaseWebsiteTools();
     // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.

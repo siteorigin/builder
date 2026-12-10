@@ -30,6 +30,8 @@ export interface StartupModelDeps {
   defaultRecipient(): Promise<Recipient | null>;
   /** The tiers automatic routing may send a request to now. */
   routes(): Promise<RouteOptions>;
+  /** The computer is offline (#5178): only a model on this computer can take a request. */
+  offline(): boolean;
   /** The adapter for `want`, from Settings as they are now, or why there is none. */
   open(want: Recipient, signal: AbortSignal): Promise<OpenedProvider | { error: string; repair?: 'settings' | 'key' }>;
 }
@@ -59,7 +61,9 @@ const BUNDLED_NOT_READY = 'The AI model on this computer isn’t ready yet. Try 
 const NONE_SET_UP = 'Choose an AI provider in Settings to use the assistant.';
 const NONE_REACHABLE = 'No AI model can take the request now: this computer is offline, and no model on it is set up.';
 const NO_TIER = 'No AI model is set up for automatic routing. Choose an AI provider in Settings.';
-const SERVER_MOVED = 'The local AI server in Settings changed since this model was chosen. Choose the model again.';
+const OFFLINE = 'This computer is offline, so nothing was sent. Try again once it is back online, or choose a model on this computer.';
+const MOVED =
+  'The model chosen for this chat isn’t the one that would answer now: the local AI server in Settings changed, or offers another model first. Choose the model again.';
 
 const unavailable = (message: string, repair?: 'settings' | 'key'): { error: StartupChatError } => ({
   error: { code: 'unavailable', message, ...(repair ? { repair } : {}) }
@@ -112,10 +116,19 @@ export async function resolveStartupModel(
     want = await deps.defaultRecipient();
     if (!want) return unavailable(NONE_SET_UP, 'settings');
   }
+  // A request bound to a model over the network is not sent while the computer is offline, as the editor's chat (#5178).
+  if (want.provider !== 'local' && deps.offline()) return unavailable(OFFLINE);
   const opened = await deps.open(want, signal);
   if ('error' in opened) return unavailable(opened.error, opened.repair);
-  // A model chosen on one local server never goes to another one Settings name now.
-  if (want.provider === 'local' && want.localServer && opened.localServer !== want.localServer) return unavailable(SERVER_MOVED);
+  // The request goes only to the model it was meant for, as the editor's chat checks it: a local server may offer
+  // another model first now, or Settings may name another server.
+  const server = opened.provider === 'local' ? (opened.localServer ?? null) : null;
+  if (
+    want.provider !== opened.provider ||
+    (want.model !== null && want.model !== opened.model) ||
+    (want.provider === 'local' && (want.localServer ?? null) !== server)
+  )
+    return unavailable(MOVED);
   return {
     adapter: opened.adapter,
     model: {

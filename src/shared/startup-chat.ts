@@ -8,6 +8,7 @@
  */
 import type { AiTier } from './ai-routing';
 import type { ProviderId } from './api';
+import { SITEORIGIN_AI_MODEL } from './siteorigin-ai';
 import { readRecipient, type Recipient } from './turn-model';
 
 /**
@@ -48,8 +49,9 @@ export const STARTUP_CHAT_TEXT_MAX = 4000;
 /**
  * The model a startup chat message goes to, chosen for the startup chat alone: Settings, and the editor's own chat,
  * are never changed by it. `bundled`: the model bundled with the app (#128), refused while it isn't ready. `automatic`:
- * the tier automatic routing gives a question (#3866). A Recipient: that provider and model. Left out: the bundled
- * model while it is ready, else the model Settings give the assistant.
+ * the tier automatic routing gives a question (#3866). A Recipient (never a routed one): that provider and model, and
+ * a local one only on the server it names. Left out: the bundled model while it is ready, else the model Settings give
+ * the assistant.
  */
 export type StartupChatModelChoice = 'bundled' | 'automatic' | Recipient;
 
@@ -155,7 +157,8 @@ export interface StartupChatState {
  * What happens in the startup chat, as main tells the editor. Every event but `state` belongs to one run and carries a
  * `sequence` that grows by one with each event: an editor that reads the state (`startupChatState`) applies only the
  * events after its `sequence`. A run's events end with exactly one of `answer`, `failed` or `stopped`; none comes after
- * a reset, which sends the empty conversation as `state`.
+ * a reset, which sends the empty conversation as `state`: a snapshot that replaces the editor's, with a `sequence` after
+ * every event before it.
  */
 export type StartupChatEvent =
   | { type: 'state'; state: StartupChatState }
@@ -169,12 +172,20 @@ export type StartupChatEvent =
       | { type: 'stopped'; reason: StartupChatStopReason }
     ));
 
-/** A send request's model choice from the editor, or null when it names none it can be. A routed choice is `automatic`. */
+/** The fields a model choice that names a provider may have: anything else is a choice it can't be sure of. */
+const CHOICE_FIELDS = new Set(['provider', 'model', 'localServer', 'auto']);
+
+/**
+ * A send request's model choice from the editor, or null when it isn't exactly one it can be: `bundled`, `automatic`
+ * (never a routed recipient, which names a provider it may not go to), the SiteOrigin AI model, a named cloud model, or
+ * a local model (or the server's own, `auto`) on the server it names.
+ */
 export function readStartupModelChoice(raw: unknown): StartupChatModelChoice | null {
   if (raw === 'bundled' || raw === 'automatic') return raw;
+  if (!raw || typeof raw !== 'object' || Object.keys(raw).some((k) => !CHOICE_FIELDS.has(k))) return null;
   const r = readRecipient(raw);
-  if (!r) return null;
-  if (r.routed) return 'automatic';
+  if (!r || r.routed) return null;
+  if (r.provider === 'siteorigin') return r.model === SITEORIGIN_AI_MODEL.id ? r : null;
   // A cloud model is named: only a local server may pick its own.
   if (r.provider !== 'local' && !r.model) return null;
   return r;

@@ -16,6 +16,7 @@ import {
   type StartupChatEvent,
   type StartupChatMessage,
   type StartupChatModel,
+  type StartupChatModelChoice,
   type StartupChatSendResult,
   type StartupChatState,
   type StartupChatStopReason,
@@ -74,7 +75,8 @@ const CONTEXT_SHARE = 0.75;
 const LOST = 'The AI model on this computer stopped before it finished. Try again once it is ready.';
 const NO_REPLY = 'The model stopped before it finished its reply. Try again.';
 const REFUSED = 'The model declined to answer. Try asking another way.';
-const CUT_SHORT = 'The reply was cut short before it said anything. Try again.';
+const CUT_SHORT = 'The reply was cut short before it finished. Try again.';
+const MALFORMED = 'The model’s reply could not be used: two of its tool calls had the same ID. Try again.';
 const LIMIT = 'The model kept searching without answering. Try describing the site in a few more words.';
 const LAST_STEP = 'Answer the author now, without calling a tool: this is the last reply this answer may take.';
 const TOOLS_SPENT =
@@ -91,6 +93,8 @@ interface Run {
   id: string;
   ctl: AbortController;
   user: StartupChatUserMessage;
+  /** The model the author chose for it, if any. */
+  choice: StartupChatModelChoice | undefined;
   /** Its `started` event has been sent: until then it can be stopped, but the editor has not been told of it. */
   started: boolean;
   model: StartupChatModel | null;
@@ -144,8 +148,12 @@ export function createStartupChat(deps: StartupChatDeps) {
   ) {
     if (active !== run) return;
     active = null;
-    run.ctl.abort();
-    if (run.started) deps.emit({ ...last, sequence: ++sequence, runId: run.id } as StartupChatEvent);
+    // Told before the run's signal aborts, so nothing its abort sets off (a reset from a listener) can come before it.
+    try {
+      if (run.started) deps.emit({ ...last, sequence: ++sequence, runId: run.id } as StartupChatEvent);
+    } finally {
+      run.ctl.abort();
+    }
   }
 
   function fail(run: Run, error: StartupChatError) {
@@ -182,6 +190,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       id,
       ctl: new AbortController(),
       user: { role: 'user', runId: id, text },
+      choice,
       started: false,
       model: null,
       text: '',
@@ -204,15 +213,15 @@ export function createStartupChat(deps: StartupChatDeps) {
     }
     run.started = true;
     emit(run, { type: 'started', user: run.user });
-    void execute(run, choice).catch((e: unknown) =>
+    void execute(run).catch((e: unknown) =>
       fail(run, { code: 'model', message: e instanceof Error && e.message ? e.message : 'The answer could not be written.' })
     );
     return { ok: true, runId: id };
   }
 
-  async function execute(run: Run, choice: Parameters<typeof resolveStartupModel>[0]) {
+  async function execute(run: Run) {
     const { signal } = run.ctl;
-    const resolved = await resolveStartupModel(choice, deps, signal);
+    const resolved = await resolveStartupModel(run.choice, deps, signal);
     if (!live(run)) return;
     if ('error' in resolved) return fail(run, resolved.error);
     const { adapter, model } = resolved;
@@ -224,16 +233,30 @@ export function createStartupChat(deps: StartupChatDeps) {
     emit(run, { type: 'model', model });
 
     const caps = adapter.capabilities();
+    // A grammar-constrained local model streams its action's status, not its answer, which comes whole when it finishes.
+    const constrained = caps.toolCalling === 'constrained-json';
     const offered = new Map<string, StartupChatTool | null>(STARTUP_DESIGN_TOOLS.map((n) => [n, null]));
     for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
     const tools = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
     const maxOutputTokens = Math.min(caps.maxOutputTokens, MAX_OUTPUT_TOKENS);
     const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
-    const items: CanonicalItem[] = [...replayed(tools, room), { kind: 'user', text: run.user.text }];
+    const current: CanonicalItem = { kind: 'user', text: run.user.text };
+    const items: CanonicalItem[] = [...replayed(tools, room, current, constrained, !!caps.sharedSchemas), current];
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
     let calls = 0;
+    const answer = () => {
+      const message: StartupChatAssistantMessage = {
+        role: 'assistant',
+        runId: run.id,
+        text: said.join('\n\n'),
+        model,
+        recommendations: structuredClone(recommendations)
+      };
+      messages = [...messages, run.user, message];
+      end(run, { type: 'answer', message });
+    };
     for (let step = 1; step <= MAX_MODEL_STEPS; step++) {
       const request: CanonicalModelRequest = {
         model: model.id,
@@ -251,7 +274,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       let gap = said.length > 0;
       for await (const ev of adapter.streamTurn(request, signal)) {
         if (!live(run)) return;
-        if (ev.type === 'text' && ev.delta) {
+        if (ev.type === 'text' && ev.delta && !constrained) {
           const delta = gap ? `\n\n${ev.delta}` : ev.delta;
           gap = false;
           run.text += delta;
@@ -260,45 +283,39 @@ export function createStartupChat(deps: StartupChatDeps) {
         else if (ev.type === 'error') failed = ev;
       }
       if (!live(run)) return;
-      if (failed)
+      if (failed) {
+        // A key the provider refused is fixed with another key; anything else set up wrong, in AI settings.
+        const cloud = model.source === 'openai' || model.source === 'anthropic';
+        const repair = failed.setup ? 'settings' : failed.code === 'auth' ? (cloud ? 'key' : 'settings') : undefined;
         return fail(run, {
           code: failed.code === 'cancelled' ? 'stopped' : 'model',
           message: failed.message,
-          ...(failed.setup ? { repair: 'settings' as const } : {})
+          ...(repair ? { repair } : {})
         });
+      }
       if (!done) return fail(run, { code: 'model', message: NO_REPLY });
       if (done.stopReason === 'refusal') return fail(run, { code: 'model', message: REFUSED });
-      if (done.text.trim()) said.push(done.text.trim());
-      if (!done.toolCalls.length) {
-        if (done.stopReason === 'max_tokens' && !said.length) return fail(run, { code: 'model', message: CUT_SHORT });
-        const message: StartupChatAssistantMessage = {
-          role: 'assistant',
-          runId: run.id,
-          text: said.join('\n\n'),
-          model,
-          recommendations: structuredClone(recommendations)
-        };
-        messages = [...messages, run.user, message];
-        return end(run, { type: 'answer', message });
-      }
+      if (!done.toolCalls.length && done.stopReason === 'max_tokens') return fail(run, { code: 'model', message: CUT_SHORT });
+      // A constrained model's text beside a call is the call's status, never part of the answer.
+      if (done.text.trim() && !(constrained && done.toolCalls.length)) said.push(done.text.trim());
+      if (!done.toolCalls.length) return answer();
       if (step === MAX_MODEL_STEPS) break;
+      // A reply that names one call ID twice can't be answered: each result answers its call by ID.
+      if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
       items.push({
         kind: 'assistant',
         text: done.text,
         toolCalls: done.toolCalls,
         ...(done.providerData !== undefined ? { providerData: done.providerData } : {})
       });
-      const seen = new Set<string>();
       for (const call of done.toolCalls) {
         if (!live(run)) return;
         const entry: StartupChatToolStep = { callId: call.id, name: call.name, status: 'running' };
         run.tools.push(entry);
         emit(run, { type: 'tool', step: { ...entry } });
         let outcome: ToolOutcome;
-        if (seen.has(call.id)) outcome = toolError('INVALID_ARGUMENT', `The call ID "${call.id}" was used twice in one reply.`);
-        else if (++calls > MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
+        if (++calls > MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
         else outcome = await runTool(call, offered, signal);
-        seen.add(call.id);
         if (!live(run)) return;
         if (outcome.ok && call.name === 'recommend_designs' && outcome.recommendations) recommendations = outcome.recommendations;
         items.push({
@@ -313,6 +330,8 @@ export function createStartupChat(deps: StartupChatDeps) {
         emit(run, { type: 'tool', step: { ...entry } });
       }
     }
+    // Out of steps: the designs already recommended are still the author's, with whatever the model said.
+    if (recommendations.length) return answer();
     fail(run, { code: 'limit', message: LIMIT });
   }
 
@@ -329,10 +348,10 @@ export function createStartupChat(deps: StartupChatDeps) {
 
   /**
    * The answered exchanges a run sends again, oldest first: at most REPLAYED_EXCHANGES, and fewer when they would fill
-   * more of the context window than `room` tokens leave beside the instructions and tools. An answer that recommended
-   * designs says which, by ID, so "the second one" can be read.
+   * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
+   * An answer that recommended designs says which, by ID, so "the second one" can be read.
    */
-  function replayed(tools: ToolDefinition[], room: number): CanonicalItem[] {
+  function replayed(tools: ToolDefinition[], room: number, current: CanonicalItem, constrained: boolean, shared: boolean): CanonicalItem[] {
     const pairs: CanonicalItem[][] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
@@ -344,7 +363,8 @@ export function createStartupChat(deps: StartupChatDeps) {
       ]);
     }
     let kept = pairs.slice(-REPLAYED_EXCHANGES);
-    while (kept.length && estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, kept.flat()) > room) kept = kept.slice(1);
+    const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...kept.flat(), current], constrained, shared);
+    while (kept.length && size() > room) kept = kept.slice(1);
     return kept.flat();
   }
 
@@ -364,7 +384,11 @@ export function createStartupChat(deps: StartupChatDeps) {
     /** Stop the run under way when it goes, or may go, to a local server: its permission was withdrawn in Settings. */
     stopLocal(): boolean {
       const run = active;
-      if (!run || (run.model && run.model.source !== 'local')) return false;
+      if (!run) return false;
+      const elsewhere = run.model
+        ? run.model.source !== 'local'
+        : run.choice === 'bundled' || (typeof run.choice === 'object' && run.choice.provider !== 'local');
+      if (elsewhere) return false;
       run.stoppedFor = 'settings';
       end(run, { type: 'stopped', reason: 'settings' });
       return true;
@@ -378,6 +402,8 @@ export function createStartupChat(deps: StartupChatDeps) {
         run.ctl.abort();
       }
       messages = [];
+      // A snapshot of its own, after every one read before it.
+      sequence++;
       const now = state();
       deps.emit({ type: 'state', state: now });
       return now;
