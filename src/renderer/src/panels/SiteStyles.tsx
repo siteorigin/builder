@@ -218,6 +218,64 @@ const keepTab = (id: string) => {
 const shownTabOf = (el: Element | null) =>
   el?.closest('.ss-frame')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
 
+/** The least space each side of a tab's word on one row (11px between words), and the most (16px). */
+const TAB_PAD_MIN = 5.5;
+const TAB_PAD = 8;
+/**
+ * How the tabs lay out in their band, worked out from the labels as drawn (their font, its size, any spacing a reader
+ * sets), so a wider system font or larger text never squeezes them: one row while every word keeps at least 11px from
+ * the next, else two rows in columns (four over three, or three over three without Buttons), else rows of whole tabs.
+ * The tablist gets `data-fit` and the widths its rules lay the row and the columns out by (SiteStyles.css). It is
+ * measured again when the panel's width changes or a word's does (a font or spacing change), never on the band's own
+ * height, which the layout it sets decides.
+ */
+function useTabFit(frame: React.RefObject<HTMLDivElement | null>, count: number) {
+  useLayoutEffect(() => {
+    const view = frame.current;
+    const list = view?.querySelector<HTMLElement>('.ss-tabs');
+    const band = list?.parentElement;
+    if (!view || !list || !band) return;
+    // Each label's width (its bold width reserved), measured; its word alone, watched, since only the word keeps its
+    // size whatever the layout makes of the label's height.
+    const labels = [...list.querySelectorAll<HTMLElement>('.ss-tab-label')];
+    const fit = () => {
+      if (!band.clientWidth) return;
+      const widths = labels.map((l) => l.getBoundingClientRect().width);
+      const css = getComputedStyle(band);
+      const room = band.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      const n = widths.length;
+      const sum = widths.reduce((a, b) => a + b, 0);
+      list.style.setProperty('--ss-labels', `${sum}px`);
+      list.style.setProperty('--ss-gaps', String(2 * n - 1));
+      // One row: the first word on the 14px inset (the band's 6px, then 8px), with 2px to spare for rounding.
+      if (TAB_PAD - TAB_PAD_MIN + sum + 2 * n * TAB_PAD_MIN + 2 <= room) {
+        list.dataset.fit = 'row';
+        return;
+      }
+      // Columns sized by the top row's words, 16px apart, so its gaps are even. A longer word below runs on past its
+      // column only where nothing follows it on its row; otherwise its column is widened to keep it 10px from the next.
+      const cols = Math.ceil(n / 2);
+      const tracks = widths
+        .slice(0, cols)
+        .map((w, i) => (cols + i + 1 < n ? Math.max(w + 2 * TAB_PAD, widths[cols + i] + TAB_PAD + 2) : w + 2 * TAB_PAD));
+      const starts = tracks.map((_, i) => tracks.slice(0, i).reduce((a, b) => a + b, 0));
+      const ends = widths.map((w, i) => starts[i % cols] + w + 2 * TAB_PAD);
+      if (Math.max(...ends) <= room) {
+        list.dataset.fit = 'columns';
+        list.dataset.cols = String(cols);
+        list.style.setProperty('--ss-tracks', tracks.map((t) => `${t}px`).join(' '));
+        return;
+      }
+      list.dataset.fit = 'wrap';
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(view);
+    for (const word of list.querySelectorAll('.ss-tab-word')) watch.observe(word);
+    return () => watch.disconnect();
+  }, [frame, count]);
+}
+
 /**
  * Says a change out loud in the panel's status region (WCAG 2.2 SC 4.1.3): a reset happens away from where focus
  * lands afterwards, so without this a screen reader user hears nothing.
@@ -2057,6 +2115,20 @@ function ThemedSiteStyles() {
   ); // eslint-disable-line react-hooks/exhaustive-deps
   const hasButtons = hasButtonStyles(themeButtons);
   const tabs = useMemo(() => tabsFor(hasButtons), [hasButtons]);
+  const frameRef = useRef<HTMLDivElement>(null);
+  useTabFit(frameRef, tabs.length);
+  // A tab that goes while it has focus (Buttons, when an undo or a change of theme takes the button styles away): focus
+  // moves to the tab shown in its place, so the keyboard keeps its place in the strip. Focus anywhere else stays put.
+  const focusedTab = useRef<HTMLElement | null>(null);
+  const onFrameFocus = useCallback((e: React.FocusEvent) => {
+    focusedTab.current = (e.target as HTMLElement).getAttribute('role') === 'tab' ? (e.target as HTMLElement) : null;
+  }, []);
+  useLayoutEffect(() => {
+    const gone = focusedTab.current;
+    if (!gone || gone.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    focusedTab.current = null;
+    shownTabOf(frameRef.current?.querySelector('[role="tablist"]') ?? null)?.focus();
+  }, [tabs]);
   // One kind of style at a time. A tab the theme no longer has (Buttons) shows Basics in its place.
   const [chosenTab, setChosenTab] = useState(readTab);
   const shownTab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0].id;
@@ -4047,7 +4119,7 @@ function ThemedSiteStyles() {
 
   return (
     <SayContext.Provider value={say}>
-      <div className="side-panel-view ss-frame">
+      <div ref={frameRef} className="side-panel-view ss-frame" onFocus={onFrameFocus}>
         <div className="sr-only" role="status" aria-live="polite">
           {contrastStatus}
         </div>
@@ -4073,7 +4145,7 @@ function ThemedSiteStyles() {
             value: t.id,
             label: (
               <span className="ss-tab-label" data-label={t.label}>
-                {t.label}
+                <span className="ss-tab-word">{t.label}</span>
               </span>
             ),
             panel: () => panes[t.id]

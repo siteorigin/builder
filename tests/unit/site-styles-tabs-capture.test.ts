@@ -13,8 +13,9 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { buttonStyleIds } from '@shared/button-styles';
 import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout';
 
 const OUT = process.env.DESIGN_CAPTURE_DIR ?? '';
@@ -23,7 +24,14 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-styles-tabs-capture.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
-const WIDTHS = { min: PANEL_LIMITS.right.min, default: PANEL_DEFAULTS.right, wide: 440, max: PANEL_LIMITS.right.max } as const;
+const WIDTHS = {
+  min: PANEL_LIMITS.right.min,
+  default: PANEL_DEFAULTS.right,
+  mid: 360,
+  switch: 364,
+  wide: 440,
+  max: PANEL_LIMITS.right.max
+} as const;
 const APPEARANCES = ['light', 'dark'] as const;
 
 const ENTRY = [
@@ -90,6 +98,8 @@ const LINKS = '.ss-head [role="tab"]';
 
 interface Scene {
   name: string;
+  /** Drawn under a theme that declares no button style, so the strip has six tabs (no Buttons). */
+  noButtons?: boolean;
   /** Puts the strip in the scene's state once the panel is mounted. */
   set: (page: Page) => Promise<void>;
 }
@@ -117,11 +127,24 @@ const SCENES: Scene[] = [
     }
   },
   {
-    name: 'wrap',
+    name: 'hover-lower',
+    set: async (page) => void (await page.locator(LINKS, { hasText: 'Motion' }).hover())
+  },
+  {
+    name: 'focus-lower',
     set: async (page) => {
-      // A strip too narrow for one row, as larger text makes it: whole rows packed left, the current mark with its own
-      // row. Text is current, so its bar sits on the upper row.
-      await page.evaluate("void (document.querySelector('.dock').style.width = '240px')");
+      // Keyboard focus on the last tab (Left wraps from the first), so a tab in the lower of two rows shows its ring and bar.
+      await page.locator('.col-title').focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Yours');
+    }
+  },
+  {
+    name: 'large-text',
+    set: async (page) => {
+      // Text at 200% (24px in the band, WCAG 1.4.4): the layout is measured again from the labels as drawn. Text is current.
+      await page.evaluate("void (document.querySelector('.ss-head').style.fontSize = '24px')");
       await page.locator(LINKS, { hasText: /^Text$/ }).click();
       await page.mouse.move(2, 740);
       await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Text');
@@ -135,6 +158,7 @@ const SCENES: Scene[] = [
       await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Yours');
     }
   },
+  { name: 'no-buttons', noButtons: true, set: async () => {} },
   {
     name: 'current-text',
     set: async (page) => {
@@ -148,7 +172,15 @@ const SCENES: Scene[] = [
 describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ tabs', { timeout: 600_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
-  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  // A copy of the starter's theme with its button styles taken out, for the strip without Buttons.
+  const starterTheme = getTheme(createStarterState('business', 'Test Studio', false).site.themeId);
+  const buttonIds = new Set(Object.values(buttonStyleIds(starterTheme.tokens)).filter(Boolean));
+  const plainTheme = {
+    ...starterTheme,
+    id: `${starterTheme.id}-no-buttons`,
+    tokens: starterTheme.tokens.filter((t) => !buttonIds.has(t.id))
+  };
+  const packs = JSON.stringify([...listThemes(), plainTheme]).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
     mkdirSync(OUT, { recursive: true });
@@ -160,13 +192,14 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ta
 
   it('captures every state, width and appearance', async () => {
     const scenes = SCENES.filter((s) => !ONLY.length || ONLY.includes(s.name));
-    const state = JSON.stringify(createStarterState('business', 'Test Studio', false));
+    const starter = createStarterState('business', 'Test Studio', false);
+    const state = JSON.stringify(starter);
+    const plainState = JSON.stringify({ ...starter, site: { ...starter.site, themeId: plainTheme.id } });
     let written = 0;
     for (const appearance of APPEARANCES) {
       for (const [label, width] of Object.entries(WIDTHS)) {
-        // Only the rest state is swept across every width; the rest are drawn at the default width and the narrowest,
-        // and the wrapped strip (which sets its own width) once.
-        for (const scene of scenes.filter((s) => s.name === 'rest' || label === 'default' || (label === 'min' && s.name !== 'wrap'))) {
+        // Only the rest state is swept across every width; the rest are drawn at the default width and the narrowest.
+        for (const scene of scenes.filter((s) => s.name === 'rest' || label === 'default' || label === 'min')) {
           const context = await browser.newContext({
             viewport: { width: 620, height: 800 },
             deviceScaleFactor: 2,
@@ -185,8 +218,8 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ta
             });
           });
           await page.goto(`${SITE}/`);
-          await page.evaluate(`window.mount(${state}, ${width})`);
-          await expect.poll(() => page.locator(LINKS).count()).toBe(7);
+          await page.evaluate(`window.mount(${scene.noButtons ? plainState : state}, ${width})`);
+          await expect.poll(() => page.locator(LINKS).count()).toBe(scene.noButtons ? 6 : 7);
           await page.evaluate('document.fonts.ready.then(() => true)');
           await scene.set(page);
           await page.waitForTimeout(150);
