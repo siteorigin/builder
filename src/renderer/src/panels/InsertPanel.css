@@ -17,6 +17,33 @@
   .insert-search.search {
     margin-inline-end: 21px;
   }
+  /* Search, with Paste from Webflow (#5385) beside it, lined up with the palette's right edge. */
+  .insert-search-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-block-end: 6px;
+    margin-inline-end: 21px;
+  }
+  .insert-search-row > .insert-search.search {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-block-end: 0;
+    margin-inline-end: 0;
+  }
+  .insert-search-row .insert-webflow {
+    flex: none;
+    width: 28px;
+    padding: 0;
+    color: var(--text-2);
+  }
+  .insert-search-row .insert-webflow svg {
+    width: 14px;
+    height: 14px;
+  }
+  .insert-search-row .insert-webflow:hover {
+    color: var(--text);
+  }
   .insert-search .input:not(:placeholder-shown) {
     padding-inline-end: 30px;
   }
@@ -63,28 +90,23 @@
     width: 13px;
     height: 13px;
   }
-  .insert-panel .panel-head :is(.insert-variants, .insert-webflow) {
+  .insert-panel .panel-head .insert-variants {
     flex: none;
     color: var(--text-2);
   }
-  .insert-panel .panel-head :is(.insert-variants, .insert-webflow) svg {
+  .insert-panel .panel-head .insert-variants svg {
     width: 13px;
     height: 13px;
   }
-  /* A narrow sidebar keeps the header actions whole as icons (named by aria-label and tooltip). */
+  /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and tooltip). */
   .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) .lbl {
     display: none;
   }
   /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
-  :is(.insert-jump, .insert-variants, .insert-webflow, .insert-lib-new, .insert-more):is(
-    :hover,
-    [aria-pressed='true'],
-    [aria-expanded='true']
-  ) {
+  :is(.insert-jump, .insert-variants, .insert-lib-new, .insert-more):is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
     color: var(--text);
   }
-  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump),
-  .insert-panel .panel-head .insert-webflow {
+  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) {
     width: 28px;
     padding: 0;
   }

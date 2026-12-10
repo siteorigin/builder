@@ -12,7 +12,7 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { readWebflow, skippedText, webflowOps } from '@engine/webflow-paste';
 import { getState } from '../store';
-import { insertMade, insertPlan } from './actions';
+import { afterEarly, insertMade, insertPlan, waitsForEarly } from './actions';
 
 /** What a pasted section goes in as: a Stack, placed as Insert places one. */
 const SPEC: InsertSpec = { primitive: 'stack' };
@@ -39,6 +39,8 @@ export function webflowPlace(
 export async function pasteWebflow(text: string): Promise<{ added: true } | { added: false; error?: string }> {
   const read = readWebflow(text);
   if (!read.ok) return { added: false, error: read.error };
+  // Placed by the selection: a new element selected before its save landed is waited for, so this goes where it is.
+  if (waitsForEarly() && !(await afterEarly())) return { added: false };
   const snap = getState().snapshot;
   const place = webflowPlace(snap);
   if (!place.at) return { added: false, error: place.reason };
@@ -51,6 +53,9 @@ export async function pasteWebflow(text: string): Promise<{ added: true } | { ad
       added: false,
       error: 'As a collaborator, you can paste a smaller part of a Webflow page at a time. Copy fewer elements in Webflow.'
     };
-  const added = await insertMade(ops, root, root, WEBFLOW_NAME, 'element', place.at, snap, undefined, skippedText(read.skipped));
+  const added = await insertMade(ops, root, root, WEBFLOW_NAME, 'element', place.at, snap, {
+    note: skippedText(read.skipped),
+    studio: true
+  });
   return added ? { added: true } : { added: false };
 }

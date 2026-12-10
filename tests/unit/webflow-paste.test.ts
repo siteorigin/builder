@@ -224,7 +224,8 @@ describe('reading a Webflow Designer payload', () => {
       return payload([...nodes, text('t', 'Bottom')]);
     };
     expect(readWebflow(deep(WEBFLOW_LIMITS.depth - 1)).ok).toBe(true);
-    expect(readWebflow(deep(WEBFLOW_LIMITS.depth + 1))).toEqual({
+    // A chain of `levels` blocks with text at the bottom nests levels + 1 deep: the limit is reached exactly, then passed by one.
+    expect(readWebflow(deep(WEBFLOW_LIMITS.depth))).toEqual({
       ok: false,
       error: `The copied Webflow content nests more than ${WEBFLOW_LIMITS.depth} levels deep. Copy a smaller part of the page.`
     });
@@ -319,6 +320,55 @@ describe('reading a Webflow Designer payload', () => {
     ]);
   });
 
+  it('leaves out a symbol-marked list item or line break, and joins loose text across a line break', () => {
+    const r = readWebflow(
+      payload([
+        el('l', 'List', ['a', 'b']),
+        { ...el('a', 'ListItem', ['at']), data: { symbolId: 'x' } },
+        text('at', 'Symbol words'),
+        el('b', 'ListItem', ['bt']),
+        text('bt', 'Kept'),
+        el('d', 'Block', ['t1', 'br', 't2']),
+        text('t1', 'One'),
+        { _id: 'br', tag: 'br', classes: [], children: [], data: { tag: 'br' } },
+        text('t2', 'line')
+      ])
+    );
+    expect(r.ok && r.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        tag: 'ul',
+        children: [{ kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'paragraph', text: 'Kept' }] }]
+      },
+      { kind: 'container', primitive: 'stack', children: [{ kind: 'paragraph', text: 'One line' }] }
+    ]);
+    expect(r.ok && r.skipped).toEqual({ symbol: 1 });
+  });
+
+  it('keeps a list or list item that was empty in Webflow, and drops one whose content was all left out', () => {
+    expect(
+      readWebflow(payload([el('l', 'List', [])])).ok && (readWebflow(payload([el('l', 'List', [])])) as { blocks: unknown }).blocks
+    ).toEqual([{ kind: 'container', primitive: 'stack', tag: 'ul', children: [] }]);
+    const r = readWebflow(payload([el('l', 'List', ['a', 'b']), el('a', 'ListItem', []), el('b', 'ListItem', ['i']), el('i', 'Image')]));
+    expect(r.ok && r.blocks).toEqual([
+      { kind: 'container', primitive: 'stack', tag: 'ul', children: [{ kind: 'container', primitive: 'stack', tag: 'li', children: [] }] }
+    ]);
+    expect(r.ok && r.skipped).toEqual({ image: 1 });
+  });
+
+  it('counts interactions once each, newer copies’ by the events that start them, and ignores empty entries', () => {
+    const one = [el('p', 'Paragraph', ['t']), text('t', 'Hi')];
+    const ix = (extra: Record<string, unknown>) => {
+      const r = readWebflow(payload(one, extra));
+      return r.ok ? r.skipped.interaction : undefined;
+    };
+    expect(ix({ ix2: { interactions: [], events: [{ id: 'e-1' }, { id: 'e-2' }], actionLists: [{ id: 'a' }] } })).toBe(2);
+    expect(ix({ ix2: { interactions: [{ id: 'i' }], events: [{ id: 'e-1' }] } })).toBe(1);
+    expect(ix({ ix1: [null, { id: 'old' }], ix2: { interactions: [] } })).toBe(1);
+    expect(ix({ ix1: [null], ix2: {} })).toBeUndefined();
+  });
+
   it('refuses what isn’t a Designer payload, and one with nothing that comes across', () => {
     expect(readWebflow('not json')).toEqual({ ok: false, error: 'That isn’t content copied from Webflow’s Designer.' });
     expect(readWebflow('{"type":"other","payload":{"nodes":[]}}')).toEqual({
@@ -389,6 +439,63 @@ describe('inserting a pasted Webflow section', () => {
     expect(outline(tree.nodes, 'n_pasted')).toEqual({ div: ['h2: Inside', 'p: And this'] });
   });
 
+  it('pastes a lone heading inside a Stack, so it is placed and checked as one, starting in its level’s text style', () => {
+    const { state, at } = homePage();
+    const r = readWebflow(payload([el('h', 'Heading', ['t'], { tag: 'h5' }), text('t', 'Small print')]));
+    if (!r.ok) throw new Error(r.error);
+    const ops = webflowOps(state, at, r.blocks, 'n_lone');
+    expect(ops.find((op) => op.type === 'node.insert' && op.newNodeId === 'n_lone')).toMatchObject({ primitive: 'stack' });
+    const out = applyOperations(state, ops);
+    const tree = out.state.pages[at.owner.id];
+    expect(outline(tree.nodes, 'n_lone')).toEqual({ div: ['h5: Small print'] });
+    const h5 = Object.values(tree.nodes).find((n): n is TextNode => n.kind === 'text' && n.tag === 'h5')!;
+    expect(h5.styles?.base?.textStyle).toEqual({ token: 'text.h4' });
+  });
+
+  it('becomes a list item when it goes into a selected list, or an item holding it when it is a list itself', () => {
+    const { state, owner } = homePage();
+    const made = applyOperations(state, [
+      ...webflowOps(state, { owner, parentId: null }, [{ kind: 'container', primitive: 'stack', tag: 'ul', children: [] }], 'n_list')
+    ]);
+    const at = insertAt(made.state, owner, 'element', { owner, instancePath: [], nodeId: 'n_list' });
+    expect(at).toMatchObject({ parentId: 'n_list' });
+    for (const [nodes, want] of [
+      [[el('h', 'Heading', ['t'], { tag: 'h3' }), text('t', 'An item')], { li: ['h3: An item'] }],
+      [[el('l', 'List', ['i']), el('i', 'ListItem', ['t']), text('t', 'Nested')], { li: [{ ul: [{ li: ['p: Nested'] }] }] }]
+    ] as const) {
+      const r = readWebflow(payload([...nodes]));
+      if (!r.ok) throw new Error(r.error);
+      const out = applyOperations(made.state, webflowOps(made.state, at!, r.blocks, 'n_item'));
+      expect(introducedDiagnostics(validateState(made.state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+      expect(outline(out.state.pages[owner.id].nodes, 'n_item')).toEqual(want);
+    }
+  });
+
+  it('takes no more operations than it counted: exactly the limit for named, retagged headings on a page', () => {
+    const { state, at } = homePage();
+    const named = (n: number) =>
+      payload(
+        [
+          el(
+            'd',
+            'Block',
+            Array.from({ length: n }, (_, i) => `h${i}`)
+          ),
+          ...Array.from({ length: n }, (_, i) => ({ ...el(`h${i}`, 'Heading', [`x${i}`], { tag: 'h3' }), classes: ['c'] })),
+          ...Array.from({ length: n }, (_, i) => text(`x${i}`, 'x'))
+        ],
+        { styles: [{ _id: 'c', name: 'Card title' }] }
+      );
+    // The Block, the Section around it, and three each (insert, tag, name): 2 + 79 × 3 = 239, within 240 with the
+    // Stack it never needs; 80 are refused.
+    const r = readWebflow(named(79));
+    if (!r.ok) throw new Error(r.error);
+    const ops = webflowOps(state, at, r.blocks);
+    expect(ops.length).toBeLessThanOrEqual(WEBFLOW_LIMITS.operations);
+    expect(ops).toHaveLength(2 + 79 * 3);
+    expect(readWebflow(named(80))).toMatchObject({ ok: false, error: expect.stringMatching(/too many elements to paste at once/) });
+  });
+
   it('is one History entry, which one Undo takes back whole', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-webflow-'));
     dirs.push(dir);
@@ -401,10 +508,12 @@ describe('inserting a pasted Webflow section', () => {
     expect(done.ok).toBe(true);
     expect(Object.keys(s.state.pages[owner.id].nodes).length).toBeGreaterThan(Object.keys(before.nodes).length + 10);
     expect(s.historyInfo()).toMatchObject({ canUndo: true, undoLabel: 'Paste from Webflow' });
+    const pasted = structuredClone(s.state.pages[owner.id]);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[owner.id]).toEqual(before);
     expect((await s.redo()).ok).toBe(true);
-    expect(s.state.pages[owner.id].rootIds).toHaveLength(before.rootIds.length + 1);
+    expect(s.state.pages[owner.id]).toEqual(pasted);
+    expect(s.historyInfo().entries.filter((e) => e.applied)).toHaveLength(1);
     await s.close();
   });
 

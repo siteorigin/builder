@@ -45,7 +45,7 @@ import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } f
 import { useEditorDirection } from '../lib/i18n';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
-import { isRemoteShell } from '../lib/remote-session';
+import { isRemoteShell, shellRole } from '../lib/remote-session';
 import {
   insert,
   insertionPoint,
@@ -1486,6 +1486,8 @@ export function InsertPanel() {
   // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
   const packs = useStore((s) => s.packs);
   const guest = useStore(isRemoteShell);
+  // A live session's viewer browses Insert but adds nothing: no paste from Webflow for them.
+  const viewerOnly = useStore((s) => shellRole(s) === 'viewer');
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
   const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
   const themeItems = useMemo(
@@ -2995,48 +2997,52 @@ export function InsertPanel() {
             <span className="lbl">Variants</span>
           </button>
         </Tooltip>
-        {/* A section copied in Webflow's Designer, pasted where Insert puts things now (#5385). An icon at every width:
-            beside the two named actions, a third name would crowd the header. */}
-        <Tooltip side="right" label="Paste from Webflow" state="Adds a section copied in Webflow’s Designer">
-          <button
-            className="btn btn-sm btn-ghost insert-webflow"
-            aria-label="Paste from Webflow"
-            aria-haspopup="dialog"
-            onClick={(e) => setState({ modal: { kind: 'webflow-paste', opener: e.currentTarget } })}
-          >
-            <ClipboardPaste aria-hidden="true" />
-          </button>
-        </Tooltip>
       </div>
-      <div className="search insert-search">
-        <Search aria-hidden="true" />
-        <input
-          ref={searchRef}
-          className="input"
-          role="combobox"
-          aria-expanded={!!query && total > 0}
-          aria-controls={query && total ? `${id}-results` : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={query && total ? `${id}-r${at}` : undefined}
-          placeholder="Search items to add"
-          aria-label="Search items to add"
-          value={q}
-          spellCheck={false}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={onSearchKey}
-          onFocus={() => {
-            setTyping(true);
-            peekResult();
-          }}
-          onBlur={() => {
-            setTyping(false);
-            if (query) setPeek(null);
-          }}
-        />
-        {q && (
-          <Tooltip side="right" label="Clear search" shortcut="clearSearch">
-            <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
-              <X />
+      <div className="insert-search-row">
+        <div className="search insert-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={searchRef}
+            className="input"
+            role="combobox"
+            aria-expanded={!!query && total > 0}
+            aria-controls={query && total ? `${id}-results` : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={query && total ? `${id}-r${at}` : undefined}
+            placeholder="Search items to add"
+            aria-label="Search items to add"
+            value={q}
+            spellCheck={false}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={onSearchKey}
+            onFocus={() => {
+              setTyping(true);
+              peekResult();
+            }}
+            onBlur={() => {
+              setTyping(false);
+              if (query) setPeek(null);
+            }}
+          />
+          {q && (
+            <Tooltip side="right" label="Clear search" shortcut="clearSearch">
+              <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
+                <X />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+        {/* A section copied in Webflow's Designer, pasted where Insert puts things now (#5385): beside search, so it stays
+            in reach while searching, without crowding the header's named actions. */}
+        {!viewerOnly && (
+          <Tooltip side="right" label="Paste from Webflow" state="Adds a section copied in Webflow’s Designer">
+            <button
+              className="btn btn-sm btn-ghost insert-webflow"
+              aria-label="Paste from Webflow"
+              aria-haspopup="dialog"
+              onClick={(e) => setState({ modal: { kind: 'webflow-paste', opener: e.currentTarget } })}
+            >
+              <ClipboardPaste aria-hidden="true" />
             </button>
           </Tooltip>
         )}

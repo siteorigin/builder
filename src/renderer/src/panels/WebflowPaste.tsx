@@ -7,10 +7,10 @@ import { useId, useState } from 'react';
 import { ClipboardPaste } from 'lucide-react';
 import { whereText } from '@shared/insert-at';
 import { Field, Modal } from '../components/ui';
-import { BlockedNote, useProjectBlock } from '../components/BlockedNote';
+import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { useStore } from '../store';
 import { pasteWebflow, webflowPlace } from '../lib/webflow-paste';
-import { Badge, useCloseOwn } from './Dialogs';
+import { Badge, FormStatus, useCloseOwn } from './Dialogs';
 
 /** What the field says when a paste brings no text at all. */
 const NOTHING = 'There was nothing to paste. Copy a section in Webflow’s Designer, then paste it here.';
@@ -55,6 +55,9 @@ export function WebflowPasteModal({ opener }: { opener?: HTMLElement | null }) {
         </button>
       }
     >
+      <BlockedStatus block={hold} lifted="You can paste it now." />
+      {/* Said aloud too, since focus stays in the field. */}
+      <FormStatus text={busy ? 'Adding the section' : problem || undefined} />
       <div className="authoring-form">
         <p id={`${uid}-lead`} className="confirm-lead">
           In Webflow’s Designer, select a section or element and copy it, then paste it here. Its containers, headings and paragraphs come

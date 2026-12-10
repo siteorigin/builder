@@ -1789,7 +1789,7 @@ describe('the host’s AI (#769)', () => {
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
-    for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
+    for (const kind of ['cmdk', 'health', 'settings', 'find', 'webflow-paste']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
     for (const kind of [
       'export',
       'history',

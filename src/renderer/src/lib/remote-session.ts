@@ -209,7 +209,7 @@ export function guestAiWaits(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>)
 }
 /**
  * The dialogs a guest can open over the host's project: this computer's own Settings and column grid, those whose
- * edits a collaborator may make, the Command Menu, and Project health over the findings the host shares (#1797,
+ * edits a collaborator may make (Insert's paste from Webflow among them), the Command Menu, and Project health over the findings the host shares (#1797,
  * #1853), each offering only what the guest's role reaches (guestCommand, guestReaches). Every other dialog (export, code, history
  * and versions, components, imports) is the host's, and is never shown in the remote shell.
  */
@@ -223,7 +223,9 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'paste-style',
   'cmdk',
   'health',
-  'alt-text'
+  'alt-text',
+  // Insert's paste from Webflow (#5385), opened only from Insert, which a role that can't insert never shows.
+  'webflow-paste'
 ]);
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>

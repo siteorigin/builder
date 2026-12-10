@@ -14,6 +14,7 @@ import type { ProjectState, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
 import { insertOps, type InsertAt } from '@shared/insert-at';
 import { declaredTokens } from '@engine/tokens';
+import { treeFor } from '@shared/model';
 
 /** What Designer's clipboard payload names itself. */
 export const WEBFLOW_TYPE = '@webflow/XscpData';
@@ -24,7 +25,7 @@ export const WEBFLOW_TYPE = '@webflow/XscpData';
  * A Layers name is cut to the length names take.
  */
 export const WEBFLOW_LIMITS = {
-  chars: 2_000_000,
+  chars: 1_048_576,
   nodes: 4000,
   depth: 40,
   text: 16_384,
@@ -76,7 +77,7 @@ const EMBEDS = new Set([
 const IMAGES = new Set(['Image']);
 const LINKS = new Set(['LinkBlock', 'Link', 'NavbarLink', 'DropdownLink']);
 /** Rich text's inline elements, which Designer keeps by tag with no type. */
-const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'a', 'sup', 'sub', 'code', 'u', 's', 'small', 'mark']);
+const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'a', 'sup', 'sub', 'code', 'u', 's', 'small', 'mark', 'br']);
 
 /**
  * Whether `text` is a Webflow Designer payload at all, by its first characters, without reading all of it: so a paste
@@ -207,9 +208,9 @@ export function readWebflow(input: unknown): WebflowReading {
     for (const id of kids(n)) {
       const m = nodes.get(id)!;
       if (isText(m)) out.push(typeof m.v === 'string' ? m.v : '');
+      else if (!inline(m)) skip(reason(m));
       else if (typeOf(m) === 'LineBreak' || tagOf(m) === 'br') out.push(' ');
-      else if (inline(m)) out.push(raw(m));
-      else skip(reason(m));
+      else out.push(raw(m));
     }
     return out.join('');
   };
@@ -230,9 +231,12 @@ export function readWebflow(input: unknown): WebflowReading {
   const items = (n: RawNode): WebflowBlock[] =>
     kids(n).flatMap((id): WebflowBlock[] => {
       const m = nodes.get(id)!;
-      if (typeOf(m) === 'ListItem' || (!typeOf(m) && tagOf(m) === 'li')) {
+      if (!isSymbol(m) && (typeOf(m) === 'ListItem' || (!typeOf(m) && tagOf(m) === 'li'))) {
         const inside = blocksIn(m);
-        return inside.length ? [{ kind: 'container', primitive: 'stack', tag: 'li', ...named(m), children: inside }] : [];
+        // Kept empty when it was empty in Webflow; not when all it held was left out.
+        return inside.length || !kids(m).length
+          ? [{ kind: 'container', primitive: 'stack', tag: 'li', ...named(m), children: inside }]
+          : [];
       }
       const b = isText(m) || inline(m) ? (paragraphOf([id]) ?? null) : block(m);
       return b ? [{ kind: 'container', primitive: 'stack', tag: 'li', children: [b] }] : [];
@@ -253,7 +257,7 @@ export function readWebflow(input: unknown): WebflowReading {
     };
     for (const id of kids(n)) {
       const m = nodes.get(id)!;
-      if (isText(m) || typeOf(m) === 'LineBreak' || inline(m)) run.push(id);
+      if (isText(m) || inline(m)) run.push(id);
       else {
         flush();
         const b = block(m);
@@ -278,7 +282,7 @@ export function readWebflow(input: unknown): WebflowReading {
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
       const list = items(n);
-      return list.length
+      return list.length || !kids(n).length
         ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), children: list }
         : null;
     }
@@ -298,9 +302,11 @@ export function readWebflow(input: unknown): WebflowReading {
     return refuse(
       `The copied Webflow content has more text than a paste can take (${WEBFLOW_LIMITS.text.toLocaleString('en-US')} characters in one text, ${WEBFLOW_LIMITS.allText.toLocaleString('en-US')} in all). Copy a smaller part of the page.`
     );
-  const ix =
-    (isObj(payload.ix2) && Array.isArray(payload.ix2.interactions) ? payload.ix2.interactions.length : 0) +
-    (Array.isArray(payload.ix1) ? payload.ix1.length : 0);
+  // Interactions, counted once each: Interactions 2.0 keeps them as interactions or, in newer copies, as the events that
+  // start them (their action lists are what they do, not more of them); classic interactions are listed apart.
+  const records = (v: unknown) => (Array.isArray(v) ? v.filter(isObj).length : 0);
+  const ix2 = isObj(payload.ix2) ? payload.ix2 : {};
+  const ix = Math.max(records(ix2.interactions), records(ix2.events)) + records(payload.ix1);
   if (ix) skipped.interaction = ix;
   if (!blocks.length) {
     const left = skippedText(skipped);
@@ -309,7 +315,8 @@ export function readWebflow(input: unknown): WebflowReading {
     );
   }
   const made = blocks.reduce((sum, b) => sum + count(b), 0);
-  // The operations it takes, with a Stack around several blocks and a new Section around it all on a page.
+  // The operations it takes, with two more at most for what goes around it: a Stack around several blocks, and a new
+  // Section around it on a page or the list item it becomes in a list.
   if (blocks.reduce((sum, b) => sum + operations(b), 2) > WEBFLOW_LIMITS.operations)
     return refuse('The copied Webflow content would make too many elements to paste at once. Copy a smaller part of the page.');
   return { ok: true, blocks, made, skipped };
@@ -347,15 +354,27 @@ export function skippedText(skipped: Partial<Record<WebflowSkip, number>>): stri
 const HEADING_STYLE: Record<number, string> = { 1: 'text.h1', 3: 'text.h3', 4: 'text.h4', 5: 'text.h4', 6: 'text.h4' };
 
 /**
- * The operations that insert `blocks` at `at` as one change, the first a node named `rootId`: the one block when
- * there is one, else a Stack holding them all, so a paste is one thing to select, move or undo. On a page's top level
- * it goes into a new Section, as anything Insert places there does (insertOps). A heading starts in its level's text
- * style when `state` declares that style, and in the heading's own otherwise.
+ * The operations that insert `blocks` at `at` as one change, the first a node named `rootId`: the one container when
+ * that is all there is, else a Stack holding them, so a paste is always one container to select, move or undo, placed
+ * and checked against where it goes as a Stack is (a lone heading among them too). On a page's top level it goes
+ * into a new Section, as anything Insert places there does (insertOps). A heading starts in its level's text style
+ * when `state` declares that style, and in the heading's own otherwise.
  */
 export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlock[], rootId: string = newId('n')): EditOperation[] {
-  const root: WebflowBlock = blocks.length === 1 ? blocks[0] : { kind: 'container', primitive: 'stack', children: blocks };
+  let root: WebflowBlock =
+    blocks.length === 1 && blocks[0].kind === 'container' ? blocks[0] : { kind: 'container', primitive: 'stack', children: blocks };
+  // Put into a list, it is one of the list's items: itself, or an item holding it when it has a tag of its own.
+  const holder = at.parentId ? treeFor(state, at.owner)?.nodes : undefined;
+  const parent = holder && at.parentId && Object.hasOwn(holder, at.parentId) ? holder[at.parentId] : undefined;
+  if (parent?.kind === 'element' && (parent.tag === 'ul' || parent.tag === 'ol') && root.kind === 'container')
+    root = root.tag ? { kind: 'container', primitive: 'stack', tag: 'li', children: [root] } : { ...root, tag: 'li' };
   const owner = at.owner;
-  const declared = new Set(declaredTokens(state).map((t) => t.id));
+  // A text style the site declares as one, which a heading can start in.
+  const declared = new Set(
+    declaredTokens(state)
+      .filter((t) => t.group === 'text')
+      .map((t) => t.id)
+  );
   const start = (b: WebflowBlock) => {
     if (b.kind === 'container') return { primitive: b.primitive };
     if (b.kind === 'paragraph') return { primitive: 'paragraph' as const, text: b.text };

@@ -40,7 +40,7 @@ const ENTRY = [
   '    const data = new DataTransfer();',
   '    for (const [type, value] of Object.entries(types)) data.setData(type, value);',
   "    const field = document.querySelector('[data-testid=webflow-paste-target]');",
-  "    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));",
+  "    return field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));",
   '  },',
   '};'
 ].join('\n');
@@ -126,8 +126,9 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
 
   const mount = (s: ProjectState) =>
     page.evaluate((x) => (globalThis as unknown as { so: { mount(s: unknown): void } }).so.mount(x), s as unknown);
+  /** Pastes into the field; resolves to whether the browser would still insert the text itself (false once handled). */
   const paste = (types: Record<string, string>) =>
-    page.evaluate((t) => (globalThis as unknown as { so: { paste(t: Record<string, string>): void } }).so.paste(t), types);
+    page.evaluate((t) => (globalThis as unknown as { so: { paste(t: Record<string, string>): boolean } }).so.paste(t), types);
   const applied = () => page.evaluate<EditOperation[][]>('window.applied');
   const modal = () => page.evaluate<unknown>('window.so.modal()');
   const dialog = () => page.getByRole('dialog');
@@ -136,12 +137,12 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
   it('reads Designer’s JSON first, adds the section as one change planned on the project shown, and closes', async () => {
     await mount(createStarterState('blank', 'Paste', false));
     await field().waitFor();
-    expect(await field().evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await field().evaluate((el) => el.matches(':focus'))).toBe(true);
     await dialog()
       .getByText(/^Goes /)
       .waitFor();
-    // Designer's own copy, with other words as its plain text: the JSON is what is read.
-    await paste({ 'application/json': FIXTURE, 'text/plain': 'Some other words' });
+    // Designer's own copy, with other words as its plain text: the JSON is what is read, and none of it lands in the field.
+    expect(await paste({ 'application/json': FIXTURE, 'text/plain': 'Some other words' })).toBe(false);
     await expect.poll(async () => (await applied()).length).toBe(1);
     const [ops] = await applied();
     expect(ops[0]).toMatchObject({ type: 'node.insert', parentId: null, componentId: 'layout.section' });
@@ -156,6 +157,8 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     await field().waitFor();
     await paste({ 'text/plain': FIXTURE });
     await expect.poll(async () => (await applied()).length).toBe(1);
+    const [ops] = await applied();
+    expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'Seasonal care plans')).toHaveLength(1);
     await expect.poll(modal).toBe(null);
   });
 
@@ -163,17 +166,25 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     await mount(createStarterState('blank', 'Paste', false));
     await field().waitFor();
     await paste({ 'text/plain': 'Gardens that grow with you' });
-    await dialog().getByText('That isn’t content copied from Webflow’s Designer.').waitFor();
+    // Under the field, which it describes, and said aloud, since focus stays in the field.
+    await field()
+      .and(page.getByRole('textbox', { description: 'That isn’t content copied from Webflow’s Designer.' }))
+      .waitFor();
     expect(await field().getAttribute('aria-invalid')).toBe('true');
+    await page.getByRole('status').filter({ hasText: 'That isn’t content copied from Webflow’s Designer.' }).waitFor({ state: 'attached' });
     const embedOnly = JSON.stringify({
       type: '@webflow/XscpData',
       payload: { nodes: [{ _id: 'e', type: 'HtmlEmbed', tag: 'div', children: [], data: {} }], styles: [], ix2: { interactions: [] } }
     });
     await paste({ 'application/json': embedOnly });
-    await dialog().getByText('Nothing in the copied Webflow content can be added', { exact: false }).waitFor();
+    await dialog().getByText('Nothing in the copied Webflow content can be added', { exact: false }).first().waitFor();
     await paste({ 'text/plain': '  ' });
-    await dialog().getByText('There was nothing to paste.', { exact: false }).waitFor();
+    await dialog().getByText('There was nothing to paste.', { exact: false }).first().waitFor();
     expect(await applied()).toEqual([]);
     expect(await modal()).toMatchObject({ kind: 'webflow-paste' });
+    // A good paste after all that still goes in, from the same dialog.
+    await paste({ 'application/json': FIXTURE });
+    await expect.poll(async () => (await applied()).length).toBe(1);
+    await expect.poll(modal).toBe(null);
   });
 });
