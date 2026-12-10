@@ -531,9 +531,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
 
 /**
  * A site kit's covers: each of its pages on every one of COVER_VIEWPORTS, once, at that screen's size drawn at a whole
- * density up to COVER_SCALE (coverPixels), and nothing else,
- * in the kit's own style and in each other of the theme's style `variations` it has covers in (#5133), so a picker that
- * shows a kit's covers in a style has a whole set of them or none.
+ * density up to COVER_SCALE (coverPixels, #5210), and nothing else, in the kit's own style and in each other of the
+ * theme's style `variations` it has covers in (#5133), so a picker that shows a kit's covers in a style has a whole
+ * set of them or none.
  */
 function checkCovers(kit: SiteKit, where: string, variations: ReadonlySet<string>): void {
   const keys = new Set(kit.pages.map((p) => p.key));

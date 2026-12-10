@@ -228,9 +228,9 @@ export type CoverViewport = keyof typeof COVER_VIEWPORTS;
 export const COVER_SCALE = 2;
 
 /**
- * The size in pixels a cover on `viewport` is: its screen's size times a whole `scale` from 1 to COVER_SCALE. The
- * pack build draws at COVER_SCALE; a loader takes any of them, so a release built before covers were drawn at
- * COVER_SCALE still loads until it is rebuilt, and the stage bounds each by the pixels it holds.
+ * The size in pixels a cover on `viewport` is drawn at `scale`: its screen's size times that. The pack build draws
+ * every cover at COVER_SCALE; the loader takes a cover at any whole scale from 1 up to it, and the stage never draws
+ * one wider than its pixels fill, so a cover's density decides only how sharp it can be shown.
  */
 export function coverPixels(viewport: CoverViewport, scale: number = COVER_SCALE): { width: number; height: number } {
   const { width, height } = COVER_VIEWPORTS[viewport];
