@@ -274,8 +274,9 @@ async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
       if (!name || top.has(name) || top.size >= TOP_NAMES) continue;
       top.set(name, { name, file: rest === name && !m.directory });
     }
-    // A website SiteOrigin Builder exported (classifyZip's, with something else beside its folder) is no hand-made one.
-    if (top.has('_app')) continue;
+    // A website SiteOrigin Builder exported, its files under `_app/` (classifyZip's, with something else beside its
+    // folder), is no hand-made one.
+    if (listed.some((m) => !m.directory && m.path.startsWith(`${root}_app/`))) continue;
     const index = siteHome([...top.values()]);
     if (index === null) continue;
     const member = archive.get(`${root}${index}`);

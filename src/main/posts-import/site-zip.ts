@@ -13,7 +13,7 @@
  * reads. Every member's size and CRC-32 are checked as it is read. What was passed over is named for the review.
  */
 import { createWriteStream, promises as fs } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isLocalState, isSystemClutter, ZipError } from '../unzip';
 import { foldName } from '../project/snapshot-inventory';
@@ -34,6 +34,13 @@ const MB = 1024 * 1024;
 const named = (files: readonly string[]) =>
   files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${(files.length - NAMED).toLocaleString('en')} more` : files.join(', ');
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/** A folder extracted: its name as the ZIP file spells it, and the folders and files made in it, by foldName. */
+interface Folder {
+  spelling: string;
+  children: Map<string, Folder>;
+  files?: Set<string>;
+}
 
 /** A website's ZIP file holding more than an import extracts. */
 export class SiteZipTooLarge extends Error {}
@@ -94,36 +101,57 @@ export async function extractSiteZip(
         `${basename(file)} holds more than an import extracts: at most ${MAX_SITE_FILES.toLocaleString('en')} files, ${MAX_SITE_BYTES / MB / 1024} GB in all. Extract it with your computer’s own tools and import the website’s folder.`
       );
     let written = 0;
-    // Each folder made and file written, by its name as a disk that ignores capitals and spelling compares it (foldName,
-    // a name at a time): two that differ only so would be one there (a page's folder another page's), so the second is
-    // passed over, on every computer alike. Taken only once it is on the disk; each folder's key worked out once.
-    const owner = new Map<string, string>();
-    const folderKeys = new Map<string, string>();
-    const keyOf = (folder: string): string => {
-      let key = folderKeys.get(folder);
-      if (key === undefined) {
-        const cut = folder.lastIndexOf('/');
-        key = `${cut < 0 ? '' : `${keyOf(folder.slice(0, cut))}/`}${foldName(folder.slice(cut + 1))}`;
-        folderKeys.set(folder, key);
-      }
-      return key;
-    };
-    /** Folders whose every folder up to the top is known to be spelled as it was made. */
-    const settled = new Set<string>();
+    // The folders made and files written, a name at a time, each by its name as a disk that ignores capitals and
+    // spelling compares it (foldName), with its spelling: two that differ only so would be one there (a page's folder
+    // another page's), so the second is passed over, on every computer alike. A folder is made, and taken, only once
+    // it is on the disk.
+    const top: Folder = { spelling: '', children: new Map() };
     const unusable: string[] = [];
+    /** Why a name can't be given here (EINVAL, too long, `?` on Windows, which says it isn't there), while `dir` is. */
+    const nameRefused = async (e: unknown) => {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'EINVAL' && code !== 'ENAMETOOLONG' && code !== 'EILSEQ' && code !== 'ENOENT') return false;
+      return !!(await fs.stat(dir!).catch(() => null))?.isDirectory();
+    };
     opts.onProgress?.(0, wanted.length);
-    for (const m of wanted) {
+    members: for (const m of wanted) {
       signal?.throwIfAborted();
       const rel = m.path.slice(zip.root.length);
       const parts = rel.split('/');
-      const folder = parts.slice(0, -1).join('/');
-      const folders = folder && !settled.has(folder) ? parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')) : [];
-      const fileKey = `${folder ? `${keyOf(folder)}/` : ''}${foldName(parts[parts.length - 1])}`;
-      if (owner.has(fileKey) || folders.some((f) => (owner.get(keyOf(f)) ?? f) !== f)) {
+      const name = parts.pop()!;
+      // Its folders, made one at a time, each where the first of its spellings was made.
+      let at = top;
+      let path = dir;
+      for (const part of parts) {
+        path = join(path, part);
+        const key = foldName(part);
+        let next = at.children.get(key);
+        if (next && next.spelling !== part) {
+          clash.push(rel);
+          continue members;
+        }
+        if (!next) {
+          try {
+            await fs.mkdir(path, { mode: 0o700 });
+          } catch (e) {
+            signal?.throwIfAborted();
+            // A file took its name.
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') clash.push(rel);
+            else if (await nameRefused(e)) unusable.push(rel);
+            else throw e;
+            continue members;
+          }
+          next = { spelling: part, children: new Map() };
+          at.children.set(key, next);
+        }
+        at = next;
+      }
+      const key = foldName(name);
+      if (at.children.has(key) || at.files?.has(key)) {
         clash.push(rel);
         continue;
       }
-      const target = join(dir, ...parts);
+      const target = join(path, name);
       // Checked as it was indexed; checked again here, where it is written.
       const inside = relative(dir, target);
       if (!inside || inside.startsWith(`..${sep}`) || inside === '..') {
@@ -131,9 +159,6 @@ export async function extractSiteZip(
         continue;
       }
       try {
-        await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-        for (const f of folders) if (!owner.has(keyOf(f))) owner.set(keyOf(f), f);
-        if (folder) settled.add(folder);
         await pipeline(
           archive.open(m, { signal, maxBytes: MAX_SITE_FILE_BYTES }),
           createWriteStream(target, { flags: 'wx', mode: 0o600 }),
@@ -144,22 +169,13 @@ export async function extractSiteZip(
         // The member itself damaged: the ZIP file is.
         if (e instanceof ZipError) throw e;
         const code = (e as NodeJS.ErrnoException).code;
-        // A name another file or folder took already, or a file where a folder is. Nothing was written: the file there
-        // stays as it is.
-        if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR') {
-          clash.push(rel);
-          continue;
-        }
-        // A name this computer can't give a file (`?` on Windows, which says it isn't there; too long a name): that file
-        // alone is passed over, while the folder it was being extracted into is still there.
-        if (code === 'EINVAL' || code === 'ENAMETOOLONG' || code === 'EILSEQ' || code === 'ENOENT') {
-          if (!(await fs.stat(dir).catch(() => null))?.isDirectory()) throw e;
-          unusable.push(rel);
-          continue;
-        }
-        throw e;
+        // A name another file or folder took already. Nothing was written: the file there stays as it is.
+        if (code === 'EEXIST' || code === 'EISDIR') clash.push(rel);
+        else if (await nameRefused(e)) unusable.push(rel);
+        else throw e;
+        continue;
       }
-      owner.set(fileKey, rel);
+      (at.files ??= new Set()).add(key);
       written++;
       opts.onProgress?.(written, wanted.length);
     }

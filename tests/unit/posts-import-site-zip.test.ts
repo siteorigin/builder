@@ -128,6 +128,23 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     ]);
   });
 
+  it('takes a folder’s spelling only once it is made, and passes over a folder whose name can’t be used', async () => {
+    const long = 'a'.repeat(300);
+    const { file, stamp } = await zipFile([
+      { name: 'Docs/other.html', data: page('Other') },
+      { name: `Docs/${long}/page.html`, data: page('Deep') },
+      { name: 'docs/good.html', data: page('Good') },
+      { name: 'index.html', data: page('Home') }
+    ]);
+    const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
+    // `Docs` was made first, so it keeps its spelling; the folder this computer can't make is passed over alone.
+    expect(filesIn(got.dir)).toEqual(['Docs/other.html', 'index.html']);
+    expect(got.skipped).toEqual([
+      '1 file in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (docs/good.html).',
+      `1 file in the ZIP file whose names can’t be used on this computer (Docs/${long}/page.html).`
+    ]);
+  });
+
   it('passes over a file whose name this computer can’t give a file, extracting the rest', async () => {
     const long = `images/${'a'.repeat(300)}.png`;
     const { file, stamp } = await zipFile([

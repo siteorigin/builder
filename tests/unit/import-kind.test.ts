@@ -207,6 +207,14 @@ describe('identifyImport (#3695)', () => {
       await zipEntries([...webflow, ...['a', 'b', 'c'].map((n) => ({ name: `${n}.xml`, data: wxr }))])
     );
     expect(await identifyImport(threeExports)).toMatchObject({ kind: 'other', looks: '“three-exports.zip” holds 3 WordPress exports.' });
+    const twoExports = write(
+      'two-exports.zip',
+      await zipEntries([...webflow, ...['a', 'b'].map((n) => ({ name: `${n}.xml`, data: wxr }))])
+    );
+    expect(await identifyImport(twoExports)).toMatchObject({ kind: 'other', looks: '“two-exports.zip” holds 2 WordPress exports.' });
+    // A folder or file named as Builder's scripts are, holding none, is a hand-made site's.
+    const appless = write('appless.zip', await zipEntries([...webflow, { name: '_app/', data: Buffer.alloc(0) }]));
+    expect(await identifyImport(appless)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
     // A website SiteOrigin Builder exported, in its folder with an empty one beside it, is still no hand-made one.
     const builder = write(
       'builder.zip',
