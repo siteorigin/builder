@@ -146,9 +146,27 @@ const json = (v: unknown) => JSON.stringify(v ?? null);
 /** A design's tree as it renders: what Reset restores (`startStyles`) is the editor's alone. */
 const rendered = (tree: ComponentDefinition['tree']) =>
   JSON.stringify(tree ?? null, (k, v: unknown) => (k === 'startStyles' ? undefined : v));
-/** Where each part is drawn and what a placement may set on it like a style: saved part styles follow the part. */
+/**
+ * Where each part is drawn, and what its layout values draw when a placement sets none or one out of their new bounds:
+ * saved part styles follow the part. A value's label and quick choices are the Inspector's, not the section's.
+ */
 const partPlaces = (def: ComponentDefinition) =>
-  json(Object.fromEntries(Object.entries(def.parts).map(([id, p]) => [id, { nodeId: p.nodeId, list: p.list, variables: p.variables }])));
+  json(
+    Object.fromEntries(
+      Object.entries(def.parts).map(([id, p]) => [
+        id,
+        {
+          nodeId: p.nodeId,
+          list: p.list,
+          variables:
+            p.variables &&
+            Object.fromEntries(
+              Object.entries(p.variables).map(([k, v]) => [k, { css: v.css, min: v.min, max: v.max, step: v.step, default: v.default }])
+            )
+        }
+      ])
+    )
+  );
 /** Each variant option's styles, by axis and option: the looks a variant gives, without its labels. */
 const variantStyles = (def: ComponentDefinition) =>
   json(
@@ -207,12 +225,11 @@ export function themeUpdatePreview(def: ComponentDefinition, next: ComponentDefi
     });
   }
   if (c.parts) adds.push({ kind: 'parts', labels: Object.values(c.parts) });
-  for (const [k, controls] of Object.entries(c.styleControls ?? {}))
-    adds.push({
-      kind: 'styles',
-      part: own(next.parts, k)?.label ?? k,
-      controls: controls.map(styleControlLabel)
-    });
+  for (const [k, controls] of Object.entries(c.styleControls ?? {})) {
+    // By the controls it names: an entry that names none (a release's list holds something else) is left out.
+    const named = (controls as unknown[]).filter((id): id is string => typeof id === 'string');
+    if (named.length) adds.push({ kind: 'styles', part: own(next.parts, k)?.label ?? k, controls: named.map(styleControlLabel) });
+  }
   const axesWas = new Map(axesOf(def));
   const axesNow = new Map(axesOf(next));
   for (const [axis, options] of Object.entries(c.variants ?? {}))

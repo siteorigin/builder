@@ -52,9 +52,12 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
+  // Main answers an edit before the snapshot it made arrives (a separate channel): the snapshot follows when the test
+  // lets it.
   const apply = async (batch, opts) => {
     const r = await window.__apply(batch, opts);
-    window.__store.setState((st) => ({ snapshot: { ...st.snapshot, ...r.snapshot } }));
+    void window.__shown().then(() => window.__store.setState((st) => ({ snapshot: { ...st.snapshot, ...r.snapshot } })));
+    window.__replied = (window.__replied ?? 0) + 1;
     return r.result;
   };
   const project = new Proxy({}, {
@@ -160,7 +163,8 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
 
   /**
    * Project health over `project`, whose edits main applies here: each is recorded, waits for `held` (so a test can
-   * look at the dialog while it is saving), and is answered with the project as it then stands.
+   * look at the dialog while it is saving), and is answered, with the project as it then stands following once `show`
+   * is called.
    */
   const open = async (project: ProjectState, packs: ThemePack[], updates: ThemeUpdates) => {
     let state = project;
@@ -168,6 +172,8 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     const applied: Array<{ operations: EditOperation[]; label: string }> = [];
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
+    let show!: () => void;
+    const shown = new Promise<void>((r) => (show = r));
     page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -179,6 +185,7 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
       revision++;
       return { result: { ok: true, revision, results: r.results }, snapshot: { state, revision, themeUpdates: themeUpdates(state) } };
     });
+    await page.exposeFunction('__shown', () => shown);
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -190,7 +197,7 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     });
     await page.goto(`${SITE}/`);
     await page.locator('[data-group="updates"]').waitFor();
-    return { applied, release, now: () => state };
+    return { applied, release, show, now: () => state };
   };
 
   const offerOf = (updates: ThemeUpdates, id: string) => updates.available.find((u) => u.id === id)!;
@@ -200,7 +207,7 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     const { project, packs, hero, code, newer } = await mixed();
     const updates = themeUpdates(project);
     expect(updates.available.map((u) => u.id).sort()).toEqual([ACME_HERO, code.id].sort());
-    const { applied, release, now } = await open(project, packs, updates);
+    const { applied, release, show, now } = await open(project, packs, updates);
     const group = page.locator('[data-group="updates"]');
     const summary = group.locator('.health-row', { hasText: 'an update.' });
     const heroRow = group.locator(`[data-item="update:${ACME_HERO}"]`);
@@ -230,6 +237,12 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     await heroRow.getByRole('button').click({ force: true });
     await codeRow.getByRole('button').click({ force: true });
     release();
+    // Answered, but not yet shown: its row is still listed, so it is still held, and pressing it again sends nothing.
+    await page.waitForFunction('window.__replied === 1');
+    expect(await codeRow.locator('.btn.running').count()).toBe(1);
+    expect(await heroRow.getByRole('button').getAttribute('aria-disabled')).toBe('true');
+    await codeRow.getByRole('button').click({ force: true });
+    show();
 
     // Only that update, once, at the versions its row described.
     await expect.poll(() => applied.length).toBe(1);
@@ -255,8 +268,9 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
   it('takes every update at once, each at the version it was listed with', async () => {
     const { project, packs, code } = await mixed();
     const updates = themeUpdates(project);
-    const { applied, release, now } = await open(project, packs, updates);
+    const { applied, release, show, now } = await open(project, packs, updates);
     release();
+    show();
     await page.locator('[data-group="updates"]').getByRole('button', { name: 'Update 2 components', exact: true }).click();
     await expect.poll(() => applied.length).toBe(1);
     const ids = updates.available.map((u) => u.id);

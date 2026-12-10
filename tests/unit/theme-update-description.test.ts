@@ -18,8 +18,9 @@ describe('what an update changes, in words', () => {
       'Adds the “Width” setting, with Full as its only choice.'
     ]);
     // Every choice is named, however many there are: none is left to find out after taking it.
-    expect(lines({ kind: 'setting', label: 'Layout', options: ['Left', 'Right', 'Centre', 'Wide', 'Narrow', 'Split'] })).toEqual([
-      'Adds the “Layout” setting, with a choice of Left, Right, Centre, Wide, Narrow or Split.'
+    const many = Array.from({ length: 12 }, (_, i) => `Size ${i + 1}`);
+    expect(lines({ kind: 'setting', label: 'Layout', options: many })).toEqual([
+      `Adds the “Layout” setting, with a choice of ${many.slice(0, -1).join(', ')} or Size 12.`
     ]);
   });
 

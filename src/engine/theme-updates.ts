@@ -469,21 +469,22 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep('It is part of a nested theme component, so it can only change together with the others.');
       continue;
     }
-    const plan = keptValues(state, def, next);
-    const placed = new Map(plan.map((p) => [p.node, p.after]));
-    const conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
-    if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
-    if (conflicts.length) {
-      keep(conflicts.join(' '));
-      continue;
-    }
-    // An update is offered only as it can be described (#5358): a release Project health can't read what it changes in
-    // is never taken unseen.
+    // What the newer version keeps and adds, read from a release whose settings a pack's manifest checks only in part:
+    // one Project health can't read is held, never taken unseen (#5358), and the rest are offered as ever.
+    let conflicts: string[];
     let changes: ThemeUpdatePreview;
     try {
+      const plan = keptValues(state, def, next);
+      const placed = new Map(plan.map((p) => [p.node, p.after]));
+      conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
+      if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
       changes = themeUpdatePreview(def, next);
     } catch {
       keep('What its theme’s newer version changes could not be read.');
+      continue;
+    }
+    if (conflicts.length) {
+      keep(conflicts.join(' '));
       continue;
     }
     out.available.push({ id: def.id, name: def.name, from, to: catalogueHash(next), changes });

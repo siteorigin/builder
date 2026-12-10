@@ -349,6 +349,34 @@ describe('update_theme_component', () => {
     expect(note(s)).not.toContain('an older version');
   });
 
+  it('takes no other version than the one it read, when a theme is reloaded as it applies', async () => {
+    const s = beforeActionStyle({ hero: true });
+    const { h, applied, now } = host(s);
+    // A newer Foundation lands between the tool reading the header and its update applying.
+    const apply = h.apply;
+    h.apply = (...args) => {
+      const foundation = getTheme('foundation');
+      registerPacks([
+        ...listThemes().filter((p) => p.id !== 'foundation'),
+        {
+          ...foundation,
+          version: '9.0.0',
+          components: foundation.components.map((c) => (c.id === HEADER ? { ...c, description: `${c.description} Newer.` } : c))
+        }
+      ]);
+      return apply(...args);
+    };
+    try {
+      const out = await tool(h, 'update_theme_component', { definitionId: HEADER });
+      expect(out.ok).toBe(false);
+      expect(JSON.stringify(out.content)).toMatch(/has changed since its update was listed/);
+      expect(applied).toEqual([]);
+      expect(definitionHash(now().components[HEADER])).toBe(definitionHash(s.components[HEADER]));
+    } finally {
+      await restorePacks();
+    }
+  });
+
   it('refuses a component with no newer version, and a raw or bulk theme.refresh', async () => {
     const s = createStarterState('business', 'Test', false);
     const { h, applied } = host(s);

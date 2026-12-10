@@ -122,7 +122,7 @@ describe('what an update changes, by the labels the author sees', () => {
     ]);
   });
 
-  it('describes a release whose choices hold something unreadable by the rest, rather than failing', () => {
+  it('describes a release whose choices or style controls hold something unreadable by the rest, rather than failing', () => {
     const was = structuredClone(current(HERO));
     const next = structuredClone(was);
     next.properties.shade = {
@@ -132,6 +132,11 @@ describe('what an update changes, by the labels the author sees', () => {
       options: [null, { value: 'dark', label: 'Dark' }, { value: 3 }]
     } as never;
     expect(themeUpdatePreview(was, next).adds).toEqual([{ kind: 'setting', label: 'Shade', options: ['Dark'] }]);
+    const styled = structuredClone(was);
+    styled.parts.root.styleControls = ['color'];
+    const restyled = structuredClone(styled);
+    restyled.parts.root.styleControls = ['color', 'fontSize', null] as never;
+    expect(themeUpdatePreview(styled, restyled).adds).toEqual([{ kind: 'styles', part: styled.parts.root.label, controls: ['Text size'] }]);
   });
 
   it('says a new version changes how it looks when its code, design, variant styles or parts change, and not for its details', () => {
@@ -162,6 +167,19 @@ describe('what an update changes, by the labels the author sees', () => {
     const renamed = structuredClone(hero);
     renamed.parts.root = { ...renamed.parts.root, label: 'Whole section' };
     expect(themeUpdatePreview(hero, renamed).redesigned).toBe(false);
+    // A layout value drawn from another default is a new look; its new label or quick choices are not.
+    const split = structuredClone(hero);
+    split.parts.root.variables = { split: { css: '--hero-split', kind: 'number', label: 'Split', min: 20, max: 80, default: 50 } };
+    const wider = structuredClone(split);
+    wider.parts.root.variables!.split.default = 60;
+    expect(themeUpdatePreview(split, wider).redesigned).toBe(true);
+    const relabelledSplit = structuredClone(split);
+    relabelledSplit.parts.root.variables!.split = {
+      ...relabelledSplit.parts.root.variables!.split,
+      label: 'Image width',
+      presets: [{ value: 50, label: 'Even' }]
+    };
+    expect(themeUpdatePreview(split, relabelledSplit).redesigned).toBe(false);
 
     // A design's tree: what it draws is a new look, what Reset restores (startStyles) is not.
     const tree = (styles: object, startStyles?: object) =>
@@ -231,6 +249,30 @@ describe('the offer', () => {
         { type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: { from: offer.from, to: offer.to } } }
       ])
     ).toThrow(/has changed since its update was listed/);
+  });
+
+  it('holds an update whose newer version it cannot read, and offers the rest', () => {
+    const s = beforeActionStyle();
+    // The hero has an update too.
+    s.components[HERO].description = 'An older description';
+    s.themeLock.components[HERO].hash = definitionHash(s.components[HERO]);
+    // The header's placement chose a logo size the newer header still offers, after an entry its manifest let through.
+    const root = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+    const sizes = (current(HEADER).properties.logoSize as { options: Array<{ value: string }> }).options;
+    root.props.logoSize = sizes[sizes.length - 1].value;
+    const foundation = getTheme('foundation');
+    const later = {
+      ...foundation,
+      version: '9.0.0',
+      components: foundation.components.map((c) =>
+        c.id === HEADER ? { ...c, properties: { ...c.properties, logoSize: { ...c.properties.logoSize, options: [null, ...sizes] } } } : c
+      )
+    } as typeof foundation;
+    registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), later]);
+    const updates = themeUpdates(s);
+    expect(updates.kept.find((k) => k.id === HEADER)?.reason).toBe('What its theme’s newer version changes could not be read.');
+    expect(updates.available.map((u) => u.id)).toContain(HERO);
+    expect(updates.available.map((u) => u.id)).not.toContain(HEADER);
   });
 
   it('takes only the updates listed, each checked', () => {
