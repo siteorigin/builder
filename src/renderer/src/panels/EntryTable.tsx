@@ -178,6 +178,8 @@ export function EntryTable({
   /** A cell's text as a live session reads it unsent: one key for the open cell and its save, so it is offered once. */
   const unsentKey = (entryId: string, column: string) => `${draftKey}:${entryId}:${column}`;
   const tokens = useRef(0);
+  /** The cells with a save on its way: not opened again on what they held before it, until it ends. */
+  const saving = useRef(new Set<string>());
   /** The edits Escape put back: a save of one still trying again stops. */
   const putBack = useRef(new Set<number>());
   const live = useRef(true);
@@ -315,9 +317,12 @@ export function EntryTable({
             uncertain: true
           }))
         : () => {};
+    const at = `${entryId}\n${column}`;
+    saving.current.add(at);
     const p = trySave(entryId, column, input, expected, wanted, ask);
     void p
       .finally(() => {
+        saving.current.delete(at);
         release();
         unsent();
       })
@@ -380,7 +385,7 @@ export function EntryTable({
 
   const startEdit = (entryId: string, col: number, seed?: string) => {
     const c = grid[col];
-    if (!c || !canEdit(entryId, c)) return;
+    if (!c || !canEdit(entryId, c) || saving.current.has(`${entryId}\n${c.key}`)) return;
     const e = entryOf(entryId)!;
     const from = cellStored(collection, e, c);
     // A choice opens on what it shows (its default when the entry has none); anything else on what the entry holds,
@@ -508,7 +513,7 @@ export function EntryTable({
       // Once the page has drawn the editor away, which leaves focus on the page.
       requestAnimationFrame(() => {
         const now = document.activeElement;
-        if (!live.current || editingRef.current || (now && now !== document.body)) return;
+        if (!live.current || editingRef.current || (now && now !== document.body && !now.closest('[data-editor]'))) return;
         land(
           ed.entryId,
           grid.findIndex((c) => c?.key === ed.column),
@@ -656,8 +661,8 @@ export function EntryTable({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        // Already on its way, it is not put back here (Undo takes it back once it lands).
-        if (editingRef.current?.busy) return;
+        // Already on its way, it is not put back here (Undo takes it back once it lands); a key held down puts nothing back.
+        if (editingRef.current?.busy || e.repeat) return;
         return cancel();
       }
       if (e.key === 'Enter' && !(c.editor === 'multiline' && e.shiftKey) && !e.metaKey && !e.ctrlKey && !e.altKey) {
