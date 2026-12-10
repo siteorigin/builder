@@ -59,7 +59,7 @@ const store = (await load('../../src/renderer/src/store')) as {
     conversation: Conversation | null;
     siteHeld: readonly string[];
     conversationsOpening: readonly string[];
-    toasts: { text: string; action?: { label: string } }[];
+    toasts: { text: string; action?: { label: string; run: () => void } }[];
   };
   setState: (s: Record<string, unknown>) => void;
   openThread: (pick: Promise<Conversation> | ((current: () => boolean) => Promise<Conversation>), opening: string) => Promise<boolean>;
@@ -404,8 +404,12 @@ describe('opening another conversation with an edit on its way (#5403)', () => {
     const notice = store.getState().toasts.filter((t) => t.text === kept);
     expect(notice).toHaveLength(1);
     expect(notice[0].action?.label).toBe('Try again');
-    // The thread keeps nothing of it.
+    // The thread keeps nothing of it, and Try again opens it again.
     expect(store.getState().conversation).not.toHaveProperty('checkout');
+    pending.setDraft(pending.CODE_DRAFT, false);
+    ai.openConversation.mockClear();
+    notice[0].action!.run();
+    await vi.waitFor(() => expect(ai.openConversation).toHaveBeenCalledWith('c_b'));
   });
 
   it('shows what main opened for a move overtaken by one that is itself overtaken by a refused one', async () => {

@@ -27,6 +27,7 @@ import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle
 import { SMALL_WINDOW_TOKENS } from '@shared/context-usage';
 import { estimateRequestTokens } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
+import { DESIGN_UNREADABLE } from '../../src/main/project/session-branches';
 import { activityHint, activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
 
 describe('conversation titles', () => {
@@ -2302,22 +2303,34 @@ describe('forking a conversation (#5166)', () => {
       expect((await env.orch.shownConversation())?.id).toBe(env.fork);
     });
 
-    it('says with what it shows what the open that showed it did to the site, while the site is as that open left it', async () => {
+    it('says with what it shows why the site is not its design, while the saves go where that open left them', async () => {
       const env = await diverged();
       // Opened over an edit not saved yet: the fork shows, with the site and its saves kept the parent's.
       const opened = await env.orch.openConversation(env.fork, { keepSite: true });
       expect(opened.checkout?.status).toBe('blocked');
       expect((await env.orch.shownConversation())?.checkout).toEqual(opened.checkout);
-      // A change to the site since leaves nothing to say.
+      // A save meanwhile, as a request still going in the parent's thread makes, changes none of that.
       await rename(env, 'Changed since');
-      const later = await env.orch.shownConversation();
-      expect(later?.id).toBe(env.fork);
-      expect(later).not.toHaveProperty('checkout');
-      // Nor does any other show: the parent, opened again, has its own design on the site already.
-      const again = await env.orch.openConversation(env.fork, { keepSite: true });
-      expect(again.checkout?.status).toBe('blocked');
+      expect(env.session.branchNow()).toBe(env.parent);
+      expect((await env.orch.shownConversation())?.checkout).toEqual(opened.checkout);
+      // Another show leaves nothing to say, and a design put on the site says what it did with its own answer only.
       await env.orch.openConversation(env.parent);
       expect(await env.orch.shownConversation()).not.toHaveProperty('checkout');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect(await env.orch.shownConversation()).not.toHaveProperty('checkout');
+    });
+
+    it('says why the site is not its design when the conversation shown, whose design can’t be read, is opened again', async () => {
+      const env = await diverged();
+      const head = history(env.dir).branches![env.fork].head;
+      rmSync(join(env.dir, '.siteorigin', 'history', 'blobs', `${head}.json`));
+      (env.session as unknown as { designCache: { clear(): void } }).designCache.clear();
+      const first = await env.orch.openConversation(env.fork);
+      expect(first.checkout).toEqual({ status: 'unchanged', message: DESIGN_UNREADABLE });
+      expect(env.session.branchNow()).toBe(env.fork);
+      // Picked again before the editor showed that answer: this one says it too, as shownConversation does.
+      expect((await env.orch.openConversation(env.fork)).checkout).toEqual(first.checkout);
+      expect((await env.orch.shownConversation())?.checkout).toEqual(first.checkout);
     });
 
     it('shows an open whose design reached the site after a follow of History showed another, should a later open fail', async () => {

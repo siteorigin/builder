@@ -164,11 +164,18 @@ export abstract class ConversationStore {
     this.shownCheckout = null;
   }
   /**
-   * What the open that showed the conversation did to the site, and the site's revision then (#5403): what the editor
-   * says should it show that conversation after its own move was overtaken (shownConversation). Any other show, or any
-   * change to the site since, leaves nothing to say.
+   * Why the site is not the shown conversation's design as it would be, from the open that showed it (#5403): its
+   * design left off the site, or not read, and whose branch the saves went to then. Said with the conversation should
+   * the editor show it once more (withCheckout) while the saves still go there; any other show leaves nothing to say.
    */
-  private shownCheckout: { checkout: ConversationCheckout; revision: number } | null = null;
+  private shownCheckout: { checkout: ConversationCheckout; branch: string | null } | null = null;
+
+  /** `c`, the conversation shown, with why the site is not its design as it would be, while that holds (shownCheckout). */
+  private withCheckout(c: Conversation): Conversation {
+    const said = this.shownCheckout;
+    const session = this.deps.session();
+    return said && session?.branchNow && session.branchNow() === said.branch ? { ...c, checkout: said.checkout } : c;
+  }
   /** The change of the open conversation (picks) the one shown was asked as. */
   private shownPick = 0;
   /**
@@ -495,12 +502,8 @@ export abstract class ConversationStore {
     // Those of this opening: one an earlier opening left still reading is none of its business.
     const going = () => [...this.moving].flatMap(([move, opening]) => (opening === this.opening ? [move] : []));
     for (let now = going(); now.length; now = going()) await Promise.allSettled(now);
-    if (!this.conversation) return null;
-    const said = this.shownCheckout;
-    // Said with it while the site is as that open left it: the editor never showed its answer (#5403).
-    return said && said.revision === this.deps.session()?.revision
-      ? { ...this.read(this.conversation), checkout: said.checkout }
-      : this.read(this.conversation);
+    // With why the site is not its design, should the editor never have shown the open's own answer (#5403).
+    return this.conversation && this.withCheckout(this.read(this.conversation));
   }
 
   private async openNow(id: string, opts: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation> {
@@ -520,7 +523,7 @@ export abstract class ConversationStore {
     const adopting = !!opts.adopt && this.provisional;
     // Open already, with its design on the site (or none of its own): nothing to do.
     if (this.conversation?.id === id && !this.switches.size && this.hasSite(this.conversation, session) && !adopting)
-      return this.read(this.conversation);
+      return this.withCheckout(this.read(this.conversation));
     const shown = this.conversation?.id === id ? this.conversation : null;
     // Read in turn with the writes, renames and deletes queued before it, so it reads what they left (a request that
     // ended meanwhile queued its save ahead of this read).
@@ -556,7 +559,8 @@ export abstract class ConversationStore {
     const opened = this.read(this.runThread(id) ?? c);
     if (checkout) {
       this.show(opened, pick);
-      if (session && (checkout.status !== 'unchanged' || checkout.message)) this.shownCheckout = { checkout, revision: session.revision };
+      if (checkout.status !== 'applied' && checkout.message && session?.branchNow)
+        this.shownCheckout = { checkout, branch: session.branchNow() };
     } else this.conversation = opened;
     return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }
