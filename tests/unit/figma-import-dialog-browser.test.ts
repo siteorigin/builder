@@ -166,7 +166,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     const link = dialog.getByRole('textbox', { name: 'Frame link' });
     const token = dialog.getByLabel('Figma access token');
     await expect.poll(() => token.count()).toBe(1);
-    expect(await link.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('document.activeElement?.id')).toBe(await link.getAttribute('id'));
     const before = await roots();
 
     // A link that names no frame is said beside the link, and Figma isn't asked.
