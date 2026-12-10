@@ -615,6 +615,10 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // branch is shown on the canvas, and the others' designs can be applied onto Coastal's.
     await page.evaluate("window.__holds('c_coastal', false)");
     await expect.poll(() => ring().count()).toBe(0);
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    expect(await menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refresh', 'Coastal', 'Bold']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
     await expect.poll(() => use('Bold').count()).toBe(1);
     expect(await use('Brand refresh').count()).toBe(1);
     expect(await use('Coastal').count()).toBe(0);
@@ -986,6 +990,41 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
       .toContain('The canvas holds another conversation’s design now, so nothing was applied.');
     expect(await page.evaluate('window.__adopts.length')).toBe(0);
+
+    // So when it is the chat that moves on while they are compared, the canvas still Bold's.
+    await page.evaluate("window.__holds('c_bold'); window.__review = new Promise((r) => (window.__compared = r)); 0");
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__reviews.length')).toBe(2);
+    await page.evaluate("window.setState({ conversation: window.__open('c_root') })");
+    await page.evaluate(`window.__compared(${JSON.stringify(review)})`);
+    await expect
+      .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('Another conversation is open in the chat now, so nothing was applied.');
+    expect(await page.evaluate('window.__adopts.length')).toBe(0);
+  });
+
+  it('closes Choose changes once the chat opens a conversation whose design can’t be put on the canvas (#5398)', async () => {
+    await shown();
+    await page.evaluate("window.__review = { ok: false, message: 'The designs could not be compared.' }; 0");
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.waitFor();
+    // The chat opens Brand refresh to be read, the site's saves still Bold's: what was being chosen for Bold is not
+    // applied there under Brand refresh's chat.
+    await page.evaluate("window.setState({ conversation: window.__open('c_root') })");
+    await dialog.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__adopts.length')).toBe(0);
+    expect(await page.evaluate('window.__checks.length')).toBe(0);
   });
 
   it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {

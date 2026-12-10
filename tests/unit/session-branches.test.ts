@@ -1240,7 +1240,10 @@ describe('checking out a conversation’s design (#5170)', () => {
     (s as unknown as { ownerUnknown: boolean }).ownerUnknown = true;
     await settled();
     expect(told.at(-1)).toEqual(held('c_b', false));
-    expect(told).toHaveLength(4);
+    (s as unknown as { ownerUnknown: boolean }).ownerUnknown = false;
+    await settled();
+    expect(told.at(-1)).toEqual(held('c_b'));
+    expect(told).toHaveLength(5);
   });
 
   it('keeps Content mode, the brief and the record of what was exported as they are now', async () => {

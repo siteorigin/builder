@@ -401,6 +401,12 @@ export function DesignVariations() {
 
   // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
   const [adopting, setAdopting] = useState<{ conversationId: string; title: string; into: string; opener: HTMLElement } | null>(null);
+  // Choosing changes is for the conversation that had the chat, and the site's saves, as it began: done once either
+  // moves on. Main's own check would let it through onto the site's owner after the chat opened one it couldn't put
+  // there (#5398).
+  useEffect(() => {
+    if (adopting && adopting.into !== adoptInto) setAdopting(null);
+  }, [adopting, adoptInto]);
   /** Why nothing can be applied onto conversation `into` now: the chat, or the canvas, has moved on from it. */
   const movedFrom = (into: string) => {
     const s = getState();
@@ -704,9 +710,7 @@ export function DesignVariations() {
           ))}
       </ul>
       {menu.node}
-      {/* Choosing changes stays with the conversation it began for: main refuses to apply them, and says why, once the
-          chat or the canvas has moved on from it. */}
-      {adopting && opening && (
+      {adopting && opening && adopting.into === adoptInto && (
         <AdoptVariation
           conversationId={adopting.conversationId}
           title={adopting.title}
