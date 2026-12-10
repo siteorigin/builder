@@ -336,7 +336,9 @@ describe('the stylesheet', () => {
     expect(offset(style(s, 'n_band', 'position', 'relative'))).not.toBeNull();
     // Where the picture moves, the stylesheet sets a Normal box's offsets to auto: a shown offset would cover that.
     const normal = style(s, 'n_band', 'position', 'static');
-    expect(generateSiteCss(style(normal, 'n_band', 'top', '24px'))).toContain(whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`));
+    expect(generateSiteCss(style(normal, 'n_band', 'top', '24px'))).toContain(
+      whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`)
+    );
     expect(offset(normal)).toBeNull();
     // Normal at a size the canvas does not show is not in the way.
     expect(offset(style(style(s, 'n_band', 'position', 'relative'), 'n_band', 'position', 'static', 'phone'))).not.toBeNull();
