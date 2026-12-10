@@ -17,7 +17,7 @@ import { commitOps, confirmDialog, copyTextAction, getState, markDraft, toast } 
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
-import { futurePublishQuestion, type PostRow } from '../lib/posts';
+import { publishReview, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
 import { isSettling, registerFlush, registerUnsent, reportRefused, retainRefused, trackApply } from '../lib/pending';
 import {
@@ -41,7 +41,7 @@ export interface EntryTableApi {
 }
 
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
-const NOT_SAVED = 'It wasn’t saved. Save again, or press Escape to put it back.';
+const NOT_SAVED = 'It wasn’t saved. Press Enter to try again, or Escape to put it back.';
 
 /**
  * The cells with a save on its way, by collection, entry and column, across every table drawn meanwhile (the view
@@ -244,9 +244,12 @@ export function EntryTable({
   const activeCol = Math.min(active.col, grid.length - 1);
   // A cell being changed whose entry has gone (deleted) is let go of: nothing is written to another. So is one no longer
   // this author's to change (a live session paused, the collection synced, the entry published), said when it held a change.
+  // So is one whose field became another kind meanwhile (text made a yes/no): what was typed is never saved as that.
   useEffect(() => {
-    if (!editing || canEdit(editing.entryId, columns.find((c) => c.key === editing.column) ?? null)) return;
-    if (!editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing);
+    const col = editing ? (columns.find((c) => c.key === editing.column) ?? null) : null;
+    if (!editing || (canEdit(editing.entryId, col) && col?.editor === editing.editor)) return;
+    if (!editing.busy && (editing.error || editing.value !== editing.initial))
+      lost(editing, col && col.editor !== editing.editor ? `Its field became another kind meanwhile.` : undefined);
     setEditing(null);
   });
 
@@ -363,8 +366,10 @@ export function EntryTable({
       }
       if (!plan.ops.length) return { done: true };
       if (column === 'status' && input === 'published') {
-        const e = s.state.collections[collectionId]?.entries[entryId];
-        const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
+        // What the entry editor's Publish reviews first (#3032): a date ahead, and pictures with no alt text and the like.
+        const from = s.state.collections[collectionId];
+        const e = from?.entries[entryId];
+        const q = from && e ? publishReview(s.state, from, e, noun, language, todayDate(), boundSite(getState())) : null;
         if (q && asked === null) {
           asked = q.subject ?? '';
           askedAt = s.revision;

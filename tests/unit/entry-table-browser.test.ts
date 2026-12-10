@@ -487,6 +487,34 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await expect.poll(() => so('post')).toBe(ORDER[1]);
   });
 
+  it('lets go of a cell whose field becomes another kind while it is changed, saving nothing as that kind', async () => {
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    const [first] = await drawnRows();
+    const had = await so('value', { entryId: first, field: 'role' });
+    await cell(first, role).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Pending');
+    await so('change', {
+      type: 'collection.update',
+      collectionId: 'team',
+      fields: {
+        role: { type: 'boolean', label: 'Role', default: true },
+        years: { type: 'number', label: 'Years', default: 0, min: 0 },
+        lead: { type: 'boolean', label: 'Lead', default: false }
+      }
+    });
+    await expect.poll(() => cell(first, role).locator('[data-editor]').count()).toBe(0);
+    await frames();
+    expect(await so('value', { entryId: first, field: 'role' })).toEqual(had);
+    expect(await batches()).toHaveLength(0);
+    expect(await so<string[]>('errors')).toContainEqual(expect.stringMatching(/wasn’t saved: Its field became another kind meanwhile\.$/));
+    expect(await so<string[]>('copies')).toContain('Pending');
+    expect(await so('drafts')).toBe(0);
+  });
+
   it('changes nothing in place in a collection synced from a source, whose cells open the entry', async () => {
     const synced = team(true);
     await mount(synced);
