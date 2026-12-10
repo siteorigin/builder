@@ -291,6 +291,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
   it('puts the caret where the text was pressed when the page has wrapped the words since (#5297)', async () => {
     const plain = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"] p').innerHTML`);
     const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await reset();
     await page.mouse.click(words.x + 4, words.y + words.height / 2);
     const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
     // Before the editor answers, the page puts the same words in an element of their own (a date in its <time>).
