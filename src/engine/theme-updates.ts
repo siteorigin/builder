@@ -319,7 +319,9 @@ function codeStylesLost(
   const parts = Object.keys(node.overrides ?? {}).filter((p) => own(next.parts, p));
   const items = Object.keys(node.itemOverrides ?? {}).flatMap((p) => {
     const live = own(next.parts, p) ? liveItemStyles(was, node, p) : undefined;
-    return live ? [{ part: p, list: live.list }] : [];
+    // Only styles of an item shown now count, as for itemStyleConflicts.
+    const shown = live ? new Set(placementItems(was, node, live.list).map((i) => i.id)) : undefined;
+    return live && Object.keys(live.items).some((id) => shown!.has(id)) ? [{ part: p, list: live.list }] : [];
   });
   if (!parts.length && !items.length) return [];
   const read = (d: ComponentDefinition) => (typeof d.source === 'string' ? (codeNames(d.source) ?? null) : null);
