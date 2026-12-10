@@ -1,4 +1,4 @@
-// Design capture for the AI conversations manager (Earlier conversations → Find, rename or delete…), in every state
+// Design capture for the AI conversations manager (the conversation switcher → Find, rename or delete…), in every state
 // that carries design weight. Opt-in only, never part of `npm run test:e2e`, and it never calls a provider:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/conversations.mjs
@@ -150,8 +150,8 @@ if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-presse
 await pause(400);
 
 const openManager = async () => {
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.getByRole('menuitem', { name: 'Find, rename or delete…' }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  await win.getByRole('button', { name: 'Find, rename or delete…' }).click();
   await manager.waitFor();
   await pause(400);
 };

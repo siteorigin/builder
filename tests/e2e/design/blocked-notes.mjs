@@ -402,8 +402,8 @@ await pause(1200);
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(400);
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.getByRole('menuitem', { name: 'Find, rename or delete…' }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  await win.getByRole('button', { name: 'Find, rename or delete…' }).click();
   await manager.waitFor();
   await pause(400);
   await readOnly();

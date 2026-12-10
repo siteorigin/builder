@@ -3066,11 +3066,10 @@ export const chat: Scenario = {
       const work = () => pageWork((method) => session.send(method));
       await ctx.mark('scenario.start', { scenario: 'chat' });
       for (const c of CHAT_CASES) {
-        // Open the conversation from Earlier conversations, as a person does, and ask rather than edit.
-        await win.getByRole('button', { name: 'Earlier conversations', exact: true }).click();
+        // Open the conversation from the conversation switcher, as a person does, and ask rather than edit.
+        await win.getByRole('button', { name: /^Conversations and branches/ }).click();
         await win
-          .getByRole('menuitemradio', { name: new RegExp(`^${c.title}`) })
-          .or(win.getByRole('menuitem', { name: new RegExp(`^${c.title}`) }))
+          .getByRole('treeitem', { name: new RegExp(`^${c.title}`) })
           .first()
           .click();
         await win.waitForFunction(

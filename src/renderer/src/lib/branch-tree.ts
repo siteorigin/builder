@@ -74,6 +74,32 @@ export function branchForest<C extends TreeConversation>(list: readonly C[], ope
   return roots.sort((a, b) => (a.latest > b.latest ? -1 : a.latest < b.latest ? 1 : 0));
 }
 
+/**
+ * A group's rows as the author organized them (#5430: `arrange`, each fork at the depth `byFamily` nested it under its
+ * nearest relative in the group), as a forest the switcher's tree can fold: each row under the nearest row before it
+ * one level up, in the order given. The order is the list's own, never re-sorted, so the tree reads as Ctrl+Tab steps.
+ */
+export function forestOfRows<C extends TreeConversation>(rows: readonly { c: C; depth?: number }[]): BranchNode<C>[] {
+  const roots: BranchNode<C>[] = [];
+  const trail: BranchNode<C>[] = [];
+  for (const r of rows) {
+    const node: BranchNode<C> = { c: r.c, children: [], descendants: 0, latest: activity(r.c) };
+    trail.length = Math.min(trail.length, Math.max(0, r.depth ?? 0));
+    const parent = trail.at(-1);
+    (parent ? parent.children : roots).push(node);
+    trail.push(node);
+  }
+  const settle = (n: BranchNode<C>): number => {
+    for (const k of n.children) {
+      n.descendants += 1 + settle(k);
+      if (k.latest > n.latest) n.latest = k.latest;
+    }
+    return n.descendants;
+  };
+  roots.forEach(settle);
+  return roots;
+}
+
 /** The IDs from the top of `id`'s tree down to `id`'s parent row: the rows to expand so `id` shows. */
 export function pathTo<C extends TreeConversation>(forest: readonly BranchNode<C>[], id: string): string[] {
   const walk = (nodes: readonly BranchNode<C>[], trail: string[]): string[] | null => {

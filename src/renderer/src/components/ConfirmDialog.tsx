@@ -289,6 +289,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
     <Modal
       title={req.title}
       wide={!!req.formRouting}
+      opener={req.opener}
       icon={
         <span
           className="confirm-icon"

@@ -3923,7 +3923,10 @@ function registerIpc() {
   handle('ai:clearHistory', async (key?: string, designsTold?: string[]) => {
     // Cleared only in the opening of the project the confirmation was given in.
     if (key !== undefined && key !== controller.openingKey) throw new Error('The project changed, so its history was not cleared.');
-    return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory({ designsTold });
+    // Refused, as a rename or a delete is: an answer would read as cleared, and the editor would let go of its drafts.
+    const blocked = readOnlyReason();
+    if (blocked) throw new Error(blocked);
+    return orchestrator.clearHistory({ designsTold });
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
   // Text files to attach to a message (#1925): only those the chooser returned are read.

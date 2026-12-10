@@ -5,6 +5,7 @@ import {
   lineageNote,
   familyBranches,
   findNode,
+  forestOfRows,
   indentLevel,
   MAX_INDENT_DEPTH,
   lineageOf,
@@ -131,5 +132,41 @@ describe('indentLevel (#5405)', () => {
   it('indents each level up to the cap, and no further for deeper branches', () => {
     expect([0, 1, 2, 3, 4].map(indentLevel)).toEqual([0, 1, 2, 3, 4]);
     expect([5, 6, 12].map(indentLevel)).toEqual([MAX_INDENT_DEPTH, MAX_INDENT_DEPTH, MAX_INDENT_DEPTH]);
+  });
+});
+
+describe('forestOfRows (#5430)', () => {
+  const root = conv('root', '1');
+  const a = conv('a', '2', { parentId: 'root' });
+  const a1 = conv('a1', '6', { parentId: 'a', ancestorIds: ['root'] });
+  const b = conv('b', '3', { parentId: 'root' });
+  const solo = conv('solo', '5');
+
+  it('folds a group’s rows into trees by their depth, keeping the order they are listed in', () => {
+    // As arrange lists them: solo first (the author's order), root's family nested under it, a1 under a.
+    const forest = forestOfRows([{ c: solo }, { c: root }, { c: b, depth: 1 }, { c: a, depth: 1 }, { c: a1, depth: 2 }]);
+    // Never re-sorted by activity or by when each was forked, as branchForest would.
+    expect(forest.map((n) => n.c.id)).toEqual(['solo', 'root']);
+    expect(ids(visibleRows(forest, new Set(['root', 'a'])))).toEqual(['solo', 'root', '  b', '  a', '    a1']);
+    expect(findNode(forest, 'root')).toMatchObject({ descendants: 3, latest: a1.updatedAt });
+    expect(findNode(forest, 'a')!.descendants).toBe(1);
+    expect(pathTo(forest, 'a1')).toEqual(['root', 'a']);
+    expect(familyBranches(forest, 'a1')).toBe(3);
+  });
+
+  it('starts a tree at any row listed at the top, and puts a row deeper than the one before it under that one', () => {
+    // A fork listed apart from its parent (in another section, or pinned) is a tree of its own.
+    expect(forestOfRows([{ c: a1 }, { c: root, depth: 0 }]).map((n) => n.c.id)).toEqual(['a1', 'root']);
+    // A depth that skips a level hangs under the nearest row above it, never lost.
+    const skipped = forestOfRows([{ c: root }, { c: a1, depth: 3 }, { c: solo, depth: 0 }]);
+    expect(skipped.map((n) => n.c.id)).toEqual(['root', 'solo']);
+    expect(skipped[0].children.map((n) => n.c.id)).toEqual(['a1']);
+    // Deeper in a family too: under the row just above it, not under the family's root.
+    const deep = forestOfRows([{ c: root }, { c: a, depth: 1 }, { c: a1, depth: 3 }, { c: b, depth: 1 }]);
+    expect(deep[0].children.map((n) => n.c.id)).toEqual(['a', 'b']);
+    expect(findNode(deep, 'a')!.children.map((n) => n.c.id)).toEqual(['a1']);
+    // A family is as recent as its newest member, wherever it is listed among them.
+    expect(findNode(deep, 'root')).toMatchObject({ descendants: 3, latest: a1.updatedAt });
+    expect(forestOfRows([])).toEqual([]);
   });
 });

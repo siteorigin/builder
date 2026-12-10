@@ -130,8 +130,11 @@ try {
   const [coastalId, boldId] = forked;
 
   step('the Coastal branch given a design of its own');
-  await page().getByRole('button', { name: 'Earlier conversations' }).click();
-  await page().locator('[role="menu"] [role^="menuitem"]').filter({ hasText: 'Coastal' }).first().click();
+  // The branches show under the conversation open now, which they were forked from.
+  await page()
+    .getByRole('button', { name: /^Conversations and branches/ })
+    .click();
+  await page().locator(`.branch-switcher [data-branch-row="${coastalId}"]`).click();
   await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), 'Coastal'));
   await wholeSite();
   await brand(CORAL);

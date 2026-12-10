@@ -492,11 +492,11 @@ const libraryImages = Object.values(snap.state.assets.assets)
   .slice(0, 3);
 if (libraryImages.length < 3) throw new Error('the sample project has fewer than three images to attach and offer');
 
-/** Open a seeded conversation from the history menu. */
+/** Open a seeded conversation from the conversation switcher. */
 async function openConversation(title) {
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
   await pause(300);
-  await win.locator('.menu [role^="menuitem"]', { hasText: title }).click();
+  await win.locator('.branch-switcher [role="treeitem"]', { hasText: title }).click();
   await pause(500);
 }
 
@@ -553,11 +553,17 @@ await win.locator('.chat-log').evaluate((el) => (el.scrollTop = 0));
 await pause(200);
 await shot('conversation-top', '.chat-log >> text=Rewrite the home page hero');
 
-// Switching conversations from the history menu.
-await win.getByRole('button', { name: 'Earlier conversations' }).click();
+// Switching conversations from the conversation switcher.
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
 await pause(300);
-await shot('history-menu', '.menu >> text=Add an FAQ section');
-await win.locator('.menu [role^="menuitem"]', { hasText: 'Add an FAQ section' }).click();
+await shot('conversation-switcher', '.branch-switcher >> text=Add an FAQ section');
+// Its More actions, each under what it acts on (#5430).
+await win.getByRole('button', { name: 'More actions' }).click();
+await pause(300);
+await shot('conversation-actions', '.menu >> text=Every conversation in this project');
+await win.keyboard.press('Escape');
+await pause(200);
+await win.locator('.branch-switcher [role="treeitem"]', { hasText: 'Add an FAQ section' }).click();
 await pause(500);
 // From its top, so the failed turn is in view; the stopped and kept turns follow below.
 await win.locator('.chat-log').evaluate((el) => (el.scrollTop = 0));

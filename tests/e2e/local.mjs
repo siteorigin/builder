@@ -325,8 +325,8 @@ try {
   assert.deepEqual(await turnModels(), ['Handled by first-model (Local model)']);
 
   step('the earlier conversation, reopened, still names the model of each turn');
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.locator('.menu [role^="menuitem"]', { hasText: 'Rename the site to Harbor Coffee' }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  await win.locator('.branch-switcher [role="treeitem"]', { hasText: 'Rename the site to Harbor Coffee' }).click();
   await eventually(async () => assert.equal(await win.locator('.chat-title').innerText(), 'Rename the site to Harbor Coffee'));
   assert.deepEqual(await turnModels(), ['Handled by second-model (Local model)', 'Handled by second-model (Local model)']);
   await notice.filter({ hasText: 'from your conversation with second-model (Local model).' }).waitFor();

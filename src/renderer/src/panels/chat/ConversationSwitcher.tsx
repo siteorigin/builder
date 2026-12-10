@@ -1,31 +1,39 @@
 /**
  * The conversation and branch tree switcher (#5173): the chat's title, in its one-row head, is the way to every
- * conversation of the project, each family of branches nested under the conversation it was forked from. It shows the
- * open conversation's name (renamed in place), how many branches its family has, and whether a request works, waits
- * or has something new elsewhere; it opens a popover holding the tree, with forking and starting a new conversation
- * beside it. A fork open in the chat says where it came from in one slim line under the head (LineageBar).
+ * conversation of the project, each family of branches nested under the conversation it was forked from, and the one
+ * list of them in the head (#5430): as the author organized them, with any message left unsent in a new conversation
+ * offered back. It shows the open conversation's name (renamed in place), how many branches its family has, and
+ * whether a request works, waits or has something new elsewhere; it opens a popover holding the tree, with forking,
+ * starting a new conversation and the conversation's and the project's other actions beside it. A fork open in the
+ * chat says where it came from in one slim line under the head (LineageBar).
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, CornerLeftUp, GitBranch, Pencil, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, CornerLeftUp, Ellipsis, GitBranch, Pencil, Pin, Plus, Search, Trash2 } from 'lucide-react';
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { arrange, type ConversationOrganization } from '@shared/conversation-organization';
+import { plainMentions } from '@shared/chat-mentions';
 import { changeCount, type DesignCounts, type DesignSwatches } from '@shared/design-diff';
-import { api, errorText, getState, toast, useStore } from '../../store';
+import { api, errorText, getState, noteUnread, toast, useStore } from '../../store';
 import { renamedConversation } from '../../lib/conversation-edits';
 import { Tooltip } from '../../components/Tooltip';
-import { openMenus, Spinner } from '../../components/ui';
+import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
-import { runLabel } from '../../lib/conversations';
+import { activityHint, runLabel } from '../../lib/conversations';
+import { unsentDrafts } from '../../lib/chatDrafts';
+import { afterOrganizing } from '../Conversations';
 import { RunBadge } from './RunBadge';
 import {
   branchForest,
   familyBranches,
+  forestOfRows,
   indentLevel,
   lineageOf,
   pathTo,
   replyPhrase,
   visibleRows,
+  type BranchNode,
   type BranchRow
 } from '../../lib/branch-tree';
 import { plural } from '../../lib/storage';
@@ -144,33 +152,78 @@ function liveBadge(id: string, run: RunState | undefined, unread: boolean, curre
   ) : null;
 }
 
-/** The popover: every conversation as a tree, and forking, starting a new one and managing them beside it. */
+/** No drafts, attachments or copies: one object each, so the store's selectors return the same value each time. */
+const NONE = {};
+
+/** A message left unsent in a new conversation that was never saved, as the switcher offers it back (#5430). */
+interface UnsentDraft {
+  id: string;
+  text: string;
+  images?: number;
+}
+
+/** What an unsent draft is listed as: its first line, or what it has attached when it has no words yet. */
+function draftWords(d: UnsentDraft): { label: string; about: string } {
+  const attached = d.images ? (d.images === 1 ? '1 attachment' : `${d.images} attachments`) : '';
+  return {
+    label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${attached}`,
+    about: attached ? `Draft with ${attached}` : 'Draft'
+  };
+}
+
+/** One group of the tree: a section of the author's (named), or every conversation when they have made none. */
+interface TreeGroup {
+  id: string | null;
+  name: string | null;
+  forest: BranchNode<ConversationSummary>[];
+}
+
+/**
+ * The popover: every conversation as the author organized them (#5430: sections, pinned ones first, archived ones left
+ * out, in the order Ctrl+Tab and the manager list them), each family of branches nested as a tree, with a message left
+ * unsent in a new conversation offered back above them, and forking, starting a new one, managing them and the
+ * conversation's and the project's other actions beside it.
+ */
 function SwitcherPopover({
   anchor,
+  trigger,
   switchBlocked,
   manageBlocked,
   open,
   opening,
   forkBlocked,
   newBlocked,
+  canCopy,
+  clearBlocked,
   onPick,
+  onRecoverDraft,
   onFork,
   onNew,
   onManage,
+  onCopyChat,
+  onClearHistory,
   onHandOff,
   onClose
 }: {
   anchor: RefObject<HTMLElement | null>;
+  /** The switcher's title, which the keyboard goes back to once More actions has done its work. */
+  trigger: RefObject<HTMLElement | null>;
   switchBlocked: string | null;
   manageBlocked: string | null;
   open: Pick<Conversation, 'id' | 'title' | 'createdAt' | 'lineage'>;
   opening: string;
   forkBlocked: string | null;
   newBlocked: string | null;
+  canCopy: boolean;
+  clearBlocked: string | null;
   onPick: (id: string) => void;
+  onRecoverDraft: (id: string) => void;
   onFork: () => void;
   onNew: () => void;
   onManage: () => void;
+  onCopyChat: () => void;
+  /** Asks before clearing every conversation; the question gives focus back to `opener`, the switcher's title. */
+  onClearHistory: (opener: HTMLElement | null) => void;
   /**
    * Hand fork `c` (a row of the tree, or the open conversation) off to its parent (#5178), with the tree's list as read.
    */
@@ -182,20 +235,37 @@ function SwitcherPopover({
   const treeRef = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  const [listed, setListed] = useState<{ list: ConversationSummary[] } | { error: string } | null>(null);
+  const more = useMenu();
+  /** The overflow menu this popover opened: portalled, but part of it. */
+  const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
+  const [listed, setListed] = useState<{ list: ConversationSummary[]; organization: ConversationOrganization } | { error: string } | null>(
+    null
+  );
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const unread = useStore((s) => s.chatUnread) ?? NO_UNREAD;
+  const drafts = useStore((s) => s.chatDrafts) ?? NONE;
+  const images = useStore((s) => s.chatImages) ?? NONE;
+  const files = useStore((s) => s.chatTextFiles) ?? NONE;
+  const copies = useStore((s) => s.chatCopiedComponent) ?? NONE;
+  const shots = useStore((s) => s.chatScreenshots) ?? NONE;
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   // Read as it opens, with each branch's design (#5171), and again while open as a conversation is made, renamed or
   // deleted, or a request ends (its branch's design may have changed); the rows shown stay until the new ones come.
+  // Each read waits for any save of the organization a closed manager is still making, so it lists what that left.
   const edited = useStore((s) => s.conversationsEdited);
   const ended = Object.keys(runs).sort().join();
   useEffect(() => {
     let live = true;
-    void Promise.resolve()
+    void afterOrganizing()
       .then(() => api.ai.conversations({ design: true }))
       .then(
-        (r) => live && getState().snapshot?.workspaceKey === opening && setListed({ list: Array.isArray(r?.list) ? r.list : [] }),
+        (r) => {
+          if (!live || getState().snapshot?.workspaceKey !== opening) return;
+          const list = Array.isArray(r?.list) ? r.list : [];
+          // What main says has something new to read (#5169), which this window may never have heard end.
+          noteUnread(list);
+          setListed({ list, organization: r.organization ?? { sections: [], inbox: [], pinned: [], archived: [] } });
+        },
         // A read again that fails keeps the rows shown (and the keyboard on them); only a first one says why.
         (e: unknown) =>
           live && setListed((was) => (was && 'list' in was ? was : { error: errorText(e) || 'The conversations couldn’t be listed.' }))
@@ -205,6 +275,7 @@ function SwitcherPopover({
     };
   }, [opening, edited, ended]);
   const list = listed && 'list' in listed ? listed.list : null;
+  const organization = listed && 'list' in listed ? listed.organization : null;
   // The open conversation as the tree knows it: listed, or, new and unsaved, as it is.
   const openRow = useMemo(
     () =>
@@ -220,11 +291,41 @@ function SwitcherPopover({
       }) as ConversationSummary,
     [open]
   );
-  const forest = useMemo(() => (list ? branchForest(list, openRow) : []), [list, openRow]);
+  // Each group as the list arranges it, the open conversation among the newest when the list doesn't have it yet; a
+  // section's name heads it once there are sections.
+  const groups = useMemo<TreeGroup[]>(() => {
+    if (!list || !organization) return [];
+    const all = list.some((c) => c.id === openRow.id) ? list : [openRow, ...list];
+    const sectioned = organization.sections.length > 0;
+    return arrange(all, organization)
+      .filter((g) => g.rows.length)
+      .map((g) => ({ id: g.id, name: sectioned ? g.name : null, forest: forestOfRows(g.rows) }));
+  }, [list, organization, openRow]);
+  const forest = useMemo(() => groups.flatMap((g) => g.forest), [groups]);
+  const pinned = useMemo(() => new Set(organization?.pinned ?? []), [organization]);
+  // A new conversation left before anything was sent is not saved, so its draft is offered here instead. Without the
+  // list, which drafts belong to saved conversations is unknown: none is offered.
+  const unsent = useMemo(
+    () =>
+      list
+        ? unsentDrafts(
+            drafts,
+            list.map((c) => c.id),
+            open.id,
+            images,
+            files,
+            copies,
+            shots
+          )
+        : [],
+    [list, drafts, open.id, images, files, copies, shots]
+  );
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
   // The open conversation shows as the tree opens: every row above it expanded, and its own branches.
   const shownExpanded = useMemo(() => expanded ?? new Set([...pathTo(forest, open.id), open.id]), [expanded, forest, open.id]);
-  const rows = useMemo(() => visibleRows(forest, shownExpanded), [forest, shownExpanded]);
+  const groupRows = useMemo(() => groups.map((g) => ({ group: g, rows: visibleRows(g.forest, shownExpanded) })), [groups, shownExpanded]);
+  // One order for the keyboard, through every group, as the rows show top to bottom.
+  const rows = useMemo(() => groupRows.flatMap((g) => g.rows), [groupRows]);
   // Each row's place among its siblings, for a screen reader: the tree's rows are one flat list under it (#5180).
   const kin = useMemo(() => {
     const at = new Map<string, { size: number; pos: number }>();
@@ -233,9 +334,9 @@ function SwitcherPopover({
         at.set(n.c.id, { size: nodes.length, pos: i + 1 });
         walk(n.children);
       });
-    walk(forest);
+    for (const g of groups) walk(g.forest);
     return at;
-  }, [forest]);
+  }, [groups]);
   const [focus, setFocus] = useState<string | null>(null);
   const focused = rows.some((r) => r.node.c.id === focus)
     ? focus
@@ -257,8 +358,11 @@ function SwitcherPopover({
   });
   useEffect(() => {
     openMenus.count++;
-    const inside = (t: EventTarget | null) => t instanceof Node && (!!box.current?.contains(t) || !!anchor.current?.contains(t));
-    const press = (e: PointerEvent) => !inside(e.target) && close.current(false);
+    const inside = (t: EventTarget | null) =>
+      t instanceof Node &&
+      (!!box.current?.contains(t) || !!anchor.current?.contains(t) || (t instanceof Element && !!t.closest(ownedMenu)));
+    // While its overflow menu is open, a press elsewhere puts away only the menu.
+    const press = (e: PointerEvent) => !inside(e.target) && !document.querySelector(ownedMenu) && close.current(false);
     const away = () => close.current(false);
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('resize', away);
@@ -284,6 +388,8 @@ function SwitcherPopover({
 
   // Another conversation waits while a message is being sent: it is sent from this one.
   const pick = (rowId: string) => (switchBlocked && rowId !== open.id ? toast(switchBlocked, 'info') : onPick(rowId));
+  // A draft is picked up in a new conversation of its own, which waits as any other does.
+  const recover = (draftId: string) => (switchBlocked ? toast(switchBlocked, 'info') : onRecoverDraft(draftId));
   const toggle = (rowId: string, to?: boolean) =>
     setExpanded(() => {
       const next = new Set(shownExpanded);
@@ -320,25 +426,30 @@ function SwitcherPopover({
     if (e.key === 'Enter' || e.key === ' ') return (handled(), pick(row.node.c.id));
   };
 
+  const now = new Date();
   const renderRow = (r: BranchRow<ConversationSummary>) => {
     const c = r.node.c;
     const listedC = byId.get(c.id);
     const current = c.id === open.id;
     const run = Object.values(runs).find((x) => x.conversationId === c.id);
     const l = c.lineage;
-    // Under another conversation than the one it was forked from (deleted since): the tree says which it was.
-    const reparented = !!l && r.parent !== l.parentId;
+    // Listed elsewhere than under the conversation it was forked from (in another section, pinned apart from it, or
+    // archived), or that one deleted since: the row says which it was.
+    const parent = l ? byId.get(l.parentId) : undefined;
     const relation = l
-      ? reparented
-        ? `Forked from “${l.parentTitle}”, now deleted, at ${replyPhrase(l.turnNumber)}`
-        : `Forked at ${replyPhrase(l.turnNumber)}`
+      ? r.parent === l.parentId
+        ? `Forked at ${replyPhrase(l.turnNumber)}`
+        : parent
+          ? `Forked from “${parent.title}” at ${replyPhrase(l.turnNumber)}`
+          : `Forked from “${l.parentTitle}”, now deleted, at ${replyPhrase(l.turnNumber)}`
       : null;
     const has = r.node.children.length > 0;
     const badge = liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current);
     const glance = listedC?.design ? designSummary(listedC.design) : null;
+    const isPinned = pinned.has(c.id);
     const about = relation || glance;
-    // Named by its title (and how many branches it holds), described by its state and how it is related: never by the
-    // hand-off button's words, which are that button's own.
+    // Named by its title (and how many branches it holds), described by its state, whether it is pinned, when it was
+    // last active and how it is related: never by the hand-off button's words, which are that button's own.
     const rowId = `${id}-row-${c.id}`;
     return (
       // The design's breakdown opens for the keyboard's focus on the row (the pointer's is the design line's own, so
@@ -347,7 +458,10 @@ function SwitcherPopover({
         <div
           role="treeitem"
           aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
-          aria-describedby={[badge ? `${rowId}-s` : '', about ? `${rowId}-a` : ''].filter(Boolean).join(' ') || undefined}
+          aria-describedby={
+            [badge ? `${rowId}-s` : '', isPinned ? `${rowId}-p` : '', `${rowId}-w`, about ? `${rowId}-a` : ''].filter(Boolean).join(' ') ||
+            undefined
+          }
           aria-level={r.depth + 1}
           aria-setsize={kin.get(c.id)?.size}
           aria-posinset={kin.get(c.id)?.pos}
@@ -389,6 +503,18 @@ function SwitcherPopover({
                 </span>
               )}
               {badge && <span id={`${rowId}-s`}>{badge}</span>}
+              {isPinned && (
+                <span className="branch-pinned" data-branch-pinned>
+                  <Pin aria-hidden="true" />
+                  <span className="sr-only" id={`${rowId}-p`}>
+                    Pinned
+                  </span>
+                </span>
+              )}
+              {/* When it was last active, so conversations named alike can be told apart. */}
+              <span className="branch-when" id={`${rowId}-w`}>
+                {activityHint(c.updatedAt ?? c.createdAt, now)}
+              </span>
             </span>
             {about && (
               <span className="branch-about" id={`${rowId}-a`}>
@@ -458,6 +584,67 @@ function SwitcherPopover({
       )}
     </>
   );
+  // The rest, in one menu that says what each acts on (#5430): the conversation open now, or every one in the project.
+  // Each puts the switcher away as it is chosen, so a question it asks (Clear history's) stands on its own; the menu
+  // hands the keyboard back to the switcher's title, as that question does once answered.
+  const thenClose = (run: () => void) => () => (close.current(false), run());
+  // Read as the menu draws, so what it offers is what holds now: a run that starts or ends under it shows at once.
+  const liveMore = useRef({ canCopy, clearBlocked, onCopyChat, onClearHistory });
+  liveMore.current = { canCopy, clearBlocked, onCopyChat, onClearHistory };
+  const moreItems = (): MenuItem[] => {
+    const { canCopy, clearBlocked, onCopyChat, onClearHistory } = liveMore.current;
+    return [
+      { heading: 'This conversation' },
+      {
+        label: 'Copy chat as Markdown',
+        icon: <Copy />,
+        disabled: !canCopy,
+        ...(canCopy ? {} : { description: 'Nothing has been asked in it yet.' }),
+        onSelect: thenClose(onCopyChat)
+      },
+      { heading: 'Every conversation in this project' },
+      {
+        label: 'Clear history…',
+        icon: <Trash2 />,
+        danger: true,
+        disabled: !!clearBlocked,
+        ...(clearBlocked ? { description: clearBlocked } : {}),
+        onSelect: thenClose(() => onClearHistory(trigger.current))
+      }
+    ];
+  };
+
+  // Its Tab stops, in order.
+  const stops = () => [...(box.current?.querySelectorAll<HTMLElement>('[tabindex="0"], button:not([tabindex="-1"])') ?? [])];
+  // Put away without a choice (Escape, a press outside), the menu gives the keyboard back to its button, in the switcher
+  // still open around it; put away by Tab, to the stop beyond its button that way, or out by the title past either end,
+  // as Tab on the button would. A choice puts the switcher away as well, and the title has the keyboard then.
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreOpen = more.isOpen;
+  const wasMore = useRef(false);
+  const menuTab = useRef<0 | 1 | -1>(0);
+  useEffect(() => {
+    if (!moreOpen) return;
+    menuTab.current = 0;
+    // Seen before the menu's own handler, which keeps the key to itself.
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) menuTab.current = e.shiftKey ? -1 : 1;
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [moreOpen]);
+  useEffect(() => {
+    const button = moreButton.current;
+    if (wasMore.current && !moreOpen && button) {
+      const dir = menuTab.current;
+      menuTab.current = 0;
+      const all = stops();
+      const to = dir ? all[all.indexOf(button) + dir] : button;
+      if (to) to.focus({ preventScroll: true });
+      else close.current(true);
+    }
+    wasMore.current = moreOpen;
+  }, [moreOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return createPortal(
     <div
@@ -486,22 +673,28 @@ function SwitcherPopover({
         // Tabbing past either end leaves it as it came, by the switcher, so the head's order goes on from there
         // rather than from where the popover sits in the page.
         if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          const stops = [...(box.current?.querySelectorAll<HTMLElement>('[tabindex="0"], button:not([tabindex="-1"])') ?? [])];
-          const edge = e.shiftKey ? stops[0] : stops.at(-1);
+          const all = stops();
+          const edge = e.shiftKey ? all[0] : all.at(-1);
           // From the popover itself (while the tree loads), into it at that end.
-          if (document.activeElement === box.current && stops.length) {
+          if (document.activeElement === box.current && all.length) {
             e.preventDefault();
-            (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
-          } else if (!stops.length || document.activeElement === edge) {
+            (e.shiftKey ? all.at(-1) : all[0])?.focus();
+          } else if (!all.length || document.activeElement === edge) {
             e.preventDefault();
             close.current(true);
           }
         }
       }}
       onBlur={(e) => {
-        // Tabbing out of it puts it away, as leaving any popover does.
+        // Tabbing out of it puts it away, as leaving any popover does; its own overflow menu is part of it.
         const to = e.relatedTarget;
-        if (to instanceof Node && !box.current?.contains(to) && !anchor.current?.contains(to)) close.current(false);
+        if (
+          to instanceof Node &&
+          !box.current?.contains(to) &&
+          !anchor.current?.contains(to) &&
+          !(to instanceof Element && to.closest(ownedMenu))
+        )
+          close.current(false);
       }}
     >
       <h3 id={`${id}-title`} className="branch-switcher-head">
@@ -516,8 +709,52 @@ function SwitcherPopover({
           {listed.error}
         </div>
       ) : (
-        <div ref={treeRef} className="branch-tree" role="tree" aria-label="Conversations and branches" onKeyDown={treeKeys}>
-          {rows.map(renderRow)}
+        <div ref={treeRef} className="branch-tree">
+          {unsent.length > 0 && (
+            <div className="branch-group" role="group" aria-labelledby={`${id}-unsent`}>
+              <h4 id={`${id}-unsent`} className="branch-group-head">
+                Not sent yet
+              </h4>
+              {unsent.map((d) => {
+                const w = draftWords(d);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className="branch-row branch-draft"
+                    aria-describedby={`${id}-draft-${d.id}`}
+                    aria-disabled={switchBlocked ? true : undefined}
+                    data-unsent-draft={d.id}
+                    onClick={() => recover(d.id)}
+                  >
+                    <span className="branch-toggle" aria-hidden="true" />
+                    <span className="branch-text">
+                      <span className="branch-title">{w.label}</span>
+                      <span className="branch-about" id={`${id}-draft-${d.id}`}>
+                        {w.about}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {groupRows.map(({ group, rows: shown }) =>
+            group.name === null ? (
+              <div key="all" role="tree" aria-label="Conversations and branches" onKeyDown={treeKeys}>
+                {shown.map(renderRow)}
+              </div>
+            ) : (
+              <div key={group.id ?? ''} className="branch-group">
+                <h4 id={`${id}-group-${group.id ?? ''}`} className="branch-group-head">
+                  {group.name}
+                </h4>
+                <div role="tree" aria-labelledby={`${id}-group-${group.id ?? ''}`} onKeyDown={treeKeys} data-branch-group={group.id ?? ''}>
+                  {shown.map(renderRow)}
+                </div>
+              </div>
+            )
+          )}
         </div>
       )}
       <div className="branch-actions" role="group" aria-label="Conversation actions">
@@ -534,7 +771,25 @@ function SwitcherPopover({
           )}
         {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
         {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
+        <button
+          ref={moreButton}
+          type="button"
+          className="menu-item branch-action"
+          data-branch-action="more"
+          {...more.triggerProps('more')}
+          onClick={(e) =>
+            more.openAt(e.currentTarget, moreItems, 'More conversation actions', {
+              portalOwner: id,
+              above: true,
+              returnTo: trigger.current
+            })
+          }
+        >
+          <Ellipsis aria-hidden="true" />
+          <span>More actions</span>
+        </button>
       </div>
+      {more.node}
     </div>,
     document.body
   );
@@ -558,10 +813,15 @@ export function ConversationSwitcher({
   renameBlocked,
   forkBlocked,
   newBlocked,
+  canCopy,
+  clearBlocked,
   onPick,
+  onRecoverDraft,
   onFork,
   onNew,
   onManage,
+  onCopyChat,
+  onClearHistory,
   onHandOff
 }: {
   conversation: Conversation;
@@ -578,10 +838,20 @@ export function ConversationSwitcher({
   renameBlocked: string | null;
   forkBlocked: string | null;
   newBlocked: string | null;
+  /** Whether the open conversation has anything to copy as Markdown. */
+  canCopy: boolean;
+  /** Why Clear history can't be chosen now (the AI is working), or null. */
+  clearBlocked: string | null;
   onPick: (id: string) => void;
+  /** Pick up a message left unsent in a new conversation that was never saved, in a new conversation of its own. */
+  onRecoverDraft: (id: string) => void;
   onFork: () => void;
   onNew: () => void;
   onManage: () => void;
+  /** Copy the open conversation as Markdown (#4541). */
+  onCopyChat: () => void;
+  /** Ask, then delete every conversation of the project; the question gives focus back to `opener`, the switcher's title. */
+  onClearHistory: (opener: HTMLElement | null) => void;
   /** Hand a fork's work to its parent, or a new conversation once that is deleted (#5178). */
   onHandOff?: (c: HandOffSubject, list: ConversationSummary[] | null) => void;
 }) {
@@ -735,15 +1005,22 @@ export function ConversationSwitcher({
       {shown && (
         <SwitcherPopover
           anchor={head}
+          trigger={trigger}
           switchBlocked={switchBlocked}
           manageBlocked={manageBlocked}
           open={conversation}
           opening={opening}
           forkBlocked={forkBlocked}
           newBlocked={newBlocked}
+          canCopy={canCopy}
+          clearBlocked={clearBlocked}
           onPick={(id) => {
             setShown(false);
             onPick(id);
+          }}
+          onRecoverDraft={(id) => {
+            setShown(false);
+            onRecoverDraft(id);
           }}
           onFork={() => {
             setShown(false);
@@ -757,6 +1034,8 @@ export function ConversationSwitcher({
             setShown(false);
             onManage();
           }}
+          onCopyChat={onCopyChat}
+          onClearHistory={onClearHistory}
           {...(onHandOff
             ? {
                 onHandOff: (c, all) => {

@@ -141,8 +141,8 @@ try {
   step('reopening the thread shows every question and answer');
   await win.getByRole('button', { name: 'New conversation' }).click();
   await eventually(async () => assert.equal(await exchanges().count(), 0));
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.locator('.menu [role^="menuitem"]', { hasText: 'Interview me about the Contact page' }).click();
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  await win.locator('.branch-switcher [role="treeitem"]', { hasText: 'Interview me about the Contact page' }).click();
   await exchanges().getByText(tone.question).waitFor();
   assert.deepEqual(await exchanges().allInnerTexts(), [
     `${audience.question}\nYou answered: Both equally`,

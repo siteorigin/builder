@@ -359,7 +359,7 @@ enough: Layers lists one page.
 **`chat`**: in the AI panel, in a conversation of 6 messages and then in one of 100, type a 66-character question one
 key at a time and stream a long Markdown answer to it (about 2,200 characters, 4 at a time every 8 ms, from the scripted
 model server in native tool mode: no live provider). The conversations' earlier turns are seeded into the project's
-chat folder before the timed part, which the app does not watch, and opened from Earlier conversations. Checks: the
+chat folder before the timed part, which the app does not watch, and opened from the conversation switcher. Checks: the
 composer holds what was typed, the answer's first sentence, one from its middle and one near its end are each on screen
 while the run is still going and before its last sentence, its last is there once it ends, the log shows both new
 messages, the composer is empty, and the conversation saved to disk holds its earlier messages, the request as typed and

@@ -5367,7 +5367,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Answer the assistant’s questions, and keep working while it runs',
     start: 'A project, the AI column open, an interview request sent',
-    routes: ['chat:Question › choice', 'chat:Message', 'chat:Conversations', 'panel:right rail buttons'],
+    routes: ['chat:Question › choice', 'chat:Message', 'chat:Conversations and branches', 'panel:right rail buttons'],
     outcome:
       'Each question waits above the composer, which becomes the answer box; an empty answer sends nothing; a choice or Enter answers and every exchange stays after reopening; while it reads or waits, the editor says who must act and editing goes on; another thread opens mid-run while the run goes on in its own',
     scenario: 'Blank starter · scripted model server; business-v1 · scripted',
@@ -5868,7 +5868,7 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Rename conversation',
       'chat:Hand off to parent',
       'chat:Message',
-      'item:Chat:Find, rename or delete…'
+      'chat:Find, rename or delete…'
     ],
     outcome:
       'The chat’s title opens every conversation as a tree, each branch under the one it was forked from with its design at a glance and its live request, worked from the arrow keys; `/fork Name`, Fork this conversation and a reply’s Fork from here make a fork and open it, never asking the AI, and a reply whose design aged out says why instead; the fork says where it came from in one line under the head, and that its parent was deleted once it is; its Hand off to parent opens the parent with the fork named in its message box, or a new conversation once the parent is deleted (#5178); the title is renamed in place; the manager names each branch’s parent and says a parent’s branches stay before it is deleted',
@@ -5979,12 +5979,13 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',
     start: 'A project with several conversations and unsent text',
     routes: [
-      'chat:Conversations',
+      'chat:Conversations and branches',
       'chat:New conversation',
-      'item:Chat:Find, rename or delete…',
-      'item:Chat:Clear history…',
+      'chat:Find, rename or delete…',
+      'chat:More actions',
+      'item:ConversationSwitcher:Clear history…',
       'chat:Message',
-      'item:Chat:Message with *',
+      'chat:Not sent yet › draft',
       'chat:Continue',
       'item:Chat:<data>'
     ],
@@ -6005,6 +6006,22 @@ export const INTERACTIONS: Interaction[] = [
       // Pins, archive, sections, filters, moves and Ctrl+Tab (#4546).
       { test: 'tests/unit/conversation-organization.test.ts', kind: 'unit' },
       { test: 'tests/unit/conversations-organize-browser.test.ts', kind: 'unit' },
+      // The switcher lists them as organized, offers unsent drafts back, and clears every one (#5430).
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'lists them as the author organized them, in the order Ctrl+Tab steps through, archived ones left out'
+      },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'offers a message left unsent in a new conversation back, with what is attached to it'
+      },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'copies this conversation and clears every one from More actions, each under what it acts on'
+      },
       {
         test: 'tests/unit/chat-drafts.test.ts',
         kind: 'unit',
@@ -6033,7 +6050,12 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Find words in a long AI conversation, and copy the whole conversation to paste elsewhere',
     start: 'An AI conversation with several turns, some with folded steps or an undone report',
-    routes: ['chat:Find in this conversation', 'chat:Conversations', 'item:Chat:Copy chat as Markdown'],
+    routes: [
+      'chat:Find in this conversation',
+      'chat:Conversations and branches',
+      'chat:More actions',
+      'item:ConversationSwitcher:Copy chat as Markdown'
+    ],
     outcome:
       'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` in an empty message lists `/clear`, `/find`, `/export`, `/compare` and `/fork`, which do their work in the editor without asking the AI',
     scenario: 'Blank starter · none',
@@ -6061,7 +6083,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/unit/chat-transcript-find-browser.test.ts',
         kind: 'unit',
-        step: 'copies the conversation as Markdown from the header menu'
+        step: 'copies the conversation as Markdown from the conversation switcher’s More actions'
       },
       {
         test: 'tests/unit/chat-transcript-markdown.test.ts',

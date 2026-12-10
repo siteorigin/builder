@@ -362,10 +362,15 @@ try {
   );
   assert.equal(await log().locator('.msg-user, .question-card, .answered, .result-card').count(), 0, 'no Kloof turn in the chat');
   assert.ok(![firstThread, draftThread].includes(await log().getAttribute('data-conversation-id')), 'a conversation of its own');
-  // Kloof's saved thread and its unsent draft would both be listed: Lighthouse has none.
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.locator('.toast', { hasText: 'No earlier conversations yet.' }).waitFor();
-  assert.equal(await win.locator('.menu [role^="menuitem"]').count(), 0, 'no Kloof conversation or draft is listed');
+  // Kloof's saved thread and its unsent draft would both be listed: Lighthouse has only its own new conversation.
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  const switcher = win.getByRole('dialog', { name: 'Conversations and branches' });
+  await switcher.locator('[role="treeitem"]').first().waitFor();
+  assert.equal(await switcher.locator('[role="treeitem"]').count(), 1, 'no Kloof conversation is listed');
+  assert.equal(await switcher.locator('[role="treeitem"][aria-current="true"]').count(), 1, 'only the one open now');
+  assert.equal(await switcher.locator('[data-unsent-draft]').count(), 0, 'no Kloof draft is listed');
+  await press('Escape');
+  await switcher.waitFor({ state: 'detached' });
 
   step('Lighthouse imports its own hero.jpg and asks about it: the model hears nothing of Kloof');
   const own = await win.evaluate((paths) => window.builder.project.importAssets(paths, 'image'), [lighthousePhoto]);
@@ -426,11 +431,11 @@ try {
   await eventually(async () => assert.deepEqual(await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)), [blue]));
   // Lighthouse's workspace, written as it closed, still holds nothing of Kloof's.
   noKloofIn(workspace(lighthouseDir));
-  await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  const kloofRow = win.locator('.menu [role^="menuitem"]', { hasText: 'Compare the two hero photos' });
+  await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+  const kloofRow = win.locator('.branch-switcher [role="treeitem"]', { hasText: 'Compare the two hero photos' });
   await kloofRow.first().waitFor();
   assert.equal(
-    await win.locator('.menu [role^="menuitem"]', { hasText: LIGHTHOUSE_REQUEST }).count(),
+    await win.locator('.branch-switcher [role="treeitem"], .branch-switcher [data-unsent-draft]', { hasText: LIGHTHOUSE_REQUEST }).count(),
     0,
     'no Lighthouse conversation is listed'
   );

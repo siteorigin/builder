@@ -211,6 +211,8 @@ const ENTRY = [
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   // The app's own question, as the dialog host shows it, and the answer given to it.
   '  confirming: () => getConfirm()?.title ?? null,',
+  // What the question on screen gives focus back to once answered, by its name.
+  "  confirmOpener: () => getConfirm()?.opener?.getAttribute('aria-label') ?? null,",
   '  confirmDetails: () => getConfirm()?.details?.map((d) => d.text) ?? null,',
   '  confirm: (ok) => getConfirm()?.resolve(ok),',
   '  confirms: () => pendingConfirms().length,',
@@ -233,6 +235,9 @@ const ENTRY = [
   '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),',
   // Design Variations as asked for (#5175): the family and the branches it shows first.
   '  designVariations: () => useStore.getState().designVariations,',
+  // Any of the store's fields, set and read as they are (#5430: drafts and what is attached to them).
+  '  patch: (p) => flushSync(() => useStore.setState(p)),',
+  '  state: (k) => useStore.getState()[k],',
   '};'
 ].join('\n');
 
@@ -746,7 +751,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Next, the footer');
     expect(await page.getByRole('button', { name: /^Send/ }).isDisabled()).toBe(false);
     // Other conversations can be read meanwhile; this one is empty, so a new one has nothing to leave behind.
-    expect(await page.getByRole('button', { name: 'Earlier conversations' }).isDisabled()).toBe(false);
+    expect(await page.getByRole('button', { name: /Conversations and branches/ }).isDisabled()).toBe(false);
     expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
     // Answer goes back to the thread that asked, to its question and the answer box; the message written in the other
     // thread stays there.
@@ -1361,6 +1366,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
       expect(await page.evaluate('document.activeElement?.getAttribute("data-branch-action")')).toBe('manage');
       await page.keyboard.press('Tab');
+      expect(await page.evaluate('document.activeElement?.getAttribute("data-branch-action")')).toBe('more');
+      await page.keyboard.press('Tab');
       expect(await tree.count()).toBe(0);
       expect(await page.evaluate('document.activeElement?.hasAttribute("data-conversation-switcher")')).toBe(true);
       // And Shift+Tab from the tree's row.
@@ -1485,6 +1492,338 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.land()');
       await page.waitForFunction("so.shown() === 'c_a'");
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_a']]);
+    });
+
+    describe('one list of every conversation in the head (#5430)', () => {
+      /**
+       * Renders and its family, Solo, and Old: Solo (pinned) and Bold in a section of their own, Renders and Coastal
+       * put in order outside it, Old archived.
+       */
+      const organized = () =>
+        page.evaluate(
+          (l) => {
+            const w = globalThis as unknown as { answers: Record<string, unknown> };
+            w.answers['ai.conversations'] = {
+              active: l[0],
+              list: l,
+              organization: {
+                sections: [{ id: 's_launch', name: 'Launch', ids: ['c_b', 'c_solo'] }],
+                inbox: ['c_r', 'c_a'],
+                pinned: ['c_solo'],
+                archived: ['c_old']
+              },
+              revision: 1
+            };
+          },
+          [...LIST, row('c_old', 'Old', '2026-11-27T00:00:00.000Z')] as object[]
+        );
+
+      it('lists them as the author organized them, in the order Ctrl+Tab steps through, archived ones left out', async () => {
+        await page.evaluate('so.done()');
+        await organized();
+        await trigger().click();
+        const dialog = page.getByRole('dialog', { name: 'Conversations and branches' });
+        const launch = dialog.getByRole('tree', { name: 'Launch' });
+        await launch.waitFor();
+        const others = dialog.getByRole('tree', { name: 'Other conversations' });
+        // Each section under its name, the pinned one first; the rest after them; Old is archived.
+        expect(await launch.locator('[role="treeitem"] .branch-title').allTextContents()).toEqual(['Solo', 'Bold']);
+        expect(await others.locator('[role="treeitem"] .branch-title').allTextContents()).toEqual(['Renders', 'Coastal']);
+        expect(await dialog.locator('[data-branch-row="c_old"]').count()).toBe(0);
+        expect(await dialog.locator('[data-branch-row="c_solo"] [data-branch-pinned]').count()).toBe(1);
+        expect(await dialog.locator('[data-branch-row="c_r"] [data-branch-pinned]').count()).toBe(0);
+        // Bold is in a section apart from Coastal, which it was forked from: it says so, never that Coastal is gone.
+        expect(await dialog.locator('[data-branch-row="c_b"] .branch-relation').innerText()).toBe('Forked from “Coastal” at reply 1');
+        expect(await dialog.locator('[data-branch-row="c_a"] .branch-relation').innerText()).toBe('Forked at reply 2');
+        // When each was last active, for telling ones named alike apart.
+        expect(await dialog.locator('[data-branch-row="c_r"] .branch-when').innerText()).not.toBe('');
+        // The keyboard goes through every section as one list, from the open conversation.
+        await page.waitForFunction(
+          () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+        );
+        await page.keyboard.press('Home');
+        await page.waitForFunction(
+          () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_solo'
+        );
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.waitForFunction(
+          () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+        );
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        // Ctrl+Tab from Renders steps to the next one the switcher lists, Coastal; Ctrl+Shift+Tab to the one before it,
+        // Bold, at the end of the section above (in main's own order it would go round to Old, which is archived).
+        await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), {
+          ...FORK,
+          id: 'c_a',
+          title: 'Coastal'
+        });
+        const message = page.getByRole('textbox', { name: 'Message', exact: true });
+        await message.focus();
+        await page.keyboard.press('Control+Tab');
+        await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_a']]);
+        await page.waitForFunction("so.shown() === 'c_a'");
+        await message.focus();
+        await page.keyboard.press('Control+Shift+Tab');
+        await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_a'], ['c_b']]);
+      });
+
+      it('lists them only once a pin the manager is still saving has been saved', async () => {
+        await page.evaluate('so.done()');
+        await organized();
+        // The pin's save is held on its way to main.
+        await page.evaluate(() => {
+          const w = globalThis as unknown as { answers: Record<string, unknown>; endSave: () => void };
+          w.answers['ai.organizeConversations'] = new Promise(
+            (r) =>
+              (w.endSave = () =>
+                r({
+                  organization: {
+                    sections: [{ id: 's_launch', name: 'Launch', ids: ['c_b', 'c_solo'] }],
+                    inbox: ['c_r', 'c_a'],
+                    pinned: ['c_solo', 'c_r'],
+                    archived: ['c_old']
+                  },
+                  revision: 2
+                }))
+          );
+        });
+        await trigger().click();
+        const dialog = page.getByRole('dialog', { name: 'Conversations and branches' });
+        await dialog.getByRole('tree', { name: 'Launch' }).waitFor();
+        await dialog.getByRole('button', { name: 'Find, rename or delete…' }).click();
+        const manager = page.getByRole('dialog', { name: 'AI conversations' });
+        await manager.getByRole('button', { name: 'Pin “Renders”' }).click();
+        await expect.poll(() => page.evaluate("so.calls('ai.organizeConversations').length")).toBe(1);
+        await manager.locator('.btn', { hasText: 'Close' }).click();
+        await manager.waitFor({ state: 'detached' });
+        // Opened while it saves, the switcher reads nothing yet: what it would read is the order from before the pin.
+        const reads = () =>
+          page.evaluate(
+            () =>
+              (globalThis as unknown as { calls: [string, unknown[]][] }).calls.filter(
+                (c) => c[0] === 'ai.conversations' && JSON.stringify(c[1]) === '[{"design":true}]'
+              ).length
+          );
+        const before = await reads();
+        await trigger().click();
+        await dialog.getByText('Listing conversations…').waitFor();
+        await page.waitForTimeout(300);
+        expect(await reads()).toBe(before);
+        await page.evaluate('endSave()');
+        await dialog.getByRole('tree', { name: 'Launch' }).waitFor();
+        expect(await reads()).toBe(before + 1);
+      });
+
+      it('takes a key pressed while main reads what Clear history loses as its safe answer, and clears nothing', async () => {
+        await page.evaluate('so.done()');
+        await listed(LIST);
+        // Main is still reading which designs would go (#5429).
+        await page.evaluate(() => {
+          const w = globalThis as unknown as { answers: Record<string, unknown>; endRead: () => void };
+          w.answers['ai.designsLost'] = new Promise((r) => (w.endRead = () => r(['c_a'])));
+        });
+        const ask = async () => {
+          await trigger().click();
+          await page.getByRole('button', { name: 'More actions' }).click();
+          await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+        };
+        await ask();
+        await expect.poll(() => page.evaluate("so.calls('ai.designsLost').length")).toBe(1);
+        // Keys elsewhere go on as pressed meanwhile.
+        const message = page.getByRole('textbox', { name: 'Message', exact: true });
+        await message.focus();
+        await page.keyboard.type('a b');
+        expect(await page.evaluate("so.draft('c_r')")).toBe('a b');
+        await message.fill('');
+        // Enter on the switcher's title, where the menu leaves the keyboard, before the question is up: the switcher
+        // stays shut, and once main has answered, nothing is asked and nothing cleared.
+        await trigger().focus();
+        await page.keyboard.press('Enter');
+        const switcher = page.getByRole('dialog', { name: 'Conversations and branches' });
+        expect(await switcher.count()).toBe(0);
+        await page.evaluate('endRead()');
+        await page.waitForTimeout(200);
+        expect(await page.evaluate('so.confirming()')).toBeNull();
+        expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+        // Chosen again, it asks; and Enter goes back to opening the switcher.
+        await page.evaluate("window.answers['ai.designsLost'] = []");
+        await ask();
+        await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");
+        await page.evaluate('so.confirm(false)');
+        await page.waitForFunction('so.confirming() === null');
+        await trigger().focus();
+        await page.keyboard.press('Enter');
+        await switcher.waitFor();
+      });
+
+      it('offers a message left unsent in a new conversation back, with what is attached to it', async () => {
+        await page.evaluate('so.done()');
+        await listed(LIST);
+        // c_lost and c_pic were new conversations left before anything was sent; Renders' own draft stays in Renders.
+        // c_lost has one of each kind of attachment, and a model picked for it.
+        const shot = {
+          id: 's_abcdefgh',
+          mediaType: 'image/png',
+          width: 40,
+          height: 30,
+          viewport: { width: 1280, height: 800, breakpoint: 'desktop' },
+          region: { x: 0, y: 0, width: 40, height: 30 },
+          capturedAt: '2026-11-24T00:00:00.000Z'
+        };
+        const notes = { id: 'tf_notes', name: 'notes.txt', text: 'Open nine to five' };
+        const card = { definitionId: 'c_card', label: 'Card' };
+        const pick = { provider: 'local', id: 'test-model' };
+        await page.evaluate(
+          (a) =>
+            (globalThis as unknown as { so: { patch(p: object): void } }).so.patch({
+              chatDrafts: { c_r: 'Keep this here', c_lost: 'Write a calmer About page\nWith a photo' },
+              chatImages: { c_lost: ['a_photo'], c_pic: ['a_one', 'a_two'] },
+              chatTextFiles: { c_lost: [a.notes] },
+              chatScreenshots: { c_lost: [a.shot] },
+              chatCopiedComponent: { c_lost: a.card },
+              chatModels: { c_lost: a.pick }
+            }),
+          { shot, notes, card, pick }
+        );
+        const state = (k: string) =>
+          page.evaluate((key) => (globalThis as unknown as { so: { state(k: string): unknown } }).so.state(key), k);
+        await trigger().click();
+        const dialog = page.getByRole('dialog', { name: 'Conversations and branches' });
+        const unsent = dialog.getByRole('group', { name: 'Not sent yet' });
+        await unsent.waitFor();
+        const drafts = unsent.getByRole('button');
+        expect(await drafts.count()).toBe(2);
+        expect(await drafts.nth(0).locator('.branch-title').innerText()).toBe('Write a calmer About page');
+        expect(await drafts.nth(0).locator('.branch-about').innerText()).toBe('Draft with 4 attachments');
+        expect(await drafts.nth(1).locator('.branch-title').innerText()).toBe('Message with 2 attachments');
+        // Picked up, it opens in a new conversation of its own, with everything attached to it and its model, and is no
+        // longer waiting.
+        await drafts.nth(0).click();
+        await page.waitForFunction("so.shown() === 'c_new'");
+        expect(await dialog.count()).toBe(0);
+        expect(await page.evaluate("so.draft('c_new')")).toBe('Write a calmer About page\nWith a photo');
+        expect(await page.evaluate("so.draft('c_lost')")).toBe('');
+        expect(await page.evaluate('so.chatImages()')).toEqual({ c_new: ['a_photo'], c_pic: ['a_one', 'a_two'] });
+        expect(await state('chatTextFiles')).toEqual({ c_new: [notes] });
+        expect(await state('chatScreenshots')).toEqual({ c_new: [shot] });
+        expect(await state('chatCopiedComponent')).toEqual({ c_new: card });
+        expect((await state('chatModels')) as Record<string, unknown>).toMatchObject({ c_new: pick });
+        expect(await page.evaluate("so.draft('c_r')")).toBe('Keep this here');
+        await trigger().click();
+        await unsent.waitFor();
+        expect(await unsent.getByRole('button').count()).toBe(1);
+        // While the history is being cleared, no conversation opens: the draft says why it waits, and stays.
+        await page.evaluate(() => {
+          const w = globalThis as unknown as { answers: Record<string, unknown>; endClear: () => void };
+          w.answers['ai.clearHistory'] = new Promise(
+            (r) => (w.endClear = () => r({ id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }))
+          );
+        });
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+        await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");
+        await page.evaluate('so.confirm(true)');
+        await expect.poll(() => page.evaluate("so.calls('ai.clearHistory').length")).toBe(1);
+        await trigger().click();
+        await unsent.waitFor();
+        const waiting = unsent.getByRole('button');
+        expect(await waiting.getAttribute('aria-disabled')).toBe('true');
+        await waiting.dispatchEvent('click');
+        await expect.poll(() => page.evaluate('so.toasts()')).toContain('The conversation history is being cleared.');
+        expect(await page.evaluate("so.calls('ai.newConversation').length")).toBe(1);
+        expect(await dialog.count()).toBe(1);
+        await page.evaluate('endClear()');
+        await page.waitForFunction("so.shown() === 'c_clear'");
+      });
+
+      it('copies this conversation and clears every one from More actions, each under what it acts on', async () => {
+        await listed(LIST);
+        await trigger().click();
+        await page.getByRole('button', { name: 'More actions' }).click();
+        const menu = page.getByRole('menu', { name: 'More conversation actions' });
+        await menu.waitFor();
+        // The menu is part of the switcher: opening it leaves the switcher open behind it (hidden from a screen reader
+        // while the menu is open, as a menu does to everything else).
+        expect(await page.locator('.branch-switcher').count()).toBe(1);
+        // What each acts on, named over it.
+        const rows = await menu.locator('.menu-label, [role="menuitem"]').allTextContents();
+        expect(rows.map((r) => r.replace(/\.$/, ''))).toEqual([
+          'This conversation',
+          expect.stringMatching(/^Copy chat as Markdown/),
+          'Every conversation in this project',
+          expect.stringMatching(/^Clear history…/)
+        ]);
+        // A request is going: the history waits for it, and says so. Once it ends, the open menu says so at once.
+        const clear = menu.getByRole('menuitem', { name: /Clear history/ });
+        expect(await clear.getAttribute('aria-disabled')).toBe('true');
+        expect(await clear.innerText()).toContain('Available when the AI finishes.');
+        await page.evaluate('so.done()');
+        await expect.poll(() => clear.getAttribute('aria-disabled')).not.toBe('true');
+        expect(await clear.innerText()).not.toContain('Available when the AI finishes.');
+        // Put away, the menu leaves the keyboard on its button in the switcher, which a second Escape puts away.
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached' });
+        const switcher = page.getByRole('dialog', { name: 'Conversations and branches' });
+        expect(await switcher.count()).toBe(1);
+        await page.waitForFunction(
+          () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-action') === 'more'
+        );
+        await page.keyboard.press('Escape');
+        await switcher.waitFor({ state: 'detached' });
+        await trigger().click();
+        // Put away by Tab, the keyboard goes on from its button: back to the stop before it, or out past the end, by the
+        // switcher's title.
+        const focusedOn = (attr: string, value: string) =>
+          page.waitForFunction(
+            ([a, v]) => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute(a) === v,
+            [attr, value]
+          );
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await menu.waitFor();
+        await page.keyboard.press('Shift+Tab');
+        await menu.waitFor({ state: 'detached' });
+        await focusedOn('data-branch-action', 'manage');
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await menu.waitFor();
+        await page.keyboard.press('Tab');
+        await switcher.waitFor({ state: 'detached' });
+        await focusedOn('aria-label', 'Conversations and branches');
+        await trigger().click();
+        // Open read-only here, main would delete nothing: Clear history says why it waits, rather than ask.
+        const readOnly = (on: boolean) =>
+          page.evaluate((o) => {
+            const so = (globalThis as unknown as { so: { patch(p: object): void; state(k: string): object } }).so;
+            so.patch({ snapshot: { ...so.state('snapshot'), readOnly: o } });
+          }, on);
+        await readOnly(true);
+        await page.getByRole('button', { name: 'More actions' }).click();
+        expect(await clear.getAttribute('aria-disabled')).toBe('true');
+        expect(await clear.innerText()).toContain('This project is open read-only here.');
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached' });
+        await readOnly(false);
+        // Otherwise Clear history asks first, with the switcher put away, and clears nothing unless the answer is yes.
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await menu.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+        await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");
+        expect(await page.locator('.branch-switcher').count()).toBe(0);
+        // Answered, it gives the keyboard back to the switcher's title, however long main took to say what goes.
+        expect(await page.evaluate('so.confirmOpener()')).toBe('Conversations and branches');
+        expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+        await page.evaluate('so.confirm(false)');
+        await page.waitForFunction('so.confirming() === null');
+        expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+        await trigger().click();
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await menu.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+        await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");
+        await page.evaluate('so.confirm(true)');
+        await page.waitForFunction("so.shown() === 'c_clear'");
+        // Main could not say which designs would go, so none is named to it.
+        expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([['w', undefined]]);
+      });
     });
   });
 
@@ -2248,7 +2587,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await queue();
       await page.evaluate("so.ended('cancelled')");
       await page.evaluate("so.result({ status: 'cancelled', summary: 'Stopped.' })");
-      await page.getByRole('button', { name: 'Earlier conversations' }).click();
+      await page.getByRole('button', { name: /Conversations and branches/ }).click();
+      await page.getByRole('button', { name: 'More actions' }).click();
       // The bundle leaves the stylesheets out, so the menu is not placed on screen: the item is pressed where it is.
       await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
       await page.waitForFunction('so.confirming() !== null');
@@ -2264,7 +2604,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       const details = () => page.evaluate<string[]>('so.confirmDetails()');
       const ask = async (lost: unknown) => {
         await page.evaluate(`window.answers['ai.designsLost'] = ${JSON.stringify(lost)}`);
-        await page.getByRole('button', { name: 'Earlier conversations' }).click();
+        await page.getByRole('button', { name: /Conversations and branches/ }).click();
+        await page.getByRole('button', { name: 'More actions' }).click();
         // The bundle leaves the stylesheets out, so the menu is not placed on screen: the item is pressed where it is.
         await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
         await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");

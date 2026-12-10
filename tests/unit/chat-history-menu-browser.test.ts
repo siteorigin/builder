@@ -1,6 +1,6 @@
 /**
- * The Recent conversations menu (#1326): the history menu clamps its labels to two lines, which must not flatten a
- * row's reason (the disabled Clear history… while the AI runs) onto its label's line.
+ * The conversation switcher's More actions menu (#1326, #5430): a row's reason (the disabled Clear history… while the
+ * AI runs) sits on its own line under the label, and the menu closes once its button turns read-only.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -24,12 +24,12 @@ const ENTRY = [
   '  const [, setShown] = useState(0);',
   '  window.rerender = () => flushSync(() => setShown((n) => n + 1));',
   '  const rows = [',
-  '    { heading: "Recent conversations" },',
-  '    { label: "Build a custom interactive Svelte 5 Sourdough Formula calculator", hint: "22:02", checked: true, onSelect: () => {} },',
-  '    { separator: true },',
+  '    { heading: "This conversation" },',
+  '    { label: "Copy chat as Markdown", onSelect: () => {} },',
+  '    { heading: "Every conversation in this project" },',
   '    { label: "Clear history…", danger: true, disabled: true, description: "Available when the AI finishes.", onSelect: () => {} }',
   '  ];',
-  '  return h("div", { className: "side-panel-view" }, h("button", { id: "other" }, "Other"), h("div", { id: "zone" }, h("button", { id: "a", ...menu.triggerProps("a"), onClick: (e) => menu.openAt(e.currentTarget, rows, "Conversations") }, "A")), menu.node);',
+  '  return h("div", { className: "side-panel-view" }, h("button", { id: "other" }, "Other"), h("div", { id: "zone" }, h("button", { id: "a", ...menu.triggerProps("a"), onClick: (e) => menu.openAt(e.currentTarget, rows, "More conversation actions", { above: true }) }, "A")), menu.node);',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -68,7 +68,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-describe.skipIf(!browserInstalled)('the Recent conversations menu', { timeout: 30_000 }, () => {
+describe.skipIf(!browserInstalled)('the conversation switcher’s More actions menu', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
   let page: Page;

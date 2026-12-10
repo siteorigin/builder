@@ -183,23 +183,43 @@ await dismiss('Replace your draft?');
 await win.getByRole('textbox', { name: 'Message' }).fill('');
 
 const CLEAR = 'Clear AI conversation history?';
-// Keyboard only: open the menu, choose Clear history, and press Enter straight away. The question must take that
-// Enter on its safe choice, so the history is still there afterwards.
-const history0 = win.getByRole('button', { name: 'Earlier conversations' });
-await history0.focus();
+// Keyboard only: open the conversation switcher's More actions and choose Clear history.
+const switcher0 = win.getByRole('button', { name: /^Conversations and branches/ });
+async function chooseClear() {
+  await switcher0.focus();
+  await win.keyboard.press('Enter');
+  await win.locator('.branch-switcher [role="treeitem"]').first().waitFor();
+  await win.locator('[data-branch-action="more"]').focus();
+  await win.keyboard.press('Enter');
+  await win.locator('.menu [role^="menuitem"]').first().waitFor();
+  await pause(150);
+  await win.keyboard.press('End');
+  await win.keyboard.press('Enter');
+}
+async function historyKept(how) {
+  await question(CLEAR).waitFor({ state: 'detached' });
+  await pause(300);
+  if (!(await win.getByRole('button', { name: 'Edit and try again' }).isVisible())) throw new Error(`${how} cleared the history`);
+  if (await win.locator('.branch-switcher').count()) throw new Error(`${how} reopened the conversation switcher`);
+  const returned = await win.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  if (returned !== 'Conversations and branches') {
+    const at = await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+    throw new Error(`after ${how}, focus returned to ${at}, not the conversation switcher`);
+  }
+}
+// Enter pressed straight away is the question's safe choice, whether or not main has read what it would lose yet.
+await chooseClear();
 await win.keyboard.press('Enter');
-await win.locator('.menu [role^="menuitem"]').first().waitFor();
-await pause(150);
-await win.keyboard.press('End');
+await historyKept('an immediate Enter on Clear history');
+// At a person's pace, the question comes up on its safe choice, and Enter there clears nothing.
+await chooseClear();
+await question(CLEAR).waitFor();
+const safe = await win.evaluate(() => document.activeElement?.textContent?.trim());
+if (safe !== 'Cancel') throw new Error(`Clear history's question opened on "${safe}", not Cancel`);
 await win.keyboard.press('Enter');
-await win.keyboard.press('Enter');
-await question(CLEAR).waitFor({ state: 'detached' });
-await pause(300);
-if (!(await win.getByRole('button', { name: 'Edit and try again' }).isVisible()))
-  throw new Error('an immediate Enter on Clear history cleared the history');
-const returned = await win.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-if (returned !== 'Earlier conversations') throw new Error(`focus returned to "${returned}", not Earlier conversations`);
-await win.getByRole('button', { name: 'Earlier conversations' }).click();
+await historyKept('Enter on the question');
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+await win.getByRole('button', { name: 'More actions' }).click();
 await win.locator('.menu [role^="menuitem"]', { hasText: 'Clear history' }).click();
 await shot('clear-history', CLEAR, 'Cancel');
 await shot('context', CLEAR, 'Cancel', { full: true });
