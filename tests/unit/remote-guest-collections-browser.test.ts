@@ -157,8 +157,8 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       )
     );
   const NOTE = 'Only the host can change collection layouts and settings.';
-  const templates = () =>
-    page.locator('[data-testid^="edit-template-"]').evaluateAll((b: Element[]) => b.map((e) => e.getAttribute('aria-label')));
+  const templates = async () =>
+    Promise.all((await page.locator('[data-testid^="edit-template-"]').all()).map((b) => b.getAttribute('aria-label')));
   const STOREFRONT_NOTE =
     'The storefront’s templates are part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.';
   const CONTENT_NOTE =
