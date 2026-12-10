@@ -46,24 +46,20 @@ export function SizeCompare({ width }: { width: number }) {
     (s) => !!s.templateMode && !!s.snapshot && shownView(s.snapshot.state, s.pageId, s.templateMode)?.route === null
   );
   const target = noEntry ? null : compareTarget(at, opening, url, reload);
-  // The address the frames show: the pane's first at once, each after it once a run of changes settles, so a page
-  // left again at once (an empty layout, then another page) is never loaded on the way.
+  // The address the frames show, once a run of changes settles (the first too), so a page left again at once (an empty
+  // layout, then another page; the page behind a post about to be previewed) is never loaded on the way.
   // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
   // show, and the pane opened meanwhile shows nothing yet: the page the canvas still reports is the one it is leaving.
-  // A page answering an error is shown where the canvas stays on it, ready or not. Even the first load waits for the
-  // effects of the commit that shows the pane, in which the canvas can set off for another page.
+  // A page answering an error is shown where the canvas stays on it, ready or not (the canvas forgets it as it leaves).
   const canvasReady = useStore((s) => s.frameReady);
   const [shown, setShown] = useState<Target | null>(null);
   const targetKey = target?.key ?? null;
   const latest = useRef(target);
   latest.current = target;
-  const first = useRef(true);
   useEffect(() => {
     if (!targetKey) return setShown(null);
     if (!canvasReady && !latest.current?.error) return;
-    const wait = first.current ? 0 : COMPARE_SETTLE_MS;
-    first.current = false;
-    const timer = setTimeout(() => setShown(latest.current), wait);
+    const timer = setTimeout(() => setShown(latest.current), COMPARE_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [targetKey, canvasReady]);
   // Never a page of another opening or server, for as long as the next one takes to settle.

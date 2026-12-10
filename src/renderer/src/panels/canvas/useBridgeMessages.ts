@@ -548,7 +548,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             else recoverRoute(intended.route, s.snapshot!.revision, session);
             // Where the canvas is meanwhile, for Compare sizes (#5380): its own page, answering an error for as long as
             // it does. The page working later is noted again, and loaded again.
-            if (!showsStudio() && !s.definitionMode?.studio) noteCanvasAt(path, p.address, true);
+            // Never while the canvas has asked for somewhere else (a post's address) that this late report is not.
+            const asked = nav.current.request;
+            if (!showsStudio() && !s.definitionMode?.studio && (!asked || samePath(asked.path, path))) noteCanvasAt(path, p.address, true);
             break;
           }
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.

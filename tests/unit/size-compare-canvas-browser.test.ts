@@ -158,10 +158,18 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     const at = { opening: 'w', url: PREVIEW, path: home(), error: false };
     // The page the editor shows, loaded in full as an error page (not served yet, or broken): the canvas stays on it
     // while it tries again, and so do the sizes; the page working later is a new arrival.
-    await send(frame, 'ready', { path: home(), title: 'Error 500', status: 500 });
-    await expect.poll(() => get('canvasAt')).toEqual({ ...at, error: true });
+    await send(frame, 'ready', { path: home(), title: 'Error 500', status: 500, address: `${home()}?v=1` });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: `${home()}?v=1`, error: true });
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await expect.poll(() => get('canvasAt')).toEqual(at);
+    // Left for another page while it answers an error: forgotten at once, so no size loads it on the canvas's way out.
+    await send(frame, 'ready', { path: home(), title: 'Error 500', status: 500 });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, error: true });
+    const other = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
+    await set({ pageId: other.id });
+    await expect.poll(() => get('canvasAt')).toBeNull();
+    await set({ pageId: state.site.homePageId });
+    await send(frame, 'ready', { path: home(), title: 'Home' });
     // A visitor's link to a page the site doesn't have: that is where the canvas is, so the sizes show it too.
     await set({ mode: 'preview' });
     await send(frame, 'navigated', { path: '/gone/', error: true });

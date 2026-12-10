@@ -306,6 +306,9 @@ function labelWidth(text: string): number {
   return labelContext.measureText(text).width;
 }
 
+/** The store's change for the canvas setting off to another page: where it was is forgotten if that answered an error. */
+const leftError = () => (getState().canvasAt?.error ? { canvasAt: null } : {});
+
 export function Canvas() {
   // Each render of the canvas, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
   perfCount('canvas.renders');
@@ -3010,8 +3013,9 @@ export function Canvas() {
     if (!nav.current.request && samePath(path, frameAt.current)) return true;
     // As a page the editor opens: "opening" until the frame says it is there, and a problem reported was about the
     // address it is leaving. The request is the editor's latest, so a page asked for after it (Back to writing)
-    // overtakes it, and its late report is never followed.
-    setState({ frameReady: false });
+    // overtakes it, and its late report is never followed. An error page it leaves is no longer where it is, for Compare
+    // sizes (#5380), which shows such a page whether the canvas is ready or not.
+    setState({ frameReady: false, ...leftError() });
     markTimedOut(false);
     setFrameError(null);
     setRetrying(false);
@@ -3071,8 +3075,8 @@ export function Canvas() {
       if (getState().previewReturn && getState().previewReturn?.pageId !== shown.key) setState({ previewReturn: null });
     }
     // Until the page confirms the navigation, it is "opening", not ready. Focus in the leaving page moves to the
-    // canvas, which stays.
-    setState({ frameReady: false });
+    // canvas, which stays. An error page it leaves is no longer where it is, for Compare sizes (#5380).
+    setState({ frameReady: false, ...leftError() });
     // Any problem reported was about the page that is leaving.
     markTimedOut(false);
     setFrameError(null);
