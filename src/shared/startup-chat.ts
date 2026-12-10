@@ -59,9 +59,9 @@ export interface StartupChatSendRequest {
   text: string;
   model?: StartupChatModelChoice;
   /**
-   * The run that failed with `share`, whose model the author was then told earlier messages answered on this computer
-   * would go to, and agreed. It holds only while that is still the model and the conversation hasn't changed since;
-   * otherwise the send fails with `share` again, before anything is sent.
+   * The run that failed with `share`, whose model the author was then told this conversation's messages answered on this
+   * computer would go to, and agreed. It covers the conversation as it was, for that model, and holds only while that is
+   * still the model and the conversation hasn't changed since; otherwise the send fails with `share` again.
    */
   shareHistory?: string;
 }
@@ -99,9 +99,9 @@ export interface StartupChatModel {
  * - `model`: the model or its provider failed or refused;
  * - `limit`: the model used every step a run may take without answering;
  * - `stopped`: it was stopped before it started, or its provider stopped it;
- * - `share`: the model it would go to (its `model` event) is elsewhere, and earlier messages it would carry were answered
- *   on this computer without having gone to it since: nothing was sent, and once the author agrees the same message
- *   goes again with this run's ID as `shareHistory` (or to a model here).
+ * - `share`: the model it would go to (its `model` event) is elsewhere, and the conversation holds messages answered on
+ *   this computer that the author hasn't agreed may go to it: nothing was sent, and once the author agrees the same
+ *   message goes again with this run's ID as `shareHistory` (or to a model here).
  */
 export type StartupChatErrorCode = 'ai-off' | 'busy' | 'project-open' | 'invalid' | 'unavailable' | 'model' | 'limit' | 'stopped' | 'share';
 

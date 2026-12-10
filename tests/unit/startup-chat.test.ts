@@ -661,7 +661,7 @@ describe('the model a startup chat run goes to', () => {
     expect(await h.ended(await started(h.chat, 'And the fonts?'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
   });
 
-  it('asks again for an exchange a request to that model left out, once one would carry it', async () => {
+  it('asks for the whole conversation, sent or left out, and again for a message answered here since', async () => {
     const answerText = `A studio kit suits it. ${'word '.repeat(700)}`.trim();
     const user = (text: string): CanonicalItem => ({ kind: 'user', text });
     const tools = startupDesignToolDefinitions();
@@ -673,25 +673,52 @@ describe('the model a startup chat run goes to', () => {
         user('Tell me more')
       ]) - base;
     const maxOutputTokens = 1024;
-    // First too small a window for the exchange answered here, then a larger one, for the same model.
+    // Too small a window for the exchange answered here: a request to it leaves that exchange out.
     const narrow = new FakeAdapter([said('Hosted, without it.')], {
       contextWindowTokens: Math.ceil((base + exchange * 0.5 + maxOutputTokens) / 0.75),
       maxOutputTokens
     });
-    const wide = new FakeAdapter([said('never')]);
-    const adapters = [narrow, wide];
-    const h = harness({
-      bundled: { adapter: new FakeAdapter([said(answerText)]), state: 'ready' },
-      open: async (want) => ({ adapter: adapters.shift()!, model: want.model ?? 'm', provider: want.provider })
-    });
+    const other = new FakeAdapter([said('never')]);
+    const o: Parameters<typeof harness>[0] = {
+      bundled: { adapter: new FakeAdapter([said(answerText), said('Answered here.')]), state: 'ready' },
+      open: async (want) => ({ adapter: want.provider === 'openai' ? narrow : other, model: want.model ?? 'm', provider: want.provider })
+    };
+    const h = harness(o);
     await h.ended(await started(h.chat, 'A photography portfolio'));
     h.runtime!.set('warming');
-    // Left out, it isn't sent, so nothing is asked.
-    expect((await h.ended(await started(h.chat, 'Tell me more'))).type).toBe('answer');
+    // Asked, though this request would leave it out: a later one may not.
+    const asked = await started(h.chat, 'Tell me more');
+    expect(await h.ended(asked)).toMatchObject({ type: 'failed', error: { code: 'share' } });
+    expect((await h.ended(await started(h.chat, 'Tell me more', undefined, asked))).type).toBe('answer');
     expect(narrow.requests[0].items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['Tell me more']);
-    // Now it would be: asked, though that model answered the newest exchange.
+    // Another model elsewhere hasn't been agreed to: asked, though only the hosted answer would fit its window.
+    o.recipient = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
     expect(await h.ended(await started(h.chat, 'And more'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
-    expect(wide.requests).toEqual([]);
+    // A message answered here since asks the model agreed to again.
+    o.recipient = undefined;
+    h.runtime!.set('ready');
+    await h.ended(await started(h.chat, 'A private note'));
+    h.runtime!.set('warming');
+    expect(await h.ended(await started(h.chat, 'And more'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
+    expect(narrow.requests).toHaveLength(1);
+    expect(other.requests).toEqual([]);
+  });
+
+  it('names a server on another machine it would go to, and asks again for another one', async () => {
+    const adapter = new FakeAdapter([said('Here.'), said('There.')]);
+    const h = harness({
+      bundled: { adapter, state: 'ready' },
+      open: async (want) => ({ adapter, model: want.model ?? 'qwen', provider: want.provider, localServer: want.localServer ?? undefined })
+    });
+    await h.ended(await started(h.chat, 'A blog'));
+    const first = { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' };
+    const asked = await started(h.chat, 'More', first);
+    const refused = await h.ended(asked);
+    expect(refused).toMatchObject({ type: 'failed', error: { code: 'share', message: expect.stringContaining('10.0.0.5:8080') } });
+    expect((await h.ended(await started(h.chat, 'More', first, asked))).type).toBe('answer');
+    // The same model on another server has not been agreed to.
+    const second = await h.ended(await started(h.chat, 'More', { ...first, localServer: 'http://10.0.0.6:8080/v1' }));
+    expect(second).toMatchObject({ type: 'failed', error: { code: 'share', message: expect.stringContaining('10.0.0.6:8080') } });
   });
 
   it('takes an agreement only for the conversation it was given in', async () => {
@@ -1142,7 +1169,9 @@ describe('the startup chat’s IPC contract', () => {
       { provider: 'local', model: null, auto: true }
     ])
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model }])).toHaveLength(1);
-    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toHaveLength(1);
+    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toEqual([
+      { text: 'A blog', shareHistory: 'run-1' }
+    ]);
     for (const bad of [
       [],
       ['A blog'],

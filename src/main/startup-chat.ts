@@ -23,7 +23,7 @@ import {
   type StartupChatToolStep,
   type StartupChatUserMessage
 } from '@shared/startup-chat';
-import { MAX_REPLAYED_ANSWER } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
 
 /**
@@ -116,8 +116,8 @@ export function createStartupChat(deps: StartupChatDeps) {
   let sequence = 0;
   /** The last run that failed with `share`: the model it named and the conversation as it was. */
   let asked: { runId: string; model: StartupChatModel; messages: StartupChatMessage[] } | null = null;
-  /** Each exchange answered on this computer (by its run) and the models elsewhere it has gone to, with agreement. */
-  const sharedWith = new Map<string, Set<string>>();
+  /** Each model elsewhere the author agreed this conversation may go to, and how many of its messages that covers. */
+  const agreed = new Map<string, number>();
   let counter = 0;
   const newId = deps.newId ?? (() => `startup-${Date.now().toString(36)}-${++counter}`);
 
@@ -250,27 +250,25 @@ export function createStartupChat(deps: StartupChatDeps) {
     const maxOutputTokens = Math.min(caps.maxOutputTokens, MAX_OUTPUT_TOKENS);
     const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
     const current: CanonicalItem = { kind: 'user', text: run.user.text };
-    const history = replayed(tools, room, current, constrained, !!caps.sharedSchemas);
-    // What was answered on this computer leaves it only when the author has been told where, and agreed: to that model,
-    // with the conversation as it was then. An exchange that has gone to this model before asks nothing again; one a
-    // request to it left out (the window was smaller) still does.
+    // A conversation holding messages answered on this computer goes to a model elsewhere only when the author has been
+    // told which, and agreed, for the whole conversation as it was: an answer since may repeat what one before it said,
+    // and a request may carry what one before it left out. A message answered here since asks again.
     const to = modelKey(model);
-    const unshared = model.leavesComputer
-      ? history.answers.filter((a) => !a.model.leavesComputer && !sharedWith.get(a.runId)?.has(to))
-      : [];
-    if (unshared.length) {
-      const agreed = asked && asked.runId === run.share && asked.messages === messages && sameModel(asked.model, model);
-      if (!agreed) {
+    const covered = agreed.get(to) ?? 0;
+    if (model.leavesComputer && messages.some((m, i) => i >= covered && m.role === 'assistant' && !m.model.leavesComputer)) {
+      if (!(asked && asked.runId === run.share && asked.messages === messages && sameModel(asked.model, model))) {
         asked = { runId: run.id, model, messages };
+        const server = remoteServerHost(model.localServer);
+        const where = server ? `${model.label} on ${server}` : model.label;
         return fail(run, {
           code: 'share',
-          message: `Earlier messages in this chat stayed on this computer. Sending this one to ${model.label} sends them there too.`
+          message: `Earlier messages in this chat stayed on this computer. Sending this one to ${where} sends them there too.`
         });
       }
       asked = null;
-      for (const a of unshared) sharedWith.set(a.runId, new Set(sharedWith.get(a.runId)).add(to));
+      agreed.set(to, messages.length);
     }
-    const items: CanonicalItem[] = [...history.items, current];
+    const items: CanonicalItem[] = [...replayed(tools, room, current, constrained, !!caps.sharedSchemas), current];
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
@@ -378,18 +376,10 @@ export function createStartupChat(deps: StartupChatDeps) {
   /**
    * The answered exchanges a run sends again, oldest first: at most REPLAYED_EXCHANGES, and fewer when they would fill
    * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
-   * An answer that recommended designs says which, by ID, so "the second one" can be read. `answers`: the answers of
-   * the exchanges kept, oldest first.
+   * An answer that recommended designs says which, by ID, so "the second one" can be read.
    */
-  function replayed(
-    tools: ToolDefinition[],
-    room: number,
-    current: CanonicalItem,
-    constrained: boolean,
-    shared: boolean
-  ): { items: CanonicalItem[]; answers: StartupChatAssistantMessage[] } {
+  function replayed(tools: ToolDefinition[], room: number, current: CanonicalItem, constrained: boolean, shared: boolean): CanonicalItem[] {
     const pairs: CanonicalItem[][] = [];
-    const answers: StartupChatAssistantMessage[] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
       const answer = messages[i + 1];
@@ -398,12 +388,11 @@ export function createStartupChat(deps: StartupChatDeps) {
         { kind: 'user', text: user.text },
         { kind: 'assistant', text: replayedAnswer(answer), toolCalls: [] }
       ]);
-      answers.push(answer);
     }
     let from = Math.max(0, pairs.length - REPLAYED_EXCHANGES);
     const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...pairs.slice(from).flat(), current], constrained, shared);
     while (from < pairs.length && size() > room) from++;
-    return { items: pairs.slice(from).flat(), answers: answers.slice(from) };
+    return pairs.slice(from).flat();
   }
 
   return {
@@ -441,7 +430,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       }
       messages = [];
       asked = null;
-      sharedWith.clear();
+      agreed.clear();
       // A snapshot of its own, after every one read before it.
       sequence++;
       const now = state();
