@@ -433,7 +433,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
     // Before any other reason, so the theme's older copy is never described as a newer version.
     const placedVersion: unknown = state.themeLock.components[def.id]?.version;
     const installed = release.get(def.id)!;
-    if (typeof placedVersion === 'string' && PACK_VERSION_RE.test(placedVersion) && comparePackVersions(placedVersion, installed.version) > 0) {
+    if (
+      typeof placedVersion === 'string' &&
+      PACK_VERSION_RE.test(placedVersion) &&
+      comparePackVersions(placedVersion, installed.version) > 0
+    ) {
       out.kept.push({
         id: def.id,
         name: def.name,

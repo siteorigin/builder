@@ -136,7 +136,11 @@ export interface ThemeUpdatePreview {
 const json = (v: unknown) => JSON.stringify(v ?? null);
 /** Each variant option's styles, by axis and option: the looks a variant gives, without its labels. */
 const variantStyles = (def: ComponentDefinition) =>
-  json(Object.fromEntries(axesOf(def).map(([axis, a]) => [axis, Object.fromEntries(Object.entries(a.options).map(([id, o]) => [id, o.styles]))])));
+  json(
+    Object.fromEntries(
+      axesOf(def).map(([axis, a]) => [axis, Object.fromEntries(Object.entries(a.options).map(([id, o]) => [id, o.styles]))])
+    )
+  );
 
 /**
  * Whether `next` draws its sections differently from `def`: its code, its design's tree, the UI state that tree reads, or

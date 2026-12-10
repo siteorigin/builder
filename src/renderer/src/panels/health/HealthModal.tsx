@@ -1636,7 +1636,11 @@ export function HealthModal() {
                   // What the update leaves alone says why; what each one changes is listed below.
                   kept.length ? (
                     <Disclosure
-                      label={kept.length === 1 ? `Why ${withTheme(kept[0])} is left as it is` : `Why ${kept.length} components are left as they are`}
+                      label={
+                        kept.length === 1
+                          ? `Why ${withTheme(kept[0])} is left as it is`
+                          : `Why ${kept.length} components are left as they are`
+                      }
                     >
                       {kept.length === 1 ? (
                         // The fold's label names it: what is left is why.

@@ -19,7 +19,9 @@ const quoted = (s: string) => `“${s}”`;
 
 /** "a choice of Filled button or Outlined button", or "6 choices, among them Left, Right and Centre". */
 const choices = (options: string[]) =>
-  options.length > NAMED ? `${options.length} choices, among them ${listOf(options.slice(0, FIRST))}` : `a choice of ${either.format(options)}`;
+  options.length > NAMED
+    ? `${options.length} choices, among them ${listOf(options.slice(0, FIRST))}`
+    : `a choice of ${either.format(options)}`;
 
 function sentence(a: ThemeUpdateAddition): string {
   switch (a.kind) {

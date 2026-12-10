@@ -91,7 +91,9 @@ describe('what an update changes, by the labels the author sees', () => {
     expect(themeUpdatePreview(grid, newer).adds).toEqual([
       { kind: 'field', setting: listSchema.label, label: 'Tone', each: true, options: ['Calm', 'Loud'] }
     ]);
-    expect(themeUpdatePreview(older, newer).adds).toEqual([{ kind: 'options', setting: listSchema.label, field: 'Tone', options: ['Loud'] }]);
+    expect(themeUpdatePreview(older, newer).adds).toEqual([
+      { kind: 'options', setting: listSchema.label, field: 'Tone', options: ['Loud'] }
+    ]);
   });
 
   it('names new options on variants the installed version has', () => {
@@ -154,9 +156,9 @@ describe('the offer', () => {
     };
     registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), later]);
     expect(themeUpdates(s).available.find((u) => u.id === HEADER)?.hash).not.toBe(offer.hash);
-    expect(() =>
-      applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: offer.hash } }])
-    ).toThrow(/has changed in its theme since its update was listed/);
+    expect(() => applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: offer.hash } }])).toThrow(
+      /has changed in its theme since its update was listed/
+    );
     // Without a version named (the assistant, which reads the newer version as it calls), it takes the one there now.
     expect(applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER] }]).results[0].updated).toEqual([HEADER]);
   });
