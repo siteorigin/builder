@@ -361,7 +361,10 @@ describe('Finding in Layers (#4168)', () => {
   const business = () => {
     const s = createStarterState('business', 'Test Studio', false);
     const pageId = s.site.homePageId;
-    return { s, lists: layerLists(s, pageId, { kind: 'page', id: pageId }, null, null, null).flatMap((l) => (l.tree ? [{ ...l, tree: l.tree }] : [])) };
+    return {
+      s,
+      lists: layerLists(s, pageId, { kind: 'page', id: pageId }, null, null, null).flatMap((l) => (l.tree ? [{ ...l, tree: l.tree }] : []))
+    };
   };
 
   it('finds a part of a placement by the words the placement gives it (#5235)', () => {
@@ -402,8 +405,8 @@ describe('Finding in Layers (#4168)', () => {
     const owner = { kind: 'page' as const, id: pageId };
     // The parts found (a placement's own row is found by its heading too, as before).
     const matches = (query: string) =>
-      [...findLayers(s, [{ owner, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [] }], query, 'desktop')!.matches].filter((k) =>
-        k.includes(':part:')
+      [...findLayers(s, [{ owner, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [] }], query, 'desktop')!.matches].filter(
+        (k) => k.includes(':part:')
       );
     // The placement's own value, never the default it replaces.
     expect(matches('autumn clearance')).toEqual([partKey(owner, given.id, 'heading')]);
