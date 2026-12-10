@@ -13,9 +13,11 @@ import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import {
   contentfulRichText,
   htmlRichText,
+  isNotionBlocks,
   isPortableText,
   isStrapiBlocks,
   markdownRichText,
+  notionBlocks,
   plainRichText,
   portableText,
   strapiBlocks,
@@ -276,14 +278,16 @@ export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
 
 /**
  * Formatted text as an entry's text, in the format given or the one it is plainly in, its links read as `read` says:
- * Contentful's document, and Sanity's and Strapi's lists of blocks, are read as what they are whatever the format says.
- * Undefined when it is no text at all. An empty list is text with nothing in it.
+ * Contentful's document, and Notion's, Sanity's and Strapi's lists of blocks, are read as what they are whatever the
+ * format says. Undefined when it is no text at all. An empty list is text with nothing in it.
  */
 export function richTextOf(v: unknown, format: SourceMapping['bodyFormat'], read: LinkRead = { dropped: 0 }): RichText | undefined {
   if (v === undefined || v === null) return undefined;
   if (v && typeof v === 'object' && (v as { nodeType?: unknown }).nodeType === 'document') return contentfulRichText(v, read);
   if (Array.isArray(v)) {
     if (!v.length) return [];
+    // A Notion page's blocks (#5368), as its reader gives them.
+    if (isNotionBlocks(v)) return notionBlocks(v, read);
     // Said to be Portable Text, a list with no words in it (only pictures) is one too.
     if (isPortableText(v, format === 'portabletext')) return portableText(v, read);
     if (isStrapiBlocks(v)) return strapiBlocks(v, read);

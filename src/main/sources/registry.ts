@@ -5,7 +5,7 @@
  * the shape of entries by the source's mapping over the kind's own reading of them (see mapping.ts), or by the
  * author's converter. A source of a kind not here fails its sync with `adapter-unavailable`.
  */
-import type { SourceConfig } from '@shared/types';
+import type { SourceConfig, SourceMapping } from '@shared/types';
 import type { SourceTable } from '@shared/csv-source';
 import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
@@ -37,6 +37,11 @@ export interface ReadContext {
   /** The source's own server, and only it. */
   transport: Transport;
   env: AdapterEnv;
+  /**
+   * The mapping its records are put in shape by, when they are (never a converter's read, nor one the assistant inspects):
+   * a kind may read what only some mappings ask for, such as a Notion page's text (#5368), only when this one does.
+   */
+  mapping?: Readonly<SourceMapping>;
   /**
    * The web as a kind that signs in with nothing reads it (a sheet's file, #4556): every address on the way checked as
    * public. Never given a source's credentials.

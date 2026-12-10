@@ -1,13 +1,15 @@
 /**
  * A Notion data source as a source (#5367): its pages read through Notion's API, page after page by the cursor each
  * reply gives, signed in with an integration's token, and each page's properties put in a shape a mapping reads. The
- * text inside a page (its blocks) is not read here.
+ * text inside a page (its blocks) is read too when the mapping reads it, at `body` (#5368).
  */
-import type { SourceConfig } from '@shared/types';
+import type { SourceConfig, SourceMapping } from '@shared/types';
 import { columnPath } from '@shared/csv-source';
 import { NOTION_VERSION, notionDataSourceId } from '@shared/notion-source';
+import { pathSteps } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
+import { NOTION_TEXT_PARENTS } from './richtext';
 import type { JsonReply } from './transport';
 
 const NOTION = 'https://api.notion.com';
@@ -209,6 +211,29 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** The kinds of property a query reply cuts short (its first 25 references), which say so with `has_more`. */
 const LONG_PROPERTIES = new Set(['title', 'rich_text', 'relation', 'people']);
 
+/**
+ * Whether a mapping reads a page's text (#5368): any path it names (an entry's detail, a field's, where a list's rows
+ * are, a grouping's terms) that starts at `body`. A list's cells are read within its rows, never from the page.
+ */
+export function readsPageText(mapping: Readonly<SourceMapping> | undefined): boolean {
+  if (!mapping) return false;
+  const paths = [
+    ...Object.entries(mapping).flatMap(([k, v]) => (k === 'bodyFormat' || typeof v !== 'string' ? [] : [v])),
+    ...Object.values(mapping.terms ?? {}),
+    ...Object.values(mapping.values ?? {}).map((v) => (typeof v === 'string' ? v : v?.path))
+  ];
+  return paths.some((p) => typeof p === 'string' && pathSteps(p)?.[0] === 'body');
+}
+
+/** How many levels of blocks inside blocks a page's text is read to, its own blocks the first. */
+export const MAX_TEXT_DEPTH = 8;
+/**
+ * The most requests a read that reads its pages' text makes, its query and long properties counted: about a minute at
+ * the pace Notion asks for, within what a Test waits. A page's text needs one at least, so this many pages is too many.
+ */
+export const MAX_TEXT_REQUESTS = 150;
+const TOO_MANY = `reading its pages’ text needs more than ${MAX_TEXT_REQUESTS} requests to Notion, which answers about three a second: take body out of its mapping to sync its pages without their text`;
+
 /** What a page is ordered by: when it was made, then its ID, so pages made together keep one order from sync to sync. */
 const byCreation = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   String(a.createdTime ?? '').localeCompare(String(b.createdTime ?? '')) || String(a.id).localeCompare(String(b.id));
@@ -222,18 +247,25 @@ export const notion: SourceAdapter = {
     }
   },
   headers: (config, secrets) => notionHeaders(config, secrets),
-  async items({ config, secrets, transport, env, signal }) {
+  async items({ config, secrets, transport, env, signal, mapping }) {
     const id = notionDataSourceId(config.dataSourceId ?? '');
     if (!id) throw new AdapterError('invalid', 'its data source ID is not one Notion gives');
     const headers = notionHeaders(config, secrets);
+    const text = readsPageText(mapping);
     let asked = 0;
-    /** One request: the query's first page, a later one, or (`property`) a page's own property read whole. */
+    /**
+     * One request: the query's first page, a later one, or (`property`) part of a page's own property read whole or of
+     * its text, `gone` saying what a 404 to it means.
+     */
     const ask = async (
       url: string,
       init: { method?: 'POST'; body?: string },
       later: boolean,
-      property?: string
+      property?: string,
+      gone?: string
     ): Promise<Record<string, unknown>> => {
+      // Within the most a sync can wait for, said before the request that would go past it.
+      if (text && asked >= MAX_TEXT_REQUESTS) throw new AdapterError('too-large', TOO_MANY);
       if (asked++) await pause(PACE_MS, signal);
       let r: JsonReply;
       try {
@@ -243,8 +275,10 @@ export const notion: SourceAdapter = {
         if (e instanceof AdapterError && (e as { status?: unknown }).status === 404)
           throw new AdapterError(
             'failed',
-            property !== undefined
-              ? `Notion stopped finding a page’s ${property} part way through the read: sync again`
+            gone !== undefined
+              ? gone
+              : property !== undefined
+                ? `Notion stopped finding a page’s ${property} part way through the read: sync again`
               : later
                 ? 'Notion stopped finding the data source part way through the read: check it is still there and the integration is still connected to it, then sync again'
                 : NOT_FOUND
@@ -324,6 +358,58 @@ export const notion: SourceAdapter = {
       }
       return { ...p, [type]: items, has_more: false };
     };
+    /**
+     * The blocks inside a page or block (#5368), page after page, each block of a kind whose children are part of the
+     * text given them under its own details (`block.toggle.children`), read in turn: a synced copy's from the block it
+     * copies. A block more than MAX_TEXT_DEPTH levels down that holds more fails the read, as does any request for them
+     * that fails, rather than leave part of a page's text out. `within` is the blocks it is inside, so a synced copy that
+     * leads back to one of them is said rather than read without end.
+     */
+    const blocksIn = async (id: string, depth: number, within: ReadonlySet<string>, gone: string): Promise<Record<string, unknown>[]> => {
+      if (within.has(id)) throw new AdapterError('invalid', 'a page’s text holds a synced block that copies itself');
+      const inside = new Set(within).add(id);
+      const blocks: Record<string, unknown>[] = [];
+      await each(
+        (cursor) => {
+          const u = new URL(`${base(env)}/v1/blocks/${encodeURIComponent(id)}/children`);
+          u.searchParams.set('page_size', String(PAGE_SIZE));
+          if (cursor !== null) u.searchParams.set('start_cursor', cursor);
+          return ask(u.href, {}, true, 'text', gone);
+        },
+        (results) => {
+          for (const x of results) {
+            if (!isPlain(x) || x.object !== 'block' || typeof x.id !== 'string' || !x.id || typeof x.type !== 'string')
+              throw new AdapterError('invalid', 'Notion sent a block of a page’s text in a shape that cannot be read');
+            if (x.in_trash === true || x.archived === true) continue;
+            blocks.push(x);
+          }
+        }
+      );
+      for (const b of blocks) {
+        const type = b.type as string;
+        if (!NOTION_TEXT_PARENTS.has(type)) continue;
+        const own = isPlain(b[type]) ? (b[type] as Record<string, unknown>) : {};
+        // A synced copy holds the blocks of the one it copies, read from it.
+        const from = type === 'synced_block' && isPlain(own.synced_from) ? own.synced_from.block_id : undefined;
+        if (from !== undefined && (typeof from !== 'string' || !from))
+          throw new AdapterError('invalid', 'Notion sent a synced block of a page’s text that names no block it copies');
+        if (b.has_children !== true && from === undefined) continue;
+        if (depth + 1 >= MAX_TEXT_DEPTH)
+          throw new AdapterError('too-large', `a page’s text has blocks inside blocks more than ${MAX_TEXT_DEPTH} levels deep`);
+        b[type] = {
+          ...own,
+          children: await blocksIn(
+            from ?? (b.id as string),
+            depth + 1,
+            inside,
+            from !== undefined
+              ? 'Notion would not give the blocks a synced block on a page copies: connect the integration to the page they are on, then sync again'
+              : gone
+          )
+        };
+      }
+      return blocks;
+    };
     const pages: Record<string, unknown>[] = [];
     await each(
       (cursor) =>
@@ -353,6 +439,8 @@ export const notion: SourceAdapter = {
         if (pages.length > MAX_RECORDS) throw new AdapterError('too-large', `it has more than ${MAX_RECORDS} records`);
       }
     );
+    // Each page's text takes a request at least: too many pages are said before any is read.
+    if (text && asked + pages.length > MAX_TEXT_REQUESTS) throw new AdapterError('too-large', TOO_MANY);
     const out: Record<string, unknown>[] = [];
     for (const page of pages) {
       // Read whole before the page is read, so no value a sync keeps is ever the first part of one.
@@ -361,7 +449,16 @@ export const notion: SourceAdapter = {
         for (const [name, p] of Object.entries(properties))
           if (isPlain(p) && p.has_more === true && LONG_PROPERTIES.has(String(p.type)) && typeof p.id === 'string')
             properties[name] = await whole(page.id, p, name);
-      out.push(notionView(page));
+      const view = notionView(page);
+      // Its text whole, or the read fails: an entry is never written over with part of it.
+      if (text)
+        view.body = await blocksIn(
+          String(view.id),
+          0,
+          new Set(),
+          'Notion stopped finding a page’s text part way through the read: check it is still there, then sync again'
+        );
+      out.push(view);
     }
     return out.sort(byCreation);
   }

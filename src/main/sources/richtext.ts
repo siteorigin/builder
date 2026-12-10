@@ -5,7 +5,7 @@
  * whose address cannot be kept keeps its words, and is counted so the author is told (LinkRead).
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
-import { cleanBlocks, cleanSpans, isTelephone } from '@shared/richtext';
+import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '../posts-import/html';
 import { markdownToHtml } from '@shared/markdown-html';
 import { TEXT_IMAGE } from './protocol';
@@ -466,4 +466,154 @@ export function strapiBlocks(value: unknown, read: LinkRead = { dropped: 0 }): R
     }
   }
   return cleanBlocks(blocks);
+}
+
+type NotionBlock = { object?: unknown; id?: unknown; type?: unknown; in_trash?: unknown; [kind: string]: unknown };
+type NotionText = {
+  type?: unknown;
+  plain_text?: unknown;
+  href?: unknown;
+  text?: { content?: unknown; link?: { url?: unknown } | null };
+  mention?: { type?: unknown };
+  annotations?: { bold?: unknown; italic?: unknown; code?: unknown };
+};
+
+/** Notion's headings as an article's: its first is under the entry's own title, as every source's is. */
+const NOTION_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { heading_1: 'h2', heading_2: 'h2', heading_3: 'h3', heading_4: 'h4' };
+const NOTION_LIST_ITEMS: Record<string, 'ul' | 'ol'> = { bulleted_list_item: 'ul', numbered_list_item: 'ol', to_do: 'ul' };
+
+/**
+ * The kinds of Notion block whose children are part of a page's text (#5368): the blocks inside a list item, a toggle,
+ * a callout, a quote, a heading that folds, a paragraph indented under another, a column, or a synced block. The
+ * Notion reader asks for these blocks' children and no others: a page or database inside a page is a page of its own,
+ * and a table's rows, a picture or a file are not read into an entry's text yet.
+ */
+export const NOTION_TEXT_PARENTS: ReadonlySet<string> = new Set([
+  'paragraph',
+  ...Object.keys(NOTION_HEADINGS),
+  ...Object.keys(NOTION_LIST_ITEMS),
+  'quote',
+  'toggle',
+  'callout',
+  'column_list',
+  'column',
+  'synced_block'
+]);
+
+/** Whether a value is a Notion page's blocks, as the Notion reader gives them: a list of objects Notion calls blocks. */
+export const isNotionBlocks = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every(
+    (b) =>
+      !!b && typeof b === 'object' && !Array.isArray(b) && (b as NotionBlock).object === 'block' && typeof (b as NotionBlock).type === 'string'
+  );
+
+/** A Notion block's own details (`block.paragraph`, `block.quote`…), or none. */
+const notionOwn = (b: NotionBlock): Record<string, unknown> => {
+  const own = typeof b.type === 'string' ? b[b.type] : undefined;
+  return own && typeof own === 'object' && !Array.isArray(own) ? (own as Record<string, unknown>) : {};
+};
+
+/** The blocks inside a Notion block, as the reader put them under its own details (`block.toggle.children`). */
+const notionChildren = (b: NotionBlock): unknown[] => {
+  const kids = notionOwn(b).children;
+  return Array.isArray(kids) ? kids : [];
+};
+
+/**
+ * The runs of a Notion rich text list, bold, italic, code and web links kept. A mention of a page or database of the
+ * workspace keeps its words, not its link (an address in Notion the site's readers cannot open), and is counted, as is
+ * a link whose address cannot be kept (one to another page of the workspace, written "/<id>"): once for each run of
+ * text one after another that it marks.
+ */
+function notionSpans(v: unknown, read: LinkRead): RichSpan[] {
+  if (!Array.isArray(v)) return [];
+  const out: RichSpan[] = [];
+  let dropping: string | undefined;
+  for (const t of v as NotionText[]) {
+    if (!t || typeof t !== 'object') continue;
+    const text = typeof t.plain_text === 'string' ? t.plain_text : typeof t.text?.content === 'string' ? t.text.content : '';
+    if (!text) continue;
+    const mention = t.type === 'mention' && t.mention && typeof t.mention === 'object' ? t.mention.type : undefined;
+    const href = t.type === 'text' && t.text?.link && typeof t.text.link.url === 'string' ? t.text.link.url : t.href;
+    let link: LinkValue | undefined;
+    let dropped: string | undefined;
+    if (mention === 'page' || mention === 'database') dropped = typeof href === 'string' ? href : `${mention}:${text}`;
+    else if (typeof href === 'string' && href) {
+      const own = externalLink(href, false, read.base);
+      if (own) link = own;
+      else dropped = href;
+    }
+    if (dropped !== undefined && dropped !== dropping) read.dropped++;
+    dropping = dropped;
+    const a = t.annotations && typeof t.annotations === 'object' ? t.annotations : {};
+    out.push({
+      text,
+      ...(a.bold === true ? { strong: true } : {}),
+      ...(a.italic === true ? { em: true } : {}),
+      ...(a.code === true ? { code: true } : {}),
+      ...(link ? { link } : {})
+    });
+  }
+  return out;
+}
+
+/**
+ * Notion blocks as an entry's blocks, in the order they are read: `listDepth` is how deep a list item among them sits,
+ * one deeper than the item they are inside.
+ */
+function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: RichBlock[], level: number) {
+  if (level > MAX_DEPTH) return;
+  for (const b of blocks as NotionBlock[]) {
+    if (!b || typeof b !== 'object' || b.object !== 'block' || typeof b.type !== 'string' || b.in_trash === true) continue;
+    const type = b.type;
+    const own = notionOwn(b);
+    const kids = notionChildren(b);
+    if (Object.hasOwn(NOTION_LIST_ITEMS, type)) {
+      // A to-do says whether it is done in words: a list of the site's has no boxes to tick.
+      const spans = [...(type === 'to_do' ? [{ text: own.checked === true ? '☑ ' : '☐ ' }] : []), ...notionSpans(own.rich_text, read)];
+      // Paragraphs written under an item before anything else are more of its words, each on a line of its own.
+      let i = 0;
+      for (; i < kids.length; i++) {
+        const k = kids[i] as NotionBlock;
+        if (!k || typeof k !== 'object' || k.type !== 'paragraph' || notionChildren(k).length) break;
+        const more = notionSpans(notionOwn(k).rich_text, read);
+        if (more.length) spans.push({ text: '\n' }, ...more);
+      }
+      out.push({ type: NOTION_LIST_ITEMS[type], items: [spans], ...(listDepth ? { depth: listDepth } : {}) });
+      // A list inside the item is one level deeper; anything else inside it follows it, in order.
+      notionWalk(kids.slice(i), Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, level + 1);
+      continue;
+    }
+    if (Object.hasOwn(NOTION_HEADINGS, type)) out.push({ type: NOTION_HEADINGS[type], spans: notionSpans(own.rich_text, read) });
+    else if (type === 'paragraph' || type === 'toggle' || type === 'callout') out.push({ type: 'p', spans: notionSpans(own.rich_text, read) });
+    else if (type === 'quote') out.push({ type: 'blockquote', spans: notionSpans(own.rich_text, read) });
+    else if (type === 'code') {
+      // Its text exactly as written, one unmarked run: a block of code has no bold in it.
+      const text = (Array.isArray(own.rich_text) ? (own.rich_text as NotionText[]) : [])
+        .map((t) => (t && typeof t.plain_text === 'string' ? t.plain_text : ''))
+        .join('');
+      if (text) out.push({ type: 'pre', spans: [{ text }], ...(typeof own.language === 'string' ? { lang: own.language } : {}) });
+      continue;
+    } else if (type === 'divider') {
+      out.push({ type: 'hr' });
+      continue;
+    } else if (type !== 'column_list' && type !== 'column' && type !== 'synced_block') continue;
+    // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a column's blocks.
+    notionWalk(kids, 0, read, out, level + 1);
+  }
+}
+
+/**
+ * A Notion page's blocks (#5368), as the Notion reader gives them with each block's children under its own details,
+ * as an entry's text: paragraphs, headings, quotes, lists with the lists inside them, to-dos, toggles and callouts by
+ * their words, blocks of code, dividers, and bold, italic, code and web links. Pictures, files, tables, equations,
+ * embeds and pages inside the page are left out.
+ */
+export function notionBlocks(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
+  if (!Array.isArray(value)) return [];
+  const blocks: RichBlock[] = [];
+  notionWalk(value, 0, read, blocks, 0);
+  return cleanBlocks(mergeListItems(blocks));
 }
