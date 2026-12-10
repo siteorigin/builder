@@ -192,10 +192,13 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
   }
   const set = (key: string, value: unknown) =>
     page.evaluate(([key, value]) => ((globalThis as unknown as Record<string, unknown>)[key] = value), [key, value] as const);
-  /** The New post form (or New `noun`), opened from the panel's head (an empty collection's own button), with `title` typed in it. */
+  /**
+   * The New post form (or New `noun`), opened from the panel's head, or an empty collection's own button in the main
+   * list (#5230), with `title` typed in it.
+   */
   async function typeTitle(title: string, noun = 'post') {
     await page
-      .locator('#panel')
+      .locator('#panel, #writer .entry-list-empty')
       .getByRole('button', { name: new RegExp(`^(New|Add the first|Write the first) ${noun}$`) })
       .click();
     const field = page.getByLabel(`New ${noun} title`);
@@ -571,7 +574,8 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.keyboard.press('Escape');
     await page.locator('#writer [data-starter="posts"]').waitFor();
     expect(await so<string | null>('focusedButton')).toContain('Custom collection…');
-    // Activating a starter via keyboard creates the collection, selects it, and hands focus to the sidebar's first-entry action.
+    // Activating a starter via keyboard creates the collection, selects it, and hands focus to its first-entry action, in
+    // the main list, which owns an empty collection's actions (#5230).
     await page.locator('#writer [data-starter="posts"]').focus();
     await page.keyboard.press('Enter');
     await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['posts']);

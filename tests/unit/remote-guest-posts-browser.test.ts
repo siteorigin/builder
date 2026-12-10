@@ -393,8 +393,9 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
   it('offers a copy editor the first post of an empty blog', async () => {
     const empty = applyOperations(createStarterState('blank', 'Acme', false), [{ type: 'collection.create', collectionId: 'posts' }]).state;
     await load('copy-editor', 'en_none01', false, empty, 1280, '.post-writer .entry-list-empty');
-    expect(await page.locator('.posts-empty').getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
-    // The main pane's empty list offers it too, in the same words.
+    // The main pane's empty list offers it, and the sidebar keeps a quiet status rather than offering it again (#5230).
+    expect(await page.locator('.posts-empty').count()).toBe(0);
+    expect(await page.locator('.posts-panel .posts-note').innerText()).toBe('No posts yet.');
     expect(await page.locator('.post-writer .entry-list-empty').innerText()).toContain('No posts yet');
     expect(await page.locator('.post-writer .entry-list-empty').getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
   });

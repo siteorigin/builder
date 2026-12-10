@@ -142,6 +142,12 @@ export const firstEntryLabel = (collection: Collection) =>
 export const emptyNeedsFields = (collection: Collection, canAdd: boolean, fromSource: boolean) =>
   canAdd && !fromSource && !isArticleCollection(collection) && Object.keys(collection.settings.fields ?? {}).length === 0;
 
+/**
+ * An empty collection's own actions in the main list, while it can take focus: never a new entry's form shown there
+ * (another collection's, too), nor the list while the writer is inert (an entry opening).
+ */
+export const EMPTY_LIST_ACTIONS = '.post-writer .post-hold:not([inert]) .entry-list-empty > .btn:not(:disabled)';
+
 /** What an empty collection that has no fields yet says about them. */
 export const NO_FIELDS_NOTE = 'Its entries are made of fields, and it has none yet. Add the fields first, or start with a title alone.';
 
