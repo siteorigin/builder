@@ -11,7 +11,7 @@ import { shownOnceSlots, slotDecl } from '@engine/slots';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
 import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from '@shared/insert-search';
+import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchedAs, type InsertSpec } from '@shared/insert-search';
 import { placedSlot, refLabel, treeFor, withoutSlot } from '@shared/model';
 
 /** Which side of its node a + sits on: above or below a section of the page, or inside a container. */
@@ -205,6 +205,9 @@ export interface QuickItem {
   name: string;
   /** What search reads: the name, then its description, tags and kind. */
   hay: string;
+  /** Its tags, and its category's name, which search ranks ahead of the rest of `hay` (see searchItems). */
+  keys?: string;
+  category?: string;
   /** Its group, the heading it is listed under: "Sections", "Column layouts", "Basic elements", "Blocks", "Your components". */
   group: string;
   spec: InsertSpec;
@@ -233,6 +236,7 @@ function basicItems(): QuickItem[] {
     kind: 'element',
     name: b.name,
     hay: basicHay(b),
+    ...searchedAs(b.tags),
     group: b.layout ? 'Column layouts' : 'Basic elements',
     spec: basicSpec(b),
     icon: b.icon
@@ -265,6 +269,7 @@ function themeItems(state: ProjectState, role: InsertRole | null, only?: readonl
         kind: block ? 'block' : 'section',
         name: e.name,
         hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} ${block ? 'block' : 'section'}`.toLowerCase(),
+        ...searchedAs(e.tags, CATEGORY_LABELS[e.category] ?? e.category),
         group: block ? 'Blocks' : 'Sections',
         spec: { componentId: e.componentId },
         icon: e.icon

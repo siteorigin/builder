@@ -254,6 +254,64 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await expect.poll(() => codeRow().count()).toBe(0);
   });
 
+  it('offers a Shop section first for "shop", and adds the highlighted result from a click on the line naming it, as Enter does (#5303)', async () => {
+    await show();
+    await search().fill('shop');
+    const first = panel().locator('[role="option"]').first();
+    await expect.poll(() => first.getAttribute('aria-selected')).toBe('true');
+    expect(await first.innerText()).not.toMatch(/Schedule|Map/);
+    const key = (await first.getAttribute('data-key'))!;
+    const componentId = key.replace(/^s:(?:[^:]+:)?/, '');
+    expect(componentId).toMatch(/^shop\./);
+    const name = (await first.getAttribute('aria-label')) ?? (await first.innerText());
+    const strip = panel().locator('.insert-where-next');
+    await expect.poll(() => strip.getAttribute('class')).toContain('go');
+    // A button named for what it adds and where, out of the tab order: Enter in search is the keyboard's way.
+    expect(await strip.evaluate((el) => (el as unknown as { tagName: string }).tagName)).toBe('BUTTON');
+    expect(await strip.getAttribute('tabindex')).toBe('-1');
+    const label = (await strip.getAttribute('aria-label'))!;
+    expect(label).toMatch(/^Add /);
+    expect(name.toLowerCase()).toContain(
+      label
+        .slice(4)
+        .split(/ (?:at|in|after|before|into|on) /)[0]
+        .toLowerCase()
+    );
+    expect(label).not.toContain(' goes ');
+    // The name says what the strip shows: the result, and where it goes ("Add Product grid at the end of Home").
+    const squash = (t: string) => t.replace(/[\s↵]+/g, '').toLowerCase();
+    expect(squash(label)).toBe(squash(`Add ${await strip.innerText()}`));
+    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
+    // Scrolled out of view, the highlighted result is shown first, as Enter shows it, and the next click adds it.
+    await page.evaluate(`(() => {
+      const body = document.querySelector('#dock-panel-insert .insert-body');
+      body.style.height = '120px';
+      body.style.overflow = 'auto';
+      body.scrollTop = body.scrollHeight;
+    })()`);
+    const outOfView = `(() => {
+      const row = document.querySelector('#dock-panel-insert [role="option"]');
+      const body = document.querySelector('#dock-panel-insert .insert-body').getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return box.top < body.top - 1 || box.bottom > body.bottom + 1;
+    })()`;
+    expect(await page.evaluate(outOfView)).toBe(true);
+    await strip.click();
+    await expect.poll(() => page.evaluate(outOfView)).toBe(false);
+    expect(await sent()).toEqual([]);
+    await strip.click();
+    await expect.poll(sent).toEqual([expect.objectContaining({ type: 'node.insert', componentId })]);
+    // The cursor stays in search, so typing carries on.
+    expect(
+      await search().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+    ).toBe(true);
+    // Nothing to add, nothing to click: a search with no results leaves the line inert.
+    await search().fill('zzzz-nothing');
+    await expect.poll(() => strip.getAttribute('class')).not.toContain('go');
+    await strip.dispatchEvent('click');
+    expect(await sent()).toHaveLength(1);
+  });
+
   // A narrow sidebar (#5226): two-up section tiles left a name 66-74px, so "Testimonials" broke to "Testimonial / s" and
   // "Page introduction" to "Page / introduc-…". Section tiles list one to a row there, as element tiles do.
   describe('in a narrow sidebar (#5226)', () => {

@@ -69,7 +69,7 @@ import {
   type InsertAt,
   type InsertRole
 } from '@shared/insert-at';
-import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
+import { BASICS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 import {
   ALL_VIEW,
   foreignRootRefusal,
@@ -445,6 +445,10 @@ interface Item {
   name: string;
   description: string;
   hay: string;
+  /** What search ranks ahead of the rest of `hay`: a section's tags, an element's tags (see searchItems). */
+  keys?: string;
+  /** A section's category name, which search ranks ahead of its tags. */
+  category?: string;
   group: string;
   spec: InsertSpec;
   /** A section's (or block's) thumbnail, drawn when its theme pack was built. */
@@ -1640,6 +1644,7 @@ export function InsertPanel() {
           name: p.name,
           description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
           hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
+          ...searchedAs(p.tags ?? [], CATEGORY_LABELS[p.category] ?? p.category),
           group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
           spec: { componentId: shown },
           pattern: { packId: o.pack.id, id: p.id },
@@ -1653,6 +1658,7 @@ export function InsertPanel() {
     name: b.name,
     description: '',
     hay: basicHay(b),
+    ...searchedAs(b.tags),
     group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
     spec: basicSpec(b),
     icon: b.icon
@@ -1809,6 +1815,18 @@ export function InsertPanel() {
   const codeActive = offersCode && at === results.length;
   const current = codeActive ? undefined : results[at];
   const writeCode = () => setState({ modal: { kind: 'new-code' } });
+  // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
+  // code editor for New code component.
+  const addAimed = () => (current ? void add(current) : writeCode());
+  // Scrolled out of view, the highlighted result is shown first rather than added unseen: true when it was.
+  const revealAimed = () => {
+    const row = document.getElementById(`${id}-r${at}`);
+    const box = row?.getBoundingClientRect();
+    const view = bodyRef.current?.getBoundingClientRect();
+    if (!row || !box || !view || (box.top >= view.top - 1 && box.bottom <= view.bottom + 1)) return false;
+    row.scrollIntoView({ block: 'nearest' });
+    return true;
+  };
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
   const elementAt = insertionPoint('element', selection, snap, undefined, slotTarget);
@@ -1997,17 +2015,8 @@ export function InsertPanel() {
       setQ('');
     } else if (e.key === 'Enter' && total) {
       e.preventDefault();
-      // Scrolled out of view, the highlighted result is shown first rather than added unseen.
-      const row = document.getElementById(`${id}-r${at}`);
-      const box = row?.getBoundingClientRect();
-      const view = bodyRef.current?.getBoundingClientRect();
-      if (row && box && view && (box.top < view.top - 1 || box.bottom > view.bottom + 1)) {
-        row.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      if (e.repeat) return;
-      if (current) void add(current);
-      else writeCode();
+      if (revealAimed() || e.repeat) return;
+      addAimed();
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
@@ -2555,6 +2564,10 @@ export function InsertPanel() {
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
   const aimTo = aimItem ? whereOf(aimItem) : null;
+  // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there,
+  // nor under a confirmation, where the strip names only the next place.
+  const aimed = !!query && !next && (codeActive || (!!current && !refusalOf(current) && !!aimTo));
+  const NextLine = aimed ? 'button' : 'div';
   const line: Line =
     query && !total
       ? { verb: '' }
@@ -3064,7 +3077,25 @@ export function InsertPanel() {
             )}
           </div>
         )}
-        <div className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}`}>
+        {/* While searching, the strip names the highlighted result and where it goes: a button that adds it there, as Enter
+            does (#5303), first showing it when it is scrolled out of view. Out of the tab order, since Enter in search is the keyboard's way, and pressing it keeps the cursor
+            in search, so typing carries on. */}
+        <NextLine
+          className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}${aimed ? ' go' : ''}`}
+          {...(aimed
+            ? {
+                type: 'button',
+                tabIndex: -1,
+                'aria-label':
+                  codeActive || !aimItem || !aimTo
+                    ? 'Open the code editor for a new component'
+                    : `Add ${fullName(aimItem)} ${aimTo.lead} ${placeText(aimTo)}`,
+                onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+                // As Enter does: a result scrolled out of view is shown first, and the next click adds it.
+                onClick: () => revealAimed() || addAimed()
+              }
+            : {})}
+        >
           {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
             <span className={`txt${next || line.name ? ' split' : ''}`}>
@@ -3076,7 +3107,7 @@ export function InsertPanel() {
               <kbd className="kbd">↵</kbd>
             </Tooltip>
           )}
-        </div>
+        </NextLine>
       </div>
       <p className="sr-only" role="status">
         {found}

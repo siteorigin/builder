@@ -4,6 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { insertOps } from '@shared/insert-at';
+import { searchItems } from '@shared/insert-search';
 import { addPoints, fitting, offeredAt, pointLabel, quickItems, resolvePoint } from '../../src/renderer/src/lib/inline-insert';
 import { installSection } from './fixtures/inline-insert-designs';
 
@@ -551,6 +552,14 @@ describe('what each Add button offers', () => {
     expect(items.filter((it) => it.kind === 'component').map((it) => it.spec.definitionId)).toEqual([p.bandDef]);
     expect(items.some((it) => it.kind === 'element')).toBe(false);
     expect(items.findIndex((it) => it.kind === 'component')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'section'));
+  });
+
+  it('offers a Shop section first for "shop", ahead of the sections that only mention a shop (#5303)', () => {
+    const found = searchItems(quickItems(page().state, 'section'), 'shop');
+    expect(found[0].spec.componentId).toMatch(/^shop\./);
+    expect(found.map((it) => it.name).indexOf('Map')).toBeGreaterThan(
+      found.findLastIndex((it) => it.spec.componentId?.startsWith('shop.'))
+    );
   });
 
   it('inside a container: the basic elements, the theme’s blocks, then the project’s inner components', () => {

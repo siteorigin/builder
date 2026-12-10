@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
-import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
+import { BASICS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 
 /** What the Insert panel searches: every section of the starter theme (as it reads them), then the basic elements. */
 const offered = () => [
   ...catalogueEntries('foundation').map((e) => ({
     name: e.name,
     hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} section`.toLowerCase(),
+    ...searchedAs(e.tags, CATEGORY_LABELS[e.category] ?? e.category),
+    categoryId: e.category,
     spec: { componentId: e.componentId }
   })),
-  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), spec: basicSpec(b) }))
+  ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), ...searchedAs(b.tags), categoryId: 'element', spec: basicSpec(b) }))
 ];
 
 describe('finding lists in Insert', () => {
@@ -78,8 +80,8 @@ describe('column layouts in Insert (#514)', () => {
     expect(columns.filter((n) => n === '2 columns')).toHaveLength(1);
   });
 
-  // Release gap: searching "two columns" ranks the release's Feature bento and Testimonials, whose descriptions say two columns, ahead of the 2 columns layout.
-  it.fails('finds the two-column layout first by word', () => {
+  // Ahead of Feature bento and Testimonials, whose descriptions only say two columns: the layout's tags name it (#5303).
+  it('finds the two-column layout first by word', () => {
     expect(names('two columns')[0]).toBe('2 columns');
   });
 
@@ -193,5 +195,76 @@ describe('finding the Posts section in Insert (#2626)', () => {
   it('offers no section by the names it replaced', () => {
     expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.grid');
     expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.list');
+  });
+});
+
+describe('finding a category’s sections in Insert (#5303)', () => {
+  const found = (q: string) => searchItems(offered(), q);
+
+  it('offers the Shop sections for "shop" ahead of the sections that only mention a shop or a workshop', () => {
+    for (const q of ['shop', 'Shop', ' shop ']) {
+      const results = found(q);
+      const shop = results.filter((it) => it.categoryId === 'commerce');
+      expect(shop.length, q).toBeGreaterThan(4);
+      // Every Shop section first, so Enter adds one of them.
+      expect(
+        results.slice(0, shop.length).map((it) => it.categoryId),
+        q
+      ).toEqual(shop.map(() => 'commerce'));
+    }
+    const names = found('shop').map((it) => it.name);
+    expect(names).toEqual(expect.arrayContaining(['Product grid', 'Product card', 'Collection grid', 'Product search', 'Product details']));
+    expect(names.indexOf('Map')).toBeGreaterThan(names.indexOf('Product details'));
+  });
+
+  it('ranks a word in a category, then in a tag, then starting a word anywhere, then only inside another', () => {
+    const item = (name: string, about: string, tags = '', category?: string) => ({
+      name,
+      hay: `${name} ${about} ${tags} ${category ?? ''} section`.toLowerCase(),
+      ...searchedAs(tags, category)
+    });
+    // Listed worst first, so panel order alone would give the reverse.
+    const items = [
+      item('Schedule', 'a running order', 'agenda workshop', 'Content'),
+      item('Map', 'for a shop’s location', 'map', 'Media'),
+      item('Gift card', 'a voucher', 'shops gift', 'Content'),
+      item('Basket', 'a shopping basket', 'basket', 'Shopping'),
+      item('Product grid', 'cards', 'products', 'Shop')
+    ];
+    const ranked = (q: string) => searchItems(items, q).map((it) => it.name);
+    // A whole word of the category, then a category it starts, then a tag, then a word of the text, then inside one.
+    expect(ranked('shop')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
+    // Each word counts, so a word every item has does not hand the lead back to panel order.
+    expect(ranked('shop section')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
+    // And a later word decides between items the first word ties, listed worse first.
+    const tied = [item('Talk', 'an agenda for the day', 'talk', 'Content'), item('Programme', 'the day', 'agenda', 'Content')];
+    expect(searchItems(tied, 'content agenda').map((it) => it.name)).toEqual(['Programme', 'Talk']);
+    // A whole word of a name says more than one the name only starts: a project's Shopping list, listed first, does not
+    // displace the Shop sections.
+    expect(searchItems([item('Shopping list', 'a list section'), ...items], 'shop section')[0].name).toBe('Product grid');
+  });
+
+  it('counts a word of the name an item shows, so the one named for a word leads', () => {
+    const item = (name: string, about: string, tags = '') => ({ name, hay: `${name} ${about} ${tags}`.toLowerCase(), ...searchedAs(tags) });
+    // Listed worse first: both hold both words, but only Banner is named by one.
+    expect(
+      searchItems([item('Promo strip', 'for a shop', 'banner'), item('Banner', 'a strip', 'shop')], 'banner shop').map((it) => it.name)
+    ).toEqual(['Banner', 'Promo strip']);
+  });
+
+  it('counts a word that starts a word of the name, so the layout named for it leads', () => {
+    expect(found('two columns layout')[0]?.name).toBe('2 columns');
+  });
+
+  it('keeps a typed word with regular-expression characters a plain search', () => {
+    const items = [
+      { name: 'Notes', hay: 'notes axb [x] \\path', ...searchedAs('c++ (beta)', 'Content') },
+      { name: 'Code', hay: 'code a.b c++ (beta) [x] \\path', ...searchedAs('c++ (beta) a.b', 'Content') }
+    ];
+    for (const q of ['c++', '(beta', 'a.b', '[', '\\', '[x', '\\path']) expect(() => searchItems(items, q), q).not.toThrow();
+    expect(searchItems(items, 'c++').map((it) => it.name)).toEqual(['Code']);
+    // A dot is a dot, not any character: "a.b" is not found in "axb".
+    expect(searchItems(items, 'a.b').map((it) => it.name)).toEqual(['Code']);
+    expect(searchItems(items, '[x').map((it) => it.name)).toEqual(['Notes', 'Code']);
   });
 });
