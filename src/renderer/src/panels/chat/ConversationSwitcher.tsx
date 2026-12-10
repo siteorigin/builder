@@ -439,6 +439,7 @@ export function ConversationSwitcher({
 }) {
   const [shown, setShown] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -545,11 +546,16 @@ export function ConversationSwitcher({
           className="chat-switcher"
           aria-haspopup="dialog"
           aria-expanded={shown}
-          aria-label={`${title}. Conversations and branches`}
+          // Its name is what it does; the conversation open now is what describes it, so a title never reads as another
+          // control's name ("New conversation").
+          aria-label="Conversations and branches"
+          aria-describedby={titleId}
           data-conversation-switcher
           onClick={() => setShown((s) => !s)}
         >
-          <span className="chat-title">{title}</span>
+          <span id={titleId} className="chat-title">
+            {title}
+          </span>
           {branches > 0 && (
             <span className="chat-branches" data-branch-count={branches}>
               <GitBranch aria-hidden="true" />
