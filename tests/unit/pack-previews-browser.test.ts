@@ -399,7 +399,9 @@ describe('full-length capture limits (#5140)', () => {
       // Drawn with a pixel for every pixel of a 2× screen (#5211), as wide as the index takes a render, and never
       // taller than a WebP can be (16,383 pixels) once its CSS pixels are multiplied out.
       expect(screen.deviceScaleFactor, viewport).toBeGreaterThanOrEqual(2);
-      expect(screen.width * screen.deviceScaleFactor, viewport).toBe(CATALOGUE_PICTURE_LIMITS.renderWidth[viewport as keyof typeof COVER_VIEWPORTS]);
+      expect(screen.width * screen.deviceScaleFactor, viewport).toBe(
+        CATALOGUE_PICTURE_LIMITS.renderWidth[viewport as keyof typeof COVER_VIEWPORTS]
+      );
       expect(screen.maxHeight * screen.deviceScaleFactor, viewport).toBeLessThanOrEqual(CATALOGUE_PICTURE_LIMITS.renderHeight);
       expect(CATALOGUE_PICTURE_LIMITS.renderHeight).toBe(16_383);
       expect(screen.maxHeight, viewport).toBeGreaterThan(screen.height);
@@ -575,7 +577,8 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       const picture = await sharp(cut.captures!.bytes.get(home.file)!).metadata();
       expect([picture.width, picture.height]).toEqual([shorter.width, shorter.height]);
       // A page that fits is drawn whole, and says so.
-      for (const c of cut.captures!.list.filter((x) => x.viewport === 'desktop' && x.height < 1500 * density)) expect(c.cut, c.file).toBe(false);
+      for (const c of cut.captures!.list.filter((x) => x.viewport === 'desktop' && x.height < 1500 * density))
+        expect(c.cut, c.file).toBe(false);
     } finally {
       desktop.maxHeight = allowed;
     }
@@ -665,7 +668,9 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       // A page drawn at another density than its capture's is refused, rather than captured soft or twice the size.
       const flat = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1 });
       await flat.setContent(site('<section style="height:300px;background:#f00"></section>'));
-      await expect(capturePage(flat, screen)).rejects.toThrow('the page is drawn at a pixel density of 1, not the 2 a capture is drawn at.');
+      await expect(capturePage(flat, screen)).rejects.toThrow(
+        'the page is drawn at a pixel density of 1, not the 2 a capture is drawn at.'
+      );
     } finally {
       await browser.close();
     }

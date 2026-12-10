@@ -774,7 +774,9 @@ async function drawKitPages(
             const broken: string[] = await page.evaluate(
               `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
             );
-            const fontsFailed: string[] = await page.evaluate(`[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`);
+            const fontsFailed: string[] = await page.evaluate(
+              `[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`
+            );
             const problems = [
               ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
               ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
