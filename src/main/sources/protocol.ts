@@ -471,7 +471,9 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
   const head = hashAt < 0 ? url : url.slice(0, hashAt);
   const q = head.indexOf('?');
   if (q < 0) return null;
-  const sep = HTML_AMPERSAND.exec(head.slice(q))?.[0] ?? '&';
+  // Written back as it was written, unless padded past any HTML writer's form (`&#0000038;`): then as `&amp;`.
+  const found = HTML_AMPERSAND.exec(head.slice(q))?.[0] ?? '&';
+  const sep = found.length > 6 ? '&amp;' : found;
   const parts = head.slice(q + 1).split(/&(?:amp|#0*38|#x0*26);|&/i);
   const values = new Map<string, string>();
   for (const p of parts) if (!values.has(paramName(p))) values.set(paramName(p), paramValue(p));
@@ -484,6 +486,9 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
   );
   return { base: head.slice(0, q), parts, sep, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
 }
+
+/** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /** How many addresses deep, each given whole as a parameter of the one around it, unsignedUrl reads. */
 const NESTED_DEPTH = 8;
@@ -513,7 +518,7 @@ export function unsignedUrl(url: string, depth = 0): string | null {
       const inner = unsignedUrl(value, depth + 1);
       if (inner === null) return p;
       changed = true;
-      return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
+      return `${p.split('=')[0]}=${encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'))}`;
     });
   return changed ? `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}` : null;
 }

@@ -506,6 +506,20 @@ describe('an address’s signature', () => {
       expect(text).toMatch(/p9\.example\.test\/i\?url=[0-9a-f]{64}&w=1/);
     }
     expect(deep(signed[1])).not.toBe(deep(signed[2]));
+    const digest = (u: string) => createHash('sha256').update(u).digest('hex');
+    for (const u of signed) {
+      let text = deep(u);
+      for (let i = 0; i < 9; i++) text = decodeURIComponent(text);
+      expect(text).toContain(`p9.example.test/i?url=${digest(u)}&w=1`);
+    }
+    const variant = signed[1].replace('w=4', 'w=8');
+    expect(deep(variant)).not.toBe(deep(signed[1]));
+    // Half a character pair in a nested address is written back, never refused.
+    const halfPair = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=`)}\uD800&w=1`;
+    expect(unsignedUrl(halfPair)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\uFFFD`)}&w=1`);
+    // A separator padded past any HTML writer's form is written back short.
+    const padded = `https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&#${'0'.repeat(200)}38;X-Amz-Credential=c&#38;a=1&#38;b=2`;
+    expect(unsignedUrl(padded)).toBe('https://b.s3.amazonaws.com/a.png?a=1&amp;b=2');
     // Deep but unsigned, within what is read, stays as given.
     expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 8))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
