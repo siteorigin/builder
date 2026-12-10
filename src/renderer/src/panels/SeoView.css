@@ -384,10 +384,21 @@
     margin-inline-start: 0;
   }
   /* With the open button beside Close, a narrow view gives the document's name the room: what it is goes first, then
-     its address (the list shows it) and Close's words, which stay its name. */
+     the Visibility button's words (its tooltip and its name keep them), and only then its address (the list shows it)
+     and Close's words, which stay its name. At a 1200px window's 844px view the address still shows its slug (#5234). */
   @container seo-view (max-width: 860px) {
     .seo-kind {
       display: none;
+    }
+  }
+  @container seo-view (max-width: 980px) {
+    .seo-edit ~ .seo-visibility .seo-leave-words {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
   @container seo-view (max-width: 640px) {

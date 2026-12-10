@@ -98,9 +98,6 @@ import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
 import { useSeoReport } from '../lib/seo-report-cache';
 import { WindowedRows, type RowBlock, type RowShape, type WindowedRowsApi } from '../components/WindowedRows';
 
-/** True while the Close button shows its words (a narrow bar drops them to an icon), so a tooltip would repeat them. */
-const wordsShow = (el: HTMLElement) => (el.querySelector('.seo-leave-words')?.getBoundingClientRect().width ?? 0) > 1;
-
 /**
  * The SEO view's list (#700), in the sidebar: every page of the site in its page order, then each collection's entries
  * in the collection's order, drafts included. Choosing one makes it the view's document; nothing on the canvas changes.
@@ -1975,9 +1972,11 @@ export function SeoView({ shown }: { shown: boolean }) {
           </Tooltip>
         )}
         {/* Escape steps back to the overview from a document first, so only the overview's Close says it. */}
-        <Tooltip label="Close SEO view" skip={wordsShow}>
+        {/* Close, as Content's and Site settings' bars say it; its name and tooltip say which view it closes. */}
+        <Tooltip label="Close SEO view">
           <button
             className="btn btn-sm seo-leave"
+            aria-label="Close SEO view"
             onClick={() => {
               leaveSeoView();
               // Focus lands on the rail's SEO button, where the view opens from, not on the page.
@@ -1985,7 +1984,7 @@ export function SeoView({ shown }: { shown: boolean }) {
             }}
           >
             <X aria-hidden="true" />
-            <span className="seo-leave-words">Close SEO view</span>
+            <span className="seo-leave-words">Close</span>
           </button>
         </Tooltip>
       </div>
