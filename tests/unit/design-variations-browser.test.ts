@@ -60,12 +60,13 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { DesignVariations } from ${renderer('panels/DesignVariations')};`,
   `import { designVariationsShown } from ${renderer('lib/design-variations')};`,
-  `import { setState, useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: {}, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
+  `import { getConfirm, setState, useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
   'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
   'window.store = useStore;',
-  'window.setState = setState;'
+  'window.setState = setState;',
+  'window.getConfirm = getConfirm;'
 ].join('\n');
 
 /**
@@ -93,9 +94,15 @@ const BRIDGE = `
         : { ok: true, handle, key, path: '/__siteorigin/isolated/' + key + '/', stateRef: 's' + i, pageId, pages }
     );
   };
+  window.__reviews = [];
+  window.__adopts = [];
   const project = new Proxy({}, {
     get: (_, key) =>
-      key === 'prepareBranchPagePreview'
+      key === 'reviewVariation'
+        ? async (...args) => (window.__reviews.push(args), window.__review)
+        : key === 'adoptVariation'
+          ? async (stamp, selection, title, opening) => (window.__adopts.push({ stamp, selection, title, opening }), window.__adopted)
+          : key === 'prepareBranchPagePreview'
         ? (request, opening) => new Promise((resolve) => window.__asked.push({ request, opening, resolve }))
         : key === 'releaseBranchPagePreview'
           ? async (handle, opening) => void window.__released.push(handle + '@' + opening)
@@ -445,5 +452,81 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
     await expect.poll(() => select.inputValue()).toBe('p_home');
     expect(await select.locator('option').allTextContents()).toEqual(['Home (/)']);
+  });
+  it('applies what is ticked of a branch from its artboard, and its whole design once confirmed (#5177)', async () => {
+    await shown();
+    const review = {
+      ok: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'a'.repeat(64), revision: 1 },
+      diff: {
+        tokens: {
+          color: [
+            { id: 'color.brand', label: 'Brand', group: 'color', before: '#123456', after: '#0b3d2e' },
+            { id: 'color.accent', label: 'Accent', group: 'color', before: '#aaaaaa', after: '#e07a1f' }
+          ],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [
+          {
+            id: 'p_home',
+            title: 'Home',
+            route: '/',
+            change: 'modified',
+            sections: [{ id: 'n_pricing', label: 'Pricing table', change: 'modified', index: 2, components: [], edits: 1 }]
+          }
+        ],
+        definitions: [],
+        counts: { color: 2, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 1, components: 0 }
+      }
+    };
+    const adopted = { ok: true, revision: 2, entryId: 'e1', carried: { components: [], media: ['shore'], styles: [] } };
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__adopted = ${JSON.stringify(adopted)};`);
+
+    // The branch on the canvas has nothing to take onto it.
+    const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
+    expect(await use('Bold').getAttribute('aria-disabled')).toBe('true');
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByText('Pricing table').waitFor();
+    expect(await page.evaluate('window.__reviews')).toEqual([['c_coastal', 'c_bold', 'w1']]);
+    const apply = dialog.locator('[data-adopt-apply]');
+    expect(await apply.isDisabled()).toBe(true);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
+    await dialog.getByRole('checkbox', { name: 'Pricing table' }).check();
+    await expect.poll(() => apply.textContent()).toBe('Apply 3 changes');
+    await apply.click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__adopts')).toEqual([
+      {
+        stamp: review.stamp,
+        selection: { tokens: ['color.brand', 'color.accent'], sections: [{ pageId: 'p_home', sectionId: 'n_pricing' }] },
+        title: 'Coastal',
+        opening: 'w1'
+      }
+    ]);
+    expect(await page.evaluate('window.store.getState().toasts.map((t) => [t.text, t.action?.label])')).toContainEqual([
+      'Applied changes from “Coastal”, with what they need: “shore” from the media library.',
+      'Undo'
+    ]);
+
+    // The whole design, once the author confirms it.
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(2);
+    expect(await page.evaluate('window.__adopts[1].selection')).toEqual({ whole: true });
+    // The stage stays open, every artboard with it.
+    expect(await cards().count()).toBe(3);
   });
 });

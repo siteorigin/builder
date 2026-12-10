@@ -38,9 +38,7 @@ export interface VariationStamp {
  * A variation's review: what applying it would change on the canvas (the site now compared with the branch's head), and
  * whether the branch is on another theme, whose styles can't be picked one at a time (otherThemeRefusal).
  */
-export type VariationReview =
-  | { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true }
-  | { ok: false; message: string };
+export type VariationReview = { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true } | { ok: false; message: string };
 
 /** Why styles can't be picked one at a time from variation `from`, on another theme than the site's. */
 export const otherThemeRefusal = (from: string) =>
@@ -93,5 +91,4 @@ export const pickableSections = (page: PageChange): SectionChange[] =>
 export const pickablePages = (diff: DesignDiff): PageChange[] => diff.pages.filter((p) => p.change !== 'removed');
 
 /** Whether a pick names anything. */
-export const pickedAnything = (p: VariationPick): boolean =>
-  !!(p.tokens?.length || p.colorScheme || p.sections?.length || p.pages?.length);
+export const pickedAnything = (p: VariationPick): boolean => !!(p.tokens?.length || p.colorScheme || p.sections?.length || p.pages?.length);

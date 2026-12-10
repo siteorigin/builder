@@ -173,8 +173,7 @@ function sameDocs(a: ProjectState, b: ProjectState): boolean {
 /** What came with the picked items, by the names the author knows them by. */
 function carriedNames(next: ProjectState, source: ProjectState, ids: { components: string[]; assets: string[]; tokens: string[] }) {
   const theme = getTheme(source.site.themeId).tokens;
-  const tokenLabel = (id: string) =>
-    source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
+  const tokenLabel = (id: string) => source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
   const out: VariationCarried = {
     components: ids.components.map((id) => next.components[id]?.name ?? id),
     media: ids.assets.map((id) => next.assets.assets[id]?.name ?? id),
@@ -235,7 +234,8 @@ export function adoptVariation(
     if (missing) return refuse(`${what} can’t be applied: ${quoted(missing)} is no longer in the project folder.`);
     // Those checks read the project as loaded: a document changed on disk and not loaded yet makes them stale.
     const unloaded = await session.unloadedEdit(new Set());
-    if (unloaded) return { ...STALE, message: `${unloaded} changed outside the app, so nothing was applied. Try again once it has loaded.` };
+    if (unloaded)
+      return { ...STALE, message: `${unloaded} changed outside the app, so nothing was applied. Try again once it has loaded.` };
     let entryId: string | undefined;
     try {
       const ev = await session.persist(next, {

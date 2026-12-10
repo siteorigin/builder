@@ -201,11 +201,7 @@ describe('adopting a design variation (#5177)', () => {
     const { dir, s, home } = await variations();
     rmSync(join(dir, 'static/assets', FILES[1]));
     const before = { revision: s.revision, heads: heads(dir) };
-    const r = await s.adoptVariation(
-      (await review(s, 'c_c')).stamp,
-      { sections: [{ pageId: home, sectionId: 'n_shore' }] },
-      'Shore'
-    );
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore');
     expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
     expect(s.state.assets.assets.a_shore).toBeUndefined();

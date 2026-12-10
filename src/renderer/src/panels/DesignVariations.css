@@ -226,4 +226,112 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
+
+  /* ---------- Choose changes from a variation (#5177): styles by kind, then pages and their sections ---------- */
+  .adopt {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    font-size: 13px;
+  }
+  .adopt-state,
+  .adopt-problem {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--text-2);
+  }
+  .adopt-problem {
+    color: var(--red-ink);
+  }
+  .adopt-state > svg,
+  .adopt-problem > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .adopt-section h3 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .adopt-note {
+    margin: 0 0 8px;
+    color: var(--text-2);
+  }
+  .adopt-group {
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .adopt-group legend {
+    padding: 0;
+  }
+  .adopt ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .adopt-group ul,
+  .adopt-sections {
+    padding-inline-start: 22px;
+  }
+  .adopt-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 26px;
+    cursor: pointer;
+  }
+  .adopt-row:has(input:disabled) {
+    cursor: default;
+  }
+  .adopt-row input {
+    margin: 0;
+  }
+  .adopt-row-head .adopt-name {
+    font-weight: 600;
+  }
+  .adopt-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .adopt-route,
+  .adopt-note-inline,
+  .adopt-none,
+  .adopt-scheme {
+    color: var(--text-2);
+  }
+  .adopt-values {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin-inline-start: auto;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .adopt-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .adopt-swatch {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+  }
+  .adopt-pages > li + li {
+    margin-top: 4px;
+  }
+  .adopt-held {
+    margin-inline-end: auto;
+    color: var(--text-2);
+    font-size: 12px;
+  }
 }

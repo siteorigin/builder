@@ -356,7 +356,9 @@ function walkRefs(ctx: Ctx, n: GraphNode) {
     if (isDocumentLink(o)) takeAsset(ctx, o.target);
     if (o.type === 'page' && typeof o.target === 'string' && !own(next.pages, o.target)) {
       const title = own(source.pages, o.target);
-      fail(`${item} links to ${title ? `the ${quoted(pageName(title))} page` : 'a page'}, which this site doesn’t have. Pick that page too.`);
+      fail(
+        `${item} links to ${title ? `the ${quoted(pageName(title))} page` : 'a page'}, which this site doesn’t have. Pick that page too.`
+      );
     }
     if (o.type === 'collection' && typeof o.target === 'string' && !own(next.collections ?? {}, o.target))
       fail(`${item} links to a collection this site doesn’t have, so it can’t be brought on its own. Apply the whole design instead.`);
