@@ -432,7 +432,9 @@ describe('the model a startup chat run goes to', () => {
     const h = harness({
       open: async () => ({ adapter: configured, model: 'qwen', provider: 'local', localServer: 'http://127.0.0.1:1234/v1' })
     });
-    const last = await h.ended(await started(h.chat, 'A blog', { provider: 'local', model: 'qwen', localServer: 'http://127.0.0.1:8080/v1' }));
+    const last = await h.ended(
+      await started(h.chat, 'A blog', { provider: 'local', model: 'qwen', localServer: 'http://127.0.0.1:8080/v1' })
+    );
     expect(last).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
     expect(configured.requests).toEqual([]);
   });
