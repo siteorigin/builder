@@ -1201,6 +1201,34 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(diskName(dir)).toBe('Edited outside');
   });
 
+  it('tells the editor whose design the site holds as it changes hands, and nothing for an open that leaves it (#5398)', async () => {
+    const { s } = await diverged();
+    const told: Array<string | null> = [];
+    s.on('canvas', () => told.push(s.canvasBranch()));
+    const settled = () => new Promise<void>((r) => setImmediate(r));
+    expect(s.canvasBranch()).toBe('c_a');
+
+    // Opened to be read: the site, and what the editor is told of it, stay A's.
+    await ok(s.setEditingMode('content'));
+    expect((await open(s, 'c_b')).status).toBe('blocked');
+    await ok(s.setEditingMode('full'));
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    expect((await open(s, 'c_b', { running: { id: 'c_a', title: 'Launch' } })).status).toBe('blocked');
+    await s.abortRun();
+    await settled();
+    expect(s.canvasBranch()).toBe('c_a');
+    expect(told).toEqual([]);
+
+    // Put there, once; and given back by Undo of the switch, with the chat still on B.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await settled();
+    expect(told).toEqual(['c_b']);
+    await ok(s.undo());
+    await settled();
+    expect(s.canvasBranch()).toBe('c_a');
+    expect(told).toEqual(['c_b', 'c_a']);
+  });
+
   it('keeps Content mode, the brief and the record of what was exported as they are now', async () => {
     const { dir, s } = await diverged();
     await ok(s.setEditingMode('content'));

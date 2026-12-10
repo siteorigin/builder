@@ -1075,6 +1075,12 @@ export interface ProjectSnapshot {
   aiBusy: boolean;
   /** The AI request being worked on, while `aiBusy`. */
   aiRunId?: string | null;
+  /**
+   * The conversation whose design the site holds (#5170), which is not always the one the chat has open (#5398): an open
+   * that can't put its design there (a request at work in another, Content mode) leaves the site to the one before, and
+   * Undo of a switch gives it back. Null while none holds it; absent for a live session's guest.
+   */
+  canvasBranch?: string | null;
   assetUsage: Record<string, number>;
   /** Library images whose files are missing from the project folder, as last checked. */
   missingAssets: MissingAssetFiles[];

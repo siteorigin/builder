@@ -63,7 +63,7 @@ const ENTRY = [
   `import { applyAiEvent, getConfirm, setState, useStore } from ${renderer('store')};`,
   // The store hears each request's events first, as the app's own listener does (App.tsx), then the stage.
   "window.builder.on('ai:event', applyAiEvent);",
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null, canvasBranch: 'c_bold' }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
   'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
   'window.store = useStore;',
@@ -131,6 +131,11 @@ const BRIDGE = `
                 await window.__gate;
                 throw new Error('Unknown conversation: ' + id);
               }
+              // One whose design can't be put on the site (#5398) opens to be read, the site still the one before's;
+              // any other takes the site, as main's next snapshot says.
+              if ((window.__blocked ?? []).includes(id))
+                return { ...window.__open(id), checkout: { status: 'blocked', message: 'The AI is working in another conversation.' } };
+              window.__holds(id);
               return window.__open(id);
             }
           : key === 'providers'
@@ -144,6 +149,8 @@ const BRIDGE = `
     return () => (window.__listeners[channel] = window.__listeners[channel].filter((f) => f !== cb));
   };
   window.__emit = (channel, payload) => (window.__listeners[channel] ?? []).forEach((cb) => cb(payload));
+  /** Main's snapshot saying the site holds the design of conversation id now. */
+  window.__holds = (id) => window.store.setState((s) => ({ snapshot: { ...s.snapshot, canvasBranch: id } }));
   window.builder = new Proxy({}, {
     get: (_, key) =>
       key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key))
@@ -567,6 +574,46 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate("window.setState({ conversation: window.__open('c_other') })");
     await page.getByTestId('design-variations').waitFor({ state: 'detached' });
     expect(await page.evaluate('window.store.getState().designVariations')).toBeNull();
+  });
+
+  it('keeps the ring on the branch whose design the canvas holds when the chat opens one it can’t put there (#5398)', async () => {
+    await shown();
+    const ring = () => page.locator('.variations-card.on-canvas');
+    const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
+    const chat = (title: string) => page.getByRole('button', { name: `Open “${title}” in chat` });
+    // A request at work in Bold keeps the site Bold's: Coastal opens in the chat to be read.
+    await page.evaluate("window.__blocked = ['c_coastal']");
+    await chat('Coastal').click();
+    await expect.poll(() => page.evaluate('window.store.getState().conversation?.id')).toBe('c_coastal');
+    expect(await page.evaluate('window.__opened')).toEqual(['c_coastal']);
+    // The canvas is still Bold's: its card keeps the ring and the badge, and nothing is offered to apply onto Coastal,
+    // whose design is not there.
+    expect(await ring().count()).toBe(1);
+    expect(await ring().getAttribute('data-variation')).toBe('c_bold');
+    expect(await ring().locator('.badge').textContent()).toBe('On canvas');
+    for (const title of ['Brand refresh', 'Coastal', 'Bold']) expect(await use(title).count()).toBe(0);
+    // Bold's chat is a way back to it, and Coastal's opens it again to try once more.
+    expect(await chat('Bold').count()).toBe(1);
+    expect(await chat('Coastal').count()).toBe(1);
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    const menu = page.getByRole('menu', { name: 'Branches' });
+    expect(await menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refresh', 'Coastal', 'BoldOn canvas']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+
+    // The site passes to another branch with the chat left where it is (a request that waited its turn starts there):
+    // the ring follows the site.
+    await page.evaluate("window.__holds('c_root')");
+    await expect.poll(() => ring().getAttribute('data-variation')).toBe('c_root');
+    expect(await use('Bold').count()).toBe(0);
+
+    // Once Coastal's design is on the canvas, the others' designs can be applied onto it.
+    await page.evaluate("window.__holds('c_coastal')");
+    await expect.poll(() => ring().getAttribute('data-variation')).toBe('c_coastal');
+    await expect.poll(() => use('Bold').count()).toBe(1);
+    expect(await use('Brand refresh').count()).toBe(1);
+    expect(await use('Coastal').count()).toBe(0);
+    expect(await chat('Coastal').count()).toBe(0);
   });
 
   /** What conversation `id`'s message box holds. */
