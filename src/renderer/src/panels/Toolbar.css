@@ -210,32 +210,22 @@
     }
   }
   /* The tightest column (a guest's long session controls at the smallest window): a quiet status keeps its glyph alone,
-     its words in its tooltip and the live announcement, and the page may shorten past its usual floor. */
+     its words in its tooltip and the live announcement, and the page may shorten past its usual floor. Its glyph adds
+     only what the column has beyond the 94px the crumbs' 60, the 6px gap and the status's 28px glyph take, so in the
+     narrowest column a window draws (92px: Linux's fonts at the 1100px window with Preview colors in the bar) the
+     status stays off the centre group (#2650), and from 111px the glyph has all its room. */
   @container chrome-start (max-width: 166px) or ((max-width: 183px) and style(--page-glyph: 17px)) {
     .toolbar-group .toolbar-crumbs,
     .toolbar-group .toolbar-crumbs:has(.brand),
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(60px + var(--page-glyph, 0px));
+      min-width: calc(60px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
     }
     /* Naming the group outranks the page's own floor further down, so the page and chevron fit the crumbs' floor. */
     .toolbar-group .toolbar-page .page {
-      min-width: calc(32px + var(--page-glyph, 0px));
+      min-width: calc(32px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
     }
     .save-state:is(.saved, .pending) .save-text {
       display: none;
-    }
-  }
-  /* Narrower than 111px (Linux's fonts at the 1100px window with Preview colors in the bar), the floors above and the
-     status's 28px glyph cannot share the column, so the page's glyph comes out of its 32px rather than add to it, and
-     the status stays off the centre group (#2650). */
-  @container chrome-start (max-width: 110px) {
-    .toolbar-group .toolbar-crumbs,
-    .toolbar-group .toolbar-crumbs:has(.brand),
-    .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: 60px;
-    }
-    .toolbar-group .toolbar-page .page {
-      min-width: 32px;
     }
   }
   .toolbar .segmented button {

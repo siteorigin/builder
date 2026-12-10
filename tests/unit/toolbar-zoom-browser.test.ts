@@ -702,9 +702,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
         const status = document.querySelector('.save-state').getBoundingClientRect();
         if (Math.round(g.width) !== w) problems.push(w + 'px: the column is ' + g.width + 'px');
         if (chev.right > status.left + 0.5) problems.push(w + 'px: the page chevron runs ' + Math.round(chev.right - status.left) + 'px into the status');
-        // From 111px the page, its glyph, its chevron and the status's glyph fit the column. Narrower, nothing can: the
-        // status may run into the bar's gap, never across it into the centre group.
-        const room = w >= 111 ? 0 : gap;
+        // From 94px the crumbs' tightest floor, the gap and the status's glyph fit the column, the page's glyph taking
+        // what room is left. Narrower, nothing can: the status may run into the bar's gap, never across it into the
+        // centre group.
+        const room = w >= 94 ? 0 : gap;
         if (status.right > g.right + room + 0.5)
           problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
       }
