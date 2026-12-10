@@ -435,6 +435,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.evaluate(
       "localStorage.clear(); window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, columnGridOpen: false, definitionMode: null, columnGrid: { columns: null, gutter: null, margin: null, maxWidth: null, color: '#ff4d6d', opacity: 12, numbers: false, snap: false } })"
     );
+    // A canvas with the page filling it, under the bar, as the editor lays them out.
+    await page.evaluate(
+      "for (const c of ['canvas', 'frame-box']) { const d = document.createElement('div'); d.className = c; d.style.cssText = 'position:fixed;left:0;right:0;top:48px;height:600px;pointer-events:none'; document.body.append(d); }"
+    );
     // The chevron opens it, without a dialog's scrim, and says so; focus starts on its first control.
     expect(await more.getAttribute('aria-expanded')).toBe('false');
     await more.click();
@@ -446,6 +450,25 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // It hangs under the grid's controls, as the Share popover hangs under Share, once its opening animation settles.
     const moreBox = (await more.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height);
+    // Lined up with them, its right edge with the chevron's, even with a page filling the canvas under it (#5197): it
+    // never moves off beside the page, far from what opened it.
+    const splitBox = (await bar.locator('.column-grid-split').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const b = (await popover.boundingBox())!;
+        return Math.abs(b.x + b.width - (splitBox.x + splitBox.width));
+      })
+      .toBeLessThan(1);
+    // Where it settles once its opening animation ends: two reads apart that agree.
+    let opened = (await popover.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const was = opened;
+        await page.waitForTimeout(50);
+        opened = (await popover.boundingBox())!;
+        return [opened.x - was.x, opened.y - was.y, opened.width - was.width];
+      })
+      .toEqual([0, 0, 0]);
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
     expect(await counts.getByRole('radio', { name: 'Site', exact: true }).getAttribute('aria-checked')).toBe('true');
@@ -471,6 +494,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await popover.getByLabel('Count', { exact: true }).fill('5');
     expect((await grid()).columns).toBe(5);
     expect(await counts.locator('[aria-checked="true"]').count()).toBe(0);
+    // It stays put while the grid changes under it.
+    const edited = (await popover.boundingBox())!;
+    expect([edited.x, edited.y]).toEqual([opened.x, opened.y]);
     await popover.getByRole('switch', { name: 'Column numbers' }).click();
     await popover.getByRole('switch', { name: 'Snap to grid' }).click();
     expect(await grid()).toMatchObject({ numbers: true, snap: true });
@@ -577,8 +603,17 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await expect.poll(() => popover.isVisible()).toBe(true);
     const zoomBox = (await zoom.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
+    // Lined up with it, its right edge with the trigger's (#5197).
+    await expect
+      .poll(async () => {
+        const b = (await popover.boundingBox())!;
+        return Math.abs(b.x + b.width - (zoomBox.x + zoomBox.width));
+      })
+      .toBeLessThan(1);
+    // Escape puts it away, with focus back on Zoom's trigger.
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("zoom-btn")')).toBe(true);
     // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
     await page.setViewportSize({ width: 1640, height: 700 });
     await expect.poll(() => bar.getAttribute('data-tier')).toBe('full');

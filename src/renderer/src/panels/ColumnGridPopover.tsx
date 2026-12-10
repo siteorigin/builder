@@ -202,15 +202,13 @@ export function ColumnGridPopover() {
       window.removeEventListener('blur', intoFrame);
     };
   }, []);
-  // Under its anchor, clear of the page when there is room beside it, placed again as the window or the toolbar changes.
+  // Hanging from its anchor, placed again as the window or the toolbar changes.
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
       const a = anchorOf()?.getBoundingClientRect();
       if (!el || !a) return;
-      const c = document.querySelector('.canvas')?.getBoundingClientRect();
-      const p = document.querySelector('.frame-box')?.getBoundingClientRect();
-      const next = placeColumnGridPopover(a, el.offsetWidth, window.innerWidth, c && c.width > 0 ? c : null, p && p.width > 0 ? p : null);
+      const next = placeColumnGridPopover(a, el.offsetWidth, window.innerWidth);
       setPos((q) => (q && q.left === next.left && q.top === next.top ? q : next));
     };
     place();
