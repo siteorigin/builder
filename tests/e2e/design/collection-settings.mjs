@@ -267,19 +267,19 @@ await openSchema('posts');
 await shot('articles-top', 'input[maxlength="80"]', LIGHT);
 await dismiss();
 
-// ---- A new collection of the author's own, from the Content sidebar's Add a collection ----
+// ---- A new collection of the author's own, from Content's Add collection (in the writer's wide pane, #5231) ----
 if (await win.locator('.posts-back').count()) await win.locator('.posts-back').click();
 await win.locator('.posts-panel .posts-head-add').click();
-await win.locator('.posts-panel .content-starter-custom').click();
-const custom = win.locator('.posts-panel form[aria-label="New collection"]');
+await win.locator('.post-writer .content-starter-custom').click();
+const custom = win.locator('.post-writer form[aria-label="New collection"]');
 await custom.waitFor();
 await custom.locator('input').first().fill('Events');
 await custom.locator('input').nth(1).fill('Event');
 await pause(300);
-await shot('add-custom', 'form[aria-label="New collection"] input', BOTH, '.side-panel');
+await shot('add-custom', 'form[aria-label="New collection"] input', BOTH, '.post-writer-holder');
 await custom.locator('input').first().press('Escape');
 await pause(300);
-if (await win.locator('.posts-panel .content-add-cancel').count()) await win.locator('.posts-panel .content-add-cancel').click();
+if (await win.locator('.post-writer .content-add-cancel').count()) await win.locator('.post-writer .content-add-cancel').click();
 
 // ---- For comparison: the Pages sidebar's Collections section and a Site settings card, the treatments to match ----
 await win.locator('.rail [aria-label="Pages"]').click();

@@ -52,6 +52,7 @@ import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
+import { OPENING_NOW } from './new-entry';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
@@ -3296,6 +3297,54 @@ function chatOpeningName(o: EditorOpening): string {
 let contentChoices = 0;
 export const noteContentChoice = () => void ++contentChoices;
 export const contentChoiceCount = () => contentChoices;
+
+/** Content's Add collection openings, numbered: a collection made from one that has since closed changes nothing. */
+let addOpenings = 0;
+/**
+ * What takes the writer's pane once the open entry is saved (the preview, from the toolbar or the writer, and Add a
+ * collection), numbered as asked for: of two waiting on one save, the later click wins, whichever save lands first.
+ */
+let paneRequests = 0;
+export const claimWriterPane = () => ++paneRequests;
+export const ownsWriterPane = (claim: number) => claim === paneRequests;
+/**
+ * Open or close Add a collection from the Content level's head (#5231). It takes the writer's wide pane, so an entry
+ * left open beside the level is saved and let go first, as choosing a collection there does; it stays open, and the
+ * chooser closed, when it could not be saved.
+ */
+export async function toggleAddCollection(): Promise<void> {
+  const start = getState();
+  if (start.contentAdding) return void setState({ contentAdding: 0 });
+  // An entry still opening (a new one, a copy) takes the writer when it lands: the chooser waits for it.
+  if (start.postOpening) return void toast(OPENING_NOW, 'info');
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const claim = claimWriterPane();
+  const open = start.post;
+  if (open) {
+    const saved = (await saveOpenPost()) && (await flushOpenPost());
+    // Something else chosen or shown meanwhile (another entry, the preview, another workspace or project, a dialog), or
+    // the author back at the entry's text: that stands, and the entry stays open. So does the preview asked for since.
+    const s = getState();
+    const writing = document.activeElement?.closest?.('.post-writer');
+    if (
+      !ownsWriterPane(claim) ||
+      choice !== contentChoiceCount() ||
+      s.snapshot?.workspaceKey !== start.snapshot?.workspaceKey ||
+      s.post !== open ||
+      s.leftTab !== 'posts' ||
+      s.postView !== start.postView ||
+      !s.contentIndex ||
+      s.postOpening ||
+      writing ||
+      dialogInTheWay()
+    )
+      return;
+    if (!saved)
+      return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  }
+  setState({ contentAdding: ++addOpenings, post: null, postView: 'write', postReveal: null });
+}
 
 /**
  * A collection's entries, listed in Content, as an AI result card's change to the collection opens them (#1963). The

@@ -1249,33 +1249,6 @@
   .content-add-cancel {
     align-self: flex-start;
   }
-  .posts-add-collection .content-custom {
-    margin: 0;
-    padding: 0;
-    background: none;
-    box-shadow: none;
-  }
-  /* In the sidebar's width: the glyph beside the title, and what it is for under both, at the card's full width. */
-  .posts-add-collection :is(.content-starter, .content-starter-custom) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 6px 8px;
-  }
-  .posts-add-collection .content-starter-text {
-    display: contents;
-  }
-  .posts-add-collection :is(.content-starter-about, .content-starter-custom .content-starter-desc) {
-    grid-column: 1 / -1;
-  }
-  .posts-add-collection .content-starter-ico {
-    width: 22px;
-    height: 22px;
-  }
-  .posts-add-collection .content-starter-ico svg {
-    width: 14px;
-    height: 14px;
-  }
   .content-custom {
     display: flex;
     flex-direction: column;
@@ -1744,19 +1717,6 @@
   .posts-add-form .input.inline-edit {
     height: 30px;
     padding: 0 9px;
-  }
-  .posts-add-collection .content-add {
-    margin: 0;
-  }
-  .posts-add-note {
-    margin: -3px 2px 2px;
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-2);
-  }
-  /* The heading and note are about the starters: the custom form, which creates nothing until its button, has its own. */
-  .posts-add-collection:has(.content-custom) > :is(.posts-add-heading, .posts-add-note) {
-    display: none;
   }
   .posts-add-actions {
     display: flex;

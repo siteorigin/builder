@@ -209,7 +209,19 @@ import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { closeOpenEntry, importIntoSite, noteContentChoice, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import {
+  claimWriterPane,
+  closeOpenEntry,
+  contentChoiceCount,
+  importIntoSite,
+  noteContentChoice,
+  openCollectionList,
+  openLayout,
+  openSeoView,
+  ownsWriterPane,
+  setMode,
+  showContentIndex
+} from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
@@ -472,6 +484,24 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   /** A collection's categories and tags (its groupings), from the bar over its entries. */
   const [terms, setTerms] = useState<string | null>(null);
   const canChange = !guest && !readOnly;
+  /**
+   * Add a collection, opened from the Content level's head (#5231): here, in the wide pane, in place of the level's
+   * placeholder. Its opening's number, while it still shows: it goes with the level, with the writer put away (another
+   * workspace, the preview), with an entry opened, and once the project can no longer be changed here.
+   */
+  const addOpening = useStore((s) => s.contentAdding);
+  const adding = addOpening !== 0 && atIndex && !!listed && canChange && !hidden && !post;
+  useEffect(() => {
+    if (addOpening && !adding && getState().contentAdding === addOpening) setState({ contentAdding: 0 });
+  }, [addOpening, adding]);
+  const addRef = useRef<HTMLDivElement>(null);
+  // Opened: focus goes to its first starter, from the button that opened it (or from nowhere, the entry it closed).
+  useEffect(() => {
+    if (!adding) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.closest('.posts-head-add')) return;
+    addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
+  }, [adding, addOpening]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
   const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
@@ -542,6 +572,57 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       setState({ contentCollection: id });
     }
   };
+  /** Cancel or Escape: the level's own Add collection, which opened it, takes focus back (the writer, with the sidebar hidden). */
+  const leaveAdding = () => {
+    setState({ contentAdding: 0 });
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body) return;
+      const add = document.querySelector<HTMLElement>('.posts-index .posts-head-add');
+      add?.focus();
+      if (document.activeElement !== add) document.querySelector<HTMLElement>('.post-writer-holder')?.focus();
+    });
+  };
+  /**
+   * A collection made from the Content level: its entries are listed, as choosing it there does (the open entry saved and
+   * let go first, staying when it could not be), and focus goes on to its first-entry action once it renders.
+   */
+  const madeFrom = addOpening;
+  const onIndexCollectionMade = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
+    // Closed, or opened again, since: that stands, and the collection is simply in the list.
+    if (getState().contentAdding !== madeFrom) return;
+    setState({ contentAdding: 0 });
+    if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
+    noteContentChoice();
+    const choice = contentChoiceCount();
+    const still = () => choice === contentChoiceCount() && getState().snapshot?.workspaceKey === ctx.workspaceKey;
+    void openCollectionList(id, still).then((shown) => {
+      if (!shown) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        (
+          document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
+          document.querySelector<HTMLElement>(`${EMPTY_LIST_ACTIONS}.btn-primary`) ??
+          document.querySelector<HTMLElement>('.posts-panel .posts-head-add')
+        )?.focus();
+      });
+    });
+  };
+  const addChooser =
+    adding && state ? (
+      <>
+        <ContentBar />
+        <div className="post-scroll content-start-scroll" ref={addRef}>
+          <div className="content-start">
+            <div className="content-start-head">
+              <h2>Add a collection</h2>
+              <p>Choose a starter to create and open a collection, with the fields it needs.</p>
+            </div>
+            <AddCollection state={state} onMade={onIndexCollectionMade} onCancel={leaveAdding} />
+          </div>
+        </div>
+      </>
+    ) : null;
   return (
     <div
       className="post-writer"
@@ -565,13 +646,15 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
           <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
         ) : listed && atIndex ? (
           // Content itself.
-          <>
-            <ContentBar />
-            <div className="post-none">
-              <Library aria-hidden="true" />
-              <p>Choose a collection to see its entries.</p>
-            </div>
-          </>
+          (addChooser ?? (
+            <>
+              <ContentBar />
+              <div className="post-none">
+                <Library aria-hidden="true" />
+                <p>Choose a collection to see its entries.</p>
+              </div>
+            </>
+          ))
         ) : listed ? (
           <>
             {/* The collection's own place: where it is in Content, and its settings and layout. */}
@@ -2207,6 +2290,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const key = getState().snapshot?.workspaceKey;
     const from = document.activeElement;
     const away = putAway.current;
+    const claim = claimWriterPane();
     // The preview shows what is saved: text that could not be saved stays in view with its note. A guest's published
     // post saves nothing, so it previews as it is, for a note on it (#4323), whatever was typed before it was published.
     if (!guestReadsPost(getState(), post) && !(await saveAll()))
@@ -2220,6 +2304,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       now.post?.collectionId !== post.collectionId ||
       now.post?.entryId !== post.entryId ||
       putAway.current !== away ||
+      // Add a collection asked for since: the later click wins.
+      !ownsWriterPane(claim) ||
       now.workspace !== 'posts' ||
       now.postView !== 'write'
     )
