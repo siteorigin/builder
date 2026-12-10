@@ -197,16 +197,19 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
   });
 
   it('sets each other preset in one edit, with a distance only for a slide', async () => {
-    for (const [preset, motion] of [
+    let revision = 0;
+    for (const [preset, expected] of [
       ['fade', { preset: 'fade', start: 0, end: 80 }],
       ['scale', { preset: 'scale', start: 0, end: 80 }],
       ['slide-left', { ...RISE, preset: 'slide-left' }],
       ['slide-right', { ...RISE, preset: 'slide-right' }]
     ] as const) {
-      await show(s, box, at(s, 7));
+      // Each shown at a revision past the last save's, so the control has nothing on its way.
+      await show(s, box, at(s, (revision += 100)));
       await reset();
       await motion().selectOption(preset);
-      await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion }]]);
+      await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: expected }]]);
+      await answer();
     }
   });
 
@@ -260,9 +263,10 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await motion().selectOption('slide-left');
     await expect.poll(sent).toEqual([step({ ...TUNED, preset: 'slide-left' })]);
     expect(await page.evaluate('window.calls[0][0].expectedRevision')).toBe(3);
-    // A fade travels no distance: it is dropped, and its field goes.
+    await answer();
+    // A fade travels no distance: it is dropped, and its field goes. (Shown at a revision past the save's.)
     const fading = withMotion(s, { preset: 'fade', start: 10, end: 70 });
-    await show(fading, box, at(fading, 4));
+    await show(fading, box, at(fading, 100));
     await reset();
     expect(await motion().inputValue()).toBe('fade');
     await expect.poll(() => number('Distance (px)').count()).toBe(0);
@@ -272,8 +276,9 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     // From one that doesn't travel to one that does, the default distance.
     await motion().selectOption('rise');
     await expect.poll(sent).toEqual([step({ preset: 'rise', distance: 24, start: 10, end: 70 })]);
+    await answer();
     // The range is typed over a fade as over a rise.
-    await show(fading, box, at(fading, 5));
+    await show(fading, box, at(fading, 200));
     await reset();
     await number('End (%)').fill('90');
     await number('End (%)').press('Enter');
@@ -724,7 +729,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await number('Distance (px)').fill('40');
     await number('Distance (px)').press('Enter');
     await expect.poll(() => jumpButton('Midpoint').getAttribute('aria-disabled')).toBe('true');
-    await expect.poll(jumpNote).toContain('Off until the change to its rise is saved.');
+    await expect.poll(jumpNote).toContain('Off until the change to its motion is saved.');
     await jumpButton('Midpoint').focus();
     await page.keyboard.press('Enter');
     expect(await jumps()).toEqual([]);

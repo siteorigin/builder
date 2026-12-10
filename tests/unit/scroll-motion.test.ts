@@ -328,7 +328,8 @@ describe('the site’s stylesheet', () => {
     ]).state;
     const slid = generateSiteCss(sliding);
     expect(slid).toContain('@supports (overflow-x: clip) and selector(main:has(*))');
-    expect(slid).toContain(`main:has(.so-n-${inner}, .so-n-${section}) {\n\t\t\t\toverflow-x: clip;`);
+    const held = [section, inner].sort().map((id) => `.so-n-${id}`);
+    expect(slid).toContain(`main:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
     expect(slid.match(/@keyframes so-scroll-slide/g)).toHaveLength(1);
     expect(slid).toContain('from { translate: var(--so-slide-shift, 0px) 0; }');
     expect(slid).toContain(`.so-n-${section} {\n\t\t\t\t--so-slide-shift: 40px;`);
