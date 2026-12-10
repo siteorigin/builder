@@ -517,6 +517,7 @@
     line-height: 16px;
     font-weight: 600;
     color: var(--text-2);
+    overflow-wrap: break-word;
   }
   .insert-grid.banded > .insert-row:first-child .insert-band {
     margin-top: 0;
@@ -547,8 +548,9 @@
   .insert-grid.compact:not(.list):not(.managed) .insert-tile strong {
     overflow-wrap: normal;
   }
+  /* One column never grows past the panel: a long unbroken name (a band's in Variants) wraps inside its own cell. */
   .insert-grid.list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   /* The library: each component's tile, then its manage button in the same row. */
   /* The button takes the row's full height, so it lines up with its tile for the grid's Home, End and arrow keys. */

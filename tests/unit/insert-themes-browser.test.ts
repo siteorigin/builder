@@ -256,61 +256,109 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
 
   // A narrow sidebar (#5226): two-up section tiles left a name 66-74px, so "Testimonials" broke to "Testimonial / s" and
   // "Page introduction" to "Page / introduc-…". Section tiles list one to a row there, as element tiles do.
-  it('lists section tiles one to a row in a narrow sidebar, so no name splits inside a word (#5226)', async () => {
-    const styles = ['tokens', 'reset', 'primitives', 'layout'].map((n) =>
-      readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')
-    );
-    await page.addStyleTag({
-      content: [
-        '@layer tokens, reset, base, primitives, layout, components;',
-        ...styles,
-        readFileSync(resolve('src/renderer/src/panels/InsertPanel.css'), 'utf8'),
-        '#dock-panel-insert { display: flex; flex-direction: column; width: var(--w); height: 1000px; }'
-      ].join('\n')
-    });
-    const width = (w: number) => page.evaluate((v) => document.getElementById('root')!.style.setProperty('--w', v), `${w}px`);
-    await width(200);
-    await show();
-    const tiles = () => panel().locator('.insert-group[data-kind="section"] .insert-tile.section');
-    await expect.poll(() => tiles().count()).toBeGreaterThan(0);
-    await expect.poll(() => panel().locator('.insert-panel.narrow').count()).toBe(1);
-    // Every section grid is one column, one tile to a row (the grid's arrow keys follow its rows).
+  describe('in a narrow sidebar (#5226)', () => {
+    // The test's tsconfig has no DOM library: what runs in the page is written as source.
+    const inPage = <T>(src: string) => page.evaluate<T>(src);
+    const sectionGrids = `[...document.querySelectorAll('#dock-panel-insert .insert-group[data-kind="section"] .insert-grid')]`;
     const grids = () =>
-      panel()
-        .locator('.insert-group[data-kind="section"] .insert-grid')
-        .evaluateAll((els) =>
-          els.map((g) => ({
-            tracks: getComputedStyle(g).gridTemplateColumns.split(' ').length,
-            cells: [...g.querySelectorAll('[role="row"]')].map((r) => r.querySelectorAll('[role="gridcell"]').length)
-          }))
-        );
-    for (const g of await grids()) {
-      expect(g.tracks).toBe(1);
-      expect(g.cells.every((n) => n === 1)).toBe(true);
-    }
-    // Each word of every name sits on one line: a word broken across lines draws more than one box.
+      inPage<Array<{ tracks: number; cells: number[] }>>(
+        `${sectionGrids}.map((g) => ({
+          tracks: getComputedStyle(g).gridTemplateColumns.split(' ').length,
+          cells: [...g.querySelectorAll('[role="row"]')]
+            .map((r) => r.querySelectorAll('[role="gridcell"]').length)
+            .filter((n) => n > 0)
+        }))`
+      );
+    // Each word of every section name that is drawn on more than one line.
     const split = () =>
-      tiles()
-        .locator('.insert-label strong')
-        .evaluateAll((els) =>
-          els.flatMap((el) => {
-            const text = el.firstChild;
-            if (!text || text.nodeType !== Node.TEXT_NODE) return [];
-            return [...(text.textContent ?? '').matchAll(/\S+/g)].flatMap((m) => {
-              const range = document.createRange();
-              range.setStart(text, m.index);
-              range.setEnd(text, m.index + m[0].length);
-              const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-              return lines.size > 1 ? [m[0]] : [];
-            });
-          })
-        );
-    const names = await tiles().locator('.insert-label strong').allTextContents();
-    expect(names.some((n) => /\S{10,}/.test(n))).toBe(true);
-    expect(await split()).toEqual([]);
-    // A wider sidebar keeps two tiles to a row.
-    await width(320);
-    await expect.poll(() => panel().locator('.insert-panel.narrow').count()).toBe(0);
-    for (const g of await grids()) expect(g.tracks).toBe(2);
+      inPage<string[]>(
+        `[...document.querySelectorAll('#dock-panel-insert .insert-tile.section .insert-label strong')].flatMap((el) => {
+          const text = el.firstChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) return [];
+          return [...text.textContent.matchAll(/\\S+/g)].flatMap((m) => {
+            const range = document.createRange();
+            range.setStart(text, m.index);
+            range.setEnd(text, m.index + m[0].length);
+            const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+            return lines.size > 1 ? [m[0]] : [];
+          });
+        })`
+      );
+    const width = (w: number) => inPage<void>(`document.getElementById('root').style.setProperty('--w', '${w}px')`);
+    const narrow = () => panel().locator('.insert-panel.narrow').count();
+    const tiles = () => panel().locator('.insert-group[data-kind="section"] .insert-tile.section');
+
+    beforeEach(async () => {
+      const styles = ['tokens', 'reset', 'primitives', 'layout'].map((n) =>
+        readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')
+      );
+      await page.addStyleTag({
+        content: [
+          '@layer tokens, reset, base, primitives, layout, components;',
+          ...styles,
+          readFileSync(resolve('src/renderer/src/panels/InsertPanel.css'), 'utf8'),
+          '#dock-panel-insert { display: flex; flex-direction: column; width: var(--w); height: 1000px; }'
+        ].join('\n')
+      });
+    });
+
+    it('lists section tiles one to a row, so no name splits inside a word, and two to a row when wider', async () => {
+      await width(200);
+      await show();
+      await expect.poll(() => tiles().count()).toBeGreaterThan(0);
+      await expect.poll(narrow).toBe(1);
+      const one = await grids();
+      expect(one.length).toBeGreaterThan(0);
+      for (const g of one) {
+        expect(g.tracks).toBe(1);
+        expect(g.cells.every((n) => n === 1)).toBe(true);
+      }
+      const names = await tiles().locator('.insert-label strong').allTextContents();
+      expect(names.some((n) => /\S{10,}/.test(n))).toBe(true);
+      expect(await split()).toEqual([]);
+
+      await width(320);
+      await expect.poll(narrow).toBe(0);
+      for (const g of await grids()) {
+        expect(g.tracks).toBe(2);
+        // Every row but a group's last holds two tiles, so the arrow keys step the rows the eye sees.
+        expect(g.cells.slice(0, -1).every((n) => n === 2)).toBe(true);
+      }
+      expect((await grids()).some((g) => g.cells[0] === 2)).toBe(true);
+    });
+
+    it('keeps focus on the tile it was on as the sidebar narrows and widens again', async () => {
+      await width(320);
+      await show();
+      await expect.poll(() => tiles().count()).toBeGreaterThan(1);
+      const second = tiles().nth(1);
+      const key = await second.getAttribute('data-key');
+      await second.focus();
+      const focusedKey = () => inPage<string | null>(`document.activeElement?.getAttribute('data-key') ?? null`);
+      expect(await focusedKey()).toBe(key);
+      await width(200);
+      await expect.poll(narrow).toBe(1);
+      await expect.poll(focusedKey).toBe(key);
+      await width(320);
+      await expect.poll(narrow).toBe(0);
+      await expect.poll(focusedKey).toBe(key);
+    });
+
+    it('keeps every tile inside the panel in Variants', async () => {
+      await width(200);
+      await show();
+      await panel().getByRole('button', { name: 'Variants' }).click();
+      await expect.poll(() => panel().locator('.insert-grid.banded').count()).toBeGreaterThan(0);
+      await expect.poll(narrow).toBe(1);
+      const over = await inPage<number>(
+        `(() => {
+          const right = document.querySelector('#dock-panel-insert').getBoundingClientRect().right;
+          return [...document.querySelectorAll('#dock-panel-insert .insert-grid.banded .insert-tile, #dock-panel-insert .insert-band')]
+            .filter((el) => el.getBoundingClientRect().right > right + 0.5).length;
+        })()`
+      );
+      expect(over).toBe(0);
+      for (const g of await grids()) expect(g.tracks).toBe(1);
+    });
   });
 });
