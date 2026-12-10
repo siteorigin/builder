@@ -86,11 +86,28 @@ export function countWords(c: DesignCounts): string[] {
   return words.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
 }
 
-/** A branch's design at a glance (#5171): the colors its head has, its fonts, and how much of each kind it changed. */
-function DesignGlance({ design }: { design: DesignSwatches }) {
+/**
+ * A branch's design in words (#5431): the short line a row shows beside its swatches, and the whole breakdown (every
+ * category it changed, and its fonts) for the row's tooltip and accessible description. Null when it has nothing to say.
+ */
+function designSummary(design: DesignSwatches): { short: string; full: string } | null {
+  const total = changeCount(design.counts);
+  if (!design.colors.length && !design.fonts.length && !total) return null;
   // Said as what changed, since the chips beside the count show every colour, changed or not.
-  const counts = changeCount(design.counts) ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
-  if (!design.colors.length && !design.fonts.length && !counts.length) return null;
+  const counts = total ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
+  const fonts = design.fonts.length ? `${plural(design.fonts.length, 'font', 'fonts')}: ${design.fonts.join(', ')}` : '';
+  // The counts leave out some differences (the site's stylesheet), so no count never says "no changes".
+  const short = total ? plural(total, 'change', 'changes') : design.fonts.length ? plural(design.fonts.length, 'font', 'fonts') : '';
+  const full = [counts.join(', '), fonts].filter(Boolean).join('. ') || plural(design.colors.length, 'color', 'colors');
+  return { short, full };
+}
+
+/**
+ * A branch's design at a glance (#5171, #5431): the colors its head has and one short count of what it changed, on a
+ * single line so several branches fit the popover. The per-category breakdown is the row's tooltip (shown for the
+ * pointer and for keyboard focus) and, here, its accessible description, not a pill each.
+ */
+function DesignGlance({ design, summary }: { design: DesignSwatches; summary: { short: string; full: string } }) {
   return (
     <span className="branch-design">
       {design.colors.length > 0 && (
@@ -101,16 +118,12 @@ function DesignGlance({ design }: { design: DesignSwatches }) {
           ))}
         </span>
       )}
-      {design.fonts.slice(0, 2).map((f) => (
-        <span key={f} className="badge branch-font" style={{ fontFamily: f }}>
-          {f}
+      {summary.short && (
+        <span className="branch-summary" aria-hidden="true">
+          {summary.short}
         </span>
-      ))}
-      {counts.map((w) => (
-        <span key={w} className="badge branch-count">
-          {w}
-        </span>
-      ))}
+      )}
+      <span className="sr-only">{summary.full}</span>
     </span>
   );
 }
@@ -320,87 +333,90 @@ function SwitcherPopover({
       : null;
     const has = r.node.children.length > 0;
     const badge = liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current);
-    const about = relation || listedC?.design;
+    const glance = listedC?.design ? designSummary(listedC.design) : null;
+    const about = relation || glance;
     // Named by its title (and how many branches it holds), described by its state and how it is related: never by the
     // hand-off button's words, which are that button's own.
     const rowId = `${id}-row-${c.id}`;
     return (
-      <div
-        key={c.id}
-        role="treeitem"
-        aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
-        aria-describedby={[badge ? `${rowId}-s` : '', about ? `${rowId}-a` : ''].filter(Boolean).join(' ') || undefined}
-        aria-level={r.depth + 1}
-        aria-setsize={kin.get(c.id)?.size}
-        aria-posinset={kin.get(c.id)?.pos}
-        aria-expanded={has ? r.expanded : undefined}
-        aria-selected={current}
-        aria-current={current ? 'true' : undefined}
-        tabIndex={c.id === focused ? 0 : -1}
-        className={`branch-row${current ? ' current' : ''}`}
-        data-branch-row={c.id}
-        style={{ paddingInlineStart: 2 + indentLevel(r.depth) * INDENT }}
-        onClick={() => pick(c.id)}
-        onFocus={() => setFocus(c.id)}
-      >
-        {has ? (
-          <button
-            type="button"
-            className="branch-toggle"
-            tabIndex={-1}
-            aria-hidden="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggle(c.id);
-            }}
-          >
-            {r.expanded ? <ChevronDown /> : <ChevronRight />}
-          </button>
-        ) : (
-          <span className="branch-toggle" aria-hidden="true" />
-        )}
-        <span className="branch-text">
-          <span className="branch-title-row">
-            <span className="branch-title" id={`${rowId}-t`}>
-              {c.title}
-            </span>
-            {has && (
-              <span className="badge branch-kids" id={`${rowId}-k`} aria-label={plural(r.node.descendants, 'branch', 'branches')}>
-                <GitBranch aria-hidden="true" />
-                {r.node.descendants}
-              </span>
-            )}
-            {badge && <span id={`${rowId}-s`}>{badge}</span>}
-          </span>
-          {about && (
-            <span className="branch-about" id={`${rowId}-a`}>
-              {relation && <span className="branch-relation">{relation}</span>}
-              {listedC?.design && <DesignGlance design={listedC.design} />}
-            </span>
-          )}
-        </span>
-        {/* Not while its request is filed: there is nothing finished to hand on yet. */}
-        {onHandOff && l && !(run && runLabel(c.id, run)) && (
-          // A fork's work, handed to the conversation it came from in one click (#5178); from the keyboard, the
-          // actions below hand off the row in focus.
-          <Tooltip label={switchBlocked ?? `Hand “${c.title}” off to the conversation it was forked from`}>
+      // The design's breakdown opens on the row, so it shows for the keyboard's focus as well as the pointer.
+      <Tooltip key={c.id} label={glance?.full} side="right">
+        <div
+          role="treeitem"
+          aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
+          aria-describedby={[badge ? `${rowId}-s` : '', about ? `${rowId}-a` : ''].filter(Boolean).join(' ') || undefined}
+          aria-level={r.depth + 1}
+          aria-setsize={kin.get(c.id)?.size}
+          aria-posinset={kin.get(c.id)?.pos}
+          aria-expanded={has ? r.expanded : undefined}
+          aria-selected={current}
+          aria-current={current ? 'true' : undefined}
+          tabIndex={c.id === focused ? 0 : -1}
+          className={`branch-row${current ? ' current' : ''}`}
+          data-branch-row={c.id}
+          style={{ paddingInlineStart: 2 + indentLevel(r.depth) * INDENT }}
+          onClick={() => pick(c.id)}
+          onFocus={() => setFocus(c.id)}
+        >
+          {has ? (
             <button
               type="button"
-              className="branch-handoff"
+              className="branch-toggle"
               tabIndex={-1}
-              aria-label={`Hand “${c.title}” off to the conversation it was forked from`}
-              aria-disabled={switchBlocked ? true : undefined}
-              data-branch-handoff={c.id}
+              aria-hidden="true"
               onClick={(e) => {
                 e.stopPropagation();
-                if (!switchBlocked) onHandOff({ id: c.id, title: c.title, lineage: listedC?.lineage ?? l }, list);
+                toggle(c.id);
               }}
             >
-              <CornerLeftUp aria-hidden="true" />
+              {r.expanded ? <ChevronDown /> : <ChevronRight />}
             </button>
-          </Tooltip>
-        )}
-      </div>
+          ) : (
+            <span className="branch-toggle" aria-hidden="true" />
+          )}
+          <span className="branch-text">
+            <span className="branch-title-row">
+              <span className="branch-title" id={`${rowId}-t`}>
+                {c.title}
+              </span>
+              {has && (
+                <span className="badge branch-kids" id={`${rowId}-k`} aria-label={plural(r.node.descendants, 'branch', 'branches')}>
+                  <GitBranch aria-hidden="true" />
+                  {r.node.descendants}
+                </span>
+              )}
+              {badge && <span id={`${rowId}-s`}>{badge}</span>}
+            </span>
+            {about && (
+              <span className="branch-about" id={`${rowId}-a`}>
+                {relation && <span className="branch-relation">{relation}</span>}
+                {listedC?.design && glance && <DesignGlance design={listedC.design} summary={glance} />}
+              </span>
+            )}
+          </span>
+          {/* Not while its request is filed: there is nothing finished to hand on yet. */}
+          {onHandOff && l && !(run && runLabel(c.id, run)) && (
+            // A fork's work, handed to the conversation it came from in one click (#5178); from the keyboard, the
+            // actions below hand off the row in focus.
+            <Tooltip label={switchBlocked ?? `Hand “${c.title}” off to the conversation it was forked from`}>
+              <button
+                type="button"
+                className="branch-handoff"
+                tabIndex={-1}
+                aria-label={`Hand “${c.title}” off to the conversation it was forked from`}
+                aria-disabled={switchBlocked ? true : undefined}
+                data-branch-handoff={c.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!switchBlocked) onHandOff({ id: c.id, title: c.title, lineage: listedC?.lineage ?? l }, list);
+                }}
+              >
+                <CornerLeftUp aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      </Tooltip>
     );
   };
   // The footer's Hand off acts on the fork in focus in the tree, or the open one.
