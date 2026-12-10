@@ -129,7 +129,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // the same text where the page shows it only once, with the words pressed in it, and the caret finds them below.
     if (!clicked && hit.click && hit.at && target && !target.isConnected) {
       const copies = findAll(desc).filter(desc && desc.bind ? typeableText : shownText);
-      if (copies.length === 1 && textNodes(copies[0]).some((n) => n.nodeValue === hit.at.text)) clicked = copies[0];
+      if (copies.length === 1 && textNodes(copies[0]).filter((n) => n.nodeValue === hit.at.text).length === 1) clicked = copies[0];
     }
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
@@ -310,12 +310,16 @@ function noteCaret() {
   const s = getSelection();
   if (!e || !s || !s.anchorNode || !e.el.contains(s.anchorNode) || !e.el.contains(s.focusNode)) return;
   e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
+  // The places themselves too: typed text carried over as its own nodes takes them along (a new, empty line included).
+  e.caretAt = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset];
 }
 /** The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. */
 function restoreCaret(e) {
   if (!e.caret) return;
   const r = document.createRange();
-  const [anchor, focus] = e.caret.map((c) => placeAt(e.el, c));
+  const at = e.caretAt;
+  const moved = at && e.el.contains(at[0]) && e.el.contains(at[2]);
+  const [anchor, focus] = moved ? [at.slice(0, 2), at.slice(2)] : e.caret.map((c) => placeAt(e.el, c));
   const s = getSelection();
   s.removeAllRanges();
   r.setStart(...anchor);
@@ -349,13 +353,13 @@ export function carryEdit() {
   const cursor = [next.style.getPropertyValue('cursor'), next.style.getPropertyPriority('cursor')];
   takeTyping(next);
   next.focus({ preventScroll: true });
-  // Shown where it cannot take the keyboard (inside something the page made inert), or made into other text by the page
-  // as it took it (its markup and its words both changed, or its marker): the edit ends, and the element is as the page
-  // made it. A focus style that hides words, or a mark the page adds as it takes focus, leaves one of them as it was.
+  // Shown where it cannot take the keyboard (inside something the page made inert), or changed by the page as it took
+  // it (its markup or its marker; not how a focus style shows it): the edit ends as it would have without carrying on,
+  // and the element is as the page made it.
   if (
     document.activeElement !== next ||
     !next.isConnected ||
-    (next.innerHTML !== own && (e.base == null || editedForm(next, e.rich) !== e.base)) ||
+    next.innerHTML !== own ||
     (!!e.desc.bind && next.getAttribute(TEXT_ATTR) !== e.desc.bind)
   ) {
     next.removeAttribute('contenteditable');

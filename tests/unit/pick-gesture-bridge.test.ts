@@ -303,4 +303,28 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       )
       .toEqual([['e-gone', `${words}d`]]);
   });
+
+  it('keeps the caret on a new, empty line of rich text through an update that renders it again (#5297)', async () => {
+    const copy = frame.locator('[data-so-node="copy"]');
+    const html = await copy.evaluate((el) => el.innerHTML);
+    await editText('e-line', 'copy');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('Enter');
+    await frame.evaluate(`(() => {
+      const fresh = document.createElement('div');
+      fresh.className = 'so-rich';
+      fresh.setAttribute('data-so-node', 'copy');
+      fresh.setAttribute('data-so-ctx', 'page:p');
+      fresh.innerHTML = ${JSON.stringify(html)};
+      document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
+    })()`);
+    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
+    await page.keyboard.type('Z');
+    const lines = await copy.evaluate((el) => [...el.querySelectorAll('p')].map((p) => p.textContent));
+    expect(lines.at(-1)).toBe('Z');
+    expect(lines.at(-2)).not.toMatch(/Z$/);
+    expect(await ends()).toEqual([]);
+    await post('commitTextEdit', {});
+    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
+  });
 });
