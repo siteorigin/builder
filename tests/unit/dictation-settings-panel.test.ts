@@ -43,7 +43,7 @@ describe('a speech model’s row in Settings › Dictation', () => {
     for (const tier of ['fast', 'balanced', 'best'] as const) {
       const shown = text(row(tier, { state: 'none' }));
       expect(shown).not.toContain('Whisper Whisper');
-      expect(shown).not.toMatch(/\d{1,3}(,\d{3}){2,} bytes/);
+      expect(shown).not.toMatch(/\d[\d,]{5,} bytes/);
     }
   });
 
