@@ -129,12 +129,18 @@ describe('a container’s own Add button and the site header (#5224)', () => {
 
   it('keeps one beside a header it does not reach', () => {
     expect(placeAdd('inside', section(-390, 400), frame, false, [{ ...header, width: 400 }])).toEqual({ left: 776, top: 14 });
+    // Right to left, its corner is the leading one, clear of a header over the other half.
+    const right = { ...header, left: 400, width: 400 };
+    expect(placeAdd('inside', section(-390, 400), frame, true, [right])).toEqual({ left: 24, top: 14 });
+    expect(placeAdd('inside', section(-390, 400), frame, false, [right])).toBeNull();
   });
 
   it('stays on the header for a container of the header’s own, given no header to keep off', () => {
     const placed = placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60), headers: [] }], frame, [header]);
     expect(placed.map((b) => b.at)).toEqual([{ left: 776, top: 36 }]);
     expect(placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60) }], frame, [header])).toEqual([]);
+    // A button's own headers stand in for the page's either way.
+    expect(placeAdds([{ key: 'a', side: 'inside' as const, box: section(0, 60), headers: [header] }], frame, [])).toEqual([]);
   });
 });
 
