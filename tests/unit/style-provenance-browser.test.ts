@@ -41,7 +41,21 @@ const ENTRY = [
   '    allowed, tokens: window.__theme.tokens, onSet, measured: true, wideColumns: true',
   '  });',
   '}',
-  "createRoot(document.getElementById('root')).render(h(Host));"
+  // A fresh paragraph as the Inspector shows it (#5220): its own Text style and nothing else, with no design under it.
+  'function TextHost() {',
+  "  const styles = { base: { textStyle: { token: 'text.body' } } };",
+  "  const allowed = ['textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'color'];",
+  '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
+  '}',
+  // A design edited everywhere whose Text style is as it was stored, and whose Font it started with a value for: in a
+  // long list, Font shows (it can be reset) while the Text style row stays tucked under its group's heading.
+  'function TuckedHost() {',
+  "  const stored = { base: { textStyle: { token: 'text.body' } } };",
+  "  const start = { phone: { fontFamily: 'serif' } };",
+  "  const allowed = ['marginBlockStart', 'marginBlockEnd', 'minHeight', 'textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textTransform', 'textAlign'];",
+  '  return h(StyleControls, { styles: {}, stored, start, designSizesWin: true, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
+  '}',
+  "createRoot(document.getElementById('root')).render(h(location.hash === '#text' ? TextHost : location.hash === '#tucked' ? TuckedHost : Host));"
 ].join('\n');
 
 const BRIDGE = `
@@ -98,7 +112,7 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     expect(errors).toEqual([]);
   });
 
-  const open = async () => {
+  const open = async (hash = '') => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -110,8 +124,8 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
             body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${projectJson};</script><script src="/app.js"></script>`
           })
     );
-    await page.goto(`${SITE}/`);
-    await page.locator('[data-prop="opacity"] .style-control').waitFor();
+    await page.goto(`${SITE}/${hash}`);
+    await page.locator(`[data-prop="${hash === '#text' ? 'fontSize' : hash ? 'fontFamily' : 'opacity'}"] .style-control`).waitFor();
   };
   const trigger = () => page.getByRole('button', { name: 'Provenance of Opacity' });
   const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
@@ -188,5 +202,22 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     await page.keyboard.press('Escape');
     await expect.poll(() => menu().count()).toBe(0);
     await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Provenance of Opacity');
+  });
+
+  it('keeps the untouched parts of a Text style set here on one line, and offers their trace at another size (#5220)', async () => {
+    await open('#text');
+    const indicators = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('.style-provenance')].map((b) => b.getAttribute('aria-label') ?? '')`);
+    expect(await page.locator('[data-prop="fontFamily"] .style-control').count()).toBe(1);
+    expect(await indicators()).toEqual([]);
+    // Editing Desktop, the Text style comes from All sizes: each part offers the way there.
+    await page.evaluate(`window.store.setState({ styleScope: 'desktop' })`);
+    await expect.poll(indicators).toContain('Provenance of Text size');
+  });
+
+  it('offers the trace of a Text style part whose Text style row is tucked away', async () => {
+    await open('#tucked');
+    expect(await page.locator('[data-prop="textStyle"] .style-control').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Provenance of Font' }).count()).toBe(1);
   });
 });
