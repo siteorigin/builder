@@ -357,7 +357,9 @@ for (const [path, text] of Object.entries(FILES)) {
 
 await openWorkspace();
 await win.locator('.cw-file', { hasText: 'format.ts' }).first().waitFor({ timeout: 30000 });
-await shot('rest', ['.cw-file:has-text("format.ts")', '.cw-file:has-text("+server.ts")', '.cw-empty']);
+// Opened with nothing named, the first file in the list opens on its own (#5242).
+await win.locator('.cw-file.component[aria-current="true"]').waitFor({ timeout: 30000 });
+await shot('rest', ['.cw-file:has-text("format.ts")', '.cw-file:has-text("+server.ts")', '.cw-file.component[aria-current="true"]']);
 
 // ---- A code component beside its preview ----
 await openFile('Kiln countdown', '.code-workspace .cm-content');
