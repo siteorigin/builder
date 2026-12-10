@@ -468,6 +468,8 @@ export const IPC = {
   'edit:undo': ch('edit.undo'),
   'edit:redo': ch('edit.redo'),
   'edit:plainText': ch('edit.plainText'),
+  'edit:webflowClipboard': ch('edit.webflowClipboard'),
+  'edit:webflowStamp': ch('edit.webflowStamp'),
   'edit:pasteAndMatchStyle': ch('edit.pasteAndMatchStyle'),
   'dialogs:chooseFolder': ch('dialogs.chooseFolder', str, opt(str)),
   'dialogs:chooseTableFile': ch('dialogs.chooseTableFile'),

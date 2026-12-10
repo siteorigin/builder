@@ -1390,6 +1390,18 @@ export type HeldCopy =
     };
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 
+/**
+ * A section copied in Webflow's Designer on the system clipboard (#5387), as main reads it for the editor's ⌘V: its
+ * payload, or null when there is none or it is too large to paste (`tooLarge`); and its stamp, the same for the same
+ * payload left on the clipboard (null when there is none), which tells a Webflow copy made after a Copy in the editor
+ * from the one already there.
+ */
+export interface WebflowClipboard {
+  text: string | null;
+  tooLarge?: true;
+  stamp: string | null;
+}
+
 /** The theme a copied theme component comes with (#3480): the pack and component, and the version copied. */
 export interface ThemeOrigin {
   packId: string;
@@ -4242,8 +4254,11 @@ export interface BuilderApi {
      */
     endPreviewFrame(frame: string, at: string | null): Promise<PreviewFrameEnd>;
     info(): Promise<{ version: string; platform: string; dev: boolean }>;
-    /** What the app's clipboard holds for the editor's Paste (#3467): the latest Copy, made in any project. */
-    heldCopy(): Promise<HeldCopy | null>;
+    /**
+     * What the app's clipboard holds for the editor's Paste (#3467): the latest Copy, made in any project, with the stamp
+     * of the Webflow copy on the system clipboard when it was copied (#5387; null for none).
+     */
+    heldCopy(): Promise<(HeldCopy & { stamp: string | null }) | null>;
     /** The theme packs loaded at startup. The editor registers them before it first renders. */
     catalogue(): Promise<PackCatalogue>;
     /**
@@ -4393,6 +4408,10 @@ export interface BuilderApi {
     redo(): Promise<void>;
     /** The clipboard's text alone, as Paste and Match Style puts it in. */
     plainText(): Promise<string>;
+    /** The section copied in Webflow's Designer on the system clipboard, for ⌘V on the canvas (#5387). */
+    webflowClipboard(): Promise<WebflowClipboard>;
+    /** The stamp of the Webflow copy on the system clipboard now, null for none: taken by each Copy in the editor (#5387). */
+    webflowStamp(): Promise<string | null>;
     /** The browser's own Paste and Match Style, in the focused field. */
     pasteAndMatchStyle(): Promise<void>;
   };

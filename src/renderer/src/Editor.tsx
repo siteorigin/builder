@@ -175,7 +175,7 @@ import {
   wrapLayers
 } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
-import { copyComponent, copySelection, cutSelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
+import { copyComponent, copySelection, cutSelection, pasteShortcut, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
@@ -390,12 +390,14 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // forwarded from the preview frame skips the editor's own focus checks, and Preview mode keeps the site's own copy and
   // paste. Selected text keeps the ordinary copy, and a copy is taken from a page, never from inside a component edited
   // everywhere. A paste goes where the author is editing (a page, or the component edited everywhere), whatever text
-  // is selected: the editor's own fields never get here (see Editor's key handler).
+  // is selected: the editor's own fields never get here (see Editor's key handler). A section copied in Webflow's
+  // Designer since the latest Copy here is pasted in its place (#5387); text being edited on the page keeps the
+  // browser's own paste, since its keys never get here (lib/history's forwardedKeyRuns).
   if (mod && !shift && s.mode === 'edit' && !covered && !s.modal && !openDialogs.length && !openMenus.count) {
     if (key.toLowerCase() === 'c' && !textSelected() && !s.definitionMode) return copySelection();
     // Cut (#4170): copied as Copy is, then removed as Delete does. Held down, it cuts once.
     if (key.toLowerCase() === 'x' && !textSelected() && !s.definitionMode) return repeat || cutSelection();
-    if (key.toLowerCase() === 'v') return pasteCopy();
+    if (key.toLowerCase() === 'v') return pasteShortcut();
   }
   // With Shift held, macOS reports the backslash key as "|".
   if (mod && (key === '\\' || key === '|')) {

@@ -335,6 +335,7 @@ import type {
 } from '@catalogue/theme-catalogue';
 import { guestInstallAnswer, installedUnloaded } from '@catalogue/host-themes';
 import { AppClipboard } from './app-clipboard';
+import { readWebflowClipboard } from './webflow-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
 // Before anything is removed: on Windows a folder removed must not take what a junction in it leads to.
@@ -449,8 +450,8 @@ controller.hostingProviders = {
   netlify: createNetlifyAdapter({ scanModule: threadModuleScanner(runThreadTask) }),
   cloudflare: createCloudflareAdapter({ threads: runThreadTask })
 };
-/** The editor's Copy, held for the life of the app (#3467). */
-const appClipboard = new AppClipboard();
+/** The editor's Copy, held for the life of the app (#3467), each with the Webflow copy it was made after (#5387). */
+const appClipboard = new AppClipboard(() => readWebflowClipboard(clipboard).then((c) => c.stamp));
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
 const pastedImages = new PastedImages();
 /** The stock photo search (#5205): what it found, and the credits of photos downloaded and not yet imported. */
@@ -2187,7 +2188,7 @@ function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
   // Waits for the packs like the Copy requests that fill it: nothing is held before they are verified, and a copied
   // component names its theme's pack.
-  handle('app:heldCopy', () => appClipboard.get());
+  handle('app:heldCopy', () => appClipboard.getStamped());
   // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's own view, never the project's.
   handle('preview:setReducedMotion', (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
@@ -2735,6 +2736,9 @@ function registerIpc() {
   handle('edit:redo', () => win?.webContents.redo());
   // The clipboard's words alone, for the post writer's Paste and Match Style.
   handle('edit:plainText', () => clipboard.readText());
+  // A section copied in Webflow's Designer, for ⌘V on the canvas (#5387), and its stamp alone for each Copy in the editor.
+  handle('edit:webflowClipboard', () => readWebflowClipboard(clipboard));
+  handle('edit:webflowStamp', () => readWebflowClipboard(clipboard).then((c) => c.stamp));
   handle('edit:pasteAndMatchStyle', () => win?.webContents.pasteAndMatchStyle());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
   const aiHolds = (direction: 'undo' | 'redo'): ApplyResult => ({
