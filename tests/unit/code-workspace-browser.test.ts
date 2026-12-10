@@ -329,7 +329,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await openFile('util.js');
     // Moved to the Trash, nothing takes its place, however often the list is read again.
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await page.getByRole('alertdialog').or(page.getByRole('dialog', { name: 'Delete this file?' })).getByRole('button', { name: 'Move to Trash' }).click();
+    await page
+      .getByRole('alertdialog')
+      .or(page.getByRole('dialog', { name: 'Delete this file?' }))
+      .getByRole('button', { name: 'Move to Trash' })
+      .click();
     await page.getByText('Nothing is open yet.').waitFor();
     await page.getByRole('button', { name: 'Refresh the file list' }).click();
     await page.locator('.cw-file', { hasText: 'Card.svelte' }).waitFor();
@@ -1773,7 +1777,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(640);
     // The endpoint wraps, as it does in the Endpoints panel: nothing runs off the editor's edge.
     expect(await page.locator('.cm-content').getAttribute('class')).toContain('cm-lineWrapping');
-    expect(await page.evaluate(`(() => { const s = document.querySelector('.cw-editor .cm-scroller'); return s.scrollWidth - s.clientWidth; })()`)).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(
+        `(() => { const s = document.querySelector('.cw-editor .cm-scroller'); return s.scrollWidth - s.clientWidth; })()`
+      )
+    ).toBeLessThanOrEqual(1);
     await toggle.click();
     const pane = page.locator('.cw-preview');
     const middle = async (el: ReturnType<typeof pane.getByRole>) => {
