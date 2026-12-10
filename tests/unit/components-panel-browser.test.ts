@@ -297,24 +297,23 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
 
   it('keeps the theme’s whole name beside Manage themes in a narrow sidebar, wrapping rather than clipping it (#5241)', async () => {
     await load(withComponents());
-    const source = themeGroup().locator('.cmp-source');
-    await source.locator('strong').waitFor();
+    await themeGroup().locator('.cmp-source strong').waitFor();
     // Each part's box: whether it is clipped (its content wider than it), and where it sits.
     const measure = () =>
-      source.evaluate((el: HTMLElement) => {
-        const box = (sel: string) => {
-          const node = el.querySelector<HTMLElement>(sel)!;
+      page.evaluate(`(() => {
+        const el = document.querySelector('.cmp-group[data-group="theme"] .cmp-source');
+        const box = (sel) => {
+          const node = el.querySelector(sel);
           const r = node.getBoundingClientRect();
           return { clipped: node.scrollWidth > node.clientWidth + 1, left: r.left, right: r.right, top: r.top };
         };
         const r = el.getBoundingClientRect();
-        return {
-          source: { left: r.left, right: r.right },
-          name: box('.cmp-source-name'),
-          strong: box('strong'),
-          act: box('.cmp-source-act')
-        };
-      });
+        return { source: { left: r.left, right: r.right }, name: box('.cmp-source-name'), strong: box('strong'), act: box('.cmp-source-act') };
+      })()`) as Promise<
+        Record<'name' | 'strong' | 'act', { clipped: boolean; left: number; right: number; top: number }> & {
+          source: { left: number; right: number };
+        }
+      >;
     // A roomy sidebar: one row, Manage themes at the end of it.
     const wide = await measure();
     expect(wide.strong.clipped).toBe(false);
@@ -337,12 +336,10 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     // At the end of its own line, where it sat beside the name.
     expect(narrow.source.right - narrow.act.right).toBeLessThan(16);
     // The list keeps room for the taller heading, so the catalogue's jump lands under it rather than behind it.
-    const head = await themeGroup()
-      .locator('.cmp-group-head')
-      .evaluate((el: HTMLElement) => el.offsetHeight);
+    const head = (await page.evaluate(`document.querySelector('.cmp-group[data-group="theme"] .cmp-group-head').offsetHeight`)) as number;
     expect(head).toBeGreaterThan(64);
     await expect
-      .poll(() => page.locator('.cmp-body').evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).scrollPaddingTop)))
+      .poll(() => page.evaluate(`parseFloat(getComputedStyle(document.querySelector('.cmp-body')).scrollPaddingTop)`))
       .toBeGreaterThanOrEqual(head + 8);
   });
 
