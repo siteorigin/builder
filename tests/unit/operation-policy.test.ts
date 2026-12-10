@@ -112,6 +112,7 @@ describe('the operation policy table (#4611)', () => {
         'token.rename',
         'token.remove',
         'token.replace',
+        'token.applyPreset',
         'theme.apply',
         'theme.applyVariation',
         'theme.refresh',
