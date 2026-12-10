@@ -40,7 +40,8 @@ export function themeUpdatesOf(state: ProjectState): ThemeUpdates {
 function newerVersion(state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined {
   if (def.owner !== 'theme') return undefined;
   const u = themeUpdatesOf(state);
-  if (!u.available.some((a) => a.id === def.id) && !u.kept.some((k) => k.id === def.id)) return undefined;
+  // A definition placed from a later release than the theme installed now has no newer version here, only an older one.
+  if (!u.available.some((a) => a.id === def.id) && !u.kept.some((k) => k.id === def.id && !k.newer)) return undefined;
   return themeVersionOf(def)?.next;
 }
 
@@ -210,7 +211,8 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
   const u = themeUpdatesOf(state);
   const wanted = (id: string) => (!only || only(id)) && Object.hasOwn(state.components, id);
   const available = u.available.filter((a) => wanted(a.id));
-  const held = u.kept.filter((k) => wanted(k.id));
+  // One placed from a later release than the theme installed now has no update here, only an older copy.
+  const held = u.kept.filter((k) => wanted(k.id) && !k.newer);
   if (!available.length && !held.length) return undefined;
   // What each adds to set, when it adds anything: a version that only changes its design adds nothing to ask for.
   const adds = (id: string) => {
@@ -366,11 +368,11 @@ export async function runUpdateThemeComponent(
     return toolError('INVALID_ARGUMENT', message);
   }
   const next = newerVersion(state, def);
-  if (!next)
-    return toolError(
-      'INVALID_ARGUMENT',
-      `"${def.name}" has no newer theme version: it is ${def.owner === 'project' ? "the project's own component" : 'already current'}.`
-    );
+  if (!next) {
+    const later = themeUpdatesOf(state).kept.find((k) => k.id === def.id && k.newer);
+    const why = def.owner === 'project' ? "it is the project's own component." : (later?.reason ?? 'it is already current.');
+    return toolError('INVALID_ARGUMENT', `"${def.name}" has no newer theme version: ${why}`);
+  }
   const held = themeUpdatesOf(state).kept.find((k) => k.id === def.id);
   const adds = themeUpdateChanges(def, next);
   if (held)

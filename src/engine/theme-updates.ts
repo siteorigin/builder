@@ -15,7 +15,7 @@ import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
 import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
-import type { ThemePack } from '@catalogue/pack';
+import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
 import { clone } from './install';
@@ -146,8 +146,11 @@ function itemStyleConflicts(
 export interface ThemeUpdates {
   /** Installed definitions that can safely take the theme's current version. */
   available: Array<{ id: string; name: string }>;
-  /** Definitions with a newer version that stay as they are, and why. */
-  kept: Array<{ id: string; name: string; reason: string }>;
+  /**
+   * Definitions whose installed theme version differs that stay as they are, and why. `newer` marks one placed from a
+   * later release than the theme installed now: the theme's copy is older, never an update.
+   */
+  kept: Array<{ id: string; name: string; reason: string; newer?: true }>;
 }
 
 /** Definitions a definition builds on directly: placed in its tree, declared, or imported by its source. */
@@ -387,10 +390,16 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   const out: ThemeUpdates = { available: [], kept: [] };
   // Only a definition whose pack is installed and still ships it has a current version to compare.
   const latest = new Map<string, ComponentDefinition>();
+  // The release each current version ships in, so a project placed from a newer one is never moved back to it.
+  const release = new Map<string, { name: string; version: string }>();
   for (const d of Object.values(state.components)) {
-    const next = themeVersionOf(d)?.next;
+    const v = themeVersionOf(d);
+    const next = v?.next;
     // A definition's hash is of this text (definitionHash), so the same text is the same version, without hashing either.
-    if (next && catalogueText(next) !== JSON.stringify(d)) latest.set(d.id, next);
+    if (v && next && catalogueText(next) !== JSON.stringify(d)) {
+      latest.set(d.id, next);
+      release.set(d.id, { name: v.pack.name, version: v.pack.version });
+    }
   }
   const outdated = Object.values(state.components).filter((d) => latest.has(d.id));
   if (!outdated.length) return out;
@@ -405,8 +414,25 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   for (const def of outdated) {
     const next = latest.get(def.id)!;
     const keep = (reason: string) => out.kept.push({ id: def.id, name: def.name, reason });
+    // Before any other reason, so the theme's older copy is never described as a newer version.
+    const placedVersion: unknown = state.themeLock.components[def.id]?.version;
+    const installed = release.get(def.id)!;
+    if (typeof placedVersion === 'string' && PACK_VERSION_RE.test(placedVersion) && comparePackVersions(placedVersion, installed.version) > 0) {
+      out.kept.push({
+        id: def.id,
+        name: def.name,
+        reason: `It comes from ${installed.name} ${placedVersion}, newer than the ${installed.version} installed, which would take it back to an older version.`,
+        newer: true
+      });
+      continue;
+    }
     if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
       keep('Its stored definition was changed outside the theme.');
+      continue;
+    }
+    // An update is offered only from a release known to be newer than the one it was placed from.
+    if (typeof placedVersion !== 'string' || !PACK_VERSION_RE.test(placedVersion)) {
+      keep('Its theme lock does not say which release of the theme it came from.');
       continue;
     }
     const user = pinned.get(def.id);

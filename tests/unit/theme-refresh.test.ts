@@ -7,7 +7,7 @@ import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/ty
 import { definitionHash } from '@shared/definition-hash';
 import { sha256Hex } from '@shared/sha256';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
+import { getTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { shownSlots, themeUpdates } from '@engine/theme-updates';
@@ -16,7 +16,7 @@ import { validateState } from '@pipeline/validate';
 import { generateProject, resolveInstanceProps } from '@generator/index';
 import { examplesFor } from '@agent/examples';
 import { item } from '@catalogue/dsl';
-import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
+import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, restorePacks, type DesignSpec } from './fixtures/packs';
 import { ProjectSession } from '../../src/main/project/session';
 import { toJson } from '../../src/main/project/fsutil';
 
@@ -603,6 +603,96 @@ describe('theme component updates', () => {
   it('hashes definitions with SHA-256 exactly as node:crypto does', () => {
     for (const text of ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'é漢字🙂'.repeat(100), 'x'.repeat(100_000)])
       expect(sha256Hex(text)).toBe(createHash('sha256').update(text).digest('hex'));
+  });
+
+  /** A release after the installed Foundation's: what a project made where a newer Foundation was installed records. */
+  const later = () => {
+    const [major, minor, patch] = getTheme('foundation').version.split(/[.-]/).map(Number);
+    return `${major}.${minor}.${patch + 1}`;
+  };
+
+  it('never offers or applies an older release over a component placed from a newer one (#5354)', async () => {
+    const state = outdated((s) => {
+      s.themeLock.components['foundation.hero.centered'].version = later();
+    });
+    const hero = state.components['foundation.hero.centered'];
+    const before = JSON.stringify(hero);
+    const u = themeUpdates(state);
+    expect(u.available.map((x) => x.id)).not.toContain(hero.id);
+    const kept = u.kept.find((k) => k.id === hero.id);
+    expect(kept?.reason).toContain(later());
+    expect(kept?.reason).toContain(getTheme('foundation').version);
+    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }])).toThrow(/cannot be updated/);
+    const { state: next, results } = applyOperations(state, [{ type: 'theme.refresh' }]);
+    expect(results[0].updated).not.toContain(hero.id);
+    expect(JSON.stringify(next.components[hero.id])).toBe(before);
+    expect(next.themeLock.components[hero.id].version).toBe(later());
+    // Changed by hand as well: still never described as having a newer version to take.
+    const edited = structuredClone(state);
+    edited.components[hero.id].name = 'Hand edited';
+    expect(themeUpdates(edited).kept.find((k) => k.id === hero.id)).toMatchObject({ newer: true });
+  });
+
+  it('holds an update whose lock names no release it came from (#5354)', async () => {
+    for (const version of [undefined, '', 'next', ['0.0.1']]) {
+      const state = outdated((s) => {
+        (s.themeLock.components['foundation.hero.centered'] as { version?: unknown }).version = version;
+      });
+      const u = themeUpdates(state);
+      expect(u.available.map((x) => x.id)).not.toContain('foundation.hero.centered');
+      expect(u.kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toMatch(/does not say which release/);
+    }
+  });
+
+  it('places a hero from a newer Foundation, then reopened where only the older one is installed, never moves it back (#5354)', async () => {
+    const committed = getTheme('foundation');
+    const v = later();
+    const HERO = 'foundation.hero.centered';
+    const newer: ThemePack = {
+      ...committed,
+      version: v,
+      components: committed.components.map((c) => ({
+        ...c,
+        ...(c.id === HERO ? { description: 'From the newer release' } : {}),
+        provenance: { ...c.provenance!, packVersion: v }
+      }))
+    };
+    const dir = tempDir();
+    const blank = createStarterState('blank', 'Newer', false);
+    expect(blank.components[HERO]).toBeUndefined();
+    registerPacks([newer, ...(await restorePacks()).filter((p) => p.id !== 'foundation')]);
+    let placed: ProjectState;
+    try {
+      placed = applyOperations(blank, [
+        { type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, parentId: null, componentId: 'hero.centered' }
+      ]).state;
+    } finally {
+      await restorePacks();
+    }
+    expect(placed.themeLock.components[HERO].version).toBe(v);
+    expect(placed.themeLock.theme.version).toBe(committed.version);
+    const s = await ProjectSession.create(dir, placed);
+    open.push(s);
+    expect((await s.reloadFromDisk()).ok).toBe(true);
+    const before = JSON.stringify(s.state.components[HERO]);
+    const u = themeUpdates(s.state);
+    expect(u.available.map((x) => x.id)).not.toContain(HERO);
+    expect(u.kept.find((k) => k.id === HERO)).toMatchObject({
+      newer: true,
+      reason: expect.stringContaining(`${v}, newer than the ${committed.version}`)
+    });
+    const refused = await s.apply({ operations: [{ type: 'theme.refresh', definitionIds: [HERO] }] }, { label: 'Update theme components' });
+    expect(refused.ok).toBe(false);
+    expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
+    expect(JSON.stringify(s.state.components[HERO])).toBe(before);
+    expect(s.state.themeLock.components[HERO].version).toBe(v);
+  });
+
+  it('still offers a changed definition from the same release (#5354)', async () => {
+    const state = outdated((s) => {
+      s.themeLock.components['foundation.hero.centered'].version = getTheme('foundation').version;
+    });
+    expect(themeUpdates(state).available.map((x) => x.id)).toContain('foundation.hero.centered');
   });
 
   it('moves the locked pack version only when the whole set is current', async () => {

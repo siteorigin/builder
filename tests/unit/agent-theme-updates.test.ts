@@ -20,7 +20,8 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { describeSelection, projectSummary } from '@agent/context';
-import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary } from '@agent/theme-update';
+import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
+import { releasedSource, themeDesignReference } from '@agent/theme-design-reference';
 import { describeOps } from '@agent/report';
 import { ProjectSession } from '../../src/main/project/session';
 import { managedDesign } from './fixtures/agent-designs';
@@ -309,6 +310,33 @@ describe('update_theme_component', () => {
       }
     });
     expect(applied).toEqual([]);
+  });
+
+  it('never offers or presents an older release as an update to a header placed from a newer one (#5354)', async () => {
+    const s = beforeActionStyle();
+    const [major, minor, patch] = getTheme('foundation').version.split(/[.-]/).map(Number);
+    s.themeLock.components[HEADER].version = `${major}.${minor}.${patch + 1}`;
+    const { h, applied } = host(s);
+    expect(updateThemeComponentTool(s, { description: '' }, { kind: 'site' })).toBeNull();
+    expect(themeUpdateNote(s, s.components[HEADER])).toBeUndefined();
+    expect(themeUpdatesSummary(s)).toBeUndefined();
+    expect((await tool(h, 'update_theme_component', { definitionId: HEADER })).content).toMatchObject({
+      error: { message: expect.stringMatching(/no newer theme version: It comes from .* newer than the/) }
+    });
+    expect(applied).toEqual([]);
+  });
+
+  it('says a code section placed from a newer release is shown at the older one installed (#5354)', () => {
+    const s = createStarterState('business', 'Test', false);
+    const code = Object.values(s.components).find((d) => d.kind === 'code' && d.owner === 'theme' && d.provenance?.pack === 'foundation')!;
+    code.source = `${code.source}\n<!-- newer -->\n`;
+    s.themeLock.components[code.id].hash = definitionHash(code);
+    const note = (s: ProjectState) => String(themeDesignReference(s, code, releasedSource(s, code)!).note);
+    expect(note(s)).toContain('an older version');
+    const [major, minor, patch] = getTheme('foundation').version.split(/[.-]/).map(Number);
+    s.themeLock.components[code.id].version = `${major}.${minor}.${patch + 1}`;
+    expect(note(s)).toContain('comes from a newer release of the theme than the one installed now');
+    expect(note(s)).not.toContain('an older version');
   });
 
   it('refuses a component with no newer version, and a raw or bulk theme.refresh', async () => {
