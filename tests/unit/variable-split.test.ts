@@ -13,6 +13,7 @@ import {
   planVariableSplit,
   selectedSplits,
   splitLine,
+  splitMeasured,
   splitText,
   splitValueAt,
   splitXFor,
@@ -310,6 +311,29 @@ describe('the splits a selection draws, and what dragging one writes', () => {
       row: { box: PICTURE, rtl: false }
     });
     expect(handlePartsOf([COPY])).toEqual({});
+    // A part drawn at another size than its tracks (scaled, say) is kept as that alone.
+    expect(handlePartsOf({ container: { box: PICTURE, rtl: true, distorted: true, cols: COLS, inner: { x: 1, width: 2 } } })).toEqual({
+      container: { box: PICTURE, rtl: true, distorted: true }
+    });
+  });
+
+  it('draws no divider for a split that names a distorted part, leaving every other split its own', () => {
+    const parts = handlePartsOf({
+      content: { box: COPY, rtl: false },
+      figure: { box: PICTURE, rtl: false },
+      container: { box: PICTURE, rtl: false, cols: COLS },
+      aside: { box: COPY, rtl: false, distorted: true },
+      other: { box: PICTURE, rtl: false }
+    });
+    expect(splitMeasured(HANDLE, parts)).toEqual({ a: parts[HANDLE.between[0]], b: parts[HANDLE.between[1]], holder: parts.container });
+    // One of its two parts, or the part holding them, distorted: none for it.
+    const near: SplitHandle = { ...HANDLE, between: ['aside', 'other'], part: 'container' };
+    expect(splitMeasured(near, parts)).toBeNull();
+    expect(splitMeasured(HANDLE, { ...parts, container: { ...parts.container, distorted: true } })).toBeNull();
+    // Either part not shown.
+    expect(splitMeasured({ ...HANDLE, between: ['content', 'gone'] }, parts)).toBeNull();
+    // Held by a part it names itself: no holder apart from them.
+    expect(splitMeasured({ ...HANDLE, part: HANDLE.between[0] }, parts)?.holder).toBeUndefined();
   });
 });
 
@@ -548,6 +572,15 @@ describe('the assistant reads and sets a part’s variables', () => {
     const styles = (tool.parameters.properties as Record<string, { items: { properties: { property: { enum: string[] } } } }>).styles;
     expect(styles.items.properties.property.enum).toContain('var:copyShare');
     expect(tool.description).toMatch(/var:copyShare on part "container" \(Copy width: 3 to 9, default 5; 4 Wide picture, 6 Even\)/);
+    // A small or constrained model reads the brief in place of the description: it says how a variable is sent too.
+    for (const compact of [false, true]) {
+      const brief = selectionTools(s, { owner: f.owner, nodeId: f.inst.id }, { compact })!.find(
+        (t) => t.name === 'style_selected_element'
+      )!.brief;
+      expect(brief).toMatch(
+        /"var:" property .*a number on the part that declares it \(var:copyShare on partId "container", 3 to 9\), with no state, at any scope; null clears it/
+      );
+    }
     // With what it is for, where the component says.
     const described = structuredClone(s);
     described.components[f.def.id].parts.container.variables = { copyShare: { ...SPLIT, description: 'Columns the copy takes.' } };
@@ -558,6 +591,22 @@ describe('the assistant reads and sets a part’s variables', () => {
     const again = selectionTools(s, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!;
     const offered = (again.parameters.properties as Record<string, { items: { properties: { property: { enum: string[] } } } }>).styles;
     expect(offered.items.properties.property.enum).toContain('var:oldSplit');
+    // A leftover alone, where its part declares none now: the brief still says null clears it.
+    const bare = structuredClone(s);
+    delete bare.components[f.def.id].parts.container.variables;
+    const left = selectionTools(bare, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!;
+    expect(left.brief).toMatch(
+      /A "var:" property is a leftover no part declares now: it only takes null, on the part and at the scope it is set, with no state/
+    );
+    expect(left.brief).not.toMatch(/a number/);
+    // Beside one the part declares, the leftover is told apart.
+    expect(again.brief).toMatch(/var:copyShare on partId "container", 3 to 9.* A "var:" property not listed is a leftover/);
+    // With no variable at all, the brief says nothing of them.
+    const none = structuredClone(bare);
+    placedAfter(none, f).overrides = {};
+    expect(
+      selectionTools(none, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!.brief
+    ).not.toMatch(/var:/);
   });
 });
 

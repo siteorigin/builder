@@ -29,7 +29,7 @@ import {
   isVariableStyleKey
 } from '@shared/part-variables';
 import { treeFor } from '@shared/model';
-import type { FrameRect, FrameTrack } from './payload';
+import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
 
 type Size = 'phone' | 'tablet' | 'desktop';
@@ -79,6 +79,22 @@ export function selectedSplits(
 
 /** Every part the page measures for the splits drawn for a selection, once each. */
 export const splitsMeasure = (handles: SplitHandle[]): string[] => [...new Set(handles.flatMap(splitParts))];
+
+/**
+ * The measured parts a split's divider stands between, and the part holding them where it was measured apart from them
+ * (its grid's tracks, its row and gap). Null where either is not shown, or where any of them is drawn at another size
+ * than its tracks and gaps (scaled, rotated or zoomed): that split alone draws no divider, the others still do.
+ */
+export function splitMeasured(
+  h: SplitHandle,
+  parts: Record<string, FrameHandlePart>
+): { a: FrameHandlePart; b: FrameHandlePart; holder: FrameHandlePart | undefined } | null {
+  const a = Object.hasOwn(parts, h.between[0]) ? parts[h.between[0]] : undefined;
+  const b = Object.hasOwn(parts, h.between[1]) ? parts[h.between[1]] : undefined;
+  if (!a || !b) return null;
+  const holder = Object.hasOwn(parts, h.part) && !h.between.includes(h.part) ? parts[h.part] : undefined;
+  return a.distorted || b.distorted || holder?.distorted ? null : { a, b, holder };
+}
 
 /**
  * The CSS that lays out what a split drives, which a placement's own styles (Custom CSS among them) may write instead:

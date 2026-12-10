@@ -251,28 +251,87 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     await send('track', { selected: null, hovered: null });
   });
 
-  it('measures no split parts where something holding them scales, rotates or zooms them, so no divider stands off its lines', async () => {
+  it('flags each split part something scales, rotates or zooms, leaving the rest measured, and a flat depth move alone', async () => {
     const track = async () => {
-      await send('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null, handleParts: ['lhs', 'rhs', 'split'] });
+      await send('track', {
+        selected: { ctx: 'page:p', node: 'hero', items: '' },
+        hovered: null,
+        handleParts: ['lhs', 'rhs', 'split', 'actions']
+      });
       return (await lastReply('rects')).handleParts;
     };
-    const style = (css: string) =>
-      page.evaluate(`frames[0].document.getElementById('split').parentElement.style.cssText = ${JSON.stringify(css)}`);
+    // Which of them the page flagged as drawn at another size than its tracks and gaps.
+    const flagged = async () =>
+      Object.entries(await track())
+        .filter(([, p]) => (p as { distorted?: boolean }).distorted)
+        .map(([id]) => id)
+        .sort();
+    /** Adds to an element's own style: a part by its ID, or the section holding them all. */
+    const style = (id: string, css: string) =>
+      page.evaluate(`(() => {
+        const doc = frames[0].document;
+        const el = ${JSON.stringify(id)} === 'section' ? doc.getElementById('split').parentElement : doc.getElementById(${JSON.stringify(id)});
+        el.style.cssText += ';' + ${JSON.stringify(css)};
+      })()`);
+    const reset = () =>
+      page.evaluate(`(() => {
+        const doc = frames[0].document;
+        doc.getElementById('split').parentElement.style.cssText = '';
+        doc.getElementById('split').style.removeProperty('scale');
+        for (const p of ['transform', 'rotate', 'zoom', 'translate', 'perspective', 'transform-style'])
+          doc.getElementById('split').style.removeProperty(p);
+        for (const id of ['lhs', 'rhs']) for (const p of ['scale', 'transform', 'translate']) doc.getElementById(id).style.removeProperty(p);
+      })()`);
     try {
-      // Moved only, it is drawn at its CSS pixels: measured as before.
-      await style('transform: translateX(12px)');
-      expect(Object.keys(await track()).sort()).toEqual(['lhs', 'rhs', 'split']);
-      for (const css of ['scale: 0.92', 'transform: scale(0.92)', 'transform: rotate(2deg)', 'rotate: 1deg', 'zoom: 0.9']) {
-        await style(css);
-        expect(await track(), css).toEqual({});
+      // Moved only, or toward the viewer with no perspective to scale it: drawn at its CSS pixels, measured as before.
+      for (const css of ['transform: translateX(12px)', 'transform: translateZ(1px)', 'translate: 0 0 40px']) {
+        await style('section', css);
+        expect(await flagged(), css).toEqual([]);
+        await reset();
       }
-      // On a part itself too.
-      await style('');
-      await page.evaluate(`frames[0].document.getElementById('rhs').style.scale = '0.9'`);
-      expect(await track()).toEqual({});
+      expect((await track()).actions.inner).toBeDefined();
+      // The part holding a split scaled, rotated or zoomed: it and its two parts, and nothing else on the placement.
+      for (const css of ['scale: 0.92', 'transform: scale(0.92)', 'transform: rotate(2deg)', 'rotate: 1deg', 'zoom: 0.9']) {
+        await style('split', css);
+        const parts = await track();
+        expect(Object.keys(parts).sort(), css).toEqual(['actions', 'lhs', 'rhs', 'split']);
+        expect(await flagged(), css).toEqual(['lhs', 'rhs', 'split']);
+        expect(parts.split.cols, css).toBeUndefined();
+        expect(parts.actions.inner, css).toBeDefined();
+        await reset();
+      }
+      // One part alone: just it.
+      await style('rhs', 'scale: 0.9');
+      expect(await flagged()).toEqual(['rhs']);
+      await reset();
+      // Moved toward the viewer under a perspective, which draws it larger: flagged, below the perspective only.
+      await style('section', 'perspective: 500px');
+      await style('split', 'transform: translateZ(40px)');
+      expect(await flagged()).toEqual(['lhs', 'rhs', 'split']);
+      await reset();
+      await style('split', 'perspective: 500px');
+      await style('rhs', 'translate: 0 0 40px');
+      expect(await flagged()).toEqual(['rhs']);
+      await reset();
+      // Its depth written beside a length in brackets.
+      await style('section', 'perspective: 500px');
+      await style('split', 'translate: 0 calc(10% + 20px) 40px');
+      expect(await flagged()).toEqual(['lhs', 'rhs', 'split']);
+      await reset();
+      // A box that keeps what it holds flat draws a part moved toward the viewer inside it unscaled, whatever perspective
+      // is above; one that keeps its 3D space lets that perspective reach it.
+      await style('section', 'perspective: 500px');
+      await style('rhs', 'translate: 0 0 40px');
+      expect(await flagged()).toEqual([]);
+      await style('split', 'transform-style: preserve-3d');
+      expect(await flagged()).toEqual(['rhs']);
+      await reset();
+      // A far perspective in a transform: its coefficient is tiny, but it scales what is moved toward the viewer.
+      await style('section', 'transform: perspective(1600px); transform-style: preserve-3d');
+      await style('split', 'transform: translateZ(400px)');
+      expect(await flagged()).toEqual(expect.arrayContaining(['lhs', 'rhs', 'split']));
     } finally {
-      await style('');
-      await page.evaluate(`frames[0].document.getElementById('rhs').style.scale = ''`);
+      await reset();
       await send('track', { selected: null, hovered: null });
     }
   });

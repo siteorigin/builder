@@ -9,26 +9,74 @@ import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
 
 /**
+ * How far a translation moves a box toward the viewer, from the `translate` property (`"0px 0px 50px"`, `"0px calc(10% +
+ * 20px) 40px"`): its third value, counted outside any brackets. 0 for none.
+ */
+function depthOf(translate) {
+  if (!translate || translate === 'none') return 0;
+  const values = [''];
+  let depth = 0;
+  for (const ch of translate.trim()) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (depth === 0 && /\s/.test(ch)) {
+      if (values[values.length - 1]) values.push('');
+    } else values[values.length - 1] += ch;
+  }
+  return values.length > 2 ? Number.parseFloat(values[2]) || 0 : 0;
+}
+
+/**
  * Whether a transform or zoom scales, rotates or skews: one that only moves a box keeps its padding where it is drawn. A
- * zoom draws the box at another size than its CSS pixels, as a scale does.
+ * zoom draws the box at another size than its CSS pixels, as a scale does. `'depth'` for one that also moves it toward
+ * or away from the viewer (translateZ), which draws it at its CSS pixels unless a perspective above it is applied.
  */
 function distorts(s) {
   if (s.zoom && s.zoom !== '1' && s.zoom !== 'normal') return true;
   if (s.scale && s.scale !== 'none' && s.scale.split(/\s+/).some((v) => Math.abs(Number.parseFloat(v) - 1) > 1e-3)) return true;
   if (s.rotate && s.rotate !== 'none' && Number.parseFloat(s.rotate.trim().split(/\s+/).pop()) !== 0) return true;
-  if (!s.transform || s.transform === 'none') return false;
-  const m = /^matrix\(([^)]+)\)$/.exec(s.transform);
-  if (!m) return true;
-  const [a, b, c, d] = m[1].split(',').map(Number);
-  return Math.abs(a - 1) > 1e-3 || Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3 || Math.abs(d - 1) > 1e-3;
+  let depth = Math.abs(depthOf(s.translate)) > 1e-3;
+  if (s.transform && s.transform !== 'none') {
+    const m = /^matrix(3d)?\(([^)]+)\)$/.exec(s.transform);
+    if (!m) return true;
+    const v = m[2].split(',').map(Number);
+    const off = (i, want) => Math.abs(v[i] - want) > 1e-3;
+    if (!m[1]) {
+      if (off(0, 1) || off(1, 0) || off(2, 0) || off(3, 1)) return true;
+    } else {
+      // Column-major: the linear part is the identity's and the perspective row is none at all (a far perspective's is
+      // tiny, yet scales whatever is moved toward the viewer); only 12 to 14 move it.
+      if ([0, 5, 10, 15].some((i) => off(i, 1)) || [1, 2, 4, 6, 8, 9].some((i) => off(i, 0))) return true;
+      if (v[3] !== 0 || v[7] !== 0 || v[11] !== 0) return true;
+      if (off(14, 0)) depth = true;
+    }
+  }
+  return depth ? 'depth' : false;
 }
 
 /**
  * Whether a box is drawn at its CSS pixels: neither it nor anything holding it up to the document scales, rotates, skews
- * or zooms it. Elsewhere its drawn box and the lengths its styles give (tracks, gaps, padding) are in different units.
+ * or zooms it, nor moves it toward the viewer under a perspective. Elsewhere its drawn box and the lengths its styles give
+ * (tracks, gaps, padding) are in different units. `seen` keeps what was found of each element, for a walk that crosses
+ * the same ones again.
  */
-function drawnAsLaidOut(el, s = getComputedStyle(el)) {
-  for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (distorts(e === el ? s : getComputedStyle(e))) return false;
+function drawnAsLaidOut(el, s = getComputedStyle(el), seen = null) {
+  // Whether something below the element being looked at moves toward the viewer, in a 3D space reaching this element: a
+  // perspective on it would scale that. A box that keeps its children flat (no preserve-3d) ends that space, drawing
+  // what it holds onto itself unscaled.
+  let deep = false;
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+    const es = e === el ? s : getComputedStyle(e);
+    if (deep && es.perspective && es.perspective !== 'none') return false;
+    if (deep && es.transformStyle !== 'preserve-3d') deep = false;
+    let d = seen?.get(e);
+    if (d === undefined) {
+      d = distorts(es);
+      seen?.set(e, d);
+    }
+    if (d === true) return false;
+    if (d === 'depth') deep = true;
+  }
   return true;
 }
 
@@ -641,19 +689,23 @@ function gridCell(el, s, box, parent, ps) {
 /**
  * The parts of the selected placement a split handle names (bridge.handleParts), each where it first shows: its box,
  * which way its text runs, and, for a grid, its columns (in track order, as gridCell gives a grid item's). The editor
- * draws a divider between two of them from these, and snaps it to the grid's lines. None at all where a part is scaled,
- * rotated, skewed or zoomed, by itself or what holds it (a scroll motion's scale kept running in code): its box is drawn
- * at another size than its tracks and gaps, so no divider could stand on its lines.
+ * draws a divider between two of them from these, and snaps it to the grid's lines. A part scaled, rotated, skewed or
+ * zoomed, by itself or what holds it (a scroll motion's scale kept running in code), is reported `distorted` and no
+ * more: its box is drawn at another size than its tracks and gaps, so no divider that names it could stand on its lines.
  */
 export function handlePartsReport(desc, ids) {
   const out = {};
+  const seen = new Map();
   for (const id of ids) {
     // In the copy of the placement selected (a repeated page's row), its first element that shows.
     const el = findAll({ ...desc, part: id, partItem: '' }).find((e) => rectOf(e));
     if (!el) continue;
     const box = rectOf(el);
     const s = getComputedStyle(el);
-    if (!drawnAsLaidOut(el, s)) return {};
+    if (!drawnAsLaidOut(el, s, seen)) {
+      out[id] = { box, rtl: s.direction === 'rtl', distorted: true };
+      continue;
+    }
     const part = { box, rtl: s.direction === 'rtl' };
     const grid = isGrid(s.display);
     if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {

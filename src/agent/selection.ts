@@ -164,6 +164,21 @@ function variablesHelp(variables: Array<{ part: string; name: string; v: PartVar
   return `The component's own layout variables are set like a style of the part that declares them, by their "var:" property, at rest, a number at any scope: ${each.join('; ')}.`;
 }
 
+/**
+ * What a style brief (a small or constrained model's, which reads it in place of the description) says of the variables
+ * the parts declare, and of a leftover one the placement still sets that no part declares now, which only null takes away.
+ */
+function variablesBrief(variables: Array<{ part: string; name: string; v: PartVariable }>, leftover: boolean): string {
+  const each = variables.map(({ part, name, v }) => `${name} on partId "${part}", ${v.min} to ${v.max}`);
+  const set = each.length
+    ? ` A "var:" property is the component's own layout variable: a number on the part that declares it (${each.join('; ')}), with no state, at any scope; null clears it.`
+    : '';
+  const left = leftover
+    ? ` A "var:" property${each.length ? ' not listed' : ''} is a leftover no part declares now: it only takes null, on the part and at the scope it is set, with no state.`
+    : '';
+  return set + left;
+}
+
 /** What the style brief adds where a part repeats per item, so itemId is offered. */
 const STYLE_ITEM_BRIEF =
   ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
@@ -846,14 +861,19 @@ export function selectionTools(
         : STYLE_DESCRIPTION_HEAD +
           (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
           STYLE_DESCRIPTION_TAIL +
-          (presets.length ? ` ${hoverPresetHelp(presets)}` : '')) +
-      (variables.length ? ` ${variablesHelp(variables)}` : ''),
+          (presets.length ? ` ${hoverPresetHelp(presets)}` : '')) + (variables.length ? ` ${variablesHelp(variables)}` : ''),
     // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
     brief:
       (compact ? COMPACT_STYLE_BRIEF : SELECTION_BRIEFS.style_selected_element) +
       (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') +
       (presets.length
         ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.`
+        : '') +
+      (variableKeys.length
+        ? variablesBrief(
+            variables,
+            stale.some((k) => !variables.some((x) => x.name === k))
+          )
         : ''),
     parameters: {
       type: 'object',
