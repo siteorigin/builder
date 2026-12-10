@@ -5,6 +5,7 @@ import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@
 import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
 import { placementStyleControls, partStacksInCode } from '@shared/styles';
+import { partVariables } from '@shared/part-variables';
 import { codePartImage, codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { codeTakesOverrides, codeImportantProps } from '@engine/tree';
@@ -452,6 +453,9 @@ export function CodePartInspector({
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
                 laidOutInCode
+                // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
+                spacingHints
+                variables={partVariables(def, partId)}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
@@ -502,6 +506,9 @@ export function CodePartInspector({
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
                 laidOutInCode
+                // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
+                spacingHints
+                variables={partVariables(def, partId)}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}

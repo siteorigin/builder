@@ -2,10 +2,10 @@
 // the page, Escape puts it back with nothing saved, and a release saves one Max width edit that one Undo takes back;
 // an image's corner keeps its shape (saving its width alone) and, with Shift, snaps to 16:9 and saves its width and
 // shape as one edit; a stack's bottom edge drags its min height, from the pointer and from the keyboard. No size
-// handle covers another handle or the move grip. A part that declares no size has none (#4900): a Split hero's picture,
-// whose Image container is what is sized, and a card's title. Content with image's picture, a code component's part
-// that declares Aspect ratio alone, has a bottom edge that sets its shape and no other handle, saved as one edit to the
-// placement's styles for the part.
+// handle covers another handle or the move grip. A part that declares no size or spacing has none (#4900): a Split
+// hero's picture, whose Image container is what is sized, and a card's title. Content with image's picture, a code
+// component's part that declares Aspect ratio alone, has a bottom edge that sets its shape and no other handle, saved
+// as one edit to the placement's styles for the part.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -309,7 +309,7 @@ try {
   const stepped = await landed(back, (s) => assert.match(String(stylesOf(s, ids.stack).minHeight), /^\d+px$/));
   assert.equal(applied(stepped).length, applied(back).length + 1, 'one history entry');
 
-  step('a part that declares no size of its own has no handles: a Split hero’s picture, and a card’s title');
+  step('a part that declares no size or spacing of its own has no handles: a Split hero’s picture, and a card’s title');
   const heroId = await win.evaluate(async (home) => {
     const s = (await window.builder.project.snapshot()).state;
     const p = s.pages[home];

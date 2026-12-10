@@ -416,6 +416,32 @@ export function findAll(desc) {
  * `data-so-part` over any part class), never one in content placed in its slot. One item's part is the elements shown
  * for that item, by the item classes the placements' maps give it: none when no placement shows that item now.
  */
+/**
+ * The box a code placement's own handles measure and move: its root element, inside the placement's wrapper (which
+ * lays out nothing of its own, display: contents). The element the placement gave its root's class, else the first
+ * element of its markup the page shows (a closed dialog or a style element before it is not its root). Anything else is
+ * itself.
+ */
+export function ownBoxOf(el) {
+  if (!el || !el.hasAttribute || !el.hasAttribute('data-so-code') || getComputedStyle(el).display !== 'contents') return el;
+  for (const c of el.children) if (c.classList.contains(CODE_ROOT_CLASS)) return c;
+  for (const c of el.children) if (!NOT_BOXES.has(c.tagName) && getComputedStyle(c).display !== 'none') return c;
+  return el;
+}
+const NOT_BOXES = new Set(['STYLE', 'SCRIPT', 'TEMPLATE', 'LINK', 'META']);
+
+/** selectorOf for the box a placement's own handles move (ownBoxOf): a code placement's root, inside its wrapper. */
+export function boxSelectorOf(desc) {
+  const own = selectorOf(desc);
+  if (typeof desc.part === 'string' && desc.part) return own;
+  const first = findAll(desc)[0];
+  const box = first && ownBoxOf(first);
+  if (!box || box === first) return own;
+  const wrap = `${own}[data-so-code]`;
+  if (box.classList.contains(CODE_ROOT_CLASS)) return `${wrap} > .${cssEscape(CODE_ROOT_CLASS)}`;
+  return `${wrap} > :nth-child(${[...first.children].indexOf(box) + 1})`;
+}
+
 export function selectorOf(desc) {
   const items = desc.items ? `[data-so-items="${cssEscape(desc.items)}"]` : '';
   const own = `[data-so-ctx="${cssEscape(desc.ctx)}"][data-so-node="${cssEscape(desc.node)}"]${items}`;

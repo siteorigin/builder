@@ -1,6 +1,7 @@
 import type { ElementRef, OwnerRef, ProjectState, StyleState } from '@shared/types';
 import { STATE_WORDS, STYLE_PROP_MAP } from '@shared/styles';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
+import { isVariableStyleKey, partVariable } from '@shared/part-variables';
 
 /*
  * What History, Undo and Redo call a manual edit (#199): what was done, to which element, and where that element
@@ -53,10 +54,20 @@ export function styleLabel(
 ): string {
   return forLabel(
     state,
-    `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''}`,
+    `${value === null ? 'Reset' : 'Set'} ${isVariableStyleKey(property) ? variableWords(state, ref, property) : styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''}`,
     ref,
     part
   );
+}
+
+/** A code part's variable by the label its component declares ("copy width"), or its name where none does. */
+function variableWords(state: ProjectState, ref: ElementRef, name: string): string {
+  const node = treeFor(state, ref.owner)?.nodes[ref.nodeId];
+  const def = node?.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  const v = Object.keys(def?.parts ?? {})
+    .map((id) => partVariable(def, id, name))
+    .find(Boolean);
+  return v ? v.label.toLowerCase() : name;
 }
 
 /** The name of part `partId` of the placement `nodeId`, unless it is the placement's own root (which goes by the placement's name). */

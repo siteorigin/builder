@@ -1,7 +1,8 @@
 // Spacing handles on the canvas (#384): the Split hero's vertical padding dragged on the page snaps to a spacing
 // style and shows as it moves, is saved as one edit on release and taken back by one Undo; Escape mid-drag puts
 // the page back and saves nothing; and a drag while Phone is edited (and previewed) changes only Phone, in exact
-// pixels with Alt held.
+// pixels with Alt held. A code component's part that declares its padding (the Call to action's panel, #4900) has
+// padding handles and no others, and a drag saves one edit to the placement's styles for the part.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
@@ -179,15 +180,73 @@ const undone = await landed(escaped, (s) => assert.deepEqual(heroNode(s).overrid
 assert.deepEqual(applied(undone), applied(before), 'the history is where it started');
 await eventually(async () => assert.deepEqual(await padding(), start, 'the page shows its original padding'), 15000);
 
-step('editing Phone while the canvas shows Desktop: no handles, since the drag would not show');
+step('a code component’s part that declares its padding (#4900): the Call to action’s panel has padding handles, and no others');
+const ctaId = await win.evaluate(async () => {
+  const s = (await window.builder.project.snapshot()).state;
+  const p = s.pages[s.site.homePageId];
+  return p.rootIds.find((id) => s.components[p.nodes[id].definitionId]?.componentId === 'cta.banner');
+});
+assert.ok(ctaId, 'the starter has a Call to action');
+const panelOf = (s) => s.state.pages[s.state.site.homePageId].nodes[ctaId].overrides?.panel;
+const panel = frame.locator(`[data-so-node="${ctaId}"] .so-part--panel`).first();
+const panelPadding = () =>
+  panel.evaluate((el) => [Number.parseFloat(getComputedStyle(el).paddingTop), Number.parseFloat(getComputedStyle(el).paddingBottom)]);
+await panel.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+// Alt-click picks the element itself, not its section: in the panel's own padding, clear of its heading.
+await panel.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
+await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Panel/));
+await handle.waitFor({ timeout: 15000 });
+// It declares Vertical and Side padding, and no size or margin: those four handles alone.
+assert.deepEqual(await handles(), ['spacing-padding-bottom', 'spacing-padding-left', 'spacing-padding-right', 'spacing-padding-top']);
+assert.equal(await win.locator('[data-testid^="layout-"]').count(), 0, 'no size, gap or column handles');
+const panelBefore = await snap();
+const panelStart = await panelPadding();
+assert.ok(panelStart[0] > 40, `the panel starts with room above its copy: ${panelStart}`);
+
+step('drag the panel’s top padding to Large: the page shows it as it moves, and a release saves one edit for the part');
+{
+  const b = await handle.boundingBox();
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  const target = y + (25 - panelStart[0]) * (await zoom());
+  await win.mouse.move(x, y);
+  await win.mouse.down();
+  await win.mouse.move(x, (y + target) / 2, { steps: 4 });
+  await win.mouse.move(x, target, { steps: 4 });
+}
+await eventually(async () => assert.match(await hud.innerText(), /Vertical padding\s*Large \(24px\)/));
+await eventually(async () => assert.deepEqual(await panelPadding(), [24, 24], 'the page shows the snapped padding while dragging'));
+assert.equal((await snap()).revision, panelBefore.revision, 'nothing is saved mid-drag');
+await win.screenshot({ path: join(OUT, 'spacing-code-part.png') });
+await win.mouse.up();
+const panelSaved = await landed(panelBefore, (s) => assert.deepEqual(panelOf(s)?.base?.paddingBlock, { token: 'space.lg' }));
+assert.equal(applied(panelSaved).length, applied(panelBefore).length + 1, 'one history entry');
+assert.match(panelSaved.history.undoLabel, /^Set vertical padding for Panel/);
+assert.deepEqual(panelOf(panelSaved), { base: { paddingBlock: { token: 'space.lg' } } }, 'only the panel’s padding is set');
+await eventually(async () => assert.equal(await previews(), 0, 'the drag preview is handed over to the saved style'), 15000);
+await eventually(async () => assert.deepEqual(await panelPadding(), [24, 24], 'the saved style shows on its own'), 30000);
+await win.locator('[aria-label^="Undo"]').first().click();
+await landed(panelSaved, (s) => assert.equal(panelOf(s), undefined));
+await eventually(async () => assert.deepEqual(await panelPadding(), panelStart, 'the panel shows its own padding again'), 15000);
+const heroRow = win.locator('.list-item', { hasText: 'Editable spacing hero' }).first();
+if (!(await heroRow.isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
+await heroRow.click();
+await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Editable spacing hero/));
+
+step('editing Phone: the canvas shows Phone too, so its handles drag what that size saves');
 await win.getByRole('button', { name: 'Style', exact: true }).last().click();
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'Phone', exact: true }).click();
-await eventually(async () => assert.equal(await win.locator('[data-testid^="spacing-"]').count(), 0));
 
 step('previewing Phone: an Alt drag writes exact pixels to the Phone override only');
-await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
-await handle.waitFor({ timeout: 15000 });
 await eventually(async () => assert.equal(await frame.locator('html').evaluate(() => innerWidth), 390));
+// The page is longer at Phone, so the hero is brought back into view, and its handle follows it.
+await hero.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await handle.waitFor({ timeout: 15000 });
+await eventually(async () => {
+  const b = await handle.boundingBox();
+  const f = await win.locator('.frame-box iframe').boundingBox();
+  assert.ok(b && b.y > f.y && b.y < f.y + f.height, 'the handle is on screen');
+});
 const phoneStart = await padding();
 await win.keyboard.down('Alt');
 await dragTopTo(37);

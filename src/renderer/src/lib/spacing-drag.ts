@@ -60,6 +60,33 @@ export const GRIP_HALF = 12;
  * visible page's size on screen), a grip that would stand out past the page's edge (a full-width section with no
  * side padding) is kept inside it, so it can still be reached.
  */
+/**
+ * How a side padding's grip follows the pointer, from `grow` (layout's padGrow: the share of the box's growth its left
+ * edge takes where its width grows with that side's padding, or with both sides' (`both`, as a pair writes them); null
+ * where its width holds) and whether the drag writes both sides (`pair`). The grip goes with the content's edge, which
+ * moves `rate` as far as the padding grows, inward (`inward`) or out; or, where the box's own edge moves further (a
+ * button as wide as what it holds, its far side held), with that edge (`outer`), which moves out `rate` as far. Top and
+ * bottom padding, and a box whose width holds, follow the content's edge inward one for one.
+ */
+export function paddingFollow(
+  side: SpacingSide,
+  grow: { left: number | null; right: number | null; both?: number | null } | null | undefined,
+  pair = false
+): { rate: number; outer: boolean; inward: boolean } {
+  const across = side === 'left' || side === 'right';
+  const share = !across ? undefined : pair ? grow?.both : grow?.[side];
+  if (share === null || share === undefined) return { rate: 1, outer: false, inward: true };
+  // How far the content's edge moves out, and the box's own edge (always one further), per pixel of padding: the box
+  // grows by the padding on each side written, its left edge taking `share` of that.
+  const grown = pair ? 2 : 1;
+  const left = -share * grown;
+  const content = side === 'right' ? left + grown - 1 : -(left + 1);
+  const own = content + 1;
+  return Math.abs(content) >= Math.abs(own)
+    ? { rate: Math.abs(content), outer: false, inward: content < 0 }
+    : { rate: own, outer: true, inward: false };
+}
+
 export function paddingGripAt(
   box: { left: number; top: number; width: number; height: number },
   border: Record<SpacingSide, number>,
@@ -67,7 +94,8 @@ export function paddingGripAt(
   side: SpacingSide,
   z: number,
   from?: number,
-  frame?: { width: number; height: number }
+  frame?: { width: number; height: number },
+  outer = false
 ): { x: number; y: number } {
   const midX = box.left + box.width / 2;
   const midY = box.top + box.height / 2;
@@ -76,7 +104,8 @@ export function paddingGripAt(
   const inner = (border[side] + padding[side]) * z;
   // While a drag that started at a padding of `from` runs, the grip keeps the distance from the content's edge it had
   // then: it moves with that edge, as the pointer does, and never onto the content.
-  const depth = from === undefined ? depthAt(padding[side]) : inner - ((border[side] + from) * z - depthAt(from));
+  // Following the box's own edge instead (paddingFollow's `outer`), it keeps the distance from that edge it had.
+  const depth = from === undefined ? depthAt(padding[side]) : outer ? depthAt(from) : inner - ((border[side] + from) * z - depthAt(from));
   // Kept inside the page only where the box's own edge is on it: an edge scrolled out of view keeps its grip with it.
   const inside = (v: number, edge: number, size: number | undefined) =>
     size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
@@ -235,14 +264,23 @@ export interface SpacingTarget {
 /** The styles a size handle on the canvas writes (#4896): a box's width, max width, height, min height, shape and span. */
 export const CANVAS_SIZE_CONTROLS = ['width', 'maxWidth', 'height', 'minHeight', 'aspectRatio', 'columnStart', 'columnSpan', 'rowSpan'];
 
+/** The spacing styles a padding, margin or gap handle on the canvas writes: each side's own and the pair it belongs to. */
+const CANVAS_SPACING_CONTROLS = [
+  ...new Set(SPACING_HANDLES.flatMap((h) => [h.edge, ...(h.pair ? [h.pair] : [])])),
+  'gap',
+  'rowGap',
+  'columnGap'
+];
+
 /**
- * The size styles a code component's part declares (#4900): those its `styleControls` names, never the ones every code
- * part is offered without a list of its own. Its author's code lays the part out, so the canvas drags only these.
+ * The canvas handles a code component's part declares: the sizes (#4900) and spacing its `styleControls` names, never
+ * the styles every code part is offered without a list of its own. Its author's code lays the part out, so the canvas
+ * drags only what the component lets be changed; column sizes (`gridTemplate`) stay the code's.
  */
-export function codePartSizes(def: ComponentDefinition, partId: string): string[] {
+export function codePartControls(def: ComponentDefinition, partId: string): string[] {
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   const declared = part?.styleControls ?? [];
-  return CANVAS_SIZE_CONTROLS.filter((p) => declared.includes(p));
+  return [...CANVAS_SIZE_CONTROLS, ...CANVAS_SPACING_CONTROLS].filter((p) => declared.includes(p));
 }
 
 /**
@@ -287,19 +325,22 @@ export function spacingTarget(state: ProjectState, ref: ElementRef, reach: Reach
 }
 
 /**
- * What the canvas's handles drag on the selection: its spacingTarget, except that a code component's named part offers
- * only the sizes it declares (codePartSizes), so it has size handles and no others, and none where it declares none
- * (#4900). Its author's code lays it out; only what the component lets be resized is.
+ * What the canvas's handles drag on the selection: its spacingTarget, except that a code component's named part, and a
+ * code placement itself (its root part, measured on its code's root element), offer only the sizes and spacing they
+ * declare (codePartControls), so a part that declares Side padding has the side padding handles and no others, and one
+ * that declares neither a size nor spacing has none (#4900). Its author's code lays it out; only what the component
+ * lets be changed is.
  */
 export function handlesTarget(state: ProjectState, ref: ElementRef, reach: ReachChoice = () => undefined): SpacingTarget | null {
   const t = spacingTarget(state, ref, reach);
-  if (!t?.partId || t.partId === 'root' || !ref.instancePath.length) return t;
+  // A part picked inside a placement, or the placement itself (its root part, whose box is its code's root element).
+  if (!t?.partId || (t.partId === 'root' ? ref.instancePath.length > 0 : !ref.instancePath.length)) return t;
   const inst = treeFor(state, t.owner)?.nodes[t.nodeId];
   const def =
     inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
   if (def?.kind !== 'code') return t;
-  const sizes = codePartSizes(def, t.partId);
-  return sizes.length ? { ...t, offered: t.offered.filter((p) => sizes.includes(p)) } : null;
+  const controls = codePartControls(def, t.partId);
+  return controls.length ? { ...t, offered: t.offered.filter((p) => controls.includes(p)) } : null;
 }
 
 /** What one handle does for a selection: the style it writes, its name, and the sides that move on the page. */

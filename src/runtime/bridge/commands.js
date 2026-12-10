@@ -157,8 +157,15 @@ export function installCommands() {
             bridge.selectedPart = bridge.selected && typeof m.payload.part === 'string' && m.payload.part ? m.payload.part : null;
             // Whether a size handle's drag changes every item of the selected one's list, so it is tried on them all (#4896).
             bridge.sizeEvery = !!bridge.selected && m.payload.sizeEvery === true;
-            // Whether the selected part of a code placement takes size handles, so it is measured for them (#4900).
-            bridge.sizePart = !!bridge.selected?.part && m.payload.sizePart === true;
+            // Whether the selected part of a code placement takes canvas handles (the sizes and spacing it declares), so it is
+            // measured for them (#4900).
+            bridge.handlesPart = !!bridge.selected?.part && m.payload.handlesPart === true;
+            // The parts of the selected placement its split handles name (shared/part-variables.ts), measured for their
+            // dividers: a few part IDs, nothing else.
+            bridge.handleParts =
+              bridge.selected && Array.isArray(m.payload.handleParts)
+                ? m.payload.handleParts.filter((id) => typeof id === 'string' && /^[A-Za-z_$][\w$-]{0,59}$/.test(id)).slice(0, 24)
+                : [];
             // Another selection: the replay of the last one stops, and so does a jump through its rise on its way. A
             // change of hover alone lets them finish.
             if (!sameDesc(was.selected, bridge.selected)) {

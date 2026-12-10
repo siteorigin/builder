@@ -47,7 +47,7 @@ import type { LiveNotes } from '@shared/live/notes';
 import type { HostThemeInstall, HostThemes } from './lib/host-themes';
 import type { DesignPick } from './lib/design-gallery-state';
 import { NO_COMMENT_PINS, type CommentPinsState } from '@shared/comment-pins';
-import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
+import type { FrameEmptyArea, FrameHandlePart, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
@@ -1535,6 +1535,9 @@ export interface OverlayState {
   /** Every box of the selected code placement's part its Style edits (the store's `stylePart`, #4179), under the key
    *  of what it was measured for (stylePartKey), so a report for an earlier selection or part is never drawn. */
   stylePart: { key: string; boxes: Rect[] } | null;
+  /** The parts the selected code placement's split handles name (shared/part-variables.ts), as the page measured them
+   *  for the selection it names (`key`, the selection as the page names it), for their dividers. */
+  handleParts: { key: string; parts: Record<string, FrameHandlePart> } | null;
   /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
    *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
   queryWidth: { key: string; width: number | null } | null;
@@ -1560,12 +1563,13 @@ export interface TreeDrop {
 /** Whether two tree drops name the same place, drawn the same way. */
 export const sameTreeDrop = (a: TreeDrop | null, b: TreeDrop | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'queryWidth'> = {
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'handleParts' | 'queryWidth'> = {
   spacing: null,
   slots: [],
   marks: {},
   empty: null,
   stylePart: null,
+  handleParts: null,
   queryWidth: null
 };
 /** What the page measures a styled part's boxes for: the selection as the page names it, and the part. */

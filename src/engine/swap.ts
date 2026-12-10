@@ -3,6 +3,7 @@
  * content the new design has a place for, and what it would lose. The engine applies the plan; the Inspector shows
  * the same plan before the author confirms, so what it previews is what the change does.
  */
+import { carriedVariables } from '@shared/part-variables';
 import type {
   BindingRef,
   ComponentDefinition,
@@ -527,8 +528,14 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
 
   // Styles set on the whole section stay; styles on a part stay where the new design has a part of that name.
   const partLabel = (p: string) => own(source.parts, p)?.label ?? p;
+  // A part's own variables go only to the same component's part declaring the same one: said where they do not.
+  const carry = (part: string, styles: ResponsiveStyles) => {
+    const { styles: kept, dropped } = carriedVariables(source, target, part, clone(styles));
+    for (const label of dropped) restyled.push(`${label} of ${partLabel(part)}`);
+    return kept;
+  };
   for (const [part, styles] of Object.entries(node.overrides ?? {})) {
-    if (part === 'root' || own(target.parts, part)) (plan.overrides ??= {})[part] = clone(styles);
+    if (part === 'root' || own(target.parts, part)) (plan.overrides ??= {})[part] = carry(part, styles);
     else restyled.push(`Styles of ${partLabel(part)}`);
   }
   for (const [part, entry] of Object.entries(node.itemOverrides ?? {})) {
@@ -539,7 +546,11 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
         ? Object.fromEntries(Object.entries(entry.items).filter(([id]) => present.has(id)))
         : {};
     if (list && own(target.parts, part) && repeatedPartList(target, part) === list) {
-      if (Object.keys(items).length) (plan.itemOverrides ??= {})[part] = { list, items: clone(items) };
+      if (Object.keys(items).length)
+        (plan.itemOverrides ??= {})[part] = {
+          list,
+          items: Object.fromEntries(Object.entries(items).map(([id, styles]) => [id, carry(part, styles)]))
+        };
     } else restyled.push(`Styles of single ${partLabel(part)} items`);
   }
 

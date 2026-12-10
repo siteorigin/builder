@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { findAll, rectOf, selectorOf } from './dom.js';
+import { boxSelectorOf, findAll, ownBoxOf, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
@@ -25,8 +25,8 @@ const REPLACED = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT',
  * An element's padding, border widths and margin in CSS pixels, by physical side. Null for a box with no padding
  * of its own to drag (laid out as its children, or an inline run of text), and for one whose sides are not where
  * the editor would draw them: set in vertical writing, or scaled, rotated or skewed by itself or what holds it. With
- * `sized`, where only its size is dragged (a code component's part, #4900), an inline picture counts too: its width
- * and height are its own, as a block's are.
+ * `sized`, where only what its component declares is dragged (a code component's part, #4900), an inline picture
+ * counts too: its width and height are its own, as a block's are.
  */
 export function spacingOf(el, sized = false) {
   const s = getComputedStyle(el);
@@ -166,7 +166,19 @@ let tried = null;
 /** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
  *  however it ends (played again from script, a transition has a new one). */
 const awaited = new WeakSet();
-const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, ratioLeast: null, shapeBy: null };
+const NOTHING = {
+  width: null,
+  maxWidth: null,
+  height: null,
+  minHeight: null,
+  ratio: null,
+  ratioLeast: null,
+  shapeBy: null,
+  // Not tried (see layoutReport's fitGrowth): undefined, unlike null, which says its width holds.
+  padLeft: undefined,
+  padRight: undefined,
+  padBoth: undefined
+};
 
 /** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
 const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
@@ -252,7 +264,7 @@ function scrollOf(p) {
  * the viewport or the page's revision changes; while a drag is shown, never.
  */
 function shiftsOf(el, desc) {
-  const sel = selectorOf(desc);
+  const sel = boxSelectorOf(desc);
   const r0 = boxOf(el);
   const parent = layoutParent(el);
   const pr = parent ? boxOf(parent) : null;
@@ -331,6 +343,8 @@ function shiftsOf(el, desc) {
     stillSheet.replaceSync(`${HOLD}{transition:none!important}html{overflow-anchor:none!important}`);
   }
   const cs = getComputedStyle(el);
+  // Its side padding as it is, read before any try: the style read is live, and a try's sheet changes it.
+  const pad0 = { left: pxOf(cs.paddingLeft), right: pxOf(cs.paddingRight) };
   const inside = (a, b) =>
     cs.boxSizing === 'content-box'
       ? pxOf(cs[`padding${a}`]) + pxOf(cs[`padding${b}`]) + pxOf(cs[`border${a}Width`]) + pxOf(cs[`border${b}Width`])
@@ -426,8 +440,21 @@ function shiftsOf(el, desc) {
       };
       return { rise, least: r0.height - least < 4 || (shows(1) && shows(2) && shows(3)) ? least : r0.height };
     };
+    // As its side padding grows: whether its width does too (a box as wide as what it holds: a button), and then which
+    // share of the growth goes to its left (0: its left holds, ½: it stays centred); null where its width holds.
+    // Both sides at once, as a pair (paddingInline) writes them, too. Undefined where the try tells nothing (no room
+    // to try it wider, or it moved some other way): layoutReport then reads it from how its container lays it out.
+    const padding = (sides) => {
+      if (!(wider >= TRY * sides.length && slack.wider)) return undefined;
+      const decls = sides.map((side) => `padding-${side}:${pad0[side] + TRY}px!important`).join(';');
+      trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{${decls}}`);
+      const r = boxOf(el);
+      const grew = r.width - r0.width;
+      if (Math.abs(grew) < 0.5) return null;
+      return Math.abs(grew - TRY * sides.length) <= 1 ? (shareOf(-(r.left - r0.left) / grew) ?? undefined) : undefined;
+    };
     const shaping = ratio();
-    return keep({
+    const found = {
       width: across('width'),
       maxWidth: across('max-width'),
       height: down('height'),
@@ -435,7 +462,9 @@ function shiftsOf(el, desc) {
       ratio: shaping.rise,
       ratioLeast: shaping.least,
       shapeBy: shapeBy()
-    });
+    };
+    // Last, so a box its padding widens past its scroller's end moves nothing the tries above measure from.
+    return keep({ ...found, padLeft: padding(['left']), padRight: padding(['right']), padBoth: padding(['left', 'right']) });
   } finally {
     // Back as it was, with nothing animating back: its sizes first, with transitions still held, then the sheets gone,
     // whatever the page made reading it do.
@@ -597,6 +626,134 @@ function gridCell(el, s, box, parent, ps) {
 }
 
 /**
+ * The parts of the selected placement a split handle names (bridge.handleParts), each where it first shows: its box,
+ * which way its text runs, and, for a grid, its columns (in track order, as gridCell gives a grid item's). The editor
+ * draws a divider between two of them from these, and snaps it to the grid's lines.
+ */
+export function handlePartsReport(desc, ids) {
+  const out = {};
+  for (const id of ids) {
+    // In the copy of the placement selected (a repeated page's row), its first element that shows.
+    const el = findAll({ ...desc, part: id, partItem: '' }).find((e) => rectOf(e));
+    if (!el) continue;
+    const box = rectOf(el);
+    const s = getComputedStyle(el);
+    const part = { box, rtl: s.direction === 'rtl' };
+    const grid = isGrid(s.display);
+    if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
+      const x = box.x + el.clientLeft + pxOf(s.paddingLeft) - el.scrollLeft;
+      const w = contentWidth(el, s);
+      const gap = usedGap(s.columnGap, w);
+      // The row the two parts share and the gap between them, for a split that divides what is left after the gap.
+      part.inner = { x, width: w };
+      if (gap !== null) part.gap = gap;
+      if (grid) {
+        const packed = /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(s.justifyContent);
+        const cols = placeTracks(trackSizes(s.gridTemplateColumns, 24), gap, x, x + w, packed, part.rtl);
+        if (cols) part.cols = cols;
+      }
+    }
+    out[id] = part;
+  }
+  return out;
+}
+
+/**
+ * Where trying it told nothing, the share of its growth a box's left edge takes as its side padding grows, from how
+ * its container lays it out: null where its width holds (a border box its container stretches, grows, or sizes, or one
+ * at its max width), else 0 where its left holds, 1 its right, ½ where it stays centred. A box as wide as what it holds
+ * (a button in a row, a flex item that does not grow, a box sized fit-content, inline, floated, positioned from one
+ * side), or one whose width sizes its content box, keeps the side its container packs it to, or its auto margins put it
+ * on; `measured` (how its width moved it, where that was tried) says it for certain.
+ */
+function fitGrowth(el, s, parent, ps, measured) {
+  if (!ps || !parent) return null;
+  let w;
+  try {
+    w = String(el.computedStyleMap().get('width'));
+  } catch {
+    return null;
+  }
+  const content = s.boxSizing === 'content-box';
+  const intrinsic = /^(auto|fit-content|max-content|min-content)$/.test(w);
+  // A border box held at its max width does not grow.
+  const r = el.getBoundingClientRect();
+  if (!content && s.maxWidth !== 'none' && PX.test(s.maxWidth) && Math.abs(r.width - pxOf(s.maxWidth)) <= 0.5) return null;
+  const rtl = ps.direction === 'rtl';
+  const start = rtl ? 1 : 0;
+  // The share for an alignment keyword: logical start and end by the line's direction, flex-start and flex-end by the
+  // flex line's (reversed in a reversed row), left and right as they are, the middle.
+  const packed = (v, reverse = false) => {
+    const k = String(v)
+      .replace(/^(safe|unsafe|legacy)\s+|\s+legacy$/g, '')
+      .replace(/^-webkit-/, '');
+    if (k === 'center') return 0.5;
+    if (k === 'left') return 0;
+    if (k === 'right') return 1;
+    if (/^(end|self-end)$/.test(k)) return 1 - start;
+    if (k === 'flex-end') return reverse ? start : 1 - start;
+    return reverse && /^(flex-start|normal|stretch)$/.test(k) ? 1 - start : start;
+  };
+  const ml = autoMargin(el, 'margin-left');
+  const mr = autoMargin(el, 'margin-right');
+  const margins = ml && mr ? 0.5 : ml ? 1 : mr ? 0 : null;
+  const known = (x) => x === 0 || x === 0.5 || x === 1;
+  const side = (v, reverse) => (known(measured) ? measured : (margins ?? packed(v, reverse)));
+  if (/^(absolute|fixed)$/.test(s.position)) {
+    // Positioned from one side, it grows away from it; from both (or neither, where it sits as it would), it holds
+    // where its width is its own.
+    const fromLeft = s.left !== 'auto';
+    const fromRight = s.right !== 'auto';
+    if (fromLeft && fromRight && w === 'auto') return null;
+    if (!intrinsic && !content) return null;
+    return known(measured) ? measured : fromRight && !fromLeft ? 1 : fromLeft && !fromRight ? 0 : start;
+  }
+  if (!intrinsic && !content) return null;
+  if (s.float === 'left') return 0;
+  if (s.float === 'right') return 1;
+  if (/(^|\s|-)flex$/.test(ps.display)) {
+    if (!ps.flexDirection.startsWith('column')) {
+      // Along a row: as wide as what it holds unless it grows, or a basis of its own sizes its border box.
+      if (pxOf(s.flexGrow) > 0 || (!/^(auto|content)$/.test(s.flexBasis) && !content)) return null;
+      const reverse = ps.flexDirection === 'row-reverse';
+      const k = String(ps.justifyContent).replace(/^(safe|unsafe)\s+/, '');
+      if (!known(measured) && margins === null && /^space-(between|around|evenly)$/.test(k)) {
+        // Spread along its line: the first holds its line's start, the last its end, any between (or one alone
+        // around or evenly) stays in its place's middle.
+        const line = [...parent.children].filter((c) => {
+          const b = c.getBoundingClientRect();
+          return b.width > 0 && Math.abs(b.top - r.top) < 1 && getComputedStyle(c).position !== 'absolute';
+        });
+        line.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        const at = line.indexOf(el);
+        if (line.length <= 1) return k === 'space-between' ? packed('flex-start', reverse) : 0.5;
+        return at === 0 ? 0 : at === line.length - 1 ? 1 : 0.5;
+      }
+      return side(ps.justifyContent, reverse);
+    }
+    // Down a column: across it, as its items are aligned (the far side first where its lines wrap in reverse).
+    if (margins !== null) return known(measured) ? measured : margins;
+    const align = s.alignSelf === 'auto' ? ps.alignItems : s.alignSelf;
+    if (/^(normal|stretch)$/.test(align) && w === 'auto') return null;
+    return side(/^(normal|stretch)$/.test(align) ? 'flex-start' : align, ps.flexWrap === 'wrap-reverse');
+  }
+  if (/(^|\s|-)grid$/.test(ps.display)) {
+    if (margins !== null) return known(measured) ? measured : margins;
+    const j = s.justifySelf === 'auto' ? ps.justifyItems : s.justifySelf;
+    const k = String(j).replace(/^legacy\s+|\s+legacy$/g, '');
+    if (/^(normal|stretch|legacy)$/.test(k) && w === 'auto') return null;
+    return side(/^(normal|stretch|legacy)$/.test(k) ? 'start' : k);
+  }
+  if (/^inline/.test(s.display)) {
+    const t = String(ps.textAlign).replace(/^-webkit-/, '');
+    return side(t === 'justify' ? 'start' : t);
+  }
+  // A block in the flow fills its line unless sized to what it holds, or its content box is.
+  if (w === 'auto') return null;
+  return side('start');
+}
+
+/**
  * What the gap, max width and column handles need of the selected box, in CSS pixels: how it lays out what it holds
  * (a stack's items, a grid's tracks, its gaps) and how wide it may be in its container. Only the selected box and a
  * bounded number of its own children are read, in the pass that has just measured it. Nothing inside a box whose
@@ -660,6 +817,20 @@ export function layoutReport(el, desc = null) {
   // code placement's part).
   const reach = desc && bridge.sizeEvery ? { ...desc, items: '', partItem: '' } : desc;
   const shifts = reach && typeof reach.ctx === 'string' && typeof reach.node === 'string' && !bridge.editing ? triedOf(el, reach) : NOTHING;
+  // A box its container centres top to bottom grows from both edges only until it is the tallest of its row, where the
+  // row grows with it: how far its top sits below the top of its row (its grid area, or its flex row) says when, where
+  // the container's own height follows what it holds. Null where that is not known, or its row does not grow.
+  let slack = null;
+  if ((shifts.height === 0.5 || shifts.minHeight === 0.5) && autoHeight(parent)) {
+    const cell = out.cell;
+    const rowTop =
+      cell && cell.rows[cell.row[0] - 1]
+        ? cell.rows[cell.row[0] - 1][0]
+        : /(^|\s|-)flex$/.test(ps.display) && !ps.flexDirection.startsWith('column') && ps.flexWrap === 'nowrap'
+          ? rectOf(parent).y + parent.clientTop + pxOf(ps.paddingTop)
+          : null;
+    if (rowTop !== null && Number.isFinite(rowTop)) slack = Math.max(0, box.y - pxOf(s.marginTop) - rowTop);
+  }
   const side = (x) => (x === 0 ? 'left' : x === 1 ? 'right' : x === 0.5 ? 'center' : null);
   const rise = (y) => (y === 0 ? 'top' : y === 0.5 ? 'middle' : null);
   out.size = {
@@ -671,6 +842,13 @@ export function layoutReport(el, desc = null) {
     riseMin: rise(shifts.minHeight),
     // And as an aspect ratio of its own does, its width kept.
     riseRatio: rise(shifts.ratio),
+    slack,
+    // Its width as its side padding grows (see shiftsOf): null where it holds.
+    padGrow: (() => {
+      const guess = () => fitGrowth(el, s, parent, ps, shifts.width);
+      const of = (tried) => (tried !== undefined ? tried : guess());
+      return { left: of(shifts.padLeft), right: of(shifts.padRight), both: of(shifts.padBoth) };
+    })(),
     // How short (its border box) a shape of its own can make it: what it holds, its min height, padding and border, or
     // its container keep it at least as tall as that.
     ratioLeast: shifts.ratioLeast ?? 0,
@@ -711,7 +889,12 @@ export function layoutReport(el, desc = null) {
  */
 export function measureSpace(vars, desc, basis) {
   // The box the editor outlines: the first copy that shows, as the spacing report takes it.
-  const el = desc && typeof desc.ctx === 'string' && typeof desc.node === 'string' ? findAll(desc).find((e) => rectOf(e)) : null;
+  const el =
+    desc && typeof desc.ctx === 'string' && typeof desc.node === 'string'
+      ? (findAll(desc)
+          .map(ownBoxOf)
+          .find((e) => rectOf(e)) ?? null)
+      : null;
   const fixed =
     'display:block;margin:0;border:0;box-sizing:content-box;min-width:0;max-width:none;min-height:0;max-height:none;visibility:hidden;pointer-events:none;';
   const probe = document.createElement('so-measure');
@@ -760,7 +943,8 @@ export function measureSpace(vars, desc, basis) {
 export const spacingShown = new Map();
 /** What a drag can show, by property: margins may pull in (below zero), padding, gaps and sizes may not, column
  *  sizes are only the fr shares a column drag writes, and a grid item's lines only those a span drag writes, as the
- *  stylesheet writes them, and a shape is two whole or decimal numbers, as a corner drag writes it. */
+ *  stylesheet writes them, and a shape is two whole or decimal numbers, as a corner drag writes it. A code part's
+ *  variable takes a number (PART_VARIABLE below). */
 const LENGTH_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|\d+(\.\d+)?px|0)$/;
 const SIGNED_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|-?\d+(\.\d+)?px|0)$/;
 const TRACKS_VALUE = /^minmax\(0, \d+(\.\d+)?fr\)( minmax\(0, \d+(\.\d+)?fr\)){1,11}$/;
@@ -791,6 +975,11 @@ const SPACING_PROPS = new Map([
   ['grid-row-end', SPAN_VALUE],
   ['aspect-ratio', RATIO_VALUE]
 ]);
+/** A code part's own variable (shared/part-variables.ts PART_VARIABLE_RE) and a number, as a split drag writes it. */
+export const PART_VARIABLE = /^--(?!so-)[a-z][a-z0-9-]{1,47}$/;
+export const NUMBER_VALUE = /^-?\d+(\.\d+)?$/;
+const shownProp = (k, v) =>
+  typeof v === 'string' && (SPACING_PROPS.has(k) ? SPACING_PROPS.get(k).test(v) : PART_VARIABLE.test(k) && NUMBER_VALUE.test(v));
 export const SPACING_MEDIA = /^\((min|max)-width: \d+(\.\d+)?px\)( and \((min|max)-width: \d+(\.\d+)?px\))?$/;
 /**
  * Whether two computed values show the same: the same words and units, each pixel length within half a pixel and every
@@ -822,9 +1011,7 @@ export function clearSpacing(drag) {
 }
 
 export function showSpacing(drag, desc, decls, media) {
-  const list = Array.isArray(decls)
-    ? decls.filter((d) => Array.isArray(d) && SPACING_PROPS.has(d[0]) && typeof d[1] === 'string' && SPACING_PROPS.get(d[0]).test(d[1]))
-    : [];
+  const list = Array.isArray(decls) ? decls.filter((d) => Array.isArray(d) && typeof d[0] === 'string' && shownProp(d[0], d[1])) : [];
   if (
     !desc ||
     typeof desc.ctx !== 'string' ||
@@ -853,7 +1040,8 @@ export function showSpacing(drag, desc, decls, media) {
     ...(item ? { partItem: item } : {})
   };
   const wrap = (rule) => (media ? `@media ${media}{${rule}}` : rule);
-  const sel = selectorOf(target);
+  // A code placement's own box is its root, inside its wrapper.
+  const sel = boxSelectorOf(target);
   // Transitions stay off while it shows, so the page's own value can be read the moment the rule steps aside.
   Object.assign(p, {
     desc: target,
@@ -880,7 +1068,7 @@ export function settleSpacing(drag) {
   p.raf = 0;
   if (bridge.revision > p.until || Date.now() > p.deadline) return clearSpacing(drag);
   if (bridge.revision === p.until) {
-    const els = findAll(p.desc);
+    const els = findAll(p.desc).map(ownBoxOf);
     const read = () =>
       els.flatMap((el) => {
         const s = getComputedStyle(el);

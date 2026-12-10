@@ -19,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
-import type { ComponentDefinition } from '@shared/types';
+import type { ComponentDefinition, SplitHandle } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
 import { COVER_SCALE, COVER_VIEWPORTS, SITE_TYPES, coverFile, coverPixels } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
@@ -1741,6 +1741,75 @@ describe('loading every installed pack', () => {
       await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(
         reason
       );
+    }
+  });
+
+  it('loads a section’s part variables and the split bound to one, and refuses a declaration it can’t read', async () => {
+    const declare = (c: ComponentDefinition) => {
+      c.parts.content = { ...c.parts.content, styleControls: ['maxWidth', 'gap'] };
+      c.parts.figure = { ...c.parts.figure, styleControls: ['width', 'maxWidth', 'height', 'aspectRatio'] };
+      c.parts.container = {
+        ...c.parts.container,
+        variables: { copyShare: { css: '--hero-split', kind: 'number', label: 'Copy width', min: 3, max: 9, step: 1, default: 5 } }
+      };
+      c.handles = [
+        {
+          kind: 'split',
+          label: 'Copy and picture',
+          part: 'container',
+          variable: 'copyShare',
+          between: ['content', 'figure'],
+          of: 12,
+          sizing: 'tracks'
+        }
+      ];
+    };
+    const root = tmp();
+    shipped(root, 'foundation');
+    edit(join(root, 'foundation'), (m) => declare(m.components.find((c) => c.componentId === 'hero.split')!));
+    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const hero = pack.components.find((c) => c.componentId === 'hero.split')!;
+    expect(hero.parts.container.variables?.copyShare).toMatchObject({ css: '--hero-split', min: 3, max: 9, default: 5 });
+    expect(hero.handles).toEqual([
+      {
+        kind: 'split',
+        label: 'Copy and picture',
+        part: 'container',
+        variable: 'copyShare',
+        between: ['content', 'figure'],
+        of: 12,
+        sizing: 'tracks'
+      }
+    ]);
+    const cases: Array<[string, (c: ComponentDefinition) => void, RegExp]> = [
+      [
+        'a variable the contract owns',
+        (c) => (c.parts.container.variables!.copyShare.css = '--so-split'),
+        /hero\.split: part "container": the variable copyShare has the CSS name "--so-split"/
+      ],
+      ['a default off its bounds', (c) => (c.parts.container.variables!.copyShare.default = 12), /default that is not one of its values/],
+      ['a split of a part the section lacks', (c) => (c.handles![0].between = ['content', 'nope']), /needs "between": two different parts/],
+      ['a split that does not say how it sizes', (c) => delete (c.handles![0] as Partial<SplitHandle>).sizing, /"sizing" is "tracks"/],
+      [
+        'a split bound to a CSS name',
+        (c) => (c.handles![0].variable = '--hero-split'),
+        /binds --hero-split, which part "container" does not declare/
+      ],
+      [
+        'a split of parts that place their own columns',
+        (c) => (c.parts.figure.styleControls = ['columnSpan']),
+        /splits part "figure", which declares columnSpan/
+      ]
+    ];
+    for (const [what, change, reason] of cases) {
+      const copy = tmp();
+      shipped(copy, 'foundation');
+      edit(join(copy, 'foundation'), (m) => {
+        const c = m.components.find((x) => x.componentId === 'hero.split')!;
+        declare(c);
+        change(c);
+      });
+      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
     }
   });
 

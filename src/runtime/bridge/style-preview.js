@@ -6,7 +6,7 @@ import { bridge } from './state.js';
 import { leftBehind } from './navigation.js';
 import { CODE_ROOT_CLASS, findAll, PART_CLASS, partOwner } from './dom.js';
 import { scheduleRects } from './rects.js';
-import { SPACING_MEDIA } from './spacing.js';
+import { NUMBER_VALUE, PART_VARIABLE, SPACING_MEDIA } from './spacing.js';
 
 /**
  * The picks being shown, by control. Each is a stylesheet of the page's own (never the elements' inline styles, which
@@ -162,6 +162,13 @@ function validStyleDecls(decls, props, max) {
   for (const d of decls) {
     if (!Array.isArray(d) || d.length !== 2) return null;
     const [prop, value] = d;
+    // A code part's own variable takes a number (shared/part-variables.ts), shown as a style is.
+    const variable = props === STYLE_PREVIEW_PROPS && PART_VARIABLE.test(prop);
+    if (variable) {
+      if (typeof value !== 'string' || !NUMBER_VALUE.test(value)) return null;
+      out.push([prop, value]);
+      continue;
+    }
     if (!props.has(prop) || typeof value !== 'string' || value.length > (STYLE_VALUE_MAX[prop] ?? 300)) return null;
     if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.

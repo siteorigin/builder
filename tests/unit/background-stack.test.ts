@@ -113,9 +113,9 @@ describe('a background stack', () => {
     expect(
       validateStyleValue('backgroundImage', { layers: Array.from({ length: 8 }, () => ({ type: 'color' as const, color: 'red' })) })
     ).toBeNull();
-    expect(validateStyleValue('backgroundImage', { layers: Array.from({ length: 9 }, () => ({ type: 'color' as const, color: 'red' })) })).toMatch(
-      /at most 8/
-    );
+    expect(
+      validateStyleValue('backgroundImage', { layers: Array.from({ length: 9 }, () => ({ type: 'color' as const, color: 'red' })) })
+    ).toMatch(/at most 8/);
     // A layer's mistake names its place in the stack.
     expect(validateStyleValue('backgroundImage', { layers: [STACK[0], { type: 'image', assetId: '' }] })).toMatch(/^Layer 2:/);
     // The operation's schema takes the stack, and the old single-picture shape no longer.

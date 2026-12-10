@@ -4,6 +4,7 @@ import type { ElementRef, InstanceNode, ListItem, ProjectState, ResponsiveScope,
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
+import { placementStyleControls } from '@shared/styles';
 import {
   SPACING_HANDLES,
   dragLabel,
@@ -12,6 +13,7 @@ import {
   draggedSize,
   handlesTarget,
   onScreen,
+  paddingFollow,
   paddingGripAt,
   planHandle,
   previewDecls,
@@ -28,7 +30,7 @@ import {
   type SpacingTarget
 } from '../../src/renderer/src/lib/spacing-drag';
 import { chosenReach, itemReachKey, reachByItem, showReach } from '../../src/renderer/src/lib/item-reach';
-import { LONG_HALF } from '../../src/renderer/src/lib/layout-drag';
+import { LONG_HALF, planGap } from '../../src/renderer/src/lib/layout-drag';
 import { spacingOf, spaceSizes } from '../../src/renderer/src/lib/payload';
 import { projectDesign } from './fixtures/packs';
 import { placeOnHome, splitHero } from './fixtures/inspector-workflows-designs';
@@ -390,13 +392,25 @@ describe('spacingTarget: the styles a drag writes', () => {
   });
 });
 
-describe('handlesTarget: a code component’s part takes the size handles it declares (#4900)', () => {
-  it('offers a part only the sizes its component declares for it', () => {
+describe('handlesTarget: a code component’s part takes the size and spacing handles it declares (#4900)', () => {
+  /** The project with one code component's part declaring other style controls. */
+  const declaring = (s: ProjectState, componentId: string, partId: string, styleControls: string[]): ProjectState => {
+    const defId = placed(s, componentId).definitionId;
+    const def = s.components[defId];
+    return {
+      ...s,
+      components: { ...s.components, [defId]: { ...def, parts: { ...def.parts, [partId]: { ...def.parts[partId], styleControls } } } }
+    };
+  };
+  const handle = (box: SpacingHandle['box'], side: SpacingHandle['side']) => SPACING_HANDLES.find((h) => h.box === box && h.side === side)!;
+
+  it('offers a part only the sizes and spacing its component declares for it', () => {
     const s = fresh();
-    expect(handlesTarget(s, part(s, 'hero.split', 'container'))?.offered).toEqual(['maxWidth']);
+    // Alignment is the inspector's alone: no handle drags it.
+    expect(handlesTarget(s, part(s, 'hero.split', 'container'))?.offered).toEqual(['maxWidth', 'gap']);
     // The Split hero's Copy and Image container lie on the site's grid and size its picture (#4903); the picture itself
-    // declares no size of its own, so it has no handles.
-    expect(handlesTarget(s, part(s, 'hero.split', 'content'))?.offered).toEqual(['maxWidth', 'columnSpan']);
+    // declares no size or spacing of its own, so it has no handles.
+    expect(handlesTarget(s, part(s, 'hero.split', 'content'))?.offered).toEqual(['maxWidth', 'gap', 'columnSpan']);
     expect(handlesTarget(s, part(s, 'hero.split', 'figure'))?.offered).toEqual([
       'width',
       'maxWidth',
@@ -408,24 +422,139 @@ describe('handlesTarget: a code component’s part takes the size handles it dec
     // Content with image's picture declares Aspect ratio alone.
     const studio = createStarterState('studio', 'Test Studio', true);
     expect(handlesTarget(studio, part(studio, 'content.media', 'media'))?.offered).toEqual(['aspectRatio']);
-    // Its padding stays the inspector's: a part that declares a size and padding has the size's handle alone.
-    const action = handlesTarget(s, part(s, 'hero.split', 'action'))!;
-    expect(action.offered).toEqual(['minHeight']);
-    expect(spacingTarget(s, part(s, 'hero.split', 'action'))?.offered).toContain('paddingBlock');
-    for (const h of SPACING_HANDLES) expect(planHandle(h, action, 'base', 'desktop', false)).toBeNull();
+    // A button that declares its padding and a min height has both, and none of its type or colours.
+    expect(handlesTarget(s, part(s, 'hero.split', 'action'))?.offered).toEqual(['paddingBlock', 'paddingInline', 'minHeight']);
   });
 
-  it('gives a part that declares no size, or only spacing, no handles at all', () => {
+  it('gives a part that declares neither a size nor spacing no handles at all', () => {
     const s = fresh();
     expect(handlesTarget(s, part(s, 'hero.split', 'eyebrow'))).toBeNull();
-    const first = (placed(s, 'features.grid').props.items as ListItem[])[0].id;
-    expect(handlesTarget(s, part(s, 'features.grid', 'card', first))).toBeNull();
-    expect(spacingTarget(s, part(s, 'features.grid', 'card', first))).not.toBeNull();
+    expect(spacingTarget(s, part(s, 'hero.split', 'eyebrow'))).not.toBeNull();
+    expect(
+      handlesTarget(declaring(s, 'hero.split', 'action', ['color', 'radius', 'marginInline']), part(s, 'hero.split', 'action'))
+    ).toBeNull();
+    // One that lists nothing: the Inspector offers it the code parts' usual styles, padding among them, and the canvas
+    // still draws nothing on it, whose layout is its code's.
+    const unlisted = declaring(s, 'hero.split', 'action', undefined as never);
+    const def = unlisted.components[placed(s, 'hero.split').definitionId];
+    expect(placementStyleControls(def, 'action', true)).toContain('paddingBlock');
+    expect(handlesTarget(unlisted, part(s, 'hero.split', 'action'))).toBeNull();
   });
 
-  it('leaves the placement, and a section designed in the editor, as spacingTarget has them', () => {
+  it('gives a card that declares its padding the padding handles, for every card', () => {
     const s = fresh();
-    expect(handlesTarget(s, section(s, 'hero.split'))).toEqual(spacingTarget(s, section(s, 'hero.split')));
+    const first = (placed(s, 'features.grid').props.items as ListItem[])[0].id;
+    const card = handlesTarget(s, part(s, 'features.grid', 'card', first))!;
+    expect(card).toMatchObject({ partId: 'card', offered: ['paddingBlock', 'paddingInline'], everyItem: true });
+    expect(planHandle(handle('padding', 'top'), card, 'base', 'desktop', false)).toMatchObject({
+      property: 'paddingBlock',
+      sides: ['top', 'bottom']
+    });
+    // A card that keeps a padding of its own would not follow a drag for every card: the inspector edits that.
+    const kept = { ...card, items: { [first]: { base: { paddingBlock: '4px' } } } };
+    expect(planHandle(handle('padding', 'top'), kept, 'base', 'desktop', false)).toBeNull();
+    expect(planHandle(handle('padding', 'left'), kept, 'base', 'desktop', false)).toMatchObject({ property: 'paddingInline' });
+  });
+
+  it('offers each padding and margin handle only for what is declared, and writes the declared style', () => {
+    const s = fresh();
+    const at = (controls: string[]) => handlesTarget(declaring(s, 'hero.split', 'action', controls), part(s, 'hero.split', 'action'))!;
+    const plans = (t: SpacingTarget, rtl = false) =>
+      Object.fromEntries(SPACING_HANDLES.map((h) => [`${h.box} ${h.side}`, planHandle(h, t, 'base', 'desktop', rtl)?.property ?? null]));
+    // Side padding alone: the left and right handles, writing Side padding, and nothing above or below.
+    expect(plans(at(['paddingInline']))).toEqual({
+      'padding top': null,
+      'padding bottom': null,
+      'padding left': 'paddingInline',
+      'padding right': 'paddingInline',
+      'margin top': null,
+      'margin bottom': null
+    });
+    // Vertical padding writes both sides from either handle.
+    expect(planHandle(handle('padding', 'bottom'), at(['paddingBlock']), 'base', 'desktop', false)).toMatchObject({
+      property: 'paddingBlock',
+      sides: ['bottom', 'top']
+    });
+    // One side's own padding: the handle on the side it names, which a right-to-left page puts on the right.
+    expect(plans(at(['paddingInlineStart']))).toMatchObject({ 'padding left': 'paddingInlineStart', 'padding right': null });
+    expect(plans(at(['paddingInlineStart']), true)).toMatchObject({ 'padding left': null, 'padding right': 'paddingInlineStart' });
+    expect(plans(at(['paddingInlineEnd']))).toMatchObject({ 'padding left': null, 'padding right': 'paddingInlineEnd' });
+    expect(plans(at(['paddingInlineEnd']), true)).toMatchObject({ 'padding left': 'paddingInlineEnd', 'padding right': null });
+    expect(plans(at(['paddingBlockStart']))).toMatchObject({ 'padding top': 'paddingBlockStart', 'padding bottom': null });
+    expect(plans(at(['paddingBlockEnd']))).toMatchObject({ 'padding top': null, 'padding bottom': 'paddingBlockEnd' });
+    // Space above and below, each its own handle.
+    expect(plans(at(['marginBlockStart']))).toMatchObject({ 'margin top': 'marginBlockStart', 'margin bottom': null });
+    expect(plans(at(['marginBlockStart', 'marginBlockEnd']))).toMatchObject({
+      'margin top': 'marginBlockStart',
+      'margin bottom': 'marginBlockEnd'
+    });
+  });
+
+  it('offers each gap handle only for the gaps declared: Gap both, Row gap or Column gap its own alone', () => {
+    const s = fresh();
+    const at = (controls: string[]) => handlesTarget(declaring(s, 'hero.split', 'actions', controls), part(s, 'hero.split', 'actions'))!;
+    expect(planGap('x', at(['gap']), 'base', 'desktop')).toMatchObject({ property: 'gap', axes: ['x', 'y'] });
+    expect(planGap('y', at(['gap']), 'base', 'desktop')).toMatchObject({ property: 'gap', axes: ['y', 'x'] });
+    expect(planGap('y', at(['rowGap']), 'base', 'desktop')).toMatchObject({ property: 'rowGap', axes: ['y'] });
+    expect(planGap('x', at(['rowGap']), 'base', 'desktop')).toBeNull();
+    expect(planGap('x', at(['columnGap']), 'base', 'desktop')).toMatchObject({ property: 'columnGap', axes: ['x'] });
+    expect(planGap('y', at(['columnGap']), 'base', 'desktop')).toBeNull();
+    // No padding handle on a part that declares only its gap.
+    for (const h of SPACING_HANDLES) expect(planHandle(h, at(['gap']), 'base', 'desktop', false)).toBeNull();
+  });
+
+  it('keeps column sizes the code’s, whatever a part declares', () => {
+    const s = fresh();
+    const t = handlesTarget(
+      declaring(s, 'hero.split', 'container', ['gridTemplate', 'columns', 'gap']),
+      part(s, 'hero.split', 'container')
+    )!;
+    expect(t.offered).toEqual(['gap']);
+    expect(handlesTarget(declaring(s, 'hero.split', 'container', ['gridTemplate']), part(s, 'hero.split', 'container'))).toBeNull();
+  });
+
+  it('holds a code part’s spacing handles to what would be beaten, as an element’s', () => {
+    const s = fresh();
+    const action = handlesTarget(s, part(s, 'hero.split', 'action'))!;
+    const top = handle('padding', 'top');
+    expect(planHandle(top, action, 'base', 'desktop', false)).not.toBeNull();
+    // The placement's own value at the size shown beats one for All sizes; Custom CSS beats the named style.
+    expect(planHandle(top, { ...action, styles: { desktop: { paddingBlock: '8px' } } }, 'base', 'desktop', false)).toBeNull();
+    expect(planHandle(top, { ...action, styles: { desktop: { paddingBlock: '8px' } } }, 'desktop', 'desktop', false)).not.toBeNull();
+    expect(planHandle(top, { ...action, styles: { base: { customCss: 'padding-block: 4px' } } }, 'base', 'desktop', false)).toBeNull();
+    const actions = handlesTarget(s, part(s, 'hero.split', 'actions'))!;
+    expect(planGap('x', { ...actions, styles: { base: { customCss: 'gap: 4px' } } }, 'base', 'desktop')).toBeNull();
+    // Another size than the canvas shows is never dragged.
+    expect(planHandle(top, action, 'phone', 'desktop', false)).toBeNull();
+  });
+
+  it('saves a dragged padding as one edit to the placement’s styles for the part, which the pipeline takes', () => {
+    const s = fresh();
+    const hero = placed(s, 'hero.split');
+    const target = handlesTarget(s, part(s, 'hero.split', 'action'))!;
+    // What the left padding handle writes, as the canvas plans it.
+    const plan = planHandle(handle('padding', 'left'), target, 'base', 'desktop', false)!;
+    const op = spacingOp(target, 'base', plan.property, { token: 'space.lg' });
+    expect(op).toEqual({
+      type: 'node.setStyle',
+      owner: owner(s),
+      nodeId: hero.id,
+      partId: 'action',
+      scope: 'base',
+      property: 'paddingInline',
+      value: { token: 'space.lg' }
+    });
+    const after = apply(s, [op]);
+    expect((after.pages[homeId(s)].nodes[hero.id] as InstanceNode).overrides?.action).toEqual({
+      base: { paddingInline: { token: 'space.lg' } }
+    });
+  });
+
+  it('gives a code placement itself the handles its root declares, measured on its code’s root element', () => {
+    const s = fresh();
+    const t = spacingTarget(s, section(s, 'hero.split'))!;
+    expect(t.offered).toEqual(expect.arrayContaining(['paddingBlock', 'minHeight', 'background']));
+    expect(handlesTarget(s, section(s, 'hero.split'))).toEqual({ ...t, offered: ['paddingBlock', 'minHeight'] });
   });
 
   it('saves a dragged size as one edit to the placement’s styles for the part', () => {
@@ -643,6 +772,42 @@ describe('the frame\u2019s spacing report', () => {
     expect(flat).not.toHaveProperty('collapse');
     // A malformed name keeps the side, told by where it stands.
     expect(at({ bottom: { ...named, node: 7 } })?.collapse?.bottom?.desc).toBeNull();
+  });
+
+  it('follows a side padding by the edge that moves with it: a box as wide as what it holds grows with its padding', () => {
+    const inward = { rate: 1, outer: false, inward: true };
+    // Its width holds: the content's edge moves in as far as the padding grows.
+    expect(paddingFollow('right', null)).toEqual(inward);
+    expect(paddingFollow('right', { left: null, right: null, both: null }, true)).toEqual(inward);
+    expect(paddingFollow('top', { left: 0, right: 0, both: 0 })).toEqual(inward);
+    // A button as wide as its label, its left held: its right padding moves its own right edge out, as far.
+    expect(paddingFollow('right', { left: 0, right: 0 })).toEqual({ rate: 1, outer: true, inward: false });
+    // ...and its left padding moves its label right, as far.
+    expect(paddingFollow('left', { left: 0, right: 0 })).toEqual(inward);
+    // Centred: its label's edge moves in half as far.
+    expect(paddingFollow('right', { left: 0.5, right: 0.5 })).toEqual({ rate: 0.5, outer: false, inward: true });
+    // Its right held: its left padding moves its own left edge out.
+    expect(paddingFollow('left', { left: 1, right: 1 })).toEqual({ rate: 1, outer: true, inward: false });
+    // Both sides at once (paddingInline), centred: the label holds, and each of its own edges moves out as far.
+    const centred = { left: 0.5, right: 0.5, both: 0.5 };
+    expect(paddingFollow('right', centred, true)).toEqual({ rate: 1, outer: true, inward: false });
+    expect(paddingFollow('left', centred, true)).toEqual({ rate: 1, outer: true, inward: false });
+    // Its left held: the right edge goes out twice as far, the label's left edge in as far.
+    const held = { left: 0, right: 0, both: 0 };
+    expect(paddingFollow('right', held, true)).toEqual({ rate: 2, outer: true, inward: false });
+    expect(paddingFollow('left', held, true)).toEqual(inward);
+    // Its width holding for both, or not known: as any box.
+    expect(paddingFollow('right', { left: 0, right: 0, both: null }, true)).toEqual(inward);
+  });
+
+  it('keeps a grip that follows the box’s own edge its distance from that edge while it is dragged', () => {
+    const box = { left: 0, top: 0, width: 200, height: 40 };
+    const sides = { top: 0, right: 0, bottom: 0, left: 0 };
+    const pad = { top: 8, right: 30, bottom: 8, left: 20 };
+    const before = paddingGripAt(box, sides, { ...pad, right: 20 }, 'right', 1);
+    // Wider by 10px of padding: the grip is as far from the new right edge as it was from the old one.
+    const wider = { ...box, width: 210 };
+    expect(paddingGripAt(wider, sides, pad, 'right', 1, 20, undefined, true).x - 210).toBe(before.x - 200);
   });
 
   it('reads the measured scale in request order', () => {

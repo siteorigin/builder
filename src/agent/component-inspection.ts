@@ -4,6 +4,7 @@
  * and optional text left empty, one and five list items, stress tables), and what those measurements found, deduplicated across
  * the cases. Planning and digesting are pure, so they are tested without a preview; the project is never changed.
  */
+import { declaredVariables } from '@shared/part-variables';
 import type { ComponentPreviewResult, ComponentPreviewSpec, ComponentPreviewStep } from '@shared/component-preview';
 import type { ComponentDefinition, Condition, GraphNode, ListItem, OwnerRef, ProjectState, ScalarPropSchema } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef, isComparison, parseStyleScopeKey } from '@shared/types';
@@ -793,6 +794,7 @@ export function digestComponentInspection(
       `${plural(remaining, 'more case')} to measure: call again with offset ${nextOffset}${scheme ? ` and scheme "${scheme}"` : ''}.`
     );
 
+  const variables = declaredVariables(def);
   const content: Record<string, unknown> = {
     definitionId: def.id,
     name: def.name,
@@ -801,6 +803,8 @@ export function digestComponentInspection(
     ...(window.offset ? { offset: window.offset } : {}),
     cases: done,
     summary: parts.join(' '),
+    // The layout values its parts take like a style (style_selected_element, by the "var:" key), with their bounds.
+    ...(variables ? { variables } : {}),
     ...(findings.length ? { findings } : {}),
     ...(all.length > findings.length ? { omittedFindings: all.length - findings.length } : {}),
     ...(errors.length ? { runtimeErrors: errors.slice(0, 5) } : {}),

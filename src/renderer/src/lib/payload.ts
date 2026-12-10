@@ -146,6 +146,13 @@ export interface FrameLayout {
     rise: SizeRise | null;
     riseMin: SizeRise | null;
     riseRatio: SizeRise | null;
+    /** Centred top to bottom in a row that grows with what it holds: how far its top sits below the row's, the most it
+     *  grows from both edges before it is the row's tallest and grows from its top alone. Null where unknown. */
+    slack: number | null;
+    /** Whether its width grows as its left or right padding does (a box as wide as what it holds), and then the share
+     *  of that growth its left edge takes (0: it holds, 0.5: the box stays centred, 1: its right holds); null where its
+     *  width holds. */
+    padGrow: { left: number | null; right: number | null; both: number | null };
     /** How short (its border box) what it holds keeps it whatever its shape: 0 for a picture or a scroller. */
     ratioLeast: number;
     autoHeight: boolean;
@@ -177,6 +184,9 @@ export interface FrameCell {
   rowGap: number | null;
   autoRow: number | null;
 }
+
+/** A share of a growth: 0, a half or 1, else none. */
+const shareValue = (v: unknown): number | null => (v === 0 || v === 0.5 || v === 1 ? v : null);
 
 const tracksOf = (v: unknown, max: number): FrameTrack[] | null => {
   const l = list(v, max);
@@ -260,6 +270,12 @@ export function layoutOf(v: unknown): FrameLayout | null {
           rise: z.rise as SizeRise | null,
           riseMin: z.riseMin as SizeRise | null,
           riseRatio: z.riseRatio as SizeRise | null,
+          slack: size(z.slack) ? z.slack : null,
+          padGrow: {
+            left: shareValue((z.padGrow as Record<string, unknown> | undefined)?.left),
+            right: shareValue((z.padGrow as Record<string, unknown> | undefined)?.right),
+            both: shareValue((z.padGrow as Record<string, unknown> | undefined)?.both)
+          },
           ratioLeast: z.ratioLeast as number,
           autoHeight: z.autoHeight === true,
           minHeight: z.minHeight as number | null,
@@ -517,4 +533,41 @@ export function slotBoxes(v: unknown): SlotBox[] {
     const { ctx, node, items, slot } = o.desc;
     return [{ desc: { ctx, node, items, slot }, box: { x: o.box.x, y: o.box.y, width: o.box.width, height: o.box.height } }];
   });
+}
+
+/**
+ * A part of the selected placement that one of its split handles names (shared/part-variables.ts), where it first
+ * shows: its box, its writing direction and, for a grid, its columns in track order (the first on the right of a
+ * right-to-left grid).
+ */
+export interface FrameHandlePart {
+  box: FrameRect;
+  rtl: boolean;
+  cols?: FrameTrack[];
+  /** For a grid or a row of flex items: its content box across the page, and the gap between its columns. */
+  inner?: { x: number; width: number };
+  gap?: number;
+}
+
+/** The parts the frame measured for the selection's split handles, by part ID; anything malformed is left out. */
+export function handlePartsOf(v: unknown): Record<string, FrameHandlePart> {
+  const out: Record<string, FrameHandlePart> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [id, p] of Object.entries(v).slice(0, 24)) {
+    if (!/^[A-Za-z_$][\w$-]{0,59}$/.test(id) || !p || typeof p !== 'object') continue;
+    const r = p as Record<string, unknown>;
+    if (!isRect(r.box)) continue;
+    const cols = r.cols === undefined ? null : tracksOf(r.cols, MAX_CELL_COLUMNS);
+    const inner = r.inner as Record<string, unknown> | undefined;
+    const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+    const row = inner && typeof inner === 'object' && fine(inner.x) && fine(inner.width) && inner.width > 0;
+    out[id] = {
+      box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height },
+      rtl: r.rtl === true,
+      ...(cols ? { cols } : {}),
+      ...(row ? { inner: { x: inner.x as number, width: inner.width as number } } : {}),
+      ...(fine(r.gap) && r.gap >= 0 ? { gap: r.gap } : {})
+    };
+  }
+  return out;
 }

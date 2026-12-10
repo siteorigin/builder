@@ -28,6 +28,7 @@ import {
   wideOnlyStyle
 } from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
+import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
 import {
@@ -186,7 +187,7 @@ function split(decl: string): [string, string] | null {
   if (i <= 0) return null;
   const prop = decl.slice(0, i).trim();
   const value = decl.slice(i + 1).trim();
-  return /^(--)?[a-z_-]+$/.test(prop) && value ? [prop, value] : null;
+  return /^(--[a-z][a-z0-9-]*|[a-z_-]+)$/.test(prop) && value ? [prop, value] : null;
 }
 
 const EDGES = ['block-start', 'block-end', 'inline-start', 'inline-end'];
@@ -357,7 +358,11 @@ function previewTarget(p: StylePick): Target | null {
  * strong as the saved rule. Null when the pick must wait for its save to show.
  */
 export function stylePreview(p: StylePick): StyleShow | null {
-  if (p.inState || p.value === null || !PREVIEW_PROPS.has(p.property) || !Object.hasOwn(STYLE_PROP_MAP, p.property)) return null;
+  // A code part's variable (shared/part-variables.ts), stored as `var:<id>`, is a number written under the CSS name its
+  // declaration gives it: shown like any spacing.
+  const variable = isVariableStyleKey(p.property);
+  if (p.inState || p.value === null) return null;
+  if (!variable && (!PREVIEW_PROPS.has(p.property) || !Object.hasOwn(STYLE_PROP_MAP, p.property))) return null;
   // All sizes, or the size the canvas shows; a container width depends on the box the element sits in.
   if (isContainerScope(p.scope) || (p.scope !== 'base' && p.scope !== p.size)) return null;
   const t = previewTarget(p);
@@ -365,8 +370,27 @@ export function stylePreview(p: StylePick): StyleShow | null {
   // The value as the save will store it (see nodeSetStyle): a hex colour with its #, a link token first.
   let value = p.value;
   if (isStylePropRef(value)) return null;
-  if (STYLE_PROP_MAP[p.property].kind === 'color' && typeof value === 'string') value = normalizeColorText(value);
-  if (validateStyleValue(p.property, value)) return null;
+  if (!variable && STYLE_PROP_MAP[p.property].kind === 'color' && typeof value === 'string') value = normalizeColorText(value);
+  if (variable ? typeof value !== 'number' || !Number.isFinite(value) : validateStyleValue(p.property, value)) return null;
+  // The variables of the part it styles, by their stored keys: the CSS name each is written as, where the stylesheet
+  // writes the value (null where it writes nothing: an undeclared key, or a value the declaration does not take).
+  const placed = (() => {
+    const tree = treeFor(p.state, p.owner);
+    const node = tree && Object.hasOwn(tree.nodes, p.nodeId) ? tree.nodes[p.nodeId] : undefined;
+    return node?.kind === 'instance' && Object.hasOwn(p.state.components, node.definitionId)
+      ? p.state.components[node.definitionId]
+      : undefined;
+  })();
+  const variableCss = (key: string, v: unknown): string | null => {
+    const spec = p.partId ? partVariable(placed, p.partId, key) : undefined;
+    return spec && variableValueProblem(spec, v) === null ? spec.css : null;
+  };
+  let cssName = p.property;
+  if (variable) {
+    const name = variableCss(p.property, value);
+    if (name === null) return null;
+    cssName = name;
+  }
   if (typeof value === 'object') {
     value = canonicalStyleValue(value);
     const token = value && typeof value === 'object' && 'token' in value ? value.token : undefined;
@@ -378,8 +402,8 @@ export function stylePreview(p: StylePick): StyleShow | null {
   if (wideOnlyStyle(p.property, value, true) || (fallback.length && !shift) || styleReducedMotionCss(p.property, value).length) return null;
   // As the stylesheet writes them for the element's box: a picture in a frame of its own is laid out at its content's
   // width where it would be auto (see framedDecls).
-  const frame = styleToCss(p.property, value).includes('width: auto') ? t.frame() : undefined;
-  const written = restingDecls(frame, t.link, p.property, value);
+  const frame = styleToCss(cssName, value).includes('width: auto') ? t.frame() : undefined;
+  const written = restingDecls(frame, t.link, cssName, value);
   // The background shorthand resets a picture's longhands, so its rule paints them again (see the generator's addRules).
   const repaints = p.property === 'background' && written.length > 0 && t.picture();
   // As many longhands as the stylesheet paints again: a layer's scrolling, origin or clip kept while the colour shows.
@@ -411,8 +435,9 @@ export function stylePreview(p: StylePick): StyleShow | null {
   const own = styleScopeKey(p.scope);
   // The value being replaced, where it writes something the new one does not: shown over it, that would stay.
   const was = Object.hasOwn(styles, own) ? styles[own as keyof ResponsiveStyles]?.[p.property] : undefined;
-  if (was !== undefined) {
-    const old = writes(p.property, was, t.link);
+  const wasName = variable ? variableCss(p.property, was) : p.property;
+  if (was !== undefined && wasName !== null) {
+    const old = writes(wasName, was, t.link);
     if (!old || old.some(([k]) => !longhands(k).every((x) => mine.has(x)))) return null;
   }
   // Nothing else in these styles writes the same CSS where the canvas is: another property of the same size (a size
@@ -438,7 +463,10 @@ export function stylePreview(p: StylePick): StyleShow | null {
       if (!at.state && at.scope === p.scope && k === WHOLE_OF[p.property]) continue;
       // A link's state background also paints through the variables, over whatever the resting one shows.
       if (at.state && t.link && k === 'background' && p.property === 'background') return null;
-      const theirs = writes(k, v, t.link);
+      // A variable is written under its CSS name, and only where its part declares it and takes the value.
+      const name = isVariableStyleKey(k) ? variableCss(k, v) : k;
+      if (name === null) continue;
+      const theirs = writes(name, v, t.link);
       if (!theirs || collide(pairs, theirs)) return null;
     }
   }
