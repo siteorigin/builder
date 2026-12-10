@@ -192,6 +192,8 @@ describe('importing a stock photo (#5205)', () => {
       { label: 'Edit (Sam)', source: 'user', guest: true, guestName: 'Sam' }
     );
     expect(plain.ok).toBe(true);
+    expect(s.state.assets.assets['a-guest']?.stockSource).toBeUndefined();
+    expect('a-guest' in s.state.assets.assets).toBe(true);
   });
 
   it('refuses a credit the assistant claims', async () => {

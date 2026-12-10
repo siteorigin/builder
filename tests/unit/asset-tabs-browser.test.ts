@@ -516,6 +516,13 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await importFromUrl(page);
       expect(await page.getByRole('dialog', { name: 'Import from URL' }).count()).toBe(0);
       expect((await toasts()).at(-1)).toEqual(['info', 'Pasted images are still being added. Try again once they’re in Assets.']);
+      // And so do stock photos (#5205).
+      const toasted = (await toasts()).length;
+      await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
+      await page.getByRole('menuitem', { name: 'Stock photos…' }).click();
+      expect(await page.getByRole('dialog', { name: 'Stock photos' }).count()).toBe(0);
+      expect(await toasts()).toHaveLength(toasted + 1);
+      expect((await toasts()).at(-1)).toEqual(['info', 'Pasted images are still being added. Try again once they’re in Assets.']);
       await page.evaluate('window.finish()');
       await page.waitForFunction('window.calls["project.releasePastedImages"].length === 4');
       expect((await imported())[3]).toEqual([['/tmp/d/slow.png'], 'image']);

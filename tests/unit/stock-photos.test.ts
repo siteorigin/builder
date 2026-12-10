@@ -44,6 +44,7 @@ afterEach(() => void dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, 
 
 const ID = '63807d59-9355-4ee8-b10f-7cc9d230597c';
 const ID2 = '0b6b0a52-1111-4ee8-b10f-7cc9d230597c';
+const ID3 = '5d2f8c1e-2222-4ee8-b10f-7cc9d230597c';
 /** One result as Openverse gives it. */
 const result = (over: Record<string, unknown> = {}) => ({
   id: ID,
@@ -169,6 +170,8 @@ describe('a stock photo search', () => {
     // A collection named by its provider alone, when its source says nothing.
     expect(readStockResult(result({ source: '---', provider: 'flickr' }))?.photo.sourceName).toBe('Flickr');
     expect(readStockResult(result({ source: '', provider: 'flickr' }))?.photo.sourceName).toBe('Flickr');
+    // Its source first, when both name one.
+    expect(readStockResult(result({ source: 'wikimedia', provider: 'flickr' }))?.photo.sourceName).toBe('Wikimedia Commons');
     for (const bad of [
       { license: 'by' },
       { license: 'by-sa' },
@@ -411,15 +414,25 @@ describe('downloading a stock photo', () => {
   it('forgets a batch’s credit when that batch is released, and keeps the others’', async () => {
     const body = await jpeg();
     const stock = new StockPhotos({
-      fetch: network(() => json(page([result(), result({ id: ID2, title: 'Latte art on a flat white' })]))).fetch,
+      fetch: network(() =>
+        json(
+          page([
+            result(),
+            result({ id: ID2, title: 'Latte art on a flat white' }),
+            result({ id: ID3, title: 'An espresso in a glass cup' })
+          ])
+        )
+      ).fetch,
       download: { fetchImage: async () => ({ bytes: body, mime: 'image/jpeg' }) }
     });
     await stock.search({ q: 'coffee', orientation: 'any', page: 1 });
     const one = await stock.download('one', ID, temp(), new AbortController().signal);
     const two = await stock.download('two', ID2, temp(), new AbortController().signal);
-    const [a, b] = [one, two].map((g) => ('path' in g ? g.path : ''));
+    const three = await stock.download('three', ID3, temp(), new AbortController().signal);
+    const [a, b, c] = [one, two, three].map((g) => ('path' in g ? g.path : ''));
+    // The one between: neither the first kept nor the last.
     stock.release('two');
-    expect(stock.creditsFor([a, b])).toEqual(new Map([[a, expect.objectContaining({ alt: 'A cup of coffee on a wooden table' })]]));
+    expect([...stock.creditsFor([a, b, c])!.keys()]).toEqual([a, c]);
   });
 
   it('forgets everything once the editor that searched is gone', async () => {

@@ -94,10 +94,11 @@ export function StockPhotoDialog({
 
   /** The thumbnails of `found`, a few at a time as the main process fetches them, while this search is the latest. */
   const loadThumbs = (found: StockPhoto[], gen: number) => {
-    const had = found.filter((p) => thumbCache.current.has(p.id));
-    if (had.length) setThumbs((all) => ({ ...all, ...Object.fromEntries(had.map((p) => [p.id, thumbCache.current.get(p.id)!])) }));
+    // Read now: a thumbnail arriving before the state is next drawn may push one of these out of the cache.
+    const had = Object.fromEntries(found.filter((p) => thumbCache.current.has(p.id)).map((p) => [p.id, thumbCache.current.get(p.id)!]));
+    if (Object.keys(had).length) setThumbs((all) => ({ ...all, ...had }));
     for (const p of found)
-      if (!thumbCache.current.has(p.id))
+      if (!(p.id in had))
         void api.project
           .stockPhotoThumbnail(p.id)
           .catch(() => null)

@@ -1235,6 +1235,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const beforeSearch = useRef<Partial<Record<'browse' | 'pick', GridSpot & { key: string }>>>({});
   const resumeAt = useRef<GridSpot | null>(null);
   const [importing, setImporting] = useState(false);
+  // As drawn now, for a menu opened before an import began (a file dropped on it).
+  const importingNow = useRef(importing);
+  importingNow.current = importing;
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
   const [urlImport, setUrlImport] = useState<{ opening: string; draft: UrlImportDraft } | null>(null);
@@ -4234,7 +4237,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         )}
         {/* Images from the web (#3283, #5205): one button, so the head keeps its one line at every width. */}
         {!hosted && browsing && section === 'images' && (
-          <Tooltip side="right" label="From the web" state="Search free stock photos, or copy images by their address">
+          <Tooltip
+            side="right"
+            label="From the web"
+            state={remoteShell ? 'Copy images from the web by their address' : 'Search free stock photos, or copy images by their address'}
+          >
             <button
               className="icon-btn md asset-lib asset-web"
               disabled={importing}
@@ -4245,8 +4252,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   e.currentTarget,
                   [
                     // A live session's guest has no stock photo search: its downloads would be the host's computer's.
-                    ...(remoteShell ? [] : [{ label: 'Stock photos…', icon: <Images />, onSelect: openStock }]),
-                    { label: 'Import from URL…', icon: <Link />, onSelect: openUrlImport }
+                    ...(remoteShell
+                      ? []
+                      : [{ label: 'Stock photos…', icon: <Images />, onSelect: () => !importingNow.current && openStock() }]),
+                    { label: 'Import from URL…', icon: <Link />, onSelect: () => !importingNow.current && openUrlImport() }
                   ],
                   'Add from the web'
                 )
