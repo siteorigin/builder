@@ -151,6 +151,8 @@ export function StockPhotoDialog({
     setDownloading(true);
     setProblem('');
     setSaid(`Downloading ${photoName(target)}.`);
+    // The button pressed is about to be disabled: the focus waits in the search, where Escape still reaches the dialog.
+    if ((document.activeElement as HTMLElement | null)?.matches('.modal-foot .btn-primary, body')) field.current?.focus();
     let got: UrlImage | null = null;
     let why = 'Another import is still running. Try again once it’s done.';
     try {

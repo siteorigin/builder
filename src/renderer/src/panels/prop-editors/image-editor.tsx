@@ -369,155 +369,234 @@ export function ImageEditor({
         : 'Removed from Assets'
       : emptyName;
   return (
-    <div
-      ref={card}
-      className={`insp-image${over ? ' drop-over' : ''}${plain ? ` plain-${plain}` : ''}${shownAsset ? ' filled' : ''}`}
-      role={title ? 'group' : undefined}
-      aria-labelledby={title ? titleId : undefined}
-      aria-describedby={
-        title
-          ? [describedBy ?? '', info ? `${titleId}-info` : '', why ? `${titleId}-why` : ''].filter(Boolean).join(' ') || undefined
-          : undefined
-      }
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && browsing && !e.defaultPrevented) (e.stopPropagation(), closeBrowser());
-      }}
-      {...(copyOnly ? {} : dropProps)}
-    >
-      {title &&
-        (info ? (
-          // Beside the title, not in it: the title names the group.
-          <div className="field-head">
+    <>
+      <div
+        ref={card}
+        className={`insp-image${over ? ' drop-over' : ''}${plain ? ` plain-${plain}` : ''}${shownAsset ? ' filled' : ''}`}
+        role={title ? 'group' : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={
+          title
+            ? [describedBy ?? '', info ? `${titleId}-info` : '', why ? `${titleId}-why` : ''].filter(Boolean).join(' ') || undefined
+            : undefined
+        }
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && browsing && !e.defaultPrevented) (e.stopPropagation(), closeBrowser());
+        }}
+        {...(copyOnly ? {} : dropProps)}
+      >
+        {title &&
+          (info ? (
+            // Beside the title, not in it: the title names the group.
+            <div className="field-head">
+              <div className="insp-group-title" id={titleId}>
+                {title}
+                {mark}
+              </div>
+              <InfoTip label={title}>{info}</InfoTip>
+              <span id={`${titleId}-info`} hidden>
+                {info}
+              </span>
+            </div>
+          ) : (
             <div className="insp-group-title" id={titleId}>
               {title}
               {mark}
             </div>
-            <InfoTip label={title}>{info}</InfoTip>
-            <span id={`${titleId}-info`} hidden>
-              {info}
+          ))}
+        <span className="sr-only" role="status">
+          {carriedSaid.text}
+        </span>
+        <div className="insp-image-top">
+          {/* A second way to open the library for a pointer; the button beside it is the one keyboard stop. */}
+          <div
+            className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`}
+            data-testid={plain ? `${plain}-preview` : undefined}
+            aria-hidden="true"
+            onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}
+          >
+            {shownAsset && devUrl && !fileGone ? (
+              <AssetImage
+                key={missingKey(snapshot, shownAsset.id)}
+                asset={shownAsset}
+                devUrl={devUrl}
+                cover={!fitFor(shownAsset).contain}
+                className={fitFor(shownAsset).contain ? 'contain' : undefined}
+                alt=""
+              />
+            ) : gone || fileGone ? (
+              <ImageOff />
+            ) : (
+              <ImageIcon />
+            )}
+          </div>
+          <div className="insp-image-body">
+            <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
+              {name}
             </span>
-          </div>
-        ) : (
-          <div className="insp-group-title" id={titleId}>
-            {title}
-            {mark}
-          </div>
-        ))}
-      <span className="sr-only" role="status">
-        {carriedSaid.text}
-      </span>
-      <div className="insp-image-top">
-        {/* A second way to open the library for a pointer; the button beside it is the one keyboard stop. */}
-        <div
-          className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`}
-          data-testid={plain ? `${plain}-preview` : undefined}
-          aria-hidden="true"
-          onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}
-        >
-          {shownAsset && devUrl && !fileGone ? (
-            <AssetImage
-              key={missingKey(snapshot, shownAsset.id)}
-              asset={shownAsset}
-              devUrl={devUrl}
-              cover={!fitFor(shownAsset).contain}
-              className={fitFor(shownAsset).contain ? 'contain' : undefined}
-              alt=""
-            />
-          ) : gone || fileGone ? (
-            <ImageOff />
-          ) : (
-            <ImageIcon />
-          )}
-        </div>
-        <div className="insp-image-body">
-          <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
-            {name}
-          </span>
-          {/* Whose image this is, when it is not the field's own. */}
-          {fallback && <span className="faint insp-note">{picture!.from}</span>}
-          {status && (
-            <span className="insp-image-state" id={`${titleId}-state`}>
-              <span className="insp-pick-gone">
-                <TriangleAlert aria-hidden="true" /> {status}
+            {/* Whose image this is, when it is not the field's own. */}
+            {fallback && <span className="faint insp-note">{picture!.from}</span>}
+            {status && (
+              <span className="insp-image-state" id={`${titleId}-state`}>
+                <span className="insp-pick-gone">
+                  <TriangleAlert aria-hidden="true" /> {status}
+                </span>
+                <span className="insp-image-state-note">{statusNote}</span>
+                {damage && snapshot && (
+                  <button type="button" className="link-btn" onClick={() => showAsset(snapshot.workspaceKey, shownAsset!.id)}>
+                    Fix in Assets
+                  </button>
+                )}
               </span>
-              <span className="insp-image-state-note">{statusNote}</span>
-              {damage && snapshot && (
-                <button type="button" className="link-btn" onClick={() => showAsset(snapshot.workspaceKey, shownAsset!.id)}>
-                  Fix in Assets
+            )}
+            <span className="insp-image-acts">
+              {/* A copy editor replaces a picture but never adds one where there is none: that changes the layout. */}
+              {(!copyOnly || asset) && (
+                <button
+                  ref={chooseBtn}
+                  type="button"
+                  className="btn btn-sm"
+                  aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}${why ? ` ${titleId}-why` : ''}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={browsing}
+                  aria-controls={browsing ? browseId : undefined}
+                  onClick={() => (browsing ? closeBrowser(false) : setBrowsing(true))}
+                  disabled={importing || locked}
+                >
+                  <ImagePlus />
+                  {importing ? 'Adding…' : asset || gone ? 'Change…' : (fallback && picture?.choose) || 'Choose image…'}
                 </button>
               )}
+              {(asset || gone) && !copyOnly && (
+                <Tooltip state={picture || gone ? undefined : 'It stays in Assets'} silent={!!picture || gone}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
+                    aria-label={picture ? picture.back : `Remove ${thing}`}
+                    onClick={() => {
+                      if (!picture) setCarried(false);
+                      removedAt.current = Date.now();
+                      send({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
+                    }}
+                  >
+                    {picture ? picture.back : 'Remove'}
+                  </button>
+                </Tooltip>
+              )}
             </span>
+          </div>
+          {over && (
+            <div className="insp-image-drop" aria-hidden="true">
+              <Upload />
+              <b>{shownAsset || gone ? 'Drop to replace this image' : 'Drop to use this image'}</b>
+            </div>
           )}
-          <span className="insp-image-acts">
-            {/* A copy editor replaces a picture but never adds one where there is none: that changes the layout. */}
-            {(!copyOnly || asset) && (
-              <button
-                ref={chooseBtn}
-                type="button"
-                className="btn btn-sm"
-                aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}${why ? ` ${titleId}-why` : ''}`}
-                aria-haspopup="dialog"
-                aria-expanded={browsing}
-                aria-controls={browsing ? browseId : undefined}
-                onClick={() => (browsing ? closeBrowser(false) : setBrowsing(true))}
-                disabled={importing || locked}
-              >
-                <ImagePlus />
-                {importing ? 'Adding…' : asset || gone ? 'Change…' : (fallback && picture?.choose) || 'Choose image…'}
-              </button>
-            )}
-            {(asset || gone) && !copyOnly && (
-              <Tooltip state={picture || gone ? undefined : 'It stays in Assets'} silent={!!picture || gone}>
-                <button
-                  type="button"
-                  className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
-                  aria-label={picture ? picture.back : `Remove ${thing}`}
-                  onClick={() => {
-                    if (!picture) setCarried(false);
-                    removedAt.current = Date.now();
-                    send({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
-                  }}
-                >
-                  {picture ? picture.back : 'Remove'}
-                </button>
-              </Tooltip>
-            )}
-          </span>
         </div>
-        {over && (
-          <div className="insp-image-drop" aria-hidden="true">
-            <Upload />
-            <b>{shownAsset || gone ? 'Drop to replace this image' : 'Drop to use this image'}</b>
+        {browsing && choosable && (
+          <ImageBrowser
+            id={browseId}
+            box={browser}
+            anchor={card}
+            trigger={chooseBtn}
+            label={title ? `Choose ${title.toLowerCase()}` : 'Choose an image'}
+            state={state}
+            value={v.assetId}
+            importing={importing}
+            onImport={copyOnly ? undefined : () => void importAndPick()}
+            onStock={
+              copyOnly
+                ? undefined
+                : () => {
+                    const opening = snapshot?.workspaceKey;
+                    closeBrowser(false);
+                    if (opening) setStock(opening);
+                  }
+            }
+            onPick={(a) => {
+              pick(a.id, a.altSuggestion);
+              closeBrowser();
+            }}
+            onClose={closeBrowser}
+          />
+        )}
+        {why && (
+          <div className="field-hint" id={`${titleId}-why`}>
+            {why}
           </div>
         )}
-      </div>
-      {browsing && choosable && (
-        <ImageBrowser
-          id={browseId}
-          box={browser}
-          anchor={card}
-          trigger={chooseBtn}
-          label={title ? `Choose ${title.toLowerCase()}` : 'Choose an image'}
-          state={state}
-          value={v.assetId}
-          importing={importing}
-          onImport={copyOnly ? undefined : () => void importAndPick()}
-          onStock={
-            copyOnly
-              ? undefined
-              : () => {
-                  const opening = snapshot?.workspaceKey;
-                  closeBrowser(false);
-                  if (opening) setStock(opening);
+        {details && !why && !v.decorative && (
+          <Field
+            label="Alt text"
+            action={altAi.action}
+            hint={
+              carried ? (
+                // The problem under the field, and its one repair under that: not a box of its own inside the card.
+                <span className="insp-check">
+                  <TriangleAlert aria-hidden="true" />
+                  Kept from the previous image. Check it still describes this one.
+                </span>
+              ) : asset && !v.alt.trim() ? (
+                'Say what it shows, for screen readers and when it can’t load. Or mark it decorative.'
+              ) : (
+                'For screen readers, and shown if the image can’t load.'
+              )
+            }
+          >
+            <DraftInput
+              prose
+              id={altId}
+              multiline
+              rows={2}
+              className="textarea insp-alt"
+              value={v.alt}
+              placeholder="What the image shows"
+              limit={TEXT_LIMITS.imageAlt}
+              keep={home ? `${home.key}|alt` : undefined}
+              keepWhile={home?.alive}
+              onDirty={(dirty) => {
+                if (!dirty) typedOn.current = null;
+                else typedOn.current ??= v;
+              }}
+              onCommit={(alt) => {
+                setCarried(false);
+                // Built on only when the save will be made: typed on the image shown, with the AI idle.
+                if ((!typedOn.current || sameImage(typedOn.current, v)) && !useStore.getState().snapshot?.aiBusy) {
+                  saving.current = { alt, from: v, field: home?.key };
+                  latest.current = { ...latest.current, alt };
                 }
-          }
-          onPick={(a) => {
-            pick(a.id, a.altSuggestion);
-            closeBrowser();
-          }}
-          onClose={closeBrowser}
-        />
-      )}
+                onChange({ ...shownNow, alt });
+              }}
+            />
+          </Field>
+        )}
+        {details && !why && !v.decorative && altAi.panel}
+        {details && !why && !v.decorative && carried && (
+          <button
+            type="button"
+            className="btn btn-sm insp-image-fits"
+            onClick={() => {
+              setCarried(false);
+              requestAnimationFrame(() => document.getElementById(altId)?.focus());
+            }}
+          >
+            It still fits
+          </button>
+        )}
+        {details && !copyOnly && !why && (
+          <SwitchRow
+            checked={!!v.decorative}
+            onChange={(d) => send({ ...latest.current, decorative: d })}
+            label="Decorative image"
+            hint={v.decorative ? 'Screen readers skip it, so it needs no alt text.' : undefined}
+          />
+        )}
+        {action && (
+          <button type="button" className="btn btn-sm insp-inline-btn" onClick={action.run}>
+            {action.label}
+          </button>
+        )}
+      </div>
+      {/* Outside the card: a file dropped on the dialog, or a key pressed in it, is not for the field. */}
       {stock && stock === snapshot?.workspaceKey && (
         <StockPhotoDialog
           addLabel="Use photo"
@@ -532,83 +611,7 @@ export function ImageEditor({
           }}
         />
       )}
-      {why && (
-        <div className="field-hint" id={`${titleId}-why`}>
-          {why}
-        </div>
-      )}
-      {details && !why && !v.decorative && (
-        <Field
-          label="Alt text"
-          action={altAi.action}
-          hint={
-            carried ? (
-              // The problem under the field, and its one repair under that: not a box of its own inside the card.
-              <span className="insp-check">
-                <TriangleAlert aria-hidden="true" />
-                Kept from the previous image. Check it still describes this one.
-              </span>
-            ) : asset && !v.alt.trim() ? (
-              'Say what it shows, for screen readers and when it can’t load. Or mark it decorative.'
-            ) : (
-              'For screen readers, and shown if the image can’t load.'
-            )
-          }
-        >
-          <DraftInput
-            prose
-            id={altId}
-            multiline
-            rows={2}
-            className="textarea insp-alt"
-            value={v.alt}
-            placeholder="What the image shows"
-            limit={TEXT_LIMITS.imageAlt}
-            keep={home ? `${home.key}|alt` : undefined}
-            keepWhile={home?.alive}
-            onDirty={(dirty) => {
-              if (!dirty) typedOn.current = null;
-              else typedOn.current ??= v;
-            }}
-            onCommit={(alt) => {
-              setCarried(false);
-              // Built on only when the save will be made: typed on the image shown, with the AI idle.
-              if ((!typedOn.current || sameImage(typedOn.current, v)) && !useStore.getState().snapshot?.aiBusy) {
-                saving.current = { alt, from: v, field: home?.key };
-                latest.current = { ...latest.current, alt };
-              }
-              onChange({ ...shownNow, alt });
-            }}
-          />
-        </Field>
-      )}
-      {details && !why && !v.decorative && altAi.panel}
-      {details && !why && !v.decorative && carried && (
-        <button
-          type="button"
-          className="btn btn-sm insp-image-fits"
-          onClick={() => {
-            setCarried(false);
-            requestAnimationFrame(() => document.getElementById(altId)?.focus());
-          }}
-        >
-          It still fits
-        </button>
-      )}
-      {details && !copyOnly && !why && (
-        <SwitchRow
-          checked={!!v.decorative}
-          onChange={(d) => send({ ...latest.current, decorative: d })}
-          label="Decorative image"
-          hint={v.decorative ? 'Screen readers skip it, so it needs no alt text.' : undefined}
-        />
-      )}
-      {action && (
-        <button type="button" className="btn btn-sm insp-inline-btn" onClick={action.run}>
-          {action.label}
-        </button>
-      )}
-    </div>
+    </>
   );
 }
 
