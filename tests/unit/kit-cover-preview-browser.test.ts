@@ -546,6 +546,13 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
     expect(await page.locator('#stage').locator('.kit-stage-pane').getAttribute('data-mode')).toBe('scroll');
     expect(await covers('#stage .kit-stage-sheet .kit-cover')).toEqual({ width: 640, height: 400 });
+    // Centred in its sheet, as the whole page will be.
+    const centred = await page.evaluate<number>(`(() => {
+      const sheet = document.querySelector('#stage .kit-stage-sheet').getBoundingClientRect();
+      const cover = document.querySelector('#stage .kit-stage-sheet .kit-cover').getBoundingClientRect();
+      return Math.abs(cover.left - sheet.left - (sheet.right - cover.right));
+    })()`);
+    expect(centred).toBeLessThanOrEqual(1);
     // Products, its cover alone, would fit the stage at 800×500.
     await page.evaluate(`window.__stage({ page: 'products' })`);
     await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) img')).toBe(sha('products-desktop'));

@@ -423,6 +423,12 @@ const COVER_SITE_NAME = 'Studio';
 const COVER_RENDERER = 'cover-v2';
 /** How a cover is encoded: one setting for every cover, so the same page always makes the same bytes. */
 const COVER_WEBP = { quality: 80, effort: 6 } as const;
+/**
+ * The WebP qualities a cover is encoded at, in turn, until one is within its screen's weight (#5210): a page whose
+ * first screen is one large photograph, drawn at COVER_SCALE, can weigh more than its budget at the first, and one
+ * heavy cover would leave its kit with none.
+ */
+const COVER_QUALITIES = [COVER_WEBP.quality, 72, 64, 56] as const;
 /** Where the site's own head files are asked for; a cover has none of the site's icons to show, and needs none. */
 const SITE_HEAD_FILES = /^\/(favicon\.(ico|png|svg)|apple-touch-icon(-[\w-]+)?\.png|manifest\.webmanifest)$/;
 
@@ -752,7 +758,13 @@ async function drawKitPages(
               const want = coverPixels(viewport);
               if (drawn.width !== want.width || drawn.height !== want.height)
                 throw new Error(`its cover was drawn ${drawn.width}×${drawn.height}, not ${want.width}×${want.height}.`);
-              writeWhole(shot.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+              // The first quality within the screen's weight; past the last, the lightest, which the build then refuses.
+              let webp = Buffer.alloc(0);
+              for (const quality of COVER_QUALITIES) {
+                webp = await sharp(png).webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
+                if (webp.length <= COVER_VIEWPORTS[viewport].maxBytes) break;
+              }
+              writeWhole(shot.cached, webp);
             } else {
               const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
               writeWhole(shot.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
@@ -899,14 +911,13 @@ export function captureAlt(
 }
 
 /**
- * The part of every cover's cache key that says how covers are drawn: what a cover looks like depends on its screen's
- * size and how densely it is drawn (`scale`), not the weight it is allowed. A cover drawn another way is never found
- * in the cache under this key (#5210).
+ * The part of a cover's cache key on `viewport` that says how covers are drawn: its screen's size, how densely it is
+ * drawn (`scale`), and the weight it may have, which picks the quality it is encoded at. A cover drawn another way is
+ * never found in the cache under this key (#5210).
  */
-export function coverCacheSettings(scale: number = COVER_SCALE): string {
-  const screens = Object.entries(COVER_VIEWPORTS).map(([viewport, { width, height }]) => [viewport, width, height]);
+export function coverCacheSettings(viewport: CoverViewport, scale: number = COVER_SCALE): string {
   return createHash('sha256')
-    .update(JSON.stringify([COVER_RENDERER, screens, scale, COVER_WEBP]))
+    .update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS[viewport], scale, COVER_QUALITIES, COVER_WEBP.effort]))
     .digest('hex');
 }
 
@@ -927,7 +938,6 @@ export async function renderKitPictures(
 ): Promise<{ covers: RenderedCovers | null; captures: RenderedCaptures | null }> {
   registerPacks([pack]);
   const { fontBytes, key: filesKey } = drawnWith(files, opts.media);
-  const coverSettings = coverCacheSettings();
   // A capture's height and quality depend on what it may weigh and how tall it may be, and where it is cut on how
   // the page is measured: each screen's own limits, so a change to one screen's draws only its captures again.
   const captureSettings = (viewport: CoverViewport) =>
@@ -953,7 +963,10 @@ export async function renderKitPictures(
         html,
         ...(opts.covers !== false
           ? {
-              cover: { file: coverFile(kit.id, page.key, viewport, variation), cached: join(cacheDir, `${key(coverSettings)}.cover.webp`) }
+              cover: {
+                file: coverFile(kit.id, page.key, viewport, variation),
+                cached: join(cacheDir, `${key(coverCacheSettings(viewport))}.cover.webp`)
+              }
             }
           : {}),
         // A capture shows the kit in its own style only.

@@ -2197,6 +2197,11 @@ describe('site kit covers (#5058)', () => {
         'Site kit Business\'s phone cover of the page "home" is 585×1266; a phone cover is 390×844 or 780×1688.'
       ],
       [
+        'a desktop cover drawn at a density between two whole ones',
+        (m) => Object.assign(business(m).covers![0], { width: 1920, height: 1200 }),
+        'Site kit Business\'s desktop cover of the page "home" is 1920×1200; a desktop cover is 1280×800 or 2560×1600.'
+      ],
+      [
         'two covers drawn to one file',
         (m) => (business(m).covers![1].file = business(m).covers![0].file),
         'covers/desktop.business.home.webp is named for more than one use.'

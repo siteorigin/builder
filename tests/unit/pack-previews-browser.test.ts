@@ -311,7 +311,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
     }
     // What a cover is cached under says how densely it is drawn: one drawn at 1× is never found for one drawn at 2×.
-    expect(coverCacheSettings(1)).not.toBe(coverCacheSettings());
+    for (const viewport of ['desktop', 'phone'] as const) expect(coverCacheSettings(viewport, 1)).not.toBe(coverCacheSettings(viewport));
     const kept = readdirSync(cache).filter((f) => f.endsWith('.cover.webp'));
     expect(kept.length).toBe(covers.length);
     for (const f of kept) {
@@ -346,14 +346,24 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     const { pack, files, media } = business();
     expect(loaded.siteKits[0].covers?.filter((c) => !c.variation).length).toBe(pack.siteKits![0].pages.length * 2);
     const cache = emptyCache();
-    await renderCovers(pack, files, cache, { require: true, media });
-    // A phone cover allowed 1 KB weighs more, found in the cache as drawn before: the weight it may have is not what it looks like.
+    const drawn = await renderCovers(pack, files, cache, { require: true, media });
+    const phones = drawn.siteKits![0].covers!.filter((c) => c.viewport === 'phone');
+    const heaviest = Math.max(...phones.map((c) => drawn.bytes.get(c.file)!.length));
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
     const allowed = phone.maxBytes;
-    phone.maxBytes = 1024;
+    // The heaviest phone cover a byte over its screen's weight at the first quality: encoded at a lower one, within
+    // it, and its kit keeps every cover (#5210).
+    phone.maxBytes = heaviest - 1;
     try {
+      const lighter = await renderCovers(pack, files, emptyCache(), { require: true, media });
+      expect(lighter.siteKits![0].covers).toEqual(drawn.siteKits![0].covers);
+      for (const c of phones) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(phone.maxBytes);
+      expect(phones.some((c) => lighter.bytes.get(c.file)!.length < drawn.bytes.get(c.file)!.length)).toBe(true);
+      // A phone cover allowed 1 KB weighs more at every quality. The weight it may have picks its quality, so it is
+      // drawn again rather than found in the cache as drawn for another weight, and refused.
+      phone.maxBytes = 1024;
       const without = await renderCovers(loaded, files, cache, { media });
-      expect(without.drawn).toBe(0);
+      expect(without.drawn).toBeGreaterThan(0);
       expect(without.siteKits![0].covers).toBeUndefined();
       expect([without.bytes.size, without.count]).toEqual([0, 0]);
       await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
