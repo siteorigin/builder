@@ -295,6 +295,54 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'settings', tab: 'themes' });
   });
 
+  it('keeps the theme’s whole name beside Manage themes in a narrow sidebar, wrapping rather than clipping it (#5241)', async () => {
+    await load(withComponents());
+    await themeGroup().locator('.cmp-source strong').waitFor();
+    // Each part's box: whether it is clipped (its content wider than it), and where it sits.
+    const measure = () =>
+      page.evaluate(`(() => {
+        const el = document.querySelector('.cmp-group[data-group="theme"] .cmp-source');
+        const box = (sel) => {
+          const node = el.querySelector(sel);
+          const r = node.getBoundingClientRect();
+          return { clipped: node.scrollWidth > node.clientWidth + 1, left: r.left, right: r.right, top: r.top };
+        };
+        const r = el.getBoundingClientRect();
+        return { source: { left: r.left, right: r.right }, name: box('.cmp-source-name'), strong: box('strong'), act: box('.cmp-source-act') };
+      })()`) as Promise<
+        Record<'name' | 'strong' | 'act', { clipped: boolean; left: number; right: number; top: number }> & {
+          source: { left: number; right: number };
+        }
+      >;
+    // A roomy sidebar: one row, Manage themes at the end of it.
+    const wide = await measure();
+    expect(wide.strong.clipped).toBe(false);
+    expect(Math.abs(wide.act.top - wide.name.top)).toBeLessThan(2);
+    // The narrowest sidebar (200px at 1200x780): the name stays whole, and Manage themes moves under it, still whole.
+    await page.evaluate("document.querySelector('.side-panel').style.width = '200px'");
+    await expect
+      .poll(async () => {
+        const m = await measure();
+        return m.source.right - m.source.left;
+      })
+      .toBeLessThan(200);
+    const narrow = await measure();
+    expect(narrow.name.clipped).toBe(false);
+    expect(narrow.strong.clipped).toBe(false);
+    expect(narrow.act.clipped).toBe(false);
+    expect(narrow.act.left).toBeGreaterThanOrEqual(narrow.source.left);
+    expect(narrow.act.right).toBeLessThanOrEqual(narrow.source.right);
+    expect(narrow.act.top).toBeGreaterThanOrEqual(narrow.name.top + 8);
+    // At the end of its own line, where it sat beside the name.
+    expect(narrow.source.right - narrow.act.right).toBeLessThan(16);
+    // The list keeps room for the taller heading, so the catalogue's jump lands under it rather than behind it.
+    const head = (await page.evaluate(`document.querySelector('.cmp-group[data-group="theme"] .cmp-group-head').offsetHeight`)) as number;
+    expect(head).toBeGreaterThan(64);
+    await expect
+      .poll(() => page.evaluate(`parseFloat(getComputedStyle(document.querySelector('.cmp-body')).scrollPaddingTop)`))
+      .toBeGreaterThanOrEqual(head + 8);
+  });
+
   it('shows each category’s matches under a plain heading while a search narrows the list, and finds by the theme’s name', async () => {
     await load(withComponents());
     const name = findTheme(withComponents().site.themeId)!.name;
