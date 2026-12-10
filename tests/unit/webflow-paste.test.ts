@@ -702,6 +702,8 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(webflowLook('border: 2px red', none).styles).toEqual({});
     // A shorthand CSS ignores (two colours) leaves what came before; a keyword for the whole border starts it afresh.
     expect(webflowLook('border: 1px solid #111; border: 1px solid red blue', none).styles).toEqual({ border: '1px solid #111' });
+    // A line with no field is left out, never read as a colour.
+    expect(webflowLook('border: 1px solid red; border: 2px groove blue', none).styles).toEqual({});
     expect(webflowLook('border: initial; border-width: 2px; border-style: solid', none).styles).toEqual({
       border: '2px solid currentcolor'
     });
@@ -883,6 +885,7 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
             primitive: 'stack',
             name: 'Band',
             background: { url: 'https://x.test/band.jpg', size: 'tile' },
+            emptied: true,
             children: []
           }
         ]
@@ -890,6 +893,11 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     ]);
     expect(webflowImages(r.blocks)).toEqual(['https://x.test/a.jpg', 'https://x.test/band.jpg']);
     expect(r.skipped).toEqual({ image: 2 });
+    // Kept for its picture alone: without it, it goes too, rather than adding an empty box.
+    const placed = placeWebflowImages(r.blocks, (url) => (url === 'https://x.test/band.jpg' ? undefined : 'a_1'));
+    const [section] = placed.blocks as Array<Extract<WebflowBlock, { kind: 'container' }>>;
+    expect(section.children.map((c) => (c.kind === 'container' ? (c.name ?? 'unnamed') : c.kind))).toEqual(['unnamed', 'Hero']);
+    expect(placed.missing).toBe(1);
   });
 
   it('refuses a copy whose pictures would take more changes than a paste makes', () => {

@@ -117,7 +117,8 @@ const placement = (v: string) =>
   v === 'flex-start' ? 'start' : v === 'flex-end' ? 'end' : v === 'space-around' || v === 'space-evenly' ? 'space-between' : v;
 /** Every value of a shorthand that its own control takes, or null when one isn't (CSS ignores such a declaration whole). */
 const each = (values: string[] | null, prop: string) => (values?.every((v) => validateStyleValue(prop, v) === null) ? values : null);
-const LINE_WORDS = new Set<string>([...BORDER_LINES, 'none', 'hidden']);
+// Every line CSS draws, those without a field among them: a border in one of those is left out, never misread.
+const LINE_WORDS = new Set<string>([...BORDER_LINES, 'none', 'hidden', 'groove', 'ridge', 'inset', 'outset']);
 const WIDTH_KEYWORDS = new Set(['thin', 'medium', 'thick']);
 /** CSS's keywords for a whole value; a border they name is taken as one CSS starts with: none. */
 const WIDE_KEYWORDS = new Set(['initial', 'unset', 'inherit', 'revert', 'revert-layer']);

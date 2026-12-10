@@ -10,7 +10,7 @@
  * comes across.
  */
 import type { InsertAt, Where } from '@shared/insert-at';
-import { placeRefusal, whereFor } from '@shared/insert-at';
+import { nodeBefore, placeRefusal, whereFor } from '@shared/insert-at';
 import type { InsertSpec } from '@shared/insert-search';
 import { MAX_URL_IMAGES, type ImportAssetsResult, type ProjectSnapshot } from '@shared/api';
 import { newId } from '@shared/ids';
@@ -41,6 +41,18 @@ export function webflowPlace(
   const refused = placeRefusal(snap.state, at, SPEC);
   return refused ? { at: null, reason: refused } : { at, where };
 }
+
+/**
+ * Where a plan puts the section, as the author would say it: in which parent (and slot), after which node, or at its
+ * end. A sibling added before that node, or the parent renamed, leaves it where it was.
+ */
+const destination = (snap: ProjectSnapshot, at: InsertAt) =>
+  JSON.stringify([
+    at.owner,
+    at.parentId,
+    at.slot ?? null,
+    at.index === undefined ? 'end' : nodeBefore(snap.state, at.owner, at.parentId, at.slot, at.index)
+  ]);
 
 /** What became of the pictures a paste names: the asset each address became, and why the first that didn't, didn't. */
 interface Brought {
@@ -174,7 +186,7 @@ export async function pasteWebflow(
   // project may move on before it lands (the pictures' own copies arrive as a change of their own): it is planned
   // again on the project's own copy, up to twice. All of it counts as a save in flight, between its tries too, so
   // saving or leaving the project waits for it.
-  const shown = JSON.stringify([early.at, early.where]);
+  const shown = destination(first, early.at);
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
   setState({ pendingSave: getState().pendingSave + 1 });
@@ -199,7 +211,7 @@ async function addSection(
     if (signal.aborted || !snap || snap.workspaceKey !== opening || !still(opening)) return { added: false };
     const place = webflowPlace(snap);
     if (!place.at) return { added: false, error: place.reason };
-    if (JSON.stringify([place.at, place.where]) !== shown)
+    if (destination(snap, place.at) !== shown)
       return { added: false, error: 'Where the section would go has changed. Check where it goes now, then paste it again.' };
     const assets = snap.state.assets.assets;
     const lost = new Set((snap.missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId));

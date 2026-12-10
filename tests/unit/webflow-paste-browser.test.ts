@@ -47,6 +47,13 @@ const ENTRY = [
   '    delete nodes[id];',
   '    return { snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, [s.pageId]: { ...page, nodes, rootIds: page.rootIds.filter((r) => r !== id) } } } } };',
   '  }),',
+  // A collaborator's new text at the start of a container on the page this window shows.
+  '  prepend: (parentId) => useStore.setState((s) => {',
+  '    const page = s.snapshot.state.pages[s.pageId];',
+  "    const nodes = { ...page.nodes, n_new: { id: 'n_new', kind: 'text', tag: 'p', text: 'New' } };",
+  '    nodes[parentId] = { ...nodes[parentId], children: ["n_new", ...nodes[parentId].children] };',
+  '    return { snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, [s.pageId]: { ...page, nodes } } } } };',
+  '  }),',
   // The import's picture is in Assets, its original file gone from the project's folder.
   '  lose: (assetId) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, missingAssets: [{ assetId, original: true, variants: [], damaged: [] }] } })),',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
@@ -87,6 +94,7 @@ const BRIDGE = `
         if (window.stale > 0) {
           window.stale--;
           if (window.dropOnStale) window.so.drop(window.dropOnStale);
+          else if (window.prependOnStale) window.so.prepend(window.prependOnStale);
           else window.so.bump();
           return Promise.resolve({ ok: false, error: { code: 'STALE_REVISION', message: 'The project has changed.' } });
         }
@@ -350,6 +358,33 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
       .locator('.field-error', { hasText: 'Where the section would go has changed. Check where it goes now, then paste it again.' })
       .waitFor();
     expect(await applied()).toHaveLength(1);
+  });
+
+  it('still adds the section after the same node when a collaborator adds a sibling before it meanwhile', async () => {
+    const state = createStarterState('blank', 'Paste', false);
+    const home = state.pages[state.site.homePageId];
+    home.nodes.n_target = { id: 'n_target', kind: 'element', tag: 'section', name: 'Target', children: ['n_head'] } as never;
+    home.nodes.n_head = { id: 'n_head', kind: 'text', tag: 'h2', text: 'Hours' } as never;
+    home.rootIds = [...home.rootIds, 'n_target'];
+    await mount(state);
+    await page.evaluate(() => (globalThis as unknown as { so: { select: (id: string) => void } }).so.select('n_head'));
+    await field().waitFor();
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { stale: number; prependOnStale: string };
+      w.stale = 1;
+      w.prependOnStale = 'n_target';
+    });
+    await paste({ 'application/json': FIXTURE });
+    await expect.poll(async () => (await applied()).length).toBe(2);
+    const [first, second] = await applied();
+    const at = (ops: EditOperation[]) => {
+      const root = ops.find((op) => op.type === 'node.insert') as { parentId?: string | null; index?: number };
+      return [root.parentId, root.index];
+    };
+    // After the heading both times: its index moved on with the sibling added before it.
+    expect(at(first)).toEqual(['n_target', 1]);
+    expect(at(second)).toEqual(['n_target', 2]);
+    await expect.poll(modal).toBe(null);
   });
 
   it('leaves out a picture already in Assets whose file is missing, rather than showing a broken image', async () => {

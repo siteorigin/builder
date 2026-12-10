@@ -64,6 +64,8 @@ export type WebflowBlock =
       name?: string;
       children: WebflowBlock[];
       background?: WebflowBackground & { assetId?: string };
+      /** Everything it held was left out: it stays for its background picture alone. */
+      emptied?: true;
     } & Styled)
   | ({ kind: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string; name?: string } & Styled)
   | ({ kind: 'paragraph'; text: string; tag?: 'blockquote'; name?: string } & Styled)
@@ -400,7 +402,14 @@ export function readWebflow(input: unknown): WebflowReading {
       const children = blocksIn(n);
       const box = boxed(n);
       if (!children.length && kids(n).length && !box.background) return null;
-      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...box, children };
+      return {
+        kind: 'container',
+        primitive: ROWS.has(t) ? 'row' : 'stack',
+        ...named(n),
+        ...box,
+        ...(!children.length && kids(n).length ? { emptied: true as const } : {}),
+        children
+      };
     }
     return (void skip(reason(n)), null);
   };
@@ -488,7 +497,7 @@ export function placeWebflowImages(
     const assetId = background && assetOf(background.url);
     if (background && !assetId) missing++;
     // Emptied by what was left out, it goes too, unless it still shows its own picture.
-    if (b.children.length && !children.length && !assetId) return null;
+    if ((b.children.length || b.emptied) && !children.length && !assetId) return null;
     return { ...rest, children, ...(background && assetId ? { background: { ...background, assetId } } : {}) };
   };
   const out = blocks.flatMap((b) => {
