@@ -69,7 +69,7 @@ import { outsideExportDay } from '../export-day';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
-import { codePartTexts, componentSources, projectTokenVars } from '../codecheck';
+import { codePartTexts, componentSources, projectTokenVars, type CodeContractNames } from '../codecheck';
 import {
   checkSvelteSource,
   codeAxisPropProblems,
@@ -2298,7 +2298,7 @@ export class ProjectSession extends EventEmitter {
             };
           // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
           // so its own later operations can fill a slot or style a part the code just gained.
-          const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
+          const names = new Map<string, CodeContractNames | null>();
           /** The code sources whose names the batch reads, as the themes loaded now have them. */
           const reading = () => {
             const sources = new Set<string>();

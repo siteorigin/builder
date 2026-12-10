@@ -6,8 +6,9 @@
  */
 import { codeContractNamesNow, type CodeContractNames } from './codecheck';
 
-const MAX_SOURCES = 256;
-const MAX_CHARS = 8 * 1024 * 1024;
+// Both versions of every code component of a few installed themes, with room to spare.
+const MAX_SOURCES = 1024;
+const MAX_CHARS = 16 * 1024 * 1024;
 
 const kept = new Map<string, CodeContractNames | null>();
 let chars = 0;

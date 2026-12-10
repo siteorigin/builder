@@ -28,7 +28,8 @@ const swapped: Array<[number, ComponentDefinition]> = [];
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
 afterEach(async () => {
-  for (const [at, def] of swapped.splice(0)) theme.components[at] = def;
+  // Last swapped first, so a definition released twice goes back to the theme's own.
+  for (const [at, def] of swapped.splice(0).reverse()) theme.components[at] = def;
   for (const s of open.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -136,11 +137,53 @@ describe('code components (#5357)', () => {
   });
 
   it('holds what the installed code showed when the new code cannot be read', () => {
-    const { s } = project();
+    const { s, section } = project();
+    placed(s, home(s), section).overrides = { container: { base: { opacity: 0.5 } } };
     release(SECTION, (d) => {
       d.source = '<script>\n  let { slot_content = undefined } = $props();\n</script>\n\n<section>{@render slot_content?.(</section>\n';
     });
-    expect(reasonFor(s, SECTION)).toMatch(/the new Section's code could not be read, so it may not show the content in its "content" slot/);
+    const reason = reasonFor(s, SECTION);
+    expect(reason).toMatch(/the new Section's code could not be read, so it may not show the content in its "content" slot/);
+    expect(reason).toMatch(/the new Section's code could not be read, so it may lose the styles set on its "container" part/);
+  });
+
+  it('does not hold content in a slot the installed code already left out', () => {
+    const { s } = project();
+    const unrendered = (d: ComponentDefinition) => {
+      d.source = d.source!.replace('{@render slot_content?.()}', '');
+    };
+    unrendered(s.components[SECTION]);
+    s.themeLock.components[SECTION].hash = definitionHash(s.components[SECTION]);
+    release(SECTION, (d) => {
+      unrendered(d);
+      d.description = 'A newer description';
+    });
+    expect(offered(s)).toContain(SECTION);
+  });
+
+  it('holds a version whose code stops giving one item of a part its own class, and keeps those styles', () => {
+    const STEPS = 'foundation.content.steps-media';
+    let s = createStarterState('blank', 'Steps', false);
+    const ins = applyOperations(s, [{ type: 'node.insert', owner: home(s), componentId: 'content.steps-media' }]);
+    s = ins.state;
+    const steps = ins.results[0].nodeId as string;
+    const itemStyles = { stepText: { list: 'steps', items: { 'item-1': { base: { opacity: 0.5 } } } } };
+    placed(s, home(s), steps).itemOverrides = structuredClone(itemStyles);
+    const hook = 'so_o?.stepText, so_oi?.[step.id]?.stepText]';
+    expect(s.components[STEPS].source).toContain(hook);
+    release(STEPS, (d) => {
+      d.description = 'A newer description';
+    });
+    expect(offered(s)).toContain(STEPS);
+    release(STEPS, (d) => {
+      d.source = d.source!.replace(hook, 'so_o?.stepText]');
+    });
+    expect(reasonFor(s, STEPS)).toBe(
+      `${s.pages[s.site.homePageId].title}: Steps with pictures would lose the styles set on a single item of its "stepText" part.`
+    );
+    const { state, updated } = updateAll(s);
+    expect(updated).not.toContain(STEPS);
+    expect(placed(state, home(state), steps).itemOverrides).toEqual(itemStyles);
   });
 
   it('does not hold styles the installed code already left out', () => {
