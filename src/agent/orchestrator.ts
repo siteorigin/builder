@@ -2113,8 +2113,7 @@ export class Orchestrator extends ConversationStore {
     // The share of the window past which the author's request compacts its conversation first (#4543), read before the
     // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
     // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
-    run.compactAt =
-      run.delegation || session.readOnly || !this.deps.autoCompact ? 'off' : await this.deps.autoCompact().catch(() => null);
+    run.compactAt = run.delegation || session.readOnly || !this.deps.autoCompact ? 'off' : await this.deps.autoCompact().catch(() => null);
     // Routed (#3866): the tier that suited the request when it was admitted (#5169), and where a failing attempt may
     // hand it on. Its turn holds what that route needs.
     const route = run.routed ? (run.route ?? null) : null;
@@ -2851,7 +2850,7 @@ export class Orchestrator extends ConversationStore {
         // The domains a small model's set leaves out to keep its window, and endpoints and the shop for every model
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
-          case 'collections':
+        case 'collections':
         case 'section_blocks':
         case 'advanced_styles':
           return !ask;

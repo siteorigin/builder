@@ -94,13 +94,7 @@ export interface HeadroomWarning {
  * The share of the window the messages may take: half, or less where the instructions and tools leave less. A request
  * about a selection, a component or a question carries far smaller tools than one that may build pages.
  */
-export function messageRoom(
-  windowTokens: number,
-  toolMode: LocalToolMode,
-  pageTools = true,
-  pageOnly = false,
-  selection = false
-): number {
+export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true, pageOnly = false, selection = false): number {
   const half = Math.floor(windowTokens / 2);
   const small =
     pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;

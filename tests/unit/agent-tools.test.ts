@@ -7971,7 +7971,16 @@ describe('the core style properties a small model is offered first (#5306)', () 
       // A structured value (layers, stacks, lists) or a property outside the Inspector's plain set waits for the group.
       expect(['media', 'filter', 'transform', 'textShadow', 'transition', 'clipPath', 'areas', 'area', 'css'], id).not.toContain(def!.kind);
     }
-    for (const advanced of ['filter', 'mixBlendMode', 'clipPath', 'transform', 'transition', 'textShadow', 'backgroundImage', 'gridTemplateAreas'])
+    for (const advanced of [
+      'filter',
+      'mixBlendMode',
+      'clipPath',
+      'transform',
+      'transition',
+      'textShadow',
+      'backgroundImage',
+      'gridTemplateAreas'
+    ])
       expect(CORE_STYLE_PROPS).not.toContain(advanced);
   });
 

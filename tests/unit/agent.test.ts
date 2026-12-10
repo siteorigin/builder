@@ -17268,8 +17268,7 @@ describe('the advanced style properties a small model asks for (#5306)', () => {
   const SMALL = { contextWindowTokens: 8192 };
   const style = (adapter: FakeAdapter, i: number) =>
     adapter.requests[i].tools.find((t) => t.name === 'style_selected_element')?.parameters as
-      | { properties: { styles: { items: { properties: { property: { enum: string[] }; value: unknown } } } } }
-      | undefined;
+      { properties: { styles: { items: { properties: { property: { enum: string[] }; value: unknown } } } } } | undefined;
   const properties = (adapter: FakeAdapter, i: number) => style(adapter, i)!.properties.styles.items.properties.property.enum;
   const menu = (adapter: FakeAdapter, i: number) =>
     (
