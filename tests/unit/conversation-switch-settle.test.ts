@@ -88,6 +88,13 @@ const pending = (await load('../../src/renderer/src/lib/pending')) as {
   settle: (deps: { blur: () => void; wait: (ms: number) => Promise<void> }) => Promise<{ problems: string[]; finish: () => void }>;
 };
 
+const { canvasBranchRows } = (await load('../../src/renderer/src/panels/CanvasBranchStatus')) as {
+  canvasBranchRows: (
+    branch: { id: string; title: string; back: { id: string; title: string; main: boolean } },
+    shown: { chatShowsIt: boolean; ai: boolean }
+  ) => { id?: string; onSelect?: () => void }[];
+};
+
 const KEY = '/Users/ana/Sites/branches#1';
 function conversation(id: string): Conversation {
   return { id, title: id, createdAt: '2026-12-10T00:00:00.000Z', messages: [] } as unknown as Conversation;
@@ -154,6 +161,18 @@ describe('opening another conversation with an edit on its way (#5403)', () => {
     expect(await shown).toBe(true);
     expect(events).toEqual(['saved', 'open c_b']);
     expect(store.getState().conversation?.id).toBe('c_b');
+  });
+
+  it('waits for a change still being saved when the status bar switches back to the main design (#5406)', async () => {
+    const save = saving();
+    pending.trackApply(save.promise);
+    const branch = { id: 'c_a', title: 'Coastal', back: { id: 'c_b', title: 'Homepage', main: true } };
+    canvasBranchRows(branch, { chatShowsIt: true, ai: false })[0].onSelect?.();
+    await wait(80);
+    expect(ai.openConversation).not.toHaveBeenCalled();
+    save.land();
+    await vi.waitFor(() => expect(store.getState().conversation?.id).toBe('c_b'));
+    expect(events).toEqual(['saved', 'open c_b']);
   });
 
   it('waits for a field’s change still being saved before main is asked', async () => {

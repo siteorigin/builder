@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, GitBranch } from 'lucide-react';
 import type { RunState } from '@shared/api';
-import { api, errorText, getState, openThread, setState, toast, useStore } from '../store';
+import { afterEditsOpen, errorText, getState, openThread, setState, toast, useStore, api } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { useMenu, type MenuItem } from '../components/ui';
 import { branchName, canvasBranch, type CanvasBranch } from '../lib/canvas-branch';
@@ -78,7 +78,8 @@ export function useCanvasBranch(): CanvasBranch | null {
 }
 
 /**
- * Open conversation `id` in the opening on screen, as the chat's own links do; true once it shows. Never while the
+ * Open conversation `id` in the opening on screen, as the chat's own links do, once edits under way have landed
+ * (#5403); true once it shows. Never while the
  * chat holds its conversation (a message on its way, its history being cleared): what it sends belongs to that one.
  */
 async function openConversation(id: string): Promise<boolean> {
@@ -89,7 +90,7 @@ async function openConversation(id: string): Promise<boolean> {
     toast(s.chatSwitchBlocked, 'info');
     return false;
   }
-  return openThread(api.ai.openConversation(id), opening).catch((e: Error) => {
+  return openThread(afterEditsOpen(id), opening).catch((e: Error) => {
     if (getState().snapshot?.workspaceKey === opening) toast(errorText(e) || 'Could not open that conversation.', 'error');
     return false;
   });
@@ -156,7 +157,7 @@ export function CanvasBranchStatus() {
       <Tooltip
         side="top"
         label={`Design branch ${name}`}
-        state="The canvas shows this branch’s design: your edits, Publish and Export use it. Switch back, or compare branches"
+        state="The canvas shows this branch’s design: your edits, Publish and Export use it. Switch back, or compare variations"
       >
         <button
           className="design-branch"
