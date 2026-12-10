@@ -128,6 +128,9 @@ export function installCommands() {
             if (bridge.editing) commitEdit();
             if (bridge.mode !== 'edit') dropGhost();
             document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
+            // A button that copies or calls the site's endpoint runs only in the canvas's Preview, as a visitor's click
+            // would (generator/button-action.ts): never in Edit, nor in a frame the editor only shows the page in.
+            document.documentElement.toggleAttribute('data-so-live-actions', bridge.mode === 'preview' && bridge.canvasFrame);
             // The mode this document took from the editor: its page is hydrated, the bridge is listening and it shows what
             // the editor asked for, in Edit and Preview alike (data-so-editing alone cannot tell a page previewed as visitors
             // see it from one still loading). The editor sends it to every page that reports ready. The test driver reads it.

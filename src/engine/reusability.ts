@@ -1,4 +1,5 @@
 import type { ComponentDefinition, GraphNode, ResponsiveStyles, StyleScope, TokenDef, TokenGroup, TokenValue } from '@shared/types';
+import { workingClickAction } from '@shared/button-actions';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
 import { INSET_SIDES, RADIUS_CORNERS, STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';
@@ -245,9 +246,9 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
           ['content', 'label'],
           `the ${heading ? 'link text' : 'button label'} ${quoted(label)} is written into the design, so ${every} shows it. Bind it to ${where('text')}, ${optOut}`
         );
-      // A button that changes the component's UI state and goes nowhere (a tab, a toggle) is a control every placement
-      // shares, not a destination a placement chooses.
-      const control = goesNowhere(n.link) && stateActionRuns(def, n.stateAction, n.id);
+      // A button that changes the component's UI state and goes nowhere (a tab, a toggle), or copies or calls an endpoint
+      // when clicked, is a control every placement shares, not a destination a placement chooses.
+      const control = goesNowhere(n.link) && (stateActionRuns(def, n.stateAction, n.id) || !!workingClickAction(n));
       if (!isBinding(n.link) && !control)
         push(
           'COMPONENT_UNBOUND_CONTENT',

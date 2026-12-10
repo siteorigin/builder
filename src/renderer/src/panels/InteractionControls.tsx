@@ -6,14 +6,17 @@
  * closed drawer can be selected and styled. Each change is planned from the project as it is when the author acts
  * (lib/ui-state) and sent against that revision, as the contract controls do, and is one Undo.
  */
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
-import type { ComponentDefinition, ElementNode, GraphNode, OverlayMode, UiStateSchema } from '@shared/types';
-import { OVERLAY_MODES } from '@shared/types';
+import type { ButtonClickAction, ComponentDefinition, ElementNode, GraphNode, OverlayMode, OwnerRef, UiStateSchema } from '@shared/types';
+import { OVERLAY_MODES, isBinding } from '@shared/types';
+import { apiActionRoutes, clickActionWords, MAX_COPY_TEXT } from '@shared/button-actions';
+import { runsOnNode } from '@shared/deploy-target';
+import { getTree } from '@engine/tree';
 import type { EditOperation } from '@shared/ops';
 import { declaredState } from '@engine/schema';
-import { applyOps, getState } from '../store';
+import { api, applyOps, getState, useStore } from '../store';
 import { Disclosure, DraftInput, Field, Section, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
@@ -432,6 +435,201 @@ function NewState({ def }: { def: ComponentDefinition }) {
   );
 }
 
+type ClickKind = 'link' | ButtonClickAction['kind'];
+
+/**
+ * What clicking a button does in place of going somewhere (#5392): go to its link (and, in a component's design, what
+ * it changes of the component's UI state, below), copy text to the visitor's clipboard, or call one of the site's own
+ * API endpoints with a GET. Choosing to copy or call shows the text or the endpoint to give, and only giving it
+ * changes the button: then, in one change, it goes nowhere, changes no UI state, and does that.
+ */
+export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: GraphNode & { kind: 'link' } }) {
+  const id = useId();
+  const action = node.clickAction;
+  // A way chosen and not given yet: the text to copy, or the endpoint to call, is asked for first.
+  const [chosen, setChosen] = useState<ClickKind | null>(null);
+  useEffect(() => setChosen(null), [node.id, action?.kind]);
+  const kind: ClickKind = chosen ?? action?.kind ?? 'link';
+  const developer = useStore((s) => !!s.settings?.developerMode && s.remote.phase !== 'admitted');
+  const withServer = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
+  const bound = isBinding(node.link);
+  const name = node.name?.trim() || (typeof node.label === 'string' && node.label.trim() ? `“${node.label.trim()}”` : 'the button');
+  // The change last sent, until it is answered: going back to the link waits for it, so an action given as the author
+  // left its field (the text to copy, saved on blur) is cleared rather than kept.
+  const sending = useRef<{ done: Promise<unknown>; value: ButtonClickAction | null } | null>(null);
+  // Planned from the project as it is when the author acts, against that revision: refused if the button has gone. A
+  // clear sent after waiting clears only an action the author knew of (`known`), never one given meanwhile elsewhere.
+  const send = (next: ButtonClickAction | null, words: string, known?: readonly string[]) => {
+    const snap = getState().snapshot;
+    let live: GraphNode | undefined;
+    try {
+      live = snap ? getTree(snap.state, owner).nodes[node.id] : undefined;
+    } catch {
+      live = undefined;
+    }
+    if (!snap || live?.kind !== 'link' || (!next && !live.clickAction)) return;
+    if (!next && known && !known.includes(JSON.stringify(live.clickAction))) return;
+    const ops: EditOperation[] = [];
+    if (next) {
+      // One click does one thing: it goes nowhere and changes no UI state while it copies or calls.
+      if ((live.link as { type?: unknown } | undefined)?.type !== 'none')
+        ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'link', value: { type: 'none', target: '' } });
+      if (live.stateAction !== undefined) ops.push({ type: 'node.setStateAction', owner, nodeId: node.id, action: null });
+    }
+    ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'clickAction', value: next });
+    const sent = {
+      value: next,
+      done: applyOps(ops, words, undefined, snap.revision).finally(() => {
+        if (sending.current === sent) sending.current = null;
+      })
+    };
+    sending.current = sent;
+  };
+  return (
+    <>
+      <Field
+        label="Does"
+        controlId={id}
+        hint={
+          bound
+            ? 'Its link comes from a property or an entry, so it goes there. Set its link to none in the design to make it copy text or call an endpoint.'
+            : kind === 'link'
+              ? undefined
+              : 'In place of going somewhere. The editor runs it in Preview.'
+        }
+      >
+        <select
+          id={id}
+          className="select"
+          value={kind}
+          onChange={(e) => {
+            const next = e.target.value as ClickKind;
+            if (next === 'link') {
+              setChosen(null);
+              const waiting = sending.current;
+              if (waiting) {
+                const known = [action, waiting.value].filter((a) => !!a).map((a) => JSON.stringify(a));
+                void waiting.done.then(() => send(null, `Make ${name} go to its link`, known));
+              } else if (action) send(null, `Make ${name} go to its link`);
+            } else setChosen(next === action?.kind ? null : next);
+          }}
+        >
+          <option value="link">Goes to its link</option>
+          <option value="copy" disabled={bound && kind !== 'copy'}>
+            Copies text
+          </option>
+          {(developer || kind === 'api') && (
+            <option value="api" disabled={bound && kind !== 'api'}>
+              Calls an API endpoint
+            </option>
+          )}
+        </select>
+      </Field>
+      {kind === 'copy' && (
+        <Field label="Text to copy" hint="Copied as written. Visitors are told it was copied, or that their browser didn’t allow it.">
+          <DraftInput
+            multiline
+            rows={3}
+            className="input"
+            limit={MAX_COPY_TEXT}
+            spellCheck={false}
+            recover={`${owner.kind}:${owner.id}:${node.id}|clickAction`}
+            value={action?.kind === 'copy' ? action.text : ''}
+            onCommit={(v) => {
+              if (!v.trim()) return false;
+              send({ kind: 'copy', text: v }, `Copy text when ${name} is clicked`);
+            }}
+          />
+        </Field>
+      )}
+      {kind === 'api' && (
+        <ApiRouteField
+          current={action?.kind === 'api' ? action.route : undefined}
+          server={withServer}
+          onPick={(route) => send({ kind: 'api', route }, `Call ${route} when ${name} is clicked`)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The site's own API endpoints a button can call: each that answers a GET with no parameters in its address, listed
+ * from the project when the field shows and again when the author comes back to the app (an endpoint changed in
+ * another editor). Offered in Developer mode, as Site settings lists them; one already chosen stays shown either way.
+ */
+function ApiRouteField({ current, server, onPick }: { current: string | undefined; server: boolean; onPick: (route: string) => void }) {
+  const id = useId();
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  const developer = useStore((s) => !!s.settings?.developerMode && s.remote.phase !== 'admitted');
+  const [list, setList] = useState<{ routes: string[] } | { error: string } | null>(null);
+  // While a listing is out, the one shown may be out of date: nothing in it can be chosen until it is answered.
+  const [listing, setListing] = useState(false);
+  // Only the latest listing counts: one overtaken by another, or for a project since closed, is dropped.
+  const asked = useRef(0);
+  useEffect(() => {
+    setList(null);
+    if (!developer || !opening) return;
+    const load = () => {
+      const mine = ++asked.current;
+      setListing(true);
+      const done = (next: { routes: string[] } | { error: string }) => {
+        if (mine !== asked.current) return;
+        setList(next);
+        setListing(false);
+      };
+      api.project.listEndpoints(opening).then(
+        (r) => done(r.ok ? { routes: apiActionRoutes(r.endpoints) } : { error: r.message }),
+        (e: unknown) => done({ error: e instanceof Error ? e.message : String(e) })
+      );
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      asked.current++;
+      setListing(false);
+      window.removeEventListener('focus', load);
+    };
+  }, [developer, opening]);
+  const routes = developer && list && 'routes' in list ? list.routes : [];
+  const missing = !!current && !!list && 'routes' in list && !routes.includes(current);
+  const hint = !developer
+    ? 'Your site’s endpoints are listed in Developer mode.'
+    : !list
+      ? 'Looking for endpoints…'
+      : 'error' in list
+        ? `Your site’s endpoints can’t be listed: ${list.error}`
+        : !routes.length
+          ? 'None of your site’s endpoints answers a GET without parameters yet. Add one in Site settings, under API endpoints.'
+          : server
+            ? 'Called with a GET. Visitors are told while it works, then whether it answered.'
+            : 'Called with a GET, which only a site with its server can answer. Choose Site with server in Site settings, under Deployment.';
+  return (
+    <Field
+      label="Endpoint"
+      controlId={id}
+      hint={hint}
+      error={missing ? `${current} isn’t one of your site’s endpoints that answers a GET. Choose another.` : undefined}
+    >
+      <select
+        id={id}
+        className="select"
+        value={current ?? ''}
+        disabled={!developer || listing}
+        onChange={(e) => e.target.value && e.target.value !== current && onPick(e.target.value)}
+      >
+        {!current && <option value="">Choose an endpoint</option>}
+        {current && !routes.includes(current) && <option value={current}>{current}</option>}
+        {routes.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 /** What clicking a button of the design does to the component's UI state: nothing else, or one change to one state. */
 export function ClickActionSection({ def, node, level }: { def: ComponentDefinition; node: GraphNode & { kind: 'link' }; level: number }) {
   const id = useId();
@@ -447,8 +645,14 @@ export function ClickActionSection({ def, node, level }: { def: ComponentDefinit
     return live?.kind === 'link' && clickKey(live.stateAction) === key ? live : null;
   };
   return (
-    <Section title="When clicked" id="def-click" level={level} scope={action ? actionWords(def, action) : undefined}>
-      {choices.length > 1 || action ? (
+    <Section
+      title="When clicked"
+      id="def-click"
+      level={level}
+      scope={action ? actionWords(def, action) : node.clickAction ? clickActionWords(node.clickAction) : undefined}
+    >
+      <ButtonActionFields owner={{ kind: 'component', id: def.id }} node={node} />
+      {node.clickAction ? null : choices.length > 1 || action ? (
         <>
           <Field
             label="Also changes"

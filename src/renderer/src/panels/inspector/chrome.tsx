@@ -30,7 +30,8 @@ import { displacedFocus, takeOverElement } from '../../lib/element-lock';
 
 /**
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
- * header and footer and language, a placement's component and advanced settings): Content mode (#2403) leaves them out.
+ * header and footer and language, a placement's component and advanced settings), and what a button does when clicked
+ * in place of going somewhere: Content mode (#2403) leaves them out.
  */
 const DESIGN_SECTIONS: ReadonlySet<string> = new Set([
   'style',
@@ -43,7 +44,8 @@ const DESIGN_SECTIONS: ReadonlySet<string> = new Set([
   'page-language',
   'component',
   'advanced',
-  'prim-advanced'
+  'prim-advanced',
+  'prim-click'
 ]);
 
 /** Whether the Inspector leaves out the section `id` for the project shown, so nothing offers to go to it. */

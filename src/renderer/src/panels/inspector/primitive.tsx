@@ -70,6 +70,8 @@ import {
   useAddInside
 } from './element-controls';
 import { nodeAlive } from './edits';
+import { ButtonActionFields } from '../InteractionControls';
+import { clickActionWords } from '@shared/button-actions';
 
 export function PrimitiveInspector({
   state,
@@ -306,7 +308,14 @@ export function PrimitiveInspector({
               </div>
             )}
             <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
-            {!isBinding(node.link) && (
+            {/* A button that copies or calls an endpoint goes nowhere: that is chosen under When clicked. */}
+            {node.clickAction && (
+              <p className="insp-note muted" data-field="link">
+                It {node.clickAction.kind === 'copy' ? 'copies text' : 'calls an API endpoint'} when clicked, so it has no link. Choose Goes
+                to its link under When clicked to give it one.
+              </p>
+            )}
+            {!isBinding(node.link) && !node.clickAction && (
               <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
                 <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
                   Link
@@ -361,6 +370,16 @@ export function PrimitiveInspector({
           </>
         )}
       </Section>
+      {node.kind === 'link' && (
+        <Section
+          title="When clicked"
+          id="prim-click"
+          level={LEVEL}
+          scope={node.clickAction ? clickActionWords(node.clickAction) : undefined}
+        >
+          <ButtonActionFields owner={owner} node={node} />
+        </Section>
+      )}
       {node.kind === 'repeat' || node.kind === 'slot' ? (
         <UnstyledStructure
           node={node}

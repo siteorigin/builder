@@ -1,4 +1,6 @@
 import type { ExportNote } from '@shared/api';
+import { clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
+import { runsOnNode } from '@shared/deploy-target';
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
 import { isTransitionValue } from '@shared/transitions';
@@ -1897,6 +1899,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
   append(rest, localUrlDiagnostics(state));
+  append(rest, apiActionDiagnostics(state));
   return [links, rest];
 }
 
@@ -2297,21 +2300,7 @@ export const LOCAL_URL_CODE = 'CODE_PROP_LOCAL_URL';
  */
 export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
-  const trees = websiteTrees(live);
-  let rendered: Set<string>;
-  try {
-    rendered = definitionsRenderedBy(
-      live,
-      trees.map((t) => t.tree)
-    );
-  } catch {
-    // A tree damaged by hand into a shape the walk cannot read: the structural checks say what is wrong with it.
-    rendered = new Set();
-  }
-  for (const id of rendered) {
-    const def = live.components[id];
-    if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
-  }
+  const trees = renderedTrees(live);
   const out: Diagnostic[] = [];
   const seen = new Set<string>();
   for (const { owner, tree, label } of trees) {
@@ -2341,6 +2330,70 @@ export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
           at: { prop }
         });
       }
+    }
+  }
+  return out;
+}
+
+/**
+ * The website's trees (websiteTrees: its pages, shared parts and collection layouts, drafts left out) and the designs
+ * of the components they place.
+ */
+function renderedTrees(live: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {
+  const trees = websiteTrees(live);
+  let rendered: Set<string>;
+  try {
+    rendered = definitionsRenderedBy(
+      live,
+      trees.map((t) => t.tree)
+    );
+  } catch {
+    // A tree damaged by hand into a shape the walk cannot read: the structural checks say what is wrong with it.
+    rendered = new Set();
+  }
+  for (const id of rendered) {
+    const def = live.components[id];
+    if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
+  }
+  return trees;
+}
+
+/** A button the published website shows that calls the site's API, on a site built without its server (#5392). */
+export const API_ACTION_STATIC_CODE = 'BUTTON_API_NEEDS_SERVER';
+
+/**
+ * The buttons the published website shows that call one of the site's own API endpoints (LinkNode.clickAction), while
+ * the site is built as a static site, which has no server to answer them: each tells its visitors it failed. One
+ * warning per button, leading to it. A warning, never a stop: the author may publish its server elsewhere.
+ */
+export function apiActionDiagnostics(state: ProjectState): Diagnostic[] {
+  if (runsOnNode(state.site)) return [];
+  return apiActionButtons(publishedState(state)).map(({ owner, nodeId, route, label, words }) => ({
+    severity: 'warning',
+    code: API_ACTION_STATIC_CODE,
+    message: `${label}: ${words} calls ${route}, which only a site with its server can answer, so on this static site it tells visitors it failed. Choose Site with server in Site settings, under Deployment.`,
+    owner,
+    nodeId,
+    site: `${nodeId}|clickAction`
+  }));
+}
+
+/**
+ * The buttons of the website `live` (published, as publishedState gives it) that call one of its API endpoints when
+ * clicked: where each is (`label`, as a finding names the place), what it is called in a sentence (`words`), and the
+ * route it calls. Project health warns of them on a static site; exporting a site with its server checks each has an
+ * endpoint to answer it.
+ */
+export function apiActionButtons(
+  live: ProjectState
+): Array<{ owner: OwnerRef; nodeId: string; route: string; label: string; words: string }> {
+  const out: Array<{ owner: OwnerRef; nodeId: string; route: string; label: string; words: string }> = [];
+  for (const { owner, tree, label } of renderedTrees(live)) {
+    for (const n of shownNodes(tree)) {
+      const action = workingClickAction(n);
+      if (action?.kind !== 'api' || n.kind !== 'link') continue;
+      const words = typeof n.label === 'string' && n.label.trim() ? `the “${n.label.trim()}” button` : displayName(live, n);
+      out.push({ owner, nodeId: n.id, route: action.route, label, words });
     }
   }
   return out;
@@ -3291,6 +3344,21 @@ function nodeStructure(
         nodeId: n.id,
         site: `${n.id}|interactionGroup`
       });
+    // What a button does when clicked in place of going somewhere: well formed, on a button that goes nowhere (#5392).
+    if (Object.hasOwn(n, 'clickAction')) {
+      const action = (n as { clickAction?: unknown }).clickAction;
+      const problem =
+        n.kind === 'link' ? (clickActionProblem(action) ?? clickActionConflict(n)) : 'has a click action, which only a button can have.';
+      if (problem)
+        out.push({
+          severity: 'error',
+          code: 'CLICK_ACTION_INVALID',
+          message: `${label}: ${nodeLabel(n)} ${problem}`,
+          owner,
+          nodeId: n.id,
+          site: `${n.id}|clickAction`
+        });
+    }
     if (n.kind === 'element' && !isBinding(n.tag) && !ELEMENT_TAG_SET.has(n.tag))
       out.push({
         severity: 'error',

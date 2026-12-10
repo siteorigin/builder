@@ -1,6 +1,7 @@
 /**
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
+import { workingClickAction } from '@shared/button-actions';
 import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
@@ -1604,7 +1605,15 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
       const label = String(evaluate(n.label, scope) ?? '').trim();
       const link = evaluate(n.link, scope) as LinkValue | undefined;
       // A button that changes its component's state is a real button with nowhere to go.
-      if (!BUTTONS.has(appearance) || !label || resolveLink(link, { state }) || stateActionWorks(def, n.stateAction, n.id)) return;
+      // So is one that copies text or calls the site's endpoint when clicked (#5392).
+      if (
+        !BUTTONS.has(appearance) ||
+        !label ||
+        resolveLink(link, { state }) ||
+        stateActionWorks(def, n.stateAction, n.id) ||
+        workingClickAction(n)
+      )
+        return;
       if (!inDef) return void out.push({ nodeId: reportId, label });
       const found: UnlinkedButton = { nodeId: reportId, label };
       // A shipped section's button is a node of the design read for it, which no definition holds: it is found by the
@@ -2159,7 +2168,7 @@ export function accessibilityProblems(
       // A button that changes its component's state renders as a real button with nowhere to go. One choosing an option
       // of a choice says that option's name when it has no words of its own (see choiceLabel).
       const action = n.stateAction;
-      const control = !goes && stateActionWorks(def, action, n.id);
+      const control = !goes && (stateActionWorks(def, action, n.id) || !!workingClickAction(n));
       if ((!goes && !control) || (control && action?.op === 'set' && typeof action.value === 'string') || hidden()) return;
       controls.push({ nodeId: reportId, what: control ? 'button' : 'link', key: at(n, scope) });
     },
@@ -2914,7 +2923,13 @@ export function renderedContentKnown(
       const goes = !!resolveLink(link, { state });
       // A styled button with nowhere to go is left out of the site, unless it changes its component's state; a plain
       // link still shows its words.
-      if (!goes && BUTTONS.has(String(evaluate(n.appearance, scope) ?? '')) && !stateActionWorks(def, n.stateAction, n.id)) return;
+      if (
+        !goes &&
+        BUTTONS.has(String(evaluate(n.appearance, scope) ?? '')) &&
+        !stateActionWorks(def, n.stateAction, n.id) &&
+        !workingClickAction(n)
+      )
+        return;
       push({
         nodeId: reportId,
         kind: 'text',

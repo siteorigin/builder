@@ -87,6 +87,11 @@ export const VISITOR_TEXT_KEYS = [
   'carouselNext',
   'carouselOne',
   'carouselMany',
+  'actionCopied',
+  'actionCopyFailed',
+  'actionWorking',
+  'actionDone',
+  'actionFailed',
   'filterLabel',
   'filterAll',
   'filterOne',
@@ -483,6 +488,20 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
         label: 'Several slides showing',
         hint: 'Beside the buttons, and announced, when several slides show at once.',
         fills: ['first', 'last', 'count']
+      }
+    ]
+  },
+  {
+    label: 'Button actions',
+    fields: [
+      { key: 'actionCopied', label: 'Copied', hint: 'Shown and announced when a button has copied its text.' },
+      { key: 'actionCopyFailed', label: 'Couldn’t copy', hint: 'Shown and announced when the browser didn’t let a button copy its text.' },
+      { key: 'actionWorking', label: 'Working', hint: 'Shown and announced while a button waits for the site’s API endpoint to answer.' },
+      { key: 'actionDone', label: 'Done', hint: 'Shown and announced when the site’s API endpoint has answered a button.' },
+      {
+        key: 'actionFailed',
+        label: 'Failed',
+        hint: 'Shown and announced when the site’s API endpoint didn’t answer a button, or answered with an error.'
       }
     ]
   },
@@ -930,6 +949,11 @@ const EN: VisitorText = {
   carouselNext: 'Next',
   carouselOne: 'Slide {index} of {count}',
   carouselMany: 'Slides {first}–{last} of {count}',
+  actionCopied: 'Copied to the clipboard.',
+  actionCopyFailed: 'Couldn’t copy to the clipboard.',
+  actionWorking: 'Working…',
+  actionDone: 'Done.',
+  actionFailed: 'Something went wrong. Please try again.',
   filterLabel: 'Filter by category',
   filterAll: 'All',
   filterOne: '1 item showing',
@@ -1157,6 +1181,11 @@ const AR: VisitorText = {
   carouselNext: 'التالي',
   carouselOne: 'الشريحة {index} من {count}',
   carouselMany: 'الشرائح {first}–{last} من {count}',
+  actionCopied: 'تم النسخ إلى الحافظة.',
+  actionCopyFailed: 'تعذّر النسخ إلى الحافظة.',
+  actionWorking: 'جارٍ التنفيذ…',
+  actionDone: 'تم.',
+  actionFailed: 'حدث خطأ ما. يُرجى المحاولة مرة أخرى.',
   filterLabel: 'التصفية حسب التصنيف',
   filterAll: 'الكل',
   filterOne: 'يظهر عنصر واحد',
@@ -1383,6 +1412,11 @@ const HE: VisitorText = {
   carouselNext: 'הבא',
   carouselOne: 'שקופית {index} מתוך {count}',
   carouselMany: 'שקופיות {first}–{last} מתוך {count}',
+  actionCopied: 'הועתק ללוח.',
+  actionCopyFailed: 'לא ניתן היה להעתיק ללוח.',
+  actionWorking: 'מתבצע…',
+  actionDone: 'בוצע.',
+  actionFailed: 'משהו השתבש. נסו שוב.',
   filterLabel: 'סינון לפי קטגוריה',
   filterAll: 'הכול',
   filterOne: 'מוצג פריט אחד',

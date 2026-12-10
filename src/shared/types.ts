@@ -1009,7 +1009,19 @@ export interface LinkNode extends NodeBase {
    * type `none`) or alongside going somewhere.
    */
   stateAction?: StateAction;
+  /**
+   * What clicking the button does in place of going somewhere (#5392): copy text to the visitor's clipboard, or call
+   * one of the site's own API endpoints with a GET. Only a button with no link (type `none`, never bound) and no UI
+   * state action has one, on a page or in a component's design (shared/button-actions.ts).
+   */
+  clickAction?: ButtonClickAction;
 }
+/**
+ * A button's click action (LinkNode.clickAction): `copy` puts `text`, as written, on the visitor's clipboard; `api`
+ * calls `route`, a path of the site's own under /api/ with no parameters (`/api/status`), with a GET, and says
+ * whether it answered.
+ */
+export type ButtonClickAction = { kind: 'copy'; text: string } | { kind: 'api'; route: string };
 export interface IconNode extends NodeBase {
   kind: 'icon';
   icon: Bindable<string>;

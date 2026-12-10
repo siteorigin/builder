@@ -41,6 +41,7 @@ import {
   DIVIDER_SHAPE_TEXT,
   STYLE_PROP_REF,
   STYLE_TOKEN_REF,
+  CLICK_ACTION,
   validateOperation
 } from '@shared/ops';
 import { sha256Hex } from '@shared/sha256';
@@ -289,6 +290,7 @@ const DESIGN_NODES = [
       icon: bindable(z.string()).optional(),
       ariaLabel: bindable(z.string()).optional(),
       stateAction: STATE_ACTION.optional(),
+      clickAction: CLICK_ACTION.optional(),
       styles: STYLES,
       ...CONDITIONS
     })

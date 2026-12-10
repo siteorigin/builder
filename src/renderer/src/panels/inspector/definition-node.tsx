@@ -70,6 +70,7 @@ import { focusName, revealContentField, selectAndFocus } from './reveal';
 import { EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { ColumnLayout, PartsButton } from './scopes';
 import { DesignContentSection, DesignTagField, folded } from './design-content';
+import { workingClickAction } from '@shared/button-actions';
 import { NestedDesign, NestedInputs } from './nested-placement';
 import { GroupSwitch, tagName, UnstyledStructure } from './element-controls';
 
@@ -296,12 +297,13 @@ export function DefinitionNodeInspector({
   // A placed code component of the project's own, selected whole: Edit code in the header, as on a page (#4120).
   const placedCode = canEditCode && !several && placedDef?.kind === 'code' && placedDef.owner === 'project' ? placedDef.id : null;
   // A button with words and no destination in the design: the site leaves it out of every placement, unless it changes
-  // the component's UI state (a tab, a toggle), which makes it a real button.
+  // the component's UI state (a tab, a toggle) or does something else when clicked, which makes it a real button.
   const fixedLink = node.kind === 'link' && !isBinding(node.link) ? (node.link as LinkValue | null | undefined) : undefined;
   const designUnlinked =
     node.kind === 'link' &&
     !isBinding(node.link) &&
     !stateActionRuns(def, node.stateAction, node.id) &&
+    !workingClickAction(node) &&
     (node.appearance === 'primary' || node.appearance === 'secondary') &&
     typeof node.label === 'string' &&
     !!node.label.trim() &&

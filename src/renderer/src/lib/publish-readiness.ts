@@ -4,7 +4,7 @@
  * them; Publish changes publishes only while there are none, and otherwise opens the dialog at the first of them.
  */
 import { expiredHeaderNotices, publicationPlan, type PublicationPlan } from '@generator/checks';
-import { localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
+import { API_ACTION_STATIC_CODE, apiActionDiagnostics, localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { isRuleOff } from '@shared/health-rules';
 import type { HostingProviderId } from '@shared/hosting';
@@ -36,6 +36,8 @@ export interface WebsiteReadiness {
   noticeNotes: ExportNote[];
   /** Code component properties that point at a local address no visitor can reach (#3042), each leading to its field. */
   localUrlNotes: ExportNote[];
+  /** Buttons that call the site's API on a site built without its server (#5392), each leading to its button. */
+  apiActionNotes: ExportNote[];
 }
 
 /**
@@ -62,8 +64,17 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
           const destination = destinationForDiagnostic(state, d);
           return destination ? { message: d.message, destination } : { message: d.message };
         }),
-    localUrlNotes: off('CODE_PROP_LOCAL_URL') ? [] : localUrlNotes(state)
+    localUrlNotes: off('CODE_PROP_LOCAL_URL') ? [] : localUrlNotes(state),
+    apiActionNotes: off(API_ACTION_STATIC_CODE) ? [] : apiActionNotes(state)
   };
+}
+
+/** The website's buttons that call its API while it is built as a static site (apiActionDiagnostics), each leading to its button. */
+export function apiActionNotes(state: ProjectState): ExportNote[] {
+  return apiActionDiagnostics(state).map((d): ExportNote => {
+    const destination = destinationForDiagnostic(state, d);
+    return destination ? { message: d.message, destination } : { message: d.message };
+  });
 }
 
 /** The website's code component properties that use a local address (localUrlDiagnostics), each leading to its field where it can. */
@@ -144,6 +155,7 @@ export type PublishFocus =
   | 'forms'
   | 'search'
   | 'local-urls'
+  | 'api-actions'
   | 'samples'
   | 'notices'
   | 'source-sync'
@@ -174,6 +186,8 @@ export interface ReadinessFacts {
   search: boolean;
   /** Code component properties using a local address (#3042). */
   localUrls: number;
+  /** Buttons that call the site's API on a site built without its server (#5392). */
+  apiActions: number;
   /** Sample contact details not kept on purpose. */
   samples: number;
   notices: number;
@@ -193,6 +207,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.forms > 0, 'forms', 'review');
   add(f.search, 'search', 'review');
   add(f.localUrls > 0, 'local-urls', 'review');
+  add(f.apiActions > 0, 'api-actions', 'review');
   add(f.samples > 0, 'samples', 'review');
   add(f.notices > 0, 'notices', 'review');
   add(f.sourceSyncs > 0, 'source-sync', 'review');
@@ -221,7 +236,7 @@ export function storeFacts(
 /** What the content facts are read from: the website's own readiness, and the sources whose last sync failed. */
 export type ReadinessContent = Pick<
   WebsiteReadiness,
-  'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes' | 'localUrlNotes'
+  'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes' | 'localUrlNotes' | 'apiActionNotes'
 > & { sourceSyncs: readonly FailedSourceSync[] };
 
 /**
@@ -233,14 +248,16 @@ export type ReadinessContent = Pick<
 export function contentFacts(
   r: ReadinessContent,
   kept: readonly string[]
-): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'samples' | 'notices' | 'sourceSyncs'> {
+): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'apiActions' | 'samples' | 'notices' | 'sourceSyncs'> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
-  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, samples, notices: 0, sourceSyncs: 0 };
+  if (r.held)
+    return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, apiActions: 0, samples, notices: 0, sourceSyncs: 0 };
   return {
     draftsStopWebsite: r.draftsStopWebsite,
     forms: r.formNotes.length,
     search: !!r.searchNote,
     localUrls: r.localUrlNotes.length,
+    apiActions: r.apiActionNotes.length,
     samples,
     notices: r.noticeNotes.length,
     sourceSyncs: r.sourceSyncs.length

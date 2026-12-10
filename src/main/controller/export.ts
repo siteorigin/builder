@@ -47,7 +47,7 @@ import { installedThemeNote, installedThemeRequirement } from '@catalogue/index'
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
-import { formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
+import { apiActionButtons, formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
@@ -294,7 +294,7 @@ import { isTrusted, keyValues, loadSettings } from '../settings';
 import { exportBaseName } from '@shared/project-name';
 import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
-import { endpointDigests, listEndpoints } from '../project/endpoints';
+import { endpointDigests, endpointInventory, listEndpoints } from '../project/endpoints';
 import { readDeclaredEnvNames, readPublicEnvValues } from '../project/endpoint-env';
 import { endpointAnswers } from '@shared/endpoints';
 import { BRIEF_FILE } from '@shared/brief';
@@ -2313,6 +2313,17 @@ export class ExportCoordinator {
             warnings: []
           };
       }
+      // A button that calls an endpoint the site no longer has would only ever tell visitors it failed (#5392). Every
+      // endpoint has to be seen to say so: a walk that stopped short may have missed the one that answers.
+      const actions = apiActionButtons(live);
+      const inventory = actions.length ? await endpointInventory(project) : null;
+      const unanswered = inventory?.complete && actions.find((a) => !inventory.endpoints.some((e) => endpointAnswers(e.route, a.route)));
+      if (unanswered)
+        return {
+          ok: false,
+          message: `${unanswered.label}: ${unanswered.words} calls ${unanswered.route}, which none of the site’s API endpoints answers. Choose another endpoint for it in the Inspector, under When clicked, or add that endpoint, then export again.`,
+          warnings: []
+        };
     }
     // An image file the site uses but the folder does not have fails the build without naming the picture: stop first,
     // naming it. The staged copy is checked, not what Project health last saw, so the answer is right for this export.
