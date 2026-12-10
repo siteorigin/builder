@@ -61,7 +61,7 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       nb('heading_3', [t('Raised')]),
       nb('heading_4', [t('Later')]),
       nb('quote', [t('Patience.')]),
-      nb('code', { rich_text: [t('plant(beans)\n  .water()')], language: 'javascript', caption: [] }),
+      nb('code', { rich_text: [t('plant(beans)\n'), t('  .water()')], language: 'javascript', caption: [] }),
       nb('code', { rich_text: [t('as it is')], language: 'plain text', caption: [] }),
       nb('divider'),
       // Left out: a picture (#5369), a page inside the page, a table, an equation.
@@ -207,6 +207,9 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     });
     // A link Notion keeps only in the text's own link, with no href beside it.
     const ownLink = { ...t('docs', { link: 'https://example.com/docs' }), href: null };
+    // Words only in the text's content, and a link only in the href, its own link empty.
+    const { plain_text: _, ...contentOnly } = t('kept');
+    const hrefOnly = { ...t('site'), text: { content: 'site', link: { url: '' } }, href: 'https://example.com/site' };
     const blocks = [
       nb('paragraph', [
         t('See '),
@@ -223,6 +226,10 @@ describe('a Notion page’s blocks as an entry’s text', () => {
         preview,
         t(', '),
         ownLink,
+        t(', '),
+        contentOnly,
+        t(' '),
+        hrefOnly,
         t('; '),
         untitled(pageId(7)),
         untitled(pageId(8)),
@@ -244,6 +251,8 @@ describe('a Notion page’s blocks as an entry’s text', () => {
           { text: 'a post', link: { type: 'url', target: 'https://example.com/post' } },
           { text: ', ' },
           { text: 'docs', link: { type: 'url', target: 'https://example.com/docs' } },
+          { text: ', kept ' },
+          { text: 'site', link: { type: 'url', target: 'https://example.com/site' } },
           { text: '; UntitledUntitled and again' }
         ]
       }
@@ -426,7 +435,10 @@ describe('a Notion source’s pages’ text', () => {
     ]);
     tree(children, pageId(2), [['paragraph', [t('Second')]]]);
     const notion = fakeNotion({ pages: [page(1), page(2)], children, per: 2, queryPer: 1, latency: 200 });
+    const start = Date.now();
     const out = records(await sync(notion.fetch));
+    // The first request waits for nothing.
+    expect(notion.seen[0].at - start).toBeLessThan(340);
     expect(notion.seen.filter((s) => s.method === 'POST').length).toBe(2);
     expect(out.map((r) => [r.title, r.body])).toEqual([
       [
@@ -466,7 +478,8 @@ describe('a Notion source’s pages’ text', () => {
   it('is read for a rich text field that reads body too, without an article’s forms', async () => {
     const children = tree({}, pageId(1), [
       ['heading_1', [t('Spring')]],
-      ['code', { rich_text: [t('dig()')], language: 'js' }]
+      ['code', { rich_text: [t('dig()')], language: 'js' }],
+      ['tab', {}, [['paragraph', [t('Summer')], [['paragraph', [t('Water daily')]]]]]]
     ]);
     const notion = fakeNotion({ pages: [page(1)], children });
     const out = records(await sync(notion.fetch, { mapping: { values: { story: 'body' } }, fields: { story: 'richtext' } }));
@@ -474,7 +487,9 @@ describe('a Notion source’s pages’ text', () => {
     expect(out[0].values).toEqual({
       story: [
         { type: 'h3', spans: [{ text: 'Spring' }] },
-        { type: 'p', spans: [{ text: 'dig()' }] }
+        { type: 'p', spans: [{ text: 'dig()' }] },
+        { type: 'p', spans: [{ text: 'Summer' }] },
+        { type: 'p', spans: [{ text: 'Water daily' }] }
       ]
     });
   });
@@ -529,16 +544,20 @@ describe('a Notion source’s pages’ text', () => {
   it('reads a synced copy’s blocks from the block it copies, and fails when Notion will not give them', async () => {
     const children = tree({}, pageId(1), [
       ['paragraph', [t('Before')]],
+      ['synced_block', { synced_from: { type: 'block_id', block_id: 'original-block' } }],
+      // A second copy of the same block beside the first is read again, never taken for one copying itself.
       ['synced_block', { synced_from: { type: 'block_id', block_id: 'original-block' } }]
     ]);
     children['original-block'] = tree({}, 'original-block', [['paragraph', [t('Shared words')]]])['original-block'];
     const notion = fakeNotion({ pages: [page(1)], children });
     expect(records(await sync(notion.fetch))[0].body).toEqual([
       { type: 'p', spans: [{ text: 'Before' }] },
+      { type: 'p', spans: [{ text: 'Shared words' }] },
       { type: 'p', spans: [{ text: 'Shared words' }] }
     ]);
     expect(notion.blockAsks().map((s) => s.url.pathname)).toEqual([
       `/v1/blocks/${pageId(1)}/children`,
+      '/v1/blocks/original-block/children',
       '/v1/blocks/original-block/children'
     ]);
 
@@ -585,7 +604,7 @@ describe('a Notion source’s pages’ text', () => {
       [(id) => (id === item ? json({ object: 'list', results: [] }) : undefined), 'invalid'],
       // A block that does not say whether it holds others, words that are no list of runs, a synced copy naming nothing.
       [(id) => (id === item ? list({ object: 'block', id: 'x', type: 'toggle', toggle: { rich_text: [] } }) : undefined), 'invalid'],
-      [(id) => (id === item ? list({ ...block('paragraph'), paragraph: { rich_text: { plain_text: 'Updated' } } }) : undefined), 'invalid'],
+      [(id) => (id === item ? list({ ...block('quote'), quote: { rich_text: { plain_text: 'Updated' } } }) : undefined), 'invalid'],
       [
         (id) => (id === item ? list({ ...block('synced_block'), synced_block: { synced_from: { type: 'block_id' } } }) : undefined),
         'invalid'
