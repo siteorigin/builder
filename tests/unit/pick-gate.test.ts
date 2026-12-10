@@ -324,6 +324,42 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     expect(await third).toEqual({ ok: true, revision: 3 });
   });
 
+  it('never lets go of a step kept as its own Undo step: a later one waits behind it, and both are sent in order (#5204)', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    const first = sendInLane('style:a:opacity', p.save('typed'));
+    // A drag let go while the typed value is on its way, then a Reset and a further key step before it is answered.
+    const dragged = sendInLane('style:a:opacity', p.save('dragged'), LANE_PACE, true);
+    let resetHeard: unknown = 'nothing';
+    void sendInLane('style:a:opacity', p.save('reset')).then((r) => (resetHeard = r));
+    const last = sendInLane('style:a:opacity', p.save('stepped'));
+    await pass(0);
+    // The Reset was let go for the step after it; the drag never is.
+    expect(resetHeard).toBeNull();
+    await answer(p, { ok: true, revision: 2 });
+    expect(await first).toEqual({ ok: true, revision: 2 });
+    await pass(quiet);
+    // Sent together, the drag first, so the step taken last is the value that lands.
+    expect(p.sent).toEqual(['typed', 'dragged', 'stepped']);
+    await answer(p, { ok: true, revision: 3 });
+    await answer(p, { ok: true, revision: 4 });
+    expect(await dragged).toEqual({ ok: true, revision: 3 });
+    expect(await last).toEqual({ ok: true, revision: 4 });
+  });
+
+  it('sends two kept steps both, in order, the second taking no step’s place', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    void sendInLane('style:b:opacity', p.save('0.4'));
+    void sendInLane('style:b:opacity', p.save('0.5'), LANE_PACE, true);
+    void sendInLane('style:b:opacity', p.save('0.6'), LANE_PACE, true);
+    await answer(p);
+    await pass(quiet);
+    expect(p.sent).toEqual(['0.4', '0.5', '0.6']);
+    await answer(p);
+    await answer(p);
+  });
+
   it('keeps a settle waiting for a step held until the keys pause', async () => {
     vi.useFakeTimers();
     const p = project();

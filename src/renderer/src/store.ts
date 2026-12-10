@@ -2981,18 +2981,23 @@ export function claimRefusals<T>(sink: RefusalSink, commit: () => T): T {
  * commit it was made in (its typed draft, the field that hears its refusal), never as whatever is being committed then.
  * One that cannot wait is sent at once: checked before it is applied (commitIfUnchanged), or typed while the AI ran.
  */
-export function saveInLane(key: string, send: () => unknown): unknown {
+export function saveInLane(key: string, send: () => unknown, keep = false): unknown {
   if (checked || draft?.check) return send();
   const made = { draft, refusalSink };
-  return sendInLane(key, () => {
-    const now = { draft, refusalSink };
-    ({ draft, refusalSink } = made);
-    try {
-      return send();
-    } finally {
-      ({ draft, refusalSink } = now);
-    }
-  });
+  return sendInLane(
+    key,
+    () => {
+      const now = { draft, refusalSink };
+      ({ draft, refusalSink } = made);
+      try {
+        return send();
+      } finally {
+        ({ draft, refusalSink } = now);
+      }
+    },
+    undefined,
+    keep
+  );
 }
 
 /**

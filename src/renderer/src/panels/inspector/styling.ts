@@ -93,8 +93,11 @@ export const savedInLane =
   (property, value, expectedRevision, inState, opts) =>
     // A focal point or a gradient is saved once per gesture, each its own Undo step (styleKey): never one in place of another.
     expectedRevision === undefined && styleKey(property, lane, value) !== undefined
-      ? saveInLane(`style:${lane}:${JSON.stringify([property, styleScopeKey(scope, inState)])}`, () =>
-          save(property, value, undefined, inState, opts)
+      ? saveInLane(
+          `style:${lane}:${JSON.stringify([property, styleScopeKey(scope, inState)])}`,
+          () => save(property, value, undefined, inState, opts),
+          // A drag let go is its own Undo step: never let go for a save after it, only sent ahead of it.
+          !!opts?.ownStep
         )
       : save(property, value, expectedRevision, inState, opts);
 
