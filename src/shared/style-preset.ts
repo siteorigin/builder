@@ -68,8 +68,7 @@ const isTokenId = (v: unknown): v is string => typeof v === 'string' && TOKEN_ID
 const isGroup = (v: unknown): v is TokenGroup => typeof v === 'string' && (TOKEN_GROUPS as string[]).includes(v);
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 /** Keys a record may have: never one that changes what an object is. */
-const ownKeys = (r: Record<string, unknown>) =>
-  Object.keys(r).filter((k) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
+const ownKeys = (r: Record<string, unknown>) => Object.keys(r).filter((k) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
 
 const link = (v: unknown): { token: string } | null =>
   isRecord(v) && Object.keys(v).length === 1 && isTokenId(v.token) ? { token: v.token } : null;
@@ -97,9 +96,7 @@ function readValue(v: unknown): TokenValue | null {
     } else if (text(x, MAX_VALUE)) out[k] = x;
     else return null;
   }
-  return ['family', 'size', 'lineHeight', 'weight', 'tracking'].every((k) => out[k] !== undefined)
-    ? (out as unknown as TokenValue)
-    : null;
+  return ['family', 'size', 'lineHeight', 'weight', 'tracking'].every((k) => out[k] !== undefined) ? (out as unknown as TokenValue) : null;
 }
 
 function readMotion(v: unknown): SiteMotion | undefined | null {

@@ -70,14 +70,20 @@ await apply(
 const before = await tokens();
 const entries = await applied();
 await openLibrary();
-await dialog.locator('[data-saved-style="Coast"]').getByRole('button', { name: /^Coast/ }).click();
+await dialog
+  .locator('[data-saved-style="Coast"]')
+  .getByRole('button', { name: /^Coast/ })
+  .click();
 const review = dialog.locator('[data-testid="saved-style-review"]');
 await review.waitFor();
 await review.locator('[data-preset-change="light:color.brand"]').waitFor();
 await review.locator('[data-preset-added="color.custom-sea-2"]', { hasText: 'Sea 2' }).waitFor();
 await review.locator('[data-preset-setting="scheme"]').waitFor();
 assert.deepEqual(await tokens(), before, 'the review changes nothing');
-await win.locator('.modal').first().screenshot({ path: join(SHOTS, 'saved-styles-review.png') });
+await win
+  .locator('.modal')
+  .first()
+  .screenshot({ path: join(SHOTS, 'saved-styles-review.png') });
 
 step('Apply is one change: the styles land beside B’s own, and one Undo takes them all back');
 await win.locator('[data-saved-style-apply]').click();

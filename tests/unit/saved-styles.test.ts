@@ -9,7 +9,14 @@ import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { captureStylePreset } from '@engine/style-preset';
-import { findSavedStyle, listSavedStyles, removeSavedStyle, renameSavedStyle, saveStyle, savedStyleName } from '../../src/main/saved-styles';
+import {
+  findSavedStyle,
+  listSavedStyles,
+  removeSavedStyle,
+  renameSavedStyle,
+  saveStyle,
+  savedStyleName
+} from '../../src/main/saved-styles';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

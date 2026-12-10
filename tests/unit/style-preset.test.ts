@@ -20,7 +20,8 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const apply = (s: ProjectState, styles: PresetStyles) => applyOperations(s, [{ type: 'token.applyPreset', styles }]);
 /** Through a file and back, as the library keeps it. */
 const roundTrip = (styles: PresetStyles) => readPresetStyles(JSON.parse(JSON.stringify(styles)))!;
-const value = (s: ProjectState, id: string, scheme: 'light' | 'dark' = 'light') => effectiveTokens(s, scheme).find((t) => t.id === id)?.value;
+const value = (s: ProjectState, id: string, scheme: 'light' | 'dark' = 'light') =>
+  effectiveTokens(s, scheme).find((t) => t.id === id)?.value;
 const custom = (s: ProjectState, id: string) => s.tokens.custom.find((t) => t.id === id);
 
 /** Project A: a brand that follows its own Sea colour, a badge that follows Sea, a dark palette, and motion. */
@@ -74,7 +75,13 @@ describe('capturing saved styles', () => {
     const proto = readPresetStyles(JSON.parse(`{"overrides":{"__proto__":{"polluted":1}},"themeTokens":{},"custom":[]}`));
     expect(proto).toEqual({ overrides: {}, themeTokens: {}, custom: [] });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    const file = { id: 'ss_abcdefgh1234', name: 'Coast', savedAt: '2026-12-10T00:00:00.000Z', theme: { id: 'foundation', name: 'Foundation' }, styles: good };
+    const file = {
+      id: 'ss_abcdefgh1234',
+      name: 'Coast',
+      savedAt: '2026-12-10T00:00:00.000Z',
+      theme: { id: 'foundation', name: 'Foundation' },
+      styles: good
+    };
     expect(readSavedStyle(file, 'ss_abcdefgh1234')).toEqual(file);
     expect(readSavedStyle(file, 'ss_other123456')).toBeNull();
     expect(readSavedStyle({ ...file, name: '  ' }, file.id)).toBeNull();
@@ -158,7 +165,12 @@ describe('applying saved styles', () => {
       },
       custom: [
         { id: 'font.custom-brand', label: 'Brand font', group: 'font', value: 'Nowhere Sans' },
-        { id: 'text.custom-quote', label: 'Quote', group: 'text', value: { family: { token: 'font.custom-brand' }, size: '20px', lineHeight: '1.4', weight: 400, tracking: '0' } }
+        {
+          id: 'text.custom-quote',
+          label: 'Quote',
+          group: 'text',
+          value: { family: { token: 'font.custom-brand' }, size: '20px', lineHeight: '1.4', weight: 400, tracking: '0' }
+        }
       ]
     };
     const b = fresh();
@@ -180,7 +192,11 @@ describe('applying saved styles', () => {
 
   it('lets in a light link that loops through the dark palette until a dark colour it brings breaks the loop', () => {
     // B's dark accent follows its brand; the saved brand follows the accent, and the saved dark accent is a colour.
-    const b = run(fresh(), { type: 'token.setColorScheme', mode: 'system' }, { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' }, scheme: 'dark' });
+    const b = run(
+      fresh(),
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' }, scheme: 'dark' }
+    );
     const styles: PresetStyles = {
       overrides: { 'color.brand': { token: 'color.accent' } },
       themeTokens: { 'color.brand': { group: 'color', label: 'Brand' }, 'color.accent': { group: 'color', label: 'Accent' } },
@@ -204,7 +220,15 @@ describe('applying saved styles', () => {
 
   it('adds no more of the author’s own styles than a project can have', () => {
     let b = fresh();
-    b = run(b, ...Array.from({ length: 199 }, (_, i): EditOperation => ({ type: 'token.create', group: 'space', label: `Step ${i}`, value: `${i}px` })));
+    b = run(
+      b,
+      ...Array.from({ length: 199 }, (_, i): EditOperation => ({
+        type: 'token.create',
+        group: 'space',
+        label: `Step ${i}`,
+        value: `${i}px`
+      }))
+    );
     const styles: PresetStyles = {
       overrides: {},
       themeTokens: {},
@@ -215,7 +239,9 @@ describe('applying saved styles', () => {
     };
     const plan = previewStylePreset(b, styles);
     expect(plan.added.map((a) => a.id)).toEqual(['color.custom-one']);
-    expect(plan.skipped).toEqual([{ id: 'color.custom-two', label: 'Two', reason: 'A project can have at most 200 of your own site styles.' }]);
+    expect(plan.skipped).toEqual([
+      { id: 'color.custom-two', label: 'Two', reason: 'A project can have at most 200 of your own site styles.' }
+    ]);
   });
 
   it('refuses damaged styles as an operation, changing nothing', () => {
@@ -235,11 +261,17 @@ describe('applying saved styles in an open project', () => {
   it('is one History step that one Undo takes back whole', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'saved-styles-'));
     dirs.push(dir);
-    const s = await ProjectSession.create(dir, run(fresh('Harbour'), { type: 'token.create', group: 'color', label: 'Sea', value: '#ff0000' }));
+    const s = await ProjectSession.create(
+      dir,
+      run(fresh('Harbour'), { type: 'token.create', group: 'color', label: 'Sea', value: '#ff0000' })
+    );
     try {
       const before = structuredClone(s.state.tokens);
       const styles = captureStylePreset(projectA());
-      const r = await s.apply({ operations: [{ type: 'token.applyPreset', styles }], expectedRevision: s.revision }, { label: 'Apply the Coast styles' });
+      const r = await s.apply(
+        { operations: [{ type: 'token.applyPreset', styles }], expectedRevision: s.revision },
+        { label: 'Apply the Coast styles' }
+      );
       expect(r.ok).toBe(true);
       expect(custom(s.state, 'color.custom-sea-2')).toBeDefined();
       expect(value(s.state, 'color.brand')).toEqual({ token: 'color.custom-sea-2' });
@@ -248,7 +280,10 @@ describe('applying saved styles in an open project', () => {
       expect((await s.redo()).ok).toBe(true);
       expect(custom(s.state, 'color.custom-sea-2')).toBeDefined();
       // A review of an older revision is refused, so what was reviewed is what lands.
-      const stale = await s.apply({ operations: [{ type: 'token.applyPreset', styles }], expectedRevision: s.revision - 1 }, { label: 'x' });
+      const stale = await s.apply(
+        { operations: [{ type: 'token.applyPreset', styles }], expectedRevision: s.revision - 1 },
+        { label: 'x' }
+      );
       expect(stale.ok).toBe(false);
     } finally {
       await s.close();

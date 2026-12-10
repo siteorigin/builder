@@ -149,11 +149,7 @@ function Review({ style, plan, theme }: { style: SavedStyle; plan: PresetPlan; t
           </ul>
         </section>
       )}
-      {plan.reused.length > 0 && (
-        <p className="ps-note">
-          Already here, as saved: {plan.reused.map((r) => `“${r.label}”`).join(', ')}.
-        </p>
-      )}
+      {plan.reused.length > 0 && <p className="ps-note">Already here, as saved: {plan.reused.map((r) => `“${r.label}”`).join(', ')}.</p>}
       {plan.skipped.length > 0 && (
         <section aria-labelledby={`${uid}-skipped`}>
           <h3 id={`${uid}-skipped`}>Left out</h3>
@@ -357,8 +353,8 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
             </button>
           </div>
           <p className="ps-hint">
-            Keeps the colors, fonts, text styles, spacing and your own styles you changed, with the dark palette, motion and font
-            loading. Saving under a name already there replaces those.
+            Keeps the colors, fonts, text styles, spacing and your own styles you changed, with the dark palette, motion and font loading.
+            Saving under a name already there replaces those.
           </p>
         </form>
         <section className="ps-library" aria-labelledby={`${uid}-library`}>

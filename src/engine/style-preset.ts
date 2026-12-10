@@ -200,7 +200,8 @@ function resolvedValues(state: ProjectState, scheme: 'light' | 'dark'): Map<stri
   const out = new Map<string, { def: TokenDef; value: TokenValue | null }>();
   for (const t of tokens) {
     let value = follow(t.value);
-    if (value && typeof value === 'object' && !isLink(value) && isLink(value.family)) value = { ...value, family: follow(value.family) as string };
+    if (value && typeof value === 'object' && !isLink(value) && isLink(value.family))
+      value = { ...value, family: follow(value.family) as string };
     out.set(t.id, { def: t, value });
   }
   return out;
@@ -322,10 +323,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
         id: from,
         label,
         scheme: 'dark',
-        needs: [
-          ...(custom ? [from] : []),
-          ...refsOf(styles.darkOverrides![from], presetVars).filter((r) => ownIds.has(r))
-        ],
+        needs: [...(custom ? [from] : []), ...refsOf(styles.darkOverrides![from], presetVars).filter((r) => ownIds.has(r))],
         run: () => void tokenSetDark(state, { type: 'token.set', tokenId: id, value, scheme: 'dark' })
       });
     }
@@ -333,7 +331,12 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
 
   const motion = styles.motion;
   if (motion)
-    entries.push({ key: 'motion', id: 'motion', label: 'Motion', run: () => void tokenSetMotion(state, { type: 'token.setMotion', motion }) });
+    entries.push({
+      key: 'motion',
+      id: 'motion',
+      label: 'Motion',
+      run: () => void tokenSetMotion(state, { type: 'token.setMotion', motion })
+    });
   for (const [family, display] of Object.entries(styles.fontDisplay ?? {}))
     entries.push({
       key: `font:${family}`,
@@ -417,7 +420,8 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const settings: PresetSetting[] = [];
   if (colorSchemeMode(beforeTokens) !== colorSchemeMode(state.tokens))
     settings.push({ kind: 'colorScheme', before: beforeTokens.colorSchemeMode, after: state.tokens.colorSchemeMode });
-  if (!sameValue(beforeTokens.motion, state.tokens.motion)) settings.push({ kind: 'motion', before: beforeTokens.motion, after: state.tokens.motion });
+  if (!sameValue(beforeTokens.motion, state.tokens.motion))
+    settings.push({ kind: 'motion', before: beforeTokens.motion, after: state.tokens.motion });
   const fonts = new Set([...Object.keys(beforeTokens.fontDisplay ?? {}), ...Object.keys(state.tokens.fontDisplay ?? {})]);
   for (const family of fonts) {
     const before = beforeTokens.fontDisplay?.[family] ?? 'swap';
