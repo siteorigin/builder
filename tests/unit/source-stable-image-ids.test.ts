@@ -489,6 +489,53 @@ describe('an address’s signature', () => {
       `https://site.example.test/_next/image?url=${encodeURIComponent(unsignedUrl(inner)!)}&w=640`
     );
     expect(unsignedUrl('https://site.example.test/_next/image?url=https%3A%2F%2Fcdn.example.test%2Fa.png&w=640')).toBeNull();
+    // Wrapped in as many services as are followed, each family loses its signature at the innermost address.
+    const wrap = (u: string, n: number): string => (n ? wrap(`https://p${n}.example.test/i?url=${encodeURIComponent(u)}&w=1`, n - 1) : u);
+    const signed = [
+      inner,
+      'https://d.cloudfront.net/a.png?Expires=9&Signature=s~1&Key-Pair-Id=K1&w=4',
+      'https://acct.blob.core.windows.net/c/a.png?sv=2024-01-01&se=2030-01-01&sr=b&sp=r&sig=' + 'a'.repeat(40)
+    ];
+    for (const u of signed) expect(unsignedUrl(wrap(u, 8))).toBe(wrap(unsignedUrl(u)!, 8));
+    // One wrapped deeper is never kept as given: it becomes a digest of itself, so two such addresses stay two.
+    const deep = (u: string) => unsignedUrl(wrap(u, 9))!;
+    for (const u of signed) {
+      expect(deep(u)).not.toMatch(/Signature|sig%3D|X-Amz|Key-Pair/i);
+      let text = deep(u);
+      for (let i = 0; i < 9; i++) text = decodeURIComponent(text);
+      expect(text).toMatch(/p9\.example\.test\/i\?url=[0-9a-f]{64}&w=1/);
+    }
+    expect(deep(signed[1])).not.toBe(deep(signed[2]));
+    const digest = (u: string) => createHash('sha256').update(u).digest('hex');
+    for (const u of signed) {
+      let text = deep(u);
+      for (let i = 0; i < 9; i++) text = decodeURIComponent(text);
+      expect(text).toContain(`p9.example.test/i?url=${digest(u)}&w=1`);
+    }
+    const variant = signed[1].replace('w=4', 'w=8');
+    expect(deep(variant)).not.toBe(deep(signed[1]));
+    // Half a character pair in a nested address is written back, never refused.
+    // A whole pair (an emoji) is kept as it is.
+    const emoji = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=\u{1F600}`)}&w=1`;
+    expect(unsignedUrl(emoji)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\u{1F600}`)}&w=1`);
+    // A short address nested past what is read is never made longer by its digest.
+    const short = wrap('//a.b', 9);
+    expect(unsignedUrl(short)!.length).toBeLessThanOrEqual(short.length);
+    for (const half of ['\uD800', '\uDC00']) {
+      const halfPair = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=`)}${half}&w=1`;
+      expect(unsignedUrl(halfPair)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\uFFFD`)}&w=1`);
+    }
+    // Each separator is written back as it was written, so nothing given back is longer than what was read.
+    const pad = `&#${'0'.repeat(200)}38;`;
+    const padded = `https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s${pad}X-Amz-Credential=c&#38;a=1&#38;b=2`;
+    expect(unsignedUrl(padded)).toBe('https://b.s3.amazonaws.com/a.png?a=1&#38;b=2');
+    const many = `https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}&X-Amz-Signature=s&X-Amz-Credential=c`;
+    expect(unsignedUrl(many)).toBe(`https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}`);
+    // Two addresses written with different separators stay two.
+    expect(unsignedUrl(`${inner}&#x026;w=640`)).toBe(`${unsignedUrl(inner)}&#x026;w=640`);
+    expect(unsignedUrl(`${inner}&amp;w=640`)).toBe(`${unsignedUrl(inner)}&amp;w=640`);
+    // Deep but unsigned, within what is read, stays as given.
+    expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 8))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
     expect(unsignedUrl('https://imagedelivery.net/acct/img-1/public?exp=1700000000&sig=abc123')).toBe(
       'https://imagedelivery.net/acct/img-1/public'

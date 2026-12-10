@@ -458,21 +458,25 @@ function paramValue(part: string): string {
   }
 }
 
-/** What separates a query's parameters in HTML (`&amp;`, `&#38;`, `&#x26;`), or a plain `&`. */
-const HTML_AMPERSAND = /&(?:amp|#0*38|#x0*26);/i;
-
 /**
- * An address's query, read: its parts as written, the separator they were written with, and the signing families
- * whose parameters it carries (SIGNING). Null for an address with no query.
+ * An address's query, read: its parts as written, the separator written before each (`&`, or `&amp;` and the like in
+ * HTML; none before the first), and the signing families whose parameters it carries (SIGNING). Null for an address
+ * with no query.
  */
-function signedQuery(url: string): { base: string; parts: string[]; sep: string; families: SigningFamily[]; rest: string } | null {
+function signedQuery(url: string): { base: string; parts: string[]; seps: string[]; families: SigningFamily[]; rest: string } | null {
   // A `#` that begins a character reference (`&#38;`) is no fragment.
   const hashAt = url.search(/(?<!&)#/);
   const head = hashAt < 0 ? url : url.slice(0, hashAt);
   const q = head.indexOf('?');
   if (q < 0) return null;
-  const sep = HTML_AMPERSAND.exec(head.slice(q))?.[0] ?? '&';
-  const parts = head.slice(q + 1).split(/&(?:amp|#0*38|#x0*26);|&/i);
+  // Each separator is written back as it was written, so what is given back is never longer than what was read.
+  const pieces = head.slice(q + 1).split(/(&(?:amp|#0*38|#x0*26);|&)/i);
+  const parts: string[] = [];
+  const seps: string[] = [];
+  for (let i = 0; i < pieces.length; i += 2) {
+    parts.push(pieces[i]);
+    seps.push(i ? pieces[i - 1] : '');
+  }
   const values = new Map<string, string>();
   for (const p of parts) if (!values.has(paramName(p))) values.set(paramName(p), paramValue(p));
   const families = SIGNING.filter(
@@ -482,7 +486,31 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
       (!f.long || (values.get(f.long) ?? '').length >= SIGNATURE_LENGTH) &&
       (!f.hosts || f.hosts.some((h) => hostOf(head.slice(0, q)) === h || hostOf(head.slice(0, q)).endsWith(`.${h}`)))
   );
-  return { base: head.slice(0, q), parts, sep, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
+  return { base: head.slice(0, q), parts, seps, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
+}
+
+/** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** How many addresses deep, each given whole as a parameter of the one around it, unsignedUrl reads. */
+const NESTED_DEPTH = 8;
+
+/** A parameter kept in an address, an address given whole as its value without that address's own signature. */
+function keptPart(p: string, depth: number, changed: () => void): string {
+  // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
+  const value = paramValue(p);
+  if (!/^(?:https?:)?\/\//i.test(value)) return p;
+  // No picture service chain wraps an address deeper than NESTED_DEPTH. One that does is not read, so it is never
+  // kept as given: it becomes its own digest, which names it without anything it carried, and is never longer than it
+  // (an ID kept to its length stays within it).
+  if (depth >= NESTED_DEPTH) {
+    changed();
+    return `${p.split('=')[0]}=${createHash('sha256').update(value).digest('hex').slice(0, value.length)}`;
+  }
+  const inner = unsignedUrl(value, depth + 1);
+  if (inner === null) return p;
+  changed();
+  return `${p.split('=')[0]}=${encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'))}`;
 }
 
 /**
@@ -495,18 +523,13 @@ export function unsignedUrl(url: string, depth = 0): string | null {
   if (!read) return null;
   const drop = new Set(read.families.flatMap((f) => f.params));
   let changed = drop.size > 0;
-  const kept = read.parts
-    .filter((p) => p && !drop.has(paramName(p)))
-    .map((p) => {
-      // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
-      const value = paramValue(p);
-      // Three addresses deep at most: no picture service wraps its own address in more.
-      const inner = depth < 3 && /^(?:https?:)?\/\//i.test(value) ? unsignedUrl(value, depth + 1) : null;
-      if (inner === null) return p;
-      changed = true;
-      return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
-    });
-  return changed ? `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}` : null;
+  const kept: string[] = [];
+  for (const [i, p] of read.parts.entries()) {
+    if (!p || drop.has(paramName(p))) continue;
+    const part = keptPart(p, depth, () => (changed = true));
+    kept.push(`${kept.length ? read.seps[i] : ''}${part}`);
+  }
+  return changed ? `${read.base}${kept.length ? `?${kept.join('')}` : ''}${read.rest}` : null;
 }
 
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
