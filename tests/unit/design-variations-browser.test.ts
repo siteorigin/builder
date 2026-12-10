@@ -1,0 +1,361 @@
+/**
+ * Design Variations (#5175), in a real browser: each branch of a conversation's family a live page of its own on one
+ * preview server, laid out at one width and drawn at one scale; the page, width, zoom, backdrop and scroll the author
+ * sets reaching every artboard; Open in chat moving the chat to a branch; and every preview handle let go of as the
+ * stage closes, a late one included.
+ *
+ * The preview server is a stand-in: each page it serves says it is ready as the preview bridge does, reports where it
+ * is scrolled, and follows the scroll the editor asks of it.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Frame, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { PROTOCOL } from '@shared/bridge';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://design-variations.test';
+const PREVIEW = 'http://preview.design-variations.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/DesignVariations.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
+
+const conversation = (id: string, title: string, createdAt: string, updatedAt: string, parent?: string) => ({
+  id,
+  title,
+  createdAt,
+  updatedAt,
+  prompts: [],
+  replies: [],
+  changes: [],
+  ...(parent
+    ? { lineage: { rootId: 'c_root', parentId: parent, parentTitle: 'Brand refresh', throughMessageId: 'm1', turnNumber: 1, ancestorIds: ['c_root'] } }
+    : {})
+});
+const LIST = [
+  conversation('c_root', 'Brand refresh', '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'),
+  conversation('c_coastal', 'Coastal', '2026-12-03T00:00:00.000Z', '2026-12-09T00:00:00.000Z', 'c_root'),
+  conversation('c_bold', 'Bold', '2026-12-04T00:00:00.000Z', '2026-12-05T00:00:00.000Z', 'c_root'),
+  conversation('c_other', 'Something else', '2026-12-02T00:00:00.000Z', '2026-12-10T00:00:00.000Z')
+];
+const open = (id: string) => {
+  const c = LIST.find((l) => l.id === id)!;
+  return { id: c.id, title: c.title, createdAt: c.createdAt, messages: [], ...('lineage' in c ? { lineage: c.lineage } : {}) };
+};
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { DesignVariations } from ${renderer('panels/DesignVariations')};`,
+  `import { designVariationsShown } from ${renderer('lib/design-variations')};`,
+  `import { setState, useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: {}, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
+  'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
+  'window.store = useStore;',
+  'window.setState = setState;'
+].join('\n');
+
+/**
+ * The preload bridge: each branch preview asked for waits until the test answers it (window.__answer), each handle let
+ * go of is recorded, the conversation list is the family above, and the events the stage listens to can be sent.
+ */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__asked = [];
+  window.__released = [];
+  window.__opened = [];
+  window.__listeners = {};
+  window.__answer = (i, how = 'ok') => {
+    const a = window.__asked[i];
+    const handle = a.request.handle ?? 'h' + i;
+    const pageId = a.request.page?.pageId ?? 'p_home';
+    const pages = [{ id: 'p_home', title: 'Home', route: '/' }, ...(how === 'no-about' ? [] : [{ id: 'p_about', title: 'About', route: '/about/' }])];
+    a.resolve(
+      how === 'missing'
+        ? { ok: false, reason: 'page-missing', message: 'No such page.', handle, stateRef: 's' + i, pages: [pages[0]] }
+        : { ok: true, handle, key: 'k' + i, path: '/__siteorigin/isolated/k' + i + '/', stateRef: 's' + i, pageId, pages }
+    );
+  };
+  const project = new Proxy({}, {
+    get: (_, key) =>
+      key === 'prepareBranchPagePreview'
+        ? (request, opening) => new Promise((resolve) => window.__asked.push({ request, opening, resolve }))
+        : key === 'releaseBranchPagePreview'
+          ? async (handle, opening) => void window.__released.push(handle + '@' + opening)
+          : any('project.' + String(key))
+  });
+  const ai = new Proxy({}, {
+    get: (_, key) =>
+      key === 'conversations'
+        ? async () => ({ active: window.__open('c_bold'), list: window.__list, organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 })
+        : key === 'openConversation'
+          ? async (id) => (window.__opened.push(id), window.__open(id))
+          : any('ai.' + String(key))
+  });
+  const on = (channel, cb) => {
+    (window.__listeners[channel] ??= []).push(cb);
+    return () => (window.__listeners[channel] = window.__listeners[channel].filter((f) => f !== cb));
+  };
+  window.__emit = (channel, payload) => (window.__listeners[channel] ?? []).forEach((cb) => cb(payload));
+  window.builder = new Proxy({}, {
+    get: (_, key) =>
+      key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key))
+  });
+`;
+
+/** A page of the stand-in preview server: tall, says it is ready for its key, reports its scroll, follows the editor's. */
+const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><title>${key}</title>
+<style>body { margin: 0; } main { height: 5000px; background: linear-gradient(white, #ccd); }</style>
+<body><main>${key}</main><script>
+  const say = (type, payload) => parent.postMessage({ protocolVersion: ${PROTOCOL}, sessionId: window.name, navigationId: 'n1', revision: 0, type, payload }, '*');
+  window.__got = [];
+  addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || m.sessionId !== window.name) return;
+    window.__got.push(m.type);
+    if (m.type === 'syncScroll') window.scrollTo({ top: Math.max(0, m.payload.y), behavior: 'instant' });
+  });
+  addEventListener('scroll', () => say('rects', { viewport: { width: innerWidth, height: innerHeight, scrollY } }));
+  say('ready', { preview: { key: ${JSON.stringify(key)}, mounted: true } });
+</script>`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'design-variations',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the stage did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  async function show() {
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${PREVIEW}/**`, (route) => {
+      const key = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(key) });
+    });
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${BRIDGE}window.__list = ${JSON.stringify(LIST)}; const all = ${JSON.stringify(LIST.map((c) => open(c.id)))}; window.__open = (id) => all.find((c) => c.id === id); window.__preview = ${JSON.stringify(PREVIEW)};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByTestId('design-variations').waitFor();
+  }
+
+  type Asked = { request: { source: unknown; page: unknown; handle?: string }; opening: string };
+  const asked = () => page.evaluate<Asked[]>('window.__asked.map(({ request, opening }) => ({ request, opening }))');
+  const released = () => page.evaluate<string[]>('window.__released.slice().sort()');
+  const answer = (i: number, how = 'ok') => page.evaluate(`window.__answer(${i}, ${JSON.stringify(how)})`);
+  const cards = () => page.locator('.variations-card');
+  /** Each artboard's frame: its address, width, transform and whether it is a measuring frame. */
+  const frameFacts = () =>
+    page.evaluate<Array<[string, string, string, boolean]>>(
+      `[...document.querySelectorAll('.variations-card iframe')].map((el) => [el.getAttribute('src'), el.style.width, el.style.transform, (el.getAttribute('name') ?? '').startsWith('so-measure-')])`
+    );
+  const previewFrames = (): Frame[] => page.frames().filter((f) => f.url().startsWith(PREVIEW));
+  const frameOf = (key: string) => previewFrames().find((f) => f.url().includes(`/${key}/`))!;
+
+  /** Opens the stage and shows its three first branches, each prepared once. */
+  async function shown() {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(3);
+  }
+
+  it('shows the family’s branches side by side, each a live page of its own on the one preview server', async () => {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    // The branch on the canvas and the ones continued most recently, at their heads, on the canvas's page.
+    expect(await asked()).toEqual(
+      ['c_root', 'c_coastal', 'c_bold'].map((id) => ({
+        request: { source: { conversationId: id, at: 'head' }, page: { pageId: 'p_home' } },
+        opening: 'w1'
+      }))
+    );
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(3);
+    const facts = await frameFacts();
+    expect(facts.map(([src]) => src)).toEqual([0, 1, 2].map((i) => `${PREVIEW}/__siteorigin/isolated/k${i}/`));
+    expect(facts.every(([, width, , measuring]) => width === '1280px' && measuring)).toBe(true);
+    // Each frame its own session.
+    const sessions = await page.evaluate<string[]>(`[...document.querySelectorAll('.variations-card iframe')].map((el) => el.name)`);
+    expect(new Set(sessions).size).toBe(3);
+    // Shown as visitors see them.
+    for (const f of previewFrames()) expect(await f.evaluate('window.__got')).toContain('mode');
+    // The branch the chat has open is the one on the canvas.
+    const onCanvas = page.locator('.variations-card.on-canvas');
+    expect(await onCanvas.count()).toBe(1);
+    expect(await onCanvas.getAttribute('data-variation')).toBe('c_bold');
+    expect(await onCanvas.locator('.badge').textContent()).toBe('On canvas');
+    expect(await page.getByRole('button', { name: /branches/ }).textContent()).toContain('3 of 3 branches');
+  });
+
+  it('lays every artboard out at the width chosen and draws them at the zoom chosen, preparing nothing again', async () => {
+    await shown();
+    const fitted = (await frameFacts())[0]![2];
+    expect(fitted).toMatch(/^scale\(0\.\d+\)$/);
+    await page.getByRole('radio', { name: 'Phone' }).click();
+    await expect.poll(async () => (await frameFacts()).map(([, width]) => width)).toEqual(['390px', '390px', '390px']);
+    // The page itself is laid out at that width: its media queries see a phone.
+    await expect.poll(() => Promise.all(previewFrames().map((f) => f.evaluate('innerWidth')))).toEqual([390, 390, 390]);
+    await page.getByRole('radio', { name: 'Tablet' }).click();
+    await expect.poll(() => Promise.all(previewFrames().map((f) => f.evaluate('innerWidth')))).toEqual([834, 834, 834]);
+    const zoom = page.getByRole('toolbar', { name: 'Stage zoom' });
+    await zoom.getByRole('button', { name: /reset to 100%/ }).click();
+    await expect.poll(async () => (await frameFacts()).map(([, , t]) => t)).toEqual(['scale(1)', 'scale(1)', 'scale(1)']);
+    expect(await zoom.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('false');
+    await zoom.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.poll(async () => (await frameFacts()).map(([, , t]) => t)).toEqual(['scale(0.75)', 'scale(0.75)', 'scale(0.75)']);
+    await zoom.getByRole('button', { name: 'Fit' }).click();
+    expect(await zoom.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('true');
+    // Drawing, not preparing: the frames keep their pages.
+    expect(await asked()).toHaveLength(3);
+    expect(await released()).toEqual([]);
+    // The stage's own backdrop.
+    await page.getByRole('radio', { name: 'Dark' }).click();
+    expect(await page.getByTestId('design-variations').getAttribute('data-backdrop')).toBe('dark');
+    await page.getByRole('radio', { name: 'Light' }).click();
+    expect(await page.getByTestId('design-variations').getAttribute('data-backdrop')).toBe('light');
+  });
+
+  it('scrolls every artboard with the one the author scrolls, while Sync scroll is on', async () => {
+    await shown();
+    const scrollYs = () => Promise.all(['k0', 'k1', 'k2'].map((k) => frameOf(k).evaluate('Math.round(scrollY)')));
+    await page.locator('.variations-card[data-variation="c_coastal"] .variations-frame').hover();
+    await frameOf('k1').evaluate('window.scrollTo({ top: 900, behavior: "instant" })');
+    await expect.poll(scrollYs).toEqual([900, 900, 900]);
+    // The followers' own reports never lead.
+    await page.locator('.variations-card[data-variation="c_root"] .variations-frame').hover();
+    await frameOf('k0').evaluate('window.scrollTo({ top: 300, behavior: "instant" })');
+    await expect.poll(scrollYs).toEqual([300, 300, 300]);
+    await page.getByRole('checkbox', { name: 'Sync scroll' }).uncheck();
+    await frameOf('k0').evaluate('window.scrollTo({ top: 1200, behavior: "instant" })');
+    await expect.poll(scrollYs).toEqual([1200, 300, 300]);
+  });
+
+  it('shows the page chosen on every artboard, badging one whose design lacks it', async () => {
+    await shown();
+    const select = page.getByLabel('Page');
+    expect(await select.inputValue()).toBe('p_home');
+    expect(await select.locator('option').allTextContents()).toEqual(['Home (/)', 'About (/about/)']);
+    await select.selectOption('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    // Asked again under each artboard's own handle.
+    expect((await asked()).slice(3).map((a) => [a.request.page, a.request.handle])).toEqual([
+      [{ pageId: 'p_about' }, 'h0'],
+      [{ pageId: 'p_about' }, 'h1'],
+      [{ pageId: 'p_about' }, 'h2']
+    ]);
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5);
+    const missing = page.locator('.variations-card[data-variation="c_coastal"]');
+    await expect.poll(() => missing.getAttribute('data-state')).toBe('missing');
+    expect(await missing.locator('.badge').allTextContents()).toContain('Page missing');
+    expect(await missing.locator('iframe').count()).toBe(0);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
+  });
+
+  it('prepares the branches again as a reply ends or the project saves, and shows the baseline when asked', async () => {
+    await shown();
+    await page.evaluate("window.__emit('ai:event', { kind: 'message', runId: 'r1', conversationId: 'c_coastal', message: { id: 'm9', role: 'assistant', content: 'Done', result: { summary: 'Done' } } })");
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    expect((await asked()).slice(3).every((a) => !!a.request.handle)).toBe(true);
+    for (const i of [3, 4, 5]) await answer(i);
+    // A head that moved is a new page in a new frame; the others keep theirs.
+    await expect.poll(async () => (await frameFacts()).map(([src]) => src.split('/').at(-2))).toEqual(['k3', 'k4', 'k5']);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    await page.getByRole('checkbox', { name: 'Baseline' }).check();
+    await expect.poll(async () => (await asked()).length).toBe(10);
+    // Where the first forked branch on the stage was forked.
+    expect((await asked())[9]!.request).toEqual({ source: { conversationId: 'c_coastal', at: 'base' }, page: { pageId: 'p_home' } });
+    expect(await page.locator('.variations-card').first().textContent()).toContain('Where “Coastal” was forked');
+  });
+
+  it('moves the chat to a branch from its artboard, the stage staying open with its ring on that branch', async () => {
+    await shown();
+    await page.getByRole('button', { name: 'Open “Coastal” in chat' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_coastal']);
+    await expect.poll(() => page.locator('.variations-card.on-canvas').getAttribute('data-variation')).toBe('c_coastal');
+    expect(await page.getByTestId('design-variations').count()).toBe(1);
+    // The one on the canvas already has its chat open.
+    expect(await page.getByRole('button', { name: 'Open “Coastal” in chat' }).getAttribute('aria-disabled')).toBe('true');
+    // A conversation of another family takes the stage away.
+    await page.evaluate("window.setState({ conversation: window.__open('c_other') })");
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.store.getState().designVariations')).toBeNull();
+  });
+
+  it('lets go of every handle as it closes, and of one that arrives after', async () => {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await answer(0);
+    await answer(1);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
+    await page.getByRole('button', { name: 'Close Design Variations' }).click();
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.store.getState().designVariations')).toBeNull();
+    await expect.poll(released).toEqual(['h0@w1', 'h1@w1']);
+    await answer(2);
+    await expect.poll(released).toEqual(['h0@w1', 'h1@w1', 'h2@w1']);
+  });
+
+  it('takes and gives back branches from its menu, at most four', async () => {
+    await shown();
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    const menu = page.getByRole('menu', { name: 'Branches' });
+    expect(await menu.getByRole('menuitemcheckbox').allTextContents()).toEqual(['Brand refresh', 'Coastal', 'BoldOn canvas']);
+    await menu.getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
+    await expect.poll(() => cards().count()).toBe(2);
+    await expect.poll(released).toEqual(['h0@w1']);
+  });
+});

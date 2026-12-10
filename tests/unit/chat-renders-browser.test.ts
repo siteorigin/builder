@@ -838,13 +838,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await menu.getByRole('option').allTextContents()).toEqual([
       '/clearStart a new conversation',
       '/findSearch this conversation',
-      '/exportCopy the chat as Markdown'
+      '/exportCopy the chat as Markdown',
+      '/compareCompare this conversation’s branches side by side'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
     // The arrows wrap both ways.
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/export');
+    expect(await selected()).toBe('/compare');
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     expect(await selected()).toBe('/find');
