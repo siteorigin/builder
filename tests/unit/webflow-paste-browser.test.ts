@@ -137,7 +137,7 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
   it('reads Designer’s JSON first, adds the section as one change planned on the project shown, and closes', async () => {
     await mount(createStarterState('blank', 'Paste', false));
     await field().waitFor();
-    expect(await field().evaluate((el) => el.matches(':focus'))).toBe(true);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.dataset.testid')).toBe('webflow-paste-target');
     await dialog()
       .getByText(/^Goes /)
       .waitFor();
