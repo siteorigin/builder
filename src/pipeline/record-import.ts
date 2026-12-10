@@ -29,6 +29,7 @@ import type {
   LinkValue,
   ProjectState,
   ReferenceFieldSchema,
+  RichListType,
   RichText
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -644,12 +645,13 @@ function siteAddresses(state: ProjectState) {
  * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, and what a field's
  * text has no form for (pictures, rules, tables, section headings) as withoutArticleForms leaves it. A link goes to a
  * web address, an email or a telephone number, or to a page, index or entry of this site by its address; any other
- * keeps its words. A link to an entry the same file makes (`made`, by its address) can only be found once it is made:
- * the cell is then given as Markdown, linked as a Markdown cell's links are, by the engine's check of the whole import.
+ * keeps its words. A link to an entry a row before it makes (`made`, by its address) can only be found once that is
+ * made: the cell is then given as Markdown, linked as a Markdown cell's links are, by the engine as it applies the
+ * import. One to an entry a later row makes keeps its words, since the engine makes the entries in the file's order.
  */
 function htmlCellText(
   state: ProjectState,
-  schema: CollectionFieldSchema,
+  plainAs: RichListType | undefined,
   html: string,
   made?: (path: string) => boolean
 ): RichText | string {
@@ -672,7 +674,7 @@ function htmlCellText(
     // The reader's own limit ("it is too long to read."), said at the cell.
     return refuse((e as Error).message.replace(/\.$/, ''));
   }
-  return later ? richTextToMarkdown(blocks, state.pages, schema.plainAs) : blocks;
+  return later ? richTextToMarkdown(blocks, state.pages, plainAs) : blocks;
 }
 
 /**
@@ -763,7 +765,7 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       return s.startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.slice(ENTRY_LINK_PREFIX.length)) } : s;
     case 'richtext':
       // HTML, as another tool's CMS exports formatted text (#5394); anything else Markdown, as the inspector's text form writes it.
-      return isHtmlCell(t) ? htmlCellText(state, schema, t, made) : t;
+      return isHtmlCell(t) ? htmlCellText(state, schema.plainAs, t, made) : t;
     default:
       // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it, unless it holds lines.
       return schema.type === 'string' && schema.multiline ? t : s;
@@ -1077,13 +1079,15 @@ export function planRecordImport(
     const route = `${prefix}${slug}/`;
     return !taken.has(lower(route)) && !archiveRouteOwner(state, route);
   };
-  // Whether a site address is an entry this file makes, by its slug (#5394): an HTML cell's link to one waits until it is.
-  const made =
+  // Whether a site address is an entry a row before `row` makes, by its slug (#5394): an HTML cell's link to one waits
+  // until it is made. A slug the file gives belongs to its row; one made from a title, to a row already planned.
+  const madeBefore = (row: number) =>
     prefix === undefined
       ? undefined
       : (path: string) => {
           const route = lower(normalizeRoute(path.split(/[?#]/)[0]));
-          return route.startsWith(lower(prefix)) && planned.has(route.slice(prefix.length, -1));
+          const slug = route.slice(prefix.length, -1);
+          return route.startsWith(lower(prefix)) && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
         };
   rows.forEach((cells, row) => {
     if (refused.has(row)) return;
@@ -1234,7 +1238,7 @@ export function planRecordImport(
       }
       let given: unknown;
       try {
-        given = cellValue(state, schema, v, made);
+        given = cellValue(state, schema, v, madeBefore(row));
         let kept = fieldValue(state, schema, given, schema.label, stored);
         // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel, its count
         // while it is still the same kind of link).

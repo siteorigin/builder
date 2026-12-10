@@ -1778,7 +1778,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     const s = courses();
     const made = apply(s, plan(s, [header, ['Tags', 'tags', '<p>&lt;em&gt;Example&lt;/em&gt; in a sentence</p>', '']]));
     const words = [{ type: 'p', spans: [{ text: '<em>Example</em> in a sentence' }] }];
-    expect(Object.values(made.collections.courses.entries)[0].values?.summary).toEqual(words);
+    expect(Object.values(made.collections.courses.entries).find((e) => e.slug === 'tags')!.values?.summary).toEqual(words);
     // Into an empty collection, as another project would take it.
     const sheet = collectionSheet(made, 'courses');
     const back = planRecordImport(
@@ -1792,22 +1792,28 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect(Object.values(apply(s, back).collections.courses.entries).find((e) => e.slug === 'tags')!.values?.summary).toEqual(words);
   });
 
-  it('links an HTML cell to an entry the same file makes, once it is made', () => {
+  it('links an HTML cell to an entry a row before it makes, and keeps the words of a link to one a later row makes', () => {
     const s = courses();
     const p = plan(s, [
       header,
-      ['Soil', 'soil', '<p>Read <a href="/courses/clay/">the clay course</a> first.</p>', ''],
-      ['Clay', 'clay', '<p>Heavy ground.</p>', '']
+      ['Clay', 'clay', '<p>Then <a href="/courses/soil/">the soil course</a>.</p>', ''],
+      ['Soil', 'soil', '<p>Read <a href="/courses/clay">the clay course</a> first.</p>', '']
     ]);
     expect(p.problems).toEqual([]);
     const after = apply(s, p);
-    const clay = Object.values(after.collections.courses.entries).find((e) => e.slug === 'clay')!;
-    expect(Object.values(after.collections.courses.entries).find((e) => e.slug === 'soil')!.values?.summary).toEqual([
+    const made = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug)!;
+    expect(made('soil').values?.summary).toEqual([
       {
         type: 'p',
-        spans: [{ text: 'Read ' }, { text: 'the clay course', link: { type: 'entry', target: `courses/${clay.id}` } }, { text: ' first.' }]
+        spans: [
+          { text: 'Read ' },
+          { text: 'the clay course', link: { type: 'entry', target: `courses/${made('clay').id}` } },
+          { text: ' first.' }
+        ]
       }
     ]);
+    // The engine makes the entries in the file's order: Soil is not there yet as Clay is made.
+    expect(made('clay').values?.summary).toEqual([{ type: 'p', spans: [{ text: 'Then the soil course.' }] }]);
   });
 
   it('says an HTML cell too long to read at its column, and reads cells that would be slow to read at once', () => {
