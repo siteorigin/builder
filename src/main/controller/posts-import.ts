@@ -17,6 +17,7 @@ import type {
   PostImportChoices,
   PostImportDestination,
   PostImportExisting,
+  PostImportIntoHome,
   PostImportKind,
   PostImportPreview,
   PostImportResult,
@@ -770,7 +771,7 @@ export class PostsImport {
     opening: string,
     postTypes: string[],
     download?: PostImportExisting,
-    intoHome = false,
+    intoHome: PostImportIntoHome = false,
     replaceStarter: string[] = [],
     customFields?: string[],
     choices: PostImportChoices = {}
@@ -863,8 +864,8 @@ export class PostsImport {
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
     again?: { from: PendingPostImport; download?: string[] },
-    /** The old site's front page goes on the Home page (#2155). */
-    intoHome = false,
+    /** The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). */
+    intoHome: PostImportIntoHome = false,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
     replaceStarter: string[] = [],
     /** Names the read's progress events and its cancel (#3691). */
@@ -1062,7 +1063,7 @@ export class PostsImport {
         consume: true,
         check: false,
         collectionId,
-        ...(intoHome ? { frontPage: 'home' as const } : {}),
+        ...(intoHome ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) } : {}),
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),

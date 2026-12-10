@@ -5032,7 +5032,8 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const home = s.pages[s.site.homePageId];
     const file = wxr([front()]);
     const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
-    expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: home.rootIds.length });
+    // Home's sections could go instead (#5311), but are asked to stay.
+    expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: home.rootIds.length, replaceable: true });
     expect(plan.pages[0].notes).toContain(
       `It was the old website’s front page, so it goes into the Home page. Its text is added below the ${home.rootIds.length} sections Home has already.`
     );

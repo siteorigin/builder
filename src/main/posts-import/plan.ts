@@ -63,6 +63,7 @@ import {
   isRuleBlock,
   isTableBlock,
   mapRuns,
+  richTextToPlain,
   spanRuns,
   withoutArticleForms,
   type RichPages
@@ -110,6 +111,7 @@ import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
+import { hasLocks } from '@engine/locks';
 import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -248,10 +250,11 @@ export interface PlannedPage {
   frontPage?: true;
   /**
    * The old site's front page filling the project's Home page rather than a page of its own: `pageId` is Home's.
-   * `importedFrom` is the ID it would have had, which Home remembers. `intro`: Home has no sections, so it takes the
-   * introduction a new page would, with these props.
+   * `importedFrom` is the ID it would have had, which Home remembers. `removes`: Home's sections it takes the place of
+   * (#5311), rather than going below them. `intro`: Home keeps no sections, so it takes the introduction a new page
+   * would, with these props.
    */
-  intoHome?: { importedFrom: string; intro?: Record<string, string> };
+  intoHome?: { importedFrom: string; removes?: string[]; intro?: Record<string, string> };
   /**
    * A page the starter made, untouched since, at this page's old address, which this page takes the place of (#3097):
    * `pageId` is the starter page's, so every link to it goes here. `importedFrom` is the ID it would otherwise have had,
@@ -1025,7 +1028,8 @@ export function planPostImport(
     consume?: boolean;
     check?: boolean;
     collectionId?: string | null;
-    frontPage?: 'home';
+    /** The old site's front page goes on the Home page, below its sections (`home`) or in their place (`replace`, #5311). */
+    frontPage?: 'home' | 'replace';
     replaceStarter?: readonly string[];
     customFields?: readonly string[];
     settings?: readonly PostImportSettingKey[];
@@ -1221,6 +1225,26 @@ export function planPostImport(
   // The old site's front page can fill the Home page (#2155): a new one, published, wherever the old site was installed
   // and the website is published (#4102), while no other imported page has filled Home, and Home holds no section a later update would take for the import's.
   const homePage = state.pages[state.site.homePageId];
+  // The front page's text as the page would have it, read once for each page that may be it.
+  const frontTexts = new Map<string, ReturnType<typeof planPageText>>();
+  const frontText = (p: (typeof sourcePages)[number]) => {
+    let t = frontTexts.get(p.key);
+    if (!t) {
+      t = planPageText(
+        p,
+        pageIds,
+        entryIds,
+        [],
+        gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
+        false,
+        widgetPlacer(state, p, media, [], picturesIn),
+        null,
+        blocksAsText(p)
+      );
+      frontTexts.set(p.key, t);
+    }
+    return t;
+  };
   const front =
     homePage &&
     !homePage.importedFrom &&
@@ -1228,28 +1252,26 @@ export function planPostImport(
     ![...pageIds.values()].includes(homePage.id) &&
     !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
       ? sourcePages.find(
-          (p) =>
-            p.frontPage &&
-            !p.draft &&
-            !p.unread &&
-            !pagesHere.has(p.key) &&
-            wordpressId(p) &&
-            p.oldPath &&
-            !planPageText(
-              p,
-              pageIds,
-              entryIds,
-              [],
-              gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
-              false,
-              widgetPlacer(state, p, media, [], picturesIn),
-              null,
-              blocksAsText(p)
-            ).cut
+          (p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && !frontText(p).cut
         )
       : undefined;
-  const intoHome = opts.frontPage === 'home' ? front : undefined;
+  // Whether it brings words to the page, in its text or its widgets: a body of shortcodes alone brings none, and one of
+  // pictures alone may bring none once they are read for the import.
+  const frontFills =
+    !!front && (frontText(front).sections.some((s) => richTextToPlain(s).trim() !== '') || frontText(front).widgets.length > 0);
+  const intoHome = opts.frontPage ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
+  // Its text can take the place of Home's sections rather than go below them (#5311): while it brings something to put
+  // there, Home has sections, none of them locked, and no link leads to one of them (it would lose its place once they go).
+  const homeReplaceable =
+    !!front &&
+    frontFills &&
+    homePage!.rootIds.length > 0 &&
+    !hasLocks(homePage) &&
+    !pageLinkUses(state, homePage!.id).some((u) => !!u.link.anchor);
+  const homeReplaced = intoHome && opts.frontPage === 'replace' && homeReplaceable ? [...homePage!.rootIds] : undefined;
+  // The sections Home keeps under the import.
+  const homeKept = homeReplaced ? 0 : (homePage?.rootIds.length ?? 0);
   // The old site's front page showed its latest posts (#3705): Home can show the collection's newest at its top, once
   // the collection is there, unless it shows them already.
   const postsHome =
@@ -1929,7 +1951,7 @@ export function planPostImport(
     const heroFirst =
       first?.at === 0 &&
       first.componentId.startsWith('hero.') &&
-      !(p === intoHome && homePage!.rootIds.length) &&
+      !(p === intoHome && homeKept) &&
       takesPageHeading(state, first.componentId);
     const widgets = heroFirst
       ? [{ ...first, props: { ...first.props, headingLevel: 'h1' } }, ...pageTexts[i].widgets.slice(1)]
@@ -1958,7 +1980,9 @@ export function planPostImport(
     if (p === intoHome) {
       const n = homePage!.rootIds.length;
       notes.push(
-        `It was the old website’s front page, so it goes into the Home page.${n ? ` Its text is added below the ${n === 1 ? 'section' : `${n} sections`} Home has already.` : ''}`
+        homeReplaced
+          ? `It was the old website’s front page, so it takes the place of the Home page’s ${n === 1 ? 'section' : `${n} sections`}.`
+          : `It was the old website’s front page, so it goes into the Home page.${n ? ` Its text is added below the ${n === 1 ? 'section' : `${n} sections`} Home has already.` : ''}`
       );
     }
     // Home answers at the website's own address; one in the folder the old site was installed in is sent there (#4102).
@@ -2026,7 +2050,13 @@ export function planPostImport(
       ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
       ...(p === intoHome
-        ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length && !heroFirst ? pageIntro(state, title.text) : {}) } }
+        ? {
+            intoHome: {
+              importedFrom: wordpressId(p)!,
+              ...(homeReplaced ? { removes: homeReplaced } : {}),
+              ...(!homeKept && !heroFirst ? pageIntro(state, title.text) : {})
+            }
+          }
         : {}),
       ...(starter
         ? {
@@ -2640,7 +2670,9 @@ export function planPostImport(
           frontPage: {
             title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text,
             into: !!intoHome,
-            sections: homePage!.rootIds.length
+            sections: homePage!.rootIds.length,
+            ...(homeReplaceable ? { replaceable: true as const } : {}),
+            ...(homeReplaced ? { replace: true as const } : {})
           }
         }
       : postsHome
@@ -4312,7 +4344,18 @@ export function planOperations(
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };
     if (p.intoHome) {
-      ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, importedFrom: p.intoHome.importedFrom, ...seo } as EditOperation);
+      // In place of Home's sections (#5311), what the page told search engines goes with them: only the import's own
+      // search settings stand.
+      ops.push({
+        type: 'page.update',
+        pageId: p.pageId,
+        title: p.title,
+        importedFrom: p.intoHome.importedFrom,
+        ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false, canonical: '', socialImage: null } : {}),
+        ...seo
+      } as EditOperation);
+      for (const nodeId of p.intoHome.removes ?? [])
+        ops.push({ type: 'node.remove', owner: { kind: 'page', id: p.pageId }, nodeId } as EditOperation);
       if (p.intoHome.intro)
         ops.push({
           type: 'node.insert',

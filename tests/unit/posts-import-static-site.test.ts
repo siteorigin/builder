@@ -383,6 +383,84 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(preview.siteFiles).toEqual({ stylesheets: ['css/site.css', 'css/print.css'], fonts: 1, pictures: 1 });
   });
 
+  it('replaces Home’s sections with its home page when asked, rather than adding it below them (#5311)', async () => {
+    const root = bakery();
+    const state = createStarterState('business', 'Riverside Bakery', false);
+    const home = state.pages[state.site.homePageId];
+    const before = [...home.rootIds];
+    expect(before.length).toBeGreaterThan(0);
+    // Offered while Home has sections, and chosen only when asked.
+    const offered = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    expect(offered.frontPage).toMatchObject({ into: false, sections: before.length, replaceable: true });
+    expect(offered.frontPage?.replace).toBeUndefined();
+    // Added to Home, its sections all stay above the import.
+    const added = commit(
+      state,
+      selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'home' }), 'skip')
+    );
+    expect(added.pages[home.id].rootIds.slice(0, before.length)).toEqual(before);
+    // In their place, they go: Home keeps its ID and address, and only the import's sections are on it.
+    // What Home told search engines goes with its sections, leaving the import's own.
+    home.seo = { ...home.seo, title: 'Interiors by Riverside', noindex: true, canonical: 'https://interiors.example/' };
+    const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' }), 'skip');
+    expect(plan.frontPage).toMatchObject({ into: true, sections: before.length, replaceable: true, replace: true });
+    expect(plan.pages.find((p) => p.from === 'index.html')?.notes).toContain(
+      `It was the old website’s front page, so it takes the place of the Home page’s ${before.length} sections.`
+    );
+    const after = commit(state, plan);
+    const replaced = after.pages[after.site.homePageId];
+    expect(after.site.homePageId).toBe(home.id);
+    expect(replaced.route).toBe('/');
+    expect(replaced.rootIds.length).toBeGreaterThan(0);
+    expect(replaced.rootIds.filter((id) => before.includes(id))).toEqual([]);
+    for (const id of before) expect(Object.hasOwn(replaced.nodes, id)).toBe(false);
+    expect(replaced.title).toBe('Riverside Bakery');
+    expect(replaced.seo.title).toBeUndefined();
+    expect(replaced.seo.noindex).toBeFalsy();
+    expect(replaced.seo.canonical).toBeUndefined();
+    expect(replaced.seo.description).toBe('Fresh bread every morning.');
+    expect(JSON.stringify(replaced.nodes)).toContain('Fresh bread');
+    // The shared header and footer stay, still linking to Home.
+    expect(JSON.stringify(after.site.shell.header)).toContain(home.id);
+    expect(JSON.stringify(after.site.shell.footer)).toContain(home.id);
+    // Its review says what goes.
+    expect(postImportPreview('p1', plan).frontPage).toMatchObject({ into: true, replace: true });
+  });
+
+  it('offers Replace Home only while Home has sections that can go (#5311)', async () => {
+    const root = bakery();
+    // An empty Home: adding to it is all there is.
+    const blank = createStarterState('blank', 'Riverside Bakery', false);
+    const empty = planPostImport(blank, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(empty.frontPage).toMatchObject({ into: true, sections: 0 });
+    expect(empty.frontPage?.replaceable).toBeUndefined();
+    expect(empty.frontPage?.replace).toBeUndefined();
+    // A front page with nothing to put on Home never takes the place of its sections.
+    const bare = mkdtempSync(join(scratch, 'bare-'));
+    write(bare, 'index.html', '<html><head><title>Bare</title></head><body><script>go()</script></body></html>');
+    write(bare, 'about.html', '<html><head><title>About</title></head><body><p>About</p></body></html>');
+    const business = createStarterState('business', 'Riverside Bakery', false);
+    const nothing = planPostImport(business, await readStaticSite(bare, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(nothing.frontPage?.sections).toBeGreaterThan(0);
+    expect(nothing.frontPage?.replaceable).toBeUndefined();
+    expect(nothing.frontPage?.replace).toBeUndefined();
+    // Nor does one of pictures alone, which may not all be there by the time it is imported.
+    write(bare, 'index.html', '<html><head><title>Bare</title></head><body><img src="a.jpg" alt=""></body></html>');
+    write(bare, 'a.jpg', JPEG);
+    const pictures = planPostImport(business, await readStaticSite(bare, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(pictures.frontPage?.sections).toBeGreaterThan(0);
+    expect(pictures.frontPage?.replaceable).toBeUndefined();
+    // A locked section stays, so nothing of Home is replaced.
+    const state = createStarterState('business', 'Riverside Bakery', false);
+    const home = state.pages[state.site.homePageId];
+    const lockedFirst = structuredClone(state);
+    lockedFirst.pages[home.id].nodes[home.rootIds[0]].locked = true;
+    const locked = selectPlan(planPostImport(lockedFirst, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' }), 'skip');
+    expect(locked.frontPage?.replaceable).toBeUndefined();
+    expect(locked.frontPage?.replace).toBeUndefined();
+    expect(commit(lockedFirst, locked).pages[home.id].rootIds.slice(0, home.rootIds.length)).toEqual(home.rootIds);
+  });
+
   it('keeps a folder’s own page at the folder’s address before a page file of the same name, and spells it as routes are', async () => {
     const root = mkdtempSync(join(scratch, 'clash-'));
     write(root, 'index.html', '<html><body><p>Home</p></body></html>');

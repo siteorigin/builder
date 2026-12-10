@@ -713,6 +713,79 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 5311: offers Replace Home (/) while Home has sections, and keeps it through another choice read again', async () => {
+    const welcome = (id: string, front: Partial<PostImportPreview['frontPage']> = {}, starterInto = false): PostImportPreview =>
+      preview([], {
+        id,
+        pages: [
+          { title: 'Welcome', from: 'index.html', route: front.into ? '/' : '/home/', draft: false, notes: [] },
+          { title: 'About', from: 'about.html', route: '/about/', draft: false, notes: [] }
+        ],
+        frontPage: { title: 'Welcome', into: false, sections: 3, replaceable: true, ...front },
+        starterPages: [
+          { key: 'pg_wp000000000000000000000001>pg_about', title: 'About', route: '/about/', starter: 'About', into: starterInto }
+        ]
+      });
+    await open(welcome('r1'), 'post-import-front-page');
+    const choice = page.getByTestId('post-import-front-page');
+    expect(await choice.getByRole('radio').count()).toBe(3);
+    expect(
+      await page
+        .getByText('Its text takes the place of Home’s 3 sections, which go, and its title and any search settings replace Home’s.')
+        .count()
+    ).toBe(1);
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome('r2', { into: true, replace: true }) })}`);
+    await choice.getByRole('radio', { name: 'Replace Home (/)' }).click();
+    await expect.poll(() => choice.getByRole('radio', { name: 'Replace Home (/)' }).isChecked()).toBe(true);
+    expect(await choice.getByRole('radio', { name: 'Add to Home (/)' }).isChecked()).toBe(false);
+    await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("Replace Home")', undefined, {
+      timeout: 5000
+    });
+    // What it replaces is said with the rest.
+    expect(await page.getByText('Home’s title, its 3 sections and its search settings, by those of “Welcome”').count()).toBe(1);
+    // A starter page chosen meanwhile keeps Home replaced.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome('r3', { into: true, replace: true }, true) })}`);
+    await page.getByTestId('post-import-starter-pages').getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
+    await expect.poll(() => choice.getByRole('radio', { name: 'Replace Home (/)' }).isChecked()).toBe(true);
+    // Without sections to replace, there are only the two.
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([], { id: 'r4', frontPage: { title: 'Welcome', into: false, sections: 0 } }) })}`
+    );
+    await choice.getByRole('radio', { name: 'A page of its own' }).click();
+    await expect.poll(() => choice.getByRole('radio').count()).toBe(2);
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, 'replace'],
+      ['refresh', 'r2', 'w1', [], undefined, 'replace', ['pg_wp000000000000000000000001>pg_about']],
+      ['refresh', 'r3', 'w1', [], undefined, false, ['pg_wp000000000000000000000001>pg_about']]
+    ]);
+  });
+
+  it('issue 5311: keeps Home replaced through a review of the old site’s settings alone', async () => {
+    const rows: PostImportSetting[] = [{ key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true }];
+    const review = (id: string, content: boolean): PostImportPreview =>
+      preview(content ? [post('Winter')] : [], {
+        id,
+        source: 'site.sql',
+        settings: rows,
+        content,
+        ...(content ? { frontPage: { title: 'Welcome', into: true, sections: 3, replaceable: true, replace: true } } : {}),
+        update: undefined
+      });
+    await open(review('r1', true), 'post-import-settings');
+    expect(await page.getByRole('radio', { name: 'Replace Home (/)' }).isChecked()).toBe(true);
+    const content = page.getByRole('group', { name: 'The old site’s settings' }).getByRole('checkbox', { name: 'Its posts and pages' });
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r2', false) })}`);
+    await content.click();
+    await expect.poll(() => content.isChecked()).toBe(false);
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r3', true) })}`);
+    await content.click();
+    await expect.poll(() => content.isChecked()).toBe(true);
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, 'replace', [], undefined, { settings: ['name'], content: false }],
+      ['refresh', 'r2', 'w1', [], undefined, 'replace', [], undefined, { settings: ['name'], content: true }]
+    ]);
+  });
+
   it('issue 3705: lists the old site’s settings beside the project’s, keeps each choice through a read again, and imports them alone', async () => {
     const rows = (tagline: boolean): PostImportSetting[] => [
       { key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true },

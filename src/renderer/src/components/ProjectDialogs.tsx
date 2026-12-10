@@ -54,7 +54,8 @@ import {
   DesignSummary,
   DownloadBlocked,
   galleryStart,
-  scrollingAncestor
+  scrollingAncestor,
+  THEME_SHELL
 } from './DesignGallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { newDesignKeys } from '../lib/design-order';
@@ -1754,6 +1755,19 @@ function NewProjectForm({
               <span>{lost}</span>
             </div>
           )}
+          {/* A website's own pages in a theme's styles and shared header and footer (#5311), with nothing of a starter's
+              beside them: the blank site, first, under the name of what it is for here. */}
+          {website && blankFrom && (
+            <div className="np-theme-shell" data-testid="new-project-theme-shell">
+              <span className="np-theme-shell-copy">
+                <b>{THEME_SHELL.name}</b>
+                <span className="muted">{THEME_SHELL.about}</span>
+              </span>
+              <button type="button" className="btn" onClick={() => openStarter(blankFrom, 'blank')}>
+                Use theme styles only
+              </button>
+            </div>
+          )}
           <DesignGallery
             designs={gallery.designs}
             found={found}
@@ -1828,6 +1842,7 @@ function NewProjectForm({
             headingRef={headingRef}
             blocked={blockedNote}
             revealDetails
+            {...(website ? { blankAs: THEME_SHELL } : {})}
           />
         </div>
       </Modal>
@@ -1915,7 +1930,13 @@ function NewProjectForm({
       {status}
       {startsFrom}
       <div className="new-project-form" data-step="name" ref={formRef}>
-        <DesignSummary theme={pickedTheme} starter={picked.starter} variation={chosenVariation} onChange={backToGallery} />
+        <DesignSummary
+          theme={pickedTheme}
+          starter={picked.starter}
+          variation={chosenVariation}
+          onChange={backToGallery}
+          {...(website ? { blankAs: THEME_SHELL } : {})}
+        />
         <div className="np-naming">
           <Field label="Project name" controlId="new-project-name" hint="Saved on this computer. You can change it at any time.">
             <input
