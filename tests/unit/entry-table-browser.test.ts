@@ -303,7 +303,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('Enter');
     await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
     expect(await so('drafts')).toBe(0);
-    // Changed meanwhile again and then left, the other change is kept, the value typed put back and said so.
+    // Changed meanwhile again and then left: the other change is kept, never saved over, and the value typed stays in its
+    // cell with why, an unsaved draft, until it is saved or put back.
     await cell(ORDER[2], role).focus();
     await page.keyboard.press('Enter');
     await so('change', { type: 'entry.update', collectionId: 'team', entryId: ORDER[2], values: { role: 'Head of kilns' } });
@@ -312,10 +313,20 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('Enter');
     await expect.poll(() => cell(ORDER[2], role).locator('[role="alert"]').count()).toBe(1);
     await page.locator('input[aria-label^="Find "]').focus();
-    await expect.poll(() => cell(ORDER[2], role).locator('[data-editor]').count()).toBe(0);
+    await frames();
     expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
+    expect(await cell(ORDER[2], role).locator('input').inputValue()).toBe('Wedger');
+    expect(await so('drafts')).toBe(1);
+    expect(await batches()).toHaveLength(3);
+    // Taking up another cell lets it go, said and offered back to copy.
+    await cell(ORDER[4], role).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(ORDER[2], role).locator('[data-editor]').count()).toBe(0);
     const title = state.collections.team.entries[ORDER[2]].title;
     expect(await so('errors')).toContain(`Your change to Role for “${title}” wasn’t saved: Role changed meanwhile to “Head of kilns”.`);
+    expect(await so<string[]>('copies')).toContain('Wedger');
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toEqual({ entry: ORDER[4], col: role, editor: false });
     expect(await so('drafts')).toBe(0);
     // Opened and left as it was, nothing is sent, whether by Enter or by leaving it.
     await cell(ORDER[4], role).focus();

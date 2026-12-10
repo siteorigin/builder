@@ -19,7 +19,7 @@ import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
-import { isSettling, registerFlush, registerUnsent, reportRefused, trackApply } from '../lib/pending';
+import { isSettling, registerFlush, registerUnsent, reportRefused, retainRefused, trackApply } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -171,6 +171,8 @@ export function EntryTable({
     setEditingState(next);
     const open = !!next && (next.value !== next.initial || !!next.error);
     markDraft(draftKey, open, open ? (next.error ?? null) : undefined);
+    // A refusal kept after the cell was left (see putAside) holds only while it is still said beside the cell.
+    if (!next?.error) retainRefused(draftKey, null);
   };
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   /** A cell's text as a live session reads it unsent: one key for the open cell and its save, so it is offered once. */
@@ -197,6 +199,7 @@ export function EntryTable({
     () => () => {
       live.current = false;
       markDraft(draftKey, false);
+      retainRefused(draftKey, null);
       const ed = editingRef.current;
       if (!ed || ed.busy || (ed.value === ed.initial && !ed.error)) return;
       // The project itself gone (closed, a live session ended): its leaving asked about the cell, or offered its text back.
@@ -501,39 +504,43 @@ export function EntryTable({
     const had = !!document.activeElement?.closest('[data-editor]');
     // Saved where it is; the keyboard back on its cell if the editor had it, as Enter would leave it.
     void commit('none').then(() => {
-      if (!ed || !had || !live.current || editingRef.current || document.activeElement !== document.body) return;
-      land(
-        ed.entryId,
-        grid.findIndex((c) => c?.key === ed.column),
-        ed.entryId
-      );
+      if (!ed || !had) return;
+      // Once the page has drawn the editor away, which leaves focus on the page.
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (!live.current || editingRef.current || (now && now !== document.body)) return;
+        land(
+          ed.entryId,
+          grid.findIndex((c) => c?.key === ed.column),
+          ed.entryId
+        );
+      });
     });
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
   useEffect(() => registerFlush(() => flushRef.current()), []);
   /**
-   * A cell left with a value it could not save, as any field: put back and said, or while the project is being saved or
-   * left, kept open with its reason, for the author to keep editing or leave without.
+   * A cell left with a value it could not save keeps it, as any field keeps text it refused (lib/pending retainRefused):
+   * open with its reason, an unsaved draft the toolbar, Save and leaving the project say and return to, until the author
+   * saves it or puts it back. Never saved over another's change by leaving it.
    */
   const putAside = (ed: Editing, reason = NOT_SAVED) => {
-    if (isSettling()) {
-      setEditing({ ...ed, busy: false, error: reason });
-      const col = grid.findIndex((c) => c?.key === ed.column);
-      reportRefused(reason, draftKey, {
-        focus: () => {
-          const input = rowsApi.current?.reveal(ed.entryId)?.querySelector<HTMLElement>(`:scope > [data-col="${col}"] [data-editor]`);
-          if (input) input.focus();
-          else focusCell(ed.entryId, col);
-        },
-        get isConnected() {
-          return live.current && editingRef.current?.token === ed.token;
-        }
-      });
-      return;
-    }
-    setEditing(null);
-    lost(ed, reason);
+    setEditing({ ...ed, busy: false, error: reason });
+    const col = grid.findIndex((c) => c?.key === ed.column);
+    const field = {
+      focus: () => {
+        const input = rowsApi.current?.reveal(ed.entryId)?.querySelector<HTMLElement>(`:scope > [data-col="${col}"] [data-editor]`);
+        if (input) input.focus();
+        else focusCell(ed.entryId, col);
+      },
+      get isConnected() {
+        return live.current && editingRef.current?.token === ed.token;
+      }
+    };
+    // Said to a save or leave of the project running now; kept for one started later, which returns here.
+    if (isSettling()) reportRefused(reason, draftKey, field);
+    retainRefused(draftKey, reason, field);
   };
   const cancel = () => {
     const ed = editingRef.current;
