@@ -857,7 +857,7 @@ export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; 
   const adopted = raw.adopted as Partial<ThemePack> | undefined;
   const sections = raw.kept === undefined ? [] : Array.isArray(raw.kept) ? (raw.kept as unknown[]) : [null];
   const ids = new Set(themes.map((t) => (t as Partial<ThemePack> | null | undefined)?.id));
-  // A release kept for the project: of one of the file's themes, by its release version and manifest digest.
+  // A release kept for the project, by its release version and manifest digest: the one it adopted is its own theme's.
   const release = (t: unknown, ofTheme: (id: unknown) => boolean) => {
     const p = t as Partial<ThemePack> | null | undefined;
     return (
@@ -869,7 +869,7 @@ export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; 
     themes.some(damaged) ||
     ids.size !== themes.length ||
     (adopted !== undefined && !release(adopted, (id) => id === themes[0]!.id)) ||
-    !sections.every((t) => release(t, (id) => ids.has(id as string))) ||
+    !sections.every((t) => release(t, () => true)) ||
     new Set(kept.map((t) => `${t.id}\n${t.digest}`)).size !== kept.length
   )
     throw new SyncCliError(
