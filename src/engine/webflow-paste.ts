@@ -6,15 +6,22 @@
  * can say what it left out. The payload is checked whole before anything is made: every child it names must be one
  * of its nodes, held by one parent only, with no loops and no deeper nesting than a page could hold.
  *
+ * Each element keeps the base styles of its class that Builder has controls for (#5389, engine/webflow-styles), and an
+ * image, or a container's background picture, is kept by its address: the paste brings those pictures into Assets
+ * first, through the checks any picture from the web has, and places each by the asset it became (`placeWebflowImages`).
+ *
  * Pure: reading and planning only. Insert commits the operations as one change (lib/webflow-paste), and the canvas
- * paste (#5387) and the style and image mapping (#5389) build on the same reading.
+ * paste (#5387) builds on the same reading.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState, StyleValue } from '@shared/types';
+import type { BackgroundImageLayer, ProjectState, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
 import { insertOps, type InsertAt } from '@shared/insert-at';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { declaredTokens } from '@engine/tokens';
 import { insertsInList } from '@engine/semantic-tags';
+import { checkedStyleValue } from '@engine/apply-nodes';
+import { stylesFor, webflowLook, type WebflowBackground, type WebflowLook, type WebflowStyleKind } from '@engine/webflow-styles';
 
 /** What Designer's clipboard payload names itself. */
 export const WEBFLOW_TYPE = '@webflow/XscpData';
@@ -34,11 +41,26 @@ export const WEBFLOW_LIMITS = {
   name: 60
 } as const;
 
-/** What a converted section holds: containers (a Stack, a Row, or a list or list item) with headings and paragraphs. */
+/** The base styles of an element's class that its kind takes, by Builder style ID (engine/webflow-styles). */
+type Styled = { styles?: Record<string, StyleValue> };
+
+/**
+ * What a converted section holds: containers (a Stack, a Row, or a list or list item) with headings, paragraphs and
+ * images, each with its class's styles. An image, and a container's background picture, name their picture by its
+ * address until the paste has it in Assets, and by its asset after (`placeWebflowImages`).
+ */
 export type WebflowBlock =
-  | { kind: 'container'; primitive: 'stack' | 'row'; tag?: 'ul' | 'ol' | 'li'; name?: string; children: WebflowBlock[] }
-  | { kind: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string; name?: string }
-  | { kind: 'paragraph'; text: string; tag?: 'blockquote'; name?: string };
+  | ({
+      kind: 'container';
+      primitive: 'stack' | 'row';
+      tag?: 'ul' | 'ol' | 'li';
+      name?: string;
+      children: WebflowBlock[];
+      background?: WebflowBackground & { assetId?: string };
+    } & Styled)
+  | ({ kind: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string; name?: string } & Styled)
+  | ({ kind: 'paragraph'; text: string; tag?: 'blockquote'; name?: string } & Styled)
+  | ({ kind: 'image'; url: string; alt: string; decorative?: true; name?: string; assetId?: string } & Styled);
 
 /** What was left out, by what the author would call it. */
 export type WebflowSkip = 'embed' | 'symbol' | 'interaction' | 'image' | 'link' | 'form' | 'other';
@@ -75,6 +97,9 @@ const EMBEDS = new Set([
   'Rive'
 ]);
 const IMAGES = new Set(['Image']);
+/** The alt text Designer writes for an image marked decorative, and for one that takes its asset's description. */
+const DECORATIVE = '__wf_reserved_decorative';
+const RESERVED = /^__wf_reserved_/;
 const LINKS = new Set(['LinkBlock', 'Link', 'NavbarLink', 'DropdownLink']);
 /** Rich text's inline elements, which Designer keeps by tag with no type. */
 const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'a', 'sup', 'sub', 'code', 'u', 's', 'small', 'mark', 'br']);
@@ -162,11 +187,44 @@ export function readWebflow(input: unknown): WebflowReading {
   }
   if (depthOf.size !== nodes.size || !roots.length) return broken;
 
-  // Class names by style ID, for naming the containers in Layers as they were in Webflow.
+  // Class names by style ID, for naming the containers in Layers as they were in Webflow, and the base classes' styles.
   const classNames = new Map<string, string>();
+  const baseStyles = new Map<string, string>();
   if (Array.isArray(payload.styles))
-    for (const s of payload.styles)
-      if (isObj(s) && typeof s._id === 'string' && typeof s.name === 'string' && s.name.trim()) classNames.set(s._id, s.name.trim());
+    for (const s of payload.styles) {
+      if (!isObj(s) || typeof s._id !== 'string') continue;
+      if (typeof s.name === 'string' && s.name.trim()) classNames.set(s._id, s.name.trim());
+      // A combo class (`comb: "&"`) adds to the class before it, which stays out of scope: only a base class styles.
+      if (typeof s.styleLess === 'string' && (s.comb === undefined || s.comb === '')) baseStyles.set(s._id, s.styleLess);
+    }
+  // The site's pictures by asset ID: their addresses, for an image or background that names its picture by asset.
+  const assetUrls = new Map<string, string>();
+  if (Array.isArray(payload.assets))
+    for (const a of payload.assets)
+      if (isObj(a) && typeof a._id === 'string' && typeof a.cdnUrl === 'string' && /^https?:\/\//i.test(a.cdnUrl.trim()))
+        assetUrls.set(a._id, a.cdnUrl.trim());
+  const looks = new Map<string, WebflowLook>();
+  /** The styles of `n`'s base class (the first of its classes that is one) that a node of `kind` takes. */
+  const lookOf = (n: RawNode): WebflowLook | undefined => {
+    const id = Array.isArray(n.classes) ? n.classes.find((c): c is string => typeof c === 'string' && baseStyles.has(c)) : undefined;
+    if (id === undefined) return undefined;
+    if (!looks.has(id)) looks.set(id, webflowLook(baseStyles.get(id)!, (asset) => assetUrls.get(asset)));
+    return looks.get(id);
+  };
+  const styled = (n: RawNode, kind: WebflowStyleKind): Styled => {
+    const look = lookOf(n);
+    const styles = look ? stylesFor(kind, look.styles) : {};
+    return Object.keys(styles).length ? { styles } : {};
+  };
+  /** An Image's picture: the address it shows, or its asset's, by the asset ID Designer gives it. */
+  const imageUrl = (n: RawNode): string | undefined => {
+    const data = isObj(n.data) ? n.data : {};
+    const attr = isObj(data.attr) ? data.attr : {};
+    const src = typeof attr.src === 'string' ? attr.src.trim() : '';
+    if (/^https?:\/\//i.test(src)) return src;
+    const img = isObj(data.img) ? data.img : {};
+    return typeof img.id === 'string' ? assetUrls.get(img.id) : undefined;
+  };
   const nameOf = (n: RawNode): string | undefined => {
     const first = Array.isArray(n.classes) ? n.classes.find((c) => typeof c === 'string' && classNames.has(c)) : undefined;
     const name = typeof first === 'string' ? classNames.get(first) : undefined;
@@ -221,11 +279,26 @@ export function readWebflow(input: unknown): WebflowReading {
   const heading = (n: RawNode): WebflowBlock | null => {
     const text = shown(raw(n));
     const level = Number(/^h([1-6])$/.exec(tagOf(n))?.[1] ?? 2) as 1 | 2 | 3 | 4 | 5 | 6;
-    return text ? { kind: 'heading', level, text, ...named(n) } : null;
+    return text ? { kind: 'heading', level, text, ...named(n), ...styled(n, 'text') } : null;
   };
   const paragraph = (n: RawNode, quote = false): WebflowBlock | null => {
     const text = shown(raw(n));
-    return text ? { kind: 'paragraph', text, ...(quote ? { tag: 'blockquote' as const } : {}), ...named(n) } : null;
+    return text ? { kind: 'paragraph', text, ...(quote ? { tag: 'blockquote' as const } : {}), ...named(n), ...styled(n, 'text') } : null;
+  };
+  /** An Image, by its picture's address and its alt text; left out (counted) when it names no picture on the web. */
+  const image = (n: RawNode): WebflowBlock | null => {
+    const url = imageUrl(n);
+    if (!url) return (void skip('image'), null);
+    const attr = isObj(n.data) && isObj(n.data.attr) ? n.data.attr : {};
+    const said = typeof attr.alt === 'string' ? oneLine(attr.alt) : '';
+    // Alt text longer than an image's can be is left for the author to write again, rather than cut short.
+    const alt = RESERVED.test(said) || said.length > TEXT_LIMITS.imageAlt ? '' : said;
+    return { kind: 'image', url, alt, ...(said === DECORATIVE ? { decorative: true as const } : {}), ...named(n), ...styled(n, 'image') };
+  };
+  /** A container's styles and background picture, from its class. */
+  const boxed = (n: RawNode) => {
+    const background = lookOf(n)?.background;
+    return { ...styled(n, 'element'), ...(background ? { background } : {}) };
   };
   /** A list's items: its own list items as they are, anything else in an item of its own, as a list holds only items. */
   const items = (n: RawNode): WebflowBlock[] =>
@@ -235,7 +308,7 @@ export function readWebflow(input: unknown): WebflowReading {
         const inside = blocksIn(m);
         // Kept empty when it was empty in Webflow; not when all it held was left out.
         return inside.length || !kids(m).length
-          ? [{ kind: 'container', primitive: 'stack', tag: 'li', ...named(m), children: inside }]
+          ? [{ kind: 'container', primitive: 'stack', tag: 'li', ...named(m), ...boxed(m), children: inside }]
           : [];
       }
       const b = isText(m) || inline(m) ? (paragraphOf([id]) ?? null) : block(m);
@@ -280,16 +353,17 @@ export function readWebflow(input: unknown): WebflowReading {
     if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
     if (t === 'Paragraph' || tag === 'p') return paragraph(n);
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
+    if (IMAGES.has(t) || tag === 'img') return image(n);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
       const list = items(n);
       return list.length || !kids(n).length
-        ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), children: list }
+        ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), ...boxed(n), children: list }
         : null;
     }
     if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
       const children = blocksIn(n);
       if (!children.length && kids(n).length) return null;
-      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), children };
+      return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...boxed(n), children };
     }
     return (void skip(reason(n)), null);
   };
@@ -311,7 +385,7 @@ export function readWebflow(input: unknown): WebflowReading {
   if (!blocks.length) {
     const left = skippedText(skipped);
     return refuse(
-      `Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across.${left ? ` ${left}` : ''}`
+      `Nothing in the copied Webflow content can be added: only containers, headings, paragraphs and images come across.${left ? ` ${left}` : ''}`
     );
   }
   const made = blocks.reduce((sum, b) => sum + count(b), 0);
@@ -324,11 +398,66 @@ export function readWebflow(input: unknown): WebflowReading {
 
 /** How many Builder elements `b` makes, itself and everything inside it. */
 const count = (b: WebflowBlock): number => 1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + count(c), 0) : 0);
-/** How many operations `b` takes to insert: one each, and one more for each tag or Layers name it carries. */
+/**
+ * How many operations `b` takes to insert: one each, one more for each tag or Layers name it carries, and one more for
+ * an image's picture. Its styles go in with it.
+ */
 const operations = (b: WebflowBlock): number =>
-  1 + (tagOps(b) ? 1 : 0) + (b.name ? 1 : 0) + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
+  1 +
+  (tagOps(b) ? 1 : 0) +
+  (b.name ? 1 : 0) +
+  (b.kind === 'image' ? 1 : 0) +
+  (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
 /** The tag a block's node takes beyond how its kind starts: a heading of another level than h2, a list, a quote. */
-const tagOps = (b: WebflowBlock): string | undefined => (b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.tag);
+const tagOps = (b: WebflowBlock): string | undefined =>
+  b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.kind === 'image' ? undefined : b.tag;
+
+/** Every picture `blocks` show, images and backgrounds, by address: each once, in the order they come. */
+export function webflowImages(blocks: WebflowBlock[]): string[] {
+  const out = new Set<string>();
+  const walk = (b: WebflowBlock) => {
+    if (b.kind === 'image') out.add(b.url);
+    if (b.kind !== 'container') return;
+    if (b.background) out.add(b.background.url);
+    b.children.forEach(walk);
+  };
+  blocks.forEach(walk);
+  return [...out];
+}
+
+/**
+ * `blocks` with each picture named by the asset `assetOf` says its address became, and how many pictures had none: an
+ * image without one is left out, with a container that held nothing else, and a background without one is dropped
+ * from its container, which keeps its colour and the rest of its styles. A container empty in Webflow stays.
+ */
+export function placeWebflowImages(
+  blocks: WebflowBlock[],
+  assetOf: (url: string) => string | undefined
+): { blocks: WebflowBlock[]; missing: number } {
+  let missing = 0;
+  const place = (b: WebflowBlock): WebflowBlock | null => {
+    if (b.kind === 'image') {
+      const assetId = assetOf(b.url);
+      if (!assetId) return (missing++, null);
+      return { ...b, assetId };
+    }
+    if (b.kind !== 'container') return b;
+    const children = b.children.flatMap((c) => {
+      const p = place(c);
+      return p ? [p] : [];
+    });
+    if (b.children.length && !children.length) return null;
+    const { background, ...rest } = b;
+    const assetId = background && assetOf(background.url);
+    if (background && !assetId) missing++;
+    return { ...rest, children, ...(background && assetId ? { background: { ...background, assetId } } : {}) };
+  };
+  const out = blocks.flatMap((b) => {
+    const p = place(b);
+    return p ? [p] : [];
+  });
+  return { blocks: out, missing };
+}
 
 const SKIP_WORDS: Record<WebflowSkip, [string, string]> = {
   embed: ['embed', 'embeds'],
@@ -358,7 +487,10 @@ const HEADING_STYLE: Record<number, string> = { 1: 'text.h1', 3: 'text.h3', 4: '
  * that is all there is, else a Stack holding them, so a paste is always one container to select, move or undo, placed
  * and checked against where it goes as a Stack is (a lone heading among them too). On a page's top level it goes
  * into a new Section, as anything Insert places there does (insertOps). A heading starts in its level's text style
- * when `state` declares that style, and in the heading's own otherwise.
+ * when `state` declares that style, and in the heading's own otherwise. Each element starts with its class's styles
+ * (part of how it starts, so they read as its own and change like any other), each one `state` would refuse left
+ * out; an image shows the library image `placeWebflowImages` named, and one without a picture in the library is left
+ * out, as is a background picture.
  */
 export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlock[], rootId: string = newId('n')): EditOperation[] {
   let root: WebflowBlock =
@@ -373,21 +505,61 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
       .filter((t) => t.group === 'text')
       .map((t) => t.id)
   );
-  const start = (b: WebflowBlock) => {
-    if (b.kind === 'container') return { primitive: b.primitive };
-    if (b.kind === 'paragraph') return { primitive: 'paragraph' as const, text: b.text };
-    const style = Object.hasOwn(HEADING_STYLE, b.level) ? HEADING_STYLE[b.level] : undefined;
-    return {
-      primitive: 'heading' as const,
-      text: b.text,
-      ...(style && declared.has(style) ? { startStyles: { base: { textStyle: { token: style } as StyleValue } } } : {})
-    };
+  /** Styles as the project takes them, each checked as the Inspector's are: one it would refuse is left out. */
+  const checked = (styles: Record<string, StyleValue>): Record<string, StyleValue> => {
+    const out: Record<string, StyleValue> = {};
+    for (const [prop, value] of Object.entries(styles)) {
+      try {
+        out[prop] = checkedStyleValue(state, prop, value);
+      } catch {
+        // Not one this project takes (a colour it can't read, say): the element comes without it.
+      }
+    }
+    return out;
   };
-  /** The tag and Layers name a block's node takes beyond how its kind starts. */
+  /** A library image by `assetId`, which a picture is shown by. */
+  const isImage = (assetId: string | undefined): assetId is string =>
+    !!assetId && Object.hasOwn(state.assets.assets, assetId) && state.assets.assets[assetId].kind === 'image';
+  /** A container's background picture as its one layer, once the picture is in the library. */
+  const layerOf = (b: Extract<WebflowBlock, { kind: 'container' }>): Record<string, StyleValue> => {
+    const bg = b.background;
+    if (!bg || !isImage(bg.assetId)) return {};
+    const layer: BackgroundImageLayer = {
+      type: 'image',
+      assetId: bg.assetId,
+      ...(bg.size ? { size: bg.size } : {}),
+      ...(bg.repeat ? { repeat: bg.repeat } : {}),
+      ...(bg.position ? { position: bg.position } : {})
+    };
+    return { backgroundImage: { layers: [layer] } };
+  };
+  /** How a block's node starts: its kind, its text, and its styles (a heading's level's text style first). */
+  const start = (b: WebflowBlock) => {
+    const own = b.kind === 'container' ? { ...b.styles, ...layerOf(b) } : { ...b.styles };
+    const level = b.kind === 'heading' && Object.hasOwn(HEADING_STYLE, b.level) ? HEADING_STYLE[b.level] : undefined;
+    const base = checked({ ...(level && declared.has(level) ? { textStyle: { token: level } } : {}), ...own });
+    const startStyles = Object.keys(base).length ? { startStyles: { base } } : {};
+    if (b.kind === 'container') return { primitive: b.primitive, ...startStyles };
+    if (b.kind === 'paragraph') return { primitive: 'paragraph' as const, text: b.text, ...startStyles };
+    if (b.kind === 'image') return { primitive: 'image' as const, ...startStyles };
+    return { primitive: 'heading' as const, text: b.text, ...startStyles };
+  };
+  /** The tag, picture and Layers name a block's node takes beyond how its kind starts. */
   const finish = (b: WebflowBlock, id: string): EditOperation[] => {
     const tag = tagOps(b);
     return [
       ...(tag ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'tag' as const, value: tag }] : []),
+      ...(b.kind === 'image'
+        ? [
+            {
+              type: 'node.setContent' as const,
+              owner,
+              nodeId: id,
+              field: 'image' as const,
+              value: { assetId: b.assetId!, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }
+            }
+          ]
+        : []),
       ...(b.name ? [{ type: 'node.rename' as const, owner, nodeId: id, name: b.name }] : [])
     ];
   };
@@ -395,6 +567,8 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
     b.kind !== 'container'
       ? []
       : b.children.flatMap((c) => {
+          // An image whose picture isn't in the library (not brought in, or gone since) is left out.
+          if (c.kind === 'image' && !isImage(c.assetId)) return [];
           const cid = newId('n');
           return [{ type: 'node.insert' as const, newNodeId: cid, owner, parentId: id, ...start(c) }, ...finish(c, cid), ...inside(c, cid)];
         });

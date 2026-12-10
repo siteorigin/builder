@@ -5,7 +5,16 @@
 import { dialog } from 'electron';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { basename, isAbsolute, join, relative } from 'node:path';
-import type { DescriberRoute, FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
+import type {
+  DescriberRoute,
+  FontFileData,
+  ImportAssetsResult,
+  ImportChoices,
+  ImportReview,
+  ImportReviewRow,
+  SavedAltReview,
+  WebCopyPlan
+} from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
@@ -137,6 +146,9 @@ const KIND_NOUN: Record<AssetRecord['kind'], string> = {
   video: 'a video',
   audio: 'a recording'
 };
+
+/** An import's answer, with the operations an AI run's font family made, for that run (library.ts). */
+export type ImportAssetsAnswer = ImportAssetsResult & { ops?: EditOperation[] };
 
 /** The open project's assets and the writes into its folder. */
 export class AssetCoordinator {
@@ -453,7 +465,7 @@ export class AssetCoordinator {
     choices?: ImportChoices,
     library?: LibraryImport,
     stock?: StockImport
-  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+  ): Promise<ImportAssetsAnswer> {
     const s = this.context.session;
     if (!s) return { ok: false, assetIds: [] };
     if (library && library.session !== s)
@@ -507,7 +519,7 @@ export class AssetCoordinator {
     library?: LibraryImport,
     stock?: StockImport,
     preview?: string
-  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+  ): Promise<ImportAssetsAnswer> {
     // A switch for automatic alt text that can't take pictures now asks again, for the imports after this one (#4269).
     if (this.autoAlt && !this.autoAlt.accepting()) void this.autoAlt.refresh().catch(() => undefined);
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
@@ -518,17 +530,12 @@ export class AssetCoordinator {
       try {
         const { answer, rest } = await s.withImport(
           async (): Promise<{
-            answer: {
-              ok: boolean;
-              assetIds: string[];
-              restoredAssetIds?: string[];
-              message?: string;
-              note?: string;
-              ops?: EditOperation[];
-            };
+            answer: ImportAssetsAnswer;
             rest?: Promise<void>;
           }> => {
             const ids: string[] = [];
+            // Each file that arrived and the record it is, a match of one already here included (#5389).
+            const files: Array<{ path: string; assetId: string }> = [];
             // Fonts already in the library whose missing file this import put back (#1425).
             const restored: string[] = [];
             const errors: string[] = refused
@@ -601,6 +608,7 @@ export class AssetCoordinator {
               }
               const { record, existing, restored: back, font, note } = o;
               const name = originalNameOf(picked[i]);
+              files.push({ path: picked[i], assetId: record.id });
               if (back && !restored.includes(record.id)) restored.push(record.id);
               const same = matched.get(record.id);
               if (same) same.names.push(name);
@@ -724,6 +732,7 @@ export class AssetCoordinator {
             const answer = {
               ok: errors.length === 0,
               assetIds: ids,
+              files,
               ...(restored.length ? { restoredAssetIds: restored } : {}),
               message: errors.join(' ') || undefined,
               ...(notes.length ? { note: notes.join(' ') } : {})
