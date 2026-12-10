@@ -210,6 +210,7 @@ import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from 
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
 import {
+  claimWriterPane,
   closeOpenEntry,
   contentChoiceCount,
   importIntoSite,
@@ -217,6 +218,7 @@ import {
   openCollectionList,
   openLayout,
   openSeoView,
+  ownsWriterPane,
   setMode,
   showContentIndex
 } from '../lib/actions';
@@ -2288,6 +2290,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const key = getState().snapshot?.workspaceKey;
     const from = document.activeElement;
     const away = putAway.current;
+    const claim = claimWriterPane();
     // The preview shows what is saved: text that could not be saved stays in view with its note. A guest's published
     // post saves nothing, so it previews as it is, for a note on it (#4323), whatever was typed before it was published.
     if (!guestReadsPost(getState(), post) && !(await saveAll()))
@@ -2301,6 +2304,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       now.post?.collectionId !== post.collectionId ||
       now.post?.entryId !== post.entryId ||
       putAway.current !== away ||
+      // Add a collection asked for since: the later click wins.
+      !ownsWriterPane(claim) ||
       now.workspace !== 'posts' ||
       now.postView !== 'write'
     )

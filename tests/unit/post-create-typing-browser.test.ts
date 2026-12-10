@@ -71,6 +71,7 @@ const ENTRY = [
   '  open: () => { const p = useStore.getState().post; return p && useStore.getState().snapshot.state.collections[p.collectionId].entries[p.entryId]?.title; },',
   '  contentCollection: () => useStore.getState().contentCollection,',
   '  contentIndex: () => useStore.getState().contentIndex,',
+  '  view: () => useStore.getState().postView,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The control with focus, by its name: its own label, or the label it is under.
   '  focused: () => { const a = document.activeElement; return a === document.body ? "body" : a?.getAttribute("aria-label") ?? a?.labels?.[0]?.textContent ?? a?.className ?? null; },',
@@ -680,6 +681,25 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await so('set', { leftTab: 'posts' });
     await text.waitFor();
     expect(await page.locator('#writer [role="group"][aria-label="Add a collection"]').count()).toBe(0);
+  });
+
+  it('lets Add a collection, clicked after Preview while the entry saves, win over it (#5231)', async () => {
+    await mountBlog();
+    const text = page.locator('#writer .post-body p').first();
+    await text.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Later words.');
+    await so('set', { contentIndex: true });
+    await set('hold', 'entry.update');
+    await page.locator('#writer .post-preview-btn').click();
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    await page.locator('#panel .posts-head-add').click();
+    await so('release');
+    // The later click takes the writer's pane: the chooser shows, and the preview never starts.
+    await page.locator('#writer [role="group"][aria-label="Add a collection"]').waitFor();
+    expect(await so<string>('view')).toBe('write');
+    expect(await open()).toBeNull();
+    expect((await bodies())['Post 1']).toBe('The first post. Later words.');
   });
 
   it('keeps an entry open at Content, and Add a collection closed, while its text cannot be saved (#5231)', async () => {

@@ -150,6 +150,7 @@ import {
   importIntoSite,
   askAiAbout,
   askAiAboutComponent,
+  claimWriterPane,
   closeDesignVariations,
   closeOpenEntry,
   deleteLayers,
@@ -159,6 +160,7 @@ import {
   noteContentChoice,
   openComponentStudio,
   openPost,
+  ownsWriterPane,
   openSeoView,
   openSiteStyles,
   planLayers,
@@ -1497,6 +1499,7 @@ export function Editor() {
         // The writer stays until what it holds is saved: text that could not be stays in view, with its note. A guest's
         // published post saves nothing: it previews as it is, for a note on it (#4323).
         const asked = s.post;
+        const claim = claimWriterPane();
         const request = (pending = { askedIn: s.snapshot?.workspaceKey });
         void (guestReadsPost(s, asked) ? Promise.resolve(true) : saveOpenPost()).then((saved) => {
           // Ended meanwhile: whatever the author did since is theirs.
@@ -1504,6 +1507,8 @@ export function Editor() {
           pending = null;
           const now = getState();
           if (now.mode !== 'preview' || now.workspace !== 'posts' || now.postView !== 'write') return;
+          // Content's Add collection asked for since: the later click wins, and the preview does not start.
+          if (!ownsWriterPane(claim)) return setMode('edit');
           // Another post opened while this one saved: the preview was this one's, and the other's text may not be saved.
           if (now.post?.collectionId !== asked.collectionId || now.post?.entryId !== asked.entryId) return setMode('edit');
           if (!saved) {

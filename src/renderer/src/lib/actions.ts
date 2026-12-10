@@ -3301,6 +3301,13 @@ export const contentChoiceCount = () => contentChoices;
 /** Content's Add collection openings, numbered: a collection made from one that has since closed changes nothing. */
 let addOpenings = 0;
 /**
+ * What takes the writer's pane once the open entry is saved (the preview, from the toolbar or the writer, and Add a
+ * collection), numbered as asked for: of two waiting on one save, the later click wins, whichever save lands first.
+ */
+let paneRequests = 0;
+export const claimWriterPane = () => ++paneRequests;
+export const ownsWriterPane = (claim: number) => claim === paneRequests;
+/**
  * Open or close Add a collection from the Content level's head (#5231). It takes the writer's wide pane, so an entry
  * left open beside the level is saved and let go first, as choosing a collection there does; it stays open, and the
  * chooser closed, when it could not be saved.
@@ -3312,15 +3319,16 @@ export async function toggleAddCollection(): Promise<void> {
   if (start.postOpening) return void toast(OPENING_NOW, 'info');
   noteContentChoice();
   const choice = contentChoiceCount();
+  const claim = claimWriterPane();
   const open = start.post;
   if (open) {
     const saved = (await saveOpenPost()) && (await flushOpenPost());
     // Something else chosen or shown meanwhile (another entry, the preview, another workspace or project, a dialog), or
-    // the author back at the entry's text: that stands, and the entry stays open. Of two waiting on this save (Preview,
-    // say), the first to land wins.
+    // the author back at the entry's text: that stands, and the entry stays open. So does the preview asked for since.
     const s = getState();
     const writing = document.activeElement?.closest?.('.post-writer');
     if (
+      !ownsWriterPane(claim) ||
       choice !== contentChoiceCount() ||
       s.snapshot?.workspaceKey !== start.snapshot?.workspaceKey ||
       s.post !== open ||
