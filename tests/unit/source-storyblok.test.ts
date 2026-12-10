@@ -110,9 +110,9 @@ describe('a Storyblok source read page by page', () => {
       mapping: {
         excerpt: 'content.summary',
         featuredImageUrl: 'content.hero',
-        values: { thumb: 'content.thumb' }
+        values: { thumb: 'content.thumb', leaf: 'content.thumb.filename' }
       },
-      fields: { thumb: 'image' }
+      fields: { thumb: 'image', leaf: 'image' }
     });
     expect(reply).toMatchObject({ ok: true });
     if (!reply.ok) return;
@@ -163,7 +163,7 @@ describe('a Storyblok read whose pages disagree', () => {
   };
 
   it('fails with no total header, or one that is not a whole number', async () => {
-    for (const total of [undefined, '', '-1', '1.5', '1e3', '3, 3'])
+    for (const total of [undefined, '', '-1', '+3', '1.5', '1e3', '3, 3'])
       await failing(
         (url) => {
           const r = pages(3)(url);
@@ -178,7 +178,7 @@ describe('a Storyblok read whose pages disagree', () => {
   it('fails when a later page gives another total, either way, or none', async () => {
     for (const [at, later, code] of [
       ['2', '150', 'failed'],
-      ['3', '250', 'failed'],
+      ['3', '350', 'failed'],
       ['2', 'x', 'invalid']
     ] as const)
       await failing(

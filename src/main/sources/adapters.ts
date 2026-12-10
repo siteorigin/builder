@@ -742,6 +742,19 @@ function sameStoryblokAsk(asked: URL, read: string): boolean {
   return keys(asked).every((k) => JSON.stringify(got.searchParams.getAll(k)) === JSON.stringify(asked.searchParams.getAll(k)));
 }
 
+/**
+ * A story with each asset field that has no file chosen (`{ fieldtype: "asset", filename: "" }`) given no filename at all
+ * (null): a mapping to the asset or to its `filename` then reads no picture, as a detail with none, never a blank address.
+ */
+function storyblokAssets(v: unknown, depth = 0): unknown {
+  if (depth > 32 || !v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => storyblokAssets(x, depth + 1));
+  // Own keys whatever they are named: a "__proto__" in the reply stays one of the story's details.
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, storyblokAssets(x, depth + 1)]));
+  if (out.fieldtype === 'asset' && typeof out.filename === 'string' && !out.filename.trim()) out.filename = null;
+  return out;
+}
+
 /** A whole number a Storyblok reply gives, or null: digits and nothing else, as a header or a JSON number. */
 function storyblokCount(v: unknown): number | null {
   const n = typeof v === 'string' ? (/^\s*\d{1,15}\s*$/.test(v) ? Number(v) : NaN) : v;
@@ -813,7 +826,10 @@ const storyblok: SourceAdapter = {
         if (seen.has(uuid)) throw new AdapterError('failed', 'Storyblok’s stories changed while they were read. Sync again');
         seen.add(uuid);
       }
-      gather(out, stories);
+      gather(
+        out,
+        stories.map((s) => storyblokAssets(s))
+      );
       if (out.length >= total) return out;
     }
   }
