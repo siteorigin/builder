@@ -485,22 +485,39 @@ describe('a preview’s calls to the project', () => {
     expect(viewAs.viewAsUnavailable({ ...s, destinationRun: publishing('/Users/ana/Sites/other#1') })).toBeNull();
     expect(viewAs.viewAsUnavailable({ ...s, hostingRun: { ...publishing(KEY), busy: false } })).toBeNull();
     expect(viewAs.viewAsUnavailable({ ...s, destinationRun: { ...publishing(KEY), busy: false } })).toBeNull();
+    // One finished never hides the other under way.
+    expect(viewAs.viewAsUnavailable({ ...s, hostingRun: { ...publishing(KEY), busy: false }, destinationRun: publishing(KEY) })).toMatch(
+      /under way/
+    );
   });
 
   it('gives the author their own editor back when an AI edit they asked for starts under the preview', async () => {
-    await viewAs.setViewAs('copy-editor');
-    const author = authorSnapshot(getState().snapshot)!;
-    // One that waited its turn in main, or was found under way after the window reloaded.
-    setState({ snapshot: viewedSnapshot({ ...author, aiBusy: true } as ProjectSnapshot, getState().viewAs) });
-    viewAs.settleViewAs(getState());
-    viewAs.settleViewAs(getState());
-    // A role chosen meanwhile, the one shown too, never keeps the preview up under the AI.
+    /** The preview on, then an AI edit starting under it: one that waited its turn in main, or found after a reload. */
+    const startUnder = async () => {
+      await viewAs.setViewAs('copy-editor');
+      const author = authorSnapshot(getState().snapshot)!;
+      setState({ snapshot: viewedSnapshot({ ...author, aiBusy: true } as ProjectSnapshot, getState().viewAs) });
+      viewAs.settleViewAs(getState());
+      viewAs.settleViewAs(getState());
+    };
+    await startUnder();
+    // A role chosen meanwhile, the one shown or another, never keeps the preview up under the AI.
     expect(await viewAs.setViewAs('copy-editor')).toBe(false);
+    expect(await viewAs.setViewAs('content')).toBe(false);
     await vi.waitFor(() => expect(viewAs.viewAsRole(getState())).toBeNull());
     expect((getState().toasts as { text: string }[]).at(-1)?.text).toMatch(/The AI started on your request/);
     expect(getState().snapshot?.aiBusy).toBe(true);
     // Nothing changes in the author's own editor.
     viewAs.settleViewAs(getState());
+    expect(viewAs.viewAsRole(getState())).toBeNull();
+    // Nor, while the AI makes changes under a preview, is any role chosen, before that exit starts or after another
+    // way back has overtaken it: only the way back goes.
+    setState({ snapshot: snapshot() });
+    await viewAs.setViewAs('copy-editor');
+    setState({ snapshot: viewedSnapshot({ ...authorSnapshot(getState().snapshot)!, aiBusy: true } as ProjectSnapshot, getState().viewAs) });
+    const back = viewAs.setViewAs(null);
+    expect(await viewAs.setViewAs('copy-editor')).toBe(false);
+    expect(await back).toBe(true);
     expect(viewAs.viewAsRole(getState())).toBeNull();
   });
 
@@ -510,6 +527,7 @@ describe('a preview’s calls to the project', () => {
     });
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue() })).toMatch(/under way/);
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('You stopped the request before it.') })).toBeNull();
+    expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: queue('Waiting for you in another conversation.') })).toBeNull();
     // An empty one sends nothing, and another opening's never sends into this one.
     expect(viewAs.viewAsUnavailable({ ...getState(), chatQueue: { c1: { ...queue().c1, items: [] } } })).toBeNull();
     expect(

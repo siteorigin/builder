@@ -101,8 +101,9 @@ let switches = 0;
  * dropped.
  */
 export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
-  // An AI edit ending the preview (settleViewAs) goes first: no role chosen meanwhile overtakes it.
-  if (role && endingFor) return false;
+  // An AI edit ending the preview (settleViewAs) goes first: no role chosen meanwhile, or while the AI makes changes,
+  // overtakes it or an exit asked for since.
+  if (role && (endingFor || authorSnapshot(getState().snapshot)?.aiBusy)) return false;
   // Every other choice overtakes one still settling, the role already shown too.
   const switching = ++switches;
   const first = getState();
