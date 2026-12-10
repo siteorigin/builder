@@ -319,16 +319,19 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
           </p>
         </Section>
       )}
-      <button className="insp-goto" onClick={() => openSiteStyles()}>
-        <span className="insp-kind local" aria-hidden="true">
-          <Palette />
-        </span>
-        <span className="grow">
-          <strong>Site styles</strong>
-          <span>Colors, fonts and spacing</span>
-        </span>
-        <ChevronRight aria-hidden="true" className="chev" />
-      </button>
+      {/* Content mode leaves Site styles closed: nothing offers the way there. */}
+      {!content && (
+        <button className="insp-goto" onClick={() => openSiteStyles()}>
+          <span className="insp-kind local" aria-hidden="true">
+            <Palette />
+          </span>
+          <span className="grow">
+            <strong>Site styles</strong>
+            <span>Colors, fonts and spacing</span>
+          </span>
+          <ChevronRight aria-hidden="true" className="chev" />
+        </button>
+      )}
     </div>
   );
 }

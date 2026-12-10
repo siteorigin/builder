@@ -339,10 +339,13 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       // A form with a title typed goes as Content mode comes on: the page could never be added.
       await addButton(page).click();
       await page.getByRole('textbox', { name: 'New page title' }).fill('Journal');
+      // So does a drag under way: dropping it afterwards moves nothing.
+      await startDrag(page, third);
       await page.evaluate(
         "window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }))"
       );
       await form(page).waitFor({ state: 'detached' });
+      await page.locator('.page-row.dragging').waitFor({ state: 'detached' });
       expect(await addButton(page).count()).toBe(0);
       const labels = await menuItems(page, second);
       expect(offered(labels)).toEqual(['Edit with AI', 'Rename']);
@@ -360,7 +363,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await row(page, third).click({ modifiers: [MOD as 'Meta' | 'Control'] });
       await frames(page);
       expect(await page.locator('.pages-list[aria-multiselectable="true"]').count()).toBe(0);
-      // Moving by keyboard changes nothing, and no row can be dragged.
+      // Moving by keyboard or by the drag started before changes nothing.
       await row(page, third).press(`${MOD}+Shift+ArrowUp`);
       await drag(page, third, second);
       await frames(page);

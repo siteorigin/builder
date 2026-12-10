@@ -324,6 +324,13 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await show(s);
     await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());
     await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+    // Style still shows, read-only, so the header still goes there (#5243).
+    expect(
+      await page
+        .locator('#dock-panel-inspect .insp-head')
+        .getByRole('button', { name: /^Style/ })
+        .count()
+    ).toBe(1);
     expect(
       await page
         .locator('#dock-panel-inspect .insp-head')

@@ -639,9 +639,12 @@ export function PagesPanel() {
     if (arrange || !adding || (!locked && title.trim())) return;
     const focusWasIn = !!formRef.current?.contains(document.activeElement);
     closeForm();
-    // Focus goes back to the list rather than to nothing.
-    if (focusWasIn) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
-  }, [arrange, adding]);
+    // Focus goes back to the list rather than to nothing, or to the find when it shows no page.
+    if (focusWasIn)
+      requestAnimationFrame(() =>
+        (listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? findInput.current)?.focus()
+      );
+  }, [arrange, locked, adding]);
   // A drag under way is over: editing coming back before the drop must not bring it back to life.
   useEffect(() => {
     if (!arrange) endDrag();

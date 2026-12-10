@@ -132,6 +132,7 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     expect(await address().getAttribute('readonly')).toBeNull();
     expect(await inside().count()).toBe(1);
     expect(await draftSwitch().count()).toBe(1);
+    expect(await page.getByRole('button', { name: /Site styles/ }).count()).toBe(1);
   });
 
   it('locks the address and leaves out Inside and Keep as draft, and still saves a new title', async () => {
@@ -140,6 +141,7 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     expect(await page.locator('.panel-body').textContent()).toContain('A page’s address is part of how the site is arranged.');
     expect(await inside().count()).toBe(0);
     expect(await draftSwitch().count()).toBe(0);
+    expect(await page.getByRole('button', { name: /Site styles/ }).count()).toBe(0);
     const title = page.locator('[data-seo-field="pageTitle"]').getByRole('textbox');
     await title.fill('Our story');
     await title.press('Enter');
