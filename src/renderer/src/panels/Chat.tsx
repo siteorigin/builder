@@ -1306,13 +1306,9 @@ export function Chat() {
   // and whether the family has branches for the Design Variations button (#5175).
   const conversationList = useConversationList(conversation, snap?.workspaceKey ?? null);
   const branched = !!conversation && !!conversationList && hasBranches(familyMembers(conversation, conversationList));
-  // Which replies can be forked with their design (#5173), read again as History changes: a turn's can age out of it.
-  const historyEntries = snap?.history?.entries;
-  const forkPoints = useForkPoints(
-    conversation ?? null,
-    snap?.workspaceKey ?? null,
-    `${snap?.history?.turnStates ?? ''}|${historyEntries?.length ?? 0}:${historyEntries?.[0]?.id ?? ''}:${historyEntries?.at(-1)?.id ?? ''}`
-  );
+  // Which replies can be forked with their design (#5173), read again as History's kept turn designs change (one
+  // recorded, or one aged out), never on every edit.
+  const forkPoints = useForkPoints(conversation ?? null, snap?.workspaceKey ?? null, snap?.history?.turnStates ?? '');
   const chatHead = useRef<HTMLDivElement>(null);
   /** Forking (#5173), from the switcher, `/fork` or a reply: one at a time, set once `forkFrom` is. */
   const [forking, setForking] = useState(false);

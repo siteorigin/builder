@@ -865,7 +865,7 @@ export async function turnDesign(session: BranchesHost, runId: string): Promise<
 }
 
 /** Why a fork asked for with its design (#5173) was refused: the design its reply's turn left can't be had. */
-export function forkDesignRefusal(why: 'history-pruned' | 'state-unreadable'): string {
+function forkDesignRefusal(why: 'history-pruned' | 'state-unreadable'): string {
   return why === 'history-pruned'
     ? 'The site’s design at that reply is no longer kept, so the conversation can’t be forked from there.'
     : 'The site’s design at that reply couldn’t be read, so the conversation can’t be forked from there.';

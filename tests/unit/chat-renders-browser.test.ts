@@ -211,6 +211,8 @@ const ENTRY = [
   '  conv: () => useStore.getState().conversation,',
   // The conversations changed in the editor (a rename, a delete, a fork): the head reads the list again.
   '  edited: () => flushSync(() => useStore.setState({ conversationsEdited: useStore.getState().conversationsEdited + 1 })),',
+  // History as it changes (#5173): its steps, and which turns' designs it keeps.
+  '  history: (h) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, history: { ...s.history, ...h } } }); }),',
   // A request waits its turn in another conversation (#5169).
   "  waitsElsewhere: () => flushSync(() => applyAiEvent({ runId: 'run_solo', conversationId: 'c_solo', kind: 'status', status: 'queued', mode: 'ask', position: 1 })),",
   '  title: () => useStore.getState().conversation?.title,',
@@ -1116,6 +1118,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           (globalThis as unknown as PageGlobals).document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true'
       );
       expect(await old.getAttribute('aria-label')).toBe('Fork from here');
+      // Read again as History's kept designs change, never on an ordinary step.
+      const reads = await page.evaluate<number>("so.calls('ai.forkPoints').length");
+      await page.evaluate("so.history({ entries: [{ id: 'h_1', label: 'Edit', source: 'user', time: '', revision: 1, applied: true }] })");
+      await page.evaluate("so.history({ turnStates: '1:run_a19:run_a19' })");
+      await page.waitForFunction(
+        (n) => (globalThis as unknown as { so: { calls(p: string): unknown[] } }).so.calls('ai.forkPoints').length > n,
+        reads
+      );
+      expect(await page.evaluate<number>("so.calls('ai.forkPoints').length")).toBe(reads + 1);
       // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
       await old.dispatchEvent('click');
       expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(
@@ -1157,7 +1168,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Its design at a glance: its colour, its font, and what it changed, in words.
       expect(await coastal.locator('.branch-swatch').count()).toBe(1);
       expect(await coastal.locator('.branch-font').innerText()).toBe('Georgia');
-      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colours', '1 type change']);
+      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colors', '1 type change']);
       expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
       // The keyboard starts on the open conversation.
       await page.waitForFunction(

@@ -231,6 +231,8 @@ const PRELOAD = `
     'ai.bundledModel': { state: 'unavailable' },
     // The chat asks whether its conversation has branches to compare (#5175): none here.
     'ai.conversations': { active: null, list: [], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 },
+    // And which of its replies can be forked with their design (#5173): none kept here.
+    'ai.forkPoints': { latestMessageId: null, replies: {} },
     'project.previewRouteReady': true,
     'project.draftCopies': { token: 'bench', copies: [] },
     'project.keepDraftCopies': true,

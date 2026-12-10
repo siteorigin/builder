@@ -1086,6 +1086,6 @@ export function historyInfo(session: HistoryHost) {
  * Which turns' designs History keeps (#5168), as a stamp the editor compares (#5173): it changes as a turn is recorded
  * and as one ages out, so the replies a conversation offers to fork from are read again.
  */
-export function turnStatesStamp(turns: ReadonlyArray<{ runId: string }>): string {
+function turnStatesStamp(turns: ReadonlyArray<{ runId: string }>): string {
   return `${turns.length}:${turns[0]?.runId ?? ''}:${turns.at(-1)?.runId ?? ''}`;
 }

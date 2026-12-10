@@ -21,6 +21,7 @@ import { plural } from '../../lib/storage';
 
 /** No request going: one object, so the store's selector returns the same value each time it is asked. */
 const NO_RUNS: Record<string, RunState> = {};
+const NO_UNREAD: Record<string, boolean> = {};
 const EDGE = 8;
 const GAP = 4;
 /** How far each level of the tree is indented. */
@@ -60,10 +61,10 @@ export function useConversationList(conversation: { id: string } | null, opening
   return key && known?.key === key ? known.list : null;
 }
 
-/** What a branch's design changed, in words for a narrow row: “2 colours, 1 font”. */
+/** What a branch's design changed, in words for a narrow row: “2 colors, 1 font”. */
 export function countWords(c: DesignCounts): string[] {
   const words: Array<[number, string, string]> = [
-    [c.color, 'colour', 'colours'],
+    [c.color, 'color', 'colors'],
     [c.typography, 'type change', 'type changes'],
     [c.spacing, 'spacing change', 'spacing changes'],
     [c.shape, 'shape change', 'shape changes'],
@@ -74,14 +75,14 @@ export function countWords(c: DesignCounts): string[] {
   return words.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
 }
 
-/** A branch's design at a glance (#5171): the colours its head has, its fonts, and how much of each kind it changed. */
+/** A branch's design at a glance (#5171): the colors its head has, its fonts, and how much of each kind it changed. */
 function DesignGlance({ design }: { design: DesignSwatches }) {
   const counts = changeCount(design.counts) ? countWords(design.counts) : [];
   if (!design.colors.length && !design.fonts.length && !counts.length) return null;
   return (
     <span className="branch-design">
       {design.colors.length > 0 && (
-        <span className="branch-swatches" role="img" aria-label={`Colours ${design.colors.map((c) => c.value).join(', ')}`}>
+        <span className="branch-swatches" role="img" aria-label={`Colors ${design.colors.map((c) => c.value).join(', ')}`}>
           {design.colors.map((c) => (
             <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
           ))}
@@ -155,7 +156,7 @@ function SwitcherPopover({
   close.current = onClose;
   const [listed, setListed] = useState<{ list: ConversationSummary[] } | { error: string } | null>(null);
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
-  const unread = useStore((s) => s.chatUnread);
+  const unread = useStore((s) => s.chatUnread) ?? NO_UNREAD;
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   // Read as it opens, with each branch's design (#5171), and again while open as a conversation is made, renamed or
   // deleted, or a request ends (its branch's design may have changed); the rows shown stay until the new ones come.
@@ -488,7 +489,7 @@ export function ConversationSwitcher({
   const [saving, setSaving] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
-  const unread = useStore((s) => s.chatUnread);
+  const unread = useStore((s) => s.chatUnread) ?? NO_UNREAD;
   // The switcher and Rename belong to the conversation and opening they were opened in.
   useEffect(() => {
     setShown(false);
