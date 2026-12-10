@@ -216,6 +216,8 @@ export function shownSlots(
       // unless it may hold none at all.
       // So may a list connected to a collection, when asked (`connected`): its rows are its entries, whatever it stores.
       const source = connected && typeof prop === 'string' ? normalizeConnection(own(node.listSources ?? {}, prop)) : null;
+      // One whose query takes no entry shows no row, whatever the placement stores.
+      if (source && source.query.limit === 0) return;
       const computed = schema?.type === 'list' && schema.max !== 0 && (!!schema.feed || (!!source && source.query.limit !== 0));
       // As the generator reads it: the placement's own list, or the default for anything that is not one.
       const mine = typeof prop === 'string' && Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;

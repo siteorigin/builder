@@ -786,6 +786,12 @@ describe('theme component updates', () => {
         'Home: Team shows the entries of its “People” list with values from defaults the new version changes.'
       ]);
       expect(held({ ...fields, blurb: { type: 'string', label: 'Blurb', default: 'Sample words' } })).toHaveLength(1);
+      // Sample copy shows as nothing, the same as an empty default; and a query that takes no entry shows no row.
+      expect(held({ ...fields, blurb: { type: 'string', label: 'Blurb', default: '' } })).toEqual([]);
+      const none = { ...node, listSources: { people: { ...node.listSources!.people, query: { collectionId: 'team', limit: 0 } } } };
+      expect(
+        inheritedValues(state, none, team(fields), team({ ...fields, note: { ...fields.note, default: 'Changed' } }), 'Home').conflicts
+      ).toEqual([]);
     });
 
     it('leaves a placement that set its own values untouched', () => {

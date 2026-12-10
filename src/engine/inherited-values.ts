@@ -19,7 +19,7 @@ import { clone } from './install';
 import { normalizeProp } from './values';
 import { own } from './apply-helpers';
 import { hasConditionalDefaults, propRuleState, UNKNOWN } from '@shared/prop-rules';
-import { normalizeConnection, rowFieldSchema, titleFills } from '@shared/collection-rows';
+import { asType, normalizeConnection, rowFieldSchema, titleFills } from '@shared/collection-rows';
 import { queryCollection } from '@shared/collection-query';
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -54,7 +54,7 @@ function connectedFallbacks(state: ProjectState, schema: Extract<PropSchema, { t
         : field.sampleDefault
           ? f === schema.titleField && (!collection || titleFills(collection, field))
             ? { entry: 'title' }
-            : ''
+            : asType(field.type, undefined)
           : field.default;
   }
   return Object.fromEntries(Object.entries(out).sort(([x], [y]) => x.localeCompare(y)));
@@ -140,6 +140,8 @@ export function inheritedValues(
     const connection = schema.type === 'list' && now.type === 'list' ? normalizeConnection(own(node.listSources ?? {}, name)) : null;
     if (
       connection &&
+      // A query that takes no entry shows no row at all.
+      connection.query.limit !== 0 &&
       schema.type === 'list' &&
       now.type === 'list' &&
       !sameValue(connectedFallbacks(state, schema, connection), connectedFallbacks(state, now, connection))
