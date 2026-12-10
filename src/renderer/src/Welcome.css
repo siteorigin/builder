@@ -578,6 +578,23 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The name, and what waits in the project beside it (#5310): the name gives way first, the badges never wrap. */
+  .recent-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .recent-head > strong,
+  .recent-head > .recent-title {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .recent-badges {
+    display: flex;
+    flex: none;
+    gap: 4px;
+  }
   .recent-meta .desc {
     font-size: 12px;
     line-height: 1.4;

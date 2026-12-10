@@ -1,10 +1,10 @@
 import { dirname } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { z } from 'zod';
-import type { PublishStatus } from '@shared/api';
+import type { PublishedSince, PublishStatus } from '@shared/api';
 import type { HostingProviderId } from '@shared/hosting';
 import { VERSION_NAME_MAX } from '@shared/version-review';
-import { changedParts, type WebsitePrint } from './later-edits';
+import { changedParts, unexportedChanges, type WebsitePrint } from './later-edits';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, toJson } from './project/fsutil';
 
@@ -48,6 +48,11 @@ export interface PublishRecord {
   unlisted?: true;
   /** The ID of the saved version listed for this delivery (#4216), once it is listed. */
   version?: string;
+  /**
+   * The change History stood at as what was sent was taken (#5310): its newest applied change, or null when none was
+   * applied. Absent when it wasn't known.
+   */
+  history?: { id: string; revision: number } | null;
 }
 
 export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>> & {
@@ -97,7 +102,12 @@ const RECORD = z
     delivery: z.string().min(1).max(256),
     unconfirmed: z.literal(true).optional(),
     unlisted: z.literal(true).optional(),
-    version: z.string().min(1).max(64).optional()
+    version: z.string().min(1).max(64).optional(),
+    history: z
+      .object({ id: z.string().min(1).max(200), revision: z.number().int().nonnegative() })
+      .strict()
+      .nullable()
+      .optional()
   })
   .strict();
 
@@ -216,13 +226,27 @@ export function publishStatus(
     }
     return out;
   };
+  /**
+   * What changed since the publish `k` speaks of, and where History stood as it was taken (#5310): only from a record of
+   * what was delivered there, heard to finish, with no later delivery it doesn't describe.
+   */
+  const sinceOf = (k: ReturnType<typeof known>): PublishedSince => {
+    if (!k.record || k.newer || k.record.unconfirmed) return {};
+    const then = k.record;
+    const found = unexportedChanges(then.print, printNow());
+    const handEdited = then.authored !== null && authored !== null && then.authored !== authored;
+    const changes =
+      found || handEdited ? { ...(found ?? { pages: [], entries: [], shared: [] }), ...(handEdited ? { authored: true as const } : {}) } : null;
+    return { ...(changes ? { changes } : {}), ...(then.history !== undefined ? { history: then.history } : {}) };
+  };
   const ofHost = (k: ReturnType<typeof known>) => {
     const entries = entriesOf(k);
     return {
       state: by === 'host' ? state : stateOf(k),
       ...(k.at ? { publishedAt: k.at } : {}),
       ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}),
-      ...(entries ? { entries } : {})
+      ...(entries ? { entries } : {}),
+      ...sinceOf(k)
     };
   };
   const hostTarget = bound
@@ -238,6 +262,7 @@ export function publishStatus(
       }
     : {};
   const when = at ? { publishedAt: at } : {};
+  const since = sinceOf({ record, newer, at });
   // The saved version the publish target holds (#4216): the host's, which Publish changes sends to, whatever a Git
   // repository was published to since; the repository's while no host is bound. Only from a delivery the target itself
   // says it has now, heard to finish, with its version listed.
@@ -264,7 +289,8 @@ export function publishStatus(
       branch: git.branch,
       ...hostTarget,
       ...when,
-      ...liveVersion
+      ...liveVersion,
+      ...since
     };
   }
   const host = targets.host!;
@@ -279,7 +305,8 @@ export function publishStatus(
     ...(host.checkFailed && at ? { checkFailed: host.checkFailed } : {}),
     ...hostTarget,
     ...when,
-    ...liveVersion
+    ...liveVersion,
+    ...since
   };
 }
 

@@ -1,4 +1,11 @@
 @layer components {
+  /* What changed since the last publish (#5310), above where the website is published to. */
+  .export-published-changes {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
   /* Export dialog. Order of the setup: what stops an export, what keeps visitors from reaching the author, one counted
      line for the rest of Project health, then what was exported before; the choice, with what the website publishes,
      is in the footer. Red is a blocker or a failure (CircleAlert), amber is an

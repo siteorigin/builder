@@ -61,9 +61,9 @@ export interface HistoryRun {
 
 /**
  * Split `entries` (oldest first) into runs. `day` names the day an entry was made in: a run never crosses midnight, so
- * it sits under one day heading.
+ * it sits under one day heading. Nor does one cross the last publish (#5310): `published` is the newest entry it holds.
  */
-export function historyRuns(entries: readonly Entry[], day: (iso: string) => string): HistoryRun[] {
+export function historyRuns(entries: readonly Entry[], day: (iso: string) => string, published?: number | null): HistoryRun[] {
   const runs: HistoryRun[] = [];
   entries.forEach((e, i) => {
     const run = runs.at(-1);
@@ -71,6 +71,7 @@ export function historyRuns(entries: readonly Entry[], day: (iso: string) => str
     const joins =
       !!run &&
       !!prev &&
+      i - 1 !== published &&
       prev.label === e.label &&
       prev.source === e.source &&
       (prev.guestName ?? '') === (e.guestName ?? '') &&
@@ -124,4 +125,22 @@ export function guestUndo(
   const whose = ai ? `the AI’s change for ${guest}` : `${guest}’s change`;
   const body = `The latest change is ${ai ? `the AI’s, made for ${guest}` : `${guest}’s`}, not yours. Undo takes it back${live ? ` for everyone in the live session, and tells ${guest} if they are still in it` : ''}. Redo puts it back.`;
   return { entryId: entry.id, revision: entry.revision, title: `Undo ${whose}?`, body, label: entry.label };
+}
+
+/**
+ * Where History marks the last publish (#5310), from the change it stood at as what was published was taken: the index
+ * of the newest entry (oldest first) the published website holds, -1 when it holds none of them (it was taken before
+ * them all, or before the oldest History still keeps), or null when that can't be said (nothing known, or that change
+ * gone from History since, its redo dropped by a newer change). A change made again after it was taken, as one keeps
+ * being typed, holds edits that weren't published: it counts as newer.
+ */
+export function publishedBoundary(
+  entries: readonly Entry[],
+  at: { id: string; revision: number } | null | undefined
+): number | null {
+  if (at === undefined) return null;
+  if (at === null) return -1;
+  const i = entries.findIndex((e) => e.id === at.id);
+  if (i >= 0) return entries[i].revision > at.revision ? i - 1 : i;
+  return entries.length > 0 && at.revision < entries[0].revision ? -1 : null;
 }

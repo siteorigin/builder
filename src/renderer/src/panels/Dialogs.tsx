@@ -33,6 +33,7 @@ import {
   Trash2,
   TriangleAlert,
   Undo2,
+  Upload,
   User,
   Users
 } from 'lucide-react';
@@ -106,7 +107,9 @@ import {
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen } from '../lib/when';
-import { appliedCount, historyRuns, historyStep, runStep, type HistoryRun } from '../lib/history-steps';
+import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
+import { shownPublishTarget } from '../lib/published-changes';
+import { publishedDay } from '../lib/publish-state';
 import { reviewPlan, stepChangeText, turnName } from '../lib/turn-review';
 import { swapChoices, type SwapChoice } from '../lib/swap-choices';
 import { ComponentThumb } from '../components/ComponentThumb';
@@ -3863,6 +3866,21 @@ export function HistoryModal() {
   );
 }
 
+/**
+ * The last publish among History's changes (#5310): a line with when and where, over the changes it holds. Not a stop:
+ * the arrow keys pass over it, and a screen reader says it as a separator.
+ */
+function PublishedMark({ label }: { label: string }) {
+  return (
+    <li className="history-published" role="separator" aria-label={label} data-testid="history-published">
+      <span className="history-published-label" aria-hidden="true">
+        <Upload aria-hidden="true" />
+        <span className="ellipsis">{label}</span>
+      </span>
+    </li>
+  );
+}
+
 type Entry = ProjectSnapshot['history']['entries'][number];
 /** Who made a change, as its row says it. An AI step a live-session guest asked for names the guest (#769). */
 const changeBy = (e: Entry) =>
@@ -3902,13 +3920,22 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   // Newest first, each with its place in History, which is oldest first.
   const entries = all.map((e, i) => ({ e, i })).reverse();
   const has = (id: string | null | undefined): id is string => !!id && all.some((e) => e.id === id);
+  // Where the last publish stands among the changes (#5310): marked, whatever has been undone or redone since.
+  const status = useStore((s) => s.snapshot?.publishStatus);
+  const published = useMemo(() => {
+    const target = shownPublishTarget(status);
+    if (!target?.publishedAt) return null;
+    const at = publishedBoundary(all, target.history);
+    return at === null ? null : { at, label: `Published to ${target.host} ${publishedDay(target.publishedAt)}` };
+  }, [status, all]);
+  const boundary = published?.at ?? null;
   // A change made again and again in a row is one row (a run), opened to show each change in it.
-  const runs = useMemo(() => historyRuns(all, dayKey), [all]);
+  const runs = useMemo(() => historyRuns(all, dayKey, boundary), [all, boundary]);
   const runOf = (i: number) => runs.find((r) => i >= r.from && i <= r.to);
   // The runs opened here, by key; a run holding the change asked for starts open, so that change is in sight.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => {
     const at = focusId ? all.findIndex((e) => e.id === focusId) : -1;
-    const run = at < 0 ? undefined : historyRuns(all, dayKey).find((r) => at >= r.from && at <= r.to && r.size > 1);
+    const run = at < 0 ? undefined : historyRuns(all, dayKey, boundary).find((r) => at >= r.from && at <= r.to && r.size > 1);
     return new Set(run ? [run.key] : []);
   });
   const isOpen = (r: HistoryRun) => r.size > 1 && opened.has(r.key);
@@ -4355,16 +4382,20 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                     const open = isOpen(run);
                     const marks = (i: number, key: string) =>
                       `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
+                    // The last publish, above the newest change it holds.
+                    const mark = published && run.to === published.at ? <PublishedMark key={`published-${run.key}`} label={published.label} /> : null;
                     if (run.size === 1)
-                      return (
+                      return [
+                        mark,
                         <li key={run.key} ref={run.from === cursor - 1 ? nowRef : undefined} className={marks(run.from, all[run.from].id)}>
                           {stepButton(run.from)}
                         </li>
-                      );
+                      ];
                     const holdsNow = cursor - 1 >= run.from && cursor - 1 <= run.to;
                     // The whole run is tinted when a step takes all of it; inside an open run each change is marked.
                     const all_in = inStep(run.from) && inStep(run.to);
-                    return (
+                    return [
+                      mark,
                       <li
                         key={run.key}
                         ref={holdsNow && !open ? nowRef : undefined}
@@ -4394,8 +4425,10 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                           </ol>
                         )}
                       </li>
-                    );
+                    ];
                   })}
+                  {/* Published before every change History keeps. */}
+                  {published?.at === -1 && d === days.length - 1 && <PublishedMark label={published.label} />}
                   {cursor === 0 && d === days.length - 1 && (
                     <li
                       ref={startMarker}

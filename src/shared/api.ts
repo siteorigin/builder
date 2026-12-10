@@ -250,6 +250,18 @@ export interface RecentProject {
    * arrival moves nothing (#1758). Absent when the folder is missing or has no workspace file that can be read.
    */
   layout?: SavedLayout;
+  /**
+   * The project had edits its publish target didn't have yet as it was last closed here (#5310): what the toolbar said
+   * then, Edits waiting. Absent when it had none, or that wasn't known.
+   */
+  editsWaiting?: true;
+  /**
+   * The tasks still to do and the notes still open in the project's Notes & tasks (#5310), counted as the toolbar counts
+   * them, read from its folder when the list is asked for: never kept in the settings. Absent when there are none, or
+   * the folder is missing.
+   */
+  openTasks?: number;
+  openNotes?: number;
 }
 
 /** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
@@ -2070,7 +2082,7 @@ export interface PublishStatus {
      * record of what was delivered there, or a later delivery it doesn't describe).
      */
     entries?: Record<string, 'new' | 'changed' | 'removed'>;
-  };
+  } & PublishedSince;
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
   /**
@@ -2089,6 +2101,38 @@ export interface PublishStatus {
    * publish there: what Production's state says is never theirs, nor theirs Production's.
    */
   destinations?: PublishDestinationStatus[];
+}
+
+/**
+ * How the project stands against its last publish to a target, as the toolbar's Edits waiting and History say it
+ * (#5310). Each part is absent while it can't be known: nothing published there yet, or a later delivery there that the
+ * record doesn't describe, or one never heard to finish.
+ */
+export interface PublishedSince {
+  /** What changed in the website since that publish. Absent when nothing has. */
+  changes?: PublishedChanges;
+  /**
+   * The change History stood at when what was published was taken (its newest applied change, by ID and revision), or
+   * null when no change was applied then: History marks it, whatever has been undone or redone since.
+   */
+  history?: { id: string; revision: number } | null;
+}
+
+/** What changed in the website since its last publish to a target (#5310): its parts, and its hand-written files. */
+export interface PublishedChanges extends WebsiteChanges {
+  /** The website's own files written by hand (its code) changed too. */
+  authored?: true;
+}
+
+/**
+ * What changed in a website between two of its prints: its published pages and entries, by title as they read now (or
+ * as they did, once gone from the website), and the parts their pages share. Drafts, the brief and the to-do list are
+ * never in it.
+ */
+export interface WebsiteChanges {
+  pages: Array<{ id: string; title: string; added?: true; removed?: true }>;
+  entries: Array<{ id: string; title: string; collectionId: string; added?: true; removed?: true }>;
+  shared: UnexportedSharedPart[];
 }
 
 /** A named destination's state (#4559), as the toolbar's Publish menu lists it after Production. */
@@ -2111,14 +2155,11 @@ export interface PublishDestinationStatus {
  * by title as they read now (or as they did, once gone from the website), and the parts their pages share. Drafts, the
  * brief and the to-do list are never in it.
  */
-export interface UnexportedChanges {
+export interface UnexportedChanges extends WebsiteChanges {
   /** The last website export: when it finished (ISO 8601), the folder or ZIP file it wrote, and which. */
   exportedAt: string;
   path: string;
   format: ExportFormat;
-  pages: Array<{ id: string; title: string; added?: true; removed?: true }>;
-  entries: Array<{ id: string; title: string; collectionId: string; added?: true; removed?: true }>;
-  shared: UnexportedSharedPart[];
 }
 
 // ---------------------------------------------------------------------------

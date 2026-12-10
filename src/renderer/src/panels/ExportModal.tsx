@@ -124,6 +124,8 @@ import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { SyncTime } from './SourceSyncNote';
 import { hostingStageText } from '../lib/hosting-run';
 import { PublishPanel, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
+import { PublishedChangesList } from '../components/PublishedChangesList';
+import { shownPublishTarget } from '../lib/published-changes';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
 import type { PublishPress } from './PublishPanel';
@@ -1218,6 +1220,13 @@ export function ExportModal() {
   const recent = useStore((s) => s.snapshot?.recentExports ?? NO_EXPORTS);
   // What the website has that its last export from this computer left out (#2137), kept across openings.
   const unexported = useStore((s) => s.snapshot?.unexported ?? null);
+  // What changed since the last publish to the target the toolbar speaks of (#5310): the one way to it for a project
+  // that publishes to a Git repository alone, whose Edits waiting opens this dialog.
+  const publishStatus = useStore((s) => s.snapshot?.publishStatus);
+  const sincePublish = useMemo(() => {
+    const target = shownPublishTarget(publishStatus);
+    return target?.state === 'changes' ? (target.changes ?? null) : null;
+  }, [publishStatus]);
   const state = useStore((s) => s.snapshot?.state);
   // A Password protected static website, which may be exported with Cloudflare Pages' check (#3101).
   const pagesGateOffer = !node && passwordProtected(state?.site);
@@ -3238,6 +3247,9 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
+                  {sincePublish && !locked && (
+                    <PublishedChangesList changes={sincePublish} onOpen={() => setState({ modal: null })} className="export-published-changes" />
+                  )}
                   <PublishPanel
                     hosting={hosting}
                     env={env}

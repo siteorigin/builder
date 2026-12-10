@@ -1,0 +1,57 @@
+@layer components {
+  /* What changed since the last publish (#5310): a short list, each line a name, what it is, and New or Removed. */
+  .published-changes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .published-changes-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .published-changes-count {
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .published-changes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .published-changes-item {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .published-changes-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+  }
+  .published-changes-kind {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .published-changes-item .badge {
+    flex: none;
+  }
+  .published-changes-more {
+    align-self: flex-start;
+    font-size: 12px;
+  }
+}

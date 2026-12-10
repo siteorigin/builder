@@ -45,6 +45,7 @@ import './WebServerPanel.css';
 import '../components/PasswordHostGuides.css';
 
 import { formTestLine } from '../lib/form-tests';
+import { PublishedChangesList } from '../components/PublishedChangesList';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
 // A preview's result (#3882) is the Publish dialog's alone: the toolbar speaks of the live site.
@@ -778,6 +779,11 @@ function PublishPopover({
                 <SiteAddress url={site.url} primary={false} />
               ))}
           </div>
+        )}
+        {/* What changed since the last publish there (#5310), each page and post a click away: with the site as it stands,
+            and after a publish that didn't go out, which left those edits waiting. */}
+        {target?.state === 'changes' && target.changes && (site || failed || outcome?.kind === 'cancelled') && (
+          <PublishedChangesList changes={target.changes} onOpen={() => close(false)} className="publish-popover-changes" />
         )}
         {/* Named destinations (#4559), after Production, each tracked on its own. */}
         {site && destinations.length > 0 && <DestinationRows rows={destinations} readOnly={readOnly} />}
