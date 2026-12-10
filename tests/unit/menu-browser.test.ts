@@ -40,7 +40,7 @@ const ENTRY = [
   '  { heading: "In the browser" },',
   '  { id: "short", info: true, label: "Computed value", hint: "flex" },',
   '  { id: "long", info: true, label: "Computed value", hint: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \\"Segoe UI\\", Roboto, \\"Helvetica Neue\\", Arial, sans-serif" },',
-  '  { id: "url", info: true, label: "background-image", hint: "url(\\"https://example.test/assets/images/a-very-long-file-name-without-any-breaks-at-all.png\\")" }',
+  '  { id: "url", info: true, label: "background-image", hint: "url(\\"https://example.test/assets/images/averylongfilenamewithoutanybreakopportunitiesatallinsideit0123456789.png\\")" }',
   '];',
   'const described = [',
   '  { label: "Import a WordPress export…", description: "In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.", onSelect: () => {} },',
@@ -267,7 +267,18 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
     await menu().waitFor();
     await page.waitForFunction(`document.querySelector('[role="menu"]').getAnimations().length === 0`);
     const rows = await page.evaluate<
-      Record<string, { labelLines: number; labelWidth: number; labelFull: number; sameLine: boolean; inside: boolean }>
+      Record<
+        string,
+        {
+          labelLines: number;
+          labelWidth: number;
+          labelFull: number;
+          sameLine: boolean;
+          inside: boolean;
+          hintLines: number;
+          clipped: boolean;
+        }
+      >
     >(`(() => {
       const menu = document.querySelector('[role="menu"]');
       const box = menu.getBoundingClientRect();
@@ -288,7 +299,9 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
           labelWidth: l.width,
           labelFull: full,
           sameLine: Math.abs(h.top - l.top) < 1,
-          inside: h.left >= box.left && h.right <= box.right && l.left >= box.left && l.right <= box.right
+          inside: h.left >= box.left && h.right <= box.right && l.left >= box.left && l.right <= box.right,
+          hintLines: Math.round(h.height / parseFloat(getComputedStyle(hint).lineHeight)),
+          clipped: hint.scrollWidth > hint.clientWidth + 1
         };
       }
       return { ...out, sideways: { overflow: menu.scrollWidth > menu.clientWidth } };
@@ -301,8 +314,12 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
       expect(row.labelLines).toBe(1);
       expect(row.labelWidth).toBeGreaterThanOrEqual(row.labelFull - 0.5);
       expect(row.inside).toBe(true);
+      // Every character of the value shows.
+      expect(row.clipped).toBe(false);
     }
     // A short value keeps its place beside the label; a long one takes the line below it.
     expect(facts.map(([, r]) => r.sameLine)).toEqual([true, false, false]);
+    // The long values show whole, over more than one line.
+    expect(facts.map(([, r]) => r.hintLines > 1)).toEqual([false, true, true]);
   });
 });
