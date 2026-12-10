@@ -128,15 +128,27 @@ export function savedOrderFor(
   const block = known.filter((x) => own.has(x));
   const from = known.indexOf(block[0]);
   let tries = MOVE_TRIES;
-  for (let n = 1; n <= block.length; n++) {
+  search: for (let n = 1; n <= block.length; n++) {
     const go = new Set(block.slice(0, n));
     const rest = known.filter((x) => !go.has(x));
     const at = Array.from({ length: rest.length + 1 }, (_, j) => j).sort((x, y) => Math.abs(x - from) - Math.abs(y - from));
     for (const j of at) {
-      if (tries-- <= 0) return listed;
+      if (tries-- <= 0) break search;
       const alone = draws([...rest.slice(0, j), ...go, ...rest.slice(j)]);
       if (alone) return alone;
     }
+  }
+  // Then the whole row, put right after the pages of the sibling now above it or right before those of the one below:
+  // every other page still keeps its order.
+  const rest = known.filter((x) => !own.has(x));
+  const here = now.indexOf(id);
+  const pagesAt = (x: string | undefined) => (x === undefined ? [] : pagesOf(blockOf(order, place, x)));
+  const above = pagesAt(now[here - 1]).map((x) => rest.indexOf(x));
+  const below = pagesAt(now[here + 1]).map((x) => rest.indexOf(x));
+  for (const j of [above.length ? Math.max(...above) + 1 : -1, below.length ? Math.min(...below) : -1]) {
+    if (j < 0) continue;
+    const whole = draws([...rest.slice(0, j), ...block, ...rest.slice(j)]);
+    if (whole) return whole;
   }
   return listed;
 }

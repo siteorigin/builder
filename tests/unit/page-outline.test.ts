@@ -285,6 +285,9 @@ describe('pages sharing a folder with no page at it (#5315)', () => {
     const out = savedOrderFor(big, saved, drawnBig.order, drawnBig.place, 'folder:/alpha/', o);
     expect(performance.now() - started).toBeLessThan(2000);
     expect(outline(big, out).order).toEqual(o);
+    // Every page outside the folder keeps its order, as a header menu that follows page order shows it.
+    const outside = (l: string[]) => l.filter((x) => !x.startsWith('a'));
+    expect(outside(out)).toEqual(outside(saved));
   });
 
   it('saves subpages straight after their page, as the project saves any order', () => {
