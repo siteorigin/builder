@@ -588,11 +588,12 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       await page.locator('#settings-connection').filter({ hasText: 'Can’t reach the server' }).waitFor();
       const before = await asked('ai.localModels');
       await page.evaluate(
-        (s) => ((globalThis as unknown as { bridge: { answers: Record<string, () => unknown> } }).bridge.answers['ai.localModels'] = () => ({
-          ok: true,
-          models: ['first-model'],
-          server: s
-        })),
+        (s) =>
+          ((globalThis as unknown as { bridge: { answers: Record<string, () => unknown> } }).bridge.answers['ai.localModels'] = () => ({
+            ok: true,
+            models: ['first-model'],
+            server: s
+          })),
         server
       );
       await page.locator('#settings-local-url').press('Enter');

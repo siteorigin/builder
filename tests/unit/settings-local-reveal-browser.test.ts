@@ -167,7 +167,6 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))));
   };
 
-
   const SERVERS = [
     ['a server on this computer', { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false }],
     ['a server on another machine, with its warning', { baseURL: 'http://192.168.1.20:11434/v1', allowRemote: true }]
