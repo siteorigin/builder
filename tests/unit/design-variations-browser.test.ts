@@ -97,12 +97,13 @@ const BRIDGE = `
   window.__reviews = [];
   window.__adopts = [];
   window.__checks = [];
+  window.__checkStamps = [];
   const project = new Proxy({}, {
     get: (_, key) =>
       key === 'reviewVariation'
         ? async (...args) => (window.__reviews.push(args), window.__review)
         : key === 'checkVariation'
-          ? async (stamp, selection) => (window.__checks.push(selection), typeof window.__checked === 'function' ? window.__checked(selection) : window.__checked)
+          ? async (stamp, selection) => (window.__checks.push(selection), window.__checkStamps.push(stamp), typeof window.__checked === 'function' ? window.__checked(selection) : window.__checked)
         : key === 'adoptVariation'
           ? async (stamp, selection, title, opening) => (window.__adopts.push({ stamp, selection, title, opening }), window.__adopted)
           : key === 'prepareBranchPagePreview'
@@ -545,11 +546,14 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => apply.isDisabled()).toBe(false);
     // Apply refused as the site moved on, and the same ticks then refused by the check that follows: said once, by the
     // check, and gone once Check again finds them fine.
+    // The design it is compared with is asked for again, and the ticks checked against what it says now.
+    const moved = { ...review.stamp, revision: 2 };
     await page.evaluate(
-      `window.__adopted = { ok: false, stale: true, message: 'Something here changed.' }; window.__checked = { ok: false, message: 'Something here changed.' }`
+      `window.__adopted = { ok: false, stale: true, message: 'Something here changed.' }; window.__checked = { ok: false, message: 'Something here changed.' }; window.__review = ${JSON.stringify({ ...review, stamp: moved })}`
     );
     await apply.click();
     await expect.poll(() => said.textContent()).toContain('Something here changed.');
+    expect(await page.evaluate('window.__checkStamps.at(-1)')).toEqual(moved);
     expect(await dialog.getByRole('alert').count()).toBe(0);
     await page.evaluate(
       `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
@@ -579,7 +583,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // The refused tries first, then this one.
     expect(await page.evaluate('window.__adopts.length')).toBe(3);
     expect(await page.evaluate('window.__adopts.at(-1)')).toEqual({
-      stamp: review.stamp,
+      stamp: { ...review.stamp, revision: 2 },
       // Brand ticked again last.
       selection: { tokens: ['color.accent', 'color.brand'], sections: [{ pageId: 'p_home', sectionId: 'n_pricing' }] },
       title: 'Coastal',

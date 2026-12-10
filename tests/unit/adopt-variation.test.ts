@@ -251,9 +251,12 @@ describe('adopting picked styles (#5177)', () => {
     const themeTokens = getTheme(current.site.themeId).tokens.map((t) =>
       t.id === 'font.display' ? { ...t, value: "'Fraunces', serif" } : t
     );
-    const older = adoptPicked(current, current, { tokens: ['font.display'] }, 'Older', { themeTokens });
+    // The branch has a face of its own that the site lacks: it comes with the style.
+    const withLight = apply(current, [{ type: 'asset.add', asset: face('a_f300', '300') }]);
+    const older = adoptPicked(current, withLight, { tokens: ['font.display'] }, 'Older', { themeTokens });
     expect(older.state.tokens.overrides['font.display']).toBe("'Fraunces', serif");
-    expect(older.used.sort()).toEqual(['a_mine400', 'a_mine700']);
+    expect(older.carried.assets).toEqual(['a_f300']);
+    expect(older.used.sort()).toEqual(['a_f300', 'a_mine400', 'a_mine700']);
     // So it is for a style the picked one links to that the site has the same.
     const both = structuredClone(current);
     both.tokens.custom.push({ id: 'font.brandface', label: 'Brand face', group: 'font', value: "'Fraunces', serif" });

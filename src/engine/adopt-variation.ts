@@ -359,7 +359,7 @@ function takeFonts(ctx: Ctx, id: string) {
   // or a text style's family (never its other metrics, `uppercase` naming no font).
   const value = ctx.shown.get(id);
   const names = new Set<string>();
-  const stack = group === 'text' && record(value) ? value.family : value;
+  const stack: unknown = group === 'text' && record(value) ? (value as Record<string, unknown>).family : value;
   if (typeof stack === 'string')
     for (const e of fontStackEntries(stack)) if (!isGenericEntry(e)) names.add(stackEntryName(e).toLowerCase());
   if (!names.size) return;
