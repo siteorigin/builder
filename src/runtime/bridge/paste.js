@@ -22,10 +22,13 @@ export function onEditPaste(e) {
   const data = e.clipboardData;
   const text = (data && data.getData('text/plain')) || '';
   const { rich, copyOnly } = bridge.editing;
+  // The key's paste is this one: a paste that follows before its task has ended (the timer below) is an ordinary one.
+  const matchStyle = matchingStyle;
+  matchingStyle = false;
   const copied = rich && data ? data.getData('text/html') : '';
   const html = copied
     ? pastedRich(copied)
-    : rich && !copyOnly && !matchingStyle
+    : rich && !copyOnly && !matchStyle
       ? // More marks than the edit can still hand back (richCopy) paste as written, where they would fail its commit.
         pastedRich(pastedMarkdownHtml(text), {
           loneParagraph: true,

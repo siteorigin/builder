@@ -128,6 +128,18 @@ async function post(type: string, payload: unknown) {
   );
 }
 
+/**
+ * Posts a message and waits until the frame has handled it. A posted message and a key press travel by different routes,
+ * so their order is not kept; the frame's own listener runs after the bridge's, so it has seen the message by then.
+ */
+async function postHandled(type: string, payload: unknown) {
+  const seen = frame.evaluate(
+    `new Promise((done) => window.addEventListener('message', (e) => e.data && e.data.type === ${JSON.stringify(type)} && e.data.payload && e.data.payload.ask === ${JSON.stringify((payload as { ask: string }).ask)} && done(true), { once: false }))`
+  );
+  await post(type, payload);
+  await seen;
+}
+
 /** Pastes markup straight from another app: a paste event no browser clipboard has cleaned. */
 async function pasteRaw(htmlText: string, plain: string) {
   await frame.evaluate(`(() => {
@@ -772,7 +784,7 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await post('pastePlain', { editId: 'e-ended', ask: 'a1', text: 'Lost' });
       await post('pastePlain', { editId, ask: 'a2', text: 'Unasked' });
       // Nor where the caret has moved since.
-      await post('pastePlain', { editId, ask: 'a3' });
+      await postHandled('pastePlain', { editId, ask: 'a3' });
       await page.keyboard.press('ArrowRight');
       await post('pastePlain', { editId, ask: 'a3', text: 'Moved' });
       for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
