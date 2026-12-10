@@ -12,6 +12,7 @@
  * Like theme-catalogue.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
 import { kitMedia } from '@engine/theme-content';
+import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
@@ -20,14 +21,8 @@ import { variationFonts, variationSwatches, type StyleFont } from './site-look';
 import type { ThemeCatalogueEntry, ThemeCatalogueRelease, ThemeCatalogueView } from './theme-catalogue';
 import { installedCounts, projectThemeChoices, type ProjectThemeNotice } from './theme-choices';
 
-/**
- * Whether a design can be started from now:
- * - `installed`: its theme is installed, so a site is made from it at once, with no connection;
- * - `download`: its theme is downloaded from the theme catalogue first, which can be done now;
- * - `saved-only`: a copy of the catalogue saved earlier lists it, but the catalogue can't be reached now, so it can be
- *   looked at and chosen, and its theme downloads once the catalogue is reached again.
- */
-export type DesignAvailability = 'installed' | 'download' | 'saved-only';
+// What a design's availability is and what a recommendation of one holds are the editor's too (the startup chat, #5337).
+export type { DesignAvailability, RecommendedDesign } from '@shared/startup-chat';
 
 /** A font a style sets some of its text in, and what for: headings (`display`), text (`body`) or both. */
 export interface InventoryFont {
@@ -116,28 +111,6 @@ export interface DesignInventory {
    * recommendation of one is refused as no longer offered.
    */
   featured: CatalogueFeatured[];
-}
-
-/**
- * A design the startup assistant recommends, checked against the inventory it was chosen from: a kit of a theme on
- * offer, in the kit's own style or another of the theme's (`variation`), with why it fits and a name for the site when
- * the author gave one. `version` and `digest` name the release it was checked against, and `availability` whether it is
- * installed, downloaded first, or can only be downloaded once the catalogue is reached again.
- */
-export interface RecommendedDesign {
-  themeId: string;
-  themeName: string;
-  kitId: string;
-  kitName: string;
-  /** One of the theme's style variations; absent, the kit's own style. */
-  variation?: string;
-  variationName?: string;
-  availability: DesignAvailability;
-  version: string;
-  digest?: string;
-  downloadSize?: number;
-  rationale: string;
-  suggestedSiteName?: string;
 }
 
 /** The starting points that aren't kits (src/catalogue/starters.ts): never a design, as in the gallery. */

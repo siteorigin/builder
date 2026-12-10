@@ -546,7 +546,7 @@ function recommendDesigns(a: z.infer<typeof RECOMMEND_DESIGNS_ARGS>, inventory: 
   });
   // All or nothing: a recommendation with a design that isn't on offer is sent again whole.
   if (problems.length) return refused(problems);
-  return { ok: true, content: { catalogue: catalogueNote(inventory.catalogue), recommendations: designs } };
+  return { ok: true, content: { catalogue: catalogueNote(inventory.catalogue), recommendations: designs }, recommendations: designs };
 }
 
 // --- Running a call ----------------------------------------------------------------------------------------------------
@@ -570,7 +570,8 @@ function withoutBlanks(name: StartupDesignToolName, args: unknown): unknown {
 
 /**
  * Run one of the tools against `inventory`, the designs on offer as the call is made, with its arguments as the model
- * sent them (JSON). A recommendation's success carries its RecommendedDesign list as `recommendations`.
+ * sent them (JSON). A recommendation's success carries its RecommendedDesign list as `recommendations`: in its content for
+ * the model, and beside it for the caller, which makes the author's cards from it (#5337).
  */
 export function runStartupDesignTool(name: string, rawArgs: string, inventory: DesignInventory): ToolOutcome {
   if (!Object.hasOwn(TOOLS, name)) return toolError('INVALID_ARGUMENT', `Unknown tool "${name}".`);

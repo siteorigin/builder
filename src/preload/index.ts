@@ -49,6 +49,7 @@ const ALLOWED_EVENTS = new Set([
   'ai:event',
   'ai:followSite',
   'ai:bundledModel',
+  'ai:startupChat',
   'appearance',
   'locale',
   'dictation:models',

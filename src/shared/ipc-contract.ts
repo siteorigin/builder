@@ -985,6 +985,14 @@ export const IPC = {
   'ai:bundledModel': ch('ai.bundledModel'),
   'ai:personalize': ch('ai.personalize', shape({ requestId: str, opening: str, revision: int, doing: str, next: str })),
   'ai:cancelPersonalize': ch('ai.cancelPersonalize', str),
+  // The message's length and the model's own checks are the startup chat's (readStartupModelChoice).
+  'ai:startupChatSend': ch(
+    'ai.startupChatSend',
+    shape({ text: str, model: opt(either(oneOf('bundled', 'automatic'), recipient)), shareHistory: opt(str) })
+  ),
+  'ai:startupChatStop': ch('ai.startupChatStop', opt(str)),
+  'ai:startupChatReset': ch('ai.startupChatReset'),
+  'ai:startupChatState': ch('ai.startupChatState'),
   'notes:list': ch('notes.list', str),
   'notes:add': ch('notes.add', str, noteDraft),
   'notes:resolve': ch('notes.resolve', str, str, bool),
