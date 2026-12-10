@@ -346,7 +346,9 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
       w.dropOnStale = 'n_target';
     });
     await paste({ 'application/json': FIXTURE });
-    await dialog().getByText('Where the section would go has changed. Check where it goes now, then paste it again.').waitFor();
+    await dialog()
+      .locator('.field-error', { hasText: 'Where the section would go has changed. Check where it goes now, then paste it again.' })
+      .waitFor();
     expect(await applied()).toHaveLength(1);
   });
 
