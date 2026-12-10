@@ -469,7 +469,10 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     });
 
     it('puts in the words of a paste carrying a section copied in Webflow, and hands the editor no ⌘V meanwhile (#5387)', async () => {
-      const webflow = JSON.stringify({ type: '@webflow/XscpData', payload: { nodes: [{ _id: 'a', type: 'Heading', tag: 'h2', children: [] }] } });
+      const webflow = JSON.stringify({
+        type: '@webflow/XscpData',
+        payload: { nodes: [{ _id: 'a', type: 'Heading', tag: 'h2', children: [] }] }
+      });
       await editAt('h', 'Lane');
       await page.keyboard.press('ControlOrMeta+A');
       const before = (await messages()).length;

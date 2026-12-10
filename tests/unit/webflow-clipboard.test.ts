@@ -149,7 +149,10 @@ describe('reading the clipboard for ⌘V', () => {
     expect(await readWebflowClipboard(board({ 'text/plain': big }))).toMatchObject({ text: null, tooLarge: true });
     // Far past what a paste takes: only the entry's start is read.
     const huge = big.replace('"pad":"', `"pad":"${'x'.repeat(WEBFLOW_LIMITS.chars)}`);
-    expect(await readWebflowClipboard(board({ [MAC]: pickle([['application/json', huge]]) }))).toMatchObject({ text: null, tooLarge: true });
+    expect(await readWebflowClipboard(board({ [MAC]: pickle([['application/json', huge]]) }))).toMatchObject({
+      text: null,
+      tooLarge: true
+    });
     expect(await readWebflowClipboard(board({ 'text/plain': huge.repeat(2) }))).toMatchObject({ text: null, tooLarge: true });
   });
 });

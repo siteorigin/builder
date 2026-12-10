@@ -281,7 +281,9 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     const snap = getState().snapshot!;
     setState({ snapshot: { ...snap, aiBusy: true } });
     expect(pressPaste()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toEqual(expect.objectContaining({ text: 'The AI is making changes. You can paste it once it finishes.' })));
+    await vi.waitFor(() =>
+      expect(lastToast()).toEqual(expect.objectContaining({ text: 'The AI is making changes. You can paste it once it finishes.' }))
+    );
     setState({ snapshot: { ...snap, readOnly: { reason: 'This version is open to look at. Restore it to edit it.' } } as ProjectSnapshot });
     expect(pressPaste()).toBe(true);
     await vi.waitFor(() => expect(lastToast()?.text).toBe('This version is open to look at. Restore it to edit it.'));
