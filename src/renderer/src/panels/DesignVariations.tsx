@@ -117,7 +117,7 @@ export function DesignVariations() {
     void api.ai.conversations().then(
       (r) => {
         if (!live || getState().snapshot?.workspaceKey !== opening) return;
-        const family = familyMembers(conversation, r.list);
+        const family = familyMembers(conversation, listOf(r));
         // Its branches deleted but one: nothing is left to compare.
         if (!hasBranches(family)) return closeDesignVariations();
         setMembers(family);
@@ -240,6 +240,8 @@ export function DesignVariations() {
   const followers = useRef(new Map<string, (y: number) => void>());
   /** Until when each artboard's next report of a move is the echo of one it was asked to make. */
   const echoes = useRef(new Map<string, number>());
+  /** Where each artboard was last asked to go. */
+  const targets = useRef(new Map<string, number>());
   /** Where the leader was last scrolled to: a page loaded later (a head prepared again) starts there. */
   const sharedY = useRef(0);
   /** Until when only the artboard the author is in can lead. */
@@ -268,8 +270,13 @@ export function DesignVariations() {
     }
     sharedY.current = y;
     for (const [k, follow] of followers.current) {
-      if (k === key || Math.abs((lastY.current.get(k) ?? 0) - y) < 1) continue;
+      if (k === key) continue;
+      // Where it is, or is on its way to: one still moving to where it was asked last is asked again even back to
+      // where it reported last.
+      const at = (echoes.current.get(k) ?? 0) > now ? targets.current.get(k) : lastY.current.get(k);
+      if (Math.abs((at ?? 0) - y) < 1) continue;
       echoes.current.set(k, now + ECHO_MS);
+      targets.current.set(k, y);
       follow(y);
     }
   };
@@ -277,6 +284,7 @@ export function DesignVariations() {
   const startAt = (key: string) => {
     if (!syncRef.current || !sharedY.current) return 0;
     echoes.current.set(key, performance.now() + ECHO_MS);
+    targets.current.set(key, sharedY.current);
     return sharedY.current;
   };
 
@@ -465,9 +473,13 @@ export function DesignVariations() {
   );
 }
 
+/** The conversations a reply of `api.ai.conversations` lists: none, where it lists nothing readable. */
+const listOf = (r: { list?: unknown } | null | undefined): FamilyMember[] => (Array.isArray(r?.list) ? (r.list as FamilyMember[]) : []);
+
 /**
  * Whether the family of the conversation the chat has open has branches to compare (#5175), as main lists the
- * project's conversations: asked again as the chat moves to another conversation. False until it is known.
+ * project's conversations: asked again as the chat moves to another conversation, or one is renamed or deleted. False
+ * until it is known.
  */
 export function useFamilyBranches(conversation: FamilyMember | null, opening: string | null): boolean {
   const [known, setKnown] = useState<{ key: string; yes: boolean } | null>(null);
@@ -480,10 +492,12 @@ export function useFamilyBranches(conversation: FamilyMember | null, opening: st
     const c = asked.current;
     if (!key || !c) return;
     let live = true;
-    void api.ai.conversations().then(
-      (r) => live && setKnown({ key, yes: hasBranches(familyMembers(c, r.list)) }),
-      () => undefined
-    );
+    void Promise.resolve()
+      .then(() => api.ai.conversations())
+      .then(
+        (r) => live && setKnown({ key, yes: hasBranches(familyMembers(c, listOf(r))) }),
+        () => undefined
+      );
     return () => {
       live = false;
     };

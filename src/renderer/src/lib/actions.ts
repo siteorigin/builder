@@ -2772,7 +2772,8 @@ export async function openDesignVariations(): Promise<boolean> {
     s.conversation?.id !== c.id ||
     activeWorkspace(s) !== activeWorkspace(asked) ||
     assetsExpandedShown(s) !== assetsExpandedShown(asked) ||
-    s.componentPreview !== asked.componentPreview
+    s.componentPreview !== asked.componentPreview ||
+    s.seoSubject !== asked.seoSubject
   )
     return false;
   if (!listed) {

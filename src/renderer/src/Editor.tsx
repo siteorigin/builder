@@ -270,9 +270,16 @@ const textSelected = () => {
  * on the key the author gave it in Settings (#750). It is looked at first, so a binding such as Cmd/Ctrl+Shift+K
  * never also opens what Cmd/Ctrl+K does. `repeat`: the key is held down, and this is its repeat (projectHistory).
  */
-/** When an Escape last stepped out of a page on Design Variations, and how long that press may take to reach the editor too. */
-let steppedOutAt = -Infinity;
-const STEP_OUT_ECHO_MS = 250;
+/**
+ * An Escape that stepped out of a page on Design Variations is still down: the editor may hear that same press too,
+ * once main's copy of it has moved focus out of the page. Over as the key comes up, or soon after where the editor
+ * never hears it come up.
+ */
+let steppingOut = false;
+let steppingOutTimer: ReturnType<typeof setTimeout> | undefined;
+const STEP_OUT_MS = 500;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
+  window.addEventListener('keyup', (e) => e.key === 'Escape' && (steppingOut = false), true);
 
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
@@ -420,10 +427,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
         document.activeElement instanceof HTMLIFrameElement ? document.activeElement.closest<HTMLElement>('.variations-frame') : null;
       if (frame) {
         frame.focus();
-        steppedOutAt = performance.now();
+        steppingOut = true;
+        clearTimeout(steppingOutTimer);
+        steppingOutTimer = setTimeout(() => (steppingOut = false), STEP_OUT_MS);
       }
       // The same press, reaching the editor itself too once main's copy of it has moved focus out of the page.
-      else if (performance.now() - steppedOutAt > STEP_OUT_ECHO_MS) closeDesignVariations();
+      else if (!steppingOut) closeDesignVariations();
     } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {

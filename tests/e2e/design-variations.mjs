@@ -216,7 +216,7 @@ try {
   );
   assert.equal(await stage().count(), 1, 'still comparing');
   // A press of its own, apart from the first (whose copy reaching the editor too is no second press).
-  await new Promise((r) => setTimeout(r, 400));
+  await new Promise((r) => setTimeout(r, 700));
   assert.equal(await stage().count(), 1, 'still comparing');
   await page().keyboard.press('Escape');
   await stage().waitFor({ state: 'detached' });

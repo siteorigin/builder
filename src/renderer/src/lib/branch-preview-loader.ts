@@ -47,6 +47,8 @@ export class BranchPreviewLoader {
   private renewed = false;
   /** The page asked for when the preview shown now was prepared. */
   private shownFor: BranchPreviewPage | undefined = undefined;
+  /** The preview main holds under the handle now, as its last reply said: a page asked for since replaces it. */
+  private held: string | null = null;
   state: BranchPreviewState = { kind: 'preparing' };
 
   constructor(
@@ -75,7 +77,7 @@ export class BranchPreviewLoader {
     if (this.disposed) return;
     this.era++;
     this.let(this.handle);
-    this.handle = null;
+    this.handle = this.held = null;
     this.again = false;
     this.set({ kind: 'preparing' });
   }
@@ -125,6 +127,7 @@ export class BranchPreviewLoader {
     }
     if (r.ok) {
       this.handle = r.handle;
+      this.held = r.key;
       this.renewed = false;
       if (!current) return;
       this.shownFor = page;
@@ -133,13 +136,14 @@ export class BranchPreviewLoader {
     }
     if (r.reason === 'page-missing') {
       this.handle = r.handle;
+      this.held = null;
       this.renewed = false;
       if (!current) return;
       this.set({ kind: 'missing', message: r.message, pages: r.pages });
       return;
     }
     // A handle main gave back keeps what it showed; none given back is no use any more.
-    if (!handle) this.handle = null;
+    if (!handle) this.handle = this.held = null;
     // The handle was let go of in main (the preview stopped meanwhile): asked again once without one.
     if (r.reason === 'preview-gone' && !this.renewed) {
       this.renewed = true;
@@ -147,9 +151,17 @@ export class BranchPreviewLoader {
       return;
     }
     if (!current) return;
-    // A preparation of the page shown that failed leaves it shown, while main still holds it; one of another page
-    // says so, rather than leave the last page showing under the new one's name.
-    if (handle && this.state.kind === 'shown' && this.shownFor !== undefined && samePage(this.shownFor, page)) return;
+    // A preparation of the page shown that failed leaves it shown, while main still holds it (and holds it still, not
+    // a page asked for since in its place); one of another page says so, rather than leave the last page showing under
+    // the new one's name.
+    if (
+      handle &&
+      this.state.kind === 'shown' &&
+      this.state.key === this.held &&
+      this.shownFor !== undefined &&
+      samePage(this.shownFor, page)
+    )
+      return;
     this.fail(r.reason, r.message);
   }
 

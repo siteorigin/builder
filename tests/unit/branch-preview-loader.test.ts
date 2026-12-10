@@ -86,6 +86,19 @@ describe('a branch preview loader', () => {
     expect(states.at(-1)).toMatchObject({ kind: 'shown', key: 'k2' });
   });
 
+  it('keeps no page shown through a failure once main has put another in its place', async () => {
+    const main = fakeMain();
+    const { l, states } = loader(main);
+    l.show({ pageId: 'home' });
+    await main.asked[0]!.answer(shown('h1', 'k1'));
+    // About asked for, then Home again while About is prepared: main replaces Home's files with About's.
+    l.show({ pageId: 'about' });
+    l.show({ pageId: 'home' });
+    await main.asked[1]!.answer(shown('h1', 'k2', 'about'));
+    await main.asked[2]!.answer({ ok: false, reason: 'prepare-failed', message: 'Disk full', handle: 'h1' });
+    expect(states.at(-1)).toEqual({ kind: 'failed', reason: 'prepare-failed', message: 'Disk full' });
+  });
+
   it('says another page could not be prepared, rather than leave the last one shown under its name', async () => {
     const main = fakeMain();
     const { l, states } = loader(main);
