@@ -140,6 +140,7 @@ const INTERNAL_LOCALS = new Set([
   'so_editing',
   'so_enter',
   'so_enter_from',
+  'so_enter_until',
   'globalThis',
   '__so',
   '__so_at',

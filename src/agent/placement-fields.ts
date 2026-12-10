@@ -194,7 +194,7 @@ export function entranceFields(
   if (def?.kind === 'managed' && stateEnterOffered(def, node))
     out.stateEnter = choice(
       'Entrance when its UI state shows it: "fade", or "lift" (fades in while it lifts into place); "" to show it at once',
-      STATE_ENTERS
+      ['', ...STATE_ENTERS]
     );
   return out;
 }

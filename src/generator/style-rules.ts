@@ -1361,8 +1361,8 @@ export const STATE_ENTER_SETTLE_MS = 400;
  * comes off), but in no time at all unless its placement is armed (STATE_ENTER_ON_CLASS, set for a moment by each
  * change to its state, never by the first draw): a change to an animation's duration never starts it again, so content
  * already showing as a placement arms or disarms stays still, while what the visitor's click shows fades in, and what
- * shows later for another reason (back from print) simply shows. Focus inside the content takes the duration away
- * again, which finishes the entrance at once, so a keyboard user never reaches a faded control. Hiding is at once, as
+ * shows later for another reason (back from print) simply shows. Focus reaching the content finishes its entrance at
+ * once (the placement's script), so a keyboard user never reaches a faded control. Hiding is at once, as
  * the existing hiding rules have it. Lift
  * adds its travel to the element's own transform, ending on nothing added, as the scroll entrances do (appear.ts).
  * Nothing changes visibility, focus or the accessibility tree: the content is there and focusable throughout. In the
@@ -1370,8 +1370,8 @@ export const STATE_ENTER_SETTLE_MS = 400;
  */
 export function stateEnterCss(speed: MotionSpeed, instrument: boolean): string {
   const on = instrument
-    ? `html.${SCRIPTS_CLASS}:not([data-so-editing]) .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}:not(:focus-within)`
-    : `.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}:not(:focus-within)`;
+    ? `html.${SCRIPTS_CLASS}:not([data-so-editing]) .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`
+    : `.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`;
   return `/* Content a component's UI state shows, coming into view as a visitor's click shows it: on screens, without reduced motion. */
 @keyframes so-enter-fade { from { opacity: 0; } }
 @keyframes so-enter-lift { from { transform: translateY(0.5rem); } to { transform: translateY(0); } }

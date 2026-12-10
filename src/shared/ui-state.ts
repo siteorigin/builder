@@ -25,6 +25,7 @@ import {
   itemScopeProblem,
   overlayProblem,
   stateEnterProblem,
+  stateEnterSuperseded,
   stateUsers,
   MAX_UI_STATES
 } from '@engine/schema';
@@ -361,7 +362,7 @@ export const STATE_ENTER_LABEL: Record<StateEnter, string> = {
  * when it can (or already does). The engine's own check, on the node as it would be with an entrance.
  */
 export function stateEnterRefusal(def: ComponentDefinition, node: ElementNode | TextNode): string | null {
-  return stateEnterProblem(def, { ...node, stateEnter: node.stateEnter ?? STATE_ENTERS[0] });
+  return stateEnterProblem(def, { ...node, stateEnter: node.stateEnter ?? STATE_ENTERS[0] }) ?? stateEnterSuperseded(node);
 }
 
 /**

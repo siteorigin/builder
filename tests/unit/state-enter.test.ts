@@ -11,7 +11,7 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
-import { stateEnterProblem } from '@engine/schema';
+import { stateEnterOf, stateEnterProblem, stateEnterSuperseded } from '@engine/schema';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
@@ -134,11 +134,19 @@ describe('which content comes into view as its UI state shows it', () => {
     expect(stateEnterProblem(d, node('panel-b'))).toBeNull();
     expect(stateEnterProblem(d, node('noted', { stateEnter: 'fade' }))).toMatch(/reads no UI state/);
     expect(stateEnterProblem(d, node('root', { stateEnter: 'fade' }))).toMatch(/top element/);
-    expect(stateEnterProblem(d, node('panel-b', { overlay: 'dialog' }))).toMatch(/dialog or drawer/);
-    expect(stateEnterProblem(d, node('panel-b', { appear: 'fade' }))).toMatch(/one entrance or the other/);
+    // A dialog or drawer, or a scroll entrance, comes first: the choice is kept, never a problem, and gives way.
+    for (const extra of [{ overlay: 'dialog' }, { appear: 'fade' }]) {
+      expect(stateEnterProblem(d, node('panel-b', extra))).toBeNull();
+      expect(stateEnterSuperseded(node('panel-b', extra))).toMatch(/dialog or drawer|enters as the page scrolls/);
+      expect(stateEnterOf(d, node('panel-b', extra))).toBeNull();
+      expect(stateEnterRefusal(d, node('panel-b', extra) as never)).toMatch(/dialog or drawer|enters as the page scrolls/);
+    }
+    expect(stateEnterOf(d, node('panel-b'))).toBe('lift');
     expect(stateEnterProblem(d, node('panel-b', { appear: 'none' }))).toBeNull();
     // A heading that reveals its words as it scrolls in takes that entrance alone.
-    expect(stateEnterProblem(d, node('details', { tag: 'h2', appear: 'words' }))).toMatch(/one entrance or the other/);
+    expect(stateEnterSuperseded(node('details', { tag: 'h2', appear: 'words' }))).toMatch(/enters as the page scrolls/);
+    expect(stateEnterOffered(d, node('panel-a', { appear: 'lift' }))).toBe(false);
+    expect(stateEnterOffered(d, node('panel-b', { appear: 'lift' }))).toBe(true);
     expect(stateEnterProblem(d, node('panel-b', { stateEnter: 'spin' }))).toMatch(/not "fade", "lift"/);
     expect(stateEnterProblem(undefined, node('panel-b'))).toMatch(/component’s design/);
     // The Inspector offers it where it works, and on content that already has one so it can be cleared.
@@ -153,7 +161,7 @@ describe('which content comes into view as its UI state shows it', () => {
     // The focused design tool offers it as content where it works, and "" shows the content at once again.
     expect(entranceFields(s, d, node('panel-a')).stateEnter).toMatchObject({
       type: 'enum',
-      options: [{ value: 'fade' }, { value: 'lift' }]
+      options: [{ value: '' }, { value: 'fade' }, { value: 'lift' }]
     });
     expect(entranceFields(s, d, node('details')).stateEnter).toBeDefined();
     expect(entranceFields(s, d, node('noted')).stateEnter).toBeUndefined();
@@ -198,6 +206,9 @@ describe('which content comes into view as its UI state shows it', () => {
     expect(introduced([set(def, 'noted', 'fade')])).toEqual([['STATE_ENTER_INVALID', expect.stringMatching(/reads no UI state/)]]);
     expect(introduced([condition('details', null)])).toEqual([['STATE_ENTER_INVALID', expect.stringMatching(/reads no UI state/)]]);
     expect(introduced([condition('noted', uiState('open')), set(def, 'noted', 'lift')])).toEqual([]);
+    // A scroll entrance or a dialog chosen for content with one takes over, never refused.
+    const appear = { type: 'node.setContent', owner: owner(def), nodeId: 'panel-b', field: 'appear', value: 'fade' } as EditOperation;
+    expect(introduced([appear])).toEqual([]);
     // The Inspector's Conditions clear the entrance with the condition that kept it, in the same edit.
     const d = s.components[def.id];
     const clears = stateEnterClearOps(d, nodeOf(s, def, 'details'), 'when', null);
@@ -238,7 +249,23 @@ describe('the generated site and the editor’s preview', () => {
     expect(openTagOf(svelte, nodeClass(def, 'panel-a'))).not.toContain(STATE_ENTER_CLASS);
     // Each placement notes when it mounts, and arms itself for a moment on each change once its first draw has settled.
     expect(svelte).toContain(
-      `\tlet so_enter = $state(false);\n\tlet so_enter_from;\n\t$effect.pre(() => {\n\t\tvoid [so_state_open, so_state_plan];\n\t\tif (so_enter_from === undefined) return void (so_enter_from = performance.now());\n\t\tif (performance.now() - so_enter_from < ${STATE_ENTER_SETTLE_MS}) return;\n\t\tso_enter = true;\n\t\tconst so_enter_end = setTimeout(() => (so_enter = false), ${STATE_ENTER_ARMED_MS});\n\t\treturn () => clearTimeout(so_enter_end);\n\t});`
+      [
+        `\tlet so_enter = $state(false);`,
+        `\tlet so_enter_from;`,
+        `\tlet so_enter_until = 0;`,
+        `\t$effect.pre(() => {`,
+        `\t\tvoid [so_state_open, so_state_plan];`,
+        `\t\tconst now = globalThis.performance.now();`,
+        `\t\tif (so_enter_from === undefined || (now >= so_enter_until && now - so_enter_from < ${STATE_ENTER_SETTLE_MS})) {`,
+        `\t\t\tso_enter_from = now;`,
+        `\t\t\treturn void (so_enter = false);`,
+        `\t\t}`,
+        `\t\tso_enter = true;`,
+        `\t\tso_enter_until = now + ${STATE_ENTER_ARMED_MS};`,
+        `\t\tconst so_enter_end = globalThis.setTimeout(() => (so_enter = false), ${STATE_ENTER_ARMED_MS});`,
+        `\t\treturn () => globalThis.clearTimeout(so_enter_end);`,
+        `\t});`
+      ].join('\n')
     );
     // It compiles cleanly for the server and the browser, in the site and in the editor.
     for (const instrument of [false, true]) {
@@ -263,11 +290,14 @@ describe('the generated site and the editor’s preview', () => {
     expect(start).toBeGreaterThan(-1);
     const block = css.slice(start, css.indexOf('\n}', start) + 2);
     // Every rule that animates sits inside that one block, and nowhere else; keyframes alone draw nothing.
-    for (const rule of ['.so-js .so-enter {', '.so-js .so-enter--lift {', '.so-js .so-enter.so-enter-on:not(:focus-within) {']) {
+    for (const rule of ['.so-js .so-enter {', '.so-js .so-enter--lift {', '.so-js .so-enter.so-enter-on {']) {
       expect(block).toContain(rule);
       expect(css.split(rule)).toHaveLength(2);
     }
-    expect(block).toContain(`.so-js .so-enter.so-enter-on:not(:focus-within) { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
+    expect(block).toContain(`.so-js .so-enter.so-enter-on { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
+    // Lift travels down from half a rem below, added to the element's own transform; fade starts transparent.
+    expect(css).toContain('@keyframes so-enter-lift { from { transform: translateY(0.5rem); } to { transform: translateY(0); } }');
+    expect(css).toContain('@keyframes so-enter-fade { from { opacity: 0; } }');
     expect(css).toContain('animation: so-enter-fade 0s');
     expect(css).not.toMatch(/prefers-reduced-motion: reduce[^}]*so-enter/);
     expect(stateEnterCss('brisk', false)).toContain(`animation-duration: ${STATE_ENTER_MS.brisk}ms`);
@@ -277,9 +307,7 @@ describe('the generated site and the editor’s preview', () => {
   it('never plays in the editor’s Edit mode, so content the selection reveals simply shows', () => {
     const { s } = optedIn();
     const dev = componentsCss(generateProject(s, { instrument: true }));
-    expect(dev).toContain(
-      `html.so-js:not([data-so-editing]) .so-enter.so-enter-on:not(:focus-within) { animation-duration: ${STATE_ENTER_MS.standard}ms; }`
-    );
+    expect(dev).toContain(`html.so-js:not([data-so-editing]) .so-enter.so-enter-on { animation-duration: ${STATE_ENTER_MS.standard}ms; }`);
     // That is the only rule that gives the entrance a duration.
     expect(dev.match(/animation-duration/g)).toHaveLength(1);
     expect(componentsCss(generateProject(s))).not.toContain('data-so-editing');

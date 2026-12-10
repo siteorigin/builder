@@ -254,9 +254,13 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       expect(await site.evaluate(`document.activeElement.getAttribute('role')`)).toBe('tabpanel');
       expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
       expect(await opacity(site, 'Starter details')).toBe('1');
+      // Focus leaving at once leaves it finished, the placement still armed.
+      await site.evaluate(`document.activeElement.blur()`);
+      expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await opacity(site, 'Starter details')).toBe('1');
       // Once the click's moment has passed, what shows again for another reason (back from print) simply shows.
       await page.waitForTimeout(STATE_ENTER_ARMED_MS + 100);
-      await site.evaluate(`document.activeElement.blur()`);
+      expect(await site.evaluate(`document.querySelectorAll('.so-enter-on').length`)).toBe(0);
       await page.emulateMedia({ media: 'print' });
       await page.emulateMedia({ media: 'screen' });
       expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
@@ -274,8 +278,19 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       await site.getByRole('button', { name: 'More' }).click();
       expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
       expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [] });
-      // Back to Team, which showed as the page first drew, once the draw has settled: it fades in and lifts as shown.
+      // Each such change starts the wait again: Team, chosen soon after the disclosure opened (though long after the
+      // page drew), shows at once, and the disclosure's text, still settling, stays still.
+      await page.waitForTimeout(STATE_ENTER_SETTLE_MS / 2);
+      await site.getByRole('button', { name: 'More' }).click();
+      await site.getByRole('button', { name: 'More' }).click();
+      await page.waitForTimeout(STATE_ENTER_SETTLE_MS / 2);
+      await site.getByRole('tab', { name: 'Team' }).click();
+      expect(await entering(site, 'Team details')).toEqual({ present: true, shown: true, playing: [] });
+      expect(await entering(site, 'Cancel any time')).toEqual({ present: true, shown: true, playing: [] });
+      // Back to Starter, then Team, once things have settled: each fades in (and lifts) as shown.
       await page.waitForTimeout(STATE_ENTER_SETTLE_MS + 50);
+      await site.getByRole('tab', { name: 'Starter' }).click();
+      expect((await entering(site, 'Starter details')).playing).toEqual([['so-enter-fade', ms]]);
       await site.getByRole('tab', { name: 'Team' }).click();
       expect((await entering(site, 'Team details')).playing).toEqual([
         ['so-enter-fade', ms],

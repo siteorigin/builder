@@ -1385,9 +1385,9 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
  * What is wrong with how content comes into view as its UI state shows it (`stateEnter`), as words that follow its
  * name, or null when it works or asks for nothing. It is a container or text of a managed design, below the top
  * element, whose own condition reads one of the design's UI states (a tab's panel, a disclosure's content): only
- * there does a visitor's click show it. A dialog or drawer opens rather than entering, and content that also enters as
- * the page scrolls takes that entrance alone. Shared by load validation, the editor's operation and the generator,
- * which gives content with a problem no entrance.
+ * there does a visitor's click show it. Shared by load validation, the managed design tool, theme packs and the
+ * generator, which gives content with a problem no entrance (nor content whose entrance another one supersedes, see
+ * stateEnterSuperseded).
  */
 export function stateEnterProblem(def: ComponentDefinition | undefined, node: GraphNode): string | null {
   if (!Object.hasOwn(node, 'stateEnter')) return null;
@@ -1407,17 +1407,27 @@ export function stateEnterProblem(def: ComponentDefinition | undefined, node: Gr
   });
   if (!reads)
     return 'comes into view as its UI state shows it, but its own condition reads no UI state of the component: show it only for a state’s value first.';
-  if (node.kind === 'element' && node.overlay !== undefined)
-    return 'is a dialog or drawer, which opens over the page rather than coming into view in its place.';
-  if (node.appear !== undefined && (node.appear as string) !== 'none')
-    return 'also enters as the page scrolls; it takes one entrance or the other.';
   return null;
 }
 
-/** The entrance content takes as its UI state shows it, or null when it takes none or its choice cannot work. */
+/**
+ * Why content's entrance as its state shows it gives way to another way of showing it, as words that follow its name,
+ * or null: a dialog or drawer opens over the page instead, and content that enters as the page scrolls takes that
+ * entrance alone. The choice is kept, as a lift's direction is while it has no lift, and plays again once the other
+ * goes.
+ */
+export function stateEnterSuperseded(node: GraphNode): string | null {
+  if (node.kind === 'element' && node.overlay !== undefined)
+    return 'is a dialog or drawer, which opens over the page rather than coming into view in its place.';
+  if ((node.kind === 'element' || node.kind === 'text') && node.appear !== undefined && (node.appear as string) !== 'none')
+    return 'enters as the page scrolls, which comes first.';
+  return null;
+}
+
+/** The entrance content takes as its UI state shows it, or null when it takes none, its choice cannot work or gives way. */
 export function stateEnterOf(def: ComponentDefinition | undefined, node: GraphNode): StateEnter | null {
   const preset = (node as { stateEnter?: unknown }).stateEnter;
-  return preset !== undefined && !stateEnterProblem(def, node) ? (preset as StateEnter) : null;
+  return preset !== undefined && !stateEnterProblem(def, node) && !stateEnterSuperseded(node) ? (preset as StateEnter) : null;
 }
 
 /** A link value that goes somewhere, or may (a binding). */
