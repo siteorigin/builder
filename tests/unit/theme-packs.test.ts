@@ -515,7 +515,7 @@ describe('pinning an installed pack', () => {
   it('never pins a development release, which is rebuilt under its version, and never lets one stand in for an installed copy (#3781)', () => {
     // Foundation built from a theme author's checkout, in the shipped release's place for this launch.
     const shipped = getTheme('foundation');
-    const devFoundation: ThemePack = { ...shipped, source: 'dev', digest: 'rebuilt-1' };
+    const devFoundation: ThemePack = { ...shipped, source: 'dev', signed: undefined, digest: 'rebuilt-1' };
     registerPacks(listThemes().map((t) => (t.id === 'foundation' ? devFoundation : t)));
     const made = applyOperations(createStarterState('business', 'Dev', false), [{ type: 'theme.apply', themeId: 'foundation' }]).state;
     expect(themeLockEntry(devFoundation)).toEqual({ id: 'foundation', version: shipped.version });
