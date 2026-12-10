@@ -212,7 +212,9 @@ export interface CssVarText {
 export function cssVarTexts(state: ProjectState): CssVarText[] {
   const out: CssVarText[] = [];
   const add = (place: string, text: unknown, tokenId?: string) => {
-    if (typeof text === 'string' && /var\(/i.test(text)) out.push({ place, text, ...(tokenId ? { tokenId } : {}) });
+    // CSS comments read as nothing, so `var(/* accent */ --so-…)` names its variable: dropped once, in linear time.
+    if (typeof text === 'string' && /var\(/i.test(text))
+      out.push({ place, text: text.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' '), ...(tokenId ? { tokenId } : {}) });
   };
   for (const d of Object.values(state.components))
     if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
@@ -255,8 +257,8 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) add(`the dark palette's "${labels.get(id) ?? id}"`, v, id);
   add("the site's custom CSS", state.site.globalCss);
   // A <style> of the author's own in every page's <head> reads the published site's variables too (#5307).
-  // An HTML comment there is left out of the published page, so a variable named only in one is no use.
-  add("the site's head code", typeof state.site.headCode === 'string' ? state.site.headCode.replace(/<!--[\s\S]*?-->/g, '') : undefined);
+  // Read whole: a `<!--` inside <style> is no comment to the browser, so a variable seen anywhere in it counts.
+  add("the site's head code", state.site.headCode);
   return out;
 }
 
@@ -265,8 +267,8 @@ export function literalTokenUses(state: ProjectState, tokenId: string, texts: re
   // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
   // A text style is also read one metric at a time (`--so-text-h1-size`, #4530).
   const metrics = tokenId.startsWith('text.') ? `(?:-(?:${TEXT_VAR_SUFFIXES.join('|')}))?` : '';
-  // A CSS comment may sit before the name, as whitespace may (`var(/* accent */ --so-…)`).
-  const re = new RegExp(`[vV][aA][rR]\\((?:\\s|\\/\\*[\\s\\S]*?\\*\\/)*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
+  // CSS comments are already gone from `texts` (cssVarTexts), so only whitespace sits around the name.
+  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);
   return [...out];

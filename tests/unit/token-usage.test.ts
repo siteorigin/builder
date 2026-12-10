@@ -383,12 +383,20 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
 
   it('never lists a style a <style> of the site’s head code reads, nor removes it', () => {
     const s = structuredClone(withTeal());
-    // Named only in an HTML comment, left out of the published page: no use.
-    s.site.headCode = '<!-- var(--so-color-custom-teal) --><style>.promo { color: red; }</style>';
-    expect(unused(s)).toEqual([TEAL]);
+    // Inside <style>, `<!--` is no comment to the browser (old pages wrap their CSS in it): the rule still reads it.
+    s.site.headCode = '<style><!-- .promo { color: var(--so-color-custom-teal); } --></style>';
+    expect(unused(s)).toEqual([]);
     // Read with a CSS comment before its name, as the browser reads it.
     s.site.headCode = '<style>.promo { color: var(/* accent */ --so-color-custom-teal); }</style>';
     expect(unused(s)).toEqual([]);
+    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal /* accent */); }</style>';
+    expect(unused(s)).toEqual([]);
+    // Many comments before another style's name take no time to read past.
+    s.site.headCode = `<style>.promo { color: var(${'/**/'.repeat(5000)} --so-color-brand); }</style>`;
+    const started = performance.now();
+    expect(unused(s)).toEqual([TEAL]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal); }</style>';
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: 'color.custom-teal', replacementTokenId: 'color.brand' }])).toThrow(
       /head code/
     );
