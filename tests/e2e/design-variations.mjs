@@ -379,7 +379,10 @@ try {
   await eventually(async () => assert.equal(await card(rootId).locator('.variations-card-title').textContent(), 'Teal first'));
   // Hidden from its card: Branches puts it back.
   await card(coastalId).locator('[data-variations-more]').click();
-  await page().getByRole('menu').getByRole('menuitem', { name: /Hide from the stage/ }).click();
+  await page()
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /Hide from the stage/ })
+    .click();
   await eventually(async () => assert.equal(await stage().locator('.variations-card').count(), 2));
   assert.match((await stage().locator('[data-variations-branches]').textContent()) ?? '', /2 of 3 branches/);
 

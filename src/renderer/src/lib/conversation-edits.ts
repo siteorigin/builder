@@ -79,7 +79,9 @@ export async function askDeleteConversation(
     subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
     details: [
       // Two threads can share a title: what it starts with says which one this is.
-      ...(first && quoted(first) !== c.title && !cutFromRequest(c) ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }] : []),
+      ...(first && quoted(first) !== c.title && !cutFromRequest(c)
+        ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]
+        : []),
       ...(unsent ? [{ kind: 'lose' as const, text: 'The message you haven’t sent in it goes too.' }] : []),
       ...(kids.length
         ? [

@@ -857,7 +857,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Asked first, with what stays: the branches forked from the first conversation, for one.
     await (await more('Brand refresh')).getByRole('menuitem', { name: 'Delete…' }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
-    expect(await page.evaluate('window.getConfirm().body')).toBe('Only this conversation is deleted. Its 2 branches and your other conversations stay.');
+    expect(await page.evaluate('window.getConfirm().body')).toBe(
+      'Only this conversation is deleted. Its 2 branches and your other conversations stay.'
+    );
     await page.evaluate('window.getConfirm().resolve(false)');
     // A request that starts while the question is open holds it.
     await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
@@ -947,7 +949,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.setViewportSize({ width: 960, height: 700 });
     await expect.poll(percent).toBeLessThan(25);
     const before = (await frameFacts()).map(([, , t]) => t);
-    await page.evaluate(`document.querySelector('[data-testid="design-variations"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 40, ctrlKey: true, bubbles: true, cancelable: true }))`);
+    await page.evaluate(
+      `document.querySelector('[data-testid="design-variations"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 40, ctrlKey: true, bubbles: true, cancelable: true }))`
+    );
     await page.waitForTimeout(150);
     expect((await frameFacts()).map(([, , t]) => t)).toEqual(before);
     expect(await fit.getAttribute('aria-pressed')).toBe('true');

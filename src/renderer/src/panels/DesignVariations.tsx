@@ -577,7 +577,12 @@ export function DesignVariations() {
     const sure = await askDeleteConversation(summaryOf(m), listing, {
       key: deleteKey,
       more: open
-        ? [{ kind: 'note', text: 'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.' }]
+        ? [
+            {
+              kind: 'note',
+              text: 'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.'
+            }
+          ]
         : []
     });
     if (!sure || getState().snapshot?.workspaceKey !== opening || deleting.current.has(m.id)) return;
@@ -697,10 +702,7 @@ export function DesignVariations() {
           >
             <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />
           </button>
-          <Tooltip
-            label="Baseline"
-            state={base ? baselineTip(base) : 'No branch on the stage was forked'}
-          >
+          <Tooltip label="Baseline" state={base ? baselineTip(base) : 'No branch on the stage was forked'}>
             <label className="variations-toggle">
               <input
                 type="checkbox"
@@ -1090,7 +1092,12 @@ function Artboard({
       if (m.type === 'zoomWheel') {
         // Only from the page this frame shows, once it has said it is ready, with a wheel's numbers.
         const w = m.payload as { deltaY?: unknown; deltaMode?: unknown };
-        if (live && typeof w.deltaY === 'number' && Number.isFinite(w.deltaY) && (w.deltaMode === 0 || w.deltaMode === 1 || w.deltaMode === 2))
+        if (
+          live &&
+          typeof w.deltaY === 'number' &&
+          Number.isFinite(w.deltaY) &&
+          (w.deltaMode === 0 || w.deltaMode === 1 || w.deltaMode === 2)
+        )
           zoomed.current(w.deltaY, w.deltaMode);
         return;
       }
@@ -1444,7 +1451,9 @@ function RenameBranch({
     if (getState().snapshot?.workspaceKey !== opening) return onClose();
     if (!r.ok)
       return setError(
-        missingFile(r.message) ? 'Its saved file is missing, so it can’t be renamed.' : `It couldn’t be renamed. ${r.message || 'Try again.'}`
+        missingFile(r.message)
+          ? 'Its saved file is missing, so it can’t be renamed.'
+          : `It couldn’t be renamed. ${r.message || 'Try again.'}`
       );
     renamedConversation(id, r.title);
     onClose();
