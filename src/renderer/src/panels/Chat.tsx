@@ -4755,10 +4755,16 @@ export function Chat() {
             <span>
               {handed.held ? 'Waiting to send' : 'About to send'}: {handed.text}
             </span>{' '}
+            {/* With no AI set up, Send could only open Settings: the link says so rather than promising a send (#5245). One
+                button either way, so the keyboard is still on it once Settings close with the AI set up. */}
             {handed.held && (
-              <Tooltip state={running ? 'Available when the current request finishes' : undefined}>
-                <button className="link" disabled={running || sending || !conversation} onClick={() => sendHanded(handed)}>
-                  Send
+              <Tooltip state={configured && running ? 'Available when the current request finishes' : undefined}>
+                <button
+                  className="link"
+                  disabled={configured && (running || sending || !conversation)}
+                  onClick={configured ? () => sendHanded(handed) : openSettings}
+                >
+                  {configured ? 'Send' : 'Connect AI to send'}
                 </button>
               </Tooltip>
             )}{' '}

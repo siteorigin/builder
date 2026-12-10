@@ -157,7 +157,9 @@ const ENTRY = [
   // The next message's model, as Settings choose it.
   '  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),',
   // A request handed over from elsewhere in the editor (Build with AI).
-  "  hand: () => flushSync(() => useStore.setState({ chatRequest: { id: 'req1', text: 'Build a card', context: { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }, workspaceKey: 'w' } })),",
+  "  hand: (held) => flushSync(() => useStore.setState({ chatRequest: { id: 'req1', text: 'Build a card', context: { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }, workspaceKey: 'w', ...(held ? { held: true } : {}) } })),",
+  // No AI provider set up, as Settings show it before one is connected (#5245).
+  '  unconfigure: () => flushSync(() => useStore.setState({ providers: useStore.getState().providers.map((p) => ({ ...p, configured: false })) })),',
   // The run made a file to save (#1926): as a question's answer, or with a change on an edit's card.
   '  madeFile: (edit) => flushSync(() => {',
   "    const text = edit ? 'Renamed the site, and made a launch checklist.' : 'Here is a CSV of every page.';",
@@ -613,6 +615,30 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.askToKeep(false)');
     expect(await list.getByText('Kept', { exact: true }).count()).toBe(1);
     expect(errors).toEqual([]);
+  });
+
+  it('offers to connect AI, not a bare Send, for a handed request waiting on no AI provider (#5245)', async () => {
+    await page.evaluate('so.idle()');
+    await page.evaluate('so.unconfigure()');
+    await page.evaluate('so.hand()');
+    const strip = page.locator('.held-request');
+    await strip.getByText('Waiting to send: Build a card').waitFor();
+    expect(await strip.getByRole('button', { name: 'Send', exact: true }).count()).toBe(0);
+    await strip.getByRole('button', { name: 'Connect AI to send' }).click();
+    expect(await page.evaluate('so.modal()')).toEqual({ kind: 'settings', tab: 'ai' });
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+  });
+
+  it('keeps Send on a handed request held while the AI is set up (#5245)', async () => {
+    await page.evaluate('so.idle()');
+    await page.evaluate('so.hand(true)');
+    const strip = page.locator('.held-request');
+    await strip.getByText('Waiting to send: Build a card').waitFor();
+    expect(await strip.getByRole('button', { name: 'Connect AI to send' }).count()).toBe(0);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    await strip.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => page.evaluate("so.calls('ai.send')")).toHaveLength(1);
+    expect(await page.evaluate('so.modal()')).toBeNull();
   });
 
   it('renders no message while the composer is typed in', async () => {
