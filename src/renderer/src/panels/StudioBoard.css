@@ -16,21 +16,30 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  /* The heading's first line is the title, the axis's picker (with several axes), the pager (with more options than
-     the board holds), the zoom and, at its end whatever the room, the close button; what the frames are drawn at is
-     the line under it. */
+  /* The heading's first line is the title, the axis's pickers (with several axes), the pager (with more options than
+     the board holds), the layout and the backdrop, and at its end whatever the room, in a column of its own, the close
+     button; what the frames are drawn at is the line under it. */
   /* A straight divider under it: frames scrolled up pass under the line, never into the note. */
   .studio-board-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     gap: 4px 12px;
     padding: 10px 10px 8px 16px;
     border-bottom: 1px solid var(--border);
     background: var(--canvas);
   }
+  /* The heading takes the room its title and pickers need first (#5237): the layout and backdrop wrap under it, and
+     only a board too narrow for the heading alone breaks it across lines. */
+  .studio-board-controls {
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 12px;
+  }
   .studio-board-heading {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-wrap: wrap;
@@ -60,7 +69,7 @@
     font-variant-numeric: tabular-nums;
   }
   /* On the heading's first line, beside the close button: the layout and the backdrop. */
-  .studio-board-head > .segmented,
+  .studio-board-controls > .segmented,
   .studio-board-surface {
     flex: none;
     margin-top: 1px;
@@ -76,7 +85,7 @@
     font-variant-numeric: tabular-nums;
   }
   .studio-board-note {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
     margin: 0;
     font-size: 12px;
     color: var(--text-2);
@@ -160,33 +169,74 @@
   .studio-board-badge {
     flex: none;
   }
-  /* A grid's names: the variant across over its columns, the one down the side at the start of each row. They scroll
-     with the frames, so none covers a frame's own name, which stays in view (and names both options) when panned. */
+  /* A grid's frame is named by its row and column, which stay in view: its button shows only the On canvas badge,
+     kept clear of the rows' names as the grid pans (past ROW_HEAD and a GAP), and passes under them with its card. */
+  .studio-board-grid .studio-board-choose {
+    left: calc(112px + 16px - 6px);
+    z-index: auto;
+  }
+  /* A grid's names: the variant across over its columns, the one down the side at the start of each row (#5237).
+     They stay in view as a grid wider or taller than the board scrolls, the column names along its top and the row
+     names down its start, on the board's own colour reaching over the gaps round them, so frames pass under them. */
+  .studio-board-grid {
+    isolation: isolate;
+  }
   .studio-board-corner,
   .studio-board-colhead,
   .studio-board-rowhead {
+    position: sticky;
     min-width: 0;
-    overflow: hidden;
+    overflow: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
     color: var(--text-2);
+    background: var(--canvas);
   }
   .studio-board-corner {
+    top: -16px;
+    left: -16px;
+    z-index: 3;
     align-self: end;
+    margin: -16px -8px -8px -16px;
+    padding: 16px 8px 8px 16px;
   }
   .studio-board-colhead {
+    top: -16px;
+    z-index: 2;
     align-self: end;
+    margin: -16px -8px -8px;
+    padding: 16px 8px 8px;
     font-weight: 600;
     color: var(--text);
   }
   .studio-board-rowhead {
-    align-self: start;
-    padding-top: calc(30px + 4px);
+    left: -16px;
+    z-index: 1;
+    align-self: stretch;
+    margin: -8px -8px -8px -16px;
+    padding: calc(30px + 4px + 8px) 8px 8px 16px;
     font-weight: 600;
     color: var(--text);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* A name stays in view while any of its column or row does: past the rows' names (ROW_HEAD and a GAP), and under
+     the columns' names (their line and the GAP round it). Its own box clips (not hides), so the list stays the one
+     scroller it sticks in. */
+  .studio-board-name {
+    position: sticky;
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  .studio-board-colhead .studio-board-name {
+    left: calc(112px + 16px);
+  }
+  .studio-board-rowhead .studio-board-name {
+    top: 32px;
   }
   .studio-board-colhead.current,
   .studio-board-rowhead.current {
