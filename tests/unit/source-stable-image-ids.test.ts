@@ -18,10 +18,14 @@ import { mapRecord, shapeConverted } from '../../src/main/sources/mapping';
 import { AdapterError } from '../../src/main/sources/registry';
 import { planSourceSync, syncOperations } from '../../src/main/sources/reconcile';
 import {
+  imageAddressProblem,
   imageKey,
   isImageRef,
+  textImageAsset,
+  textImages,
   unsignedUrl,
   withoutSignedUrls,
+  withoutTextSignatures,
   type FieldKinds,
   type NormalizedRecord,
   type SyncRequest
@@ -445,6 +449,41 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
       0
     );
     expect(r.featuredImage).toEqual({ $image: { url: 'https://cdn.example.test/a.png?w=800' } });
+  });
+});
+
+describe('a picture in text that says who it is (#5369)', () => {
+  it('is fetched from its address and known by who it is, however that is spelled', () => {
+    const url = 'https://cdn.example.test/a.png?w=800';
+    for (const id of ['notion:abc', 'a:b%c/d e', 'x'.repeat(512)])
+      expect(textImages([{ type: 'image', assetId: textImageAsset(url, id), alt: 'A' }])).toEqual([{ url, id, alt: 'A' }]);
+    // One that says nothing of who it is is written and read as before.
+    expect(textImageAsset(url)).toBe(`$image:${url}`);
+    expect(textImages([{ type: 'image', assetId: textImageAsset(url), alt: '' }])).toEqual([{ url }]);
+    // Saying who it is in a way no picture is (nothing, too long, unreadable) gives no address a picture is at.
+    for (const assetId of [`$image:id::${url}`, `$image:id:${'x'.repeat(513)}:${url}`, `$image:id:%E0%A4%A:${url}`]) {
+      const [img] = textImages([{ type: 'image', assetId, alt: '' }]);
+      expect(img.id).toBeUndefined();
+      expect(imageAddressProblem(img.url)).toBe('a picture is not at a web address');
+    }
+  });
+
+  it('is the same in a record at a rotated address, and shows a Test no signature', () => {
+    const block = (read: number, id = 'notion:abc') => ({
+      type: 'image',
+      assetId: textImageAsset(notionFile('file-t', read).file.url, id),
+      alt: ''
+    });
+    const record = (read: number, id?: string): NormalizedRecord => ({ externalId: 'p1', title: 'A', body: [block(read, id)] as never });
+    expect(recordHash(record(2))).toBe(recordHash(record(1)));
+    expect(recordHash(record(1, 'notion:def'))).not.toBe(recordHash(record(1)));
+    // Kept as given in what is written (it is where the picture is fetched from), and without its signature in what is shown.
+    expect(withoutTextSignatures(record(1)).body).toEqual([block(1)]);
+    const shown = withoutSignedUrls(record(1));
+    expect(JSON.stringify(shown)).not.toMatch(/X-Amz-(Signature|Credential|Security-Token)|deadbeef/);
+    expect((shown.body![0] as { assetId: string }).assetId).toBe(
+      '$image:id:notion%3Aabc:https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-t/file-t.png?x-id=GetObject'
+    );
   });
 });
 

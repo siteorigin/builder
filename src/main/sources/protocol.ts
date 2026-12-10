@@ -624,9 +624,37 @@ export function isImageRef(v: unknown): v is SourceImageRef {
 
 /**
  * How a picture in a record's text is written until a sync brings it into the library: an image block whose asset is
- * `$image:` and the picture's web address.
+ * `$image:` and the picture's web address. A picture whose address changes on every read (a Notion page's, #5369) is
+ * written `$image:id:`, who it is (escaped as a part of an address is, so it holds no colon), a colon and its address:
+ * its identity rides with it to where the sync gives the block its library image in its place, and is never kept.
  */
 export const TEXT_IMAGE = '$image:';
+
+/** What follows TEXT_IMAGE in a picture in text that says who it is. */
+const NAMED_TEXT_IMAGE = /^id:([^:]*):/;
+
+/** The asset of an image block showing the picture at `url` in a record's text, said to be `id` when given (TEXT_IMAGE). */
+export const textImageAsset = (url: string, id?: string): string =>
+  `${TEXT_IMAGE}${id !== undefined ? `id:${encodeURIComponent(id)}:` : ''}${url}`;
+
+/** The picture an image block's TEXT_IMAGE asset shows: its address, and who it is when it says, else as its address says. */
+function textImage(asset: string): Pick<SourceImage, 'url' | 'id'> {
+  const ref = asset.slice(TEXT_IMAGE.length);
+  const named = NAMED_TEXT_IMAGE.exec(ref);
+  if (named) {
+    let id = '';
+    try {
+      id = decodeURIComponent(named[1]);
+    } catch {
+      // An identity that cannot be read is none.
+    }
+    // One that says who it is in a way no picture is (nothing, or too long) gives no address either, so it is refused
+    // where every picture's address is, never fetched as some other picture.
+    return id && id.length <= 512 ? { url: ref.slice(named[0].length), id } : { url: ref };
+  }
+  const id = signedImageId(ref);
+  return { url: ref, ...(id ? { id } : {}) };
+}
 
 /** The pictures in text a record holds, by their image blocks. */
 export function textImages(blocks: unknown): SourceImage[] {
@@ -635,9 +663,7 @@ export function textImages(blocks: unknown): SourceImage[] {
   for (const b of blocks as Array<{ type?: unknown; assetId?: unknown; alt?: unknown }>) {
     if (!b || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) continue;
     // Whatever address it gives: one that is no picture on the web is refused where every picture's address is.
-    const url = b.assetId.slice(TEXT_IMAGE.length);
-    const id = signedImageId(url);
-    out.push({ url, ...(id ? { id } : {}), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
+    out.push({ ...textImage(b.assetId), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
   }
   return out;
 }

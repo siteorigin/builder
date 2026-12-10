@@ -4,11 +4,11 @@
  * which a sync brings into the library; anything an entry's text cannot hold is left out (tables become lines). A link
  * whose address cannot be kept keeps its words, and is counted so the author is told (LinkRead).
  */
-import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
+import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import { TEXT_IMAGE } from './protocol';
+import { derivedImageId, TEXT_IMAGE, textImageAsset } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
 
@@ -502,8 +502,8 @@ export const NOTION_TEXT_WORDS: ReadonlySet<string> = new Set([
  * The kinds of Notion block whose children are part of a page's text (#5368): the blocks inside a list item, a toggle,
  * a callout, a quote, a heading that folds, a paragraph indented under another (or a tab's, which holds the tab), a
  * column, a synced block or a set of tabs. The Notion reader asks for these blocks' children and no others: a page or
- * database inside a page is a page of its own, and a table's rows, a picture or a file are not read into an entry's
- * text yet.
+ * database inside a page is a page of its own, a table's rows and a file are not read into an entry's text yet, and a
+ * picture holds nothing.
  */
 export const NOTION_TEXT_PARENTS: ReadonlySet<string> = new Set([...[...NOTION_TEXT_WORDS].filter((k) => k !== 'code'), ...NOTION_HOLDERS]);
 
@@ -622,6 +622,23 @@ function notionItemWords(kids: unknown[], read: LinkRead, spans: RichSpan[], lis
 }
 
 /**
+ * A Notion picture (#5369) as an image block of an entry's text, its caption's words its caption, or null when it gives
+ * no web address. A file Notion keeps is at an address signed for an hour, a new one on every read: it is known by the
+ * block it is in and the file's own address (its query is only the signature), so a picture read again is the same
+ * one, fetched and written again only when its page changes, and a picture put in its place is another. One Notion
+ * links to elsewhere is known by its address, as every source's is.
+ */
+function notionImage(b: NotionBlock, own: Record<string, unknown>): RichImageBlock | null {
+  const kind = own.type;
+  const at = kind === 'file' || kind === 'external' ? (own[kind] as { url?: unknown } | null | undefined) : undefined;
+  const url = pictureAddress(at && typeof at === 'object' ? at.url : undefined);
+  if (!url) return null;
+  const id = kind === 'file' && typeof b.id === 'string' ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')]) : undefined;
+  const caption = codeOf({ rich_text: own.caption }).trim();
+  return { type: 'image', assetId: textImageAsset(url, id), alt: '', ...(caption ? { caption } : {}) };
+}
+
+/**
  * Notion blocks as an entry's blocks, in the order they are read: `listDepth` is how deep a list item among them sits,
  * one deeper than the item they are inside.
  */
@@ -661,6 +678,10 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
     } else if (type === 'divider') {
       out.push({ type: 'hr' });
       continue;
+    } else if (type === 'image') {
+      const img = notionImage(b, own);
+      if (img) out.push(img);
+      continue;
     } else continue;
     // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a tab's own blocks.
     notionWalk(kids, 0, read, out, level + 1);
@@ -670,8 +691,9 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
 /**
  * A Notion page's blocks (#5368), as the Notion reader gives them with each block's children under its own details,
  * as an entry's text: paragraphs, headings, quotes, lists with the lists inside them, to-dos, toggles and callouts by
- * their words, blocks of code, dividers, and bold, italic, code and web links. Pictures, files, tables, equations,
- * embeds and pages inside the page are left out.
+ * their words, blocks of code, dividers, pictures (#5369, see notionImage), and bold, italic, code and web links. Files,
+ * tables, equations, embeds and pages inside the page are left out, and so is a picture inside a list item, which holds
+ * only words.
  */
 export function notionBlocks(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
   if (!Array.isArray(value)) return [];

@@ -12,7 +12,8 @@ import { MAX_TEXT_DEPTH, MAX_TEXT_REQUESTS, readsPageText } from '../../src/main
 import { fieldValue, richTextOf } from '../../src/main/sources/mapping';
 import { isNotionBlocks, isPortableText, isStrapiBlocks, notionBlocks, type LinkRead } from '../../src/main/sources/richtext';
 import type { Fetch } from '../../src/main/sources/transport';
-import type { NormalizedRecord, SyncReply, SyncRequest } from '../../src/main/sources/protocol';
+import { imageKey, textImages, type NormalizedRecord, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
+import { recordHash } from '../../src/main/sources/hash';
 import { NOTION_VERSION } from '@shared/notion-source';
 import { withoutArticleForms } from '@shared/richtext';
 import type { SourceMapping } from '@shared/types';
@@ -44,6 +45,19 @@ const nb = (type: string, own: unknown[] | Record<string, unknown> = {}, childre
   [type]: { ...(Array.isArray(own) ? { rich_text: own, color: 'default' } : own), ...(children ? { children } : {}) }
 });
 
+/** A Notion file's address, signed anew at each `read` (as Notion signs it for an hour), its path the file's own. */
+const signedFile = (file: string, read: number) =>
+  `https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/${file}/garden.png?X-Amz-Algorithm=AWS4-HMAC-SHA256` +
+  `&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=ASIAEXAMPLE${read}%2F20261210%2Fus-west-2%2Fs3%2Faws4_request` +
+  `&X-Amz-Date=20261210T0${read}0000Z&X-Amz-Expires=3600&X-Amz-Security-Token=tok${read}&X-Amz-Signature=deadbeef${read}` +
+  `&X-Amz-SignedHeaders=host&x-id=GetObject`;
+
+/** A picture block holding a file Notion keeps, as Notion sends it at `read`. */
+const notionPicture = (id: string, file: string, read: number, caption: unknown[] = []) => ({
+  ...nb('image', { type: 'file', file: { url: signedFile(file, read), expiry_time: `2026-12-10T0${read}:00:00.000Z` }, caption }),
+  id
+});
+
 describe('a Notion page’s blocks as an entry’s text', () => {
   it('reads headings, paragraphs, quotes, code and dividers with their bold, italic, code and web links', () => {
     const read: LinkRead = { dropped: 0 };
@@ -64,8 +78,7 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       nb('code', { rich_text: [t('plant(beans)\n'), t('  .water()')], language: 'javascript', caption: [] }),
       nb('code', { rich_text: [t('as it is')], language: 'plain text', caption: [] }),
       nb('divider'),
-      // Left out: a picture (#5369), a page inside the page, a table, an equation.
-      nb('image', { type: 'external', external: { url: 'https://images.example/bed.jpg' } }),
+      // Left out: a page inside the page, a table, an equation.
       nb('child_page', { title: 'Another page' }),
       nb('table', { table_width: 2, has_column_header: true }),
       nb('equation', { expression: 'e=mc^2' })
@@ -92,6 +105,46 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       { type: 'hr' }
     ]);
     expect(read.dropped).toBe(0);
+  });
+
+  it('keeps each picture where it is, a file Notion keeps known by its block and its file whatever it is signed with (#5369)', () => {
+    const blocks = (read: number, file = 'file-1') => [
+      nb('paragraph', [t('Before')]),
+      notionPicture('img-1', file, read, [t('Our '), t('garden', { bold: true }), t(' ')]),
+      nb('image', { type: 'external', external: { url: 'https://images.example/bed.jpg' }, caption: [] }),
+      nb('toggle', [t('More')], [notionPicture('img-2', 'file-2', read)]),
+      // A list item holds only words.
+      nb('bulleted_list_item', [t('Item')], [notionPicture('img-3', 'file-3', read)]),
+      // No address it can be fetched from: nothing to show.
+      nb('image', { type: 'file_upload', file_upload: { id: 'upload-1' }, caption: [] }),
+      nb('image', { type: 'file', file: { url: 'notion://nowhere' }, caption: [] }),
+      nb('paragraph', [t('After')])
+    ];
+    const first = notionBlocks(blocks(1));
+    const named = expect.stringMatching(/^\$image:id:notion%3A[0-9a-f]{64}:https:\/\/prod-files-secure\.s3\.us-west-2\.amazonaws\.com\//);
+    expect(first).toEqual([
+      { type: 'p', spans: [{ text: 'Before' }] },
+      { type: 'image', assetId: named, alt: '', caption: 'Our garden' },
+      { type: 'image', assetId: '$image:https://images.example/bed.jpg', alt: '' },
+      { type: 'p', spans: [{ text: 'More' }] },
+      { type: 'image', assetId: named, alt: '' },
+      { type: 'ul', items: [[{ text: 'Item' }]] },
+      { type: 'p', spans: [{ text: 'After' }] }
+    ]);
+    // Fetched from where Notion says the file is now, its signature and all.
+    expect(textImages(first).map((i) => i.url)).toEqual([signedFile('file-1', 1), 'https://images.example/bed.jpg', signedFile('file-2', 1)]);
+    const keys = (read: number, file?: string) => textImages(notionBlocks(blocks(read, file))).map(imageKey);
+    // Read again at addresses signed anew, each picture is the one it was, and so is the text.
+    expect(keys(2)).toEqual(keys(1));
+    expect(new Set(keys(1)).size).toBe(3);
+    const record = (read: number, file?: string): NormalizedRecord => ({ externalId: 'p1', title: 'Post', body: notionBlocks(blocks(read, file)) });
+    expect(recordHash(record(2))).toBe(recordHash(record(1)));
+    // Another file put in its block is another picture, and the text has changed.
+    expect(keys(2, 'file-9')[0]).not.toBe(keys(1)[0]);
+    expect(keys(2, 'file-9').slice(1)).toEqual(keys(1).slice(1));
+    expect(recordHash(record(2, 'file-9'))).not.toBe(recordHash(record(1)));
+    // The same file in another block is a picture of that block.
+    expect(textImages(notionBlocks([notionPicture('img-4', 'file-1', 1)])).map(imageKey)).not.toEqual([keys(1)[0]]);
   });
 
   it('nests lists inside list items, keeps an item’s own paragraphs as its lines, and says whether a to-do is done', () => {
