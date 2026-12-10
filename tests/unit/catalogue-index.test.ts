@@ -485,7 +485,8 @@ describe('discovery details (#5139)', () => {
     url: 'https://themes.example.com/aurora/renders/business-about-phone.webp',
     size: 900_000,
     sha256: digestOf('9'),
-    width: 390,
+    // Twice the phone's CSS width, as a capture is drawn (#5211).
+    width: 780,
     height: 9000,
     alt: 'The Business kit about page on a phone screen, the whole page',
     ...over
@@ -555,7 +556,9 @@ describe('discovery details (#5139)', () => {
       [edit((i) => ((newest(i).counts as unknown as Record<string, number>).sections = 3)), `${at}.counts`, /Unrecognized key/],
       [edit((i) => (newest(i).renders![0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.size`, /<=4194304/],
       [edit((i) => (newest(i).renders![0].height = CATALOGUE_PICTURE_LIMITS.renderHeight + 1)), `${at}.renders.0.height`, /<=16383/],
-      [edit((i) => (newest(i).renders![1].width = 780)), `${at}.renders.1.width`, /780 pixels wide; a phone render is 390/],
+      // A render drawn one pixel to a CSS pixel is too soft for a 2× screen (#5211).
+      [edit((i) => (newest(i).renders![1].width = 390)), `${at}.renders.1.width`, /390 pixels wide; a phone render is 780/],
+      [edit((i) => (newest(i).renders![0].width = 1280)), `${at}.renders.0.width`, /1280 pixels wide; a desktop render is 2560/],
       [edit((i) => (newest(i).renders![1].page = 'contact')), `${at}.renders.1.page`, /render of the page "contact", which the kit lacks/],
       [edit((i) => (newest(i).renders![1].kit = 'studio')), `${at}.renders.1.kit`, /render of the kit "studio", which the release lacks/],
       [
@@ -565,7 +568,7 @@ describe('discovery details (#5139)', () => {
       ],
       [edit((i) => (newest(i).renders![1].url = 'http://themes.example.com/r.webp')), `${at}.renders.1.url`, /not an https URL/],
       [edit((i) => ((newest(i).renders![1] as unknown as Record<string, string>).file = 'r.webp')), `${at}.renders.1`, /Unrecognized key/],
-      [edit((i) => (newest(i).renders![0].width = 1279)), `${at}.renders.0.width`, /1279 pixels wide; a desktop render is 1280/],
+      [edit((i) => (newest(i).renders![0].width = 2559)), `${at}.renders.0.width`, /2559 pixels wide; a desktop render is 2560/],
       [edit((i) => (newest(i).counts!.components = 401)), `${at}.counts.components`, /<=400/],
       [edit((i) => (newest(i).counts!.pageLayouts = 401)), `${at}.counts.pageLayouts`, /<=400/],
       [edit((i) => (newest(i).counts!.pageLayouts = -1)), `${at}.counts.pageLayouts`, />=0/],

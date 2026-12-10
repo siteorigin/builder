@@ -19,6 +19,7 @@ import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
 import { installedKitCovers, leadCover, withFirstScreens, type StageDevice } from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
+import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
 import { useNearView } from '../lib/near-view';
@@ -371,8 +372,9 @@ function CatalogueShotState({ shot, children }: { shot: KitCoverShot; children: 
 const deviceWords = (viewport: 'desktop' | 'phone') => (viewport === 'phone' ? 'a phone' : 'a desktop');
 
 /**
- * One page on one screen of the stage. With a full-length render, the whole page at its own width (or the room's, when
- * narrower), scrolled in its pane, its cover standing in at the top while the render comes and when it can't be had;
+ * One page on one screen of the stage. With a full-length render, the whole page at its own CSS width (its screen's,
+ * CAPTURE_VIEWPORTS, never the picture's, which holds more pixels than that for a sharp screen, #5211) or the room's,
+ * when narrower, scrolled in its pane, its cover standing in at the top while the render comes and when it can't be had;
  * without one, the cover as large as the pane fits it.
  */
 function StageScreen({
@@ -426,8 +428,8 @@ function StageScreen({
       role="region"
       tabIndex={0}
       aria-label={`${page.title} on ${deviceWords(viewport)}, from top to bottom`}
-      // The page's width sizes its screen (the pane) as well as the sheet in it.
-      style={{ '--shot-w': full.width } as CSSProperties}
+      // The page's CSS width sizes its screen (the pane) as well as the sheet in it.
+      style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width } as CSSProperties}
     >
       <div className="kit-stage-sheet">
         <ShotState key={coverKey(full)} shot={full}>

@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deflateSync } from 'node:zlib';
+import { constants as zlibConstants, deflateSync } from 'node:zlib';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { SiteType } from '@catalogue/content';
 import { PACK_FORMAT } from '@catalogue/pack';
@@ -42,6 +42,8 @@ const VIEWPORTS = {
   phone: { width: 390, screen: 844 }
 } as const;
 type Viewport = keyof typeof VIEWPORTS;
+/** How many pixels a render holds to each CSS pixel of its page, each way (CAPTURE_VIEWPORTS `deviceScaleFactor`). */
+const RENDER_DENSITY = 2;
 
 type Rgb = readonly [number, number, number];
 
@@ -273,7 +275,8 @@ function bandsPng(width: number, height: number, bands: readonly { height: numbe
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bits per channel
   ihdr[9] = 2; // RGB
-  return Buffer.concat([PNG_SIG, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  // Run-length coding is all a page of bands needs, and keeps a render drawn at twice its page's size quick to write.
+  return Buffer.concat([PNG_SIG, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { strategy: zlibConstants.Z_RLE })), chunk('IEND', Buffer.alloc(0))]);
 }
 
 function hsl(h: number, s: number, l: number): Rgb {
@@ -368,15 +371,17 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
                 alt: where
               });
             }
+            // A render holds RENDER_DENSITY pixels to each of the page's CSS pixels, as a release draws one (#5211).
             if (newest && k.renders) {
-              const height = bands.reduce((sum, b) => sum + b.height, 0);
-              const bytes = picture(`${t.id}/${name}/render`, () => bandsPng(width, height, bands));
+              const height = bands.reduce((sum, b) => sum + b.height, 0) * RENDER_DENSITY;
+              const dense = bands.map((b) => ({ ...b, height: b.height * RENDER_DENSITY }));
+              const bytes = picture(`${t.id}/${name}/render`, () => bandsPng(width * RENDER_DENSITY, height, dense));
               renders.push({
                 kit: k.id,
                 page: page.key,
                 viewport,
                 ...listed(t.id, `${name}-full`, bytes),
-                width,
+                width: width * RENDER_DENSITY,
                 height,
                 alt: `${where}, the whole page`
               });
