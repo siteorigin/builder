@@ -16,7 +16,9 @@ import { sha256Hex } from '@shared/sha256';
 import {
   BUNDLED_SAMPLE_LICENSE,
   CONTENT_REF_RE,
+  COVER_SCALE,
   COVER_VIEWPORTS,
+  coverPixels,
   type CoverViewport,
   type PackNode,
   type PackTree,
@@ -528,9 +530,10 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
 }
 
 /**
- * A site kit's covers: each of its pages on every one of COVER_VIEWPORTS, once, at that screen's size, and nothing else,
- * in the kit's own style and in each other of the theme's style `variations` it has covers in (#5133), so a picker that
- * shows a kit's covers in a style has a whole set of them or none.
+ * A site kit's covers: each of its pages on every one of COVER_VIEWPORTS, once, at that screen's size drawn at a whole
+ * density up to COVER_SCALE (coverPixels, #5210), and nothing else, in the kit's own style and in each other of the
+ * theme's style `variations` it has covers in (#5133), so a picker that shows a kit's covers in a style has a whole
+ * set of them or none.
  */
 function checkCovers(kit: SiteKit, where: string, variations: ReadonlySet<string>): void {
   const keys = new Set(kit.pages.map((p) => p.key));
@@ -546,10 +549,10 @@ function checkCovers(kit: SiteKit, where: string, variations: ReadonlySet<string
         refuse(`${where}'s cover of the page "${c.page}" names the kit's own style variation "${c.variation}": its own covers name none.`);
       styles.add(c.variation);
     }
-    const screen = COVER_VIEWPORTS[c.viewport];
-    if (c.width !== screen.width || c.height !== screen.height)
+    const sizes = Array.from({ length: COVER_SCALE }, (_, i) => coverPixels(c.viewport, i + 1));
+    if (!sizes.some((size) => c.width === size.width && c.height === size.height))
       refuse(
-        `${where}'s ${c.viewport} cover of the page "${c.page}"${style} is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
+        `${where}'s ${c.viewport} cover of the page "${c.page}"${style} is ${c.width}×${c.height}; a ${c.viewport} cover is ${sizes.map((size) => `${size.width}×${size.height}`).join(' or ')}.`
       );
     if (!c.file.startsWith('covers/') || !c.file.endsWith('.webp'))
       refuse(`${where}'s cover of the page "${c.page}"${style} names ${c.file}, which is not a .webp image in the covers folder.`);

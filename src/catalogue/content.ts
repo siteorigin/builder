@@ -208,8 +208,14 @@ export interface SiteKit extends ContentCard {
 }
 
 /**
- * The screens a site kit's covers show each page on, the first screen of it: their size in pixels, and the most a
- * cover may weigh, which the pack build holds each one to.
+ * The screens a site kit's covers show each page on, the first screen of it: their size in CSS pixels, and the most a
+ * cover may weigh, which the pack build and the loader hold each one to.
+ *
+ * A cover is drawn at COVER_SCALE device pixels to each CSS pixel (#5210), so the Themes stage, which shows a desktop
+ * cover up to its screen's width, never enlarges one on a 2× display. The budgets were set for covers drawn at 1×
+ * and hold at 2×: Foundation's covers drawn at 2×, 55 on each screen across its kits' pages and style variations
+ * (#5133), weigh at most 187 KB on a desktop and 87 KB on a phone (a median of 85 KB and 57 KB), a fraction of the
+ * 4 MB the catalogue's picture fetcher takes for one picture.
  */
 export const COVER_VIEWPORTS = {
   desktop: { width: 1280, height: 800, maxBytes: 256 * 1024 },
@@ -217,6 +223,19 @@ export const COVER_VIEWPORTS = {
 } as const;
 
 export type CoverViewport = keyof typeof COVER_VIEWPORTS;
+
+/** How many device pixels a cover draws to each CSS pixel of its screen (#5210): a cover is its screen's size times this. */
+export const COVER_SCALE = 2;
+
+/**
+ * The size in pixels a cover on `viewport` is drawn at `scale`: its screen's size times that. The pack build draws
+ * every cover at COVER_SCALE; the loader takes a cover at any whole scale from 1 up to it, and the stage never draws
+ * one wider than its pixels fill, so a cover's density decides only how sharp it can be shown.
+ */
+export function coverPixels(viewport: CoverViewport, scale: number = COVER_SCALE): { width: number; height: number } {
+  const { width, height } = COVER_VIEWPORTS[viewport];
+  return { width: width * scale, height: height * scale };
+}
 
 /**
  * One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, in the style the kit is made in or in another

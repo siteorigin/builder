@@ -22,6 +22,7 @@ import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
+import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useNearView } from '../lib/near-view';
 import { variationSwatches } from '../lib/site-look';
 import { usePackPreviewState, warmPackPreview } from './PackPreview';
@@ -390,6 +391,10 @@ function StageScreen({
   const cover = page[viewport];
   const full = page.full?.[viewport];
   const none = !cover && !full;
+  // A cover is never drawn wider than the pixels it holds fill on this screen (#5210): the most it is drawn at, in CSS
+  // pixels, so a 2× display never enlarges it.
+  const dpr = useDevicePixelRatio();
+  const coverMax = cover && `${cover.width / dpr}px`;
   const settled = useCallback(() => onDrawn('settled'), [onDrawn]);
   const standing = useCallback(() => onDrawn('drawn'), [onDrawn]);
   const pending = useCallback(() => onDrawn('pending'), [onDrawn]);
@@ -414,7 +419,10 @@ function StageScreen({
     const shot = cover!;
     return (
       <div className="kit-stage-pane" data-viewport={viewport} data-mode="fit">
-        <span className="kit-stage-fit" style={{ '--shot-w': shot.width, '--shot-h': shot.height } as CSSProperties}>
+        <span
+          className="kit-stage-fit"
+          style={{ '--shot-w': shot.width, '--shot-h': shot.height, '--shot-max': coverMax } as CSSProperties}
+        >
           <Cover key={coverKey(shot)} shot={shot} viewport={viewport} onDrawn={settled} onPending={pending} />
         </span>
       </div>
@@ -428,8 +436,9 @@ function StageScreen({
       role="region"
       tabIndex={0}
       aria-label={`${page.title} on ${deviceWords(viewport)}, from top to bottom`}
-      // The page's CSS width sizes its screen (the pane) as well as the sheet in it.
-      style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width } as CSSProperties}
+      // The page's CSS width sizes its screen (the pane) as well as the sheet in it; its cover, standing in, is no wider
+      // than its own pixels fill.
+      style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width, '--shot-max': coverMax } as CSSProperties}
     >
       <div className="kit-stage-sheet">
         <ShotState key={coverKey(full)} shot={full}>

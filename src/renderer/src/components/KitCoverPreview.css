@@ -192,10 +192,11 @@
     min-inline-size: 0;
     min-block-size: 0;
   }
-  /* A cover alone fits the pane whole: as wide as it can be without standing taller than the pane. */
+  /* A cover alone fits the pane whole: as wide as it can be without standing taller than the pane, or wider than its
+     pixels fill on this screen (`--shot-max`, #5210), so a 2× display never enlarges it. */
   .kit-stage-fit {
     display: block;
-    inline-size: min(100cqi, 100cqb * var(--shot-w) / var(--shot-h));
+    inline-size: min(100cqi, 100cqb * var(--shot-w) / var(--shot-h), var(--shot-max, 100cqi));
   }
   /* A whole page scrolls in a screen of its own: the page at its own width (or the pane's room, when that is narrower)
      with its scrollbar always drawn in a gutter beside it, even where the system hides scrollbars until they are used,
@@ -247,6 +248,18 @@
     gap: 8px;
     inline-size: min(100cqi, var(--shot-w) * 1px);
     flex: none;
+  }
+  /* A cover standing in for the whole page is no wider than its pixels fill on this screen either: centred in the
+     sheet, or side by side leaning toward the other screen, as the sheet does. */
+  .kit-stage-sheet > .kit-cover {
+    max-inline-size: var(--shot-max, none);
+    margin-inline: auto;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='desktop'] .kit-stage-sheet > .kit-cover {
+    margin-inline-end: 0;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='phone'] .kit-stage-sheet > .kit-cover {
+    margin-inline-start: 0;
   }
   .kit-stage-full {
     display: block;
