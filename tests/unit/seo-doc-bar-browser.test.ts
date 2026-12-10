@@ -173,7 +173,8 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
   /** How wide `text` is in the element's own font, with room for the ellipsis after it: what showing it takes. */
   const room = (selector: string, text: string) =>
     page.locator(selector).evaluate((el, t) => {
-      const doc = (globalThis as unknown as { document: { createElement(n: string): HTMLElement; body: HTMLElement } }).document;
+      type Probe = { style: { cssText: string }; textContent: string; getBoundingClientRect(): { width: number }; remove(): void };
+      const doc = (globalThis as unknown as { document: { createElement(n: string): Probe; body: { append(p: Probe): void } } }).document;
       const font = (globalThis as unknown as { getComputedStyle(e: unknown): { font: string } }).getComputedStyle(el).font;
       const probe = doc.createElement('span');
       probe.style.cssText = `position:absolute;white-space:pre;font:${font}`;
