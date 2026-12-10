@@ -233,11 +233,21 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
       page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
     await storeSet({ leftTab: 'seo' });
     expect((await hoverTip(page, place())).state).toBe('Esc goes back to the page');
-    const [collectionId, collection] = Object.entries(state.collections).find(([, c]) => Object.keys(c.entries).length)!;
-    await storeSet({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write' });
+    // A blog with one entry.
+    await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        set: (p: unknown) => void;
+        current: () => { state: { collections: Record<string, unknown> } } & Record<string, unknown>;
+      };
+      const snap = g.current();
+      const settings = { id: 'posts', name: 'Posts', kind: 'blog' };
+      const entries = { en_one: { id: 'en_one', title: 'Opening the kiln', slug: 'opening-the-kiln', body: [] } };
+      g.set({ snapshot: { ...snap, state: { ...snap.state, collections: { ...snap.state.collections, posts: { settings, entries } } } } });
+    });
+    await storeSet({ leftTab: 'posts', contentCollection: 'posts', post: null, postView: 'write' });
     expect((await hoverTip(page, place())).state).toBe('Esc goes back to the page');
     // An entry open in the writer is closed by Escape, not left for the page.
-    await storeSet({ post: { collectionId, entryId: Object.keys(collection.entries)[0] } });
+    await storeSet({ post: { collectionId: 'posts', entryId: 'en_one' } });
     expect((await hoverTip(page, place())).state).toBeNull();
   });
 
