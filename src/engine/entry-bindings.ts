@@ -24,11 +24,7 @@ export const plainBinding = (v: unknown) => {
  * element's name, with the place that reads it (`field:prop`). A field the collection does not have, of a type the
  * place cannot show, or compared with a value of another type.
  */
-export function entryBindingProblems(
-  state: ProjectState,
-  collection: Collection,
-  n: GraphNode
-): Array<{ place: string; message: string }> {
+export function entryBindingProblems(state: ProjectState, collection: Collection, n: GraphNode): Array<{ place: string; message: string }> {
   const found: Array<{ place: string; message: string }> = [];
   for (const slot of bindingSlots(n)) {
     const out = { push: (message: string) => found.push({ place: `${slot.field}:${slot.prop ?? ''}`, message }) };

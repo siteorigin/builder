@@ -373,7 +373,8 @@ function bindingsLostTo(
     const ids = new Set(placed.map((p) => p.node.id));
     const nodes = { ...tree.nodes };
     for (const p of placed) nodes[p.node.id] = p.after;
-    const was = before.get(key) ?? before.set(key, new Set(collectionSourceProblems(state, [{ owner, tree, label }]).map((p) => p.key))).get(key)!;
+    const was =
+      before.get(key) ?? before.set(key, new Set(collectionSourceProblems(state, [{ owner, tree, label }]).map((p) => p.key))).get(key)!;
     for (const p of collectionSourceProblems(after, [{ owner, tree: { ...tree, nodes }, label }]))
       if (ids.has(p.nodeId) && !was.has(p.key)) out.add(`${label}: ${displayName(state, p.node)} ${p.message}`);
     // What a collection's layout reads of its entry, which validation checks.

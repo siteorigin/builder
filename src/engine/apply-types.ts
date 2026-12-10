@@ -71,9 +71,7 @@ export interface ApplyContext {
    * item at a time repeats over), to report content or styles a placement holds that the new code would not show;
    * without it, code is not judged.
    */
-  codeNames?: (
-    source: string
-  ) =>
+  codeNames?: (source: string) =>
     | {
         parts: readonly string[];
         slots: readonly string[];
