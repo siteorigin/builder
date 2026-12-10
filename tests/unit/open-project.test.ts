@@ -813,7 +813,8 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     answer([join(dir, 'cafe.bak')]);
     expect(await c.chooseWordPress()).toEqual({
       ok: false,
-      message: '“cafe.bak” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project…. Rename it to end in .zip first.'
+      message:
+        '“cafe.bak” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project…. Rename it to end in .zip first.'
     });
     // Welcome has no Assets: Import's pointer there is left out of the refusal (#4201).
     answer([join(dir, 'notes.pdf')]);

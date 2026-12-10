@@ -49,7 +49,10 @@ writeFileSync(notes, 'Opening hours: 8 till 4.');
 await answerChoosers(app, [{ dialog: 'open', selection: 'file', paths: [notes] }]);
 await entry.click();
 await eventually(async () =>
-  assert.match(await win.locator('.toast.error').last().innerText(), /“notes\.txt” looks like a file of plain text\. Choose a WordPress export,/)
+  assert.match(
+    await win.locator('.toast.error').last().innerText(),
+    /“notes\.txt” looks like a file of plain text\. Choose a WordPress export,/
+  )
 );
 // Readable whole, never scrolled inside the notice (#5222).
 const text = win.locator('.toast.error .toast-text').last();
