@@ -2585,15 +2585,14 @@ function CollectionRow({
   const paged = hasDetailPages(c.settings);
   const indexed = hasArchivePages(c.settings);
   const regionId = `pages-collection-index-${id}`;
-  // Whether the settings are held by the time the entry being written is saved (Content mode can come on meanwhile).
-  const heldNow = useRef(held);
-  heldNow.current = held;
+  // Held again once the entry being written is saved, from the editor's live state: Content mode can come on meanwhile,
+  // while this panel is hidden and draws the state it was hidden with.
   const openSettings = () =>
-    void saveOpenPost().then((ok) =>
-      !ok
-        ? toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error')
-        : !heldNow.current && setSettings(true)
-    );
+    void saveOpenPost().then((ok) => {
+      if (!ok) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      const now = getState();
+      if (!guestEditorShown(now) && !contentMode(now.snapshot)) setSettings(true);
+    });
   // Settings held once open are closed, not hidden, so unlocking design editing never opens them again by itself.
   useEffect(() => {
     if (held) setSettings(false);
