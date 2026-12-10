@@ -9,7 +9,7 @@ import { NOTION_VERSION, notionDataSourceId } from '@shared/notion-source';
 import { pathSteps } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
-import { NOTION_TEXT_PARENTS } from './richtext';
+import { NOTION_TEXT_PARENTS, NOTION_TEXT_WORDS } from './richtext';
 import type { JsonReply } from './transport';
 
 const NOTION = 'https://api.notion.com';
@@ -194,7 +194,7 @@ function notionError(body: unknown, status: number | undefined, later: boolean):
 
 /**
  * Notion answers about three requests a second, on average, before it asks a reader to slow down (429), which would end
- * the read: each request after the first waits this long.
+ * the read: each request after the first starts at least this long after the one before it.
  */
 const PACE_MS = 340;
 
@@ -253,6 +253,8 @@ export const notion: SourceAdapter = {
     const headers = notionHeaders(config, secrets);
     const text = readsPageText(mapping);
     let asked = 0;
+    /** When the last request started. */
+    let last = 0;
     /**
      * One request: the query's first page, a later one, or (`property`) part of a page's own property read whole or of
      * its text, `gone` saying what a 404 to it means.
@@ -266,7 +268,8 @@ export const notion: SourceAdapter = {
     ): Promise<Record<string, unknown>> => {
       // Within the most a sync can wait for, said before the request that would go past it.
       if (text && asked >= MAX_TEXT_REQUESTS) throw new AdapterError('too-large', TOO_MANY);
-      if (asked++) await pause(PACE_MS, signal);
+      if (asked++) await pause(Math.max(0, PACE_MS - (Date.now() - last)), signal);
+      last = Date.now();
       let r: JsonReply;
       try {
         r = await transport.json(url, { ...init, headers, errorBody: true });
@@ -381,6 +384,14 @@ export const notion: SourceAdapter = {
             if (!isPlain(x) || x.object !== 'block' || typeof x.id !== 'string' || !x.id || typeof x.type !== 'string')
               throw new AdapterError('invalid', 'Notion sent a block of a page’s text in a shape that cannot be read');
             if (x.in_trash === true || x.archived === true) continue;
+            // Words the text reads, and whether there are blocks inside it, said as Notion says them: a block missing
+            // either would leave part of the page's text out without a word.
+            const own = x[x.type];
+            if (
+              (NOTION_TEXT_WORDS.has(x.type) && !(isPlain(own) && Array.isArray(own.rich_text))) ||
+              (NOTION_TEXT_PARENTS.has(x.type) && typeof x.has_children !== 'boolean')
+            )
+              throw new AdapterError('invalid', 'Notion sent a block of a page’s text in a shape that cannot be read');
             blocks.push(x);
           }
         }
@@ -389,10 +400,12 @@ export const notion: SourceAdapter = {
         const type = b.type as string;
         if (!NOTION_TEXT_PARENTS.has(type)) continue;
         const own = isPlain(b[type]) ? (b[type] as Record<string, unknown>) : {};
-        // A synced copy holds the blocks of the one it copies, read from it.
-        const from = type === 'synced_block' && isPlain(own.synced_from) ? own.synced_from.block_id : undefined;
-        if (from !== undefined && (typeof from !== 'string' || !from))
+        // A synced copy holds the blocks of the one it copies, read from it; the one first made names none.
+        const copies = type === 'synced_block' && own.synced_from !== null && own.synced_from !== undefined;
+        const ref = copies && isPlain(own.synced_from) ? own.synced_from.block_id : undefined;
+        if (copies && (typeof ref !== 'string' || !ref))
           throw new AdapterError('invalid', 'Notion sent a synced block of a page’s text that names no block it copies');
+        const from = copies ? String(ref) : undefined;
         if (b.has_children !== true && from === undefined) continue;
         if (depth + 1 >= MAX_TEXT_DEPTH)
           throw new AdapterError('too-large', `a page’s text has blocks inside blocks more than ${MAX_TEXT_DEPTH} levels deep`);

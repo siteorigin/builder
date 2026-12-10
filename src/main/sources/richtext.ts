@@ -474,33 +474,43 @@ type NotionText = {
   plain_text?: unknown;
   href?: unknown;
   text?: { content?: unknown; link?: { url?: unknown } | null };
-  mention?: { type?: unknown };
+  mention?: { type?: unknown; [kind: string]: unknown };
   annotations?: { bold?: unknown; italic?: unknown; code?: unknown };
 };
 
 /** Notion's headings as an article's: its first is under the entry's own title, as every source's is. */
 const NOTION_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { heading_1: 'h2', heading_2: 'h2', heading_3: 'h3', heading_4: 'h4' };
 const NOTION_LIST_ITEMS: Record<string, 'ul' | 'ol'> = { bulleted_list_item: 'ul', numbered_list_item: 'ol', to_do: 'ul' };
+/** Blocks that are only where other blocks are: a column, the columns, a synced block, a set of tabs. */
+const NOTION_HOLDERS = new Set(['column_list', 'column', 'synced_block', 'tab']);
 
 /**
- * The kinds of Notion block whose children are part of a page's text (#5368): the blocks inside a list item, a toggle,
- * a callout, a quote, a heading that folds, a paragraph indented under another, a column, or a synced block. The
- * Notion reader asks for these blocks' children and no others: a page or database inside a page is a page of its own,
- * and a table's rows, a picture or a file are not read into an entry's text yet.
+ * The kinds of Notion block whose words are a list of rich text (`block.paragraph.rich_text`), which an entry's text
+ * reads: one sent without it is none the Notion reader can read.
  */
-export const NOTION_TEXT_PARENTS: ReadonlySet<string> = new Set([
+export const NOTION_TEXT_WORDS: ReadonlySet<string> = new Set([
   'paragraph',
   ...Object.keys(NOTION_HEADINGS),
   ...Object.keys(NOTION_LIST_ITEMS),
   'quote',
   'toggle',
   'callout',
-  'column_list',
-  'column',
-  'synced_block'
+  'code'
 ]);
 
-/** Whether a value is a Notion page's blocks, as the Notion reader gives them: a list of objects Notion calls blocks. */
+/**
+ * The kinds of Notion block whose children are part of a page's text (#5368): the blocks inside a list item, a toggle,
+ * a callout, a quote, a heading that folds, a paragraph indented under another (or a tab's, which holds the tab), a
+ * column, a synced block or a set of tabs. The Notion reader asks for these blocks' children and no others: a page or
+ * database inside a page is a page of its own, and a table's rows, a picture or a file are not read into an entry's
+ * text yet.
+ */
+export const NOTION_TEXT_PARENTS: ReadonlySet<string> = new Set([...[...NOTION_TEXT_WORDS].filter((k) => k !== 'code'), ...NOTION_HOLDERS]);
+
+/**
+ * Whether a value is a Notion page's blocks, as the Notion reader gives them: a list of objects Notion calls blocks,
+ * each with its ID and kind.
+ */
 export const isNotionBlocks = (v: unknown): boolean =>
   Array.isArray(v) &&
   v.length > 0 &&
@@ -510,6 +520,7 @@ export const isNotionBlocks = (v: unknown): boolean =>
       typeof b === 'object' &&
       !Array.isArray(b) &&
       (b as NotionBlock).object === 'block' &&
+      typeof (b as NotionBlock).id === 'string' &&
       typeof (b as NotionBlock).type === 'string'
   );
 
@@ -525,6 +536,12 @@ const notionChildren = (b: NotionBlock): unknown[] => {
   return Array.isArray(kids) ? kids : [];
 };
 
+/** The first of `vs` that is text with something in it, or none. */
+const firstText = (...vs: unknown[]): string => vs.find((v): v is string => typeof v === 'string' && v !== '') ?? '';
+
+/** A run of Notion rich text's words: as Notion shows them, else as they were written. */
+const runText = (t: NotionText): string => firstText(t.plain_text, t.text?.content);
+
 /**
  * The runs of a Notion rich text list, bold, italic, code and web links kept. A mention of a page or database of the
  * workspace keeps its words, not its link (an address in Notion the site's readers cannot open), and is counted, as is
@@ -537,14 +554,20 @@ function notionSpans(v: unknown, read: LinkRead): RichSpan[] {
   let dropping: string | undefined;
   for (const t of v as NotionText[]) {
     if (!t || typeof t !== 'object') continue;
-    const text = typeof t.plain_text === 'string' ? t.plain_text : typeof t.text?.content === 'string' ? t.text.content : '';
-    if (!text) continue;
+    const text = runText(t);
+    if (!text) {
+      dropping = undefined;
+      continue;
+    }
     const mention = t.type === 'mention' && t.mention && typeof t.mention === 'object' ? t.mention.type : undefined;
-    const href = t.type === 'text' && t.text?.link && typeof t.text.link.url === 'string' ? t.text.link.url : t.href;
+    const href = firstText(t.type === 'text' && t.text?.link && typeof t.text.link === 'object' ? t.text.link.url : undefined, t.href);
     let link: LinkValue | undefined;
     let dropped: string | undefined;
-    if (mention === 'page' || mention === 'database') dropped = typeof href === 'string' ? href : `${mention}:${text}`;
-    else if (typeof href === 'string' && href) {
+    if (mention === 'page' || mention === 'database') {
+      // Each page or database once, whatever its words: two pages both "Untitled" are two links.
+      const target = t.mention?.[String(mention)] as { id?: unknown } | undefined;
+      dropped = `${mention}:${firstText(target?.id, href, text)}`;
+    } else if (href) {
       const own = externalLink(href, false, read.base);
       if (own) link = own;
       else dropped = href;
@@ -563,31 +586,67 @@ function notionSpans(v: unknown, read: LinkRead): RichSpan[] {
   return out;
 }
 
+/** A block of code's text exactly as written: its runs' words one after another. */
+const codeOf = (own: Record<string, unknown>): string =>
+  (Array.isArray(own.rich_text) ? (own.rich_text as NotionText[]) : []).map((t) => (t && typeof t === 'object' ? runText(t) : '')).join('');
+
+const isBlock = (b: unknown): b is NotionBlock & { type: string } =>
+  !!b &&
+  typeof b === 'object' &&
+  (b as NotionBlock).object === 'block' &&
+  typeof (b as NotionBlock).type === 'string' &&
+  (b as NotionBlock).in_trash !== true;
+
+/**
+ * What a list item holds besides the lists inside it, as more of its own words, each block on a line of its own (an
+ * article's list item holds only words): a paragraph, quote, heading, toggle or callout by its words, a block of code by
+ * its lines, and what those hold in turn. The lists found inside it, however deep in what it holds, go to `lists`, to
+ * be read one level below it, so a quote inside a numbered item never ends its list.
+ */
+function notionItemWords(kids: unknown[], read: LinkRead, spans: RichSpan[], lists: NotionBlock[], level: number) {
+  if (level > MAX_DEPTH) return;
+  for (const k of kids) {
+    if (!isBlock(k)) continue;
+    if (Object.hasOwn(NOTION_LIST_ITEMS, k.type)) {
+      lists.push(k);
+      continue;
+    }
+    const own = notionOwn(k);
+    const words = k.type === 'code' ? [{ text: codeOf(own) }] : NOTION_TEXT_WORDS.has(k.type) ? notionSpans(own.rich_text, read) : [];
+    if (words.some((w) => w.text.trim())) {
+      if (spans.some((s) => s.text.trim())) spans.push({ text: '\n' });
+      for (const w of words) spans.push(w);
+    }
+    if (NOTION_TEXT_PARENTS.has(k.type)) notionItemWords(notionChildren(k), read, spans, lists, level + 1);
+  }
+}
+
 /**
  * Notion blocks as an entry's blocks, in the order they are read: `listDepth` is how deep a list item among them sits,
  * one deeper than the item they are inside.
  */
 function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: RichBlock[], level: number) {
   if (level > MAX_DEPTH) return;
-  for (const b of blocks as NotionBlock[]) {
-    if (!b || typeof b !== 'object' || b.object !== 'block' || typeof b.type !== 'string' || b.in_trash === true) continue;
+  for (const b of blocks) {
+    if (!isBlock(b)) continue;
     const type = b.type;
     const own = notionOwn(b);
     const kids = notionChildren(b);
     if (Object.hasOwn(NOTION_LIST_ITEMS, type)) {
       // A to-do says whether it is done in words: a list of the site's has no boxes to tick.
-      const spans = [...(type === 'to_do' ? [{ text: own.checked === true ? '☑ ' : '☐ ' }] : []), ...notionSpans(own.rich_text, read)];
-      // Paragraphs written under an item before anything else are more of its words, each on a line of its own.
-      let i = 0;
-      for (; i < kids.length; i++) {
-        const k = kids[i] as NotionBlock;
-        if (!k || typeof k !== 'object' || k.type !== 'paragraph' || notionChildren(k).length) break;
-        const more = notionSpans(notionOwn(k).rich_text, read);
-        if (more.length) spans.push({ text: '\n' }, ...more);
-      }
+      const spans: RichSpan[] = [
+        ...(type === 'to_do' ? [{ text: own.checked === true ? '☑ ' : '☐ ' }] : []),
+        ...notionSpans(own.rich_text, read)
+      ];
+      const lists: NotionBlock[] = [];
+      notionItemWords(kids, read, spans, lists, level + 1);
       out.push({ type: NOTION_LIST_ITEMS[type], items: [spans], ...(listDepth ? { depth: listDepth } : {}) });
-      // A list inside the item is one level deeper; anything else inside it follows it, in order.
-      notionWalk(kids.slice(i), Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, level + 1);
+      notionWalk(lists, Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, level + 1);
+      continue;
+    }
+    if (NOTION_HOLDERS.has(type)) {
+      // Only where its blocks are: they are read as if it were not there.
+      notionWalk(kids, listDepth, read, out, level + 1);
       continue;
     }
     if (Object.hasOwn(NOTION_HEADINGS, type)) out.push({ type: NOTION_HEADINGS[type], spans: notionSpans(own.rich_text, read) });
@@ -596,16 +655,14 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
     else if (type === 'quote') out.push({ type: 'blockquote', spans: notionSpans(own.rich_text, read) });
     else if (type === 'code') {
       // Its text exactly as written, one unmarked run: a block of code has no bold in it.
-      const text = (Array.isArray(own.rich_text) ? (own.rich_text as NotionText[]) : [])
-        .map((t) => (t && typeof t.plain_text === 'string' ? t.plain_text : ''))
-        .join('');
+      const text = codeOf(own);
       if (text) out.push({ type: 'pre', spans: [{ text }], ...(typeof own.language === 'string' ? { lang: own.language } : {}) });
       continue;
     } else if (type === 'divider') {
       out.push({ type: 'hr' });
       continue;
-    } else if (type !== 'column_list' && type !== 'column' && type !== 'synced_block') continue;
-    // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a column's blocks.
+    } else continue;
+    // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a tab's own blocks.
     notionWalk(kids, 0, read, out, level + 1);
   }
 }

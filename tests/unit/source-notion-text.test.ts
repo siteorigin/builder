@@ -122,18 +122,50 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     ]);
   });
 
-  it('reads what toggles, callouts, folding headings, columns and synced blocks hold after their own words', () => {
+  it('keeps what a list item holds as its lines, so a quote, code or synced block inside it never ends its list', () => {
     const blocks = [
-      nb('toggle', [t('Details')], [nb('paragraph', [t('Hidden words')])]),
+      nb(
+        'numbered_list_item',
+        [t('Prepare')],
+        [
+          nb('paragraph', [t('Clear the bed.')]),
+          nb('paragraph', [t('Rake it level.')]),
+          nb('quote', [t('Use gloves.')]),
+          nb('code', { rich_text: [t('mix(soil,\n    compost)')], language: 'js' }),
+          nb('numbered_list_item', [t('Mix')]),
+          nb('synced_block', { synced_from: null }, [
+            nb('numbered_list_item', [t('Count stock')]),
+            nb('to_do', { rich_text: [t('Order seeds')], checked: false })
+          ])
+        ]
+      ),
+      nb('numbered_list_item', [t('Apply')]),
+      nb('bulleted_list_item', [], [nb('paragraph', [t('Only a paragraph inside')])])
+    ];
+    expect(richTextOf(blocks, undefined)).toEqual([
+      { type: 'ol', items: [[{ text: 'Prepare\nClear the bed.\nRake it level.\nUse gloves.\nmix(soil,\ncompost)' }]] },
+      { type: 'ol', items: [[{ text: 'Mix' }], [{ text: 'Count stock' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: '☐ Order seeds' }]], depth: 1 },
+      { type: 'ol', items: [[{ text: 'Apply' }]] },
+      { type: 'ul', items: [[{ text: 'Only a paragraph inside' }]] }
+    ]);
+  });
+
+  it('reads what toggles, callouts, folding headings, columns, synced blocks and tabs hold after their own words', () => {
+    const blocks = [
+      nb('toggle', [t('Details')], [nb('paragraph', [t('Hidden words')]), nb('quote', [t('And a quote')])]),
       nb('callout', { rich_text: [t('Note')], icon: { type: 'emoji', emoji: '💡' } }, [nb('bulleted_list_item', [t('Inside')])]),
       nb('heading_2', { rich_text: [t('Folds')], is_toggleable: true }, [nb('paragraph', [t('Under it')])]),
       nb('column_list', {}, [nb('column', {}, [nb('paragraph', [t('Left')])]), nb('column', {}, [nb('paragraph', [t('Right')])])]),
       nb('synced_block', { synced_from: null }, [nb('paragraph', [t('Shared')])]),
-      nb('paragraph', [t('Then')], [nb('paragraph', [t('Indented')])])
+      nb('paragraph', [t('Then')], [nb('paragraph', [t('Indented')])]),
+      // A set of tabs: each tab a paragraph naming it, holding its own blocks.
+      nb('tab', {}, [nb('paragraph', [t('Summer')], [nb('bulleted_list_item', [t('Water daily')])]), nb('paragraph', [t('Winter')])])
     ];
     expect(richTextOf(blocks, undefined)).toEqual([
       { type: 'p', spans: [{ text: 'Details' }] },
       { type: 'p', spans: [{ text: 'Hidden words' }] },
+      { type: 'blockquote', spans: [{ text: 'And a quote' }] },
       { type: 'p', spans: [{ text: 'Note' }] },
       { type: 'ul', items: [[{ text: 'Inside' }]] },
       { type: 'h2', spans: [{ text: 'Folds' }] },
@@ -142,7 +174,10 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       { type: 'p', spans: [{ text: 'Right' }] },
       { type: 'p', spans: [{ text: 'Shared' }] },
       { type: 'p', spans: [{ text: 'Then' }] },
-      { type: 'p', spans: [{ text: 'Indented' }] }
+      { type: 'p', spans: [{ text: 'Indented' }] },
+      { type: 'p', spans: [{ text: 'Summer' }] },
+      { type: 'ul', items: [[{ text: 'Water daily' }]] },
+      { type: 'p', spans: [{ text: 'Winter' }] }
     ]);
   });
 
@@ -157,11 +192,21 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     };
     const preview = {
       type: 'mention',
-      mention: { type: 'link_mention', link_mention: { href: 'https://example.com/post' } },
+      mention: { type: 'link_preview', link_preview: { url: 'https://example.com/post' } },
       annotations: { bold: false, italic: false, code: false },
       plain_text: 'a post',
       href: 'https://example.com/post'
     };
+    /** A page mention Notion gives no address, as it does for a page the integration cannot open. */
+    const untitled = (id: string) => ({
+      type: 'mention',
+      mention: { type: 'page', page: { id } },
+      annotations: { bold: false, italic: false, code: false },
+      plain_text: 'Untitled',
+      href: null
+    });
+    // A link Notion keeps only in the text's own link, with no href beside it.
+    const ownLink = { ...t('docs', { link: 'https://example.com/docs' }), href: null };
     const blocks = [
       nb('paragraph', [
         t('See '),
@@ -175,7 +220,14 @@ describe('a Notion page’s blocks as an entry’s text', () => {
         t('write ', { link: 'mailto:hi@example.com' }),
         t('to us', { italic: true, link: 'mailto:hi@example.com' }),
         t(' or read '),
-        preview
+        preview,
+        t(', '),
+        ownLink,
+        t('; '),
+        untitled(pageId(7)),
+        untitled(pageId(8)),
+        t(' and '),
+        t('again', { link: 'javascript:alert(1)' })
       ])
     ];
     expect(notionBlocks(blocks, read)).toEqual([
@@ -189,27 +241,44 @@ describe('a Notion page’s blocks as an entry’s text', () => {
           { text: ' ' },
           { text: 'to us', em: true, link: { type: 'email', target: 'hi@example.com' } },
           { text: ' or read ' },
-          { text: 'a post', link: { type: 'url', target: 'https://example.com/post' } }
+          { text: 'a post', link: { type: 'url', target: 'https://example.com/post' } },
+          { text: ', ' },
+          { text: 'docs', link: { type: 'url', target: 'https://example.com/docs' } },
+          { text: '; UntitledUntitled and again' }
         ]
       }
     ]);
-    // The page mention, the link to another page of the workspace (over two runs), and the script.
-    expect(read.dropped).toBe(3);
+    // The page mention, the link to another page of the workspace (over two runs), the script, the two pages with no
+    // address (one each, though named alike), and the script again after other words.
+    expect(read.dropped).toBe(6);
   });
 
   it('is told from Sanity’s and Strapi’s blocks, and read into a rich text field without an article’s forms', () => {
-    const blocks = [nb('heading_1', [t('Title')]), nb('code', { rich_text: [t('x()')], language: 'js' }), nb('paragraph', [t('Words')])];
+    const blocks = [
+      nb('heading_1', [t('Title')]),
+      nb('code', { rich_text: [t('x()')], language: 'js' }),
+      nb('paragraph', [t('Run '), t('dig()', { code: true })])
+    ];
     expect(isNotionBlocks(blocks)).toBe(true);
     expect(isPortableText(blocks)).toBe(false);
     expect(isStrapiBlocks(blocks)).toBe(false);
     expect(isNotionBlocks([{ type: 'paragraph', children: [{ type: 'text', text: 'Strapi' }] }])).toBe(false);
     expect(isNotionBlocks([{ _type: 'block', children: [] }])).toBe(false);
+    // Without an ID it is no block Notion sent, whatever it says it is.
+    expect(isNotionBlocks([{ object: 'block', type: 'paragraph', children: [{ type: 'text', text: 'Opening hours' }] }])).toBe(false);
+    expect(richTextOf([{ object: 'block', type: 'paragraph', children: [{ type: 'text', text: 'Opening hours' }] }], undefined)).toEqual([
+      { type: 'p', spans: [{ text: 'Opening hours' }] }
+    ]);
+    // A Notion block that would pass for Strapi's too is read as Notion's.
+    const both = [{ ...nb('paragraph', [t('From Notion')]), children: [{ type: 'text', text: 'From Strapi' }] }];
+    expect(isStrapiBlocks(both)).toBe(true);
+    expect(richTextOf(both, undefined)).toEqual([{ type: 'p', spans: [{ text: 'From Notion' }] }]);
     const field = fieldValue(blocks, 'richtext');
     expect(field).toEqual(withoutArticleForms(notionBlocks(blocks)));
     expect(field).toEqual([
       { type: 'h3', spans: [{ text: 'Title' }] },
       { type: 'p', spans: [{ text: 'x()' }] },
-      { type: 'p', spans: [{ text: 'Words' }] }
+      { type: 'p', spans: [{ text: 'Run dig()' }] }
     ]);
   });
 });
@@ -218,6 +287,7 @@ describe('whether a mapping reads a page’s text', () => {
   it('is any path it names that starts at body, never a list’s cells inside its rows', () => {
     expect(readsPageText(undefined)).toBe(false);
     expect(readsPageText({ title: 'title' })).toBe(false);
+    expect(readsPageText({ title: 'body.0.paragraph.rich_text.0.plain_text' })).toBe(true);
     expect(readsPageText({ body: 'body' })).toBe(true);
     expect(readsPageText({ body: 'body', bodyFormat: 'html' })).toBe(true);
     expect(readsPageText({ excerpt: 'body[0]' })).toBe(true);
@@ -237,13 +307,16 @@ interface Seen {
 }
 
 /**
- * A fake Notion: its data source's pages in one reply of a query, and each page's or block's children in replies of
- * `per`, each but the last with a cursor of its own; `fail` answers a request for a block's children instead.
+ * A fake Notion: its data source's pages in replies of `queryPer` to a query, and each page's or block's children in
+ * replies of `per`, each but the last with a cursor of its own, every reply taking `latency` to come; `fail` answers a
+ * request for a block's children instead.
  */
 function fakeNotion(world: {
   pages: unknown[];
   children: Record<string, unknown[]>;
   per?: number;
+  queryPer?: number;
+  latency?: number;
   fail?: (id: string, at: number) => Response | undefined;
 }) {
   const seen: Seen[] = [];
@@ -252,12 +325,14 @@ function fakeNotion(world: {
   const fetch: Fetch = async (address, init) => {
     const url = new URL(address);
     seen.push({ method: init.method, url, headers: init.headers, at: Date.now() });
+    if (world.latency) await new Promise((r) => setTimeout(r, world.latency));
     if (init.headers.authorization !== `Bearer ${SECRET}`) return json({ object: 'error', code: 'unauthorized' }, 401);
     if (url.pathname === `/v1/data_sources/${ID}/query`) {
       const start = (JSON.parse(String(init.body ?? '{}')) as { start_cursor?: string }).start_cursor;
       const at = start ? Number(start.slice(2)) : 0;
-      const next = at + 100 < world.pages.length ? `q-${at + 100}` : null;
-      return json({ object: 'list', results: world.pages.slice(at, at + 100), next_cursor: next, has_more: next !== null });
+      const per = world.queryPer ?? 100;
+      const next = at + per < world.pages.length ? `q-${at + per}` : null;
+      return json({ object: 'list', results: world.pages.slice(at, at + per), next_cursor: next, has_more: next !== null });
     }
     const m = /^\/v1\/blocks\/([^/]+)\/children$/.exec(url.pathname);
     if (!m) return json({ object: 'error', code: 'object_not_found' }, 404);
@@ -350,8 +425,9 @@ describe('a Notion source’s pages’ text', () => {
       ['quote', [t('Patience.')]]
     ]);
     tree(children, pageId(2), [['paragraph', [t('Second')]]]);
-    const notion = fakeNotion({ pages: [page(1), page(2)], children, per: 2 });
+    const notion = fakeNotion({ pages: [page(1), page(2)], children, per: 2, queryPer: 1, latency: 200 });
     const out = records(await sync(notion.fetch));
+    expect(notion.seen.filter((s) => s.method === 'POST').length).toBe(2);
     expect(out.map((r) => [r.title, r.body])).toEqual([
       [
         'Post 1',
@@ -379,8 +455,12 @@ describe('a Notion source’s pages’ text', () => {
       ['GET', `/v1/blocks/${pageId(2)}/children`, '100', null]
     ]);
     for (const s of asks) expect(s.headers).toMatchObject({ authorization: `Bearer ${SECRET}`, 'notion-version': NOTION_VERSION });
-    // Every request after the first waits its turn, as Notion asks.
-    for (let i = 1; i < notion.seen.length; i++) expect(notion.seen[i].at - notion.seen[i - 1].at).toBeGreaterThanOrEqual(340);
+    // Every request after the first starts its turn after the one before it started, as Notion asks: the time a reply
+    // took counts towards the wait, never on top of it.
+    for (let i = 1; i < notion.seen.length; i++) {
+      expect(notion.seen[i].at - notion.seen[i - 1].at).toBeGreaterThanOrEqual(340);
+      expect(notion.seen[i].at - notion.seen[i - 1].at).toBeLessThan(340 + 200);
+    }
   });
 
   it('is read for a rich text field that reads body too, without an article’s forms', async () => {
@@ -406,8 +486,8 @@ describe('a Notion source’s pages’ text', () => {
       expect(records(await sync(notion.fetch, { mapping }))[0].body).toBeUndefined();
     }
     expect((await sync(notion.fetch, { mode: 'inspect' })).ok).toBe(true);
+    // A converter's records are its own, whatever mapping the source also has.
     const converted = await sync(notion.fetch, {
-      mapping: undefined,
       converter: 'export function convert(items) { return items.map((p) => ({ externalId: p.id, title: p.title })); }'
     });
     expect(records(converted).map((r) => r.title)).toEqual(['Post 1']);
@@ -432,6 +512,18 @@ describe('a Notion source’s pages’ text', () => {
     expect(r).toMatchObject({ ok: false, code: 'too-large' });
     expect(!r.ok && r.detail).toContain(`more than ${MAX_TEXT_DEPTH} levels deep`);
     expect(deep.blockAsks().length).toBe(MAX_TEXT_DEPTH);
+
+    // Toggles inside toggles count their levels as list items do.
+    const toggles = (more: boolean): Spec[] => {
+      let spec: Spec = ['toggle', [t(`Level ${MAX_TEXT_DEPTH}`)], more ? [['paragraph', [t('Too deep')]]] : undefined];
+      for (let l = MAX_TEXT_DEPTH - 1; l >= 1; l--) spec = ['toggle', [t(`Level ${l}`)], [spec]];
+      return [spec];
+    };
+    const flat = fakeNotion({ pages: [page(1)], children: tree({}, pageId(1), toggles(false)) });
+    expect((records(await sync(flat.fetch))[0].body ?? []).length).toBe(MAX_TEXT_DEPTH);
+    const over = fakeNotion({ pages: [page(1)], children: tree({}, pageId(1), toggles(true)) });
+    expect(await sync(over.fetch)).toMatchObject({ ok: false, code: 'too-large' });
+    expect(over.blockAsks().length).toBe(MAX_TEXT_DEPTH);
   });
 
   it('reads a synced copy’s blocks from the block it copies, and fails when Notion will not give them', async () => {
@@ -454,17 +546,34 @@ describe('a Notion source’s pages’ text', () => {
     const r = await sync(fakeNotion({ pages: [page(1)], children }).fetch);
     expect(r).toMatchObject({ ok: false, code: 'failed' });
     expect(!r.ok && r.detail).toContain('connect the integration to the page they are on');
+
+    // One that copies a block it is inside is said, never read round and round.
+    const round = tree({}, pageId(1), [
+      ['toggle', [t('Outer')], [['synced_block', { synced_from: { type: 'block_id', block_id: `${pageId(1)}.0` } }]]]
+    ]);
+    const looping = fakeNotion({ pages: [page(1)], children: round });
+    expect(await sync(looping.fetch)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(looping.blockAsks().map((s) => s.url.pathname)).toEqual([
+      `/v1/blocks/${pageId(1)}/children`,
+      `/v1/blocks/${pageId(1)}.0/children`
+    ]);
   });
 
   it('fails the whole read when any block’s children will not load or cannot be read, so no entry gets part of its text', async () => {
     const make = () =>
-      tree({}, pageId(1), [
-        ['bulleted_list_item', [t('Beans')], [['paragraph', [t('Runner')]]]],
-        ['paragraph', [t('After')]]
-      ]);
+      tree(
+        tree({}, pageId(1), [
+          ['bulleted_list_item', [t('Beans')], [['paragraph', [t('Runner')]]]],
+          ['paragraph', [t('After')]]
+        ]),
+        pageId(2),
+        [['paragraph', [t('Second')]]]
+      );
     const item = `${pageId(1)}.0`;
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const list = (...results: unknown[]) => json({ object: 'list', results, next_cursor: null, has_more: false });
+    const block = (type: string) => ({ object: 'block', id: `${item}.0`, type, has_children: false });
     const cases: Array<[(id: string) => Response | undefined, string, string?]> = [
       [(id) => (id === item ? json({ object: 'error', code: 'internal_server_error' }, 500) : undefined), 'network'],
       [(id) => (id === item ? json({ object: 'error', code: 'object_not_found' }, 404) : undefined), 'failed', 'a page’s text'],
@@ -473,12 +582,22 @@ describe('a Notion source’s pages’ text', () => {
         'invalid'
       ],
       [(id) => (id === item ? json({ object: 'list', results: [], has_more: true, next_cursor: null }) : undefined), 'invalid'],
-      [(id) => (id === item ? json({ object: 'list', results: [] }) : undefined), 'invalid']
+      [(id) => (id === item ? json({ object: 'list', results: [] }) : undefined), 'invalid'],
+      // A block that does not say whether it holds others, words that are no list of runs, a synced copy naming nothing.
+      [(id) => (id === item ? list({ object: 'block', id: 'x', type: 'toggle', toggle: { rich_text: [] } }) : undefined), 'invalid'],
+      [(id) => (id === item ? list({ ...block('paragraph'), paragraph: { rich_text: { plain_text: 'Updated' } } }) : undefined), 'invalid'],
+      [
+        (id) => (id === item ? list({ ...block('synced_block'), synced_block: { synced_from: { type: 'block_id' } } }) : undefined),
+        'invalid'
+      ]
     ];
     for (const [fail, code, detail] of cases) {
-      const r = await sync(fakeNotion({ pages: [page(1), page(2)], children: make(), fail }).fetch);
+      const notion = fakeNotion({ pages: [page(1), page(2)], children: make(), fail });
+      const r = await sync(notion.fetch);
       expect(r).toMatchObject({ ok: false, code });
       if (detail) expect(!r.ok && r.detail).toContain(detail);
+      // It stops at the request that failed: the next page's text is never asked for.
+      expect(notion.blockAsks().map((s) => s.url.pathname)).toEqual([`/v1/blocks/${pageId(1)}/children`, `/v1/blocks/${item}/children`]);
     }
   });
 
@@ -492,6 +611,11 @@ describe('a Notion source’s pages’ text', () => {
     expect(notion.blockAsks()).toEqual([]);
     // The same pages without their text sync.
     expect(records(await sync(notion.fetch, { mapping: {} })).length).toBe(MAX_TEXT_REQUESTS - 1);
+    // One page fewer, with nothing in them, is every request a read may make, and syncs.
+    const fewer = pages.slice(1);
+    const fits = fakeNotion({ pages: fewer, children: Object.fromEntries(fewer.map((p) => [p.id, []])) });
+    expect(records(await sync(fits.fetch)).length).toBe(MAX_TEXT_REQUESTS - 2);
+    expect(fits.seen.length).toBe(MAX_TEXT_REQUESTS);
   });
 
   it(`stops at the ${MAX_TEXT_REQUESTS}th request, never sending the one past it`, async () => {
