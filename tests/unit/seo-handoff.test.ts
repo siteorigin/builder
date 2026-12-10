@@ -20,6 +20,7 @@ import {
 } from '@shared/seoHandoff';
 import { validateState } from '@pipeline/validate';
 import { getTheme } from '@catalogue/index';
+import { paletteContrastDiagnostics } from '@pipeline/accessibility';
 
 const newConversation = vi.fn();
 const send = vi.fn();
@@ -1095,24 +1096,24 @@ describe('the request for a Project health warning', () => {
   });
 
   it('asks for the site’s colors where a theme pair is too faint to read (#5307)', () => {
-    const pair = getTheme(base.site.themeId).contrastPairs![0];
-    const faint = {
-      severity: 'warning' as const,
-      code: 'COLOR_CONTRAST_LOW',
-      message: `Site colors: ${pair.use} has a contrast of 2.1:1, below the 4.5:1 that keeps it readable (WCAG 2.2 AA).`,
-      site: `contrast:light:${pair.id}`
-    };
-    const h = diagnosticHandoff(base, faint);
+    // A theme pair's text colour made the same as the page: the real finding, as Project health lists it.
+    const pair = getTheme(base.site.themeId).contrastPairs!.find((p) => p.state === 'rest')!;
+    const faded = structuredClone(base);
+    faded.tokens.overrides = { ...faded.tokens.overrides, [pair.fg]: { token: pair.bg as string } as never };
+    const faint = paletteContrastDiagnostics(faded).find((d) => d.site === `contrast:light:${pair.id}`)!;
+    expect(faint.code).toBe('COLOR_CONTRAST_LOW');
+    const min = /below the ([\d.]+):1/.exec(faint.message)![1];
+    const h = diagnosticHandoff(faded, faint);
     expect(h).toEqual({
       mode: 'edit',
       scope: 'site',
-      text: `Change the site’s colors so “${pair.use}” is readable, reaching a contrast of at least 4.5:1, keeping the site’s look as close as it can`
+      text: `Change the site’s colors so “${pair.use}” is readable, reaching a contrast of at least ${min}:1, keeping the site’s look as close as it can`
     });
     // Site styles are a collaborator's to change, so a live session's guest is offered it too.
     expect(guestCanSend(h!)).toBe(true);
-    // A pair the theme no longer sets, or a finding with no pair named, gets none.
-    expect(diagnosticHandoff(base, { ...faint, site: 'contrast:light:gone' })).toBeNull();
+    // A finding with no palette named, or none of the pair's contrast said, gets none.
     expect(diagnosticHandoff(base, { ...faint, site: undefined })).toBeNull();
+    expect(diagnosticHandoff(base, { ...faint, message: 'Site colors are hard to read.' })).toBeNull();
   });
 
   it('offers none for a card’s inherited picture, whose description is the library’s', () => {

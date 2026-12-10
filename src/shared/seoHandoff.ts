@@ -24,9 +24,7 @@ import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { pageOutline, type OutlineRow } from '@shared/outline';
 import { refLabel } from '@shared/model';
-import { getTheme } from '@catalogue/index';
 import { hasDarkPalette } from '@shared/color-scheme';
-import { CONTRAST_CODE, contrastPlaceOf } from '@pipeline/accessibility';
 
 export type SeoHandoff =
   /** An edit of one page: its own sections and settings, on the canvas when the chat opens. */
@@ -229,17 +227,16 @@ const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
 
 /**
  * A theme colour pair too faint to read (pipeline/accessibility's COLOR_CONTRAST_LOW): the site's colours are changed,
- * in the palette it names, for the pair the theme sets.
+ * in the palette its place names (`contrast:<scheme>:<pair>`), for the pair and the contrast its message says.
  */
 function forPalette(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   if (d.owner) return null;
-  const place = contrastPlaceOf(d.site);
-  const pair = place ? getTheme(state.site.themeId).contrastPairs?.find((p) => p.id === place.pairId) : undefined;
-  if (!place || !pair) return null;
-  const min = /below the ([\d.]+):1/.exec(d.message)?.[1];
-  const palette = hasDarkPalette(state.tokens) ? ` in the ${place.scheme} palette` : '';
+  const scheme = d.site ? /^contrast:(light|dark):./.exec(d.site)?.[1] : undefined;
+  const said = /^[^:]+: ([\s\S]+?) has a contrast of [\d.]+:1, below the ([\d.]+):1 /.exec(d.message);
+  if (!scheme || !said) return null;
+  const palette = hasDarkPalette(state.tokens) ? ` in the ${scheme} palette` : '';
   return site(
-    `Change the site’s colors so ${quoted(pair.use)} is readable${palette}, reaching ${min ? `a contrast of at least ${min}:1` : 'the contrast WCAG 2.2 AA asks for'}, keeping the site’s look as close as it can`
+    `Change the site’s colors so ${quoted(said[1])} is readable${palette}, reaching a contrast of at least ${said[2]}:1, keeping the site’s look as close as it can`
   );
 }
 
@@ -280,7 +277,7 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
       : null;
   }
   if (d.code.startsWith('HEADING_')) return forHeading(state, d);
-  if (d.code === CONTRAST_CODE) return forPalette(state, d);
+  if (d.code === 'COLOR_CONTRAST_LOW') return forPalette(state, d);
   const design = own(DESIGN_REQUESTS, d.code);
   const request = design ?? own(ELEMENT_REQUESTS, d.code);
   if ((!request && !sample) || !d.owner || !d.nodeId) return null;
