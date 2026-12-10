@@ -218,7 +218,9 @@
     background: color-mix(in srgb, var(--variations-surface) 40%, transparent);
     pointer-events: none;
   }
-  .variations-working {
+  /* A branch whose request failed or was stopped (#5402) says why in the same place, over the page as it is, unveiled. */
+  .variations-working,
+  .variations-ended {
     position: absolute;
     inset-inline-start: 8px;
     bottom: 8px;
@@ -236,6 +238,13 @@
     box-shadow:
       0 0 0 1px var(--border),
       var(--shadow-md);
+  }
+  .variations-ended {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
   }
   .variations-frame {
     position: relative;
@@ -281,9 +290,13 @@
     background: white;
     transform-origin: 0 0;
   }
+  /* Over a branch's reason note (the same layer, later), so a Try again it shares a short card with is never under it,
+     while the note keeps its hover; under the zoom bar. */
   .variations-state {
     position: absolute;
     inset: 0;
+    z-index: 2;
+    pointer-events: none;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -298,6 +311,20 @@
     flex: none;
     width: 14px;
     height: 14px;
+  }
+  /* A page that could not be prepared or shown: why, and Try again under it. */
+  .variations-state.problem {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .variations-state.problem button {
+    pointer-events: auto;
+  }
+  .variations-state.problem p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
   }
   /* The stage's zoom bar, floating over its foot in the middle; the artboards keep room under them for it. */
   .variations-zoom {

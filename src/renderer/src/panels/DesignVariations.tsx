@@ -15,11 +15,11 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
-import type { BranchPreviewPage, BranchPreviewSource, RunState, SavedVersionPageInfo } from '@shared/api';
+import type { BranchPreviewPage, BranchPreviewSource, RunState, RunStatus, SavedVersionPageInfo } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, confirmDialog, errorText, getState, openThread, toast, undoAction, useStore } from '../store';
+import { api, confirmDialog, errorText, getState, openThread, toast, undoAction, useStore, type RunEnd } from '../store';
 import { Segmented, Spinner, useMenu, type MenuTriggerProps } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
@@ -56,6 +56,55 @@ import './DesignVariations.css';
 
 /** No request going: one object, so the store's selector returns the same value each time it is asked. */
 const NO_RUNS: Record<string, RunState> = {};
+const NO_ENDS: Record<string, RunEnd> = {};
+
+/**
+ * A branch's request that ended without doing all it was asked (#5402), as its artboard says it: the chat's word for
+ * its turn (`label`, never color alone), what a screen reader hears as it ends (`said`), and why, until its turn's
+ * result says (`why`).
+ */
+interface Unfinished {
+  label: string;
+  tone: string;
+  said: string;
+  why: string;
+}
+const UNFINISHED: Partial<Record<RunStatus, Unfinished>> = {
+  partial: {
+    label: 'Partly done',
+    tone: '',
+    said: 'the AI did part of the request in this branch',
+    why: 'The AI did part of the request. Its chat says what is left.'
+  },
+  failed: {
+    label: 'Failed',
+    tone: ' red',
+    said: 'the AI’s request in this branch failed',
+    why: 'The AI’s request failed. Its chat says why.'
+  },
+  cancelled: {
+    label: 'Stopped',
+    tone: '',
+    said: 'the AI’s request in this branch was stopped',
+    why: 'The AI’s request was stopped before it finished.'
+  },
+  conflicted: {
+    label: 'Needs your review',
+    tone: ' amber',
+    said: 'the AI’s request in this branch needs your review',
+    why: 'A file changed outside SiteOrigin Builder, so the AI’s changes were kept for review in its chat.'
+  }
+};
+/** A request that changed nothing and left what was asked unfinished: the chat's Not finished. */
+const NOT_FINISHED: Unfinished = {
+  label: 'Not finished',
+  tone: '',
+  said: 'the AI’s request in this branch is not finished',
+  why: 'The AI’s request is not finished. Its chat says what is left.'
+};
+/** How `end` is said on its artboard while it did not do all it was asked; null for one that did (or a plain answer). */
+const unfinishedOf = (end: RunEnd): Unfinished | null =>
+  end.status === 'no-changes' ? (end.incomplete ? NOT_FINISHED : null) : (UNFINISHED[end.status] ?? null);
 
 /** How long a page gets to load once prepared, before its artboard says it did not. */
 const LOAD_MS = 15_000;
@@ -121,6 +170,7 @@ export function DesignVariations() {
   const [picked, setBackdrop] = useState<VariationBackdrop | null>(null);
   const backdrop: VariationBackdrop = picked ?? scheme;
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
+  const ends = useStore((s) => s.aiRunEnds ?? NO_ENDS);
   const [sync, setSync] = useState(true);
   /** The page every artboard shows, by ID: the canvas's as the stage opens. */
   const [page, setPage] = useState<string | null>(canvasPage);
@@ -570,6 +620,7 @@ export function DesignVariations() {
               tick={b.conversationId ? tick : 0}
               onCanvas={!!b.conversationId && b.conversationId === onCanvas}
               run={b.conversationId ? (Object.values(runs).find((r) => r.conversationId === b.conversationId) ?? null) : null}
+              ended={b.conversationId ? (ends[b.conversationId] ?? null) : null}
               onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
               onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
@@ -659,6 +710,7 @@ function Artboard({
   tick,
   onCanvas,
   run,
+  ended,
   onPages,
   onOpenChat,
   onAdopt,
@@ -681,6 +733,8 @@ function Artboard({
   onCanvas: boolean;
   /** A request filed in its branch's conversation now (#5169): its design is still being made, or waits its turn. */
   run: RunState | null;
+  /** How the last request filed in its branch's conversation ended, in this opening (#5402). */
+  ended: RunEnd | null;
   onPages: (pages: SavedVersionPageInfo[]) => void;
   onOpenChat?: () => void;
   /** Its design onto the canvas, from the control `el` (#5177): none for the baseline. */
@@ -791,6 +845,23 @@ function Artboard({
 
   const missing = state.kind === 'missing';
   const alert = state.kind === 'failed' ? state.message : (problem ?? (!url ? 'Waiting for the preview to run…' : null));
+  /**
+   * Its page tried again, where it could not be prepared or shown (#5402): main is asked for it again. A page prepared
+   * but not shown (it did not load, or could not mount) is let go of, a reply still on its way included, and prepared
+   * afresh in a frame of its own. Focus stays on the card as the button goes.
+   */
+  const frameBox = useRef<HTMLDivElement>(null);
+  const retry = () => {
+    if (!url) return;
+    frameBox.current?.focus({ preventScroll: true });
+    setProblem(null);
+    setReady(false);
+    if (framed) {
+      setFramed(null);
+      loader.reset();
+    }
+    loader.refresh();
+  };
   const showing = !!framed && ready && !problem && state.kind === 'shown';
   // Whole pixels, never rounded up past the room Fit measured.
   const cardWidth = Math.floor(pageWidth * scale + 1e-6);
@@ -801,24 +872,29 @@ function Artboard({
   const frameHeight = narrow ? Math.max(120, height - NARROW_EXTRA) : height;
   /** Its branch's request in words while one is filed: Working, Queued, next, Needs your answer. */
   const working = run && board.conversationId ? runLabel(board.conversationId, run) : null;
+  /** That request, while it is filed: the one whose end the card says is done once its page shows it. */
+  const going = working && run ? run.runId : null;
   // Once its branch's request ends, its page is still the one before until it is prepared again: it asks for that at
   // once and says Updating, offering nothing to take, until main has answered since (the same page, or a new one now
   // loaded in its frame) or the page can't be had. Then a screen reader hears that it is done, as the badge it
-  // replaces just goes. A preview that never answers lets go after LOAD_MS, saying only that the AI has finished.
-  const wasWorking = useRef(!!working);
+  // replaces just goes, once the store has heard that it finished. A preview that never answers lets go after LOAD_MS,
+  // saying only that the AI has finished.
+  const wasWorking = useRef(!!going);
+  const [watched, setWatched] = useState(going);
   const [updating, setUpdating] = useState<BranchPreviewState | null>(null);
   const [made, setMade] = useState<'shown' | 'ended' | null>(null);
   useEffect(() => {
-    if (working) {
+    if (going) {
+      setWatched(going);
       setUpdating(null);
       setMade(null);
     } else if (wasWorking.current) {
       setUpdating(state);
       if (url) loader.refresh();
     }
-    wasWorking.current = !!working;
+    wasWorking.current = !!going;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [working]);
+  }, [going]);
   useEffect(() => {
     if (!updating || state === updating) return;
     if (state.kind === 'preparing' || (state.kind === 'shown' && (framed?.key !== state.key || !ready))) return;
@@ -833,14 +909,29 @@ function Artboard({
     }, LOAD_MS);
     return () => clearTimeout(done);
   }, [updating]);
+  /**
+   * Its branch's last request failed, was stopped, did only part of what was asked or left its changes for review
+   * (#5402): said until another is sent, however the card came to show it, rather than leave its design looking made.
+   * Its chat says more, and is where it is sent again.
+   */
+  const words = !working && ended ? unfinishedOf(ended) : null;
+  const unfinished = ended && words ? { ...ended, ...words } : null;
+  /** The request it watched finished, and its page is shown again (or can't be): said once, never for one that didn't. */
+  const finished = !working && !unfinished && made && ended && ended.runId === watched ? ended : null;
   /** Still being made, or made and its page not yet shown again: nothing to take from it or hand on yet. */
-  const busy = !!working || !!updating;
+  /**
+   * An end that kept nothing (failed, stopped, not finished) has no new design to wait for: what it says, and its design
+   * to take, are there at once. One that kept work (partly done, kept for review) waits for its page like a finished one.
+   */
+  const keptNothing = !!unfinished && unfinished.status !== 'partial' && unfinished.status !== 'conflicted';
+  const busy = !!working || (!!updating && !keptNothing);
   return (
     <li
       className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
       style={{ width: cardWidth }}
       data-variation={board.key}
-      data-run={working ? (run?.status ?? undefined) : updating ? 'updating' : undefined}
+      data-run={working ? (run?.status ?? undefined) : updating && !keptNothing ? 'updating' : undefined}
+      data-ended={unfinished?.status}
       data-state={missing ? 'missing' : alert ? 'problem' : showing ? 'ready' : 'loading'}
     >
       <div className={`variations-card-head${narrow ? ' narrow' : ''}`} style={{ height: headHeight - HEAD_GAP }}>
@@ -853,15 +944,25 @@ function Artboard({
                 <span className="sr-only">“{board.title}”: </span>
                 <RunBadge id={board.conversationId} run={run} data-variation-run={run?.status ?? undefined} />
               </>
+            ) : unfinished ? (
+              <>
+                <span className="sr-only">
+                  “{board.title}”: {unfinished.said}.{' '}
+                </span>
+                <span className={`badge variations-badge${unfinished.tone}`} aria-hidden="true">
+                  {unfinished.label}
+                </span>
+              </>
             ) : updating ? (
               <>
                 <span className="sr-only">“{board.title}”: </span>
                 <span className="badge variations-badge">Updating</span>
               </>
             ) : (
-              made && (
+              finished && (
                 <span className="sr-only">
-                  “{board.title}”: the AI has finished with this branch{made === 'shown' ? ', and its page shows it' : ''}.
+                  “{board.title}”: the AI has finished with this branch
+                  {finished.status === 'no-changes' ? ', without changing its design' : made === 'shown' ? ', and its page shows it' : ''}.
                 </span>
               )
             )}
@@ -927,6 +1028,7 @@ function Artboard({
         </span>
       </div>
       <div
+        ref={frameBox}
         className="variations-frame"
         style={{ width: cardWidth, height: frameHeight }}
         tabIndex={-1}
@@ -950,6 +1052,11 @@ function Artboard({
             }}
           />
         )}
+        {unfinished && !busy && (
+          <Tooltip label={unfinished.summary ?? unfinished.why} skip={untruncated}>
+            <p className="variations-ended">{unfinished.summary ?? unfinished.why}</p>
+          </Tooltip>
+        )}
         {busy && showing && (
           <p className="variations-working" aria-hidden="true">
             {!working
@@ -966,9 +1073,16 @@ function Artboard({
             <CircleAlert aria-hidden="true" /> This branch’s design has no such page.
           </p>
         ) : alert ? (
-          <p className="variations-state" role="alert">
-            <CircleAlert aria-hidden="true" /> {alert}
-          </p>
+          <div className="variations-state problem">
+            <p role="alert">
+              <CircleAlert aria-hidden="true" /> {alert}
+            </p>
+            {url && (
+              <button type="button" className="btn btn-sm" aria-label={`Try again to show “${board.title}”`} onClick={retry}>
+                Try again
+              </button>
+            )}
+          </div>
         ) : (
           !showing && (
             <p className="variations-state" role="status">
