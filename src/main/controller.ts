@@ -1741,7 +1741,7 @@ export class Controller {
   }
 
   cancelRecordImport(requestId: string): void {
-    this.sources.cancelRecordImport(requestId);
+    return this.sources.cancelRecordImport(requestId);
   }
 
   syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
