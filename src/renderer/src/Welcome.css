@@ -587,9 +587,10 @@
     gap: 2px 6px;
     min-width: 0;
   }
+  /* The name keeps the line's room, as it has without badges; they sit at its end. */
   .recent-head > strong,
   .recent-head > .recent-title {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
   }
   .recent-badges {
