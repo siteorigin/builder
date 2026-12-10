@@ -606,7 +606,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       // A guest's chat runs on the host's AI (#3390): no way from it to this computer's AI settings.
       expect(await page!.locator('#editor-ai .ai-settings').count()).toBe(0);
     });
-  it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
+  it('steps the right panel aside for the SEO view, giving it its width with focus kept off the toolbar (#2899), and keeps it beside the writer (#5309)', async () => {
     await open(1728);
     const holder = (sel: string) => page!.evaluate<number>(`Math.round(document.querySelector('${sel}').getBoundingClientRect().right)`);
     // A dock control has focus as the SEO view comes in front: the panel steps aside, and focus goes to the view.
@@ -629,16 +629,15 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
     await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
     expect(await state('[s.dockOpen, s.workspace]')).toEqual([false, null]);
-    // Shown on the page and put aside by the writer, it comes back on leaving, on the view it showed.
+    // Shown on the page, it stays beside the writer, which edits the open entry's details in it (#5309), and after it.
     await page!.keyboard.press('Meta+Shift+Backslash');
     expect(await state('[s.dockOpen, s.rightTab]')).toEqual([true, 'inspect']);
-    // From a dock control into the writer, focus goes to the writer too.
-    await focusDock();
     await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
-    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.post-writer-holder')`)).toBe(true);
     l = await layout();
-    expect(l.dock).toBe(0);
-    expect(await holder('.post-writer-holder')).toBe(1728 - 48);
+    expect(l.dock).toBeGreaterThan(0);
+    expect(l.pressed).toEqual(['Inspector']);
+    expect(await state('[s.dockOpen, s.dockSteppedAside, s.workspace]')).toEqual([true, false, 'posts']);
+    expect(await holder('.post-writer-holder')).toBe(1728 - 48 - l.dock);
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
     expect((await layout()).dock).toBeGreaterThan(0);
     expect((await layout()).pressed).toEqual(['Inspector']);

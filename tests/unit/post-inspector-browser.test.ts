@@ -173,9 +173,8 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     await open();
     expect(await dockShown()).toBe(true);
     await expect.poll(() => details().locator('.insp-head h3').innerText()).toBe('Spring open studio');
-    // The details, Search & sharing and Language, in the dock; no placeholder.
-    for (const section of ['post-details', 'post-seo', 'post-translations'])
-      expect(await details().locator(`[data-section="${section}"]`).count()).toBe(1);
+    // The details and Search & sharing in the dock (Language too, on a site in several); no placeholder.
+    for (const section of ['post-details', 'post-seo']) expect(await details().locator(`[data-section="${section}"]`).count()).toBe(1);
     expect(await page!.locator('#editor-dock .insp-workspace-note:visible').count()).toBe(0);
     expect(await details().locator('[data-entry-field="excerpt"] textarea').count()).toBe(1);
     expect(await details().locator('[data-entry-field="author"]').count()).toBe(1);

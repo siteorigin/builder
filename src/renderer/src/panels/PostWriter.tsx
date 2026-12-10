@@ -3178,8 +3178,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               )
             }
             level={LEVEL}
-            // An article's details are what the Inspector is opened for; a record's publishing waits under its fields.
-            defaultOpen={!structured}
+            // Closed for each entry it opens on, its heading saying what it holds.
+            defaultOpen={false}
             remember={false}
             keepMounted
           >
