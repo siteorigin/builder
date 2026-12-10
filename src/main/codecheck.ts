@@ -202,6 +202,15 @@ const DOM_ESCAPE = new Set(['createElement', 'createElementNS', 'write', 'writel
 const GLOBAL_OBJECTS = new Set(['window', 'self', 'top', 'parent', 'frames', 'document', 'globalThis', 'navigator', 'global']);
 /** Browser-only objects that break prerendering when touched while the page is rendered on the server. */
 const BROWSER_ONLY = new Set(['window', 'document', 'localStorage', 'sessionStorage', 'navigator']);
+/** Expressions that only wrap the one inside them: parentheses, a TypeScript cast or `!`, an optional chain. */
+const WRAPPERS = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'ChainExpression'
+]);
 /** Other globals a browser page has that Node's lacks, which a prop of the same name would take the place of. */
 const BROWSER_GLOBALS = new Set([
   'location',
@@ -1638,15 +1647,9 @@ function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | nu
   if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation || call.typeArguments || call.typeParameters) return null;
   if (((call.arguments as Node[]) ?? []).length) return null;
   if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
-  // A type given in a JSDoc comment just above it would need the new props too.
-  const from = found.declaration?.start;
-  const before = source.slice(0, typeof from === 'number' ? from : id.start).trimEnd();
-  for (let rest = before; rest.endsWith('*/');) {
-    const open = rest.lastIndexOf('/*');
-    if (open < 0) break;
-    if (/^\/\*\*[^]*@(type|param)\b/.test(rest.slice(open))) return null;
-    rest = rest.slice(0, open).trimEnd();
-  }
+  // A type given in a JSDoc comment above it would need the new props too.
+  const comments = (found.declaration?.leadingComments as Array<{ type: string; value: string }> | undefined) ?? [];
+  if (comments.some((c) => c.type === 'Block' && c.value.startsWith('*') && /@(type|param)\b/.test(c.value))) return null;
   const props = (id.properties as Node[]) ?? [];
   const rest = props.find((p) => p.type === 'RestElement');
   const named = props.filter((p) => p.type === 'Property');
@@ -1670,7 +1673,12 @@ function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | nu
     if (n.type !== 'Identifier' || typeof n.name !== 'string' || property(n, parent)) return;
     // A name the markup calls or reads into (`open(…)`, `location.reload()`) is the code's own or a global's, never a
     // prop of one plain value.
-    const used = (parent?.type === 'CallExpression' && parent.callee === n) || (parent?.type === 'MemberExpression' && parent.object === n);
+    // Through any parentheses, cast or `!` around it: `(open as Opener)('/help')`.
+    let at: Node = n;
+    let up = around.length - 1;
+    while (up >= 0 && WRAPPERS.has(String(around[up].type))) at = around[up--];
+    const outer = around[up];
+    const used = (outer?.type === 'CallExpression' && outer.callee === at) || (outer?.type === 'MemberExpression' && outer.object === at);
     if (used || n.name.startsWith('$') || global(n.name)) names.add(n.name);
   });
   for (const n of [...names]) if (n.startsWith('$') && n.length > 1) names.add(n.slice(1));

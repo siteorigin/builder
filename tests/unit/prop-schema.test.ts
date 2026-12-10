@@ -755,11 +755,27 @@ describe('writing the properties the code never reads into its $props() (#5239)'
     ).toEqual([]);
     // A name the markup calls or reads into, global or not.
     expect(
-      await names(`\tlet { title } = $props();`, '<button onclick={() => open("/help")}>{title}</button>{helper.x}', {
+      await names(`\tlet { title } = $props();`, '<button onclick={() => open("/help")}>{title}</button>{helper.x}{(shout)("x")}', {
+        shout: { type: 'string', label: 'Shout' },
         open: { type: 'boolean', label: 'Open' },
         helper: { type: 'string', label: 'Helper' }
       })
     ).toEqual([]);
+    // Through a cast around it.
+    expect(
+      (
+        await write(
+          `<script lang="ts">\n\tlet { title } = $props();\n</script>\n<button onclick={() => (open as any)('/help')}>{title}</button>\n`,
+          { ...one, open: { type: 'boolean', label: 'Open' } }
+        )
+      )?.names ?? []
+    ).toEqual([]);
+    // A name handed to a function of the code's own is a plain value read, which a prop can give it.
+    expect(
+      await names(`\tlet { title } = $props();\n\tconst format = (v) => v;`, '{format(lead)}{title}', {
+        lead: { type: 'string', label: 'Lead' }
+      })
+    ).toEqual(['lead']);
     // An import's exported name binds nothing, so a prop may have it.
     expect(
       await names(
@@ -791,8 +807,15 @@ describe('writing the properties the code never reads into its $props() (#5239)'
     ).toBeNull();
     expect(await write(page(`\t/** @type {{ title: string }} */\n\tlet { title } = $props();`), props)).toBeNull();
     expect(
-      await write(page(`\t/**\n\t * @type {{ title: string }}\n\t */\n\t/* inputs */\n\tlet { title } = $props();`), props)
+      await write(
+        page(`\t/**\n\t * @type {{ title: string }}\n\t */\n\t/* inputs */\n\t// more\n\t/* again */\n\tlet { title } = $props();`),
+        props
+      )
     ).toBeNull();
+    // JSDoc quoted in a line comment types nothing.
+    expect((await write(page(`\t// Example: /** @type {string} */\n\t/* inputs */\n\tlet { title } = $props();`), props))?.names).toEqual([
+      'lead'
+    ]);
     // A prop taken under the name `props` is no store, and a JSDoc type on another declaration is not this one's.
     expect((await write(page(`\tlet { title, data: props } = $props();\n\tconsole.log(props);`), props))?.names).toEqual(['lead']);
     expect(
