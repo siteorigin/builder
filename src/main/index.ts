@@ -1793,7 +1793,7 @@ controller.onSessionOpened = async (s) => {
         if (!conversation || !workspaceKey || controller.session !== s || controller.openingKey !== workspaceKey) return;
         // The one a reload of the editor restores, before the editor has heard of it.
         controller.saveLocalState({ chatConversation: conversation.id }, workspaceKey);
-        controller.send('ai:followSite', { workspaceKey, conversation });
+        controller.send('ai:followSite', { workspaceKey });
       },
       () => undefined
     );
@@ -3626,6 +3626,14 @@ function registerIpc() {
   handle('ai:newConversation', () => orchestrator.newConversation());
   handle('ai:openConversation', (id: string, opts?: { adopt?: boolean }) => orchestrator.openConversation(id, opts));
   // Read only for the opening of the project it was asked about, and answered only while that opening lasts.
+  // What main shows once its moves between conversations are done (#5397), for the opening the editor asks about.
+  handle('ai:shownConversation', async (key: unknown) => {
+    const changed = 'The project changed, so the conversation was not shown.';
+    if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
+    const shown = await orchestrator.shownConversation();
+    if (!shown || key !== controller.openingKey) throw new Error(changed);
+    return shown;
+  });
   handle('ai:readConversation', async (id: unknown, key?: unknown) => {
     const changed = 'The project changed, so the conversation was not read.';
     if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);

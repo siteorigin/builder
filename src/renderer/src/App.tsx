@@ -768,13 +768,15 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
   const latest = claimNavigation();
   const current = () => seq === opened && latest();
   try {
-    const { active, list } = await api.ai.conversations();
+    const { active, list, picked } = await api.ai.conversations();
     if (!current()) return;
     // Threads whose request ended while they were not on screen, kept by main across a reload of this window (#5169):
     // the one shown next is read as it shows.
     noteUnread(list);
     const saved = list.map((c) => c.id);
-    const plan = restorePlan(
+    // One main has open since it was asked for (a window reloaded, or History putting its design on the site, #5397)
+    // is the one to show: opening another saved one here would put that one's design on the site.
+    const planned = restorePlan(
       remembered,
       active.id,
       saved,
@@ -783,6 +785,7 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
       getState().chatTextFiles,
       getState().chatScreenshots
     );
+    const plan = planned.kind === 'open' && !picked ? ({ kind: 'active' } as const) : planned;
     let conversation = active;
     if (!current()) return;
     // It takes the site as it is (#5170): the design the project was left with is the one it was last open with.

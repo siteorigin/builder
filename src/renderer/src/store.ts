@@ -5233,22 +5233,12 @@ export async function openThread(
   extra?: (c: Conversation) => Partial<State>
 ): Promise<boolean> {
   const current = claimNavigation(opening);
-  let answered = false;
-  asking++;
   // Given as a function, the pick is made under this move's claim: a second step it takes (Hand off to parent opening a
   // new conversation, #5178) can check the move is still the latest before asking main for it.
-  const picked = await (typeof pick === 'function' ? pick(current) : pick)
-    .then((c) => ((answered = true), c))
-    .catch((e: unknown) => {
-      if (current()) throw e;
-      return null;
-    })
-    .finally(() => {
-      asking--;
-      // Answered after main followed the site, main opened it after: it shows. Refused, main kept the one it followed.
-      if (answered) heldFollow = null;
-      else if (!asking && heldFollow) followSite(heldFollow);
-    });
+  const picked = await (typeof pick === 'function' ? pick(current) : pick).catch((e: unknown) => {
+    if (current()) throw e;
+    return null;
+  });
   if (!picked || !current()) return false;
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
@@ -5261,21 +5251,14 @@ export async function openThread(
   return current();
 }
 
-/** Moves between conversations (openThread) waiting for main's answer. */
-let asking = 0;
-/** What main followed (followSite) while a move was waiting for main's answer: shown only if that move is refused. */
-let heldFollow: { workspaceKey: string; conversation: Conversation } | null = null;
-
 /**
- * Show the conversation main opened as History put its design on the site (#5397), in opening `workspaceKey`. A move
- * between conversations still waiting for main's answer was asked for before main heard of it: main shows that one if
- * it opens it, and this one if it refuses it, so this waits for the answer.
+ * Main opened the conversation whose design History put on the site (#5397), in opening `workspaceKey`: the chat shows
+ * what main shows once its moves between conversations under way are done, as a move of its own. One asked for later
+ * is newer and shows instead; one asked for earlier has been answered or refused in main by then.
  */
-export function followSite(followed: { workspaceKey: string; conversation: Conversation }) {
-  heldFollow = null;
-  if (getState().snapshot?.workspaceKey !== followed.workspaceKey) return;
-  if (asking) heldFollow = followed;
-  else void openThread(Promise.resolve(followed.conversation), followed.workspaceKey);
+export function followSite({ workspaceKey }: { workspaceKey: string }) {
+  if (getState().snapshot?.workspaceKey !== workspaceKey) return;
+  void openThread(api.ai.shownConversation(workspaceKey), workspaceKey).catch(() => undefined);
 }
 
 /**

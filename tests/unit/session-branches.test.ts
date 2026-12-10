@@ -1061,9 +1061,11 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.historyInfo().entries).toHaveLength(entries);
     await ok(s.redo());
     expect(standing()).toBe(true);
+    expect(told).toEqual(['c_a', 'c_b', 'c_a']);
     await ok(s.redo());
     expect(s.state.site.name).toBe('Branches');
     expect(s.branchNow()).toBe('c_b');
+    expect(told).toEqual(['c_a', 'c_b', 'c_a', 'c_b']);
   });
 
   it('writes nothing when the site holds the conversation’s design already, or it has none of its own', async () => {
@@ -1789,6 +1791,34 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(ownerOf(s)).toBe('c_b');
     expect(told).toEqual(['c_b']);
     expect(s.branchNow()).toBe('c_b');
+  });
+
+  it('tells the editor whose design an Undo of a switch put on the site when a listener of its save threw (#5397)', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
+    s.once('changed', () => {
+      throw new Error('A listener failed');
+    });
+    await expect(s.undo()).rejects.toThrow('A listener failed');
+    expect([s.state.site.name, ownerOf(s), told]).toEqual(['Edited in A', 'c_a', ['c_a']]);
+  });
+
+  it('tells the editor the site is no conversation’s once Retry finishes a Redo to one deleted since (#5397)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    // Deleted: its file and its branch gone.
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    failAfter(s, 'publishing', 'placeJournal');
+    const told: Array<string | null> = [];
+    s.on('site-conversation', (id: string | null) => told.push(id));
+    await expect(s.redo()).rejects.toThrow(/ENOSPC/);
+    expect(told).toEqual([]);
+    expect((await s.retrySave()).ok).toBe(true);
+    expect([s.state.site.name, ownerOf(s), told]).toEqual(['Branches', null, [null]]);
   });
 
   it('puts a switch back with the site for the conversation that took it as it was, so its steps stay its own', async () => {

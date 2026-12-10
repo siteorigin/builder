@@ -2387,6 +2387,32 @@ describe('forking a conversation (#5166)', () => {
       expect([env.session.state.site.name, env.session.branchNow()]).toEqual(['In the parent', fresh.id]);
     });
 
+    it('refuses an open asked for before the Undo it follows, and shows the editor what main shows once both are done', async () => {
+      const env = await diverged();
+      follow(env);
+      env.write(thread('c_stored', [['Plan the gallery page', '2026-11-18T09:00:00.000Z']]));
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const release = hold(env.orch);
+      const opening = env.orch.openConversation('c_stored');
+      expect((await env.session.undo()).ok).toBe(true);
+      const shown = env.orch.shownConversation();
+      release();
+      await expect(opening).rejects.toThrow(/opened meanwhile/);
+      expect((await shown)?.id).toBe(env.parent);
+      expect([env.orch.conversation?.id, env.session.branchNow()]).toEqual([env.parent, env.parent]);
+    });
+
+    it('follows a design put back for a conversation deleted since as no conversation’s', async () => {
+      const env = await diverged();
+      const other = await env.orch.forkConversation(env.parent);
+      await env.orch.openConversation(other.id);
+      await env.orch.deleteConversation(env.fork);
+      // As Retry may report the conversation it finished a switch for, deleted while the save was stopped.
+      const shown = await env.orch.followSite(env.session, env.fork);
+      expect([shown?.id === other.id, shown?.messages]).toEqual([false, []]);
+      expect(env.orch.conversation).toBe(shown);
+    });
+
     it('lets a conversation opened while the chat follows an Undo show, with its design', async () => {
       const env = await diverged();
       const followed = follow(env);

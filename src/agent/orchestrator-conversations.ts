@@ -162,8 +162,10 @@ export abstract class ConversationStore {
    * gives way to it, so the thread main sends to is the one the editor shows last.
    */
   private picks = 0;
-  /** Set while the editor's chat follows a design History put on the site (followSite). */
-  private following: object | null = null;
+  /** Set while the editor's chat follows a design History put on the site (followSite), in the opening it is for. */
+  private following: { opening: object } | null = null;
+  /** Moves between conversations under way (opens and follows): shownConversation answers once they are done. */
+  private moving = new Set<Promise<unknown>>();
 
   constructor(protected deps: OrchestratorDeps) {}
 
@@ -270,7 +272,7 @@ export abstract class ConversationStore {
         this.provisional = true;
       }
     }
-    return { active: this.conversation!, list: summaries, organization, revision };
+    return { active: this.conversation!, list: summaries, organization, revision, ...(this.provisional ? { picked: true as const } : {}) };
   }
 
   /**
@@ -459,7 +461,28 @@ export abstract class ConversationStore {
    * with (Conversation.checkout says what happened). `adopt`: the conversation restored as the project opens takes the
    * site as it is instead, while the open one is still the one picked without being asked for.
    */
-  async openConversation(id: string, opts: { adopt?: boolean } = {}): Promise<Conversation> {
+  openConversation(id: string, opts: { adopt?: boolean } = {}): Promise<Conversation> {
+    return this.moved(this.openNow(id, opts));
+  }
+
+  /** `move`, counted among the moves under way until it is done (shownConversation). */
+  private moved<T>(move: Promise<T>): Promise<T> {
+    this.moving.add(move);
+    const done = () => void this.moving.delete(move);
+    move.then(done, done);
+    return move;
+  }
+
+  /**
+   * The conversation main shows, once every move between conversations under way (an open, or the chat following a
+   * design History put on the site, #5397) is done: the editor asks for it to show what main shows, after them.
+   */
+  async shownConversation(): Promise<Conversation | null> {
+    while (this.moving.size) await Promise.allSettled([...this.moving]);
+    return this.conversation && this.read(this.conversation);
+  }
+
+  private async openNow(id: string, opts: { adopt?: boolean }): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!dir) throw new Error('No project open');
@@ -516,11 +539,17 @@ export abstract class ConversationStore {
    * conversation with nothing in it yet stays shown: it has no design of its own, and takes the site's as it is. The
    * conversation now shown, or null when nothing changed.
    */
-  async followSite(session: RunSession, id: string | null): Promise<Conversation | null> {
+  followSite(session: RunSession, id: string | null): Promise<Conversation | null> {
+    return this.moved(this.followNow(session, id));
+  }
+
+  private async followNow(session: RunSession, given: string | null): Promise<Conversation | null> {
     if (this.deps.session() !== session) return null;
     const opening = this.opening;
+    // One deleted since holds the site as no conversation does (a Retry may put its design back).
+    const id = given !== null && this.gone(given) ? null : given;
     ++this.picks;
-    const mine = {};
+    const mine = { opening };
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.
     this.following = mine;
     try {
@@ -567,7 +596,7 @@ export abstract class ConversationStore {
         keepSite,
         reading,
         // Nor while the chat follows a design History put on the site (#5397): that design is the one kept.
-        current: () => this.conversation === conv && !this.following && this.deps.session() === session
+        current: () => this.conversation === conv && this.following?.opening !== this.opening && this.deps.session() === session
       })
     );
     if (!r) return 'That conversation is no longer open, so your message was not sent. It is still in the message box.';
