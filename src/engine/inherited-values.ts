@@ -19,7 +19,7 @@ import { clone } from './install';
 import { normalizeProp } from './values';
 import { own } from './apply-helpers';
 import { hasConditionalDefaults, propRuleState, UNKNOWN } from '@shared/prop-rules';
-import { connectedItems, normalizeConnection } from '@shared/collection-rows';
+import { normalizeConnection, rowFieldSchema, titleFills } from '@shared/collection-rows';
 import { queryCollection } from '@shared/collection-query';
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -37,19 +37,27 @@ function showsDefault(schema: PropSchema, has: boolean, v: unknown): boolean {
 }
 
 /**
- * The rows a connected list shows with `schema`'s fields: one per entry of its collection, as the generator builds them
- * (connectedItems). A collection only the page can tell (`$current`) is read field by field: what each one the map
- * does not fill shows.
+ * What each item field of a connected list shows on every row, as the generator builds them (connectedItems), by field
+ * name: an entry field the map fills from, the entry's title for an unmapped title field whose default is sample copy,
+ * nothing for any other field with sample copy, and otherwise the field's default. Worked out from the schemas alone,
+ * whatever the collection holds. A collection only the page can tell (`$current`) is taken to have the mapped fields
+ * and a title.
  */
-function connectedRows(state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, connection: ListConnection): unknown {
+function connectedFallbacks(state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, connection: ListConnection) {
   const collection = queryCollection(state, connection.query);
-  if (collection) return connectedItems(state, schema.fields, connection, collection, Object.values(collection.entries), schema.titleField);
-  return [
-    schema.titleField,
-    Object.entries(schema.fields).map(([f, field]) =>
-      typeof own(connection.fields ?? {}, f) === 'string' ? f : [f, field.default, !!field.sampleDefault]
-    )
-  ];
+  const out: Record<string, unknown> = {};
+  for (const [f, field] of Object.entries(schema.fields)) {
+    const source = own(connection.fields ?? {}, f);
+    out[f] =
+      typeof source === 'string' && (!collection || rowFieldSchema(collection, source))
+        ? { entry: source }
+        : field.sampleDefault
+          ? f === schema.titleField && (!collection || titleFills(collection, field))
+            ? { entry: 'title' }
+            : ''
+          : field.default;
+  }
+  return Object.fromEntries(Object.entries(out).sort(([x], [y]) => x.localeCompare(y)));
 }
 
 /**
@@ -134,7 +142,7 @@ export function inheritedValues(
       connection &&
       schema.type === 'list' &&
       now.type === 'list' &&
-      !sameValue(connectedRows(state, schema, connection), connectedRows(state, now, connection))
+      !sameValue(connectedFallbacks(state, schema, connection), connectedFallbacks(state, now, connection))
     )
       conflicts.push(
         `${label}: ${was.name} shows the entries of its “${now.label}” list with values from defaults the new version changes.`

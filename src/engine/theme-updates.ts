@@ -24,6 +24,7 @@ import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
 import { normalizeProp, refuseTopLevelGrowth } from './values';
 import { cardKey, cardLinkProblems, type CardProblem } from '@engine/card-links';
+import { normalizeConnection } from '@shared/collection-rows';
 import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { inheritedValues } from './inherited-values';
@@ -182,12 +183,14 @@ function pinnedByProject(state: ProjectState): Map<string, ComponentDefinition> 
  * or through the fallback of a slot the placement fills. `tree` is the tree the placement sits in: in a design, a slot
  * given only that design's own slot, handed on as it is, is empty wherever the design's placement leaves it empty.
  * `takes` says which slots of a component placed in the design show what it is handed there; without it, all do.
+ * `connected` counts a list connected to a collection as one that may show rows, unless its query takes none.
  */
 export function shownSlots(
   next: ComponentDefinition,
   node: InstanceNode,
   tree?: NodeTree,
-  takes?: (placed: InstanceNode) => (slot: string) => boolean
+  takes?: (placed: InstanceNode) => (slot: string) => boolean,
+  connected = false
 ): Set<string> {
   const mayBeEmpty = (slot: string) => {
     const ids = slotChildren(node, slot);
@@ -211,11 +214,9 @@ export function shownSlots(
       const schema = typeof prop === 'string' ? own(next.properties, prop) : undefined;
       // A list that fills itself (articles, the current page) has rows only the site can tell, so it may show them,
       // unless it may hold none at all.
-      // So may a list connected to a collection, whose rows are its entries whatever it stores.
-      const computed =
-        schema?.type === 'list' &&
-        schema.max !== 0 &&
-        (!!schema.feed || (typeof prop === 'string' && Object.hasOwn(node.listSources ?? {}, prop)));
+      // So may a list connected to a collection, when asked (`connected`): its rows are its entries, whatever it stores.
+      const source = connected && typeof prop === 'string' ? normalizeConnection(own(node.listSources ?? {}, prop)) : null;
+      const computed = schema?.type === 'list' && schema.max !== 0 && (!!schema.feed || (!!source && source.query.limit !== 0));
       // As the generator reads it: the placement's own list, or the default for anything that is not one.
       const mine = typeof prop === 'string' && Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
       const v = Array.isArray(mine) || isBinding(mine) ? mine : schema?.default;
@@ -234,7 +235,7 @@ export function shownSlots(
  * code cannot be read; undefined when there is nothing to tell by (code, without the code check's reading).
  */
 function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: ApplyContext['codeNames']): Set<string> | null | undefined {
-  if (def.kind === 'managed') return def.tree ? shownSlots(def, node) : undefined;
+  if (def.kind === 'managed') return def.tree ? shownSlots(def, node, undefined, undefined, true) : undefined;
   if (!codeNames) return undefined;
   const declared = Object.keys(def.slots ?? {});
   // A slot the code does not declare shows nothing, whatever the code does with it.

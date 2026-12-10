@@ -11,6 +11,7 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { themeUpdates } from '@engine/theme-updates';
+import { inheritedValues } from '@engine/inherited-values';
 import { validateState } from '@pipeline/validate';
 import { generateProject, resolveInstanceProps } from '@generator/index';
 import { examplesFor } from '@agent/examples';
@@ -741,6 +742,52 @@ describe('theme component updates', () => {
       }
     });
 
+    it('holds a list connected to a collection only where a field its rows show from the definition changes', () => {
+      const state = applyOperations(createStarterState('business', 'Team', false), [
+        {
+          type: 'collection.create',
+          collectionId: 'team',
+          kind: 'structured',
+          singularName: 'Team member',
+          hasBody: false,
+          pages: { detail: false, archive: false },
+          fields: { role: { type: 'string', label: 'Role' } }
+        },
+        { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana', draft: false, values: { role: 'Architect' } }
+      ]).state;
+      type Fields = Record<string, { type: 'string'; label: string; default: string; sampleDefault?: true }>;
+      const team = (fields: Fields) =>
+        ({
+          id: 'foundation.team.test',
+          name: 'Team',
+          properties: { people: { type: 'list', label: 'People', itemLabel: 'Person', titleField: 'name', fields, default: [] } },
+          parts: {}
+        }) as unknown as ComponentDefinition;
+      const fields: Fields = {
+        name: { type: 'string', label: 'Name', default: 'Name' },
+        role: { type: 'string', label: 'Role', default: 'Role' },
+        note: { type: 'string', label: 'Note', default: 'Unmapped' },
+        blurb: { type: 'string', label: 'Blurb', default: 'Sample words', sampleDefault: true }
+      };
+      const node = {
+        id: 'n_team',
+        kind: 'instance',
+        definitionId: 'foundation.team.test',
+        props: {},
+        listSources: { people: { query: { collectionId: 'team' }, fields: { name: 'title', role: 'field.role' } } }
+      } as unknown as InstanceNode;
+      const held = (next: Fields) => inheritedValues(state, node, team(fields), team(next), 'Home').conflicts;
+      // A field the map fills, sample copy reworded, or the fields in another order: every row shows the same.
+      expect(held({ ...fields, role: { ...fields.role, default: 'Job' }, name: { ...fields.name, default: 'Who' } })).toEqual([]);
+      expect(held({ ...fields, blurb: { ...fields.blurb, default: 'Other sample words' } })).toEqual([]);
+      expect(held(Object.fromEntries(Object.entries(fields).reverse()))).toEqual([]);
+      // A field no entry fills shows its default on every row.
+      expect(held({ ...fields, note: { ...fields.note, default: 'Changed' } })).toEqual([
+        'Home: Team shows the entries of its “People” list with values from defaults the new version changes.'
+      ]);
+      expect(held({ ...fields, blurb: { type: 'string', label: 'Blurb', default: 'Sample words' } })).toHaveLength(1);
+    });
+
     it('leaves a placement that set its own values untouched', () => {
       const state = installed();
       olderDefaults(state);
@@ -793,7 +840,8 @@ describe('theme component updates', () => {
         );
       const before = stored(s.state);
       expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
-      expect(stored(s.state)).not.toEqual(before);
+      const after = stored(s.state);
+      for (const id of Object.keys(before)) expect(after[id], id).not.toEqual(before[id]);
       expect((await s.undo()).ok).toBe(true);
       expect(stored(s.state)).toEqual(before);
     });
