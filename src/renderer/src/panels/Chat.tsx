@@ -258,6 +258,7 @@ import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/c
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
 import { activityHint, activityPhrase, queuedLabel, runLabel } from '../lib/conversations';
+import { clearHistoryDetails, designsLost } from '../lib/conversation-edits';
 import {
   type TurnActions,
   requestBefore,
@@ -3757,6 +3758,8 @@ export function Chat() {
         () => (toast('Could not copy the conversation. Try again.', 'error'), false)
       );
   };
+  /** A Clear history being asked about, as main reads what it would lose (#5429). */
+  const askingClear = useRef(false);
   const openHistory = async (el: HTMLElement) => {
     // After any save of the organization a manager closed with: the list says how it ended.
     await afterOrganizing();
@@ -3859,18 +3862,26 @@ export function Chat() {
           danger: true,
           disabled: aiAdmitted(),
           ...(aiAdmitted() ? { description: 'Available when the AI finishes.' } : {}),
-          onSelect: () =>
-            void confirmDialog({
-              title: 'Clear AI conversation history?',
-              body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
-              details: [
-                { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' },
-                { kind: 'final', text: 'Deleted conversations can’t be brought back.' }
-              ],
-              confirmLabel: 'Clear history',
-              tone: 'danger',
-              icon: 'delete'
-            }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory())
+          // The designs that go with them are read from main as it is asked (#5429): each conversation's that isn't on
+          // the canvas can't be reopened once it goes. Pressed again meanwhile, it asks nothing more.
+          onSelect: () => {
+            if (askingClear.current) return;
+            askingClear.current = true;
+            void designsLost(null, opening)
+              .then((lost) =>
+                !stillOpen() || aiAdmitted()
+                  ? undefined
+                  : confirmDialog({
+                      title: 'Clear AI conversation history?',
+                      body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
+                      details: [...clearHistoryDetails(lost), { kind: 'final', text: 'Deleted conversations can’t be brought back.' }],
+                      confirmLabel: 'Clear history',
+                      tone: 'danger',
+                      icon: 'delete'
+                    }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory(lost))
+              )
+              .finally(() => (askingClear.current = false));
+          }
         }
       ],
       'Conversations'
@@ -3986,10 +3997,11 @@ export function Chat() {
    * Every conversation goes, with the unsent drafts that belong to them; nothing is opened meanwhile, and what it leaves
    * open is shown over any switch still under way.
    */
-  const clearHistory = () => {
+  /** `told`: the conversations its question said lose their designs (#5429), so main refuses if another's would go too. */
+  const clearHistory = (told: string[] | null) => {
     setClearingHistory(true);
     void api.ai
-      .clearHistory(opening)
+      .clearHistory(opening, told ?? undefined)
       .then(
         (c) => {
           if (!stillOpen()) return;

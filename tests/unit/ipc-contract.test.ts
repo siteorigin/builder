@@ -159,6 +159,19 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: false }])).toEqual(['c_1', 'w1', { requireDesign: false }]);
     expect(checkIpcArgs('ai:forkPoints', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(() => checkIpcArgs('ai:forkPoints', ['c_1'])).toThrow();
+    // What a delete (an ID) or Clear history (null) would lose of the designs, in the opening it is asked in (#5429).
+    expect(checkIpcArgs('ai:designsLost', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
+    expect(checkIpcArgs('ai:designsLost', [null, 'w1'])).toEqual([null, 'w1']);
+    expect(() => checkIpcArgs('ai:designsLost', [null])).toThrow();
+    expect(() => checkIpcArgs('ai:designsLost', [3, 'w1'])).toThrow();
+    expect(() => checkIpcArgs('ai:designsLost', [null, 3])).toThrow();
+    // A delete or a clear says what its question promised of the designs, for main to check again as it goes.
+    expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', true])).toEqual(['c_1', 'w1', true]);
+    expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', false])).toEqual(['c_1', 'w1', false]);
+    expect(checkIpcArgs('ai:deleteConversation', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
+    expect(() => checkIpcArgs('ai:deleteConversation', ['c_1', 'w1', 'yes'])).toThrow();
+    expect(checkIpcArgs('ai:clearHistory', ['w1', ['c_1']])).toEqual(['w1', ['c_1']]);
+    expect(() => checkIpcArgs('ai:clearHistory', ['w1', [3]])).toThrow();
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2' }])).toEqual([
       'c_1',
       'w1',

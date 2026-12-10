@@ -276,6 +276,11 @@ export interface RunSession {
   forkAbandon?(start: ForkStart, parentId: string, childId: string | null): Promise<void>;
   dropBranches?(ids: string[] | null): Promise<void>;
   /**
+   * Of conversations `ids` (all, for null), those whose own design deleting them would lose (#5429, main/project/
+   * session-branches.ts designsLost): off the site, and no branch left has it as its head.
+   */
+  designsLost?(ids: string[] | null): Promise<string[]>;
+  /**
    * The design variations of conversation `parentId` start from (#5176, main/project/session-branches.ts
    * variationSeed), as its reply `runId` that says so is added: held until let go of (unpinDesign) or given up
    * (forkAbandon).

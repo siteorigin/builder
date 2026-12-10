@@ -183,6 +183,7 @@ import type { Recipient } from '@shared/turn-model';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation, type RunHost } from '@agent/orchestrator';
+import { DESIGN_GOES_NOW } from '@agent/orchestrator-conversations';
 import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
@@ -3818,20 +3819,34 @@ function registerIpc() {
     if (blocked) throw new Error(blocked);
     return orchestrator.organizeConversations(organization, revision);
   });
-  handle('ai:deleteConversation', async (id: string, key?: string) => {
+  handle('ai:deleteConversation', async (id: string, key?: string, designKept?: boolean) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
       throw new Error('The project changed, so the conversation was not deleted.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
+    // Its question said its design stays (#5429): one that would go now is refused before its unsent message is let go
+    // of. The delete checks again in its turn, after any delete queued before it.
+    const session = controller.session;
+    if (designKept && session && (await session.designsLost([id])).includes(id)) throw new Error(DESIGN_GOES_NOW);
+    if (key !== controller.openingKey) throw new Error('The project changed, so the conversation was not deleted.');
     // Its unsent message goes first, while this opening is current: it never outlives the conversation, even if the
     // project closes during the delete. A delete that fails puts it back.
     const restore = controller.forgetConversation(id, key);
     try {
-      return await orchestrator.deleteConversation(id);
+      return await orchestrator.deleteConversation(id, { designKept });
     } catch (e) {
       restore();
       throw e;
     }
+  });
+  // What a delete or Clear history would lose of the designs (#5429), read as its question is asked, in its own opening.
+  handle('ai:designsLost', async (id: string | null, key: string) => {
+    const changed = 'The project changed, so its conversations were not read.';
+    const session = controller.session;
+    if (key !== controller.openingKey || !session) throw new Error(changed);
+    const lost = await session.designsLost(id === null ? null : [id]);
+    if (key !== controller.openingKey || controller.session !== session) throw new Error(changed);
+    return lost;
   });
   // Compacted only in the opening of the project the author asked in (#4543); a read-only view changes nothing.
   handle('ai:compactConversation', (id: string, key: string) => {
@@ -3850,10 +3865,10 @@ function registerIpc() {
     })
   );
   // Chat history belongs to the app editing the project; a read-only view never clears it.
-  handle('ai:clearHistory', async (key?: string) => {
+  handle('ai:clearHistory', async (key?: string, designsTold?: string[]) => {
     // Cleared only in the opening of the project the confirmation was given in.
     if (key !== undefined && key !== controller.openingKey) throw new Error('The project changed, so its history was not cleared.');
-    return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
+    return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory({ designsTold });
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
   // Text files to attach to a message (#1925): only those the chooser returned are read.

@@ -3437,6 +3437,10 @@ export class ProjectSession extends EventEmitter {
   dropBranches(ids: string[] | null): Promise<void> {
     return conversationBranches.dropBranches(this.host, ids);
   }
+  /** Of conversations `ids` (all, for null), those whose own design deleting them would lose: off the site, kept by no other branch (#5429). */
+  designsLost(ids: string[] | null): Promise<string[]> {
+    return conversationBranches.designsLost(this.host, ids);
+  }
   /** The design variations of `parentId` start from, as its reply `runId` saying so is added (#5176): held until let go of. */
   variationSeed(parentId: string, runId: string): Promise<ForkStart> {
     return conversationBranches.variationSeed(this.host, parentId, runId);

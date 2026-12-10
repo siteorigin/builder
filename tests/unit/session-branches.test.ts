@@ -2313,3 +2313,44 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(await s.beginRun('run_a', 'c_a')).toBeNull();
   });
 });
+
+describe('what deleting conversations would lose of their designs (#5429)', () => {
+  it('names each one whose own design is off the canvas and is no head that stays, never the site’s', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b', 'c_c']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    await fork(s, 'c_a', 'c_b');
+    await fork(s, 'c_a', 'c_c');
+    // Every head is the site's design: deleting any of them, or all, loses none.
+    expect(await s.designsLost(['c_b'])).toEqual([]);
+    expect(await s.designsLost(null)).toEqual([]);
+
+    await rename(s, 'Edited in A');
+    const heads = history(dir).branches!;
+    expect(heads.c_b.head).toBe(heads.c_c.head);
+    // B and C share the design A was forked at, which the site no longer is: either one keeps it while the other goes.
+    expect(await s.designsLost(['c_b'])).toEqual([]);
+    expect((await s.designsLost(['c_b', 'c_c'])).sort()).toEqual(['c_b', 'c_c']);
+    // A's is the site's; a conversation that is no branch has no design of its own to lose.
+    expect(await s.designsLost(['c_a'])).toEqual([]);
+    expect(await s.designsLost(['c_none'])).toEqual([]);
+    expect((await s.designsLost(null)).sort()).toEqual(['c_b', 'c_c']);
+
+    // C changes the site: A's design is off the canvas now, and B's is kept only as C's base, a baseline nothing can
+    // reopen, so both go with their conversations.
+    await s.ownBranch('c_c');
+    await rename(s, 'Edited in C');
+    expect(history(dir).branches!.c_c.base).toBe(heads.c_b.head);
+    expect(await s.designsLost(['c_b'])).toEqual(['c_b']);
+    expect(await s.designsLost(['c_a'])).toEqual(['c_a']);
+    expect(await s.designsLost(['c_c'])).toEqual([]);
+    expect((await s.designsLost(null)).sort()).toEqual(['c_a', 'c_b']);
+    // Asking writes nothing: every branch is still there.
+    expect(Object.keys(history(dir).branches!).sort()).toEqual(['c_a', 'c_b', 'c_c']);
+
+    // A project only looked at here drops no branch, so it loses nothing.
+    const looked = await ProjectSession.openReadOnly(dir, { reason: 'Looked at', canUnlock: false });
+    open.push(looked);
+    expect(await looked.designsLost(null)).toEqual([]);
+  });
+});

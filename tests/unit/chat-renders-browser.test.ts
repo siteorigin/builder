@@ -211,6 +211,7 @@ const ENTRY = [
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   // The app's own question, as the dialog host shows it, and the answer given to it.
   '  confirming: () => getConfirm()?.title ?? null,',
+  '  confirmDetails: () => getConfirm()?.details?.map((d) => d.text) ?? null,',
   '  confirm: (ok) => getConfirm()?.resolve(ok),',
   '  confirms: () => pendingConfirms().length,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
@@ -2172,6 +2173,45 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.confirm(true)');
       await page.waitForFunction("so.shown() === 'c_clear'");
       expect(await page.evaluate<number>('Object.keys(so.queueAll()).length')).toBe(0);
+    });
+
+    it('says which designs off the canvas Clear history loses, as main reads them when it is pressed (#5429)', async () => {
+      await page.evaluate('so.stopping()');
+      await page.evaluate("so.ended('cancelled')");
+      await page.evaluate("so.result({ status: 'cancelled', summary: 'Stopped.' })");
+      const details = () => page.evaluate<string[]>('so.confirmDetails()');
+      const ask = async (lost: unknown) => {
+        await page.evaluate(`window.answers['ai.designsLost'] = ${JSON.stringify(lost)}`);
+        await page.getByRole('button', { name: 'Earlier conversations' }).click();
+        // The bundle leaves the stylesheets out, so the menu is not placed on screen: the item is pressed where it is.
+        await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+        await page.waitForFunction("so.confirming() === 'Clear AI conversation history?'");
+      };
+      // Two conversations' designs are off the canvas: the canvas's stays, and theirs go.
+      await ask(['c_a', 'c_b']);
+      expect(await page.evaluate("so.calls('ai.designsLost')")).toEqual([[null, 'w']]);
+      expect(await details()).toEqual([
+        '2 conversations have designs that aren’t on the canvas, so those go too and can’t be reopened.',
+        'The design on the canvas stays, and you can still undo its changes.',
+        'Deleted conversations can’t be brought back.'
+      ]);
+      await page.evaluate('so.confirm(false)');
+      await page.waitForFunction('so.confirming() === null');
+      // None off the canvas: every change the AI made stays on the site, as before.
+      await ask([]);
+      expect(await details()).toEqual([
+        'Changes the AI made to your site stay, and you can still undo them.',
+        'Deleted conversations can’t be brought back.'
+      ]);
+      await page.evaluate('so.confirm(false)');
+      await page.waitForFunction('so.confirming() === null');
+      expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+      await ask(['c_a']);
+      expect((await details())[0]).toBe('A conversation’s design isn’t on the canvas, so it goes too and can’t be reopened.');
+      // Confirmed, main is told which it said go, to refuse a clear that would lose another's by now.
+      await page.evaluate('so.confirm(true)');
+      await expect.poll(() => page.evaluate("so.calls('ai.clearHistory')")).toEqual([['w', ['c_a']]]);
+      await page.waitForFunction("so.shown() === 'c_clear'");
     });
 
     it('pauses the queue when Stop is pressed outside the chat, even if the request then ends cleanly (#4540)', async () => {

@@ -1060,6 +1060,30 @@ export function dropBranches(session: BranchesHost, ids: string[] | null): Promi
 }
 
 /**
+ * The conversations among `ids` (all of them, for null: the history cleared) whose own designs deleting them would lose
+ * (#5429), as dropBranches would drop their branches now: each whose head is not the site's design, and that no branch
+ * left holds as its head. Its design can't be reopened once its branch goes, while the site's design stays, with its
+ * undo history. A fork's base that keeps the same state shows it only as a baseline, which can't be put on the site, so
+ * it keeps nothing reopenable. None in a project that can't be written here, where nothing is dropped. Only reads.
+ */
+export function designsLost(session: BranchesHost, ids: string[] | null): Promise<string[]> {
+  return session.serialize(async () => {
+    if (session.readOnly) return [];
+    const all = session.history.branches ?? {};
+    const gone = new Set(ids === null ? Object.keys(all) : ids.filter((id) => Object.hasOwn(all, id)));
+    const kept = new Set(Object.entries(all).flatMap(([id, b]) => (!gone.has(id) && b?.head ? [b.head] : [])));
+    const docs = session.committedDocs();
+    const here = refOf(session, docs);
+    const lost: string[] = [];
+    for (const id of gone) {
+      const head = all[id]?.head ?? null;
+      if (head && !kept.has(head) && !(await sameDesign(session, head, docs, here))) lost.push(id);
+    }
+    return lost;
+  }, false);
+}
+
+/**
  * On opening, let go of each branch whose conversation has no file: a fork whose file never landed, or a conversation
  * that became a branch before its first save, both cut short by a crash. Only a file that is certainly not there
  * counts: one that can't be looked at now keeps its branch.

@@ -104,6 +104,12 @@ const BRIDGE = `
   window.__reviews = [];
   window.__renamed = [];
   window.__removed = [];
+  // The conversations main says a delete would lose the designs of (#5429), and each time it was asked.
+  window.__lost = [];
+  window.__lostAsked = [];
+  // What each delete passed on of its question (whether it said the design stays), and a read main holds until let go.
+  window.__removedKept = [];
+  window.__lostGate = null;
   window.__adopts = [];
   window.__checks = [];
   window.__checkStamps = [];
@@ -150,9 +156,18 @@ const BRIDGE = `
                 window.__list = window.__list.map((c) => (c.id === id ? { ...c, title, named: true } : c));
                 return { ...window.__open(id), title, named: true };
               }
-          : key === 'deleteConversation'
+          : key === 'designsLost'
             ? async (id, opening) => {
+                window.__lostAsked.push([id, opening]);
+                await window.__lostGate;
+                // None: main couldn't read it.
+                if (!window.__lost) throw new Error('The project changed, so its conversations were not read.');
+                return window.__lost.filter((x) => id === null || x === id);
+              }
+          : key === 'deleteConversation'
+            ? async (id, opening, designKept) => {
                 window.__removed.push([id, opening]);
+                window.__removedKept.push(designKept ?? null);
                 window.__list = window.__list.filter((c) => c.id !== id);
                 // The open one gives way to a new conversation.
                 return window.store.getState().conversation?.id === id
@@ -875,6 +890,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.getConfirm().details.map((d) => d.text).join(" ")')).not.toContain('Design Variations closes');
     await page.evaluate('window.getConfirm().resolve(true)');
     await expect.poll(() => page.evaluate('window.__removed')).toEqual([['c_coastal', 'w1']]);
+    // Its question said its design stays (main named none lost): main is told, to refuse it if that changed.
+    expect(await page.evaluate('window.__removedKept')).toEqual([true]);
     // Its card goes, its preview is let go of, and what the editor kept for it with them.
     await expect.poll(() => cards().count()).toBe(2);
     await expect.poll(released).toEqual(['h1@w1']);
@@ -893,12 +910,54 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate('window.getConfirm().resolve(false)');
   });
 
+  it('says a branch’s design off the canvas goes with it and can’t be reopened, and the canvas’s stays (#5429)', async () => {
+    await shown();
+    const details = () => page.evaluate<string[]>('window.getConfirm().details.map((d) => d.text)');
+    // Coastal's own design is off the canvas, and no other branch keeps it: asked of main as Delete is pressed.
+    await page.evaluate("window.__lost = ['c_coastal']");
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.__lostAsked')).toEqual([['c_coastal', 'w1']]);
+    expect(await details()).toContain('Its design isn’t the one on the canvas, so it goes too and can’t be reopened.');
+    expect(await details()).toContain('The design on the canvas stays, and you can still undo its changes.');
+    expect(await details()).not.toContain('Changes the AI made to your site stay, and you can still undo them.');
+    await page.evaluate('window.getConfirm().resolve(false)');
+    // One whose design main keeps (on the canvas, or another branch's too) promises what it did before.
+    await page.evaluate("window.__lost = ['c_other']");
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await details()).toContain('Changes the AI made to your site stay, and you can still undo them.');
+    expect((await details()).join(' ')).not.toContain('can’t be reopened');
+    await page.evaluate('window.getConfirm().resolve(false)');
+    // Unread, it says what goes if its design is off the canvas, never that every change stays.
+    await page.evaluate('window.__lost = null');
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await details()).toContain('If its design isn’t the one on the canvas, that goes too and can’t be reopened.');
+    expect(await details()).toContain('The design on the canvas stays, and you can still undo its changes.');
+    await page.evaluate('window.getConfirm().resolve(false)');
+    expect(await page.evaluate('window.__removed')).toEqual([]);
+    // Pressed again while main reads it: one question, asked of main once.
+    await page.evaluate("window.__lost = ['c_coastal']; window.__lostGate = new Promise((r) => (window.__letGo = r)); null");
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await page.evaluate('window.__letGo()');
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.__lostAsked.length')).toBe(4);
+    // Confirmed, the delete tells main its design was said to go, so main has nothing to refuse it for.
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__removed')).toEqual([['c_coastal', 'w1']]);
+    expect(await page.evaluate('window.__removedKept')).toEqual([false]);
+    await expect.poll(() => cards().count()).toBe(2);
+    expect(await page.evaluate('window.getConfirm()?.title ?? null')).toBeNull();
+  });
+
   it('closes the stage once the branch on the canvas is deleted from its card, saying so first (#5408)', async () => {
     await shown();
     await (await more('Bold')).getByRole('menuitem', { name: 'Delete…' }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
     expect(await page.evaluate('window.getConfirm().details.map((d) => d.text)')).toContain(
-      'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.'
+      'It’s open in the chat: the chat starts a new conversation in its place, and Design Variations closes.'
     );
     await page.evaluate('window.getConfirm().resolve(true)');
     await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_fresh');

@@ -939,10 +939,11 @@ export const IPC = {
   'ai:readConversation': ch('ai.readConversation', str, str),
   'ai:shownConversation': ch('ai.shownConversation', str),
   'ai:renameConversation': ch('ai.renameConversation', str, str, str),
-  'ai:deleteConversation': ch('ai.deleteConversation', str, str),
+  'ai:deleteConversation': ch('ai.deleteConversation', str, str, opt(bool)),
+  'ai:designsLost': ch('ai.designsLost', nullable(str), str),
   // The organization's own checks are main's: normalizeOrganization reads it in full.
   'ai:organizeConversations': ch('ai.organizeConversations', obj, int, str),
-  'ai:clearHistory': ch('ai.clearHistory', opt(str)),
+  'ai:clearHistory': ch('ai.clearHistory', opt(str), opt(strings)),
   'ai:compactConversation': ch('ai.compactConversation', str, str),
   // The options' own checks are the store's too: readForkOptions reads them in full.
   'ai:forkConversation': ch(
