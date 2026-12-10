@@ -741,6 +741,28 @@ describe('writing the properties the code never reads into its $props() (#5239)'
         }
       )
     ).toEqual([]);
+    // A global the markup hands on, a rune read only in the markup, and a name a let: directive binds.
+    expect(
+      await names(
+        `\tlet { title } = $props();`,
+        '{["1.5"].map(parseFloat).join(", ")}{$state.snapshot(title)}<Child let:got>{got}</Child>',
+        {
+          parseFloat: { type: 'string', label: 'Parse' },
+          state: { type: 'string', label: 'State' },
+          got: { type: 'string', label: 'Got' }
+        }
+      )
+    ).toEqual([]);
+    // An import's exported name binds nothing, so a prop may have it.
+    expect(
+      await names(
+        `\timport { writable as makeStore } from 'svelte/store';\n\tlet { title } = $props();\n\tconst s = makeStore(1);`,
+        '{title}{$s}',
+        {
+          writable: { type: 'string', label: 'Writable' }
+        }
+      )
+    ).toEqual(['writable']);
     // A module script's names.
     expect(
       (
@@ -761,6 +783,16 @@ describe('writing the properties the code never reads into its $props() (#5239)'
       )
     ).toBeNull();
     expect(await write(page(`\t/** @type {{ title: string }} */\n\tlet { title } = $props();`), props)).toBeNull();
+    // A prop taken under the name `props` is no store, and a JSDoc type on another declaration is not this one's.
+    expect((await write(page(`\tlet { title, data: props } = $props();\n\tconsole.log(props);`), props))?.names).toEqual(['lead']);
+    expect(
+      (
+        await write(
+          page(`\t/** @type {string} */\n\tconst a = 'x';\n\t/* the inputs */\n\tlet { title } = $props();\n\tconsole.log(a);`),
+          props
+        )
+      )?.names
+    ).toEqual(['lead']);
   });
 
   it('writes nothing where the props are not taken once by destructuring, or a name is already declared', async () => {

@@ -1623,52 +1623,51 @@ export async function codePropsTaken(
  */
 function propsPattern(ast: Node, source: string): CodePropsTaken['pattern'] | null {
   const calls: Node[] = [];
-  let pattern: Node | null = null;
-  let declaration: Node | null = null;
+  const found: { id?: Node; declaration?: Node } = {};
   walkAst(ast.instance, (n, around) => {
     if (n.type !== 'CallExpression' || (n.callee as Node)?.type !== 'Identifier' || (n.callee as Node).name !== '$props') return;
     calls.push(n);
     const parent = around[around.length - 1];
     if (parent?.type === 'VariableDeclarator' && parent.init === n) {
-      pattern = parent.id as Node;
-      declaration = around[around.length - 2] ?? null;
+      found.id = parent.id as Node;
+      found.declaration = around[around.length - 2];
     }
   });
-  const id = pattern as Node | null;
+  const id = found.id;
   const call = calls[0];
   if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation || call.typeArguments || call.typeParameters) return null;
   if (((call.arguments as Node[]) ?? []).length) return null;
   if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
   // A type given in a JSDoc comment just above it would need the new props too.
-  const before = source
-    .slice(0, typeof (declaration as Node | null)?.start === 'number' ? ((declaration as Node).start as number) : id.start)
-    .trimEnd();
-  if (before.endsWith('*/') && /^\/\*\*[^]*@(type|param)\b/.test(before.slice(before.lastIndexOf('/**')))) return null;
+  const from = found.declaration?.start;
+  const before = source.slice(0, typeof from === 'number' ? from : id.start).trimEnd();
+  if (before.endsWith('*/') && /^\/\*\*[^]*@(type|param)\b/.test(before.slice(before.lastIndexOf('/*')))) return null;
   const props = (id.properties as Node[]) ?? [];
   const rest = props.find((p) => p.type === 'RestElement');
   const named = props.filter((p) => p.type === 'Property');
   const last = named[named.length - 1];
   // The names a new prop must not have. In the scripts, every name the code declares or reads: a new prop would clash
   // with it, take a global's place (`fetch`), or put a read that runs before $props() in its dead zone. In the markup,
-  // every name it declares, and every global it reads a member of or calls (`location.reload()`): a name it only reads
+  // every name it declares and every global it reads (`location.reload()`, `map(parseFloat)`): a name it only reads
   // that nothing declares is one a prop can give it (`{prop1}`). Anywhere, a name read as a store or rune (`$state`).
   const names = markupNames(ast.fragment);
   const property = (n: Node, parent: Node | undefined) =>
     (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) ||
-    (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n);
+    (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n) ||
+    // An import's or export's other name, which binds nothing here.
+    ((parent?.type === 'ImportSpecifier' || parent?.type === 'ExportSpecifier') && parent.local !== n);
   walkAst([ast.module, ast.instance], (n, around) => {
     if (n.type === 'Identifier' && typeof n.name === 'string' && !property(n, around[around.length - 1])) names.add(n.name);
   });
   const global = (n: string) => n in globalThis || BROWSER_ONLY.has(n) || BROWSER_GLOBALS.has(n);
   walkAst(ast.fragment, (n, around) => {
-    if (n.type !== 'Identifier' || typeof n.name !== 'string') return;
-    const parent = around[around.length - 1];
-    const used = (parent?.type === 'MemberExpression' && parent.object === n) || (parent?.type === 'CallExpression' && parent.callee === n);
-    if (used && global(n.name)) names.add(n.name);
+    if (n.type !== 'Identifier' || typeof n.name !== 'string' || property(n, around[around.length - 1])) return;
+    if (n.name.startsWith('$') || global(n.name)) names.add(n.name);
   });
   for (const n of [...names]) if (n.startsWith('$') && n.length > 1) names.add(n.slice(1));
-  // Code that declares its own `props` reads `$props()` as that store, not the rune.
-  if (scriptNames(ast.instance as Node | null, scriptNames(ast.module as Node | null)).own.has('props')) return null;
+  // Code that declares its own `props` (not as one of the props taken) reads `$props()` as that store, not the rune.
+  const own = scriptNames(ast.instance as Node | null, scriptNames(ast.module as Node | null)).own;
+  if (own.has('props') && !boundNames(id).has('props')) return null;
   return {
     at: [id.start, id.end],
     ...(last && typeof last.end === 'number' ? { last: last.end } : {}),
