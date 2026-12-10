@@ -255,6 +255,21 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       .toEqual(['e-late']);
     expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
     expect(await focused()).toBe('about');
+    // Nor after the author went to a link inside the pressed text itself.
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="copy"] p').insertAdjacentHTML('beforeend', ' <a data-so-test="inner" href="/x">more</a>')`
+    );
+    await editText('e-held-2');
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [inside] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    await frame.evaluate(`document.querySelector('[data-so-test="inner"]').focus()`);
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-late-2', hit: inside.payload.hit });
+    await expect
+      .poll(async () => (await flushed()).filter((m) => m.type === 'textCancel').map((m) => (m.payload as { editId?: unknown }).editId))
+      .toEqual(['e-late-2']);
+    expect(await frame.evaluate<string | null>(`document.activeElement.getAttribute('data-so-test')`)).toBe('inner');
+    await frame.evaluate(`document.querySelector('[data-so-node="about"]').focus()`);
     // A press made with the keyboard already on the link (the press never moves it) still begins the edit it asks for.
     await page.mouse.click(words.x + 4, words.y + words.height / 2);
     const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
@@ -375,6 +390,25 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       'Y'
     ]);
     expect(await ends()).toEqual([]);
+    await post('commitTextEdit', {});
+    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
+    // A caret between the text's blocks (the end of it, as Edit text leaves it) stays after the same block.
+    await render();
+    await editText('e-end', 'copy');
+    await frame.evaluate(`(() => {
+      const el = document.querySelector('[data-so-node="copy"]');
+      getSelection().collapse(el, el.childNodes.length);
+    })()`);
+    await page.waitForTimeout(50);
+    await render(true);
+    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
+    expect(
+      await frame.evaluate<[boolean, number, number]>(`(() => {
+        const el = document.querySelector('[data-so-node="copy"]');
+        const s = getSelection();
+        return [s.anchorNode === el, s.anchorOffset, el.childNodes.length];
+      })()`)
+    ).toEqual([true, 4, 4]);
     await post('commitTextEdit', {});
     await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
   });

@@ -128,19 +128,12 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
     // A press answered late (the editor held it while the page caught up) after the author took the keyboard to a link,
-    // a button or a field on the page: the keyboard stays there. Where it was at the press (a link Tabbed to before it,
-    // or the text whose edit the press ended) is no move of the author's.
+    // a button or a field on the page, the pressed text's own links included: the keyboard stays there. A press never
+    // moves the keyboard, so where it was at the press (a link Tabbed to before it, or the text whose edit the press
+    // ended) is no move of the author's.
     const at = document.activeElement;
     const was = hit.focusAt && hit.focusAt.deref();
-    if (
-      hit.click &&
-      at &&
-      at !== was &&
-      at !== document.body &&
-      at !== document.documentElement &&
-      !at.contains(clicked) &&
-      !clicked.contains(at)
-    )
+    if (hit.click && at && at !== was && at !== document.body && at !== document.documentElement)
       return send('textCancel', { desc, editId });
   }
   // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
@@ -321,12 +314,20 @@ function noteCaret() {
   // The places themselves too: typed text carried over as its own nodes takes them along (a new, empty line included).
   e.caretAt = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset];
   // And the way to them through the text's markup, for the same markup rendered again (an empty line already there).
-  e.caretPath = [pathTo(e.el, s.anchorNode), s.anchorOffset, pathTo(e.el, s.focusNode), s.focusOffset];
+  e.caretPath = [
+    pathTo(e.el, s.anchorNode),
+    kidsOffset(s.anchorNode, s.anchorOffset),
+    pathTo(e.el, s.focusNode),
+    kidsOffset(s.focusNode, s.focusOffset)
+  ];
 }
 /** The children of `n` that are its text and markup: not the comments a framework marks its place with. */
 const kids = (n) => [...n.childNodes].filter((c) => c.nodeType !== Node.COMMENT_NODE);
 /** The markup of `el` as kids sees it. */
 const markup = (el) => el.innerHTML.replace(/<!--[\s\S]*?-->/g, '');
+/** An offset into `node` counted as kids counts: in its text, or among its children that are not comments. */
+const kidsOffset = (node, offset) =>
+  node.nodeType === Node.TEXT_NODE ? offset : [...node.childNodes].slice(0, offset).filter((c) => c.nodeType !== Node.COMMENT_NODE).length;
 /** The child indexes (kids) from `el` down to `node`, inside it. */
 function pathTo(el, node) {
   const path = [];
@@ -337,8 +338,11 @@ function pathTo(el, node) {
 function atPath(el, path, offset) {
   let n = el;
   for (const i of path) n = n && kids(n)[i];
-  const max = !n ? -1 : n.nodeType === Node.TEXT_NODE ? n.length : kids(n).length;
-  return n && offset <= max ? [n, offset] : null;
+  if (!n) return null;
+  if (n.nodeType === Node.TEXT_NODE) return offset <= n.length ? [n, offset] : null;
+  // Among its children: before the same one of them (kidsOffset), whatever comments are beside it now.
+  const k = kids(n);
+  return offset <= k.length ? [n, offset < k.length ? [...n.childNodes].indexOf(k[offset]) : n.childNodes.length] : null;
 }
 /**
  * The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. `was`: the
