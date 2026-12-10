@@ -1084,6 +1084,10 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
       { kind: 'selection', text: 'Rewrite the text in the Split hero to sound warmer' },
       { kind: 'selection', text: 'Make the text in the Split hero shorter and easier to scan' }
     ]);
+    // A section that places a contact form may pass any of its properties to it: where it sends is the site's setup.
+    const heroDef = (state.pages[home].nodes[hero] as InstanceNode).definitionId;
+    const formDestination = (definitionId: string) => definitionId === heroDef;
+    expect(starters(state, home, { selection: ref, formDestination })).toEqual([]);
     // A selection that is gone still leaves the page's starters.
     expect(starters(state, home, { selection: onPage(home, 'n_removed') })).toEqual(starters(state, home));
   });

@@ -172,7 +172,7 @@ import {
   withGrant
 } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
-import { chatSuggestions, workspaceStarters } from '@shared/chatSuggestions';
+import { chatSuggestions, workspaceStarters, type FormDestination } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { useSeoReport } from '../lib/seo-report-cache';
 import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
@@ -276,7 +276,18 @@ import { startDictation } from '../lib/dictation/session';
 import { CorrectionLearner } from '../lib/dictation/learning';
 import { correctionKnown, dictationNow, saveCorrection } from '../lib/dictation/words';
 import { DEFAULT_DICTATION_SETTINGS } from '@shared/dictation';
+import { contentModeOn } from '@shared/content-mode';
+import { formDestinationLookup } from '@engine/form-destinations';
 import './Chat.css';
+
+/** Where a project's contact forms send, for the starters in Content mode (#5244): read once per project state. */
+const formDestinations = new WeakMap<ProjectState, FormDestination>();
+function startersFormDestination(state: ProjectState): FormDestination | undefined {
+  if (!contentModeOn(state)) return undefined;
+  let lookup = formDestinations.get(state);
+  if (!lookup) formDestinations.set(state, (lookup = formDestinationLookup(state)));
+  return lookup;
+}
 
 export { Md } from './chat/Markdown';
 export { PHASE, StripParts, outcome } from './chat/turn';
@@ -1450,7 +1461,8 @@ export function Chat() {
             toSelection,
             developerMode: !!settings?.developerMode,
             seoFindings: scope.seo ? seoFindings : undefined,
-            entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined
+            entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined,
+            formDestination: startersFormDestination(st)
           }) ??
           (askMode
             ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
@@ -1471,7 +1483,8 @@ export function Chat() {
                   pageId: page?.id ?? null,
                   selection: workspace ? null : selection,
                   context: { page: ctxOn.page, selection: toSelection },
-                  seoFindings
+                  seoFindings,
+                  formDestination: startersFormDestination(st)
                 }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question

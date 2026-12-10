@@ -12,7 +12,6 @@ import type {
 } from '@shared/types';
 import { siteNoindex, type SeoFinding } from '@shared/seo';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
-import { formDestinationLookup, type FormDestinationLookup } from '@engine/form-destinations';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
 import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
@@ -50,7 +49,14 @@ export interface SuggestionInput {
   context: { page: boolean; selection: boolean };
   /** The SEO audit's findings for the project as it is (pipeline/seo-audit), when the chat has them: the SEO starter's source. */
   seoFindings?: readonly SeoFinding[];
+  /**
+   * Whether a component's property says where a contact form sends (engine/form-destinations), which Content mode keeps
+   * for the site's setup. Read only in Content mode; without it, no property is taken for one.
+   */
+  formDestination?: FormDestination;
 }
+
+export type FormDestination = (definitionId: string, prop: string) => boolean;
 
 /** A page with this little of its own copy is mostly empty: a title and a line or two. */
 const SPARSE_UNITS = 3;
@@ -197,8 +203,9 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const def = own(state.components, n.definitionId);
       const described = describedImages(def);
       const props = n.props ?? {};
+      const feed = isFeed(def);
       for (const [key, schema] of Object.entries(def?.properties ?? {})) {
-        const writable = top && !!def && writableProp(state, n, def, key);
+        const writable = top && !!def && writableProp(n, def, key, feed);
         field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, described, writable);
       }
       // Copy written into the component itself (a component made from a filled section) is on the page too.
@@ -217,29 +224,40 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
 
 const pageContent = (state: ProjectState, page: PageDoc): Content => contentOf(state, page, page.rootIds);
 
+/** Whether a component shows a feed of a collection's entries, which its query properties choose. */
+const isFeed = (def: ComponentDefinition | undefined): boolean =>
+  Object.values(def?.properties ?? {}).some((p) => p.type === 'list' && p.feed === 'entries');
+
+/**
+ * Where a contact form sends, for the one call working the starters out (chatSuggestions, workspaceStarters): their
+ * input's, read while they run, so every reading of the page's copy shares it.
+ */
+let formDestination: FormDestination = () => false;
+function withDestinations<T>(lookup: FormDestination | undefined, run: () => T): T {
+  const was = formDestination;
+  formDestination = lookup ?? (() => false);
+  try {
+    return run();
+  } finally {
+    formDestination = was;
+  }
+}
+
 /**
  * Whether Content mode lets a change set this property of a placement (pipeline/content-mode.ts), as far as its kind of
  * value allows: not which entries a feed shows, a list filled from elsewhere (its rows kept here are not what shows),
  * or a property that also says where a contact form sends.
  */
-function writableProp(state: ProjectState, n: InstanceNode, def: ComponentDefinition, key: string): boolean {
+function writableProp(n: InstanceNode, def: ComponentDefinition, key: string, feed = isFeed(def)): boolean {
   const schema = own(def.properties, key);
-  const feed = Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries');
   return (
     !(feed && (ENTRY_QUERY_PROPS as readonly string[]).includes(key)) &&
     !(schema?.type === 'list' && schema.feed === 'entries') &&
     !Object.hasOwn(n.listSources ?? {}, key) &&
-    !formDestination(state)(n.definitionId, key)
+    !formDestination(n.definitionId, key)
   );
 }
 
-/** Whether a property says where a contact form sends, read once per project state. */
-const destinations = new WeakMap<ProjectState, FormDestinationLookup>();
-function formDestination(state: ProjectState): FormDestinationLookup {
-  let lookup = destinations.get(state);
-  if (!lookup) destinations.set(state, (lookup = formDestinationLookup(state)));
-  return lookup;
-}
 const isSparse = (c: Content) => c.units <= SPARSE_UNITS && c.chars < SPARSE_CHARS;
 
 const imageAssets = (state: ProjectState) => Object.values(state.assets.assets).filter((a) => a.kind === 'image');
@@ -281,7 +299,7 @@ function fillable(state: ProjectState, page: PageDoc, u: ReturnType<typeof unfil
   const n = own(page.nodes, u.nodeId);
   if (n?.kind === 'image') return true;
   const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
-  return !!u.field && n?.kind === 'instance' && !!def && writableProp(state, n, def, u.field.prop);
+  return !!u.field && n?.kind === 'instance' && !!def && writableProp(n, def, u.field.prop);
 }
 
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
@@ -731,7 +749,7 @@ export function countChatStarters(count: typeof countStarters): void {
 export function chatSuggestions(input: SuggestionInput): ChatSuggestion[] {
   countStarters?.();
   try {
-    return suggest(input);
+    return withDestinations(input.formDestination, () => suggest(input));
   } catch {
     // This runs while the chat renders. A project document with something unexpected in it must not take the editor
     // down over a convenience: no starters are offered, and the composer still works.
@@ -813,6 +831,8 @@ export interface WorkspaceStarterInput {
   seoFindings?: readonly SeoFinding[];
   /** How an entry of the post's collection is called in a sentence ("post", "essay"). */
   entryNoun?: string;
+  /** As SuggestionInput's. */
+  formDestination?: FormDestination;
 }
 
 /** A slot outlet with no fallback of its own: it draws nothing, so an edit kept to it has nothing to restyle. */
@@ -842,7 +862,7 @@ export function workspaceStarters(input: WorkspaceStarterInput): ChatSuggestion[
   try {
     const { scope } = input;
     if (scope.post || scope.template || scope.component || scope.seo) countStarters?.();
-    return workspace(input);
+    return withDestinations(input.formDestination, () => workspace(input));
   } catch {
     // Read while the chat renders: a damaged document offers nothing rather than taking the editor down.
     return [];
