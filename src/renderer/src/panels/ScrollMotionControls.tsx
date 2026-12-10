@@ -161,7 +161,8 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
     const typed = typedBase();
     const from = typed ? riseIn(typed.state, owner, node.id) : saved;
     if (!from || scrollMotionProblem({ ...from, ...patch })) return false;
-    const next = { ...from, ...patch };
+    // Checked just above: the same preset, with a number of its own changed.
+    const next = { ...from, ...patch } as ScrollMotion;
     if (next.distance === from.distance && next.start === from.start && next.end === from.end) return;
     send(next, edit);
   };

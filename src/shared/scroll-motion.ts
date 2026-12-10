@@ -28,22 +28,27 @@ export const TRAVELLING_SCROLL_MOTIONS = ['rise', 'slide-left', 'slide-right'] a
 export type TravellingScrollMotion = (typeof TRAVELLING_SCROLL_MOTIONS)[number];
 /** The presets with a fixed, curated amount, which take no distance. */
 export const STILL_SCROLL_MOTIONS = ['fade', 'scale'] as const;
-
 export const travels = (preset: ScrollMotionPreset): preset is TravellingScrollMotion =>
   (TRAVELLING_SCROLL_MOTIONS as readonly string[]).includes(preset);
 
-export interface ScrollMotion {
-  preset: ScrollMotionPreset;
-  /**
-   * How far from its place the container starts, in whole CSS pixels (SCROLL_MOTION_DISTANCE): below it for a rise, to
-   * one side for a slide. Only the presets that travel have one.
-   */
-  distance?: number;
+/** The presets with a fixed, curated amount, which take no distance. */
+export type StillScrollMotion = (typeof STILL_SCROLL_MOTIONS)[number];
+
+interface ScrollRange {
   /** Where in the container's entry into view the motion starts, as a whole percentage of that entry. */
   start: number;
   /** Where in its entry it has finished, after `start`. */
   end: number;
 }
+
+export type ScrollMotion =
+  | (ScrollRange & {
+      preset: TravellingScrollMotion;
+      /** How far from its place the container starts, in whole CSS pixels (SCROLL_MOTION_DISTANCE): below it for a
+       *  rise, to one side for a slide. */
+      distance: number;
+    })
+  | (ScrollRange & { preset: StillScrollMotion; distance?: never });
 
 /** The distance a motion may travel, in CSS pixels: far enough to read as motion, never so far it leaves a gap. */
 export const SCROLL_MOTION_DISTANCE = { min: 1, max: 64 } as const;
