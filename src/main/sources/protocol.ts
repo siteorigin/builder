@@ -376,11 +376,24 @@ export function isLoopbackAddress(ip: string): boolean {
 export const imageKey = (img: SourceImage): string => `${img.id !== undefined ? 'id' : 'url'}:${img.id ?? img.url}`;
 
 /**
- * The ways a web address is signed for a while in its query (#5364): S3's (Notion's files), CloudFront's, Google Cloud
- * Storage's and Azure's. Each is known only by the parameters that together say a signature (`marks`), never by one
- * alone, so a picture service's own `signature` or `expires` is left as it is; once known, all its parameters go.
+ * A way a web address is signed for a while in its query (#5364): S3's (Notion's files), CloudFront's, Google Cloud
+ * Storage's and Cloud CDN's, and Azure's. Each is known only by the parameters that together say a signature (`marks`
+ * all, and one of `anyOf` when given, with the value of `long` when given at least SIGNATURE_LENGTH long), never by one
+ * alone, so a picture service's own `signature`, `sig` or `expires` is left as it is. Once known, all its `params` go;
+ * `secrets` are the ones that carry the signature, or what signs it.
  */
-const SIGNING: ReadonlyArray<{ marks: readonly string[]; params: readonly string[] }> = [
+interface SigningFamily {
+  marks: readonly string[];
+  anyOf?: readonly string[];
+  long?: string;
+  params: readonly string[];
+  secrets: readonly string[];
+}
+
+/** The shortest signature a family that names it plainly (`sig`, `signature`) is taken to give. */
+const SIGNATURE_LENGTH = 20;
+
+const SIGNING: readonly SigningFamily[] = [
   {
     marks: ['x-amz-signature', 'x-amz-credential'],
     params: [
@@ -393,18 +406,28 @@ const SIGNING: ReadonlyArray<{ marks: readonly string[]; params: readonly string
       'x-amz-signature',
       'x-amz-signedheaders',
       'x-amz-user-agent'
-    ]
+    ],
+    secrets: ['x-amz-signature', 'x-amz-credential', 'x-amz-security-token']
   },
-  { marks: ['awsaccesskeyid', 'signature', 'expires'], params: ['awsaccesskeyid', 'signature', 'expires', 'x-amz-security-token'] },
-  { marks: ['key-pair-id', 'signature'], params: ['key-pair-id', 'signature', 'expires', 'policy'] },
+  {
+    marks: ['awsaccesskeyid', 'signature', 'expires'],
+    params: ['awsaccesskeyid', 'signature', 'expires', 'x-amz-security-token'],
+    secrets: ['signature', 'x-amz-security-token']
+  },
+  { marks: ['key-pair-id', 'signature'], params: ['key-pair-id', 'signature', 'expires', 'policy'], secrets: ['signature', 'policy'] },
   {
     marks: ['x-goog-signature', 'x-goog-credential'],
-    params: ['x-goog-algorithm', 'x-goog-credential', 'x-goog-date', 'x-goog-expires', 'x-goog-signature', 'x-goog-signedheaders']
+    params: ['x-goog-algorithm', 'x-goog-credential', 'x-goog-date', 'x-goog-expires', 'x-goog-signature', 'x-goog-signedheaders'],
+    secrets: ['x-goog-signature', 'x-goog-credential']
   },
-  { marks: ['googleaccessid', 'signature', 'expires'], params: ['googleaccessid', 'signature', 'expires'] },
+  { marks: ['googleaccessid', 'signature', 'expires'], params: ['googleaccessid', 'signature', 'expires'], secrets: ['signature'] },
+  { marks: ['keyname', 'signature', 'expires'], long: 'signature', params: ['keyname', 'signature', 'expires'], secrets: ['signature'] },
   {
-    marks: ['sig', 'sv', 'se'],
-    params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv']
+    marks: ['sig', 'sv'],
+    anyOf: ['se', 'si'],
+    long: 'sig',
+    params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv'],
+    secrets: ['sig']
   }
 ];
 
@@ -418,55 +441,66 @@ function paramName(part: string): string {
   }
 }
 
+/** A query parameter's value, decoded. */
+function paramValue(part: string): string {
+  const v = part.includes('=') ? part.slice(part.indexOf('=') + 1).replace(/\+/g, ' ') : '';
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
+/** What separates a query's parameters in HTML (`&amp;`, `&#38;`, `&#x26;`), or a plain `&`. */
+const HTML_AMPERSAND = /&(?:amp|#0*38|#x0*26);/i;
+
+/**
+ * An address's query, read: its parts as written, the separator they were written with, and the signing families
+ * whose parameters it carries (SIGNING). Null for an address with no query.
+ */
+function signedQuery(url: string): { base: string; parts: string[]; sep: string; families: SigningFamily[]; rest: string } | null {
+  const hashAt = url.indexOf('#');
+  const head = hashAt < 0 ? url : url.slice(0, hashAt);
+  const q = head.indexOf('?');
+  if (q < 0) return null;
+  const sep = HTML_AMPERSAND.exec(head.slice(q))?.[0] ?? '&';
+  const parts = head.slice(q + 1).split(/&(?:amp|#0*38|#x0*26);|&/i);
+  const values = new Map<string, string>();
+  for (const p of parts) if (!values.has(paramName(p))) values.set(paramName(p), paramValue(p));
+  const families = SIGNING.filter(
+    (f) =>
+      f.marks.every((m) => values.has(m)) &&
+      (!f.anyOf || f.anyOf.some((m) => values.has(m))) &&
+      (!f.long || (values.get(f.long) ?? '').length >= SIGNATURE_LENGTH)
+  );
+  return { base: head.slice(0, q), parts, sep, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
+}
+
 /**
  * A web address without the signature its query carries (SIGNING), or null when it carries none: what stays is the
  * file's own address, the same on every read, with every other parameter as it was written (a size or version the
  * address chooses), in order. An address written into HTML (`&amp;`) is read and given back as written there.
  */
 export function unsignedUrl(url: string): string | null {
-  const hashAt = url.indexOf('#');
-  const base = hashAt < 0 ? url : url.slice(0, hashAt);
-  const q = base.indexOf('?');
-  if (q < 0) return null;
-  const html = base.includes('&amp;', q);
-  const parts = base.slice(q + 1).split(html ? /&amp;|&/ : '&');
-  const names = new Set(parts.map(paramName));
-  const drop = new Set<string>();
-  for (const family of SIGNING) if (family.marks.every((m) => names.has(m))) for (const p of family.params) drop.add(p);
-  if (!drop.size) return null;
-  const kept = parts.filter((p) => p && !drop.has(paramName(p)));
-  return `${base.slice(0, q)}${kept.length ? `?${kept.join(html ? '&amp;' : '&')}` : ''}${hashAt < 0 ? '' : url.slice(hashAt)}`;
+  const read = signedQuery(url);
+  if (!read?.families.length) return null;
+  const drop = new Set(read.families.flatMap((f) => f.params));
+  const kept = read.parts.filter((p) => p && !drop.has(paramName(p)));
+  return `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}`;
 }
 
-/** The parameters of SIGNING that carry the signature itself, or what signs it: never part of what an entry says. */
-const SIGNATURE_PARAMS = new Set([
-  'x-amz-signature',
-  'x-amz-credential',
-  'x-amz-security-token',
-  'x-goog-signature',
-  'signature',
-  'policy',
-  'sig'
-]);
-
-/** The signature a signed web address carries (unsignedUrl): each value of its SIGNATURE_PARAMS, decoded. None when it is not signed. */
+/**
+ * The signature a signed web address carries (unsignedUrl): the values of its families' `secrets`, decoded, each
+ * long enough to be one. None when it is not signed.
+ */
 export function urlSignatures(url: string): string[] {
-  if (unsignedUrl(url) === null) return [];
-  const q = url.split('#')[0].indexOf('?');
-  return url
-    .split('#')[0]
-    .slice(q + 1)
-    .split(/&amp;|&/)
-    .filter((p) => SIGNATURE_PARAMS.has(paramName(p)) && p.includes('='))
-    .map((p) => {
-      const v = p.slice(p.indexOf('=') + 1).replace(/\+/g, ' ');
-      try {
-        return decodeURIComponent(v);
-      } catch {
-        return v;
-      }
-    })
-    .filter((v) => v.length > 0);
+  const read = signedQuery(url);
+  if (!read?.families.length) return [];
+  const secrets = new Set(read.families.flatMap((f) => f.secrets));
+  return read.parts
+    .filter((p) => secrets.has(paramName(p)))
+    .map(paramValue)
+    .filter((v) => v.length >= 16);
 }
 
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
@@ -483,27 +517,32 @@ export function signedImageId(url: string): string | undefined {
   return unsigned === null ? undefined : derivedImageId('url', [unsigned]);
 }
 
-/** A web address in text, up to what ends one in prose, HTML, Markdown or JSON. */
-const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}\\`]+/gi;
+/** A web address in text (written whole, or starting `//`), up to what ends one in prose, HTML, Markdown or JSON. */
+const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
+
+/** `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one left after it. */
+function unsignedText(text: string): string {
+  if (!text.includes('//')) return text;
+  return text.replace(URL_IN_TEXT, (found) => {
+    // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
+    let cut = found.length;
+    while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
+    const u = found.slice(0, cut);
+    return `${unsignedUrl(u) ?? u}${found.slice(cut)}`;
+  });
+}
 
 /**
- * `v` (what a Test or the assistant is shown) with every signed web address in its text without its signature
- * (unsignedUrl): a signed address lets whoever holds it read the file until it expires, and is no part of what a
- * record says. Everything else is as it was.
+ * `v` (what a Test or the assistant is shown) with every signed web address in its text and its keys without its
+ * signature (unsignedUrl): a signed address lets whoever holds it read the file until it expires, and is no part of
+ * what a record says. Everything else is as it was.
  */
 export function withoutSignedUrls<T>(v: T): T {
   const walk = (x: unknown): unknown => {
-    // The punctuation that ends a sentence after an address is the sentence's, never the address's.
-    if (typeof x === 'string')
-      return x.includes('://')
-        ? x.replace(URL_IN_TEXT, (found) => {
-            const [, u, end] = /^(.*?)([.,;:!?]*)$/s.exec(found)!;
-            return `${unsignedUrl(u) ?? u}${end}`;
-          })
-        : x;
+    if (typeof x === 'string') return unsignedText(x);
     if (Array.isArray(x)) return x.map(walk);
     if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype)
-      return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+      return Object.fromEntries(Object.entries(x).map(([k, y]) => [unsignedText(k), walk(y)]));
     return x;
   };
   return walk(v) as T;

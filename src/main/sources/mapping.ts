@@ -35,6 +35,7 @@ import {
   type NormalizedRecord,
   type RecordSeo,
   signedImageId,
+  unsignedUrl,
   type SourceImageRef,
   type TermNames
 } from './protocol';
@@ -160,23 +161,55 @@ function pathSigned(url: string): boolean {
 /** The ID a source gives its own file, on the object it describes it with: text, or a whole number. */
 function ownId(o: Record<string, unknown> | undefined): string | undefined {
   const id = o?.id;
-  if (typeof id === 'string' && id.trim() && id.trim().length <= 200) return id.trim();
+  if (typeof id === 'string' && id.trim() && id.length <= 512) return id;
   return typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : undefined;
 }
 
 /**
- * A picture's identity when its address changes on every read (#5364), so an unchanged record is neither fetched nor
- * written again: an address signed in its query is known by the file's own address (signedImageId), and one signed in
- * its path (pathSigned) by the ID the source gives the attachment, with its size, so a file put in its place under the
- * same ID is another picture. Undefined when the address is its own identity, or nothing else can be.
+ * What a source says, beside a file's ID, that changes when another file is put in its place under the same ID: its
+ * version or revision, a digest of its bytes, its size and dimensions, or when it last changed. Read from the object
+ * that describes the file, by these names only.
+ */
+const REPLACED_BY = [
+  'version',
+  'revision',
+  'etag',
+  'hash',
+  'checksum',
+  'digest',
+  'md5',
+  'sha1',
+  'sha256',
+  'size',
+  'width',
+  'height',
+  'updatedAt',
+  'updated_at',
+  'modified',
+  'modifiedAt'
+] as const;
+
+/** The values of REPLACED_BY a file's object gives, by name, each text or a number: what says it was replaced. */
+function replacedBy(o: Record<string, unknown>): Array<[string, string | number]> {
+  return REPLACED_BY.flatMap((k): Array<[string, string | number]> => {
+    const v = o[k];
+    return (typeof v === 'string' && v.length <= 200) || (typeof v === 'number' && Number.isFinite(v)) ? [[k, v]] : [];
+  });
+}
+
+/**
+ * A picture's identity beyond its address (#5364), so a record whose picture addresses change on every read is neither
+ * fetched nor written again while its pictures are the same, and is when one is replaced. A file the source gives an ID
+ * (`id` on the object describing it) is known by that ID, what says it was replaced (REPLACED_BY), and its address
+ * without any signature: all of it but the address when Airtable signs the address in its path, which then names
+ * nothing. A file with no ID at an address signed in its query is known by the file's own address (signedImageId).
+ * Undefined when the address is the picture's only identity.
  */
 function stableImageId(v: unknown, url: string): string | undefined {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-  if (pathSigned(url)) {
-    const id = ownId(o);
-    return id ? derivedImageId('attachment', [id, Number.isSafeInteger(o?.size) ? o?.size : null]) : undefined;
-  }
-  return signedImageId(url);
+  const id = ownId(o);
+  if (o && id !== undefined) return derivedImageId('file', [id, replacedBy(o), pathSigned(url) ? null : (unsignedUrl(url) ?? url)]);
+  return pathSigned(url) ? undefined : signedImageId(url);
 }
 
 /** What the source calls a picture's file (an Airtable attachment's `filename`), for the library: never its address. */
@@ -192,7 +225,9 @@ function imageName(v: unknown): string | undefined {
  */
 export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
   if (isImageRef(v)) {
-    const { url, id, name, alt: own } = v.$image;
+    const { url, name, alt: own } = v.$image;
+    // One given no ID is known by its address, as a mapped one is.
+    const id = v.$image.id ?? signedImageId(url);
     const given = alt ?? own;
     return {
       $image: { url, ...(id !== undefined ? { id } : {}), ...(name !== undefined ? { name } : {}), ...(given ? { alt: given } : {}) }
@@ -705,13 +740,14 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
   const o = { ...(r as Record<string, unknown>) };
   if (typeof o.externalId === 'number') o.externalId = String(o.externalId);
-  if (typeof o.featuredImage === 'string') o.featuredImage = imageRef(o.featuredImage);
+  if (typeof o.featuredImage === 'string' || isImageRef(o.featuredImage)) o.featuredImage = imageRef(o.featuredImage);
   if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) {
     const values = { ...(o.values as Record<string, unknown>) };
     for (const [k, v] of Object.entries(values)) {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
-      if (kind === 'image' && typeof v === 'string') values[k] = imageRef(v);
+      // A picture given by its address, or as a reference with no ID, is known as a mapped one is (#5364).
+      if (kind === 'image' && (typeof v === 'string' || isImageRef(v))) values[k] = imageRef(v);
       // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
       // tables and rules are left as words or out.
       else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
@@ -725,7 +761,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
               if (!Object.hasOwn(kind.cells, cell)) continue;
               // A cell the record has nothing for is left out, so the row gives it its default.
               if (cv === null) delete r[cell];
-              else if (kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'image' && (typeof cv === 'string' || isImageRef(cv))) r[cell] = imageRef(cv);
               else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
             }
             return r;

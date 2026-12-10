@@ -34,7 +34,15 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { SAMPLE_SIZE, urlSignatures, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
+import {
+  recordImages,
+  SAMPLE_SIZE,
+  urlSignatures,
+  withoutSignedUrls,
+  type FieldKinds,
+  type NormalizedRecord,
+  type TermNames
+} from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -341,7 +349,11 @@ export function syncPreflight(
   if (holdsSecret(textOf(written), values)) return SECRET_IN_RECORDS;
   // A picture's signed address is fetched and never kept (#5364): one a record also reads into an entry's text or link
   // would stop working once it expires, and lets whoever reads the entry read the file until then.
-  const signatures = [...plan.images.values()].flatMap((img) => urlSignatures(img.url));
+  // Every picture of every record written, not only the one address a picture is fetched at.
+  const kinds = fieldKinds(state, plan.collectionId);
+  const signatures = [...plan.creates, ...plan.updates].flatMap((p) =>
+    recordImages(p.record, kinds).flatMap((img) => urlSignatures(img.url))
+  );
   if (signatures.length && holdsSecret(textOf(written), signatures)) return SIGNED_IN_RECORDS;
   return null;
 }
@@ -372,8 +384,16 @@ export async function sampleSource(
   source: SourceDoc,
   opts: { offline?: boolean } = {}
 ): Promise<SourceSampleResult> {
-  // A picture's signed address is never shown (#5364): only the file's own address, without its signature.
-  return withoutSignedUrls(await readSample(deps, state, source, opts));
+  return unsignedView(await readSample(deps, state, source, opts));
+}
+
+/**
+ * What a Test or the assistant is shown of a source, with no picture's signed address in it (#5364): only the file's
+ * own address, without its signature (withoutSignedUrls). A sheet's columns and a website's feeds are the author's to
+ * choose from as the source names them, and are kept as they are.
+ */
+function unsignedView<T extends object>(r: T): T {
+  return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === 'table' || k === 'feeds' ? v : withoutSignedUrls(v)])) as T;
 }
 
 /** A Test of `source`, as sampleSource shows it but with every address as the source gave it. */
@@ -546,6 +566,15 @@ export async function inspectSource(
   state: ProjectState,
   source: SourceDoc
 ): Promise<SourceInspection> {
+  return unsignedView(await readInspection(deps, state, source));
+}
+
+/** An inspection of `source`, as inspectSource shows it but with every address as the source gave it. */
+async function readInspection(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'approvals' | 'signal'>,
+  state: ProjectState,
+  source: SourceDoc
+): Promise<SourceInspection> {
   const projectId = state.manifest.projectId;
   const refused = (message: string) => message.replace('was not synced', 'could not be read');
   if (!(await signInApproved(deps.approvals, projectId, source)))
@@ -592,8 +621,7 @@ export async function inspectSource(
       code: 'secret',
       message: `“${source.name}” could not be read: what it sent holds one of your secrets, which is never shown.`
     };
-  // A picture's signed address is never shown (#5364): only the file's own address, without its signature.
-  return { ok: true, raw: withoutSignedUrls(result.raw ?? []), total: result.total ?? 0 };
+  return { ok: true, raw: result.raw ?? [], total: result.total ?? 0 };
 }
 
 /**

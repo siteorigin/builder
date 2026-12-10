@@ -36,6 +36,7 @@ import {
   spoolFile,
   recordImages,
   recordProblem,
+  withoutSignedUrls,
   type DroppedLinks,
   type NormalizedRecord,
   type SourceImage,
@@ -239,7 +240,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     ok: false,
     code,
     // Taken out before it is cut short, so no part of a secret is left at the cut.
-    ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
+    // A picture's signed address too (#5364), whole, before a cut could leave half of it.
+    ...(detail ? { detail: redactSecrets(withoutSignedUrls(detail), secrets).slice(0, MAX_DETAIL) } : {}),
     ...fetchedView(),
     ...tableView(),
     ...more
