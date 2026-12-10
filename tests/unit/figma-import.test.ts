@@ -293,6 +293,14 @@ describe('inserting a Figma frame', () => {
     expect((home(rows.state).nodes[rows.plan.rootId] as ElementNode).styles?.base?.gridTemplateRows).toBe(
       'minmax(40px, auto) minmax(40px, auto)'
     );
+    const mixed = imported({ ...grid, gridRowCount: 2, gridRowsSizing: '50px minmax(20px, auto)' });
+    expect((home(mixed.state).nodes[mixed.plan.rootId] as ElementNode).styles?.base?.gridTemplateRows).toBe(
+      'minmax(50px, auto) minmax(20px, auto)'
+    );
+    const long = imported({ ...grid, gridRowCount: 12, gridRowsSizing: Array(12).fill('100.333336px').join(' ') });
+    expect((home(long.state).nodes[long.plan.rootId] as ElementNode).styles?.base?.gridTemplateRows).toBe(
+      Array(12).fill('100.333336px').join(' ')
+    );
     const wrong = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '1fr 1fr' });
     expect((home(wrong.state).nodes[wrong.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('repeat(3, 1fr)');
     // Layers go in row order, each in its own column (the first column is anchor 0).
