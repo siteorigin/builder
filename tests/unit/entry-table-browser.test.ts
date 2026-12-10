@@ -334,7 +334,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await frames();
     expect(await batches()).toHaveLength(3);
     expect(await so('draft', ORDER[7])).toBe(true);
-    await page.keyboard.press('Enter');
+    // Saving the project saves it, the choice still open.
+    expect(await so<string[]>('settle')).toEqual([]);
     await expect.poll(() => so('draft', ORDER[7])).toBe(false);
     expect(await batches()).toHaveLength(4);
     // The only row found, moved out of the find by another's change while its cell is half changed: not saved, but

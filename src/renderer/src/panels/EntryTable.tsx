@@ -19,7 +19,7 @@ import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
-import { isSettling, registerUnsent, reportRefused, trackApply } from '../lib/pending';
+import { isSettling, registerFlush, registerUnsent, reportRefused, trackApply } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -489,11 +489,16 @@ export function EntryTable({
     setEditing(null);
     if (!to || !stayed) return;
     requestAnimationFrame(() => {
+      // The editor gone leaves focus on the page: anywhere else, the author put it there meanwhile.
       const now = document.activeElement;
-      if (now && now !== document.body && !tableRef.current?.contains(now)) return;
+      if (now && now !== document.body && !now.closest('[data-editor]')) return;
       land(to.row, to.col, ed.entryId);
     });
   };
+  /** Saving the project or leaving it saves the cell being changed, as leaving it would: a choice has no blur to do it. */
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => registerFlush(() => void commitRef.current('none')), []);
   /**
    * A cell left with a value it could not save, as any field: put back and said, or while the project is being saved or
    * left, kept open with its reason, for the author to keep editing or leave without.
