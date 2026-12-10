@@ -199,4 +199,15 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     );
     expect(readdirSync(parent)).toEqual([]);
   });
+  it('refuses an archive of more folders than an import extracts files, removing what it made', { timeout: 120_000 }, async () => {
+    // 51 branches 400 folders deep hold a file each: far fewer files than the most, and more folders.
+    const deep = Array.from({ length: 51 }, (_, b) => ({
+      name: `${b}/${Array.from({ length: 399 }, () => 'a').join('/')}/page.html`,
+      data: page('Deep')
+    }));
+    const { file, stamp } = await zipFile([{ name: 'index.html', data: page('Home') }, ...deep]);
+    const parent = join(temp(), 'reviews');
+    await expect(extractSiteZip(file, { root: '', stamp }, parent)).rejects.toBeInstanceOf(SiteZipTooLarge);
+    expect(readdirSync(parent)).toEqual([]);
+  });
 });

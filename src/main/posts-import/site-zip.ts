@@ -38,8 +38,6 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en
 /** A folder extracted: its name as the ZIP file spells it, and the folders and files made in it, by foldName. */
 interface Folder {
   spelling: string;
-  /** Where it was made. */
-  path: string;
   children: Map<string, Folder>;
   files?: Set<string>;
 }
@@ -98,16 +96,19 @@ export async function extractSiteZip(
         bytes += m.size;
       }
     }
-    if (wanted.length > MAX_SITE_FILES || bytes > MAX_SITE_BYTES)
-      throw new SiteZipTooLarge(
+    const tooMuch = () =>
+      new SiteZipTooLarge(
         `${basename(file)} holds more than an import extracts: at most ${MAX_SITE_FILES.toLocaleString('en')} files, ${MAX_SITE_BYTES / MB / 1024} GB in all. Extract it with your computer’s own tools and import the website’s folder.`
       );
+    if (wanted.length > MAX_SITE_FILES || bytes > MAX_SITE_BYTES) throw tooMuch();
     let written = 0;
     // The folders made and files written, a name at a time, each by its name as a disk that ignores capitals and
     // spelling compares it (foldName), with its spelling: two that differ only so would be one there (a page's folder
     // another page's), so the second is passed over, on every computer alike. A folder is made, and taken, only once
     // it is on the disk.
-    const top: Folder = { spelling: '', path: dir, children: new Map() };
+    const top: Folder = { spelling: '', children: new Map() };
+    // Folders made: no more than an import extracts files, so a ZIP file of deep, empty branches is no website.
+    let folders = 0;
     const unusable: string[] = [];
     /** Why a name can't be given here (EINVAL, too long, `?` on Windows, which says it isn't there), while `dir` is. */
     const nameRefused = async (e: unknown) => {
@@ -123,7 +124,7 @@ export async function extractSiteZip(
       const name = parts.pop()!;
       // Its folders, made one at a time, each where the first of its spellings was made.
       let at = top;
-      for (const part of parts) {
+      for (const [i, part] of parts.entries()) {
         const key = foldName(part);
         let next = at.children.get(key);
         // Another spelling of a folder made, or a file's name.
@@ -132,7 +133,9 @@ export async function extractSiteZip(
           continue members;
         }
         if (!next) {
-          const path = join(at.path, part);
+          if (++folders > MAX_SITE_FILES) throw tooMuch();
+          // Its path joined once, as it is made: nothing keeps it after.
+          const path = join(dir, ...parts.slice(0, i + 1));
           try {
             await fs.mkdir(path, { mode: 0o700 });
           } catch (e) {
@@ -143,7 +146,7 @@ export async function extractSiteZip(
             else throw e;
             continue members;
           }
-          next = { spelling: part, path, children: new Map() };
+          next = { spelling: part, children: new Map() };
           at.children.set(key, next);
         }
         at = next;
@@ -153,7 +156,7 @@ export async function extractSiteZip(
         clash.push(rel);
         continue;
       }
-      const target = join(at.path, name);
+      const target = join(dir, ...parts, name);
       // Checked as it was indexed; checked again here, where it is written.
       const inside = relative(dir, target);
       if (!inside || inside.startsWith(`..${sep}`) || inside === '..') {
