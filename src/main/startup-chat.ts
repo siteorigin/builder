@@ -95,6 +95,8 @@ interface Run {
   user: StartupChatUserMessage;
   /** The model the author chose for it, if any. */
   choice: StartupChatModelChoice | undefined;
+  /** The author agreed that messages answered on this computer may go with it to a model elsewhere. */
+  share: boolean;
   /** Its `started` event has been sent: until then it can be stopped, but the editor has not been told of it. */
   started: boolean;
   model: StartupChatModel | null;
@@ -177,7 +179,7 @@ export function createStartupChat(deps: StartupChatDeps) {
    * Start a run for the author's message `raw`, as the editor sent it. Answered once the run has started (its events
    * follow) or with why it was refused: nothing is sent to a model then.
    */
-  async function send(raw: { text?: unknown; model?: unknown }): Promise<StartupChatSendResult> {
+  async function send(raw: { text?: unknown; model?: unknown; shareHistory?: unknown }): Promise<StartupChatSendResult> {
     const text = typeof raw?.text === 'string' ? raw.text.trim() : '';
     if (!text) return refuse('invalid', 'Write a message first.');
     if (text.length > STARTUP_CHAT_TEXT_MAX)
@@ -193,6 +195,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       ctl: new AbortController(),
       user: { role: 'user', runId: id, text },
       choice,
+      share: raw.shareHistory === true,
       started: false,
       model: null,
       text: '',
@@ -243,7 +246,14 @@ export function createStartupChat(deps: StartupChatDeps) {
     const maxOutputTokens = Math.min(caps.maxOutputTokens, MAX_OUTPUT_TOKENS);
     const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
     const current: CanonicalItem = { kind: 'user', text: run.user.text };
-    const items: CanonicalItem[] = [...replayed(tools, room, current, constrained, !!caps.sharedSchemas), current];
+    const history = replayed(tools, room, current, constrained, !!caps.sharedSchemas);
+    // What was answered on this computer leaves it only when the author has been told so and agreed.
+    if (model.leavesComputer && history.local && !run.share)
+      return fail(run, {
+        code: 'share',
+        message: `Earlier messages in this chat stayed on this computer. Sending this one to ${model.label} sends them there too.`
+      });
+    const items: CanonicalItem[] = [...history.items, current];
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
@@ -351,10 +361,18 @@ export function createStartupChat(deps: StartupChatDeps) {
   /**
    * The answered exchanges a run sends again, oldest first: at most REPLAYED_EXCHANGES, and fewer when they would fill
    * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
-   * An answer that recommended designs says which, by ID, so "the second one" can be read.
+   * An answer that recommended designs says which, by ID, so "the second one" can be read. `local`: one of them was
+   * answered by a model on this computer.
    */
-  function replayed(tools: ToolDefinition[], room: number, current: CanonicalItem, constrained: boolean, shared: boolean): CanonicalItem[] {
+  function replayed(
+    tools: ToolDefinition[],
+    room: number,
+    current: CanonicalItem,
+    constrained: boolean,
+    shared: boolean
+  ): { items: CanonicalItem[]; local: boolean } {
     const pairs: CanonicalItem[][] = [];
+    const local: boolean[] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
       const answer = messages[i + 1];
@@ -363,11 +381,12 @@ export function createStartupChat(deps: StartupChatDeps) {
         { kind: 'user', text: user.text },
         { kind: 'assistant', text: replayedAnswer(answer), toolCalls: [] }
       ]);
+      local.push(!answer.model.leavesComputer);
     }
-    let kept = pairs.slice(-REPLAYED_EXCHANGES);
-    const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...kept.flat(), current], constrained, shared);
-    while (kept.length && size() > room) kept = kept.slice(1);
-    return kept.flat();
+    let from = Math.max(0, pairs.length - REPLAYED_EXCHANGES);
+    const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...pairs.slice(from).flat(), current], constrained, shared);
+    while (from < pairs.length && size() > room) from++;
+    return { items: pairs.slice(from).flat(), local: local.slice(from).includes(true) };
   }
 
   return {

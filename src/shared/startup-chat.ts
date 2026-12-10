@@ -58,6 +58,11 @@ export type StartupChatModelChoice = 'bundled' | 'automatic' | Recipient;
 export interface StartupChatSendRequest {
   text: string;
   model?: StartupChatModelChoice;
+  /**
+   * The author was told that earlier messages answered on this computer go with this one to a model elsewhere, and
+   * agreed. Without it, such a send fails with `share` before anything is sent.
+   */
+  shareHistory?: boolean;
 }
 
 /** The model that answered (or is answering) a run, as the chat names it. */
@@ -77,8 +82,8 @@ export interface StartupChatModel {
   vision: boolean;
   /**
    * What is sent to it leaves this computer: a hosted model, or a local server on another machine. Each run sends the
-   * answered exchanges again, so a message answered on this computer goes to a model elsewhere when the next one does:
-   * the Welcome screen says so before it is sent, as the editor's composer does (#5339).
+   * answered exchanges again, so a message answered on this computer would go to a model elsewhere with the next one:
+   * that run fails with `share` unless the author agreed to it (`shareHistory`), as the editor's composer tells them.
    */
   leavesComputer: boolean;
 }
@@ -92,9 +97,11 @@ export interface StartupChatModel {
  * - `unavailable`: no model can take it (none set up, the bundled model not ready, or it stopped meanwhile);
  * - `model`: the model or its provider failed or refused;
  * - `limit`: the model used every step a run may take without answering;
- * - `stopped`: it was stopped before it started, or its provider stopped it.
+ * - `stopped`: it was stopped before it started, or its provider stopped it;
+ * - `share`: the model it would go to is elsewhere, and earlier messages it would carry were answered on this computer:
+ *   nothing was sent, and the same message goes with `shareHistory` once the author agrees (or to a model here).
  */
-export type StartupChatErrorCode = 'ai-off' | 'busy' | 'project-open' | 'invalid' | 'unavailable' | 'model' | 'limit' | 'stopped';
+export type StartupChatErrorCode = 'ai-off' | 'busy' | 'project-open' | 'invalid' | 'unavailable' | 'model' | 'limit' | 'stopped' | 'share';
 
 export interface StartupChatError {
   code: StartupChatErrorCode;

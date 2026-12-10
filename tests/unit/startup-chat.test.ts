@@ -179,8 +179,12 @@ function harness(o: HarnessOptions = {}) {
   return { chat, events, runtime, bundled, opened, settings, ofRun, ended };
 }
 
-async function started(chat: ReturnType<typeof harness>['chat'], text: string, model?: unknown) {
-  const sent = await chat.send({ text, ...(model !== undefined ? { model } : {}) });
+async function started(chat: ReturnType<typeof harness>['chat'], text: string, model?: unknown, shareHistory?: boolean) {
+  const sent = await chat.send({
+    text,
+    ...(model !== undefined ? { model } : {}),
+    ...(shareHistory !== undefined ? { shareHistory } : {})
+  });
   if (!sent.ok) throw new Error(`Refused: ${sent.error.message}`);
   return sent.runId;
 }
@@ -609,6 +613,57 @@ describe('the model a startup chat run goes to', () => {
     expect(nowhere.opened).toEqual([]);
   });
 
+  it('never sends messages answered on this computer to a model elsewhere, unless the author agreed', async () => {
+    const bundled = new FakeAdapter([said('A studio kit suits it.')]);
+    const configured = new FakeAdapter([said('The second one, then.'), said('Sure.')]);
+    const h = harness({ bundled: { adapter: bundled, state: 'ready' }, configured });
+    await h.ended(await started(h.chat, 'A photography portfolio'));
+    // The bundled model stops, so the next message would go to the model Settings name, with the first exchange.
+    h.runtime!.set('warming');
+    const refused = await h.ended(await started(h.chat, 'Tell me more'));
+    expect(refused).toMatchObject({
+      type: 'failed',
+      error: { code: 'share', message: expect.stringMatching(/stayed on this computer/) }
+    });
+    expect(configured.requests).toEqual([]);
+    expect(h.chat.state().messages).toHaveLength(2);
+    // Agreed to, it goes, with the earlier exchange.
+    const agreed = await h.ended(await started(h.chat, 'Tell me more', undefined, true));
+    expect(agreed.type === 'answer' && agreed.message.model).toMatchObject({ source: 'openai', leavesComputer: true });
+    expect(configured.requests[0].items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual([
+      'A photography portfolio',
+      'assistant',
+      'Tell me more'
+    ]);
+    // Once it has left, what it carries next is no news: no agreement is asked again.
+    expect((await h.ended(await started(h.chat, 'And the colours?'))).type).toBe('answer');
+  });
+
+  it('asks nothing of a message that stays on this computer, or of one with nothing answered here before it', async () => {
+    const server = 'http://127.0.0.1:8080/v1';
+    const adapter = new FakeAdapter([said('Hi.'), said('Again.'), said('Hosted.')]);
+    const h = harness({
+      open: async (want) => ({
+        adapter,
+        model: want.model ?? 'qwen',
+        provider: want.provider,
+        ...(want.provider === 'local' ? { localServer: server } : {})
+      })
+    });
+    const choice = { provider: 'local', model: 'qwen', localServer: server };
+    await h.ended(await started(h.chat, 'A blog', choice));
+    const next = await h.ended(await started(h.chat, 'A shop', choice));
+    expect(next.type === 'answer' && next.message.model).toMatchObject({ source: 'local', leavesComputer: false });
+    // A hosted model chosen next would take both exchanges elsewhere.
+    const hosted = { provider: 'openai', model: 'gpt-6.2-sol' };
+    expect(await h.ended(await started(h.chat, 'A cafe', hosted))).toMatchObject({ type: 'failed', error: { code: 'share' } });
+    expect(adapter.requests).toHaveLength(2);
+    // A reset forgets them: the same message then carries nothing, and goes.
+    h.chat.reset();
+    const went = await h.ended(await started(h.chat, 'A cafe', hosted));
+    expect(went.type === 'answer' && went.message.model).toMatchObject({ source: 'openai', leavesComputer: true });
+  });
+
   it('is never a model over the network while the computer is offline, chosen or from Settings', async () => {
     for (const model of [undefined, { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }]) {
       const configured = new FakeAdapter([said('never')]);
@@ -1010,12 +1065,14 @@ describe('the startup chat’s IPC contract', () => {
       { provider: 'local', model: null, auto: true }
     ])
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model }])).toHaveLength(1);
+    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: true }])).toHaveLength(1);
     for (const bad of [
       [],
       ['A blog'],
       [{ text: 42 }],
       [{ text: 'A blog', model: 'frontier' }],
-      [{ text: 'A blog', model: { provider: 'x' } }]
+      [{ text: 'A blog', model: { provider: 'x' } }],
+      [{ text: 'A blog', shareHistory: 'yes' }]
     ])
       expect(() => checkIpcArgs('ai:startupChatSend', bad)).toThrow(IpcPayloadError);
     expect(checkIpcArgs('ai:startupChatStop', [])).toEqual([]);
