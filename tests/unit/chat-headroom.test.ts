@@ -19,6 +19,7 @@ import {
   SITE_OVERHEAD_TOKENS,
   UNLISTED_MODEL_WINDOW,
   messageRoom,
+  NARROW_OVERHEAD_TOKENS,
   replayedWords,
   SMALL_OVERHEAD_TOKENS,
   smallToolsCover
@@ -93,6 +94,20 @@ describe('composer headroom for a local model', () => {
     expect(SMALL_OVERHEAD_TOKENS - selection).toBeLessThan(1536);
   }, 60000);
 
+  it('keeps a small model’s first request about a selection well under half of an 8K window, advanced styles a request away (#5306)', async () => {
+    for (const caps of [
+      { toolCalling: 'native', contextWindowTokens: 8192 },
+      { toolCalling: 'constrained-json', contextWindowTokens: 8192 }
+    ] as Array<Partial<ModelCapabilities>>) {
+      const used = await overhead(caps, '/', true);
+      expect(used, caps.toolCalling).toBeLessThanOrEqual(SMALL_OVERHEAD_TOKENS);
+      expect(used / 8192, caps.toolCalling).toBeLessThan(0.4);
+    }
+    expect(SMALL_OVERHEAD_TOKENS / 8192).toBeLessThan(0.4);
+    // The other requests without the page tools keep their own, larger reserve.
+    expect(NARROW_OVERHEAD_TOKENS).toBeGreaterThan(SMALL_OVERHEAD_TOKENS);
+  }, 60000);
+
   it('reserves not much more than the small native tools of a page run take', async () => {
     const caps = MODES.find(([m]) => m === 'focused')![1];
     for (const route of ROUTES) {
@@ -125,8 +140,12 @@ describe('composer headroom for a local model', () => {
     expect(messageRoom(FOCUSED_WINDOW_TOKENS, 'native')).toBe(FOCUSED_WINDOW_TOKENS / 2);
     expect(messageRoom(20_000, 'native')).toBe(20_000 - 11_264 - 1024);
     expect(messageRoom(20_000, 'auto')).toBe(10_000);
-    // A request without the page tools (a selection, a component, a question) is charged its small tools only.
+    // A request without the page tools (a component, a question) is charged its small tools only.
     expect(messageRoom(8192, 'native', false)).toBe(8192 - 4741 - 1024);
+    // A small model's selection the small tools cover, less: its style tool keeps to the core properties (#5306).
+    expect(messageRoom(8192, 'native', false, false, true)).toBe(8192 - SMALL_OVERHEAD_TOKENS - 1024);
+    expect(messageRoom(8192, 'constrained-json', false, false, true)).toBe(8192 - SMALL_OVERHEAD_TOKENS - 1024);
+    expect(messageRoom(200_000, 'native', false, false, true)).toBe(100_000);
     expect(messageRoom(11_531, 'native', false)).toBe(5765);
     expect(messageRoom(12_288, 'native', false)).toBe(6144);
     expect(messageRoom(6144, 'auto', false)).toBe(6144 - 4741 - 1024);
@@ -349,7 +368,12 @@ describe("the context ring's estimate (#4543)", () => {
 
   it('charges each request the tools it would get, as the length warning does', () => {
     expect(requestOverhead(200_000, 'native')).toBe(FULL_OVERHEAD_TOKENS);
-    expect(requestOverhead(200_000, 'native', false)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(200_000, 'native', false)).toBe(NARROW_OVERHEAD_TOKENS);
+    // A selection's style tool is the full one from the focused cutoff up, and the core one under it (#5306).
+    expect(requestOverhead(200_000, 'native', false, false, false, true)).toBe(NARROW_OVERHEAD_TOKENS);
+    expect(requestOverhead(8192, 'native', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(32_768, 'constrained-json', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(8192, 'native', false)).toBe(NARROW_OVERHEAD_TOKENS);
     expect(requestOverhead(200_000, 'native', true, false, true)).toBe(SITE_OVERHEAD_TOKENS);
     // Under the focused cutoff a whole-site request gets the small set too.
     expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.focused);
@@ -408,7 +432,9 @@ describe("the context ring's estimate (#4543)", () => {
     const empty = estimatedContext({ window, pageTools: true, history: [], draft: '' });
     expect(empty).toBe(FULL_OVERHEAD_TOKENS);
     expect(estimatedContext({ window, pageTools: true, history: [a(1000)], draft: a(500) })).toBe(FULL_OVERHEAD_TOKENS + 1500);
-    expect(estimatedContext({ window, pageTools: false, history: [], draft: '' })).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(estimatedContext({ window, pageTools: false, history: [], draft: '' })).toBe(NARROW_OVERHEAD_TOKENS);
+    const small = { tokens: 8192, assumed: false, toolMode: 'native' as const };
+    expect(estimatedContext({ window: small, pageTools: false, selection: true, history: [], draft: '' })).toBe(SMALL_OVERHEAD_TOKENS);
     expect(estimatedContext({ window, pageTools: true, history: [a(300), a(200)], draft: a(70) })).toBe(FULL_OVERHEAD_TOKENS + 570);
     expect(estimatedContext({ window, pageTools: true, site: true, history: [], draft: '' })).toBe(SITE_OVERHEAD_TOKENS);
   });

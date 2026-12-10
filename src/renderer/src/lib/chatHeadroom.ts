@@ -23,7 +23,8 @@ import { replayedWords } from '@shared/earlier-summary';
  */
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
 /**
- * About what a request without the page tools takes before its message: a selection's, a component's or a question's.
+ * About what a request without the page tools takes before its message: a component's, a post's, a layout's or a
+ * question's, and a selection's with the full style tool (a native model's from FOCUSED_WINDOW_TOKENS up).
  * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
  * motion style the site takes from its theme (#3510). It grew from 3728 to 3961 with the style tools' filter layers,
  * blend mode and outline properties (#4522, #4800, #4806), to 3997 with the four corner radii (#4521), to 4043 with a grid's named areas and an item's area (#4599),
@@ -35,9 +36,21 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * transform stack, its origins, perspective and back face (#4925), and to 4551 (4543 measured) with text decoration,
  * text shadow, wrapping and truncation (#4525), and to 4691 (4683 measured) with the transition list in place of the
  * preset words (#5022), and to 4741 (4733 measured) with the Split hero's Proportions and its Copy and Image container
- * parts (#4903).
+ * parts (#4903). A small model's selection takes SMALL_OVERHEAD_TOKENS since #5306.
  */
-export const SMALL_OVERHEAD_TOKENS = 4741;
+export const NARROW_OVERHEAD_TOKENS = 4741;
+/**
+ * About what a small model's request about one selected element the small selection tools cover takes before its
+ * message (smallToolsCover): its style tool offers the core properties alone until the run asks for advanced_styles
+ * (#5306), down from NARROW_OVERHEAD_TOKENS. Measured as that one was, on an edit of Home's first section with the small
+ * native tools, and rounded up (3094 measured).
+ */
+export const SMALL_OVERHEAD_TOKENS = 3104;
+/** What a request without the page tools is charged: a small model's covered selection less than the others. */
+function narrowOverhead(windowTokens: number, toolMode: LocalToolMode, selection: boolean): number {
+  const small = toolMode !== 'native' || windowTokens < FOCUSED_WINDOW_TOKENS;
+  return selection && small ? SMALL_OVERHEAD_TOKENS : NARROW_OVERHEAD_TOKENS;
+}
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
@@ -53,6 +66,8 @@ export interface HeadroomInput {
   pageTools: boolean;
   /** The request may change only the open page (This page): a small native window gives it the compact page tool. */
   pageOnly?: boolean;
+  /** Without the page tools, it is about one selected element the small selection tools cover (smallToolsCover). */
+  selection?: boolean;
   /** The context size set in Settings, or null to read it from the server. */
   contextWindow: number | null;
   /** The model the message would go to, or '' while that is not known. */
@@ -79,12 +94,18 @@ export interface HeadroomWarning {
  * The share of the window the messages may take: half, or less where the instructions and tools leave less. A request
  * about a selection, a component or a question carries far smaller tools than one that may build pages.
  */
-export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true, pageOnly = false): number {
+export function messageRoom(
+  windowTokens: number,
+  toolMode: LocalToolMode,
+  pageTools = true,
+  pageOnly = false,
+  selection = false
+): number {
   const half = Math.floor(windowTokens / 2);
   const small =
     pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
   const overhead = !pageTools
-    ? SMALL_OVERHEAD_TOKENS
+    ? narrowOverhead(windowTokens, toolMode, selection)
     : toolMode !== 'native'
       ? LOCAL_OVERHEAD_TOKENS.constrained
       : windowTokens < FOCUSED_WINDOW_TOKENS
@@ -129,7 +150,8 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
     windowTokens,
     input.toolMode === 'auto' ? profile.toolCalling : input.toolMode,
     input.pageTools,
-    input.pageOnly
+    input.pageOnly,
+    !!input.selection
   );
   const draftTokens = estimateTokens(input.draft);
   const historyTokens = input.history.reduce((sum, m) => sum + estimateTokens(m), 0);
@@ -173,9 +195,10 @@ export function requestOverhead(
   toolMode: 'native' | 'constrained-json',
   pageTools = true,
   pageOnly = false,
-  site = false
+  site = false,
+  selection = false
 ): number {
-  if (!pageTools) return SMALL_OVERHEAD_TOKENS;
+  if (!pageTools) return narrowOverhead(windowTokens, toolMode, selection);
   if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
   if (windowTokens >= FOCUSED_WINDOW_TOKENS) return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
   return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
@@ -223,11 +246,13 @@ export function estimatedContext(input: {
   pageOnly?: boolean;
   /** It may change the whole site, and carries the general tools. */
   site?: boolean;
+  /** Without the page tools, it is about one selected element the small selection tools cover (smallToolsCover). */
+  selection?: boolean;
   history: readonly string[];
   draft: string;
 }): number {
   return (
-    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly, input.site) +
+    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly, input.site, input.selection) +
     input.history.reduce((sum, m) => sum + estimateTokens(m), 0) +
     estimateTokens(input.draft)
   );

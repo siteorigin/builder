@@ -21,7 +21,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { applyAiEvent, useStore } from ${src('renderer/src/store')};`,
-  "const provider = { id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A', contextWindow: 200000 }, { id: 'gpt-small', label: 'GPT Small', contextWindow: 64000 }] };",
+  "const provider = { id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A', contextWindow: 200000 }, { id: 'gpt-small', label: 'GPT Small', contextWindow: 64000 }, { id: 'gpt-tiny', label: 'GPT Tiny', contextWindow: 8192 }] };",
   "window.mount = (state, messages, model = 'gpt-a', extra = {}) => {",
   "  const settings = { ai: { enabled: true, provider: 'openai', routing: 'fixed', frontier: null, models: { siteorigin: '', openai: model, anthropic: '', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'auto', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true, autoCompact: null }, developerMode: false };",
   '  window.bridge.settings = settings;',
@@ -240,6 +240,37 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
       .toEqual([['app.setSettings', { ai: { autoCompact: 80 } }]]);
     // The choice shows as saved.
     await expect.poll(() => eighty.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows a small window compacting at 80% while nothing is chosen, and saves Off or the share when chosen (#5306)', async () => {
+    const saved = async () =>
+      (await page.evaluate(() => (globalThis as unknown as Win).bridge.calls)).filter((c) => c[0] === 'app.setSettings');
+    await mount(messages, 'gpt-tiny');
+    await ring().click();
+    const popover = page.getByRole('dialog', { name: 'Context window' });
+    await expect.poll(() => popover.getByRole('radio', { name: '80%' }).getAttribute('aria-checked')).toBe('true');
+    expect(await popover.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('false');
+    // The share shown, chosen, is saved: another model keeps it.
+    await popover.getByRole('radio', { name: '80%' }).click();
+    await expect.poll(saved).toEqual([['app.setSettings', { ai: { autoCompact: 80 } }]]);
+    await popover.getByRole('radio', { name: 'Off' }).click();
+    await expect.poll(saved).toEqual([
+      ['app.setSettings', { ai: { autoCompact: 80 } }],
+      ['app.setSettings', { ai: { autoCompact: 'off' } }]
+    ]);
+    await expect.poll(() => popover.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows a large window off while nothing is chosen, and saves Off when it is chosen', async () => {
+    await mount(messages);
+    await ring().click();
+    const popover = page.getByRole('dialog', { name: 'Context window' });
+    const off = popover.getByRole('radio', { name: 'Off' });
+    expect(await off.getAttribute('aria-checked')).toBe('true');
+    await off.click();
+    await expect
+      .poll(async () => (await page.evaluate(() => (globalThis as unknown as Win).bridge.calls)).filter((c) => c[0] === 'app.setSettings'))
+      .toEqual([['app.setSettings', { ai: { autoCompact: 'off' } }]]);
   });
 
   it('marks each compaction the conversation was saved with, after the message it took in last', async () => {

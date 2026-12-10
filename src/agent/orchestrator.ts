@@ -278,6 +278,7 @@ import {
 } from './budget';
 import { MAX_WEBSITE_INSPECTIONS } from './website-tools';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { autoCompactAt } from '@shared/context-usage';
 import {
   completenessNudge,
   describePage,
@@ -2112,7 +2113,8 @@ export class Orchestrator extends ConversationStore {
     // The share of the window past which the author's request compacts its conversation first (#4543), read before the
     // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
     // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
-    run.compactAt = run.delegation || session.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
+    run.compactAt =
+      run.delegation || session.readOnly || !this.deps.autoCompact ? 'off' : await this.deps.autoCompact().catch(() => null);
     // Routed (#3866): the tier that suited the request when it was admitted (#5169), and where a failing attempt may
     // hand it on. Its turn holds what that route needs.
     const route = run.routed ? (run.route ?? null) : null;
@@ -2849,8 +2851,9 @@ export class Orchestrator extends ConversationStore {
         // The domains a small model's set leaves out to keep its window, and endpoints and the shop for every model
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
-        case 'collections':
+          case 'collections':
         case 'section_blocks':
+        case 'advanced_styles':
           return !ask;
         // A guest never changes a component's design (checkEditBatch), so it is never offered the tool that makes one.
         case 'components':
@@ -2926,7 +2929,9 @@ export class Orchestrator extends ConversationStore {
       components: componentAsked,
       performance: performanceAsked,
       find_replace: contentAsked,
-      section_blocks: blockAsked
+      section_blocks: blockAsked,
+      // Only a small model's run lacks them, and it chooses its domains itself (smallRun): no words open them.
+      advanced_styles: false
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
@@ -3341,6 +3346,7 @@ export class Orchestrator extends ConversationStore {
                 ...(open('performance') ? { performanceRequest: true } : {}),
                 ...(open('find_replace') ? { contentRequest: true } : {}),
                 ...(open('section_blocks') ? { blockRequest: true } : {}),
+                ...(open('advanced_styles') ? { advancedStyleRequest: true } : {}),
                 // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
                 ...(open('shop') ? { shopRequest: true } : {}),
                 ...(endpointHost ? { endpoints: true } : {}),
@@ -6075,9 +6081,11 @@ export class Orchestrator extends ConversationStore {
         const caps = adCaps();
         // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
         // weighed once a run, on the first request as it would go out, against this model's window.
-        const threshold = run.compactAt;
-        if (threshold !== undefined) {
+        // Nothing chosen, a small window compacts at its default (#5306).
+        const setting = run.compactAt;
+        if (setting !== undefined) {
           run.compactAt = undefined;
+          const threshold = autoCompactAt(setting, caps.contextWindowTokens);
           if (threshold && caps.contextWindowTokens > 0)
             compactFirst(threshold, caps.contextWindowTokens, () =>
               estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)

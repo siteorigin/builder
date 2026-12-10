@@ -406,7 +406,7 @@ const settingsPatch = shape({
       sendOnEnter: opt(bool),
       setupAcknowledged: opt(bool),
       askToKeepChanges: opt(bool),
-      autoCompact: opt(nullable(oneOf(70, 80, 90))),
+      autoCompact: opt(nullable(oneOf(70, 80, 90, 'off'))),
       autoAltText: opt(nullable(shape({ provider: oneOf('siteorigin', 'openai', 'anthropic', 'local'), model: str, server: opt(str) }))),
       models: opt(shape({ siteorigin: opt(str), openai: opt(str), anthropic: opt(str), local: opt(str) })),
       local: opt(

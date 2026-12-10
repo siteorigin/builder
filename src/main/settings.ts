@@ -25,7 +25,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
-import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
+import { isAutoCompactSetting, type AutoCompactSetting } from '@shared/context-usage';
 import { autoAltRoute, sameRoute } from '@shared/auto-alt';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import {
@@ -190,7 +190,7 @@ let savedLanguage: EditorLanguage = 'system';
 /** Counts the changes that set a language, so a failed save goes back only when no later one has set it since. */
 let languageChanges = 0;
 /** The auto-compact share (#4543) as the settings file last had it, and a count of changes to it, as for the language. */
-let savedAutoCompact: AutoCompactThreshold | null = null;
+let savedAutoCompact: AutoCompactSetting = null;
 let autoCompactChanges = 0;
 /** The opt-in to automatic alt text as on disk (#4269): one whose save failed never sends a picture anywhere. */
 let savedAutoAltText: DescriberRoute | null = null;
@@ -257,8 +257,8 @@ export async function loadSettings(): Promise<SettingsFile> {
     // Routing that is not one of its values is the default; a frontier that is not a frontier provider is none (#3866).
     if (!isRouting(cache.settings.ai.routing)) cache.settings.ai.routing = DEFAULTS.settings.ai.routing;
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
-    // A share of the window that is not one Settings offers compacts nothing automatically (#4543).
-    if (!isAutoCompactThreshold(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
+    // A share of the window that is not one Settings offers is no choice: a small window compacts at its default (#5306).
+    if (!isAutoCompactSetting(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
     // An opt-in that names no model Builder knows is off (#4269).
     cache.settings.ai.autoAltText = autoAltRoute(cache.settings.ai.autoAltText);
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
@@ -389,7 +389,7 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);
     take(raw.ai, ai, 'askToKeepChanges', bool);
-    take(raw.ai, ai, 'autoCompact', (v) => v === null || isAutoCompactThreshold(v));
+    take(raw.ai, ai, 'autoCompact', isAutoCompactSetting);
     // Off (null), or on for the model it names (#4269): one that names none Builder knows is left out.
     if (Object.hasOwn(raw.ai, 'autoAltText') && (raw.ai.autoAltText === null || autoAltRoute(raw.ai.autoAltText)))
       ai.autoAltText = raw.ai.autoAltText === null ? null : autoAltRoute(raw.ai.autoAltText);

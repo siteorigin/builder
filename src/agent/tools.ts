@@ -2715,11 +2715,18 @@ function runTools(opts: {
   blockRequest?: boolean;
   /** The request asks about a shop. Its sections are also offered when the site already has a store. */
   shopRequest?: boolean;
+  /**
+   * The run opened advanced_styles (#5306): a small model's selection style tool takes every style property and value
+   * shape, not the core ones alone.
+   */
+  advancedStyleRequest?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused =
     !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
   const offerShop = !focused || !!opts.shopRequest || !!state.site.shopify;
+  // A small model's selection style tool keeps to the core properties until the run asks for the rest (#5306).
+  const compactStyles = focused && !opts.advancedStyleRequest;
   // A small model's question reads a source only when it asks about one.
   if (opts.ask)
     return {
@@ -2845,7 +2852,7 @@ function runTools(opts: {
   // may update and then change with the tools it has.
   const update = (reach: UpdateReach) => themeUpdateTools(state, reach);
   if (selection) {
-    const micro = selectionTools(state, selection);
+    const micro = selectionTools(state, selection, { compact: compactStyles });
     // A part of a placement never changes its component; a small model's selection tools change the selected placement alone.
     const whole = opts.selectionPart === undefined ? wholeSelection(state, selection) : !opts.selectionPart;
     const mine = (ownOnly: boolean) =>
@@ -2975,7 +2982,9 @@ function runTools(opts: {
   // do (styling every card of a selected one, say).
   const kept =
     focused && opts.widened
-      ? (selectionTools(state, opts.widened, { widened: true }) ?? []).filter((t) => t.name === 'style_selected_element')
+      ? (selectionTools(state, opts.widened, { widened: true, compact: compactStyles }) ?? []).filter(
+          (t) => t.name === 'style_selected_element'
+        )
       : [];
   // A small model's page tool changes top-level sections alone: it may update only what it can then change.
   // A whole-site run asked for a component (its components group open) or for Svelte can also write it in code, in

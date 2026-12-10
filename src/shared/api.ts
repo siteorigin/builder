@@ -161,7 +161,7 @@ import type { FamilyTypography } from './font-features';
 import type { Recipient, TurnModel } from './turn-model';
 import type { ServiceCheck } from './siteorigin-ai';
 import type { Compaction, EarlierSummary } from './earlier-summary';
-import type { AutoCompactThreshold } from './context-usage';
+import type { AutoCompactSetting } from './context-usage';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
 import type { Cursor, ElementTarget, LiveHistoryState, Participant, Presence, Spotlight } from './live/messages';
@@ -318,9 +318,10 @@ export interface AppSettings {
     askToKeepChanges: boolean;
     /**
      * The share of the context window, in percent, at which sending a message compacts the conversation first (#4543),
-     * as Compact conversation does. Null: only when the author asks.
+     * as Compact conversation does. 'off': only when the author asks. Null, nothing chosen: a window of SMALL_WINDOW_TOKENS
+     * or less compacts at SMALL_WINDOW_AUTO_COMPACT, a larger one only when asked (autoCompactAt, #5306).
      */
-    autoCompact: AutoCompactThreshold | null;
+    autoCompact: AutoCompactSetting;
     /**
      * Write suggested alt text for every image added to the library from now on (#4269): the model the author turned it
      * on for, which alone is sent their small copies. Absent or null: off, the default.

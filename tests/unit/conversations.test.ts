@@ -24,6 +24,7 @@ import { mentionToken, plainMentions } from '@shared/chat-mentions';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
+import { SMALL_WINDOW_TOKENS } from '@shared/context-usage';
 import { ProjectSession } from '../../src/main/project/session';
 import { activityHint, activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
 
@@ -309,13 +310,15 @@ class Adapter implements AgentModelAdapter {
   /** Every request the model was sent, in order. */
   seen: CanonicalModelRequest[] = [];
   private gates: Array<() => void> = [];
+  /** The model's context window. */
+  window = 100000;
   capabilities() {
     return {
       toolCalling: 'native' as const,
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
+      contextWindowTokens: this.window,
       maxOutputTokens: 32000
     };
   }
@@ -359,7 +362,7 @@ async function setup() {
   const adapter = new Adapter();
   const events: AiEvent[] = [];
   /** The share of the window at which a request compacts its conversation first, as Settings has it (#4543). */
-  const settings = { autoCompact: null as number | null };
+  const settings = { autoCompact: null as number | 'off' | null };
   const make = () =>
     new Orchestrator({
       session: () => session,
@@ -1340,6 +1343,28 @@ describe('compacting a conversation (#4543)', () => {
     await env.ask('Third');
     expect(env.stored(id).compactions).toHaveLength(1);
     expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
+  });
+
+  it('a small window compacts at its default while nothing is chosen in Settings, and never once it is turned off (#5306)', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    // A large window: nothing chosen leaves it alone.
+    env.adapter.seen = [];
+    await env.ask('First follow-up');
+    expect(env.stored(id).compactions).toBeUndefined();
+    // A window of 16K or less: turned off, it is still left alone.
+    env.adapter.window = SMALL_WINDOW_TOKENS;
+    env.settings.autoCompact = 'off';
+    await env.ask('Second follow-up');
+    expect(env.stored(id).compactions).toBeUndefined();
+    // Nothing chosen, it compacts past SMALL_WINDOW_AUTO_COMPACT before the request goes.
+    env.settings.autoCompact = null;
+    env.adapter.seen = [];
+    await env.ask('Third follow-up');
+    expect(env.stored(id).compactions).toHaveLength(1);
+    expect(said(env.adapter.seen[0])[0]).toContain('Summary of the earlier conversation');
   });
 
   it('a question in a project open read-only, which keeps no change to its conversations, compacts nothing', async () => {

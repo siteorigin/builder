@@ -1457,6 +1457,8 @@ export function Chat() {
       (toSelection && !!scope.additionalSelections) ||
       (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection))));
   const pageOnly = !askMode && !wide && chosen === 'page' && !component && !scope.post && !scope.template;
+  /** Without the page tools, and no question, component, post or layout: one selected element the small tools cover. */
+  const smallSelection = !pageTools && !askMode && !component && !scope.post && !scope.template;
   const headroom =
     localModel && !asking && settings
       ? headroomWarning({
@@ -1467,7 +1469,8 @@ export function Chat() {
           reportedWindow,
           toolMode: settings.ai.local.toolMode,
           pageTools,
-          pageOnly
+          pageOnly,
+          selection: smallSelection
         })
       : null;
   // How full the next request leaves the model's context window (#4543): the ring at the composer's foot.
@@ -1478,6 +1481,7 @@ export function Chat() {
         pageTools,
         pageOnly,
         site: wide || chosen === 'site',
+        selection: smallSelection,
         history: meterReplay.words,
         draft: asking ? '' : draft
       })
@@ -5695,7 +5699,7 @@ export function Chat() {
                 }
                 onCompact={() => void compactConversation()}
                 autoCompact={settings?.ai.autoCompact ?? null}
-                onAutoCompact={(autoCompact: AutoCompactThreshold | null) =>
+                onAutoCompact={(autoCompact: AutoCompactThreshold | 'off') =>
                   void saveSettings({ ai: { autoCompact } }).catch((e: unknown) =>
                     toast(e instanceof Error && e.message ? e.message : 'Could not save the setting.', 'error')
                   )

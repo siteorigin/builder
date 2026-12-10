@@ -17264,6 +17264,72 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
   });
 });
 
+describe('the advanced style properties a small model asks for (#5306)', () => {
+  const SMALL = { contextWindowTokens: 8192 };
+  const style = (adapter: FakeAdapter, i: number) =>
+    adapter.requests[i].tools.find((t) => t.name === 'style_selected_element')?.parameters as
+      | { properties: { styles: { items: { properties: { property: { enum: string[] }; value: unknown } } } } }
+      | undefined;
+  const properties = (adapter: FakeAdapter, i: number) => style(adapter, i)!.properties.styles.items.properties.property.enum;
+  const menu = (adapter: FakeAdapter, i: number) =>
+    (
+      adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+        { groups: { items: { enum: string[] } } } | undefined
+    )?.groups.items.enum ?? [];
+  const resultOf = (adapter: FakeAdapter, callId: string) =>
+    JSON.parse(
+      (adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content
+    );
+  const hero = (session: ProjectSession) => {
+    const home = session.state.pages[session.state.site.homePageId];
+    return { pageId: home.id, nodeId: home.rootIds[0] };
+  };
+  const selected = (session: ProjectSession): Partial<ChatContext> => {
+    const { pageId, nodeId } = hero(session);
+    return { selection: { owner: { kind: 'page', id: pageId }, instancePath: [], nodeId }, selectionLabel: 'Hero' };
+  };
+
+  it('offers the core properties first, and every property and value shape once the model asks for advanced_styles', async () => {
+    let session!: ProjectSession;
+    const env = await setup(
+      [
+        () => [call('t', 'request_tools', { groups: ['advanced_styles'] })],
+        () => [
+          call('s', 'style_selected_element', {
+            scope: 'base',
+            styles: [{ property: 'filter', value: { layers: [{ kind: 'blur', amount: '4px' }] } }]
+          })
+        ],
+        () => finish('Blurred.')
+      ],
+      { capabilities: SMALL }
+    );
+    session = env.session;
+    await env.run('Floute légèrement cette section', selected(session));
+    // The first step: the core properties with plain values, and the group in the menu.
+    expect(properties(env.adapter, 0)).toEqual(expect.arrayContaining(['color', 'background', 'paddingBlock', 'fontSize', 'radius']));
+    for (const advanced of ['filter', 'transform', 'transition', 'backgroundImage', 'clipPath', 'mixBlendMode', 'textShadow'])
+      expect(properties(env.adapter, 0)).not.toContain(advanced);
+    expect(JSON.stringify(style(env.adapter, 0))).not.toContain('"layers"');
+    expect(menu(env.adapter, 0)).toContain('advanced_styles');
+    // Opened, the next step's style tool takes every property and value shape, and the menu no longer offers the group.
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['advanced_styles'], tools: ['style_selected_element'] });
+    expect(properties(env.adapter, 1)).toEqual(expect.arrayContaining(['filter', 'transform', 'transition', 'backgroundImage']));
+    expect(JSON.stringify(style(env.adapter, 1))).toContain('"layers"');
+    expect(menu(env.adapter, 1)).not.toContain('advanced_styles');
+    expect(resultOf(env.adapter, 's')).toMatchObject({ ok: true });
+    const { pageId, nodeId } = hero(session);
+    expect(JSON.stringify(session.state.pages[pageId].nodes[nodeId])).toContain('"blur"');
+  });
+
+  it('gives a larger model every property from the first step, with no group to ask for', async () => {
+    const env = await setup([() => finish('OK.')]);
+    await env.run('Make this section a little darker', selected(env.session));
+    expect(properties(env.adapter, 0)).toEqual(expect.arrayContaining(['filter', 'transform', 'transition', 'backgroundImage']));
+    expect(menu(env.adapter, 0)).not.toContain('advanced_styles');
+  });
+});
+
 describe("the site motion style and each section's entrance (#3499)", () => {
   const editorContext = (req: { items: unknown[] }) =>
     JSON.parse(
