@@ -280,6 +280,19 @@ function CardPlaces({
  * The selection Create component… would act on from this tab (#4160), or null: one layer of what is open (never several
  * selected together), as createComponentTarget and its locks allow, and not while a theme component's preview covers it.
  */
+// A heading with its source under it grows a line when the source wraps in a narrow sidebar (#5241): the list keeps
+// room for the whole of it, so a card or the catalogue scrolled to lands under it rather than behind it.
+function keepHeadRoom(head: HTMLDivElement | null) {
+  const body = head?.closest<HTMLElement>('.cmp-body');
+  if (!head || !body || typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(() => body.style.setProperty('--cmp-head-room', `${head.offsetHeight}px`));
+  ro.observe(head);
+  return () => {
+    ro.disconnect();
+    body.style.removeProperty('--cmp-head-room');
+  };
+}
+
 function selectionTarget(s: State) {
   const ref = s.selection;
   const owner = currentOwner(s);
@@ -1114,7 +1127,7 @@ export function ComponentsPanel() {
     const shown = g.id === 'own' && !g.rows.length ? null : g.rows.length === g.total ? `${g.total}` : `${g.rows.length} of ${g.total}`;
     return (
       <section key={g.id} className="cmp-group" data-group={g.id} aria-labelledby={`cmp-group-${g.id}`}>
-        <div className="cmp-group-head">
+        <div className="cmp-group-head" ref={sub ? keepHeadRoom : undefined}>
           <div className="cmp-group-bar">
             <h4 id={`cmp-group-${g.id}`}>
               <span className="cmp-group-label">{g.label}</span>

@@ -91,13 +91,14 @@
     font-weight: 400;
   }
   /* Room at the top for a group's heading, which stays there (two lines at most), and its fade: a row scrolled to by
-     the keyboard lands under them, never behind them (WCAG 2.4.11). */
+     the keyboard lands under them, never behind them (WCAG 2.4.11). The theme's heading measures itself
+     (--cmp-head-room), since its source line wraps to two in a narrow sidebar (#5241). */
   .cmp-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 0 10px 16px;
-    scroll-padding-top: 64px;
+    scroll-padding-top: max(64px, calc(var(--cmp-head-room, 0px) + 8px));
   }
   .cmp-group + .cmp-group {
     margin-top: 6px;

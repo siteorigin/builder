@@ -301,7 +301,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await source.locator('strong').waitFor();
     // Each part's box: whether it is clipped (its content wider than it), and where it sits.
     const measure = () =>
-      source.evaluate((el) => {
+      source.evaluate((el: HTMLElement) => {
         const box = (sel: string) => {
           const node = el.querySelector<HTMLElement>(sel)!;
           const r = node.getBoundingClientRect();
@@ -334,6 +334,16 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(narrow.act.left).toBeGreaterThanOrEqual(narrow.source.left);
     expect(narrow.act.right).toBeLessThanOrEqual(narrow.source.right);
     expect(narrow.act.top).toBeGreaterThanOrEqual(narrow.name.top + 8);
+    // At the end of its own line, where it sat beside the name.
+    expect(narrow.source.right - narrow.act.right).toBeLessThan(16);
+    // The list keeps room for the taller heading, so the catalogue's jump lands under it rather than behind it.
+    const head = await themeGroup()
+      .locator('.cmp-group-head')
+      .evaluate((el: HTMLElement) => el.offsetHeight);
+    expect(head).toBeGreaterThan(64);
+    await expect
+      .poll(() => page.locator('.cmp-body').evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).scrollPaddingTop)))
+      .toBeGreaterThanOrEqual(head + 8);
   });
 
   it('shows each category’s matches under a plain heading while a search narrows the list, and finds by the theme’s name', async () => {
