@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -18,6 +19,7 @@ import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
+import { setDraft } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -149,9 +151,22 @@ export function EntryTable({
   const tableRef = useRef<HTMLDivElement>(null);
   /** The cell keyboard focus last sat on: its row (HEAD for the headings) and column (0 the way in). */
   const [active, setActive] = useState<{ row: string; col: number }>(() => ({ row: initial ?? rows[0]?.id ?? HEAD, col: OPEN }));
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [editing, setEditingState] = useState<Editing | null>(null);
   const editingRef = useRef(editing);
-  editingRef.current = editing;
+  /**
+   * The table's open draft (lib/pending), while a cell holds a value it has not saved: changed from what it opened
+   * with, or refused. Saving the project (Cmd+S) and leaving it settle it as they do any field: the blur saves it, and
+   * one still open (refused, or changed meanwhile by someone else) is said as not saved, Close Project asking first.
+   */
+  const draftKey = `entry-table:${useId()}`;
+  /** Change the cell being edited, marking the draft with it, at once: a settle checks drafts right after a save lands. */
+  const setEditing = (next: Editing | null) => {
+    editingRef.current = next;
+    setEditingState(next);
+    const open = !!next && (next.value !== next.initial || !!next.error);
+    setDraft(draftKey, open, open ? (next.error ?? 'A table cell you changed has not been saved.') : undefined);
+  };
+  useEffect(() => () => void setDraft(draftKey, false), [draftKey]);
   const tokens = useRef(0);
   const live = useRef(true);
   useEffect(() => () => void (live.current = false), []);
@@ -308,13 +323,14 @@ export function EntryTable({
       );
       if (!live.current || editingRef.current?.token !== ed.token) return;
       // Refused, its value kept to correct; changed meanwhile, saving again replaces what it holds now.
+      // Once told of a change meanwhile, a blur never replaces it, whatever is refused after: only Enter or Tab does.
       if (r.reason)
         return void setEditing({
           ...ed,
           busy: false,
           error: r.reason,
           from: r.conflict ? r.conflict.now : ed.from,
-          conflicted: !!r.conflict
+          conflicted: !!r.conflict || ed.conflicted
         });
     }
     setEditing(null);
@@ -427,7 +443,10 @@ export function EntryTable({
         if (editingRef.current?.token === ed.token && !editingRef.current.busy) void commit('none');
       }
     };
-    const set = (value: string) => setEditing((now) => (now && now.token === ed.token ? { ...now, value, error: undefined } : now));
+    const set = (value: string) => {
+      const now = editingRef.current;
+      if (now && now.token === ed.token) setEditing({ ...now, value, error: undefined });
+    };
     const keys = (e: ReactKeyboardEvent<HTMLElement>) => {
       if (isImeComposing(e)) return;
       if (e.key === 'Escape') {
@@ -453,7 +472,6 @@ export function EntryTable({
           onChange={(e) => {
             if (ed.busy) return;
             set(e.target.value);
-            editingRef.current = { ...ed, value: e.target.value };
             void commit('stay');
           }}
           onKeyDown={keys}

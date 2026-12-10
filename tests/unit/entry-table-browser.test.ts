@@ -34,6 +34,7 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
+  `import { draftCount } from ${src('renderer/src/lib/pending')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let root = null;',
@@ -60,7 +61,9 @@ const ENTRY = [
   // Changed elsewhere (a collaborator, an Undo): the project moves on without this table sending anything.
   '  change: (op) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [op]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
-  '  post: () => useStore.getState().post?.entryId ?? null',
+  '  post: () => useStore.getState().post?.entryId ?? null,',
+  // Edits typed and not saved, as Save and Close Project count them.
+  '  drafts: () => draftCount()',
   '};'
 ].join('\n');
 
@@ -293,10 +296,13 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
     expect(await batches()).toHaveLength(2);
     expect(await cell(ORDER[2], role).locator('input').inputValue()).toBe('Thrower');
+    // Save and Close Project count it as not saved.
+    expect(await so('drafts')).toBe(1);
     // Saved again, knowingly, it replaces it.
     await cell(ORDER[2], role).locator('input').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
+    expect(await so('drafts')).toBe(0);
     // Opened and left as it was, nothing is sent, whether by Enter or by leaving it.
     await cell(ORDER[4], role).focus();
     await page.keyboard.press('Enter');
@@ -347,6 +353,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await focused()).toEqual({ entry: ORDER[1], col: years, editor: true });
     expect(await batches()).toHaveLength(1);
     await page.keyboard.press('Escape');
+    await expect.poll(focused).toEqual({ entry: ORDER[1], col: years, editor: false });
     // A yes/no changes with Space at once.
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press(' ');
