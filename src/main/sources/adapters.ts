@@ -664,8 +664,8 @@ function directusFile(base: string, id: string, file: Record<string, unknown> = 
   const name = typeof file.filename_download === 'string' ? file.filename_download : undefined;
   return {
     ...file,
-    id: id.toLowerCase(),
-    url: under(base, `assets/${encodeURIComponent(id.toLowerCase())}`).href,
+    id,
+    url: under(base, `assets/${encodeURIComponent(id)}`).href,
     ...(name ? { filename: name } : {})
   };
 }
