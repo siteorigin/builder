@@ -54,8 +54,8 @@ export const consentStorageKey = (state: ProjectState): string => `so-consent:${
 /**
  * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
  * (nothing, for a site that does not ask); and what it adds at the start of every page's body: the head code's
- * <noscript> fallbacks with an image or frame in them (see headCodeByPlace), on a site that does not ask, as on one that
- * does they wait with the rest. Head code that does not pass its check, or an integration whose settings cannot be
+ * <noscript> fallbacks with an image or frame in them (see headCodeByPlace), on a site that does not ask: on one that
+ * does they are left out (see headCodeByConsent). Head code that does not pass its check, or an integration whose settings cannot be
  * used, is in none of them.
  */
 export function publishedHeadParts(site: SiteDoc): { now: string; waits: string; body: string } {
@@ -239,8 +239,6 @@ export function consentScript(key: string, policy: string, cookies: string, deni
 		const later = [];
 		for (const source of held ? [...held.content.children] : []) {
 			if (choice !== 'accept') return;
-			// A fallback for visitors without scripts is never theirs to load: this one has them.
-			if (source.localName === 'noscript') continue;
 			if (source.localName !== 'script') {
 				await after(source);
 				continue;

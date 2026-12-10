@@ -1996,7 +1996,7 @@ export interface SiteDoc {
   /**
    * The author's own markup for the <head> of every page of the published website (src/shared/site-code.ts): <meta>,
    * <link>, <script>, <style> and <noscript> elements, kept as typed (a <noscript> fallback with an image or frame goes
-   * at the start of the body). Never in the editor's preview. Absent: none.
+   * at the start of the body, and is left out while the site asks for consent). Never in the editor's preview. Absent: none.
    */
   headCode?: string;
   /** The author's own stylesheet, loaded after every other on every page, in the preview too. Absent: none. */

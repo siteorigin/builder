@@ -120,6 +120,10 @@ describe('head code', () => {
       ['<noscript/>', /does not close in HTML/],
       ['<noscript>Turn on JavaScript</noscript>', /Text cannot go in a <noscript>/],
       ['<noscript><div><img src="/p.gif"></div></noscript>', /<div> cannot go in a <noscript>/],
+      ['<noscript><img src="/p.gif"><div></div></noscript>', /<div> cannot go in a <noscript>/],
+      // Moved to the body, its styles would follow the head's own and win over them.
+      ['<noscript><style>body { color: white }</style><img src="/p.gif" alt=""></noscript>', /cannot also hold <meta>, <link> or <style>/],
+      ['<noscript><iframe src="/x"></iframe><meta name="a" content="b"></noscript>', /cannot also hold/],
       ['<noscript><script>track()</script></noscript>', /a <script> in it never would/],
       ['<noscript><noscript></noscript></noscript>', /another <noscript>/],
       ['<noscript><title>Mine</title></noscript>', /<title> cannot go in a <noscript>/],
@@ -218,6 +222,12 @@ describe('head code', () => {
     expect(headCodeWithoutComments('<style>/* <!-- x --> */</style>')).toBe('<style>/* <!-- x --> */</style>');
     const script = '<script>const text = `one\n\n\ntwo`;</script>';
     expect(headCodeWithoutComments(script)).toBe(script);
+    // A <noscript>'s comments go too, and nothing that only looks like one.
+    expect(headCodeWithoutComments('<noscript><!-- data-so-node --><img src="/p.gif"><!-- x --></noscript>')).toBe(
+      '<noscript><img src="/p.gif"></noscript>'
+    );
+    const lookalike = '<noscript><img alt="<!-- x -->" src="/p.gif"></noscript>\n<noscript><style>/* <!-- y --> */</style></noscript>';
+    expect(headCodeWithoutComments(lookalike)).toBe(lookalike);
     // A comment followed by more than a short run of space before its line ends still goes with its line.
     expect(headCodeWithoutComments(`<meta name="a" content="b">\n<!-- x -->${' '.repeat(80)}\n<meta name="c" content="d">`)).toBe(
       '<meta name="a" content="b">\n<meta name="c" content="d">'
@@ -638,15 +648,21 @@ describe('the website and the editor’s preview', () => {
     expect(html).toEqual([head, body]);
     expect(body).toContain('facebook.com/tr');
     expect(head).not.toContain('<noscript>');
-    // In the head, the fallbacks; in the body, before the skip link, the image and the frame.
+    // In the head, the snippet's script; in the body, just after the skip link, which a keyboard still reaches first,
+    // the image and the frame.
     expect(clean.indexOf(js(head))).toBeLessThan(clean.indexOf('</svelte:head>'));
-    expect(clean).toContain(`</svelte:head>\n\n{#if !dev}{@html ${js(body)}}{/if}\n<a class="so-skip-link"`);
+    expect(clean).toContain(`{text().skipLink}</a>\n{#if !dev}{@html ${js(body)}}{/if}\n`);
+    // A site whose head code is a fallback alone has nothing in the head, and still writes it under the production flag.
+    const alone = generateProject(run(fresh(), { type: 'site.update', headCode: GTM_FRAME })).get(LAYOUT)!;
+    expect(alone).toContain(`import { dev } from '$app/env';`);
+    expect(alone).toContain(`{#if !dev}{@html ${js(GTM_FRAME)}}{/if}`);
+    expect(() => compile(alone, { generate: 'client', filename: '+layout.svelte' })).not.toThrow();
     // The editor's preview has neither.
     expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain('facebook.com');
-    // A site that asks for consent holds them back with the rest: nothing goes in the body.
+    // A site that asks for consent leaves them out: a visitor without scripts cannot say yes.
     const asked = generateProject(run(s, { type: 'site.update', privacyConsent: true })).get(LAYOUT)!;
-    expect(asked).not.toContain('{@html ' + js(body));
-    expect(asked).toContain('</svelte:head>\n\n<a class="so-skip-link"');
+    expect(asked).not.toContain('facebook.com/tr');
+    expect(asked).not.toContain('googletagmanager.com/ns.html');
   });
 
   it('loads the custom CSS after every other stylesheet, in the website and the preview', () => {

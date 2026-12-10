@@ -77,7 +77,8 @@ const NOSCRIPT_ELEMENTS = new Set(['meta', 'link', 'style', 'img', 'iframe']);
 const BODY_FALLBACK = new Set(['img', 'iframe']);
 const VOID = new Set(['meta', 'link', 'img']);
 const ONLY_HEAD = 'Head code holds only <meta>, <link>, <script>, <style> and <noscript> elements, and comments.';
-const ONLY_NOSCRIPT = 'A <noscript> in head code holds only <meta>, <link>, <style>, <img> and <iframe> elements, and comments.';
+const ONLY_NOSCRIPT =
+  'A <noscript> in head code holds only <meta>, <link> and <style> elements, or only <img> and <iframe> elements, and comments.';
 
 /** Why an element other than the four cannot be in head markup. */
 function elementRefusal(name: string): string {
@@ -175,8 +176,8 @@ function decodedAttr(v: string): string {
 const LINE_END = /[\t ]*(?:\r?\n|$)/y;
 
 /**
- * Head markup as the website writes it: without its comments, which visitors never see, so none can be taken for
- * a marker Svelte's hydration looks for. Markup that does not pass its check is given back as it is.
+ * Head markup as the website writes it: without its comments, those in a <noscript> too, which visitors never see, so
+ * none can be taken for a marker Svelte's hydration looks for, or for the editor's own markup. Markup that does not pass its check is given back as it is.
  */
 export function headCodeWithoutComments(text: string): string {
   if (headCodeProblem(text)) return text;
@@ -192,8 +193,15 @@ export function headCodeWithoutComments(text: string): string {
       const alone = lineStart >= from && /^[\t ]*$/.test(text.slice(lineStart, i)) && after;
       out += text.slice(from, alone ? lineStart : i);
       i = from = alone ? end + after[0].length : end;
-    } else if (text[i] === '<' && /[a-zA-Z]/.test(text[i + 1] ?? '')) i = readElement(text, i).end;
-    else i++;
+    } else if (text[i] === '<' && /[a-zA-Z]/.test(text[i + 1] ?? '')) {
+      // A <noscript>'s comments go too.
+      const read = readElement(text, i);
+      for (const [start, end] of read.comments ?? []) {
+        out += text.slice(from, start);
+        from = end;
+      }
+      i = read.end;
+    } else i++;
   }
   return (out + text.slice(from)).trim();
 }
@@ -256,8 +264,8 @@ function elsewhere(href: string): boolean {
  * Builder does not know), links that connect to or fetch from another
  * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload),
  * stylesheets and style or font preloads from another server, which learns the visitor's IP address (see elsewhere),
- * any element with an event handler, and a <noscript> with an image or frame, or anything else that waits, in it, so a
- * visitor who says no sends nothing to another server through those.
+ * any element with an event handler, and a <noscript> with anything but <meta> in it, so a visitor who says no sends
+ * nothing to another server through those.
  * Verification <meta> tags, the website's own stylesheets and fonts, <style>, structured data (JSON, JSON-LD) and
  * import maps (which must stay where they are, before any module) load at once. What a stylesheet or <style> asks for
  * in turn (@import, url()) is not read.
@@ -273,9 +281,9 @@ function waitsForConsent(el: HeadElement): boolean {
     !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))
   )
     return true;
-  // A <noscript> loads what it holds only for a visitor without scripts, who cannot say yes: one with an image or a
-  // frame (a tracking pixel, wherever it points) or anything else that would wait is held, and so never loads.
-  if (name === 'noscript') return (el.inner ?? []).some((e) => BODY_FALLBACK.has(e.name) || waitsForConsent(e));
+  // A <noscript> loads what it holds only for a visitor without scripts, who cannot say yes: one with anything but
+  // <meta> in it (a tracking pixel wherever it points, or a stylesheet, whose @import and url() are not read) waits.
+  if (name === 'noscript') return (el.inner ?? []).some((e) => e.name !== 'meta');
   // Only structured data and import maps load at once: every other script waits, whatever its type (one spelt with a
   // character reference, text&sol;javascript, is read by the browser and not here; a web bundle fetches its source).
   if (name === 'script') return !DATA_TYPES.has(attr('type'));
@@ -316,7 +324,9 @@ export const CONSENT_SLOT_ATTR = 'data-so-consent-slot';
  * loads at once, and what waits for the visitor to accept (waitsForConsent), each in its order, an element a line.
  * Where a stylesheet or <style> waits, or a preload that may become one, an inert slot stays in what loads at once,
  * and the held element names it (CONSENT_SLOT_ATTR): the website puts it back before the slot, so the rules after it
- * still win. A <noscript> with an image or frame in it always waits (waitsForConsent), so none is left for the body.
+ * still win. A <noscript> that would wait is in neither: it loads only for a visitor without scripts, who cannot say
+ * yes, and a visitor who accepts runs the script beside it instead. One with an image or frame in it always would
+ * (waitsForConsent), so none is left for the body.
  * Markup that does not pass its check is used for neither.
  */
 export function headCodeByConsent(text: string): { now: string; waits: string } {
@@ -328,6 +338,7 @@ export function headCodeByConsent(text: string): { now: string; waits: string } 
   let slots = 0;
   for (const el of elements) {
     const markup = clean.slice(el.start, el.end);
+    if (el.name === 'noscript' && waitsForConsent(el)) continue;
     if (!waitsForConsent(el)) now.push(markup);
     else if (mayStyle(el)) {
       const tag = el.name.length + 1;
@@ -363,7 +374,7 @@ function readElement(
   src: string,
   i: number,
   allowed = HEAD_ELEMENTS
-): { end: number; name: string; raw: boolean; attrs: Map<string, string>; inner?: HeadElement[] } {
+): { end: number; name: string; raw: boolean; attrs: Map<string, string>; inner?: HeadElement[]; comments?: Array<[number, number]> } {
   const at = i;
   // HTML's tag name runs to white space, "/" or ">": "<meta.x>" is an element called "meta.x", which is no head's.
   TAG_NAME.lastIndex = i;
@@ -434,7 +445,14 @@ function readElement(
   close.lastIndex = i;
   const m = close.exec(src);
   if (!m) throw new Refusal(`This <${name}> is never closed with </${name}>.`, at);
-  const inner = name === 'noscript' ? readNoscript(src.slice(0, m.index), i) : undefined;
+  const comments: Array<[number, number]> = [];
+  const inner = name === 'noscript' ? readNoscript(src.slice(0, m.index), i, comments) : undefined;
+  // One that goes at the start of the body (headCodeByPlace) takes what it holds there, after the head's own styles.
+  if (inner?.some((e) => BODY_FALLBACK.has(e.name)) && inner.some((e) => !BODY_FALLBACK.has(e.name)))
+    throw new Refusal(
+      'A <noscript> with an <img> or <iframe> goes at the start of the page’s body, so it cannot also hold <meta>, <link> or <style>: put those in a <noscript> of their own.',
+      at
+    );
   const body = src.slice(i, m.index);
   if (name === 'iframe' && body.trim()) throw new Refusal('A frame in a <noscript> holds nothing: write <iframe src="…"></iframe>.', i);
   // In a script, "<!--" turns on HTML's old escaping, where a "</script>" may not end it after all.
@@ -443,19 +461,23 @@ function readElement(
   i = m.index + name.length + 2;
   while (i < src.length && WS.test(src[i])) i++;
   if (src[i] !== '>') throw new Refusal(`</${name}> holds nothing but its name.`, i);
-  return { end: i + 1, name, raw: name === 'script' || name === 'style', attrs, inner };
+  return { end: i + 1, name, raw: name === 'script' || name === 'style', attrs, inner, comments };
 }
 
 /**
- * Reads what a <noscript> holds, from `i` to the end of `src`, which stops at its end tag: white space, comments and
- * the elements a <noscript> may hold (NOSCRIPT_ELEMENTS), each closed before the end tag.
+ * Reads what a <noscript> holds, from `i` to the end of `src`, which stops at its end tag: white space, comments (where
+ * each is, from and to, goes in `comments`) and the elements a <noscript> may hold (NOSCRIPT_ELEMENTS), each closed
+ * before the end tag.
  */
-function readNoscript(src: string, i: number): HeadElement[] {
+function readNoscript(src: string, i: number, comments: Array<[number, number]>): HeadElement[] {
   const inner: HeadElement[] = [];
   while (i < src.length) {
     if (WS.test(src[i])) i++;
-    else if (src.startsWith('<!--', i)) i = readComment(src, i);
-    else if (src[i] === '<' && /[a-zA-Z]/.test(src[i + 1] ?? '')) {
+    else if (src.startsWith('<!--', i)) {
+      const end = readComment(src, i);
+      comments.push([i, end]);
+      i = end;
+    } else if (src[i] === '<' && /[a-zA-Z]/.test(src[i + 1] ?? '')) {
       const read = readElement(src, i, NOSCRIPT_ELEMENTS);
       inner.push({ name: read.name, attrs: read.attrs, start: i, end: read.end });
       i = read.end;

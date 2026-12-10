@@ -819,6 +819,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();`
     : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
+  // After the skip link, which stays the first thing a keyboard reaches.
   const fallbackTags = fallbacks ? `{#if !dev}{@html ${js(fallbacks)}}{/if}\n` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
   // A site selling from a Mock.shop demo store says so on every page of the website (#3218): its products are Shopify's
@@ -881,8 +882,8 @@ ${editing}</script>
 	<meta property="og:site_name" content={${siteNameJs}} />${feedTag}${noAi}${demoMeta}${publishedTags}
 </svelte:head>
 
-${fallbackTags}<a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
-${demoNote}${consentBanner}{#if showHeader}${selector ? `\n${LANGUAGE_SELECTOR_MARKUP}` : ''}
+<a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
+${fallbackTags}${demoNote}${consentBanner}{#if showHeader}${selector ? `\n${LANGUAGE_SELECTOR_MARKUP}` : ''}
 ${header}
 {/if}
 <main id="main">

@@ -1333,22 +1333,24 @@ describe('asking visitors for consent', () => {
     expect(headCodeByConsent(canonical)).toEqual({ now: canonical, waits: '' });
   });
 
-  it('holds back a <noscript> with an image or frame, or what else would wait, wherever it points, and loads the rest (#5208)', () => {
+  it('leaves out a <noscript> with more than <meta> in it, wherever it points, as a visitor without scripts cannot say yes (#5208)', () => {
     const pixel = '<noscript><img height="1" width="1" src="https://www.facebook.com/tr?id=1&ev=PageView&noscript=1"/></noscript>';
     // A pixel on the site's own server (a Matomo of its own) tracks as well as one elsewhere.
     const own = '<noscript><img src="/matomo.php?idsite=1&amp;rec=1" alt=""></noscript>';
     const frame = '<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC" height="0" width="0"></iframe></noscript>';
     const outside = '<noscript><link rel="stylesheet" href="https://cdn.example.net/no-js.css"></noscript>';
-    const styles = '<noscript><style>.needs-js { display: none }</style><link rel="stylesheet" href="/no-js.css"></noscript>';
+    // A stylesheet of the site's own can still @import one from elsewhere.
+    const styles = '<noscript><style>@import url(https://px.example.net/visit.css);</style></noscript>';
+    const later = '<noscript><meta name="a" content="b"><link rel="stylesheet" href="/no-js.css"></noscript>';
     const meta = '<noscript><meta name="x" content="y"></noscript>';
-    const { now, waits } = headCodeByConsent([VERIFY, GTM, pixel, own, frame, outside, styles, meta].join('\n'));
-    // None that may style the page keeps a slot: held, it never does.
-    expect(now.split('\n')).toEqual([VERIFY, styles, meta]);
-    expect(waits.split('\n')).toEqual([GTM, pixel, own, frame, outside]);
-    // Held in the template, so a site with nothing else that waits still asks, and nothing goes in the body.
+    const { now, waits } = headCodeByConsent([VERIFY, GTM, pixel, own, frame, outside, styles, later, meta].join('\n'));
+    expect(now.split('\n')).toEqual([VERIFY, meta]);
+    // Not even in the template, which nothing reads it from: a visitor who accepts runs the script beside it.
+    expect(waits).toBe(GTM);
+    // A site with nothing else that waits has nothing to ask about, and nothing goes in the body.
     const s = run(fresh(), { type: 'site.update', headCode: own, privacyConsent: true });
-    expect(publishedHeadParts(s.site)).toEqual({ now: '', waits: own, body: '' });
-    expect(showsConsent(s)).toBe(true);
+    expect(publishedHeadParts(s.site)).toEqual({ now: '', waits: '', body: '' });
+    expect(showsConsent(s)).toBe(false);
     // Not asked, it goes at the start of the body.
     expect(publishedHeadParts(run(s, { type: 'site.update', privacyConsent: false }).site)).toEqual({ now: '', waits: '', body: own });
   });

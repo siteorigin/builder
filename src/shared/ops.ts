@@ -2141,7 +2141,7 @@ export const OPERATION_SCHEMAS = {
       .max(HEAD_CODE_MAX)
       .optional()
       .describe(
-        'Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script>, <style> and <noscript> elements and comments, each closed. A <noscript> holds only <meta>, <link>, <style>, <img> and <iframe> elements; one with an <img> or <iframe> (a tracking snippet’s fallback) is written at the start of each page’s body. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'
+        'Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script>, <style> and <noscript> elements and comments, each closed. A <noscript> holds only <meta>, <link> and <style> elements, or only <img> and <iframe> elements (a tracking snippet’s fallback), which are written at the start of each page’s body; while the site asks for consent, every <noscript> with more than <meta> in it is left out. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'
       ),
     globalCss: z
       .string()

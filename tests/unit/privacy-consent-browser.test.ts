@@ -61,7 +61,7 @@ const GTAG = `(() => {
 
 /** The page: the website's own head, the published head and then the page's own description, as SvelteKit writes them. */
 const page = (head: string, body = '') =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}\n<meta name="description" content="Riverside"></head><body>${body}<a class="so-skip-link" href="#main">Skip</a>\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}\n<meta name="description" content="Riverside"></head><body><a class="so-skip-link" href="#main">Skip</a>${body}\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
 
 describe.skipIf(!browserInstalled)('the consent banner on the published website', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -748,7 +748,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(requests).toEqual([]);
     expect(await description()).toBe(1);
     await context.close();
-    // One who accepts runs the script, and never the fallbacks, which add nothing to the page.
+    // One who accepts runs the script, and never the fallbacks, which the page does not hold.
     requests = [];
     await open({ head: publishedHead(asked) });
     await tab.getByRole('button', { name: 'Accept' }).click();
