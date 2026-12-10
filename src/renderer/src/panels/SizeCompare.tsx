@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, X } from 'lucide-react';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { shownView } from '@shared/template-view';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { api, previewSize, setState, useStore } from '../store';
 import { Spinner } from '../components/ui';
@@ -39,7 +40,12 @@ export function SizeCompare({ width }: { width: number }) {
   const canvasWidth = useStore((s) => s.viewport);
   // The palette the canvas shows, on a site with a dark one (as Canvas's frameScheme).
   const scheme = useStore((s) => (s.previewScheme !== 'system' && hasDarkPalette(s.snapshot?.state.tokens) ? s.previewScheme : undefined));
-  const target = compareTarget(at, opening, url, reload);
+  // A collection's layout with no entry to show it on: the canvas keeps the page behind it, under its note, which is
+  // not the layout, so no size shows that page as if it were.
+  const noEntry = useStore(
+    (s) => !!s.templateMode && !!s.snapshot && shownView(s.snapshot.state, s.pageId, s.templateMode)?.route === null
+  );
+  const target = noEntry ? null : compareTarget(at, opening, url, reload);
   // The address the frames show: the first at once, each after it once a run of page changes settles.
   const [shown, setShown] = useState<Target | null>(target);
   const targetKey = target?.key ?? null;
@@ -86,6 +92,8 @@ export function SizeCompare({ width }: { width: number }) {
           <p className="size-compare-note">
             <Spinner decorative /> Starting the preview…
           </p>
+        ) : noEntry ? (
+          <p className="size-compare-note">This layout has no entry to show it on yet.</p>
         ) : (
           room.w > 0 &&
           cards.map((card) => (

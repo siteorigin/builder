@@ -283,6 +283,21 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await page.locator('.size-compare-note').innerText()).toMatch(/Starting the preview/);
   });
 
+  it('shows no page under a collection’s layout with no entry to show it on, and the page again after', async () => {
+    await open();
+    const snapshot = (await page.evaluate('window.get("snapshot")')) as { state: Record<string, unknown> };
+    const collections = { c1: { settings: { id: 'c1', name: 'Posts', template: { sections: [] } }, entries: {} } };
+    await set({
+      snapshot: { ...snapshot, state: { ...snapshot.state, collections } },
+      templateMode: { collectionId: 'c1', entryId: null }
+    });
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    expect(await page.locator('.size-compare-note').innerText()).toBe('This layout has no entry to show it on yet.');
+    await set({ templateMode: null });
+    await ready(3);
+    expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/`));
+  });
+
   it('scrolls a size’s page with the wheel over it, at the page’s scale, and shows a size on the canvas', async () => {
     await open();
     const tablet = page.locator('.size-compare-card[data-size="tablet"] .size-compare-page');
