@@ -912,13 +912,18 @@ function Artboard({
   /** The request it watched finished, and its page is shown again (or can't be): said once, never for one that didn't. */
   const finished = !working && !unfinished && made && ended && ended.runId === watched ? ended : null;
   /** Still being made, or made and its page not yet shown again: nothing to take from it or hand on yet. */
-  const busy = !!working || (!!updating && !unfinished);
+  /**
+   * An end that kept nothing (failed, stopped, not finished) has no new design to wait for: what it says, and its design
+   * to take, are there at once. One that kept work (partly done, kept for review) waits for its page like a finished one.
+   */
+  const keptNothing = !!unfinished && unfinished.status !== 'partial' && unfinished.status !== 'conflicted';
+  const busy = !!working || (!!updating && !keptNothing);
   return (
     <li
       className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
       style={{ width: cardWidth }}
       data-variation={board.key}
-      data-run={working ? (run?.status ?? undefined) : updating && !unfinished ? 'updating' : undefined}
+      data-run={working ? (run?.status ?? undefined) : updating && !keptNothing ? 'updating' : undefined}
       data-ended={unfinished?.status}
       data-state={missing ? 'missing' : alert ? 'problem' : showing ? 'ready' : 'loading'}
     >
@@ -1034,7 +1039,7 @@ function Artboard({
             }}
           />
         )}
-        {unfinished && (
+        {unfinished && !busy && (
           <Tooltip label={unfinished.summary ?? unfinished.why} skip={untruncated}>
             <p className="variations-ended">{unfinished.summary ?? unfinished.why}</p>
           </Tooltip>

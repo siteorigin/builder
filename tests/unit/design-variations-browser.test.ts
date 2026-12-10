@@ -931,6 +931,10 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await tellRun('r2', 'c_root', 'running');
     await expect.poll(() => root.getAttribute('data-run')).toBe('running');
     await endRun('r1', 'c_coastal', 'partial', 'Only the colors were changed: the request stopped at its limit.');
+    // It kept work: until its new page shows, it is updating, with nothing to take from it yet.
+    await expect.poll(() => coastal.getAttribute('data-run')).toBe('updating');
+    expect(await coastal.getByRole('button', { name: 'Use “Coastal” on the canvas' }).count()).toBe(0);
+    expect(await coastal.locator('.variations-ended').count()).toBe(0);
     await tellRun('r2', 'c_root', 'no-changes');
     await page.evaluate(
       `window.__emit('ai:event', { runId: 'r2', conversationId: 'c_root', kind: 'message', message: { id: 'm_r2', role: 'assistant', text: '', time: '2026-12-10T00:00:00.000Z', runId: 'r2', result: { status: 'no-changes', summary: 'This request is not finished: nothing was changed.', changes: [], validation: [], canUndo: false, incomplete: true } } })`
@@ -949,6 +953,12 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await answerNext('c_coastal', 'k5');
     await answerNext('c_root', 'k0');
     await expect.poll(() => coastal.locator('iframe').getAttribute('src')).toContain('/k5/');
+    // Shown, it says what it did and can be taken.
+    await expect
+      .poll(() => coastal.locator('.variations-ended').textContent())
+      .toBe('Only the colors were changed: the request stopped at its limit.');
+    expect(await coastal.getAttribute('data-run')).toBeNull();
+    expect(await coastal.getByRole('button', { name: 'Use “Coastal” on the canvas' }).isVisible()).toBe(true);
     expect(await page.locator('.variations-status').allTextContents()).not.toContainEqual(expect.stringContaining('has finished'));
   });
 
