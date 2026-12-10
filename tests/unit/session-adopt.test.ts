@@ -4,7 +4,7 @@
  * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -332,7 +332,7 @@ describe('adopting a design variation (#5177)', () => {
     const refusal = {
       ok: false,
       message:
-        'What was picked from “Shore” can’t be applied: the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder has “siteorigin/components/PROJ.CARD-AB12C”, which differs from it only in capital letters: a disk that doesn’t tell capitals apart would save it there instead. Rename or remove “siteorigin/components/PROJ.CARD-AB12C” first.'
+        'What was picked from “Shore” can’t be applied: the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder has “siteorigin/components/PROJ.CARD-AB12C”, which a disk that doesn’t tell capitals apart takes for the same name, so it would be saved there instead. Rename or remove “siteorigin/components/PROJ.CARD-AB12C” first.'
     };
     const r = await review(s, 'c_c');
     expect(await s.checkVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
@@ -456,6 +456,13 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.link-ab12c/component.json'])).toBe(
       'the site would save “siteorigin/components/proj.link-ab12c/component.json”, and “siteorigin/components/proj.link-ab12c” in the project folder is a link to somewhere else, where it would land instead. Remove the link first.'
     );
+    // So does a link at the file itself (which Windows makes only for an administrator).
+    if (process.platform !== 'win32') {
+      symlinkSync(join(dir, 'siteorigin/pages/PG_HOME.json'), join(dir, 'siteorigin/pages/pg_linked.json'));
+      expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_linked.json'])).toMatch(
+        /“siteorigin\/pages\/pg_linked\.json” in the project folder is a link/
+      );
+    }
     // Folders and files spelled as they are, or not there yet, are fine.
     expect(
       caseOnlyOnDisk(dir, [
@@ -477,6 +484,24 @@ describe('what a variation applied must not leave broken (#5177)', () => {
       'the site would save “siteorigin/pages/pg_new.json”, and the project folder’s “.” can’t be read to make sure no file or folder there has its name in other capitals.'
     );
   });
+
+  // Windows and whoever runs as root list a folder without the permission to.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'takes a folder on the way it may not list as one that may hold any name',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+      dirs.push(dir);
+      mkdirSync(join(dir, 'siteorigin/components'), { recursive: true });
+      chmodSync(join(dir, 'siteorigin/components'), 0o311);
+      try {
+        expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.card-ab12c/component.json'])).toBe(
+          'the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder’s “siteorigin/components” can’t be read to make sure no file or folder there has its name in other capitals.'
+        );
+      } finally {
+        chmodSync(join(dir, 'siteorigin/components'), 0o755);
+      }
+    }
+  );
 
   it('finds a file a save would write or remove that differs from another only in capital letters', () => {
     const s = structuredClone(createStarterState('blank', 'Coast', false));

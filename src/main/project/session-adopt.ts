@@ -33,7 +33,7 @@ import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
-import { readdirSync, type Dirent } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateToDocs } from './documents';
 import { foldName } from './snapshot-inventory';
@@ -287,11 +287,11 @@ type Docs = { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, st
  * would not open again. So would a link on its way, which takes it to another folder. Null when there is none.
  */
 export function caseOnlyOnDisk(dir: string, written: Iterable<string>): string | null {
-  const listed = new Map<string, Dirent[] | null | 'unread'>();
+  const listed = new Map<string, string[] | null | 'unread'>();
   const names = (folder: string) => {
     if (!listed.has(folder))
       try {
-        listed.set(folder, readdirSync(join(dir, folder), { withFileTypes: true }));
+        listed.set(folder, readdirSync(join(dir, folder)));
       } catch (e) {
         // Only a folder that isn't there is taken as empty: one that can't be read may hold anything.
         listed.set(folder, isMissing(e) ? null : 'unread');
@@ -307,16 +307,23 @@ export function caseOnlyOnDisk(dir: string, written: Iterable<string>): string |
       if (there === 'unread')
         return `the site would save “${path}”, and the project folder’s “${at || '.'}” can’t be read to make sure no file or folder there has its name in other capitals.`;
       // As the disk compares names: `ſ` (a long s) is `s` there too.
-      const other = there.find((e) => e.name !== part && foldName(e.name) === foldName(part));
+      const other = there.find((n) => n !== part && foldName(n) === foldName(part));
       if (other !== undefined) {
-        const found = at ? `${at}/${other.name}` : other.name;
-        return `the site would save “${path}”, and the project folder has “${found}”, which differs from it only in capital letters: a disk that doesn’t tell capitals apart would save it there instead. Rename or remove “${found}” first.`;
+        const found = at ? `${at}/${other}` : other;
+        return `the site would save “${path}”, and the project folder has “${found}”, which a disk that doesn’t tell capitals apart takes for the same name, so it would be saved there instead. Rename or remove “${found}” first.`;
       }
-      const same = there.find((e) => e.name === part);
-      if (!same) break;
+      if (!there.includes(part)) break;
       at = at ? `${at}/${part}` : part;
-      // A link on the way would take it to another folder, where the project would find it under the wrong name.
-      if (same.isSymbolicLink())
+      // A link on the way would take it to another folder, where the project would find it under the wrong name. Only
+      // the entry on the way is looked at, as itself: a folder another program keeps (OneDrive's) is no link.
+      let link: boolean;
+      try {
+        link = lstatSync(join(dir, at)).isSymbolicLink();
+      } catch (e) {
+        if (isMissing(e)) break;
+        return `the site would save “${path}”, and the project folder’s “${at}” can’t be read to make sure it isn’t a link to somewhere else.`;
+      }
+      if (link)
         return `the site would save “${path}”, and “${at}” in the project folder is a link to somewhere else, where it would land instead. Remove the link first.`;
     }
   }
