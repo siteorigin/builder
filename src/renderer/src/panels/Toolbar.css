@@ -137,7 +137,7 @@
     container: chrome-start / inline-size;
     flex: 1 1 0;
   }
-  @container chrome-start (max-width: 328px) {
+  @container chrome-start (max-width: 328px) or ((max-width: 345px) and style(--page-glyph: 17px)) {
     .toolbar-page .page {
       max-width: 128px;
     }
@@ -163,7 +163,7 @@
     width: auto;
   }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs {
-    min-width: 150px;
+    min-width: calc(150px + var(--page-glyph, 0px));
   }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project .site {
     min-width: 40px;
@@ -174,7 +174,7 @@
   /* Narrower still (macOS at its smallest window with Preview colors or Notes in the bar) there is no room for both
      names: the Project menu steps out, beside a state that needs the author a little sooner. The page stays, and the
      App menu carries the project's actions under its name meanwhile (Toolbar.tsx). */
-  @container chrome-start (max-width: 344px) {
+  @container chrome-start (max-width: 344px) or ((max-width: 361px) and style(--page-glyph: 17px)) {
     /* Only here may it shorten its words, keeping its glyph, a few letters and its chevron. Wider, it never needs to,
        and a shrinkable label can lose its last letter to rounding. */
     .save-slot:has(.save-state:is(.ask, .wait, .error)) {
@@ -190,32 +190,39 @@
       text-overflow: ellipsis;
     }
     .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs {
-      min-width: 76px;
+      min-width: calc(76px + var(--page-glyph, 0px));
     }
     .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs > :is(.toolbar-project, .sep) {
       display: none;
     }
   }
   /* With the project's name out, the crumbs' floor is the page and chevron (padding 10, a 4px gap, the page's 48, the
-     chevron's 14). These rules name the group so they outrank the crumbs' own floors further down. */
-  @container chrome-start (max-width: 258px) {
+     chevron's 14), and the page's glyph. These rules name the group so they outrank the crumbs' own floors further
+     down, a working copy's included. */
+  @container chrome-start (max-width: 258px) or ((max-width: 275px) and style(--page-glyph: 17px)) {
     .toolbar-group .toolbar-crumbs,
+    .toolbar-group .toolbar-crumbs:has(.brand),
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: 76px;
+      min-width: calc(76px + var(--page-glyph, 0px));
     }
     .toolbar-crumbs > :is(.toolbar-project, .sep) {
       display: none;
     }
   }
   /* The tightest column (a guest's long session controls at the smallest window): a quiet status keeps its glyph alone,
-     its words in its tooltip and the live announcement, and the page may shorten past its usual floor. */
-  @container chrome-start (max-width: 166px) {
+     its words in its tooltip and the live announcement, and the page may shorten past its usual floor. Its glyph adds
+     only what the column has beyond the 94px the crumbs' 60, the 6px gap and the status's 28px glyph take, so in the
+     narrowest column a window draws (92px: Linux's fonts at the 1100px window with Preview colors in the bar) the
+     status stays off the centre group (#2650), and from 111px the glyph has all its room. */
+  @container chrome-start (max-width: 166px) or ((max-width: 183px) and style(--page-glyph: 17px)) {
     .toolbar-group .toolbar-crumbs,
+    .toolbar-group .toolbar-crumbs:has(.brand),
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: 60px;
+      min-width: calc(60px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
     }
-    .toolbar-page .page {
-      min-width: 32px;
+    /* Naming the group outranks the page's own floor further down, so the page and chevron fit the crumbs' floor. */
+    .toolbar-group .toolbar-page .page {
+      min-width: calc(32px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
     }
     .save-state:is(.saved, .pending) .save-text {
       display: none;
@@ -383,13 +390,19 @@
   /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
      their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),
      the separator's 10, and the Page menu (padding 10, the page's 48, a 4px gap and its 14px chevron), so a short page
-     name ("⌂ Home", "⌂ About") stays whole in any of the systems' fonts, and nothing in them is drawn over the status
-     beside them. */
+     name ("Home", "About") stays whole in any of the systems' fonts, and nothing in them is drawn over the status
+     beside them. A glyph before the page's name (the house, a layout's or an entry's) adds its 13px and gap to the
+     page's floor, to every crumbs floor and to every chrome-start width the start column steps down at, so it never
+     takes the name's room and each step keeps the room it has without one (#5223). Set on the column itself, so its
+     container queries can read it. */
+  .toolbar-group:has(.toolbar-crumbs .page > svg) {
+    --page-glyph: 17px;
+  }
   .toolbar-crumbs {
     display: flex;
     align-items: center;
     flex: 0 1000 auto;
-    min-width: 158px;
+    min-width: calc(158px + var(--page-glyph, 0px));
     max-width: 380px;
     height: 28px;
     font-size: 13px;
@@ -435,6 +448,13 @@
     height: 7px;
     background: var(--accent);
     box-shadow: 0 0 0 1.5px var(--panel);
+  }
+  /* The Project menu's 12px chevron starts 8px down its 28px rail, so the dot and its ring end above it (#5223). */
+  .toolbar-project .version-reminder {
+    top: 1px;
+  }
+  .toolbar-project .version-reminder.due {
+    top: -1px;
   }
   /* The mark's face is pale in both appearances: the pending dot takes its ink there. */
   .toolbar-mark .version-reminder {
@@ -509,7 +529,7 @@
   .toolbar-project:has(.split):has(.brand) {
     min-width: 172px;
   }
-  @container chrome-start (max-width: 328px) {
+  @container chrome-start (max-width: 328px) or ((max-width: 345px) and style(--page-glyph: 17px)) {
     .toolbar-project:has(.brand) {
       min-width: 72px;
     }
@@ -556,17 +576,40 @@
   /* A working copy's Project menu carries the site's name too, and the crumbs' floor makes room for it (and its gap)
      until the narrow column lets it go. */
   .toolbar-crumbs:has(.brand) {
-    min-width: 210px;
+    min-width: calc(210px + var(--page-glyph, 0px));
   }
   .toolbar-crumbs:has(.split):has(.brand) {
-    min-width: 258px;
+    min-width: calc(258px + var(--page-glyph, 0px));
   }
-  @container chrome-start (max-width: 328px) {
+  @container chrome-start (max-width: 328px) or ((max-width: 345px) and style(--page-glyph: 17px)) {
     .toolbar-crumbs:has(.brand) {
-      min-width: 158px;
+      min-width: calc(158px + var(--page-glyph, 0px));
     }
     .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: 190px;
+      min-width: calc(190px + var(--page-glyph, 0px));
+    }
+  }
+  /* A split name is the widest Project menu: beside Saved its floors need a little more column than the steps above
+     give them (with room for the systems' wider fonts), so its site's name and then the menu itself step out sooner
+     rather than run the status out of the column (#5223). */
+  @container chrome-start (max-width: 340px) or ((max-width: 357px) and style(--page-glyph: 17px)) {
+    .toolbar-project:has(.split) .brand {
+      display: none;
+    }
+    .toolbar-project:has(.split):has(.brand) {
+      min-width: 104px;
+    }
+    .toolbar-crumbs:has(.split):has(.brand) {
+      min-width: calc(190px + var(--page-glyph, 0px));
+    }
+  }
+  @container chrome-start (max-width: 272px) or ((max-width: 289px) and style(--page-glyph: 17px)) {
+    /* Without the group's name, so the tightest column's floor still outranks it. */
+    .toolbar-crumbs:has(.split):has(.brand) {
+      min-width: calc(76px + var(--page-glyph, 0px));
+    }
+    .toolbar-crumbs:has(.split):has(.brand) > :is(.toolbar-project, .sep) {
+      display: none;
     }
   }
   .toolbar-crumbs .sep {
@@ -582,7 +625,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-width: 48px;
+    min-width: calc(48px + var(--page-glyph, 0px));
     max-width: 200px;
     flex: 0 1 auto;
     color: var(--text);

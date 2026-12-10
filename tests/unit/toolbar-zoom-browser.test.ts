@@ -623,6 +623,146 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.context().close();
   });
 
+  it.each([
+    ['a project', {}],
+    // A working copy names its site too, and the copy's name gives up its middle (#4145), so its floors are wider.
+    ['a working copy', { snapshot: snapshot([], { ...state, manifest: { ...state.manifest, workingCopyName: 'Spring refresh' } }) }]
+  ])('never shortens the page name as the window widens, and keeps "⌂ Home" whole beside Saved, in %s (#5223)', async (_, patch) => {
+    const page = await open('darwin', 1440);
+    await page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+    // The page's own name, as wide as it is drawn and whether it is cut short, with the room the crumbs and status have.
+    const read = () =>
+      page.evaluate<{
+        group: { left: number; right: number };
+        status: { left: number; right: number };
+        shown: number;
+        clipped: boolean;
+        glyph: boolean;
+        project: boolean;
+        text: string;
+      }>(`(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+        const name = document.querySelector('.toolbar-page .page .ellipsis');
+        return {
+          group: box(document.querySelector('.toolbar-group')),
+          status: box(document.querySelector('.save-state')),
+          shown: name.getBoundingClientRect().width,
+          clipped: name.scrollWidth > name.clientWidth,
+          glyph: !!document.querySelector('.toolbar-page .page > svg'),
+          project: document.querySelector('.toolbar-project').getClientRects().length > 0,
+          text: document.querySelector('.save-state').textContent
+        };
+      })()`);
+    const problems: string[] = [];
+    const seen = { hidden: false, shown: false };
+    let last: { width: number; shown: number } | null = null;
+    // Every 2px from the narrowest the editor zooms to up to a wide window, so each container query is crossed.
+    for (let width = 531; width <= 1440; width += 2) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      const m = await read();
+      expect(m.glyph).toBe(true);
+      expect(m.text).toContain('Saved');
+      const group = m.group.right - m.group.left;
+      seen[m.project ? 'shown' : 'hidden'] = true;
+      // Only the tightest column (a guest's long session controls, #1342; 166px, and the glyph's 17px) may shorten the
+      // page past its usual floor.
+      if (m.clipped && group > 183) problems.push(`${width}px (group ${Math.round(group)}): Home is cut short`);
+      if (last && m.shown < last.shown - 0.5)
+        problems.push(`${width}px: the page name is ${Math.round(m.shown)}px, shorter than ${Math.round(last.shown)}px at ${last.width}px`);
+      // The crumbs' floors never push the status out of the column they share.
+      if (m.status.right > m.group.right + 0.5)
+        problems.push(
+          `${width}px (group ${Math.round(group)}): Saved runs ${Math.round(m.status.right - m.group.right)}px past its column`
+        );
+      last = { width, shown: m.shown };
+    }
+    await page.context().close();
+    // The sweep crossed the step where the Project menu comes back.
+    expect(seen).toEqual({ hidden: true, shown: true });
+    expect(problems).toEqual([]);
+  });
+
+  it.each([
+    ['a project', {}],
+    ['a working copy', { snapshot: snapshot([], { ...state, manifest: { ...state.manifest, workingCopyName: 'Spring refresh' } }) }]
+  ])('keeps the page’s chevron off Saved and Saved in its column at every start column width, in %s (#5223)', async (_, patch) => {
+    const page = await open('darwin', 1440);
+    await page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+    // The column pinned to each width in turn, from the narrowest a window draws it (92px: Linux's fonts at the 1100px
+    // window with Preview colors in the bar, #2650) up, so every step and both sides of it are drawn.
+    const problems = await page.evaluate<string[]>(`(() => {
+      const group = document.querySelector('.toolbar-group');
+      const crumbs = document.querySelector('.toolbar-crumbs');
+      const pageName = document.querySelector('.toolbar-page .page');
+      const name = document.querySelector('.toolbar-page .page .ellipsis');
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const problems = [];
+      for (let w = 92; w <= 400; w++) {
+        group.style.flex = '0 0 ' + w + 'px';
+        const g = group.getBoundingClientRect();
+        const chev = document.querySelector('.toolbar-page .chev').getBoundingClientRect();
+        const status = document.querySelector('.save-state').getBoundingClientRect();
+        if (Math.round(g.width) !== w) problems.push(w + 'px: the column is ' + g.width + 'px');
+        if (chev.right > status.left + 0.5) problems.push(w + 'px: the page chevron runs ' + Math.round(chev.right - status.left) + 'px into the status');
+        // From 94px the crumbs' tightest floor (60px), the gap and the status's glyph fit the column. Narrower, nothing
+        // can, and the status runs past it by no more than the shortfall.
+        if (status.right > g.right + Math.max(0, 94 - w) + 0.5)
+          problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
+        // In the tightest column (to 183px with the glyph) the glyph takes the room beyond those 94px, up to its 17px,
+        // on the page's floor and the crumbs' alike, so the name gets every pixel the column can spare.
+        if (w <= 183) {
+          const glyph = Math.min(17, Math.max(0, w - 94));
+          const floors = [parseFloat(getComputedStyle(crumbs).minWidth), parseFloat(getComputedStyle(pageName).minWidth)];
+          if (Math.abs(floors[0] - (60 + glyph)) > 0.5 || Math.abs(floors[1] - (32 + glyph)) > 0.5)
+            problems.push(w + 'px: the floors are ' + floors.join(' and ') + 'px, not ' + (60 + glyph) + ' and ' + (32 + glyph) + 'px');
+        } else if (name.scrollWidth > name.clientWidth || text.getBoundingClientRect().width > name.getBoundingClientRect().width + 0.5)
+          // Above it, Home is never cut short.
+          problems.push(w + 'px: Home is cut short');
+      }
+      return problems;
+    })()`);
+    await page.context().close();
+    expect(problems).toEqual([]);
+  });
+
+  it('draws the Project menu’s version reminder clear of its chevron (#5223)', async () => {
+    const page = await open('darwin', 1440);
+    const problems: string[] = [];
+    for (const [tier, edits] of [
+      ['pending', 1],
+      ['due', 50]
+    ] as const) {
+      await page.evaluate((n) => {
+        const g = globalThis as unknown as { set: (p: unknown) => void; get: (k: string) => Record<string, unknown> };
+        g.set({ snapshot: { ...g.get('snapshot'), unversioned: { since: new Date().toISOString(), edits: n } } });
+      }, edits);
+      await page.setViewportSize({ width: 1440, height: 700 });
+      await page.locator(`.toolbar-project .version-reminder.${tier}`).waitFor();
+      for (const width of [1440, 1120, 1000]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        // A narrow window lets the Project menu go, and the App mark carries the dot instead.
+        if (!(await page.locator('.toolbar-project').isVisible())) continue;
+        const dot = (await page.locator('.toolbar-project .version-reminder').boundingBox())!;
+        const chev = (await page.locator('.toolbar-project .chev').boundingBox())!;
+        const rect = (b: { x: number; y: number; width: number; height: number }, name: string): Rect => ({
+          name,
+          left: b.x,
+          right: b.x + b.width,
+          top: b.y,
+          bottom: b.y + b.height
+        });
+        // Its 1.5px ring in the bar's colour is drawn too, and would cut into the chevron as much as the dot.
+        const ring = { x: dot.x - 1.5, y: dot.y - 1.5, width: dot.width + 3, height: dot.height + 3 };
+        if (overlaps(rect(ring, 'dot'), rect(chev, 'chev'))) problems.push(`${width}px ${tier}: the dot is drawn over the chevron`);
+      }
+    }
+    await page.context().close();
+    expect(problems).toEqual([]);
+  });
+
   it('stays one 52px row at the 1100px minimum window and wider', async () => {
     const page = await open('darwin', 1100);
     for (const width of [1100, 1280, 1440]) {
