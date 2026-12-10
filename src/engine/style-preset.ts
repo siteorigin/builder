@@ -270,6 +270,9 @@ function resolvedValues(state: ProjectState, scheme: 'light' | 'dark'): Map<stri
   return out;
 }
 
+/** The most links still refused that the joint pass tries together (see applyStylePreset). */
+const JOINT_MAX = 24;
+
 function refuse(message: string): never {
   throw new EngineError('INVALID_ARGUMENT', message);
 }
@@ -532,7 +535,9 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     });
     return why === null ? null : { failed, loop };
   };
+  // Each round tries the whole group, so a large one is left as refused: the review runs as the author picks.
   let links = pending.filter((e) => e.loose);
+  if (links.length > JOINT_MAX) links = [];
   while (links.length > 1) {
     const out = together(links);
     if (!out) {

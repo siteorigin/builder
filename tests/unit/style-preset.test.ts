@@ -320,6 +320,26 @@ describe('applying saved styles', () => {
     const withDark: PresetStyles = { ...both, colorSchemeMode: 'system', darkOverrides: { 'color.inverse': { token: 'color.brand' } } };
     const darkPlan = previewStylePreset(darkLoop, withDark);
     expect(darkPlan.skipped.map((x) => `${x.scheme ?? 'light'}:${x.id}`)).toEqual(['dark:color.inverse']);
+    // Past the joint pass's limit, links refused alone stay refused: the pair among many is left out with the rest.
+    const crowd = (n: number) => {
+      const styles: PresetStyles = { ...both, custom: [], colorSchemeMode: 'system', darkOverrides: {} };
+      for (let i = 0; i < n; i++) {
+        // Each dark link loops through its style's own light link.
+        styles.custom.push({
+          id: `color.custom-back-${i}`,
+          label: `Back ${i}`,
+          group: 'color',
+          value: { token: `color.custom-loop-${i}` }
+        });
+        styles.custom.push({ id: `color.custom-loop-${i}`, label: `Loop ${i}`, group: 'color', value: '#111111' });
+        styles.darkOverrides![`color.custom-loop-${i}`] = { token: `color.custom-back-${i}` };
+      }
+      return previewStylePreset(b, styles)
+        .skipped.filter((x) => !x.scheme)
+        .map((x) => x.id);
+    };
+    expect(crowd(22)).toEqual([]);
+    expect(crowd(23).sort()).toEqual(['color.accent', 'color.brand']);
     const darkAfter = apply(darkLoop, withDark).state;
     expect(darkAfter.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
     expect(darkAfter.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
