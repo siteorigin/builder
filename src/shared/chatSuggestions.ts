@@ -12,13 +12,14 @@ import type {
 import type { SeoFinding } from '@shared/seo';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
-import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
+import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
 import { unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { listPropFor, refLabel, resolveRef } from '@shared/model';
+import { contentModeOn } from '@shared/content-mode';
 
 /**
  * The starters offered in an empty AI conversation. Each is chosen from what the project holds right now (the page
@@ -85,6 +86,11 @@ interface Content {
   /** Pieces of copy: a text, a button label, a string or rich text property, a list item's field. */
   units: number;
   chars: number;
+  /**
+   * Of those, the pieces Content mode lets a change rewrite (#5244): words written on the page or in the shared header
+   * and footer, and a placement's own text properties. Not copy written into a design, nor a value taken from elsewhere.
+   */
+  editable: number;
   images: ImageSlot[];
 }
 
@@ -129,9 +135,10 @@ function describedImages(def: ComponentDefinition | undefined): Set<string> {
  * where the component is placed, and its images are edited there too. Bound values count as copy in `top`.
  */
 function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top = true): Content {
-  const out: Content = { units: 0, chars: 0, images: [] };
+  const out: Content = { units: 0, chars: 0, editable: 0, images: [] };
   const seen = new Set<string>();
-  const copy = (v: unknown) => {
+  // `writable`: Content mode would let a change rewrite it where it is (pipeline/content-mode.ts).
+  const copy = (v: unknown, writable = top) => {
     if (isBinding(v)) {
       if (top) out.units++;
       return;
@@ -140,6 +147,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
     if (text) {
       out.units++;
       out.chars += text.length;
+      if (writable) out.editable++;
     }
   };
   const field = (schema: PropSchema, v: unknown, key: string, described: Set<string>) => {
@@ -153,7 +161,8 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
           Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords)
         )
       ];
-      copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
+      // A table is changed as a whole, which Content mode keeps for the design.
+      copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '), false);
     } else if (schema.type === 'image') {
       const slot = slotOf(state, v, described.has(key));
       if (slot) out.images.push(slot);
@@ -189,6 +198,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
         const inner = contentOf(state, def.tree, def.tree.rootIds, false);
         out.units += inner.units;
         out.chars += inner.chars;
+        out.editable += inner.editable;
       }
     }
     for (const list of childLists(n)) list.ids.forEach(visit);
@@ -232,29 +242,42 @@ function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
 }
 
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
-function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content): string | null {
+function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content, locked: boolean): string | null {
   const on = pageName(state, page);
   const undescribed = content.images.find((s) => s.asset && !s.decorative && !s.fallback && !s.alt.trim());
   if (undescribed?.asset) return `Write alt text for the ${quoted(undescribed.asset.name)} image on the ${on} page`;
   const library = imageAssets(state).sort(newestFirst);
   const unused = library.filter((a) => !(usage[a.id] > 0));
   // Only an empty image the page shows a placeholder for, as Project health counts them: a logo or a card's picture
-  // that is left out until it is chosen is not one to fill.
-  if (unfilledImages(state, page).length || emptyStepPicture(state, page)) {
+  // that is left out until it is chosen is not one to fill. In Content mode, only one the page itself holds: an empty
+  // image drawn by a design is the design's.
+  if (
+    (unfilledImages(state, page).length || emptyStepPicture(state, page)) &&
+    (!locked || content.images.some((s) => !s.asset && !s.decorative && !s.fallback))
+  ) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
     return library.length
       ? `Fill the empty image on the ${on} page with one of my images`
       : `Suggest what kind of photo suits the empty image on the ${on} page`;
   }
+  // Placing a new image adds it to the page, and moving one rearranges it: Content mode keeps both for the design.
+  if (locked) return null;
   if (unused[0]) return `Place the ${quoted(unused[0].name)} image on the ${on} page, where it fits best`;
   const placed = content.images.flatMap((s) => (s.asset && !s.decorative ? [s.asset] : [])).sort(newestFirst)[0];
   return placed ? `Improve the placement and alt text of the ${quoted(placed.name)} image on the ${on} page` : null;
 }
 
-/** The one starter about the page's own copy. */
-function contentStarter(state: ProjectState, page: PageDoc, content: Content): string {
+/**
+ * The one starter about the page's own copy. In Content mode, only copy a change may rewrite: no sections are added to
+ * an empty page, and a page whose words are all the design's has none to offer.
+ */
+function contentStarter(state: ProjectState, page: PageDoc, content: Content, locked: boolean): string | null {
   const on = pageName(state, page);
+  if (locked) {
+    if (!content.editable) return null;
+    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Make the opening of the ${on} page warmer and more confident`;
+  }
   // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
   // the copy is pasted under.
   if (!page.rootIds.length) return `Start the ${on} page with the copy I paste below`;
@@ -263,8 +286,15 @@ function contentStarter(state: ProjectState, page: PageDoc, content: Content): s
 }
 
 /** What to do on a page that is not the one being edited, marked as such so it cannot be taken for the open page. */
-function otherPageStarter(state: ProjectState, page: PageDoc): string {
+function otherPageStarter(state: ProjectState, page: PageDoc, locked: boolean): string | null {
   const on = pageName(state, page);
+  if (locked) {
+    const content = pageContent(state, page);
+    if (!content.editable) return null;
+    return isSparse(content)
+      ? `On another page, ${on}: tighten its wording`
+      : `On another page, ${on}: make the opening shorter and easier to scan`;
+  }
   if (!page.rootIds.length) return `On another page, ${on}: add an introduction and the sections it needs`;
   if (isSparse(pageContent(state, page))) return `On another page, ${on}: build out its content, it is mostly empty`;
   return `On another page, ${on}: make the opening shorter and easier to scan`;
@@ -446,7 +476,12 @@ const IDENTITY_CODES = new Set(['SEO_ENTITY_IDENTITY_MISSING', 'SEO_ENTITY_SAME_
  * for AI agents, then an audit of anything else the AI can fix. A page is named only once it has copy of its own: an
  * empty page has nothing to describe yet, and a site with no copy anywhere has nothing to set up for search yet.
  */
-function seoStarter(state: ProjectState, findings: readonly SeoFinding[], page: PageDoc | undefined): ChatSuggestion | null {
+function seoStarter(
+  state: ProjectState,
+  findings: readonly SeoFinding[],
+  page: PageDoc | undefined,
+  locked = contentModeOn(state)
+): ChatSuggestion | null {
   const copy = new Map<string, boolean>();
   const hasCopy = (p: PageDoc | undefined): p is PageDoc => {
     if (!p) return false;
@@ -476,6 +511,8 @@ function seoStarter(state: ProjectState, findings: readonly SeoFinding[], page: 
         ? `Write the missing ${fieldWords(others, true)} for the site’s pages`
         : `Improve the ${fieldWords(others, true)} the audit flags on the site’s pages`
     };
+  // Content mode lets through a page's own search details, never the site's settings the rest are fixed in.
+  if (locked) return null;
   // Who runs the site is the author's to say, so the AI asks for it rather than making it up.
   const identity = findings.some((f) => IDENTITY_CODES.has(f.code));
   if (identity && state.site.pageOrder.some((id) => hasCopy(own(state.pages, id))))
@@ -533,7 +570,12 @@ function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphN
   return def?.componentId === `shell.${shell}` || def?.provenance?.componentId === `shell.${shell}`;
 }
 
-function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggestion[] | null {
+/**
+ * The starters for a selection. In Content mode (`locked`), only what it lets a change do to that element: rewrite its
+ * words, change its picture and alt text, retarget its link, where the page (or the shared header or footer) holds
+ * them. Empty when there is nothing of that kind, rather than the page's starters, since the message still goes to it.
+ */
+function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: boolean): ChatSuggestion[] | null {
   const { state } = input;
   let r: ReturnType<typeof resolveRef>;
   try {
@@ -547,6 +589,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   // change is its look, as for an element selected inside a component, so its starters are about that, named as the
   // scope chip names it, not the page's starters behind it.
   if (!n && r.def && ref.partId && Object.hasOwn(r.def.parts, ref.partId)) {
+    if (locked) return [];
     const part = `the ${label} in ${r.def.name}`;
     return [`Make ${part} stand out more`, `Improve the spacing around ${part} on phones`].map((text) => ({ kind: 'selection', text }));
   }
@@ -558,10 +601,23 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   const the = whole ? `the site ${shell}` : `the ${label}`;
   const where = whole ? '' : shell ? ` in the site ${shell}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
   const out: string[] = [];
+  // Whether Content mode lets a change rewrite this value where the selection is: the page's or the shared header or
+  // footer's own, or a placement's property the element shows. A design's own copy, or one taken from elsewhere, is not.
+  const placed = ref.owner.kind !== 'component';
+  const writable = (v: unknown): boolean =>
+    !locked ||
+    (placed &&
+      (isBinding(v)
+        ? ref.instancePath.length === 1 && ('$prop' in v || '$item' in v) && resolved(r, ref, v).known
+        : !ref.instancePath.length));
 
+  if (locked && !placed) return [];
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
-    if (t.known && !plainOf(t.value).trim()) out.push(`Write the text for ${the}${where}`, `Suggest three ways to write ${the}${where}`);
+    if (!writable(n.text)) {
+      // Words that are the design's, or come from elsewhere: nothing here for Content mode to rewrite.
+    } else if (t.known && !plainOf(t.value).trim())
+      out.push(`Write the text for ${the}${where}`, `Suggest three ways to write ${the}${where}`);
     else
       out.push(
         `Make ${the}${where} warmer and more confident`,
@@ -575,11 +631,14 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
     const other = state.site.pageOrder
       .map((id) => own(state.pages, id))
       .find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
-    if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
-    else if (target && (target.type === 'none' || !target.target) && other)
-      out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
-    out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`);
+    if (writable(n.label)) {
+      if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
+      else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
+        out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
+      out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`);
+    }
   } else if (n.kind === 'image') {
+    if (!writable(n.image)) return [];
     const v = resolved(r, ref, n.image);
     const slot = v.known ? slotOf(state, v.value) : null;
     const others = imageAssets(state).filter((a) => a.id !== slot?.asset?.id);
@@ -590,10 +649,16 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
       if (others.length) out.push(`Find a better image for ${the}${where} from my images`);
     }
   } else if (n.kind === 'icon') {
-    out.push(`Choose a better icon for ${the}${where}`);
+    // An icon is part of the design.
+    if (!locked) out.push(`Choose a better icon for ${the}${where}`);
   } else if (n.kind === 'instance' || n.kind === 'element' || n.kind === 'repeat') {
     const holds = contentOf(state, r.tree ?? { rootIds: [], nodes: {} }, [n.id]);
-    if (!holds.units) out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
+    // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
+    if (locked) {
+      if (holds.editable && !ref.instancePath.length)
+        out.push(`Rewrite the text in ${the}${where} to sound warmer`, `Make the text in ${the}${where} shorter and easier to scan`);
+    } else if (!holds.units)
+      out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
     else
       out.push(
         `Make ${the}${where} more polished and easier to scan`,
@@ -601,8 +666,8 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
         `Suggest a better layout for ${the}${where}`
       );
   }
-  // Something is always worth asking about a selected element.
-  if (!out.length) out.push(`Suggest a better layout for ${the}${where}`);
+  // Something is always worth asking about a selected element, outside Content mode.
+  if (!out.length && !locked) out.push(`Suggest a better layout for ${the}${where}`);
   return out.slice(0, 3).map((text) => ({ kind: 'selection', text }));
 }
 
@@ -628,8 +693,10 @@ export function chatSuggestions(input: SuggestionInput): ChatSuggestion[] {
 
 function suggest(input: SuggestionInput): ChatSuggestion[] {
   const { state, context } = input;
+  // Content mode protects the design (#5244): only what it lets a change do is offered.
+  const locked = contentModeOn(state);
   // A selection that is no longer in the project has nothing to start from, so the page's starters stand in for it.
-  const picked = context.selection && input.selection ? selectionStarters(input, input.selection) : null;
+  const picked = context.selection && input.selection ? selectionStarters(input, input.selection, locked) : null;
   if (picked) return picked;
   const home = own(state.pages, state.site.homePageId);
   // Where a message goes without a selection: the page being viewed, or Home when the page is left out of it.
@@ -637,24 +704,38 @@ function suggest(input: SuggestionInput): ChatSuggestion[] {
   const out: ChatSuggestion[] = [];
   if (page) {
     const content = pageContent(state, page);
-    const image = imageStarter(state, input.assetUsage, page, content);
+    const image = imageStarter(state, input.assetUsage, page, content, locked);
     if (image) out.push({ kind: 'page', text: image });
-    out.push({ kind: 'page', text: contentStarter(state, page, content) });
+    const copy = contentStarter(state, page, content, locked);
+    if (copy) out.push({ kind: 'page', text: copy });
     // Another page only when the open page is in play: with it left out, nothing says which page "this" is.
     if (context.page) {
       const others = state.site.pageOrder.map((id) => own(state.pages, id)).filter((p): p is PageDoc => !!p && p.id !== page.id);
       const other = others.find((p) => p.id !== state.site.homePageId) ?? others[0];
-      if (other) out.push({ kind: 'cross-page', text: otherPageStarter(state, other) });
+      const text = other ? otherPageStarter(state, other, locked) : null;
+      if (text) out.push({ kind: 'cross-page', text });
     }
   }
-  const create = createPageStarter(state);
+  // A new page is part of how the site is arranged, which Content mode protects.
+  const create = locked ? null : createPageStarter(state);
   if (create) out.push({ kind: 'create-page', text: create });
   // Second, so it shows beside the page's own first starter, of the three the chat shows.
-  const seo = input.seoFindings ? seoStarter(state, input.seoFindings, page) : null;
+  const seo = input.seoFindings ? seoStarter(state, input.seoFindings, page, locked) : null;
   if (seo) out.splice(Math.min(1, out.length), 0, seo);
-  // A small site with little to point at still gets something to try that does not depend on any page.
-  if (out.length < 3) out.push({ kind: 'site', text: 'Make the brand color a deep navy blue across the whole site' });
+  // A small site with little to point at still gets something to try that does not depend on any page. In Content
+  // mode that is a new post in a collection written here, since the brand's colors are the design's.
+  if (out.length < 3) {
+    const text = locked ? entryStarter(state) : 'Make the brand color a deep navy blue across the whole site';
+    if (text) out.push({ kind: 'site', text });
+  }
   return out;
+}
+
+/** A new entry for the first collection whose entries are written here, not synced from a source elsewhere. */
+function entryStarter(state: ProjectState): string | null {
+  const c = Object.values(state.collections ?? {}).find((x) => x?.settings && !isSyncedCollection(x.settings));
+  if (!c) return null;
+  return `Draft a new ${entryNounLower(c)} for ${quoted(c.settings.name?.trim() || c.settings.id)} and ask me what it should cover`;
 }
 
 // ---------------------------------------------------------------------------
@@ -723,6 +804,9 @@ export function workspaceStarters(input: WorkspaceStarterInput): ChatSuggestion[
 function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
   const { state, scope, ask } = input;
   const kind: WorkspaceSuggestionKind = ask ? 'ask' : 'workspace';
+  // Content mode protects the design (#5244): a layout, a component and a collection's own search details are part of
+  // it, so a change asked for there has nothing to start from. Questions change nothing, and stay.
+  const locked = !ask && contentModeOn(state);
   if (scope.post) {
     const noun = input.entryNoun || 'post';
     const title = quoted(scope.post.title);
@@ -754,6 +838,7 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
   if (scope.template) {
     const layout = `${quoted(scope.template.name.trim() || 'Collection')} ${scope.template.archive ? 'index layout' : 'entry layout'}`;
     if (ask) return workspaceList([`Which fields does the ${layout} show?`, `How do I change what the ${layout} shows, and where?`], kind);
+    if (locked) return [];
     return workspaceList(
       scope.template.archive
         ? [`Add more space between the entries in the ${layout}`, `Make each entry’s title stand out more in the ${layout}`]
@@ -775,6 +860,7 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
         ],
         kind
       );
+    if (locked) return [];
     const code = own(state.components, scope.component.id)?.kind === 'code';
     // A code component's source changes only with Developer mode on: a starter it could not send is not offered.
     if (code)
@@ -803,6 +889,7 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
           ],
           kind
         );
+      if (locked) return [];
       // A synced collection's index and archives change at its source: what can still change is the rest of the site.
       const c = own(state.collections ?? {}, scope.seo.collectionId);
       if (isSyncedCollection(c?.settings)) return workspaceList([AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
@@ -830,7 +917,8 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
         kind
       );
     }
-    return workspaceList([seoStarter(state, findings, undefined)?.text, AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+    // In Content mode, the pages' own search details alone: an audit would reach the site's settings.
+    return workspaceList([seoStarter(state, findings, undefined, locked)?.text, locked ? null : AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
   }
   // The writer with no post open: nothing is in front to start from.
   if (scope.empty) return [];
