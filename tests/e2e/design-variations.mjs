@@ -2,8 +2,12 @@
 // compared side by side as live pages from each branch's head (#5172) on the one preview server, over the centre
 // between the sidebars with the chat open and usable beside them. The width, scroll and branch switches reach every
 // artboard; a follow-up sent from a branch's artboard updates that artboard live; Escape goes back to the single canvas.
+// Then (#5177) a branch's whole design is applied to the canvas and undone, and colours picked from one branch and a
+// section with its image from another are applied as a step each, every branch adopted from keeping its head.
 // A scripted model drives the app's real adapter and orchestrator.
 import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Session } from '../driver/session.ts';
 import { eventually, scratch, step } from './harness.mjs';
 
@@ -100,7 +104,9 @@ const box = async (locator) => {
 };
 
 try {
-  await session.start({ fixture: 'business-v1' });
+  const started = await session.start({ fixture: 'business-v1' });
+  const project = started.session.project;
+  assert.ok(project, 'the fixture’s folder');
   // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
   await page().locator('.rail-right [data-rail="ai"]').click();
 
@@ -231,6 +237,110 @@ try {
   await stage().waitFor({ state: 'detached' });
   await page().locator('.canvas-holder').waitFor();
   assert.equal(await page().locator('.canvas-holder').getAttribute('inert'), null, 'the canvas takes input again');
+
+  step('a branch’s whole design applies to the canvas, and one Undo takes it back');
+  /** Each conversation's branch head, as History has it on disk. */
+  const heads = () => {
+    const h = JSON.parse(readFileSync(join(project, '.siteorigin', 'history', 'history.json'), 'utf8'));
+    return Object.fromEntries(Object.entries(h.branches ?? {}).map(([id, b]) => [id, b.head]));
+  };
+  const snapshot = () => page().evaluate(() => window.builder.project.snapshot());
+  const canvasHas = async (hex) =>
+    JSON.stringify((await snapshot()).state.tokens)
+      .toLowerCase()
+      .includes(hex);
+  const undoFromToast = async () => {
+    await page().locator('.toast').getByRole('button', { name: 'Undo' }).last().click();
+  };
+  const use = async (id, item) => {
+    await card(id).locator('[data-variations-adopt]').click();
+    await page().getByRole('menu').getByRole('menuitem', { name: item }).click();
+  };
+  await toggle.click();
+  await stage().waitFor();
+  await eventually(async () => assert.equal(await readyCards(), 3), 90000);
+  assert.equal(await canvasHas(PLUM), true, 'Bold’s plum on the canvas');
+  // The branch on the canvas has nothing to take onto it.
+  assert.equal(await card(boldId).locator('[data-variations-adopt]').getAttribute('aria-disabled'), 'true');
+  const before = heads();
+  await use(coastalId, /Apply whole design/);
+  await page().getByRole('button', { name: 'Apply design' }).click();
+  await eventually(async () => assert.equal(await canvasHas(CORAL), true));
+  // The open conversation's branch moves to it, and its artboard with it; Coastal's and the first one's stay.
+  await eventually(async () => assert.equal(await styledWith(boldId, CORAL), true), 30000);
+  assert.equal(heads()[coastalId], before[coastalId]);
+  assert.equal(heads()[rootId], before[rootId]);
+  assert.notEqual(heads()[boldId], before[boldId]);
+  await page().screenshot({ path: `${SHOTS}/design-variations-applied.png` });
+  await undoFromToast();
+  await eventually(async () => assert.equal(await canvasHas(PLUM), true));
+  await eventually(async () => assert.equal(await styledWith(boldId, PLUM), true), 30000);
+  assert.equal(await canvasHas(CORAL), false);
+
+  step('colors picked from one branch and a section with its image from another apply as one step each, both branches kept');
+  // The first conversation's branch is given a section showing an image of its own, then the canvas goes back to Bold
+  // without it (its branch keeps the section).
+  await card(rootId).locator('[data-variations-chat]').click();
+  await eventually(async () => assert.equal(await stage().locator('.variations-card.on-canvas').getAttribute('data-variation'), rootId));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  mkdirSync(join(project, 'static', 'assets'), { recursive: true });
+  writeFileSync(join(project, 'static', 'assets', 'shore-5a6b7c8d.png'), png);
+  const home = (await snapshot()).state.site.homePageId;
+  const owner = { kind: 'page', id: home };
+  const shore = {
+    id: 'a_e2eshore',
+    name: 'Shore',
+    file: 'static/assets/shore-5a6b7c8d.png',
+    mime: 'image/png',
+    bytes: png.length,
+    width: 1,
+    height: 1,
+    hash: '5a6b7c8d',
+    kind: 'image',
+    createdAt: new Date().toISOString()
+  };
+  const made = await page().evaluate(
+    (ops) => window.builder.project.apply({ operations: ops }, { label: 'Shore section' }),
+    [
+      { type: 'asset.add', asset: shore },
+      { type: 'node.insert', owner, parentId: null, index: 0, newNodeId: 'n_e2eshore', componentId: 'layout.section' },
+      { type: 'node.insert', owner, parentId: 'n_e2eshore', slot: 'content', newNodeId: 'n_e2eshorepic', primitive: 'image' },
+      { type: 'node.setContent', owner, nodeId: 'n_e2eshorepic', field: 'image', value: { assetId: 'a_e2eshore', alt: 'The shore' } }
+    ]
+  );
+  assert.equal(made.ok, true, explain({ ok: made.ok, error: made.error ?? {} }));
+  await card(boldId).locator('[data-variations-chat]').click();
+  await eventually(async () => assert.equal(await stage().locator('.variations-card.on-canvas').getAttribute('data-variation'), boldId));
+  await page().evaluate(() => window.builder.project.undo());
+  await eventually(async () => assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined));
+  const kept = heads();
+
+  // Coastal's colors, every one of them.
+  await use(coastalId, /Choose changes/);
+  const dialog = page().getByTestId('adopt-variation');
+  await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+  await dialog.locator('[data-adopt-apply]').click();
+  await dialog.waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await canvasHas(CORAL), true));
+
+  // Then the first conversation's section alone: its image comes with it, and none of its colors.
+  await use(rootId, /Choose changes/);
+  await dialog.locator('[data-adopt-section="n_e2eshore"] input').check();
+  await page().screenshot({ path: `${SHOTS}/design-variations-choose.png` });
+  await dialog.locator('[data-adopt-apply]').click();
+  await dialog.waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal((await snapshot()).state.pages[home].rootIds[0], 'n_e2eshore'));
+  const after = (await snapshot()).state;
+  assert.equal(after.assets.assets.a_e2eshore?.file, shore.file, 'its image came with it');
+  assert.equal(await canvasHas(CORAL), true, 'Coastal’s colors stay');
+  assert.equal(heads()[coastalId], kept[coastalId], 'Coastal keeps its head');
+  assert.equal(heads()[rootId], kept[rootId], 'the first conversation keeps its head');
+  await eventually(async () => assert.equal(await styledWith(boldId, CORAL), true), 30000);
+  // One Undo takes back the section and its image, leaving the colors.
+  await undoFromToast();
+  await eventually(async () => assert.notEqual((await snapshot()).state.pages[home].rootIds[0], 'n_e2eshore'));
+  assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined);
+  assert.equal(await canvasHas(CORAL), true);
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');
