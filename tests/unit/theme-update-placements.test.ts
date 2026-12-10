@@ -197,7 +197,7 @@ describe('values bound to a collection (#5357)', () => {
           }
         }
       } as unknown as EditOperation,
-      { type: 'entry.create', collectionId: 'talks', entryId: 'en_one', title: 'One', draft: false, values: { level: 'h3' } },
+      { type: 'entry.create', collectionId: 'talks', entryId: 'en_first', title: 'One', draft: false, values: { level: 'h3' } },
       { type: 'node.insert', owner: home(s), componentId: 'layout.section' }
     );
     older(s, SECTION);
@@ -264,6 +264,7 @@ describe('values bound to a collection (#5357)', () => {
     const { state, updated } = updateAll(s);
     expect(updated).toEqual([SECTION]);
     expect(state.components[HERO]).toEqual(s.components[HERO]);
+    // Validation, which the save gate runs, finds nothing wrong.
     expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
   });
 });

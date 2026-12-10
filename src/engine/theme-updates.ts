@@ -274,8 +274,8 @@ function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: A
 
 /**
  * The filled slots of a placement that `was` shows and `next` would no longer show. A code version is judged only
- * with the code check's reading of it (`codeNames`, which the session gives a theme switch and update); one whose code cannot be
- * read holds back content it might hide.
+ * with the code check's reading of it (`codeNames`, which the session gives a theme switch and a theme update); one
+ * whose code cannot be read holds back content it might hide.
  */
 export function hiddenSlotContent(
   was: ComponentDefinition,
