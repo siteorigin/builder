@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElementNode, GraphNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { FOUNDATION_AUTHOR } from './fixtures/packs';
+import { makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
@@ -469,6 +471,34 @@ describe('inserting a pasted Webflow section', () => {
       expect(introducedDiagnostics(validateState(made.state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
       expect(outline(out.state.pages[owner.id].nodes, 'n_item')).toEqual(want);
     }
+  });
+
+  it('becomes a list item in a component’s slot that renders directly inside a list', () => {
+    const { state, owner } = homePage();
+    const def = {
+      ...FOUNDATION_AUTHOR.managed({
+        componentId: 'test.list-outlet',
+        name: 'List outlet',
+        category: 'content',
+        tags: [],
+        icon: 'sparkles',
+        description: '',
+        properties: {},
+        parts: {},
+        slots: { items: { label: 'Items' } },
+        build: (b) => b.el('root', 'ul', {}, [b.slot('items-slot', 'items')])
+      }),
+      owner: 'project' as const
+    };
+    state.components[def.id] = def;
+    const inst = makeInstance(def, {});
+    state.pages[owner.id].nodes[inst.id] = inst;
+    state.pages[owner.id].rootIds.push(inst.id);
+    const r = readWebflow(payload([el('l', 'List', ['i']), el('i', 'ListItem', ['t']), text('t', 'Nested')]));
+    if (!r.ok) throw new Error(r.error);
+    const out = applyOperations(state, webflowOps(state, { owner, parentId: inst.id, slot: 'items' }, r.blocks, 'n_slotted'));
+    expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+    expect(outline(out.state.pages[owner.id].nodes, 'n_slotted')).toEqual({ li: [{ ul: [{ li: ['p: Nested'] }] }] });
   });
 
   it('takes no more operations than it counted: exactly the limit for named, retagged headings on a page', () => {

@@ -14,7 +14,7 @@ import type { ProjectState, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
 import { insertOps, type InsertAt } from '@shared/insert-at';
 import { declaredTokens } from '@engine/tokens';
-import { treeFor } from '@shared/model';
+import { insertsInList } from '@engine/semantic-tags';
 
 /** What Designer's clipboard payload names itself. */
 export const WEBFLOW_TYPE = '@webflow/XscpData';
@@ -363,10 +363,8 @@ const HEADING_STYLE: Record<number, string> = { 1: 'text.h1', 3: 'text.h3', 4: '
 export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlock[], rootId: string = newId('n')): EditOperation[] {
   let root: WebflowBlock =
     blocks.length === 1 && blocks[0].kind === 'container' ? blocks[0] : { kind: 'container', primitive: 'stack', children: blocks };
-  // Put into a list, it is one of the list's items: itself, or an item holding it when it has a tag of its own.
-  const holder = at.parentId ? treeFor(state, at.owner)?.nodes : undefined;
-  const parent = holder && at.parentId && Object.hasOwn(holder, at.parentId) ? holder[at.parentId] : undefined;
-  if (parent?.kind === 'element' && (parent.tag === 'ul' || parent.tag === 'ol') && root.kind === 'container')
+  // Put into a list (a selected one, or a component's slot that renders in one), it is one of the list's items: itself, or an item holding it when it has a tag of its own.
+  if (at.parentId && insertsInList(state, at.owner, at.parentId, at.slot) && root.kind === 'container')
     root = root.tag ? { kind: 'container', primitive: 'stack', tag: 'li', children: [root] } : { ...root, tag: 'li' };
   const owner = at.owner;
   // A text style the site declares as one, which a heading can start in.
