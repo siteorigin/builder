@@ -333,6 +333,65 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
+  it('scrolls the row of designs clear of the notices’ band at the window’s foot (#5222)', async () => {
+    const { page, close } = await open([1, 2, 3].map(project));
+    try {
+      // Short enough that the projects and the designs under them scroll.
+      await page.setViewportSize({ width: 1280, height: 560 });
+      await page.locator('.recent-card').first().waitFor();
+      await answer(page, view());
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      // A notice is showing: Toasts measures its band (ui.tsx) as this does.
+      const band = 140;
+      await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '${band}px')`);
+      const foot = () =>
+        page.evaluate<{ scrolls: boolean; bottom: number; height: number }>(`(() => {
+          const scroll = document.querySelector('.recent-scroll');
+          scroll.scrollTop = scroll.scrollHeight;
+          const cards = [...document.querySelectorAll('.welcome-design')];
+          return {
+            scrolls: scroll.scrollHeight > scroll.clientHeight,
+            bottom: Math.max(...cards.map((c) => c.getBoundingClientRect().bottom)),
+            height: innerHeight
+          };
+        })()`);
+      const at = await foot();
+      expect(at.scrolls).toBe(true);
+      // Scrolled to its end, no design card reaches into the band a notice covers (which already keeps 16px above the
+      // notice), short of a subpixel of layout rounding.
+      expect(at.bottom).toBeLessThanOrEqual(at.height - band + 1);
+      // With no notice, the list keeps its own foot.
+      await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '0px')`);
+      expect((await foot()).bottom).toBeGreaterThan(at.height - band);
+    } finally {
+      await close();
+    }
+  });
+
+  it('scrolls the last of a long list of projects clear of the notices’ band (#5222)', async () => {
+    const { page, close } = await open([1, 2, 3, 4, 5, 6, 7, 8].map(project));
+    try {
+      await page.setViewportSize({ width: 1280, height: 560 });
+      await page.locator('.recent-card').first().waitFor();
+      const band = 140;
+      await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '${band}px')`);
+      const at = await page.evaluate<{ scrolls: boolean; bottom: number; height: number }>(`(() => {
+        const scroll = document.querySelector('.recent-scroll');
+        scroll.scrollTop = scroll.scrollHeight;
+        const rows = [...document.querySelectorAll('.recent-card')];
+        return {
+          scrolls: scroll.scrollHeight > scroll.clientHeight,
+          bottom: rows[rows.length - 1].getBoundingClientRect().bottom,
+          height: innerHeight
+        };
+      })()`);
+      expect(at.scrolls).toBe(true);
+      expect(at.bottom).toBeLessThanOrEqual(at.height - band + 1);
+    } finally {
+      await close();
+    }
+  });
+
   it('shows no row of designs under a long list of projects', async () => {
     // Four projects, the fewest a long list has.
     const { page, close } = await open([1, 2, 3, 4].map(project));
