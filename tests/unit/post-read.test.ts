@@ -72,6 +72,12 @@ describe('what the status bar says of a read', () => {
     expect(t({ phase: 'items', done: 7 }, 'markdown')).toBe('Reading posts, 7 so far');
     expect(t({ phase: 'pictures', done: 2, total: 5 }, 'wordpress')).toBe('Looking for the pictures, 2 of 5 done');
     expect(t(null, 'wordpress')).toBe('Preparing the review');
+    // A published web page (#5395): fetched, read, then its pictures downloaded for the review.
+    expect(t({ phase: 'file', done: 0 }, 'web-page')).toBe('Fetching the page');
+    expect(t({ phase: 'files', done: 0, total: 1 }, 'web-page')).toBe('Reading the page');
+    expect(t({ phase: 'download', done: 0, total: 3 }, 'web-page')).toBe('Downloading 3 pictures');
+    expect(t({ phase: 'download', done: 0, total: 1 }, 'web-page')).toBe('Downloading 1 picture');
+    expect(t({ phase: 'download', done: 0 }, 'web-page')).toBe('Downloading the pictures');
   });
 });
 

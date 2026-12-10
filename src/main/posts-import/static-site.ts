@@ -243,6 +243,32 @@ function withoutElements(text: string, tag: string, unclosed: 'drop' | 'keep'): 
   return unclosed === 'drop' ? out : out + text.slice(opened);
 }
 
+/** A stylesheet of a page: its own text (`<style>`), or the address it links to (`<link rel="stylesheet">`). */
+export type PageStyle = { media: string | undefined } & ({ css: string } | { href: string });
+
+/**
+ * The stylesheets a browser that runs scripts reads in a page (#5395), in the page's order: each `<style>`'s text and
+ * each stylesheet it links to, with their `media`, as the page's tokens give them; never one in a comment, a script,
+ * what shows only without scripts, or a template, nor an alternate or disabled one.
+ */
+export function pageStyles(html: string): PageStyle[] {
+  const out: PageStyle[] = [];
+  let templates = 0;
+  for (const t of tokensOf(html, RAW_WITH_NOSCRIPT)) {
+    if (t.comment) continue;
+    if (t.name === 'template') templates = Math.max(0, templates + (t.close ? -1 : 1));
+    else if (templates || t.close) continue;
+    else if (t.name === 'style') out.push({ media: attributes(t.text).media, css: html.slice(t.end, t.inner) });
+    else if (t.name === 'link') {
+      const a = attributes(t.text);
+      const rel = (a.rel ?? '').toLowerCase().split(/\s+/);
+      if (rel.includes('stylesheet') && !rel.includes('alternate') && !Object.hasOwn(a, 'disabled') && a.href?.trim())
+        out.push({ media: a.media, href: a.href.trim() });
+    }
+  }
+  return out;
+}
+
 /** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
 export function firstHeading(body: string): string | undefined {
   let from = -1;
@@ -289,8 +315,16 @@ function ownMarkup(html: string): string {
   return depth ? out : out + html.slice(from);
 }
 
-/** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
-export function pageParts(html: string): { title: string; description: string; body: string; refresh: string | null } {
+/**
+ * What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. With
+ * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one and `shown` takes it for one a
+ * browser shows; otherwise its whole body, navigation and all, where which parts a screen shows is told apart as
+ * everything else in it is.
+ */
+export function pageParts(
+  html: string,
+  shown?: (attrs: Record<string, string>) => boolean
+): { title: string; description: string; body: string; refresh: string | null } {
   // Never a title, a text or a link from what isn't shown as the page's.
   const text = ownMarkup(html);
   const head = inside(text, 'head') ?? '';
@@ -308,7 +342,22 @@ export function pageParts(html: string): { title: string; description: string; b
   }
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
-  const main = inside(text, 'main');
+  let main = inside(text, 'main');
+  if (main !== null && shown) {
+    let mains = 0;
+    for (const tag of tagsOf(text))
+      if (tag.name === 'main' && !tag.close && (++mains > 1 || !shown(attributes(tag.text)))) {
+        main = null;
+        break;
+      }
+    if (main === null)
+      return {
+        title,
+        description: description.slice(0, 1000),
+        body: inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'),
+        refresh
+      };
+  }
   const body = main ?? withoutElements(inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'), 'nav', 'keep');
   return { title, description: description.slice(0, 1000), body, refresh };
 }
@@ -326,7 +375,8 @@ export function pageFiles(html: string): { stylesheets: string[]; scripts: strin
     if (t.close) continue;
     const a = t.name === 'base' || t.name === 'link' || t.name === 'script' ? attributes(t.text) : null;
     if (!a) continue;
-    if (t.name === 'base' && base === undefined) base = a.href?.trim() || null;
+    // The first `<base>` with an address (`href=""` is the page's own): one that sets only where links open has none.
+    if (t.name === 'base' && base === undefined && a.href !== undefined) base = a.href.trim() || null;
     else if (t.name === 'link' && (a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href)
       stylesheets.push(a.href.trim());
     else if (t.name === 'script' && a.src?.trim()) scripts.push(a.src.trim());

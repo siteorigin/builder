@@ -137,6 +137,7 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import type { ImageFetcher } from './sources/run';
+import type { SafeFetch } from './safe-fetch';
 import type { WordPressBackup, ZipExport } from './posts-import/source';
 import type { PhotoDecoder } from './project/photo-convert';
 import type { AutoAlt } from './auto-alt';
@@ -1631,6 +1632,13 @@ export class Controller {
   }
   set postMediaFetch(value: ImageFetcher | undefined) {
     this.posts.postMediaFetch = value;
+  }
+  /** How a web page Import is given is fetched (#5395): the platform's safeFetch, or a test's. */
+  get webPageFetch(): SafeFetch | undefined {
+    return this.posts.webPageFetch;
+  }
+  set webPageFetch(value: SafeFetch | undefined) {
+    this.posts.webPageFetch = value;
   }
 
   // -------------------------------------------------------------------------

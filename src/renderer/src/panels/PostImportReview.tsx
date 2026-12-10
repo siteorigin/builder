@@ -392,9 +392,12 @@ function siteKept(files: NonNullable<PostImportPreview['siteFiles']>): string {
   return [kept, uses ? `The ${uses} ${sheets === 1 ? 'it uses' : 'they use'}, each on its own.` : ''].filter(Boolean).join(' ');
 }
 
-/** "From export.xml (https://riverside.example)" names a file; a folder, and a database dump (#3701), are named as one. */
+/**
+ * "From export.xml (https://riverside.example)" names a file; a folder, a database dump (#3701) and a published web
+ * page (#5395) are named as one.
+ */
 const sourceOf = (p: PostImportPreview) =>
-  `${p.kind === 'markdown' || p.kind === 'static-site' ? `The folder “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
+  `${p.kind === 'markdown' || p.kind === 'static-site' ? `The folder “${p.source}”` : p.kind === 'web-page' ? `The page “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
 
 /**
  * What importing the chosen posts would do, before anything changes: the facts first (where they go, how many are
@@ -832,7 +835,7 @@ export function PostImportReviewModal({
       r.pictureIssues?.length ||
       r.redirects ||
       r.siteFiles ||
-      (preview.kind === 'static-site' && preview.skipped.length)
+      ((preview.kind === 'static-site' || preview.kind === 'web-page') && preview.skipped.length)
     );
     const stays = !!r.notes?.length || notDownloaded || goesOn;
     if (stays) setDone(r);
@@ -905,7 +908,7 @@ export function PostImportReviewModal({
     // A website's own files that came into Assets or could not, and what its import left out (#4562).
     const siteAdded = done.siteFiles?.added ?? [];
     const siteFailed = done.siteFiles?.failed ?? [];
-    const siteLeft = preview.kind === 'static-site' ? preview.skipped : [];
+    const siteLeft = preview.kind === 'static-site' || preview.kind === 'web-page' ? preview.skipped : [];
     /**
      * Open what the import brought (#3779): a page in the editor, a post in the writer once the one open is saved, or
      * Site settings at Redirects. Only while the project it was imported into is the one open; one gone since says so.
@@ -1220,11 +1223,13 @@ export function PostImportReviewModal({
   const fromSource =
     preview.kind === 'markdown' || preview.kind === 'static-site'
       ? 'the folder'
-      : preview.dump
-        ? 'the database dump'
-        : preview.backup
-          ? 'the backup'
-          : 'the export';
+      : preview.kind === 'web-page'
+        ? 'the page'
+        : preview.dump
+          ? 'the database dump'
+          : preview.backup
+            ? 'the backup'
+            : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).

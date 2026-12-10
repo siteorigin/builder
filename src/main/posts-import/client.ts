@@ -47,6 +47,18 @@ export interface ReadRequest {
   stats?: boolean;
   /** The password the author gave for a backup protected by one (#3709): only ever used by the read, never said back. */
   password?: string;
+  /** A published web page (#5395), fetched by the main process: its HTML, and where it was fetched from. `path` is its address. */
+  page?: WebPageRead;
+}
+
+/**
+ * A published web page as the import reader is given it (#5395): its HTML, its address after any redirect, and the text
+ * of the stylesheets it links to that could be fetched, by their addresses.
+ */
+export interface WebPageRead {
+  url: string;
+  html: string;
+  styles?: Record<string, string>;
 }
 /** What one read cost in the reader, reported after its answer when it was asked for (`stats`). */
 export interface ReadStats {
@@ -135,6 +147,8 @@ export interface ReadOptions {
   backup?: WordPressBackup;
   /** The password given for a backup protected by one (#3709). Without it, or with the wrong one, the read rejects with a BackupLocked. */
   password?: string;
+  /** A published web page's HTML and address (#5395), read in place of a file. */
+  page?: WebPageRead;
 }
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
@@ -182,7 +196,7 @@ export function createSourceReader(
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup, password } = {}) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup, password, page } = {}) {
       const name = basename(path);
       return new Promise<WordPressRead | NetworkRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
@@ -295,6 +309,7 @@ export function createSourceReader(
             ...(dump ? { dump } : {}),
             ...(backup ? { backup } : {}),
             ...(password !== undefined && backup ? { password } : {}),
+            ...(page && kind === 'web-page' ? { page } : {}),
             ...(opts.onStats ? { stats: true } : {})
           });
         } catch {

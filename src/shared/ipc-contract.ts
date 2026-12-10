@@ -626,7 +626,7 @@ export const IPC = {
     'project.reviewContentImport',
     str,
     shape({ collectionId: nullable(str), pages: opt(bool) }),
-    either(shape({ path: str }), shape({ choose: oneOf('file', 'folder') })),
+    either(either(shape({ path: str }), shape({ choose: oneOf('file', 'folder') })), shape({ url: str })),
     opt(str)
   ),
   'project:chooseImportSite': ch('project.chooseImportSite', str, str, str, opt(str)),

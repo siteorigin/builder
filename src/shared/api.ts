@@ -3212,7 +3212,7 @@ export interface SavedInsertResult extends ComponentImportResult {
  * Duplicator's .zip, All-in-One WP Migration's .wpress), a folder of Markdown posts, or a plain static website's
  * folder, whose pages alone are imported (#4562).
  */
-export type PostImportKind = 'wordpress' | 'markdown' | 'static-site';
+export type PostImportKind = 'wordpress' | 'markdown' | 'static-site' | 'web-page';
 
 /**
  * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
@@ -3221,7 +3221,19 @@ export type PostImportKind = 'wordpress' | 'markdown' | 'static-site';
  * of a backup's database read, over both its reads; `files`: post files read; `index`: entries sorted out before their
  * posts are read; `items`: posts and pages read; `pictures`: the pictures the posts show, looked for.
  */
-export const POST_READ_PHASES = ['file', 'archive', 'folder', 'parse', 'database', 'keep', 'files', 'index', 'items', 'pictures'] as const;
+export const POST_READ_PHASES = [
+  'file',
+  'archive',
+  'folder',
+  'parse',
+  'database',
+  'keep',
+  'files',
+  'index',
+  'items',
+  'pictures',
+  'download'
+] as const;
 /** How far an import's read has got (#3691): the step it is on, and how much of it is done, out of `total` when known. */
 export interface PostReadProgress {
   phase: (typeof POST_READ_PHASES)[number];
@@ -3623,8 +3635,13 @@ export interface ContentImportTarget {
   collectionId: string | null;
   pages?: boolean;
 }
-/** What a file or folder is given to Import by: its path (dropped), or the chooser for one. */
-export type ContentImportSource = { path: string } | { choose: 'file' | 'folder' };
+/**
+ * What a file or folder is given to Import by: its path (dropped), or the chooser for one; or a published web page's
+ * address (#5395), which Import in Pages' options fetches and reads as one new draft page.
+ */
+export type ContentImportSource = { path: string } | { choose: 'file' | 'folder' } | { url: string };
+/** The longest web page address Import fetches (#5395). */
+export const MAX_IMPORT_URL = 2048;
 /**
  * A site of the WordPress network a backup holds (#3710), as Import offers it to choose: its blog ID, its name and its
  * address as the site gives them (either empty when it names none), and whether it is the network's main site.
@@ -4718,7 +4735,8 @@ export interface BuilderApi {
      * Import (#3695): read the file or folder at `source` (dropped, or chosen in the chooser for one) for the project
      * open as `opening`, telling what it is from what it holds, writing nothing. A WordPress export or a folder of
      * Markdown posts is reviewed for import into `target`; a spreadsheet or JSON file of records is read as a table for
-     * the collection to map; anything else says what it looks like. A review of posts holds until it is imported,
+     * the collection to map; anything else says what it looks like. A web page's address (`source.url`, only for the
+     * site's pages) is fetched and reviewed as one new draft page, its pictures downloaded for the review (#5395). A review of posts holds until it is imported,
      * cancelled, or another takes its place. With `requestId`, the read of posts sends its progress as
      * `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it (#3691).
      */

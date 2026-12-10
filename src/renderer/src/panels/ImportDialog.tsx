@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { Eye, FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
-import type { BackupPasswordAsk, ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
+import { Eye, FileDown, FileText, FolderOpen, Globe, LockKeyhole } from 'lucide-react';
+import {
+  MAX_IMPORT_URL,
+  type BackupPasswordAsk,
+  type ContentImportResult,
+  type ContentImportSource,
+  type ContentImportTarget,
+  type ImportSiteChoice
+} from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID, importBlogName, importDestination } from '@shared/collections';
 import { WORDPRESS_SOURCE_NAME, WORDPRESS_SOURCE_PICTURES, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
@@ -91,6 +98,17 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
   };
 }
 
+/**
+ * A web page's address as it is fetched (#5395): one written without its scheme (`example.com/about`) is given https://,
+ * as a browser's address bar reads it. One with a scheme of its own is left for the main process to judge.
+ */
+export function pageAddress(typed: string): string {
+  const t = typed.trim();
+  // `example.com:8080/about` is a host and its port, not a scheme.
+  if (!t || /^[a-z][a-z\d+.-]*:(?!\d)/i.test(t)) return t;
+  return t.startsWith('//') ? `https:${t}` : `https://${t}`;
+}
+
 /** Whether a drag carries files from the desktop, rather than text or a link. */
 const fileDrag = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
 
@@ -116,6 +134,8 @@ export function ImportDialog({
   // Whether the password is shown as it is typed, to check a long one: never kept, and hidden again for the next ask.
   const [shown, setShown] = useState(false);
   const passwordField = useRef<HTMLInputElement>(null);
+  // A published page's address (#5395), offered only for the site's pages: kept in the field after a try, to fix.
+  const [address, setAddress] = useState('');
   const chooseFile = useRef<HTMLButtonElement>(null);
   /** Cancel was chosen: focus goes to Choose a file once the read it ended has settled. */
   const refocus = useRef(false);
@@ -171,14 +191,16 @@ export function ImportDialog({
     setMessage(null);
     // The chooser asked with, which loses focus while it is disabled: it has it back once the read is done.
     const from =
-      document.activeElement instanceof HTMLElement && document.activeElement.closest('.import-drop') ? document.activeElement : null;
+      document.activeElement instanceof HTMLElement && document.activeElement.closest('.import-drop, .import-url')
+        ? document.activeElement
+        : null;
     let r: ContentImportResult;
     try {
       // How far a read of posts has got shows here and in the status bar, with a Cancel (#3691). Cancelled: nothing
       // more to say, and the dialog stays for another try.
       r = (await withPostRead(
         opening,
-        source && 'choose' in source && source.choose === 'folder' ? 'markdown' : 'wordpress',
+        source && 'url' in source ? 'web-page' : source && 'choose' in source && source.choose === 'folder' ? 'markdown' : 'wordpress',
         (requestId) => {
           request.current = requestId;
           return unlock
@@ -289,7 +311,17 @@ export function ImportDialog({
     void read({ path });
   };
 
+  /** Fetch and read the published page whose address is typed (#5395), the field showing it as it is fetched. */
+  const readPage = (e: FormEvent) => {
+    e.preventDefault();
+    const url = pageAddress(address);
+    if (!url || busy.current) return;
+    if (url !== address) setAddress(url);
+    void read({ url });
+  };
+
   const noteId = `import-dialog-note-${id}`;
+  const pageField = target.pages && !offer.refused && !locked;
   return (
     <Modal
       title="Import"
@@ -454,6 +486,35 @@ export function ImportDialog({
             )}
           </div>
         </div>
+      )}
+      {pageField && (
+        <form className="import-url" data-testid="import-url" onSubmit={readPage}>
+          <label className="field-label" htmlFor={`${formId}-url`}>
+            Or a published page’s address
+          </label>
+          <div className="row">
+            <input
+              id={`${formId}-url`}
+              className="input grow"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={MAX_IMPORT_URL}
+              placeholder="https://example.com/about"
+              aria-describedby={`${formId}-url-hint`}
+              value={address}
+              readOnly={reading}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+            <button type="submit" className="btn btn-sm" disabled={reading || !address.trim()}>
+              <Globe aria-hidden="true" /> Read page
+            </button>
+          </div>
+          <p className="field-hint" id={`${formId}-url-hint`}>
+            Its text, links and pictures come in as a new draft page, from a site with no export of its own (Framer, for one). A page whose
+            content appears only once JavaScript runs can’t be read.
+          </p>
+        </form>
       )}
       {message && (
         <div className="field-error import-dialog-message" role="alert" data-testid="import-message">

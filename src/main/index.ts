@@ -40,7 +40,7 @@ import type {
   SourceManifest,
   SourceSettingsDraft
 } from '@shared/api';
-import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
+import { MAX_IMPORT_URL, POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import { variationSelection, variationStamp } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
@@ -2828,18 +2828,28 @@ function registerIpc() {
   // request's ID names its read's progress events and its cancel (#3691).
   handle('project:reviewContentImport', (opening: unknown, target: unknown, source: unknown, requestId: unknown) => {
     const t = target && typeof target === 'object' ? (target as { collectionId?: unknown; pages?: unknown }) : null;
-    const from = source && typeof source === 'object' ? (source as { path?: unknown; choose?: unknown }) : null;
+    const from = source && typeof source === 'object' ? (source as { path?: unknown; choose?: unknown; url?: unknown }) : null;
     const path = typeof from?.path === 'string' && isAbsolute(from.path) && !from.path.includes('\0') ? from.path : null;
     const choose = from?.choose === 'file' || from?.choose === 'folder' ? from.choose : null;
-    // One source, never both; the site's pages are no collection's.
+    // A published web page's address (#5395), only ever for the site's pages: the controller checks what it is.
+    const url = typeof from?.url === 'string' && from.url.length <= MAX_IMPORT_URL ? from.url : null;
+    // One source, never two; the site's pages are no collection's.
     const into =
       !t || (t.collectionId !== null && typeof t.collectionId !== 'string') || (t.pages === true && t.collectionId !== null) ? null : t;
-    if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose))
+    const given = from ? ['path', 'choose', 'url'].filter((k) => Object.hasOwn(from, k)).length : 0;
+    if (into && given === 1 && typeof from?.url === 'string' && url === null)
+      return {
+        ok: false,
+        message: `That address is longer than the ${MAX_IMPORT_URL.toLocaleString('en')} characters a web page’s can be.`
+      };
+    if (!into || given > 1 || (!path && !choose && !url))
       return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
+    if (url !== null && into.pages !== true)
+      return { ok: false, message: 'A web page is imported as a page of the site: choose Import… in Pages’ options.' };
     return controller.reviewContentImport(
       String(opening ?? ''),
       { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) },
-      path ? { path } : { choose: choose! },
+      url !== null ? { url } : path ? { path } : { choose: choose! },
       typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined
     );
   });

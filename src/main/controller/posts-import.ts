@@ -38,7 +38,10 @@ import {
 } from '../project/assets';
 import { zipEntries } from '../zip';
 import { archivePictures, postReader } from '../posts-import/process';
-import { ReadStopped } from '../posts-import/client';
+import { ReadStopped, type WebPageRead } from '../posts-import/client';
+import { fetchImportPage } from '../posts-import/web-page-fetch';
+import { shownAddress } from '../posts-import/web-page';
+import type { SafeFetch } from '../safe-fetch';
 import { BackupLocked } from '../posts-import/source';
 import type { SiteKeeping } from '../posts-import/wxr';
 import { redirectRecords } from '@shared/redirects';
@@ -114,6 +117,11 @@ interface PostReviewRead {
   dump?: WordPressDump;
   /** `file` is a backup of the whole WordPress site (#3704), as Import recognised it: each read reads that very file. */
   backup?: WordPressBackup;
+  /**
+   * A published web page (#5395), `file` its address as given: what its first read fetched, kept in memory so every read
+   * of its review after reads the very page, never fetching it again.
+   */
+  page?: WebPageRead;
   collectionId: string | null;
   /**
    * Whether a WordPress export's pages come too, as the site's (#1847): settled with the collection as Import was given
@@ -241,6 +249,8 @@ export class PostsImport {
 
   /** How the pictures an author asks to download are fetched (#2131): the platform's, or a test's. */
   postMediaFetch?: ImageFetcher;
+  /** How a published web page Import is given is fetched (#5395): the platform's safeFetch, or a test's. */
+  webPageFetch?: SafeFetch;
 
   /** Reviews begun (and projects closed): a review that ends after a later one began, or its project closed, is no one's. */
   postReviews = 0;
@@ -455,6 +465,20 @@ export class PostsImport {
         : s.readOnly
           ? { ok: false, message: s.readOnly.reason }
           : null;
+    // A published web page (#5395): only ever one of the site's pages, fetched and read once its read has begun, so
+    // its Cancel stops the fetch too.
+    if ('url' in source) {
+      if (!target.pages) return { ok: false, message: 'A web page is imported as a page of the site: choose Import… in Pages’ options.' };
+      const to = importDestination(s.state, null);
+      const r = await this.readForReview('web-page', opening, to, source.url, requestId);
+      const lost = gone();
+      if (lost) {
+        if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
+        return lost;
+      }
+      if ('choice' in r || isLocked(r)) return { ok: false, message: 'The page could not be read.' };
+      return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
+    }
     let path: string;
     if ('path' in source) path = source.path;
     else {
@@ -729,7 +753,10 @@ export class PostsImport {
     // export's pages too (#1847, #4200), which need nothing of it: one of pages alone still comes in, and the review says
     // why the posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    if (target && !(kind === 'static-site' || (kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages })))) {
+    if (
+      target &&
+      !(kind === 'static-site' || kind === 'web-page' || (kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages })))
+    ) {
       return { ok: false, message: target };
     }
     this.setPostImport(null);
@@ -794,7 +821,8 @@ export class PostsImport {
     // A WordPress export's alone has post types to choose; a website's (#4562) is read again for its Home and starter
     // page choices, with none.
     if (
-      (pending.read.kind !== 'wordpress' && (pending.read.kind !== 'static-site' || postTypes.length)) ||
+      (pending.read.kind !== 'wordpress' &&
+        ((pending.read.kind !== 'static-site' && pending.read.kind !== 'web-page') || postTypes.length)) ||
       postTypes.some((t) => !offered.has(t))
     )
       return { ok: false, message: 'Those post types can’t be imported.' };
@@ -808,7 +836,8 @@ export class PostsImport {
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
     const target = postImportTargetProblem(s.state, pending.read.collectionId);
-    if (target && !(pending.read.kind === 'static-site' || pagesMayCome(s.state, pending.read))) return { ok: false, message: target };
+    if (target && !(pending.read.kind === 'static-site' || pending.read.kind === 'web-page' || pagesMayCome(s.state, pending.read)))
+      return { ok: false, message: target };
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -858,8 +887,9 @@ export class PostsImport {
       pages: withPages,
       zip,
       dump,
-      backup
-    }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup'>,
+      backup,
+      page
+    }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup' | 'page'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -886,7 +916,7 @@ export class PostsImport {
     const { signal } = reading.abort;
     // A review cancelled is no one's, however far it has got: read, kept on disk, or checked.
     const current = () => wanted() && !signal.aborted;
-    const name = basename(file);
+    const name = kind === 'web-page' ? shownAddress(file) : basename(file);
     const report = (progress: PostReadProgress | null) => {
       if (requestId && this.postRead === reading && !signal.aborted)
         this.context.send('posts:readProgress', { requestId, name, kind, progress } satisfies PostReadProgressEvent);
@@ -896,6 +926,10 @@ export class PostsImport {
     // until the review it makes is put in place.
     let site = again?.from.site ?? null;
     let ownSite: StoredPlan | null = null;
+    // The pictures a published page's first read downloads (#5395), this call's to remove until its review is in place.
+    let ownDownloads: DownloadStore | null = null;
+    // The published page it reads: its review's, or the one this first read fetches.
+    let webPage = page;
     // Settles once this call has let go of a site it kept (settleReviews waits for it).
     let settled: (() => void) | undefined;
     try {
@@ -930,7 +964,12 @@ export class PostsImport {
       const read = perf.span('posts.read', { kind });
       try {
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
-        report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
+        report({ phase: kind === 'wordpress' || kind === 'web-page' ? 'file' : 'folder', done: 0 });
+        // A published page (#5395) is fetched once, by its first read: within this read, so its Cancel ends the fetch.
+        if (kind === 'web-page' && !webPage) {
+          webPage = await fetchImportPage(file, signal, this.webPageFetch);
+          if (s.revision !== revision) throw new Error('The project changed while the page was being fetched. Choose Import… again.');
+        }
         // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704). The posts
         // imported before, so a link to one this export leaves out still goes to its entry (#1519), and those the
         // collection holds already, which the import's limits count apart (#3652). An import into the blog brings a
@@ -949,7 +988,8 @@ export class PostsImport {
             ...(zip ? { zip } : {}),
             ...(dump ? { dump } : {}),
             ...(backup ? { backup } : {}),
-            ...(password !== undefined ? { password } : {})
+            ...(password !== undefined ? { password } : {}),
+            ...(webPage ? { page: webPage } : {})
           }
         );
         // A network's backup (#3710) or dump (#4438) read with no site chosen: its sites are offered, and nothing it read
@@ -1018,14 +1058,22 @@ export class PostsImport {
       // The pictures the author asked to download (#2131), only those still missing from the posts read now, then what
       // came of every download so far. Nothing asks the web otherwise.
       let downloads = again?.from.downloads ?? null;
-      if (again?.download) {
-        const asked = new Set(again.download);
+      // A published page's pictures (#5395) are all on the web: its first read downloads them, the page having been
+      // asked for by its address, so the review shows them as they will come.
+      const wantDownloads =
+        again?.download ?? (kind === 'web-page' && !again ? source.media.flatMap((m) => (m.download ? [m.download] : [])) : undefined);
+      if (wantDownloads) {
+        const asked = new Set(wantDownloads);
         const urls = [...new Set(source.media.flatMap((m) => (m.download && !m.path && asked.has(m.download) ? [m.download] : [])))];
         if (urls.length) {
-          const from = again.from;
+          const from = again?.from;
           try {
             await (this.reviewsSwept ??= sweepPlans(this.postReviewRoot()));
-            downloads = from.downloads ??= await this.trackReview(createDownloadStore(this.postReviewRoot()));
+            // Let go of, or the project closed, while the reviews' folder was swept: no folder is made for it.
+            if (!current()) return { ok: false };
+            if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+            if (from) downloads = from.downloads ??= await this.trackReview(createDownloadStore(this.postReviewRoot()));
+            else downloads = ownDownloads = await this.trackReview(createDownloadStore(this.postReviewRoot()));
           } catch {
             return {
               ok: false,
@@ -1033,21 +1081,25 @@ export class PostsImport {
                 'The pictures could not be downloaded: there was no room for them on this computer. Check that there is space on the disk, then try again.'
             };
           }
-          // Let go of meanwhile: its folder goes with it (setPostImport), and nothing is fetched.
+          // Let go of meanwhile: its folder goes with it (setPostImport, or below for a first read's), and nothing is fetched.
           if (!current()) {
-            if (this.postImport !== from) void this.trackReview(dropDownloads(downloads));
+            if (from && this.postImport !== from) void this.trackReview(dropDownloads(downloads));
             return { ok: false };
           }
+          // A project that can no longer be changed takes no pictures: none are fetched for it.
+          if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+          // A review's download stops as the review is let go of; a first read's as the read is cancelled.
           const abort = new AbortController();
           const done = downloadPictures(downloads, urls, {
-            signal: abort.signal,
+            signal: from ? abort.signal : signal,
             ...(this.postMediaFetch ? { fetchImage: this.postMediaFetch } : {})
           });
-          from.downloading = { abort, done };
+          if (from) from.downloading = { abort, done };
+          report({ phase: 'download', done: 0, total: urls.length });
           try {
             await this.trackReview(done);
           } finally {
-            if (from.downloading?.done === done) from.downloading = undefined;
+            if (from?.downloading?.done === done) from.downloading = undefined;
           }
           if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
           if (!current()) return { ok: false };
@@ -1140,6 +1192,7 @@ export class PostsImport {
           ...(zip ? { zip } : {}),
           ...(dump ? { dump } : {}),
           ...(backup ? { backup } : {}),
+          ...(webPage ? { page: webPage } : {}),
           postTypes: (source.postTypes ?? []).map((t) => t.type),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields
@@ -1153,11 +1206,13 @@ export class PostsImport {
           : {})
       });
       ownSite = null;
+      ownDownloads = null;
       return { ok: true, preview };
     } finally {
       if (this.postRead === reading) this.postRead = null;
-      // A first read whose review never came: the site it kept goes, its read having ended.
+      // A first read whose review never came: the site it kept goes, its read having ended, and the pictures it downloaded.
       if (ownSite) this.dropReview(ownSite);
+      if (ownDownloads) void this.trackReview(dropDownloads(ownDownloads));
       settled?.();
       review();
     }

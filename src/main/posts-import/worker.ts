@@ -15,6 +15,7 @@ import { readDuplicator } from './duplicator-read';
 import { readWpressBackup } from './wpress-backup';
 import { readMarkdownFolder } from './folder';
 import { readStaticSite } from './static-site';
+import { readWebPage } from './web-page';
 import { BackupLocked, type NetworkRead, type ReportProgress, type SourcePost, type WordPressBackup } from './source';
 
 const port = (
@@ -39,27 +40,30 @@ port.on(
         // How far it has got, sent from inside the work itself (a parse included): a reader that stops, stops saying so,
         // and is ended (#3691).
         const progress = throttledProgress((p) => port.postMessage({ id: m.id, progress: p }));
+        if (m.kind === 'web-page' && !m.page) throw new Error('The page could not be read.');
         const source =
-          m.kind === 'static-site'
-            ? await readStaticSite(m.path, m.pages, progress)
-            : m.kind !== 'wordpress'
-              ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
-              : m.backup
-                ? await readBackup(m, m.backup, emit, progress)
-                : m.dump
-                  ? await readWordPressDump(
-                      m.path,
-                      m.pages,
-                      emit,
-                      m.known,
-                      !!m.withPages,
-                      m.postTypes,
-                      progress,
-                      m.keeping,
-                      undefined,
-                      m.dump === true ? undefined : m.dump
-                    )
-                  : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
+          m.kind === 'web-page'
+            ? await readWebPage(m.page!.html, m.page!.url, m.pages, progress, m.page!.styles)
+            : m.kind === 'static-site'
+              ? await readStaticSite(m.path, m.pages, progress)
+              : m.kind !== 'wordpress'
+                ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
+                : m.backup
+                  ? await readBackup(m, m.backup, emit, progress)
+                  : m.dump
+                    ? await readWordPressDump(
+                        m.path,
+                        m.pages,
+                        emit,
+                        m.known,
+                        !!m.withPages,
+                        m.postTypes,
+                        progress,
+                        m.keeping,
+                        undefined,
+                        m.dump === true ? undefined : m.dump
+                      )
+                    : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
         // A network's backup or dump read for its sites (#3710, #4438): those, to choose one from.
         port.postMessage(
           'sites' in source

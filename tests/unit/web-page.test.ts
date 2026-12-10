@@ -332,7 +332,9 @@ describe('fetching', () => {
     });
     await expect(fetchPage('http://acme.com/', { ...site, maxBytes: 5000 })).rejects.toMatchObject({
       kind: 'failed',
-      message: expect.stringMatching(/larger than/)
+      message: expect.stringMatching(/larger than/),
+      // Named as safeFetch named it, for a caller that words it for the author (Import, #5395).
+      code: 'too-large'
     });
   });
 
