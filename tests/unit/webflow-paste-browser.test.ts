@@ -236,7 +236,12 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     const image = ops.find((op) => op.type === 'node.insert' && op.primitive === 'image');
     expect(image).toBeTruthy();
     expect(ops).toContainEqual(
-      expect.objectContaining({ type: 'node.setContent', field: 'image', nodeId: (image as { newNodeId: string }).newNodeId, value: { assetId: 'a_1_0', alt: '' } })
+      expect.objectContaining({
+        type: 'node.setContent',
+        field: 'image',
+        nodeId: (image as { newNodeId: string }).newNodeId,
+        value: { assetId: 'a_1_0', alt: '' }
+      })
     );
     // Planned on the project with its new picture: the revision the import brought.
     expect(await page.evaluate<number[]>('window.revisions')).toEqual([2]);
@@ -249,7 +254,11 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
   it('adds the rest of the section when a picture can’t be downloaded, and says why after it', async () => {
     await mount(createStarterState('blank', 'Paste', false));
     await field().waitFor();
-    await page.evaluate((url) => ((globalThis as unknown as { serve: Record<string, string> }).serve[url] = 'cdn.prod.website-files.com could not be reached.'), GARDEN);
+    await page.evaluate(
+      (url) =>
+        ((globalThis as unknown as { serve: Record<string, string> }).serve[url] = 'cdn.prod.website-files.com could not be reached.'),
+      GARDEN
+    );
     await paste({ 'application/json': FIXTURE });
     await expect.poll(async () => (await applied()).length).toBe(1);
     const [ops] = await applied();

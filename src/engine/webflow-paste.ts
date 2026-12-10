@@ -208,7 +208,11 @@ export function readWebflow(input: unknown): WebflowReading {
   const lookOf = (n: RawNode): WebflowLook | undefined => {
     const id = Array.isArray(n.classes) ? n.classes.find((c): c is string => typeof c === 'string' && baseStyles.has(c)) : undefined;
     if (id === undefined) return undefined;
-    if (!looks.has(id)) looks.set(id, webflowLook(baseStyles.get(id)!, (asset) => assetUrls.get(asset)));
+    if (!looks.has(id))
+      looks.set(
+        id,
+        webflowLook(baseStyles.get(id)!, (asset) => assetUrls.get(asset))
+      );
     return looks.get(id);
   };
   const styled = (n: RawNode, kind: WebflowStyleKind): Styled => {

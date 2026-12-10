@@ -177,7 +177,8 @@ export async function pasteWebflow(
     return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' ? id : undefined;
   });
   const why = remote ? 'a collaborator in a live session can’t add images to Assets' : brought.problem;
-  if (!placed.blocks.length) return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
+  if (!placed.blocks.length)
+    return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
   const root = newId('n');
   const ops = webflowOps(snap.state, place.at, placed.blocks, root);
   // A collaborator's change in a live session carries at most so many operations.

@@ -226,7 +226,8 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
 
   const look: WebflowLook = { styles };
   if (background.url) {
-    const size = background.size === 'cover' || background.size === 'contain' ? background.size : background.size === 'auto' ? 'tile' : undefined;
+    const size =
+      background.size === 'cover' || background.size === 'contain' ? background.size : background.size === 'auto' ? 'tile' : undefined;
     const repeat = (['repeat', 'repeat-x', 'repeat-y', 'no-repeat'] as const).find((r) => r === background.repeat);
     const position = background.position && parseFocus(background.position) !== null ? background.position : undefined;
     look.background = {

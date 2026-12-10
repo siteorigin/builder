@@ -90,7 +90,13 @@ describe('reading a Webflow Designer payload', () => {
     const container = section.children[0] as Extract<WebflowBlock, { kind: 'container' }>;
     expect(container.styles).toEqual({ maxWidth: '1100px' });
     expect(container.children).toEqual([
-      { kind: 'heading', level: 1, text: 'Gardens that grow with you', name: 'Hero Heading', styles: { fontSize: '56px', lineHeight: '1.1' } },
+      {
+        kind: 'heading',
+        level: 1,
+        text: 'Gardens that grow with you',
+        name: 'Hero Heading',
+        styles: { fontSize: '56px', lineHeight: '1.1' }
+      },
       { kind: 'paragraph', text: 'We design, plant and care for city gardens all year round.' },
       {
         kind: 'container',
@@ -612,7 +618,9 @@ const none = () => undefined;
 describe('mapping a Webflow class’s base styles (#5389)', () => {
   it('reads styleLess declaration by declaration, a semicolon in an address, quotes or raw text splitting nothing', () => {
     expect(
-      parseStyleLess('padding-top: 96px; Background-Image: url("https://x.test/a;b.jpg"); content: "a;b"; will-change: @raw<|a; b|>;; bad; color:red')
+      parseStyleLess(
+        'padding-top: 96px; Background-Image: url("https://x.test/a;b.jpg"); content: "a;b"; will-change: @raw<|a; b|>;; bad; color:red'
+      )
     ).toEqual([
       ['padding-top', '96px'],
       ['background-image', 'url("https://x.test/a;b.jpg")'],
@@ -701,9 +709,18 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
       ).background
     ).toEqual({ url: GARDEN, size: 'cover', repeat: 'no-repeat', position: '50% 50%' });
     // At its own size, as CSS draws a picture the class doesn't size.
-    expect(webflowLook("background-image: url('https://x.test/a.png')", none).background).toEqual({ url: 'https://x.test/a.png', size: 'tile' });
+    expect(webflowLook("background-image: url('https://x.test/a.png')", none).background).toEqual({
+      url: 'https://x.test/a.png',
+      size: 'tile'
+    });
     // Several layers, a picture with a gradient, one from no site, or an asset the payload doesn't list: none.
-    for (const v of ['@img_a, @img_b', 'linear-gradient(red, blue), url(https://x.test/a.png)', 'url(data:image/png;base64,AAAA)', 'url(/a.png)', '@img_gone'])
+    for (const v of [
+      '@img_a, @img_b',
+      'linear-gradient(red, blue), url(https://x.test/a.png)',
+      'url(data:image/png;base64,AAAA)',
+      'url(/a.png)',
+      '@img_gone'
+    ])
       expect(webflowLook(`background-image: ${v}`, none).background).toBeUndefined();
   });
 
@@ -723,7 +740,9 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
         ]
       })
     );
-    expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', name: 'Card', styles: { paddingBlockStart: '8px' }, children: [] }]);
+    expect(r.ok && r.blocks).toEqual([
+      { kind: 'container', primitive: 'stack', name: 'Card', styles: { paddingBlockStart: '8px' }, children: [] }
+    ]);
   });
 
   it('reads an image’s alt text, a decorative mark, and its picture from its asset when it shows none', () => {
