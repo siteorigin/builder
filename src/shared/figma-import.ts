@@ -129,8 +129,7 @@ export type FigmaNotes = {
 };
 
 export type FigmaImport =
-  | { ok: true; ops: EditOperation[]; rootId: string; name: string; notes: FigmaNotes }
-  | { ok: false; message: string };
+  { ok: true; ops: EditOperation[]; rootId: string; name: string; notes: FigmaNotes } | { ok: false; message: string };
 
 /** A CSS length in pixels, never negative: Builder takes no negative gap or padding. */
 const px = (n: number) => `${Math.round(Math.max(0, n) * 100) / 100}px`;
@@ -272,11 +271,16 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
     const byWhy = new Map<string, string[]>();
     for (const s of notes.skipped) byWhy.set(s.why, [...(byWhy.get(s.why) ?? []), s.name]);
     const parts = [...byWhy].map(([why, names]) => `${namesIn(names)} (${why})`);
-    lines.push(`Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} Builder can’t edit yet: ${parts.join('; ')}.`);
+    lines.push(
+      `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} Builder can’t edit yet: ${parts.join('; ')}.`
+    );
   }
   if (notes.stacked.length)
-    lines.push(`${namesIn(notes.stacked)} ${notes.stacked.length === 1 ? 'has' : 'have'} no Auto Layout, so ${notes.stacked.length === 1 ? 'its' : 'their'} layers are stacked in order.`);
-  if (notes.overlap.length) lines.push(`${namesIn(notes.overlap)} overlapped ${notes.overlap.length === 1 ? 'its' : 'their'} layers, which now have no gap.`);
+    lines.push(
+      `${namesIn(notes.stacked)} ${notes.stacked.length === 1 ? 'has' : 'have'} no Auto Layout, so ${notes.stacked.length === 1 ? 'its' : 'their'} layers are stacked in order.`
+    );
+  if (notes.overlap.length)
+    lines.push(`${namesIn(notes.overlap)} overlapped ${notes.overlap.length === 1 ? 'its' : 'their'} layers, which now have no gap.`);
   if (notes.fills.length) lines.push(`Image, gradient and extra fills on ${namesIn(notes.fills)} were left out.`);
   if (notes.mixed.length) lines.push(`Mixed text styling in ${namesIn(notes.mixed)} was left out.`);
   return lines.join(' ');

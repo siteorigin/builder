@@ -114,7 +114,11 @@
     display: none;
   }
   /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
-  :is(.insert-jump, .insert-variants, .insert-figma, .insert-lib-new, .insert-more):is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  :is(.insert-jump, .insert-variants, .insert-figma, .insert-lib-new, .insert-more):is(
+    :hover,
+    [aria-pressed='true'],
+    [aria-expanded='true']
+  ) {
     color: var(--text);
   }
   .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) {

@@ -134,7 +134,12 @@ describe('Import from Figma', () => {
     expect(ids).toHaveLength(3);
     expect(ids[0]).toBe(first);
     expect(ids[2]).toBe(last);
-    expect(page().nodes[ids[1]]).toMatchObject({ kind: 'element', tag: 'section', name: 'Pricing', styles: { base: { layout: 'row', gap: '16px' } } });
+    expect(page().nodes[ids[1]]).toMatchObject({
+      kind: 'element',
+      tag: 'section',
+      name: 'Pricing',
+      styles: { base: { layout: 'row', gap: '16px' } }
+    });
     expect(getState().selection).toEqual({ owner, instancePath: [], nodeId: ids[1] });
     const said = getState().toasts.at(-1)!;
     expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer Builder can’t edit yet: “Squiggle” (a vector).');

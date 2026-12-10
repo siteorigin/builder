@@ -47,7 +47,8 @@ export async function importFigma(): Promise<string | undefined> {
     if (now.snapshot?.workspaceKey !== done.workspaceKey) return done.entryId;
     toast(figmaFeedback(plan), 'info', undoAction(done), plan.notes.skipped.length + plan.notes.stacked.length > 0);
     // Selected while the author is still where it went and has chosen nothing else meanwhile.
-    if (now.pageId !== from.pageId || now.templateMode !== from.templateMode || now.definitionMode !== from.definitionMode) return done.entryId;
+    if (now.pageId !== from.pageId || now.templateMode !== from.templateMode || now.definitionMode !== from.definitionMode)
+      return done.entryId;
     if (now.selection !== from.selection) return done.entryId;
     const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: plan.rootId };
     if (now.mode === 'edit') markArrival(ref);

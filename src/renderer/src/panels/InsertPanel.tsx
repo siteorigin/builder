@@ -3001,7 +3001,11 @@ export function InsertPanel() {
         </Tooltip>
         {/* A Figma frame's saved JSON, as editable elements where a section goes (#5377). The host chooses the file. */}
         {!guest && !snap.readOnly && (
-          <Tooltip side="right" label="Import from Figma" state="Choose a frame’s saved JSON to add it as editable elements where a section goes">
+          <Tooltip
+            side="right"
+            label="Import from Figma"
+            state="Choose a frame’s saved JSON to add it as editable elements where a section goes"
+          >
             <button className="btn btn-sm btn-ghost insert-figma" aria-label="Import from Figma" onClick={() => void importFigma()}>
               <Import aria-hidden="true" />
             </button>

@@ -53,7 +53,14 @@ function hero(): FigmaNode {
     fills: [solid(1, 1, 1)],
     children: [
       { id: '1:3', name: 'Logo', type: 'VECTOR' },
-      { id: '1:4', name: 'Build {faster}', type: 'TEXT', characters: 'Build {faster} <today>', style: { fontSize: 48 }, fills: [solid(0.1, 0.2, 0.3)] },
+      {
+        id: '1:4',
+        name: 'Build {faster}',
+        type: 'TEXT',
+        characters: 'Build {faster} <today>',
+        style: { fontSize: 48 },
+        fills: [solid(0.1, 0.2, 0.3)]
+      },
       {
         id: '1:5',
         name: 'Body',
@@ -103,8 +110,7 @@ function imported(json: unknown = hero(), s = blank()) {
 }
 
 /** A node's children, in order. */
-const kids = (s: ProjectState, n: GraphNode): GraphNode[] =>
-  ((n as ElementNode).children ?? []).map((id) => home(s).nodes[id]);
+const kids = (s: ProjectState, n: GraphNode): GraphNode[] => ((n as ElementNode).children ?? []).map((id) => home(s).nodes[id]);
 const textOf = (n: GraphNode) => (n as TextNode).text;
 
 describe('reading a saved Figma export', () => {
