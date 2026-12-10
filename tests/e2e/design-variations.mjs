@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Session } from '../driver/session.ts';
 import { eventually, scratch, step } from './harness.mjs';
 
-const { WORK, cleanup } = scratch('design-variations');
+const { WORK, SHOTS, cleanup } = scratch('design-variations');
 const session = new Session({ parentDir: WORK });
 let passed = false;
 let n = 0;
@@ -164,6 +164,7 @@ try {
   assert.ok(stageBox.x + stageBox.width <= chat.x + 1, 'clear of the chat');
   assert.equal(await message.isEditable(), true, 'the chat takes a message beside the stage');
   assert.equal(await page().locator('[data-design-variations-toggle]').getAttribute('aria-pressed'), 'true');
+  await page().screenshot({ path: `${SHOTS}/design-variations-stage.png` });
 
   step('every artboard laid out at the width chosen, and scrolled together');
   await stage().getByRole('radio', { name: 'Phone' }).click();
@@ -194,6 +195,9 @@ try {
   await eventually(async () => assert.equal(await styledWith(boldId, PLUM), true), 30000);
   assert.equal(await styledWith(rootId, TEAL), true, 'the other branches keep their designs');
   assert.equal(await styledWith(coastalId, CORAL), true);
+  await stage().getByRole('radio', { name: 'Dark' }).click();
+  await eventually(async () => assert.equal(await stage().getAttribute('data-backdrop'), 'dark'));
+  await page().screenshot({ path: `${SHOTS}/design-variations-dark.png` });
 
   step('Escape goes back to the single canvas');
   // From one of its own controls: the closed page picker.
