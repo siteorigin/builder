@@ -582,6 +582,8 @@ export function EntryTable({
     const col = Number(cell.dataset.col);
     const row = cell.closest<HTMLElement>('tr')?.dataset.entry ?? HEAD;
     const i = row === HEAD ? -1 : ids.indexOf(row);
+    // A key held down that changes or opens something does so once; only moving repeats.
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ' || e.key === 'F2')) return e.preventDefault();
     const mod = e.metaKey || e.ctrlKey;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
     const go = (r: string, c: number) => (e.preventDefault(), focusCell(r, c));
