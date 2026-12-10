@@ -1159,6 +1159,8 @@ describe('syncing a Notion data source into a project (#5367)', () => {
       text: 'The beds in spring.',
       file: 'file-1',
       read: 1,
+      /** A picture put on the page above the first, when there is one. */
+      added: null as string | null,
       /** The addresses whose signature has expired: S3 refuses them. */
       expired: new Set<string>(),
       files: {} as Record<string, Buffer>,
@@ -1166,6 +1168,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     };
     world.files['file-1'] = await png(30);
     world.files['file-2'] = await png(220);
+    world.files['file-3'] = await png(120);
     const api = createServer((req, res) => {
       req.resume();
       req.on('end', () => {
@@ -1184,19 +1187,21 @@ describe('syncing a Notion data source into a project (#5367)', () => {
           };
           return send(200, { object: 'list', results: [page], next_cursor: null, has_more: false });
         }
+        const image = (blockId: string, file: string, caption: string) => ({
+          object: 'block',
+          id: blockId,
+          type: 'image',
+          has_children: false,
+          image: {
+            type: 'file',
+            file: { url: signed(file, world.read), expiry_time: '2026-12-10T11:00:00.000Z' },
+            caption: words(caption)
+          }
+        });
         const blocks = [
           { object: 'block', id: 'blk-text', type: 'paragraph', has_children: false, paragraph: { rich_text: words(world.text) } },
-          {
-            object: 'block',
-            id: 'blk-picture',
-            type: 'image',
-            has_children: false,
-            image: {
-              type: 'file',
-              file: { url: signed(world.file, world.read), expiry_time: '2026-12-10T11:00:00.000Z' },
-              caption: words('Our garden')
-            }
-          }
+          ...(world.added ? [image('blk-added', world.added, 'New bed')] : []),
+          image('blk-picture', world.file, 'Our garden')
         ];
         send(200, { object: 'list', results: blocks, next_cursor: null, has_more: false, type: 'block' });
       });
@@ -1277,7 +1282,13 @@ describe('syncing a Notion data source into a project (#5367)', () => {
         )
     };
     const entry = () => orderedEntries(s.state.collections.team)[0];
-    const picture = () => entry().body?.find((b) => b.type === 'image') as { assetId: string; alt: string; caption?: string };
+    const picture = (caption = 'Our garden') =>
+      entry().body?.find((b) => b.type === 'image' && b.caption === caption) as { assetId: string; alt: string; caption?: string };
+    const pictureFiles = () =>
+      files(dir)
+        .filter((f) => /\.(png|jpe?g|webp|avif|gif)$/i.test(f))
+        .sort();
+    const spooled = () => (existsSync(deps.spoolRoot) ? files(deps.spoolRoot) : []);
     const entryFiles = () =>
       readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
         readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
@@ -1323,27 +1334,33 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(Object.hasOwn(s.state.assets.assets, second.assetId)).toBe(true);
     expect(kept()).not.toMatch(/X-Amz|deadbeef|prod-files-secure|\$image:/);
 
-    // The page changed and its picture's address has expired by the time it is fetched: nothing lands, not the text,
-    // not a library image.
+    // The page changed, a new picture above loads, and the old one's address has expired by the time it is fetched:
+    // nothing lands, not the text, not the picture that loaded, and nothing is left in the spool.
     const before = structuredClone(s.state.collections.team.entries);
     const assets = Object.keys(s.state.assets.assets).sort();
+    const pictures = pictureFiles();
     const at = s.revision;
     const files2 = entryFiles();
     world.text = 'The beds in summer.';
+    world.added = 'file-3';
     world.file = 'file-1';
     world.read = 4;
     world.expired.add(signed('file-1', 4));
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'image' });
-    expect(world.fetched.at(-1)).toBe(signed('file-1', 4));
+    expect(world.fetched.slice(-2)).toEqual([signed('file-3', 4), signed('file-1', 4)]);
     expect(s.state.collections.team.entries).toEqual(before);
     expect(Object.keys(s.state.assets.assets).sort()).toEqual(assets);
+    expect(pictureFiles()).toEqual(pictures);
+    expect(spooled()).toEqual([]);
     expect(s.revision).toBe(at);
     expect(entryFiles()).toEqual(files2);
 
-    // Synced again, Notion signs it anew and it all lands.
+    // Synced again, Notion signs them anew and it all lands.
     world.read = 5;
-    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1 });
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, images: 1 });
     expect(entry().body?.[0]).toEqual({ type: 'p', spans: [{ text: 'The beds in summer.' }] });
     expect(picture().assetId).toBe(first.assetId);
+    expect(Object.hasOwn(s.state.assets.assets, picture('New bed').assetId)).toBe(true);
+    expect(spooled()).toEqual([]);
   });
 });
