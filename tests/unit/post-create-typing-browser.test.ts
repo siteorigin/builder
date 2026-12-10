@@ -73,6 +73,8 @@ const ENTRY = [
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The control with focus, by its name: its own label, or the label it is under.
   '  focused: () => { const a = document.activeElement; return a === document.body ? "body" : a?.getAttribute("aria-label") ?? a?.labels?.[0]?.textContent ?? a?.className ?? null; },',
+  '  focusedStarter: () => document.activeElement?.dataset?.starter ?? null,',
+  "  focusedAdd: () => !!document.activeElement?.classList.contains('posts-head-add'),",
   '  focusedButton: () => { const a = document.activeElement; return a && a.tagName === "BUTTON" ? a.textContent?.trim() ?? "" : null; },',
   '  waiting: () => typeof window.release === "function",',
   '  drafting: () => useStore.getState().drafting,',
@@ -600,8 +602,8 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     const add = page.locator('#panel .posts-head-add');
     const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
     const placeholder = page.locator('#writer').getByText('Choose a collection to see its entries.');
-    const focusedStarter = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.starter ?? null);
-    const addFocused = () => page.evaluate(() => document.activeElement?.classList.contains('posts-head-add') ?? false);
+    const focusedStarter = () => so<string | null>('focusedStarter');
+    const addFocused = () => so<boolean>('focusedAdd');
     await placeholder.waitFor();
     for (const leave of ['Escape', 'Cancel', 'toggle'] as const) {
       await add.click();
@@ -619,7 +621,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
       await chooser.waitFor({ state: 'detached' });
       await placeholder.waitFor();
       expect(await add.getAttribute('aria-expanded'), leave).toBe('false');
-      await expect.poll(addFocused, leave).toBe(true);
+      await expect.poll(addFocused, { message: leave }).toBe(true);
     }
     // A starter chosen there makes the collection and shows it.
     await add.click();
