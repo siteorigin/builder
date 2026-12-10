@@ -515,6 +515,12 @@ describe('an address’s signature', () => {
     const variant = signed[1].replace('w=4', 'w=8');
     expect(deep(variant)).not.toBe(deep(signed[1]));
     // Half a character pair in a nested address is written back, never refused.
+    // A whole pair (an emoji) is kept as it is.
+    const emoji = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=\u{1F600}`)}&w=1`;
+    expect(unsignedUrl(emoji)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\u{1F600}`)}&w=1`);
+    // A short address nested past what is read is never made longer by its digest.
+    const short = wrap('//a.b', 9);
+    expect(unsignedUrl(short)!.length).toBeLessThanOrEqual(short.length);
     for (const half of ['\uD800', '\uDC00']) {
       const halfPair = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=`)}${half}&w=1`;
       expect(unsignedUrl(halfPair)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\uFFFD`)}&w=1`);

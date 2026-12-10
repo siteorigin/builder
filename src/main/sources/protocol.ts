@@ -501,10 +501,11 @@ function keptPart(p: string, depth: number, changed: () => void): string {
   const value = paramValue(p);
   if (!/^(?:https?:)?\/\//i.test(value)) return p;
   // No picture service chain wraps an address deeper than NESTED_DEPTH. One that does is not read, so it is never
-  // kept as given: it becomes its own digest, which names it without anything it carried.
+  // kept as given: it becomes its own digest, which names it without anything it carried, and is never longer than it
+  // (an ID kept to its length stays within it).
   if (depth >= NESTED_DEPTH) {
     changed();
-    return `${p.split('=')[0]}=${createHash('sha256').update(value).digest('hex')}`;
+    return `${p.split('=')[0]}=${createHash('sha256').update(value).digest('hex').slice(0, value.length)}`;
   }
   const inner = unsignedUrl(value, depth + 1);
   if (inner === null) return p;
