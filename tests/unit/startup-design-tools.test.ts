@@ -415,7 +415,8 @@ describe('read_design', () => {
       ...foundation,
       styleVariations: Array.from({ length: 24 }, (_, i) => ({
         ...own[i % own.length],
-        id: `style-${i}`,
+        // IDs long enough that every style by name would push the pages under the next level's cap.
+        id: `style-${i}`.padEnd(40, 'x'),
         name: `A style with a longer name, number ${i}`
       })),
       siteKits: [
@@ -437,6 +438,8 @@ describe('read_design', () => {
     expect(r.design.kit.pages).toHaveLength(12);
     expect(r.omitted?.pages).toBeUndefined();
     expect(r.design.theme.styles.filter((s: any) => s.swatches)).toHaveLength(8);
+    // Some of the rest by ID and name, as many as there is room for.
+    expect(r.design.theme.styles.length).toBeGreaterThan(8);
     expect(r.omitted.styles).toBe(24 - r.design.theme.styles.length);
   });
 

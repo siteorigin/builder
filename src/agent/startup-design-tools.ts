@@ -112,7 +112,7 @@ const TOOLS = {
   read_design: {
     args: READ_DESIGN_ARGS,
     description:
-      'Read one design in full to decide whether it fits: its kit’s description, kinds of site, tags, pages (Home first) and the style it is made in (style, null for the theme’s default), its theme’s description, fonts and styles (the first with their colours and, for an installed theme, their fonts; any more by ID and name), how many components, page layouts and patterns the theme brings, the collections (such as a blog) an installed kit makes, and the theme’s other kits. A long list is cut, and omitted says how many of each were left out.',
+      'Read one design in full to decide whether it fits: its kit’s description, kinds of site, tags, pages (Home first) and the style it is made in (style, null for the theme’s default), its theme’s description, fonts and styles (the first with their colors and, for an installed theme, their fonts; any more by ID and name), how many components, page layouts and patterns the theme brings, the collections (such as a blog) an installed kit makes, and the theme’s other kits. A long list is cut, and omitted says how many of each were left out.',
     brief: 'Read one design: pages, styles, fonts, counts, and an installed kit’s collections.'
   },
   recommend_designs: {
