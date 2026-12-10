@@ -29,12 +29,19 @@ afterEach(() => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-/** A listed project, recorded with the pin `recorded`, its lock on disk holding `theme` (none when undefined). */
-async function listed(folder: string, recorded: { id: string; digest: string } | null, theme?: unknown) {
+/**
+ * A listed project, recorded with the pin `recorded`, its lock on disk holding `theme` (none when undefined) and, when
+ * given, `components`.
+ */
+async function listed(folder: string, recorded: { id: string; digest: string } | null, theme?: unknown, components?: unknown) {
   const dir = join(root, folder);
   mkdirSync(join(dir, 'siteorigin'), { recursive: true });
   writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
-  if (theme !== undefined) writeFileSync(join(dir, 'siteorigin', 'theme-lock.json'), JSON.stringify({ schemaVersion: 1, theme }));
+  if (theme !== undefined)
+    writeFileSync(
+      join(dir, 'siteorigin', 'theme-lock.json'),
+      JSON.stringify({ schemaVersion: 1, theme, ...(components === undefined ? {} : { components }) })
+    );
   await settings.addRecent(dir, folder, folder, undefined, recorded);
   return dir;
 }
@@ -58,6 +65,37 @@ describe('the releases recent projects record', () => {
     expect(pins.map((p) => p.digest).sort()).toEqual([D('b'), D('c'), D('d'), D('e')]);
     // Never shown with the recent list.
     expect((await settings.recents()).some((r) => 'themeRelease' in r)).toBe(false);
+  });
+
+  it('reads the release each of a project’s theme definitions came from, a mixed-in theme’s too (#5352)', async () => {
+    const entry = (componentId: string, extra: Record<string, unknown>) => ({ componentId, version: '1.0.0', hash: 'h', ...extra });
+    await listed(
+      'mixed',
+      { id: 'studio', digest: D('a') },
+      { id: 'studio', version: '1.1.0', digest: D('b') },
+      {
+        // Held back on the theme's earlier release, and one from a theme it mixes sections in from.
+        'studio.hero.split': entry('hero.split', { theme: 'studio', digest: D('c') }),
+        'harbour.hero.split': entry('hero.split', { theme: 'harbour', digest: D('d') }),
+        'harbour.cta': entry('cta', { theme: 'harbour', digest: D('d') }),
+        // From the theme's own release, already its pin.
+        'studio.cta': entry('cta', { theme: 'studio', digest: D('b') }),
+        // From a release the app ships, or damaged: none.
+        'foundation.cta': entry('cta', {}),
+        bad: entry('cta', { theme: 'harbour', digest: 'bad' }),
+        worse: null
+      }
+    );
+    // On a theme the app ships, with a section mixed in from an installed one.
+    await listed(
+      'shipped',
+      null,
+      { id: 'foundation', version: '0.1.0' },
+      { 'harbour.cta': entry('cta', { theme: 'harbour', digest: D('e') }) }
+    );
+    const { pins, settled } = await settings.recentThemeReleases();
+    expect(settled).toBe(true);
+    expect(pins.map((p) => `${p.id}:${p.digest[0]}`).sort()).toEqual(['harbour:d', 'harbour:e', 'studio:b', 'studio:c']);
   });
 
   it('settles nothing while a project’s lock doesn’t answer in time, or the settings couldn’t be read', async () => {
