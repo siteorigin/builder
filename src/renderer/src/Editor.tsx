@@ -434,6 +434,14 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
       else {
         noteContentChoice();
         leaveContent();
+        // As Close Content does, focus lands on the rail's button, where Content opens from, rather than on nothing once
+        // the list it was in goes; never taken from somewhere else it was put meanwhile.
+        const from = document.activeElement;
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (now && now !== document.body && now !== from && now.isConnected) return;
+          document.querySelector<HTMLElement>('.rail [data-rail="posts"]')?.focus();
+        });
       }
     }
     // Assets widened over the canvas goes back to the sidebar (#4637), keeping the page's selection under it.

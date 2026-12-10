@@ -246,6 +246,10 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     });
     await storeSet({ leftTab: 'posts', contentCollection: 'posts', post: null, postView: 'write' });
     expect((await hoverTip(page, place())).state).toBe('Esc goes back to the page');
+    // Nor while a new entry is on its way, which Escape waits for.
+    await storeSet({ postOpening: { label: 'New post' } });
+    expect((await hoverTip(page, place())).state).toBeNull();
+    await storeSet({ postOpening: null });
     // An entry open in the writer is closed by Escape, not left for the page.
     await storeSet({ post: { collectionId: 'posts', entryId: 'en_one' } });
     expect((await hoverTip(page, place())).state).toBeNull();
