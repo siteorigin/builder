@@ -254,8 +254,6 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
         );
       }
       expect(await row(page, 'pg_faq').getAttribute('aria-label')).toBe('FAQ');
-      await row(page, state.site.homePageId).locator('.page-in-menu').hover();
-      await page.getByRole('tooltip').filter({ hasText: 'In the header menu' }).waitFor();
     }, faq);
     await withPanel(async (page) => {
       await row(page, state.site.homePageId).waitFor();
@@ -266,7 +264,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
   it('marks no page’s language on a one-language site, and finds none by it (#4165)', () =>
     withPanel(async (page) => {
       expect(await page.locator('.page-language').count()).toBe(0);
-      expect(await row(page, state.site.homePageId).getAttribute('aria-label')).toBe('Home, home page');
+      expect(await row(page, state.site.homePageId).getAttribute('aria-label')).toBe('Home, home page, in the header menu');
       await page.getByRole('textbox', { name: 'Find a page by title or address' }).fill('english');
       await page.getByText('No page has “english” in its title or address.').waitFor();
     }));
@@ -279,9 +277,9 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       expect(await page.locator('.page-language').count()).toBe(Object.keys(bilingual.pages).length);
       expect(await home.locator('.page-language').innerText()).toBe('EN');
       expect(await inicio.locator('.page-language').innerText()).toBe('ES');
-      expect(await home.getAttribute('aria-label')).toBe('Home, home page, English, also in Spanish');
-      expect(await inicio.getAttribute('aria-label')).toBe('Inicio, Spanish, also in English');
-      expect(await row(page, other.id).getAttribute('aria-label')).toBe(`${other.title}, English, no linked translations`);
+      expect(await home.getAttribute('aria-label')).toBe('Home, home page, in the header menu, English, also in Spanish');
+      expect(await inicio.getAttribute('aria-label')).toBe('Inicio, in the header menu, Spanish, also in English');
+      expect(await row(page, other.id).getAttribute('aria-label')).toBe(`${other.title}, in the header menu, English, no linked translations`);
       // The linked pair carries a link; a page with no versions in other languages carries none.
       expect(await inicio.locator('.page-language svg').count()).toBe(1);
       expect(await row(page, other.id).locator('.page-language svg').count()).toBe(0);

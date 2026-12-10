@@ -238,7 +238,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await tree.getByRole('treeitem').count()).toBe(7);
       expect(await tree.getByRole('treeitem', { level: 2 }).count()).toBe(2);
       expect(await tree.getByRole('treeitem', { expanded: true }).count()).toBe(2);
-      expect(await tree.getByRole('treeitem', { selected: true }).getAttribute('aria-label')).toBe('Home, home page');
+      expect(await tree.getByRole('treeitem', { selected: true }).getAttribute('aria-label')).toBe('Home, home page, in the header menu');
       await row(page, 'About').focus();
       await page.keyboard.press('ArrowLeft');
       expect(await semantics(page)).toEqual([
@@ -855,7 +855,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(language.y + language.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
       expect(language.x + language.width).toBeLessThanOrEqual(actions.x + 0.5);
       // Home says so to a screen reader, with no note to see.
-      expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page, English, no linked translations');
+      expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page, in the header menu, English, no linked translations');
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
       // At the narrowest width, a long code on the deepest row leaves the title some room and keeps clear of the ….

@@ -143,10 +143,11 @@ describe('headerMenuPages (#5218)', () => {
   });
 
   it('reads no menu whose links come from somewhere else, and only the menu of the language asked for', () => {
+    // Team joins the English menu after French has a header of its own, so only the English menu links to it.
     let s = applyOperations(fresh(), [
-      { type: 'page.create', pageId: 'pg_team', title: 'Team', addToNavigation: true },
       { type: 'page.create', pageId: 'pg_fr', title: 'Équipe', language: 'fr' },
-      { type: 'shell.localize', part: 'header', language: 'fr' }
+      { type: 'shell.localize', part: 'header', language: 'fr' },
+      { type: 'page.create', pageId: 'pg_team', title: 'Team', addToNavigation: true }
     ]).state;
     s = set(s, 'pg_fr', true);
     expect(headerMenuPages(s)!.has('pg_team')).toBe(true);
