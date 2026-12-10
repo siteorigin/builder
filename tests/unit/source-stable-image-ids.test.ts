@@ -487,6 +487,48 @@ describe('a picture in text that says who it is (#5369)', () => {
   });
 });
 
+describe('a Notion page’s pictures in a Test (#5369)', () => {
+  it('are shown without their signatures, in the records and as the source sent them', async () => {
+    const picture = {
+      object: 'block',
+      id: 'blk-1',
+      type: 'image',
+      has_children: false,
+      image: { type: 'file', file: { url: notionFile('file-p', 1).file.url, expiry_time: '2026-12-10T01:00:00.000Z' }, caption: [] }
+    };
+    const items = [{ ...item(1), page: [picture] }];
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: { fixture: adapterOf(() => structuredClone(items)) },
+            fetchImage: async () => expect.unreachable('a Test fetches no picture')
+          }).then((reply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      runner: createSyncRunner(spawn),
+      secrets: { resolve: async () => ({}), values: async () => [] } as unknown as SecretStore,
+      approvals: { approved: async () => true }
+    };
+    const s = project();
+    const source = { ...(s.sources!.people as SourceDoc), mapping: { ...MAPPING, body: 'page' } };
+    const tested = await sampleSource(deps, s, source, { offline: true });
+    expect(tested).toMatchObject({ ok: true, total: 1 });
+    const inspected = await inspectSource(deps, s, source);
+    expect(inspected).toMatchObject({ ok: true, total: 1 });
+    // The record as it would be written names the picture by its block and file.
+    expect(JSON.stringify((tested as { records: unknown }).records)).toContain('$image:id:notion%3A');
+    for (const shown of [JSON.stringify(tested), JSON.stringify(inspected)]) {
+      expect(shown).not.toMatch(/X-Amz-(Signature|Credential|Security-Token)|deadbeef/);
+      expect(shown).toContain('https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-p/file-p.png?x-id=GetObject');
+    }
+  });
+});
+
 describe('an address’s signature', () => {
   it('is taken out only when its parameters together say a signature, the rest kept in order', () => {
     // A picture service's own parameters that happen to share a name are no signature.

@@ -8,7 +8,8 @@ import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, Ric
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import { derivedImageId, TEXT_IMAGE, textImageAsset } from './protocol';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { derivedImageId, TEXT_IMAGE, textImageAsset, unsignedText } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
 
@@ -220,6 +221,21 @@ export function htmlRichText(html: unknown, read: LinkRead = { dropped: 0 }): Ri
 export function markdownRichText(md: unknown, read: LinkRead = { dropped: 0 }): RichText {
   if (typeof md !== 'string' || !md.trim()) return [];
   return htmlRichText(markdownToHtml(md), read);
+}
+
+/**
+ * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
+ * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
+ */
+export function oneLine(v: string, max: number): string {
+  const t = unsignedText(v).replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  let cut = '';
+  for (const ch of t) {
+    if (cut.length + ch.length > max - 1) break;
+    cut += ch;
+  }
+  return `${cut.slice(0, cut.lastIndexOf(' ') > max / 2 ? cut.lastIndexOf(' ') : cut.length).trimEnd()}…`;
 }
 
 /** A picture's web address in a block, as a link to the file: `//host/x` read as https. */
@@ -601,9 +617,17 @@ const isBlock = (b: unknown): b is NotionBlock & { type: string } =>
  * What a list item holds besides the lists inside it, as more of its own words, each block on a line of its own (an
  * article's list item holds only words): a paragraph, quote, heading, toggle or callout by its words, a block of code by
  * its lines, and what those hold in turn. The lists found inside it, however deep in what it holds, go to `lists`, to
- * be read one level below it, so a quote inside a numbered item never ends its list.
+ * be read one level below it, so a quote inside a numbered item never ends its list; its pictures go to `pictures`, to
+ * follow the list it is in.
  */
-function notionItemWords(kids: unknown[], read: LinkRead, spans: RichSpan[], lists: NotionBlock[], level: number) {
+function notionItemWords(
+  kids: unknown[],
+  read: LinkRead,
+  spans: RichSpan[],
+  lists: NotionBlock[],
+  pictures: RichImageBlock[],
+  level: number
+) {
   if (level > MAX_DEPTH) return;
   for (const k of kids) {
     if (!isBlock(k)) continue;
@@ -612,38 +636,56 @@ function notionItemWords(kids: unknown[], read: LinkRead, spans: RichSpan[], lis
       continue;
     }
     const own = notionOwn(k);
+    if (k.type === 'image') {
+      const img = notionImage(k, own);
+      if (img) pictures.push(img);
+      continue;
+    }
     const words = k.type === 'code' ? [{ text: codeOf(own) }] : NOTION_TEXT_WORDS.has(k.type) ? notionSpans(own.rich_text, read) : [];
     if (words.some((w) => w.text.trim())) {
       if (spans.some((s) => s.text.trim())) spans.push({ text: '\n' });
       for (const w of words) spans.push(w);
     }
-    if (NOTION_TEXT_PARENTS.has(k.type)) notionItemWords(notionChildren(k), read, spans, lists, level + 1);
+    if (NOTION_TEXT_PARENTS.has(k.type)) notionItemWords(notionChildren(k), read, spans, lists, pictures, level + 1);
   }
 }
 
 /**
- * A Notion picture (#5369) as an image block of an entry's text, its caption's words its caption, or null when it gives
- * no web address. A file Notion keeps is at an address signed for an hour, a new one on every read: it is known by the
- * block it is in and the file's own address (its query is only the signature), so a picture read again is the same
- * one, fetched and written again only when its page changes, and a picture put in its place is another. One Notion
- * links to elsewhere is known by its address, as every source's is.
+ * The web address of the file a Notion picture block shows (`block.image`): a file Notion keeps or one it links to
+ * elsewhere. Undefined when it gives none a picture can be fetched from.
+ */
+export function notionPictureAddress(own: unknown): string | undefined {
+  if (!own || typeof own !== 'object' || Array.isArray(own)) return undefined;
+  const kind = (own as { type?: unknown }).type;
+  const at = kind === 'file' || kind === 'external' ? (own as Record<string, unknown>)[kind] : undefined;
+  return pictureAddress(at && typeof at === 'object' ? (at as { url?: unknown }).url : undefined);
+}
+
+/**
+ * A Notion picture (#5369) as an image block of an entry's text, the words of its caption its caption (cut to the
+ * longest a caption is), or null when it gives no web address. Notion gives a picture no description of its own. A
+ * file Notion keeps is at an address signed for an hour, a new one on every read: it is known by the block it is in and
+ * the file's own address (its query is only the signature), so a picture read again is the same one, fetched and
+ * written again only when its page changes, and a picture put in its place is another. One Notion links to elsewhere
+ * is known by its address, as every source's is.
  */
 function notionImage(b: NotionBlock, own: Record<string, unknown>): RichImageBlock | null {
-  const kind = own.type;
-  const at = kind === 'file' || kind === 'external' ? (own[kind] as { url?: unknown } | null | undefined) : undefined;
-  const url = pictureAddress(at && typeof at === 'object' ? at.url : undefined);
+  const url = notionPictureAddress(own);
   if (!url) return null;
-  const id = kind === 'file' && typeof b.id === 'string' ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')]) : undefined;
-  const caption = codeOf({ rich_text: own.caption }).trim();
+  const id = own.type === 'file' && typeof b.id === 'string' ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')]) : undefined;
+  const caption = oneLine(codeOf({ rich_text: own.caption }), TEXT_LIMITS.imageCaption);
   return { type: 'image', assetId: textImageAsset(url, id), alt: '', ...(caption ? { caption } : {}) };
 }
 
 /**
  * Notion blocks as an entry's blocks, in the order they are read: `listDepth` is how deep a list item among them sits,
- * one deeper than the item they are inside.
+ * one deeper than the item they are inside. The pictures inside list items wait in `pictures` until the list they are
+ * in ends, as an article's list holds only words and a picture between its items would start it again.
  */
-function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: RichBlock[], level: number) {
+function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: RichBlock[], pictures: RichImageBlock[], level: number) {
   if (level > MAX_DEPTH) return;
+  /** A block that is no list item, after the pictures of the list it ends. */
+  const put = (block: RichBlock) => out.push(...pictures.splice(0), block);
   for (const b of blocks) {
     if (!isBlock(b)) continue;
     const type = b.type;
@@ -656,48 +698,47 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
         ...notionSpans(own.rich_text, read)
       ];
       const lists: NotionBlock[] = [];
-      notionItemWords(kids, read, spans, lists, level + 1);
+      notionItemWords(kids, read, spans, lists, pictures, level + 1);
       out.push({ type: NOTION_LIST_ITEMS[type], items: [spans], ...(listDepth ? { depth: listDepth } : {}) });
-      notionWalk(lists, Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, level + 1);
+      notionWalk(lists, Math.min(listDepth + 1, MAX_LIST_DEPTH), read, out, pictures, level + 1);
       continue;
     }
     if (NOTION_HOLDERS.has(type)) {
       // Only where its blocks are: they are read as if it were not there.
-      notionWalk(kids, listDepth, read, out, level + 1);
+      notionWalk(kids, listDepth, read, out, pictures, level + 1);
       continue;
     }
-    if (Object.hasOwn(NOTION_HEADINGS, type)) out.push({ type: NOTION_HEADINGS[type], spans: notionSpans(own.rich_text, read) });
-    else if (type === 'paragraph' || type === 'toggle' || type === 'callout')
-      out.push({ type: 'p', spans: notionSpans(own.rich_text, read) });
-    else if (type === 'quote') out.push({ type: 'blockquote', spans: notionSpans(own.rich_text, read) });
+    if (Object.hasOwn(NOTION_HEADINGS, type)) put({ type: NOTION_HEADINGS[type], spans: notionSpans(own.rich_text, read) });
+    else if (type === 'paragraph' || type === 'toggle' || type === 'callout') put({ type: 'p', spans: notionSpans(own.rich_text, read) });
+    else if (type === 'quote') put({ type: 'blockquote', spans: notionSpans(own.rich_text, read) });
     else if (type === 'code') {
       // Its text exactly as written, one unmarked run: a block of code has no bold in it.
       const text = codeOf(own);
-      if (text) out.push({ type: 'pre', spans: [{ text }], ...(typeof own.language === 'string' ? { lang: own.language } : {}) });
+      if (text) put({ type: 'pre', spans: [{ text }], ...(typeof own.language === 'string' ? { lang: own.language } : {}) });
       continue;
     } else if (type === 'divider') {
-      out.push({ type: 'hr' });
+      put({ type: 'hr' });
       continue;
     } else if (type === 'image') {
       const img = notionImage(b, own);
-      if (img) out.push(img);
+      if (img) put(img);
       continue;
     } else continue;
     // What a block holds follows it: a toggle's or callout's words, a quote's further lines, a tab's own blocks.
-    notionWalk(kids, 0, read, out, level + 1);
+    notionWalk(kids, 0, read, out, pictures, level + 1);
   }
 }
 
 /**
  * A Notion page's blocks (#5368), as the Notion reader gives them with each block's children under its own details,
  * as an entry's text: paragraphs, headings, quotes, lists with the lists inside them, to-dos, toggles and callouts by
- * their words, blocks of code, dividers, pictures (#5369, see notionImage), and bold, italic, code and web links. Files,
- * tables, equations, embeds and pages inside the page are left out, and so is a picture inside a list item, which holds
- * only words.
+ * their words, blocks of code, dividers, pictures (#5369, see notionImage), and bold, italic, code and web links. A
+ * picture inside a list item follows its list. Files, tables, equations, embeds and pages inside the page are left out.
  */
 export function notionBlocks(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
   if (!Array.isArray(value)) return [];
   const blocks: RichBlock[] = [];
-  notionWalk(value, 0, read, blocks, 0);
-  return cleanBlocks(mergeListItems(blocks));
+  const pictures: RichImageBlock[] = [];
+  notionWalk(value, 0, read, blocks, pictures, 0);
+  return cleanBlocks(mergeListItems([...blocks, ...pictures]));
 }

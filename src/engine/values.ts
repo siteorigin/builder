@@ -432,7 +432,7 @@ export const MAX_RICH_BLOCKS = 500;
 export const MAX_ENTRY_CHARS = 150_000;
 export const MAX_ENTRY_BLOCKS = 2000;
 /** The longest caption a picture in an article has. */
-export const MAX_CAPTION = 300;
+export const MAX_CAPTION = TEXT_LIMITS.imageCaption;
 
 /**
  * Rich text in its stored form, from anything callers may send: a string (one block per line, with **bold**, *italic*,

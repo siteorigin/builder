@@ -113,7 +113,7 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       notionPicture('img-1', file, read, [t('Our '), t('garden', { bold: true }), t(' ')]),
       nb('image', { type: 'external', external: { url: 'https://images.example/bed.jpg' }, caption: [] }),
       nb('toggle', [t('More')], [notionPicture('img-2', 'file-2', read)]),
-      // A list item holds only words.
+      // A list item holds only words: its picture follows its list.
       nb('bulleted_list_item', [t('Item')], [notionPicture('img-3', 'file-3', read)]),
       // No address it can be fetched from: nothing to show.
       nb('image', { type: 'file_upload', file_upload: { id: 'upload-1' }, caption: [] }),
@@ -129,14 +129,20 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       { type: 'p', spans: [{ text: 'More' }] },
       { type: 'image', assetId: named, alt: '' },
       { type: 'ul', items: [[{ text: 'Item' }]] },
+      { type: 'image', assetId: named, alt: '' },
       { type: 'p', spans: [{ text: 'After' }] }
     ]);
     // Fetched from where Notion says the file is now, its signature and all.
-    expect(textImages(first).map((i) => i.url)).toEqual([signedFile('file-1', 1), 'https://images.example/bed.jpg', signedFile('file-2', 1)]);
+    expect(textImages(first).map((i) => i.url)).toEqual([
+      signedFile('file-1', 1),
+      'https://images.example/bed.jpg',
+      signedFile('file-2', 1),
+      signedFile('file-3', 1)
+    ]);
     const keys = (read: number, file?: string) => textImages(notionBlocks(blocks(read, file))).map(imageKey);
     // Read again at addresses signed anew, each picture is the one it was, and so is the text.
     expect(keys(2)).toEqual(keys(1));
-    expect(new Set(keys(1)).size).toBe(3);
+    expect(new Set(keys(1)).size).toBe(4);
     const record = (read: number, file?: string): NormalizedRecord => ({ externalId: 'p1', title: 'Post', body: notionBlocks(blocks(read, file)) });
     expect(recordHash(record(2))).toBe(recordHash(record(1)));
     // Another file put in its block is another picture, and the text has changed.
@@ -145,6 +151,39 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     expect(recordHash(record(2, 'file-9'))).not.toBe(recordHash(record(1)));
     // The same file in another block is a picture of that block.
     expect(textImages(notionBlocks([notionPicture('img-4', 'file-1', 1)])).map(imageKey)).not.toEqual([keys(1)[0]]);
+  });
+
+  it('puts the pictures inside a list’s items after the list, its numbering and depths kept, and cuts a long caption (#5369)', () => {
+    const picture = (url: string, caption: unknown[] = []) =>
+      nb('image', { type: 'external', external: { url: `https://images.example/${url}` }, caption });
+    const blocks = [
+      nb('numbered_list_item', [t('Dig')], [picture('dig.jpg'), nb('bulleted_list_item', [t('Deep')], [picture('deep.jpg')])]),
+      nb('numbered_list_item', [t('Plant')], [nb('toggle', [t('How')], [picture('plant.jpg')])]),
+      // Only where its blocks are, a synced block between a list's items never ends it.
+      nb('synced_block', { synced_from: null }, [nb('numbered_list_item', [t('Water')], [picture('water.jpg')])]),
+      nb('paragraph', [t('Done.')]),
+      picture('long.jpg', [t('word '.repeat(80))]),
+      nb('bulleted_list_item', [t('Last')], [picture('last.jpg')])
+    ];
+    const at = (file: string) => `$image:https://images.example/${file}`;
+    const out = notionBlocks(blocks);
+    expect(out.slice(0, -3)).toEqual([
+      { type: 'ol', items: [[{ text: 'Dig' }]] },
+      { type: 'ul', items: [[{ text: 'Deep' }]], depth: 1 },
+      { type: 'ol', items: [[{ text: 'Plant\nHow' }], [{ text: 'Water' }]] },
+      { type: 'image', assetId: at('dig.jpg'), alt: '' },
+      { type: 'image', assetId: at('deep.jpg'), alt: '' },
+      { type: 'image', assetId: at('plant.jpg'), alt: '' },
+      { type: 'image', assetId: at('water.jpg'), alt: '' },
+      { type: 'p', spans: [{ text: 'Done.' }] }
+    ]);
+    const [long, last, lastPicture] = out.slice(-3) as Array<{ type: string; assetId?: string; caption?: string }>;
+    expect(long).toMatchObject({ type: 'image', assetId: at('long.jpg') });
+    // Within the longest caption a picture has, cut at a word.
+    expect(long.caption!.length).toBeLessThanOrEqual(300);
+    expect(long.caption).toMatch(/^word( word)+…$/);
+    expect(last).toEqual({ type: 'ul', items: [[{ text: 'Last' }]] });
+    expect(lastPicture).toEqual({ type: 'image', assetId: at('last.jpg'), alt: '' });
   });
 
   it('nests lists inside list items, keeps an item’s own paragraphs as its lines, and says whether a to-do is done', () => {
@@ -561,6 +600,39 @@ describe('a Notion source’s pages’ text', () => {
     expect(records(converted).map((r) => r.title)).toEqual(['Post 1']);
     expect(notion.seen.length).toBe(5);
     expect(notion.blockAsks()).toEqual([]);
+  });
+
+  it('reads a page’s pictures as Notion signs them, keyed by their blocks, and fails a picture with no address (#5369)', async () => {
+    const children = tree({}, pageId(1), [
+      ['paragraph', [t('Beds')]],
+      ['image', { type: 'file', file: { url: signedFile('file-1', 1), expiry_time: '2026-12-10T01:00:00.000Z' }, caption: [t('Ours')] }],
+      ['toggle', [t('More')], [['image', { type: 'external', external: { url: 'https://images.example/bed.jpg' } }]]]
+    ]);
+    const notion = fakeNotion({ pages: [page(1)], children });
+    // A Test fetches no picture, and reads its address as a sync would.
+    const [r] = records(await sync(notion.fetch, { mode: 'sample' }));
+    expect(r.body).toEqual([
+      { type: 'p', spans: [{ text: 'Beds' }] },
+      { type: 'image', assetId: expect.stringMatching(/^\$image:id:notion%3A[0-9a-f]{64}:https:/), alt: '', caption: 'Ours' },
+      { type: 'p', spans: [{ text: 'More' }] },
+      { type: 'image', assetId: '$image:https://images.example/bed.jpg', alt: '' }
+    ]);
+    expect(textImages(r.body).map((i) => i.url)).toEqual([signedFile('file-1', 1), 'https://images.example/bed.jpg']);
+    // A picture block a picture cannot be read from (as a file attached through Notion's API is written to it, never as
+    // it is read back) fails the read, rather than leave the picture out of the text without a word.
+    for (const image of [
+      { type: 'file_upload', file_upload: { id: 'upload-1' } },
+      { type: 'file', file: { expiry_time: '2026-12-10T01:00:00.000Z' } },
+      { type: 'external', external: { url: 'notion://nowhere' } },
+      'image'
+    ]) {
+      tree(children, pageId(1), [['image', image as Record<string, unknown>]]);
+      expect(await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode: 'sample' })).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'Notion sent a picture in a page’s text without an address it can be fetched from'
+      });
+    }
   });
 
   it(`reads blocks ${MAX_TEXT_DEPTH} levels deep, and fails a page whose blocks go deeper, never asking for them`, async () => {

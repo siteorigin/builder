@@ -18,12 +18,15 @@ import {
   isStrapiBlocks,
   markdownRichText,
   notionBlocks,
+  oneLine,
   plainRichText,
   portableText,
   strapiBlocks,
   type LinkRead
 } from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
+
+export { oneLine };
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
@@ -56,21 +59,6 @@ const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
 /** A day, alone or with its time of day as its hours and minutes: what a date field that includes a time reads. */
 const DAY_TIME =
   /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
-
-/**
- * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
- * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
- */
-export function oneLine(v: string, max: number): string {
-  const t = unsignedText(v).replace(/\s+/g, ' ').trim();
-  if (t.length <= max) return t;
-  let cut = '';
-  for (const ch of t) {
-    if (cut.length + ch.length > max - 1) break;
-    cut += ch;
-  }
-  return `${cut.slice(0, cut.lastIndexOf(' ') > max / 2 ? cut.lastIndexOf(' ') : cut.length).trimEnd()}…`;
-}
 
 /** HTML as plain text: tags gone, character references read. */
 export function plainText(v: string): string {

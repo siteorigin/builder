@@ -1,7 +1,8 @@
 /**
  * A Notion data source as a source (#5367): its pages read through Notion's API, page after page by the cursor each
  * reply gives, signed in with an integration's token, and each page's properties put in a shape a mapping reads. The
- * text inside a page (its blocks) is read too when the mapping reads it, at `body` (#5368).
+ * text inside a page (its blocks) is read too when the mapping reads it, at `body` (#5368), its pictures with it, at
+ * the addresses Notion signs for an hour (#5369): the sync that reads them fetches them at once.
  */
 import type { SourceConfig, SourceMapping } from '@shared/types';
 import { columnPath } from '@shared/csv-source';
@@ -9,7 +10,7 @@ import { NOTION_VERSION, notionDataSourceId } from '@shared/notion-source';
 import { pathSteps } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
-import { NOTION_TEXT_PARENTS, NOTION_TEXT_WORDS } from './richtext';
+import { NOTION_TEXT_PARENTS, NOTION_TEXT_WORDS, notionPictureAddress } from './richtext';
 import type { JsonReply } from './transport';
 
 const NOTION = 'https://api.notion.com';
@@ -392,6 +393,9 @@ export const notion: SourceAdapter = {
               (NOTION_TEXT_PARENTS.has(x.type) && typeof x.has_children !== 'boolean')
             )
               throw new AdapterError('invalid', 'Notion sent a block of a page’s text in a shape that cannot be read');
+            // So is a picture that does not say where its file is (#5369).
+            if (x.type === 'image' && notionPictureAddress(own) === undefined)
+              throw new AdapterError('invalid', 'Notion sent a picture in a page’s text without an address it can be fetched from');
             blocks.push(x);
           }
         }
