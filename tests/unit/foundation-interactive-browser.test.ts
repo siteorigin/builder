@@ -22,6 +22,7 @@ import { toRichText } from '@shared/richtext';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { defFile } from '@shared/component-paths';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://showcase.test';
@@ -77,6 +78,7 @@ async function serverHtml(files: Map<string, string>): Promise<string> {
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
@@ -163,9 +165,11 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
     const scoped = [...files]
       .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
       .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join(
-      '\n'
-    );
+    css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(files),
+      ...scoped
+    ].join('\n');
     script = await bundle(files, showcase);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);

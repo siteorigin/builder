@@ -33,6 +33,7 @@ import { derived } from './cache';
 import { pageMetadata, type SeoMetadata } from './seo-metadata';
 import { ogLocale, siteNoindex, twitterHandle } from '@shared/seo';
 import { showsTurnstile } from './turnstile';
+import { keepsDrafts, keepsSearches } from './kept-history';
 import { storefrontPaths } from './storefront';
 import { CART_DRAWER_FILE, CART_PAGE_FILE, SHOPIFY_CART_FILE, cartConfigJs, sellsOnline } from './shopify-cart';
 import { MARKET_SELECTOR_FILE, SHOPIFY_MARKET_FILE, marketConfigJs } from './shopify-market';
@@ -87,7 +88,7 @@ import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
 import { preloadUploadedFontFiles } from './tokens';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { appearPlumbing, SCRIPTS_CLASS, showsAtOwnSize } from './style-rules';
+import { appearPlumbing, routeStyles, SCRIPTS_CLASS, showsAtOwnSize, type RouteStyleOwner } from './style-rules';
 import {
   type EmitCtx,
   emitNodes,
@@ -350,6 +351,15 @@ export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateO
   return inGenerationRun(() => pageSource(state, page, opts));
 }
 
+/**
+ * The import of a route's own stylesheet on the website (routeStyles, generateRouteCss) from the route's file, first
+ * of its script, or '' without one. None in the editor's preview, whose site.css has every page's rules.
+ */
+export function routeCssImport(state: ProjectState, file: string, owner: RouteStyleOwner, opts: GenerateOptions): string {
+  const styles = opts.instrument ? undefined : routeStyles(state, owner);
+  return styles ? `\timport ${js(relImport(file, styles))};` : '';
+}
+
 function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state });
@@ -403,7 +413,14 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   // The trail from Home, for a breadcrumb the page shows (intro.page's).
   const crumbs = breadcrumbContext(state, page, (s) => documentTrail(s, { kind: 'page', pageId: page.id }));
-  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  const imports = [
+    routeCssImport(state, file, { kind: 'page', id: page.id }, opts),
+    renderImports(ctx.imports),
+    hero ? HERO_ASSET_IMPORT : '',
+    crumbs?.imports ?? ''
+  ]
+    .filter(Boolean)
+    .join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
   return (
     HEADER_NOTE(`siteorigin/pages/${page.id}.json`) +
@@ -838,6 +855,20 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     ? `\n\t// What the browser kept of any other Shopify store's goes: this site sells from its own alone.\n\t$effect(() => {\n\t\ttry {\n\t\t\tforgetOtherStores(localStorage, SHOPIFY_CONNECTION);\n\t\t\tforgetOtherStores(sessionStorage, SHOPIFY_CONNECTION);\n\t\t} catch {\n\t\t\t// A browser that keeps nothing has nothing to forget.\n\t\t}\n\t});`
     : '';
   const consentSettings = consent ? `{#if !dev}\n${CONSENT_SETTINGS}\n{/if}\n` : '';
+  // A message typed into a form and not sent, and the page's searches, come back with Back, while the site places a
+  // form or a search that hands them over (./kept-history): a site with neither loads no keeper.
+  const drafts = keepsDrafts(state);
+  const searches = keepsSearches(state);
+  const draftsImport = drafts ? `\n\timport { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';` : '';
+  const draftsStart = drafts
+    ? `\n\t// A message typed into a form and not sent comes back when the visitor returns with Back, which says whether one\n\t// they left while it was sending went.\n\tkeepDrafts(text);`
+    : '';
+  const navigation = [...(searches ? ['snapshot'] : []), ...(multilingual || opts.instrument ? ['afterNavigate'] : [])];
+  const navigationImport = navigation.length ? `\n\timport { ${navigation.join(', ')} } from '$app/navigation';` : '';
+  const searchesImport = searches ? `\n\timport { keptSearches } from '../lib/siteorigin/runtime/search-history.js';` : '';
+  const searchesStart = searches
+    ? `\n\t// A search comes back with Back as the visitor left it, its results ready to open another.\n\tsnapshot(keptSearches);`
+    : '';
   const devBridge = opts.instrument
     ? `\n\timport { onMount } from 'svelte';\n\t// Opened by itself in a browser (Open in browser, #3775) the page is the site as visitors use it: no editor, so no bridge and no hold on its forms.\n\tconst standalone = typeof window !== 'undefined' && window.parent === window && !/Electron\\//.test(navigator.userAgent);\n\tif (typeof window !== 'undefined' && !standalone && !window.__siteoriginLiveViewer && !window.__siteoriginBridge && !window.__siteoriginHold) {\n\t\twindow.__siteoriginHold = (e) => (e.preventDefault(), e.stopImmediatePropagation());\n\t\tdocument.addEventListener('submit', window.__siteoriginHold, true);\n\t}\n\tonMount(() => {\n\t\tif (!standalone && !window.__siteoriginLiveViewer) {\n\t\t\t// A live guest can lose access while this request is in flight. The editor handles a frame that never becomes ready.\n\t\t\timport('virtual:siteorigin-bridge').catch((error) => console.error('The editor preview bridge could not load.', error));\n\t\t}\n\t});\n\tafterNavigate(() => { if (!standalone && !window.__siteoriginLiveViewer) window.dispatchEvent(new CustomEvent('siteorigin:navigated')); });`
     : '';
@@ -850,24 +881,16 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import '../lib/siteorigin/styles/site.css';
 	import '../lib/siteorigin/styles/${GLOBAL_CSS_FILE}';
 	import { page } from '$app/state';
-	import { asset${offerSearch || selector || sells ? ', resolve' : ''} } from '$app/paths';
-	import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';
-	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';${fadeImport}
-	import { snapshot${multilingual || opts.instrument ? ', afterNavigate' : ''} } from '$app/navigation';
-	import { keptSearches } from '../lib/siteorigin/runtime/search-history.js';${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}${storesImport}
+	import { asset${offerSearch || selector || sells ? ', resolve' : ''} } from '$app/paths';${draftsImport}
+	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';${fadeImport}${navigationImport}${searchesImport}${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}${storesImport}
 	import { ${sells ? 'fill, ' : ''}${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
 ${imports}${languages}${devBridge}
 
 	let { children } = $props();
 	const text = visitorText();
-	const textLang = visitorTextLang();${HEAD_ASSET_SCRIPT}
-	// A message typed into a form and not sent comes back when the visitor returns with Back, which says whether one
-	// they left while it was sending went.
-	keepDrafts(text);
+	const textLang = visitorTextLang();${HEAD_ASSET_SCRIPT}${draftsStart}
 	// Back and Forward put the page back where the visitor left it at once, even with a theme's smooth scrolling.
-	keepHistoryScroll();${fadeStart}
-	// A search comes back with Back as the visitor left it, its results ready to open another.
-	snapshot(keptSearches);${pageChangesStart}${appearStart}${searchStart}${storesStart}
+	keepHistoryScroll();${fadeStart}${searchesStart}${pageChangesStart}${appearStart}${searchStart}${storesStart}
 	// Each page chooses the shared header and footer on its own.
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});

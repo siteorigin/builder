@@ -119,9 +119,10 @@ describe('incremental generation (#183)', () => {
 
     // A local style: that page and the page stylesheet.
     s = apply(s, { type: 'node.setStyle', owner: page(about), nodeId: inst.id, scope: 'base', property: 'paddingBlock', value: '48px' });
-    // The page stylesheet differs between the clean and the instrumented run, so each makes its own.
+    // The page stylesheet differs between the clean and the instrumented run, so each makes its own. The website's
+    // keeps the page's own rules in a stylesheet of the page's route (#5314), made again with it.
     expect(check(s, cache)).toEqual({
-      clean: [`site.css#clean`, `page:${about}#clean`],
+      clean: [`site.css#clean`, `page:${about}#clean`, `route-css:page:${about}#clean`],
       dev: [`site.css#dev`, `page:${about}#dev`]
     });
 

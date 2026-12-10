@@ -16,6 +16,7 @@ import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { renderRoute } from './fixtures/render-route';
 import { withoutThemeMotion } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -64,7 +65,11 @@ beforeAll(async () => {
   const body = await renderRoute(files, pageFile(built.s.pages[built.s.site.homePageId]), { comments: true, css: scoped });
   // Apart, so each hero enters alone.
   html = body.replace(/<section\b/g, `${SPACER}<section`);
-  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
+  css = [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(files),
+    ...scoped
+  ].join('\n');
 }, 60_000);
 
 const nth = (i: number) => `document.querySelectorAll('[data-appear="words"]')[${i}]`;

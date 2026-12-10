@@ -16,12 +16,13 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
-import { generateProject } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
 import { makeInstance } from '@engine/install';
 import { P, item, prop, tok } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 /**
  * A services grid built in the editor, the slice of the one Foundation used to ship as a tree: a heading, and a card
@@ -101,7 +102,7 @@ const placedOf = (s: ProjectState, componentId: string) => {
 const grid = (s: ProjectState) => placedOf(s, 'test.services');
 const cards = (s: ProjectState) => grid(s).props.items as ListItem[];
 const otherPage = (s: ProjectState) => s.site.pageOrder.find((id) => id !== s.site.homePageId)!;
-const siteCss = (s: ProjectState) => generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
+const siteCss = (s: ProjectState) => generateSiteCss(s);
 
 /** Applies operations the way the session does: each one parsed by its schema first, then applied as one batch. */
 function apply(s: ProjectState, ops: unknown[]): ProjectState {
@@ -164,7 +165,7 @@ describe('styling one repeated item', () => {
 
     const files = generateProject(s);
     const cls = itemOverrideClass(g.id, 'card', poetry);
-    const css = files.get('src/lib/siteorigin/styles/site.css')!;
+    const css = routeCss(files);
     // One class more than the shared override, so the item's fill wins over the shared one at every size.
     expect(css).toContain(`.${cls}.${cls}.${cls} {\n\tbackground: #dbeeff;\n}`);
     expect(css).toContain(`.${overrideClass(g.id, 'card')}.${overrideClass(g.id, 'card')} {`);
@@ -409,7 +410,7 @@ describe('styling one repeated item', () => {
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(s);
     const cls = itemOverrideClass(g.id, 'card', poetry);
-    const css = files.get('src/lib/siteorigin/styles/site.css')!;
+    const css = routeCss(files);
     // The item's rule outranks the shared one, which itself outranks the code's own scoped styles.
     const shared = `.${overrideClass(g.id, 'card')}`.repeat(3);
     expect(css).toContain(`${shared} {\n\tbackground: #fff5cc !important;\n}`);
@@ -438,9 +439,7 @@ describe('styling one repeated item', () => {
     ]);
     const files = generateProject(s);
     const planCls = itemOverrideClass(plan.id, 'plan', featured);
-    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(
-      `${`.${planCls}`.repeat(4)} {\n\tborder: var(--so-border-strong) !important;\n}`
-    );
+    expect(routeCss(files)).toContain(`${`.${planCls}`.repeat(4)} {\n\tborder: var(--so-border-strong) !important;\n}`);
     expect(files.get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [featured]: { plan: planCls } })}}`);
     expect(files.get(defFile(s.components[plan.definitionId]))).toContain('so_oi?.[plan.id]?.plan');
   });
@@ -480,7 +479,7 @@ describe('styling one repeated item', () => {
     const files = generateProject(s);
     const cardCls = itemOverrideClass(quotes.id, 'card', regular);
     const largeCls = itemOverrideClass(quotes.id, 'featuredCard', large);
-    const css = files.get('src/lib/siteorigin/styles/site.css')!;
+    const css = routeCss(files);
     expect(css).toContain(`${`.${cardCls}`.repeat(4)} {\n\tbackground: var(--so-color-surface-alt) !important;\n}`);
     expect(css).toContain(`${`.${largeCls}`.repeat(4)} {`);
     expect(files.get('src/routes/+page.svelte')).toContain(

@@ -18,6 +18,7 @@ import { projectDesign, withoutThemeMotion } from './fixtures/packs';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -231,15 +232,21 @@ function inheritedSite(): ProjectState {
 beforeAll(async () => {
   const s = site();
   const files = generateProject(s);
-  css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
   const lists = listsSite();
   const listFiles = generateProject(lists);
-  listsCss = ['tokens', 'theme', 'components', 'site'].map((n) => listFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  listsCss = [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => listFiles.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(listFiles)
+  ].join('\n');
   listsBody = await renderRoute(listFiles, pageFile(lists.pages[lists.site.homePageId]));
   const inherited = inheritedSite();
   const inheritedFiles = generateProject(inherited);
-  inheritedCss = ['tokens', 'theme', 'components', 'site'].map((n) => inheritedFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  inheritedCss = [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => inheritedFiles.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(inheritedFiles)
+  ].join('\n');
   inheritedBody = await renderRoute(inheritedFiles, pageFile(inherited.pages[inherited.site.homePageId]));
 }, 60_000);
 

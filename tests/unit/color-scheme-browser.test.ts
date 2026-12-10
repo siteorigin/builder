@@ -21,6 +21,7 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { contrastBetween } from '@shared/contrast';
 import { parseColor } from '@shared/color';
+import { routeCss } from './fixtures/route-css';
 
 const ENGINES = (
   [
@@ -132,7 +133,11 @@ beforeAll(async () => {
       state,
       head,
       body,
-      css: [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), scoped].join('\n'),
+      css: [
+        ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+        routeCss(files),
+        scoped
+      ].join('\n'),
       light: {
         background: hexOf(state, 'light', 'color.background'),
         text: hexOf(state, 'light', 'color.text'),

@@ -21,7 +21,7 @@ import {
 import { RADIUS_CORNERS, MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { generateComponentsCss, generateProject, generateSiteCss } from '@generator/index';
+import { generateComponentsCss, generateProject, generateSiteCss, routeCssFile } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { codePartImage } from '@generator/checks';
 import { componentDetail } from '@agent/context';
@@ -965,7 +965,8 @@ describe('undoing a focal point', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, fresh());
     const hero = instanceOf(session.state, 'Home', 'hero.split');
-    const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
+    // The placement's rules are in its page's own stylesheet on the website (#5314).
+    const siteCss = () => readFileSync(join(dir, routeCssFile({ kind: 'page', id: session.state.site.homePageId })), 'utf8');
     const media = () => instanceOf(session.state, 'Home', 'hero.split').overrides?.media;
     await session.apply(
       { operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'aspectRatio', '16/9')] },

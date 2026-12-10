@@ -14,6 +14,7 @@ import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { containerSite } from './container-queries';
+import { routeCss } from './fixtures/route-css';
 
 const ENGINES = (
   [
@@ -32,7 +33,9 @@ async function site() {
   home.nodes[alone.id] = alone;
   home.rootIds.push(alone.id);
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+    '\n'
+  );
   const html = await serverHtml(files, 'container-queries-');
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${html}</body></html>`;
 }

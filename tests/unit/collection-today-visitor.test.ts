@@ -120,6 +120,7 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, paths)
         .replace(/(["'])\$app\/navigation\1/g, navigation)

@@ -8,7 +8,7 @@ import { catalogueRole, inferredRole, placementRole } from '@engine/insert-role'
 import { findParent } from '@engine/tree';
 import { quickItems } from '../../src/renderer/src/lib/inline-insert';
 import { dropRefusal } from '../../src/renderer/src/lib/insert-drop';
-import { generateProject, STYLES_DIR } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
 import {
   definitionRole,
@@ -713,7 +713,7 @@ describe('the uneven layout starters come with their empty cells, in one change 
     const { state } = apply(blank, ops);
     const page = home(state);
     const grid = page.nodes.n_starter as ElementNode;
-    const css = generateProject(state).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(state);
     /** The declarations a class gets inside one media block, or outside any. */
     const rule = (id: string, media: string | null) => {
       const scope =

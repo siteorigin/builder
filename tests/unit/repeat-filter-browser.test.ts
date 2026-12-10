@@ -23,6 +23,7 @@ import { defFile } from '@shared/component-paths';
 import { P } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://filters.test';
@@ -113,6 +114,7 @@ async function serverHtml(files: Map<string, string>): Promise<string> {
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
@@ -190,7 +192,10 @@ interface Built {
 async function built({ s, def }: { s: ProjectState; def: ComponentDefinition }): Promise<Built> {
   const clean = generateProject(s);
   const dev = generateProject(s, { instrument: true });
-  const css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+  const css = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    routeCss(clean)
+  ].join('\n');
   const [ssr, script] = await Promise.all([serverHtml(clean), bundle(clean, dev, defFile(def))]);
   return { ssr, css, script };
 }

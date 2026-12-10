@@ -23,11 +23,11 @@ import type { GraphNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { findTheme, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
-import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { generateProject, pageFile } from '@generator/index';
 import { makeInstance } from '@engine/install';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { readPackFile } from '../../src/main/packs/files';
-import { bundlePages, previewHtml, previewProject } from './previews';
+import { bundlePages, packCss, previewHtml, previewProject } from './previews';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('theme capture harness: set DESIGN_CAPTURE=1 to run');
@@ -99,7 +99,8 @@ interface Shot {
 /** Server-render the given pages of `state`, each as a whole document. */
 async function render(state: ProjectState, pageIds: string[]): Promise<string[]> {
   const generated = generateProject(state);
-  const css = ['tokens.css', 'theme.css', 'components.css', 'site.css'].map((f) => generated.get(`${STYLES_DIR}/${f}`) ?? '').join('\n');
+  // Every page's own stylesheet after the shared ones, as the website's pages load them (see packCss).
+  const css = packCss(generated);
   const { module, dir } = await bundlePages(
     generated,
     pageIds.map((id) => pageFile(state.pages[id]))

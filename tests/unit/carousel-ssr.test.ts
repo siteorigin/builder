@@ -45,7 +45,10 @@ async function renderCarousel(count: number): Promise<string> {
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     let code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-    code = code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/^\s*import\s+(["'])[^"'\n]+\.css\1;?$/gm, '');
+    code = code
+      .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
+      .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
+      .replace(/^\s*import\s+(["'])[^"'\n]+\.css\1;?$/gm, '');
     for (const [name, file] of Object.entries(stubFiles))
       code = code.split(JSON.stringify(name)).join(JSON.stringify(file)).split(`'${name}'`).join(JSON.stringify(file));
     writeFileSync(out, code);

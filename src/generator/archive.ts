@@ -58,6 +58,7 @@ import {
   type GenerateOptions
 } from './index';
 import { hasMarkdownMirror } from './llms';
+import { routeCssImport } from './routes';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
 
@@ -402,6 +403,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // An author's archive introduces the author under its heading: portrait, role, bio and profile links (#4333).
   const author = here.authorId ? authorIntro(state, here.authorId, uses) : [];
   const imports = [
+    // The archive layout's own stylesheet on the website, first (see generateRouteCss).
+    ...(layout ? [routeCssImport(state, file, { kind: 'archive', id: collectionId }, opts)].filter(Boolean) : []),
     `\timport { resolve } from '$app/paths';`,
     ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') || uses.has('avatar')
       ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`]

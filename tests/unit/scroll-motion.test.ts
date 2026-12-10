@@ -17,7 +17,7 @@ import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { resolveEntrance } from '@engine/entrance';
 import { pageContentChanged } from '@engine/translation-review';
-import { generateProject, pageFile } from '@generator/index';
+import { generateProject, pageFile, routeCssFile } from '@generator/index';
 import { generateSiteCss } from '@generator/style-rules';
 import { EDIT_HOLD_JS, siteRises } from '@generator/scroll-motion';
 import { STATIC_PAGE_JS, staticPageIds, staticPageModule } from '@generator/static-pages';
@@ -436,10 +436,12 @@ describe('a page served as plain HTML', () => {
     const before = generateProject(s);
     const after = generateProject(rising);
     expect(after.get(staticPageModule(rising.pages[LANDING]))).toBe(STATIC_PAGE_JS);
-    const changed = [...after.keys()].filter((p) => after.get(p) !== before.get(p));
-    expect(changed).toEqual(['src/lib/siteorigin/styles/site.css']);
+    // The rules are the page's own, in the stylesheet of its route's that its module already imports (#5314).
+    const sheet = routeCssFile({ kind: 'page', id: LANDING });
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter((p) => after.get(p) !== before.get(p));
+    expect(changed).toEqual([sheet]);
     expect(after.get(changed[0])).toContain(`.so-n-${section}:not(`);
-    expect([...before.keys()].sort()).toEqual([...after.keys()].sort());
+    expect(after.get(pageFile(rising.pages[LANDING]))).toContain(`\timport "../../lib/siteorigin/styles/route-page-${LANDING}.css";`);
   });
 });
 

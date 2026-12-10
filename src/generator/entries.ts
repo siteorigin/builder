@@ -28,7 +28,7 @@ import { collectionFeedLink } from './rss';
 import { type GenerateOptions, js, HEADER_NOTE, MARKDOWN_ALTERNATE } from './primitives';
 import { type ResolveContext } from './resolve';
 import { type EmitCtx, renderImports, editingState, hotBoundary, emitNode } from './markup';
-import { HERO_ASSET_IMPORT, breadcrumbContext, eagerSection, entryFile, heroPreload, seoHead, shellTools } from './routes';
+import { HERO_ASSET_IMPORT, breadcrumbContext, eagerSection, entryFile, heroPreload, routeCssImport, seoHead, shellTools } from './routes';
 import { collectionAlternateTags, collectionVersionsOf } from './route-languages';
 
 /**
@@ -93,7 +93,15 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const ownFeed = collectionFeedTag(state, collectionId);
   if (ownFeed) head.push(ownFeed);
   const crumbs = breadcrumbContext(state, tree, (s) => documentTrail(s, { kind: 'entry', collectionId, entryId }));
-  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  // The collection layout's own stylesheet on the website, first (see generateRouteCss).
+  const imports = [
+    routeCssImport(state, file, { kind: 'template', id: collectionId }, opts),
+    renderImports(ctx.imports),
+    hero ? HERO_ASSET_IMPORT : '',
+    crumbs?.imports ?? ''
+  ]
+    .filter(Boolean)
+    .join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
   // An entry's text, whatever it holds, gets the article's rules.
   const article = toRichText(entry.body).length > 0;

@@ -5,7 +5,7 @@ import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, OwnerR
 import { CONTAINER_SCOPES } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { generateProject } from '@generator/index';
+import { generateSiteCss } from '@generator/index';
 import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import {
   GRID_CHILD_PROPS,
@@ -738,7 +738,7 @@ describe('whether Order moves an element', () => {
     s.insert({ parentId: grid, primitive: 'stack' });
     const second = s.insert({ parentId: grid, primitive: 'stack' });
     s.style(second, 'order', -1, 'phone');
-    const css = generateProject(s.state).get('src/lib/siteorigin/styles/site.css')!;
+    const css = generateSiteCss(s.state);
     const blocks = css.split('@media').filter((block) => /(?<![\w-])order:/.test(block));
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatch(/^ \(max-width: 767\.98px\)/);

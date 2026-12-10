@@ -21,6 +21,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://taps.test';
@@ -137,7 +138,7 @@ async function serverHtml(files: Map<string, string>): Promise<string> {
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     let code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-    code = code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
+    code = code.replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '').replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
     for (const [id, file] of Object.entries(stubPaths))
       code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
     writeFileSync(out, code);
@@ -161,7 +162,7 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
       .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
       .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
     const css = [
-      ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      ...[...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), routeCss(files)],
       ...scoped
     ].join('\n');
     // Pictures never load here: each keeps the box its width and height give it.

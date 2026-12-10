@@ -134,9 +134,11 @@ describe('tokens.css', () => {
       home.rootIds.push('n_grid');
       return s;
     };
-    const before = generateProject(page(site()));
+    // One site, so its page keeps its ID, and its own stylesheet its name, on both sides (#5314).
+    const base = page(site());
+    const before = generateProject(base);
     const after = generateProject(
-      apply(page(site()), [
+      apply(base, [
         { type: 'token.set', tokenId: GRID_COLUMNS, value: '6' },
         { type: 'token.set', tokenId: GRID_GUTTER, value: '40px' }
       ])

@@ -11,6 +11,7 @@ import {
   STYLES_DIR,
   generateManagedComponent,
   generateProject,
+  generateSiteCss,
   js,
   packFileCopies,
   propLocals,
@@ -31,6 +32,7 @@ import { SECTION } from './fixtures/insert-at-designs';
 import { BANNER, DETAILS, FAQ, FOOTER, HERO_SPLIT, INTRO, LOGOS } from './fixtures/generator-designs';
 import { pricingDesign } from './fixtures/unlinked-buttons-designs';
 import { FEATURES } from './fixtures/wrap-designs';
+import { routeCss } from './fixtures/route-css';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -248,12 +250,14 @@ describe('unsent form drafts (issue #274)', () => {
     return found;
   };
 
-  it('ships the draft keeper with every site and runs it once from the root layout, in the export and the preview', () => {
-    for (const files of [
-      generateProject(fresh()),
-      generateProject(fresh(), { instrument: true }),
-      generateProject(createStarterState('blank', 'Blank', false))
-    ]) {
+  it('ships the draft keeper with a site that places a form and runs it once from the root layout, in the export and the preview', () => {
+    // Loaded only where a form hands it anything (#5314, tests/unit/kept-history.test.ts).
+    const withForm = () => {
+      const s = fresh();
+      addToHome(s, 'contact.form', { provider: 'netlify' });
+      return s;
+    };
+    for (const files of [generateProject(withForm()), generateProject(withForm(), { instrument: true })]) {
       expect(files.get(`${RUNTIME_DIR}/drafts.js`)).toBe(DRAFTS_JS);
       // A statement of the layout's own script, so it runs whenever the layout does.
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
@@ -283,12 +287,14 @@ describe('unsent form drafts (issue #274)', () => {
     expect([...DRAFTS_JS.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1])).toEqual(['svelte', '$app/navigation', '$app/state']);
   });
 
-  it('ships the search keeper with every site and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
-    for (const files of [
-      generateProject(fresh()),
-      generateProject(fresh(), { instrument: true }),
-      generateProject(createStarterState('blank', 'Blank', false))
-    ]) {
+  it('ships the search keeper with a site that places a search and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
+    // Loaded only where a search hands it anything (#5314, tests/unit/kept-history.test.ts).
+    const withSearch = () => {
+      const s = fresh();
+      addToHome(s, 'site.search');
+      return s;
+    };
+    for (const files of [generateProject(withSearch()), generateProject(withSearch(), { instrument: true })]) {
       expect(files.get(`${RUNTIME_DIR}/search-history.js`)).toBe(SEARCH_HISTORY_JS);
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
         type: string;
@@ -404,6 +410,7 @@ describe('style and token validation', () => {
     const files = generateProject(s);
     expect(files.get(`${STYLES_DIR}/tokens.css`)).not.toContain('display: none');
     expect(files.get(`${STYLES_DIR}/site.css`)).not.toContain('evil.example');
+    expect(routeCss(files)).not.toContain('evil.example');
   });
 });
 
@@ -412,7 +419,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { grid: { base: { columns: 4, gap: '40px' } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const wide = css.slice(css.indexOf('@media (min-width: 768px)'));
     expect(wide).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))');
     expect(css.slice(0, css.indexOf('@media'))).toContain('gap: 40px');
@@ -423,7 +430,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { grid: { base: { columns: 4 }, phone: { columns: 2 } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     const cls = `so-o-${grid.id}-grid`;
     const block = (query: string) => {
       const start = css.indexOf(`@media ${query} {`);
@@ -453,7 +460,7 @@ describe('responsive overrides', () => {
     const { def, footer } = managedFooter(s);
     def.tree!.nodes['brand-name'].styles = { base: { ...def.tree!.nodes['brand-name'].styles?.base, hidden: true } };
     footer.overrides = { brand: { base: { hidden: false } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     expect(css).toMatch(/so-o-[^{]+-brand[^{]*\{[^}]*display: revert/);
   });
 
@@ -531,7 +538,7 @@ describe('responsive overrides', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
     grid.overrides = { heading: { phone: { hidden: false }, tablet: { hidden: true } } };
-    const css = generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+    const css = generateSiteCss(s);
     expect(css.slice(css.indexOf(`@media (min-width: 768px) and (max-width: 1023.98px)`))).toContain('display: none');
   });
 });

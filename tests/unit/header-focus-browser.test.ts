@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { bundle } from './generated-site';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://focus.test';
@@ -43,7 +44,10 @@ describe.skipIf(!browserInstalled)('Focus under the sticky site header', () => {
   beforeAll(async () => {
     for (const theme of THEMES) {
       const files = generateProject(createStarterState('showcase', 'Focus Studio', false, theme));
-      const css = ['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+      const css = [
+        ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+        routeCss(files)
+      ].join('\n');
       for (const route of ROUTES) {
         const site = sitePage(files, route);
         sites.set(`${theme}/${route}`, { script: await bundle(site, site), css });

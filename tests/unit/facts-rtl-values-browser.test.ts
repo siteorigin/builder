@@ -14,6 +14,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
+import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://rtl-facts.test';
 const AMOUNT = '1,250 R';
@@ -45,7 +46,11 @@ function exportedSite() {
 async function pageHtml(): Promise<string> {
   const files = exportedSite();
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, 'facts-rtl-values-'));
-  const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
+  const styles = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''),
+    routeCss(files),
+    css
+  ].join('\n');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
 }
 

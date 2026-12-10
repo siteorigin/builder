@@ -21,6 +21,7 @@ import { createStarterState } from '@catalogue/starters';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import type { InspectionIssue } from '../../src/shared/inspection';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const GEN = '\0gen:';
 const VIEW = { width: 1280, height: 720 };
@@ -167,7 +168,11 @@ beforeAll(async () => {
   const scoped = [...files]
     .filter(([path]) => path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
+  css = [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(files),
+    ...scoped
+  ].join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 }, 60_000);
 

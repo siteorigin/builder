@@ -9,6 +9,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 const CASES = [
   ['cta.banner', 'action', 'link'],
@@ -81,7 +82,7 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
       expect(map, 'page one hands its placement the button classes').toBeDefined();
       const firstCls = map![first].split(' ')[0];
       const secondCls = map![second].split(' ')[0];
-      const sheet = files.get(`${STYLES_DIR}/site.css`)!;
+      const sheet = routeCss(files);
       const firstRule = ruleFor(sheet, firstCls);
       expect(firstRule).toMatch(/font-size: 1\.5rem/);
       expect(firstRule).toMatch(/padding-inline: 3rem/);

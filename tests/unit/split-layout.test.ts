@@ -14,6 +14,7 @@ import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { layerSlots } from '../../src/renderer/src/lib/layer-drop';
 import { shownSlots } from '@shared/slot-target';
 import { insertAt, insertOps } from '@shared/insert-at';
+import { routeCss } from './fixtures/route-css';
 
 /**
  * Foundation's Split layout (#669): two named slots side by side, whose proportions, tone, divider and pinned Secondary
@@ -211,7 +212,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
     // The Split layout's columns, ratios and pinning are its own scoped styles: they go in the page beside the site's stylesheets.
     const scoped = scopedStyles(files, dev, await serverHtml(files, 'split-layout-browser-'));
     const ssr = scoped.ssr;
-    const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), scoped.css].join('\n');
+    const css = [
+      ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+      routeCss(files),
+      scoped.css
+    ].join('\n');
     const script = await bundle(files, dev);
     const page = await browser.newPage();
     await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div id="app">${ssr}</div></body></html>`);

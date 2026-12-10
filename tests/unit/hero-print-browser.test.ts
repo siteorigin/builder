@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 /** A4 portrait's printable width with 14 mm left and right margins, in CSS px (182 mm). */
@@ -28,7 +29,10 @@ describe.skipIf(!browserInstalled)("the split hero's printed layout", () => {
   beforeAll(async () => {
     const clean = generateProject(createStarterState('business', 'Test Studio', true));
     const html = await serverHtml(clean, 'hero-print-browser-', 'src/routes/+page.svelte', true);
-    const css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+    const css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      routeCss(clean)
+    ].join('\n');
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
     page = await browser.newPage();
     // The site's header, as tall as Foundation's, above the page; the pictures and fonts are not served.

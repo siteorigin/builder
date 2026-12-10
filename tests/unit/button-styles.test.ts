@@ -20,6 +20,7 @@ import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '
 import { menuTokens } from '@shared/styles';
 import { evaluatePairs, pairsOf } from '@shared/contrast';
 import { findTokenCycle } from '@engine/tokens';
+import { routeCss } from './fixtures/route-css';
 
 const THEMES = ['foundation', 'foundation-alt'];
 const starter = (themeId = 'foundation') => {
@@ -389,7 +390,9 @@ describe.runIf(BROWSER)('a button in a browser', () => {
   /** A primary button, a text button and a filter pill, under the stylesheets a site loads, in the order it loads them. */
   async function looks(s: ProjectState): Promise<Record<'primary' | 'text' | 'pill', Look>> {
     const files = generateProject(s);
-    const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+    const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+      '\n'
+    );
     const tab = await browser!.newPage({ viewport: { width: 1200, height: 600 } });
     try {
       await tab.setContent(
@@ -459,7 +462,9 @@ describe.runIf(BROWSER)('a button in a browser', () => {
     s: ProjectState
   ): Promise<Record<'page' | 'band' | 'card' | 'brand' | 'styled', Secondary> & { primary: number }> {
     const files = generateProject(s);
-    const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+    const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join(
+      '\n'
+    );
     const tab = await browser!.newPage({ viewport: { width: 1200, height: 800 } });
     try {
       await tab.setContent(

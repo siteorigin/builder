@@ -765,12 +765,17 @@ describe('the website and the editor’s preview', () => {
     let s = fresh();
     check(s);
     s = run(s, { type: 'site.update', globalCss: 'a { color: red }' });
-    expect(check(s)).toEqual({ clean: [GLOBAL_CSS_FILE], dev: [] });
+    // With Custom CSS the website's site.css holds every page's rules again, as the preview's does (splitsRouteCss).
+    expect(check(s)).toEqual({ clean: ['site.css#clean', GLOBAL_CSS_FILE], dev: [] });
     s = run(s, { type: 'site.update', headCode: '<meta name="a" content="b">' });
     expect(check(s)).toEqual({ clean: ['layout#clean'], dev: [] });
     s = run(s, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
     expect(check(s)).toEqual({ clean: ['layout#clean'], dev: [] });
     s = run(s, { type: 'site.update', headCode: '', globalCss: '', integrations: { fathom: null } });
-    expect(check(s)).toEqual({ clean: [GLOBAL_CSS_FILE, 'layout#clean'], dev: [] });
+    // Without it each page's own stylesheet is worked out again, as the website splits site.css once more.
+    expect(check(s)).toEqual({
+      clean: ['site.css#clean', GLOBAL_CSS_FILE, 'layout#clean', ...s.site.pageOrder.map((id) => `route-css:page:${id}#clean`)],
+      dev: []
+    });
   });
 });

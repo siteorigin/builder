@@ -18,6 +18,7 @@ import { SEQUENCE } from './fixtures/sequence-design';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -61,7 +62,7 @@ let css = '';
 beforeAll(async () => {
   const s = site();
   const files = generateProject(s);
-  css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 }, 60_000);
 

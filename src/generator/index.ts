@@ -167,7 +167,19 @@ export {
 } from './resolve';
 import { generateTokensCss, generateFontNotice, generateFontLicenses } from './tokens';
 export { type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
-import { appearPlumbing, parallaxNodes, generateComponentsCss, generateSiteCss, hasZoomFrames, sortedDefs } from './style-rules';
+import {
+  appearPlumbing,
+  parallaxNodes,
+  generateComponentsCss,
+  generateRouteCss,
+  generateSharedSiteCss,
+  generateSiteCss,
+  hasZoomFrames,
+  routeCssFile,
+  sortedDefs,
+  splitsRouteCss,
+  type RouteStyleOwner
+} from './style-rules';
 export {
   groupStateSelector,
   nestedStateClass,
@@ -179,9 +191,16 @@ export {
   FILTER_OFF_CLASS,
   LIST_EMPTY_CLASS,
   generateComponentsCss,
+  generateRouteCss,
+  generateSharedSiteCss,
   generateSiteCss,
   LAYOUT_FILL_CSS,
-  sortedBrokenCards
+  ROUTE_CSS_PREFIX,
+  routeCssFile,
+  routeStyles,
+  type RouteStyleOwner,
+  sortedBrokenCards,
+  splitsRouteCss
 } from './style-rules';
 import { withEmptyListCue } from './markup';
 export {
@@ -429,7 +448,14 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${FONTS_DIR}/NOTICE.txt`, () => file('fonts/NOTICE.txt', (s) => generateFontNotice(s) ?? '') || null);
   put(`${STYLES_DIR}/theme.css`, () => theme.baseCss);
   put(`${STYLES_DIR}/components.css`, () => file(`components.css${mode}`, (s) => generateComponentsCss(s, !!opts.instrument)));
-  put(`${STYLES_DIR}/site.css`, () => file(`site.css${mode}`, (s) => generateSiteCss(s, !!opts.instrument)));
+  // The editor's preview loads every rule of the site's own here; the website, while it has no Custom CSS, the shared
+  // header's and footer's (and the site-wide rules), each page loading its own in a stylesheet of its route's (see
+  // splitsRouteCss, generateRouteCss and generateFiles).
+  put(`${STYLES_DIR}/site.css`, () =>
+    file(`site.css${mode}`, (s) =>
+      opts.instrument || !splitsRouteCss(s) ? generateSiteCss(s, !!opts.instrument) : generateSharedSiteCss(s)
+    )
+  );
   // The author's own stylesheet, after every other (empty while there is none, so adding one changes no imports).
   put(`${STYLES_DIR}/${GLOBAL_CSS_FILE}`, () => file(GLOBAL_CSS_FILE, generateGlobalCss));
   for (const def of sortedDefs(state)) {
@@ -498,21 +524,54 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   files.set('src/app.html', file('app.html', generateAppHtml));
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
+  // On the website of a site with no Custom CSS, each page, and each collection layout, has its own rules in a
+  // stylesheet of its own, which its routes import (#5314, routeStyles and generateRouteCss). It is written while it has
+  // rules (the same answer the module reads, from the same function) and a route module written here still imports it:
+  // never where an archive page took over the address of the only page or entry importing it. Its key is its owner's,
+  // so a change to one page's styles makes that page's stylesheet again and no other.
+  const splits = !opts.instrument && splitsRouteCss(state);
+  const sheets = new Map<string, { css: string; importers: Set<string> }>();
+  const sheetOf = new Map<string, string>();
+  /** Writes a route's module, made for `owner` (and importing its stylesheet, when it has one), or for none. */
+  const routeModule = (path: string, content: string, owner?: RouteStyleOwner) => {
+    files.set(path, content);
+    const before = sheetOf.get(path);
+    if (before) sheets.get(before)!.importers.delete(path);
+    sheetOf.delete(path);
+    if (!splits || !owner) return;
+    const sheet = routeCssFile(owner);
+    let made = sheets.get(sheet);
+    if (!made)
+      sheets.set(
+        sheet,
+        (made = { css: file(`route-css:${owner.kind}:${owner.id}${mode}`, (s) => generateRouteCss(s, owner)), importers: new Set() })
+      );
+    if (!made.css) return;
+    made.importers.add(path);
+    sheetOf.set(path, sheet);
+  };
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
-    if (page)
-      files.set(
+    if (!page) continue;
+    if (holding) routeModule(pageFile(page), generateHoldingPage(state, 'home'));
+    else
+      routeModule(
         pageFile(page),
-        holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))
+        file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)),
+        { kind: 'page', id }
       );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
   for (const { collection, entry, route } of siteEntries(state)) {
     const cid = collection.settings.id;
-    files.set(
+    routeModule(
       entryFile(route),
-      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts))
+      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)),
+      {
+        kind: 'template',
+        id: cid
+      }
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
@@ -521,7 +580,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     const rule = { query, hash, temporary };
     const said = redirectSaid({ query, hash, temporary });
     if (page)
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:${page.id}:${said}${from}`, (s) => generateRedirect(s, from, s.pages[page.id], rule))
       );
@@ -529,7 +588,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
       const cid = entry.collection.settings.id;
       const eid = entry.entry.id;
       // The entry's address is read from the tracked state, so a later rename of the entry makes this file again.
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:${cid}:${eid}:${said}${from}`, (s) =>
           generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! }, rule)
@@ -538,7 +597,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
     else
-      files.set(
+      routeModule(
         redirectFile(from),
         file(`redirect:to:${said}${from}:${to}`, (s) =>
           isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule)
@@ -552,11 +611,11 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   const archived = new Set<string>();
   for (const { collectionId, route } of archivePages(state)) {
     archived.add(archiveFile(route));
-    files.set(
+    const layout = hasArchiveLayout(state.collections[collectionId].settings);
+    routeModule(
       archiveFile(route),
-      file(`archive:${collectionId}:${route}${hasArchiveLayout(state.collections[collectionId].settings) ? mode : ''}`, (s) =>
-        generateArchive(s, collectionId, route, opts)
-      )
+      file(`archive:${collectionId}:${route}${layout ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts)),
+      layout ? { kind: 'archive', id: collectionId } : undefined
     );
   }
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see
@@ -587,7 +646,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // whole site's sections; the hook also gives each page in another language than the site's its own <html lang>.
   // A holding website shows its holding page at every address it does not have too.
   files.set(NOT_FOUND_COMPONENT, holding ? generateHoldingPage(state, 'missing') : file('not-found', generateNotFound));
-  files.set(`${NOT_FOUND_DIR}/+page.svelte`, NOT_FOUND_ROUTE_SVELTE);
+  routeModule(`${NOT_FOUND_DIR}/+page.svelte`, NOT_FOUND_ROUTE_SVELTE);
+  // Every route module is written: each stylesheet one still imports with it.
+  for (const [path, { css, importers }] of sheets) if (importers.size) files.set(path, css);
   files.set(ERROR_PAGE_FILE, ERROR_PAGE_SVELTE);
   files.set(`${NOT_FOUND_DIR}/+page.js`, NOT_FOUND_PAGE_JS);
   // The site's server hook is a library file of its own, for a project's own server hook to run beside its own; the

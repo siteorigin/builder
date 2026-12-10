@@ -92,6 +92,16 @@ export const paintPropertyCss = (index: number): string =>
  * its own clip, never the box around it.
  */
 export const CLIP_ALL_PROPERTY_CSS = `@property ${BG_CLIP_ALL_VAR} {\n\tsyntax: '*';\n\tinherits: false;\n}\n`;
+/**
+ * The declarations of a stylesheet that paintPropertiesCss registers a variable for, each once, in order: what it reads
+ * of a stylesheet whose registrations go in another (the website's site.css registers its routes' own, see
+ * generateSharedSiteCss).
+ */
+export function paintNeeds(css: string): string {
+  const used = [...new Set([...css.matchAll(PAINT_VAR_RE)].map((m) => m[0]))].sort();
+  if (css.includes(`${BG_CLIP_ALL_VAR}:`)) used.push(`${BG_CLIP_ALL_VAR}:`);
+  return used.join('\n');
+}
 /** The registrations of every paint variable a stylesheet sets, in order, each once, and of the element's own clip. */
 export function paintPropertiesCss(css: string): string {
   const used = new Set([...css.matchAll(PAINT_VAR_RE)].map((m) => Number(m[1])));

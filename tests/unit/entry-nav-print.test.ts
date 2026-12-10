@@ -15,6 +15,7 @@ import { publishedState } from '@engine/published-state';
 import { removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
 import { pdfPages, squash } from './pdf-text';
+import { routeCss } from './fixtures/route-css';
 
 const CAN_PRINT = existsSync(chromium.executablePath());
 const ORIGIN = 'https://entry.test';
@@ -89,7 +90,11 @@ async function entryPage(s: ProjectState, prefix: string, slug = 'glazing-evenin
   const route = `src/routes/blog/${slug}/+page.svelte`;
   if (!files.has(route)) throw new Error(`Expected the page of ${slug}`);
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, prefix, route));
-  const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
+  const styles = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''),
+    routeCss(files),
+    css
+  ].join('\n');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
 }
 

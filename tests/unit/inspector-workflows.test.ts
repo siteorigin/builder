@@ -1098,7 +1098,7 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     expect((home(s).nodes[plain] as InstanceNode).overrides).toBeUndefined();
     expect(s.components['foundation.layout.section']).toEqual(design);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
-    const css = generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
+    const css = generateSiteCss(s);
     const rules = css
       .split('}')
       .filter((rule) => rule.includes(`.${overrideClass(split, 'container')}`))

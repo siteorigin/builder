@@ -14,6 +14,7 @@ import { P, item, prop } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { projectDesign } from './fixtures/packs';
+import { routeCss } from './fixtures/route-css';
 
 const ENGINES = (
   [
@@ -71,7 +72,8 @@ function site() {
     heading: { base: { transition: 'opacity' }, phone: { translateX: '3px' } }
   };
   const files = generateProject(s);
-  const sheets = (names: string[]) => names.map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  // Each page's own rules follow site.css, as the website's page loads them (#5314).
+  const sheets = (names: string[]) => [...names.map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)].join('\n');
   const css = sheets(['tokens', 'theme', 'components', 'site']);
   // The same site under a theme without a reduced-motion rule of its own.
   const themeless = sheets(['tokens', 'components', 'site']);

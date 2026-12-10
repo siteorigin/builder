@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ElementNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { routeCss } from './fixtures/route-css';
 
 const GEN = '\0gen:';
 const VIEW = { width: 1280, height: 720 };
@@ -185,7 +186,12 @@ function sheets(files: Map<string, string>): string {
   const scoped = [...files]
     .filter(([path]) => path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-  return [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
+  // Each page's own rules follow site.css, as the website's page loads its own stylesheet after it (#5314).
+  return [
+    ...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''),
+    routeCss(files),
+    ...scoped
+  ].join('\n');
 }
 
 beforeAll(async () => {

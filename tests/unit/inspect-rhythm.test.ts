@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateProject } from '@generator/index';
 import { bridge } from './bridge-script';
+import { routeCss } from './fixtures/route-css';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://rhythm.test';
@@ -611,12 +612,16 @@ async function renderPages(state: ProjectState): Promise<Array<{ page: PageDoc; 
     writeFileSync(
       out,
       code
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
     );
   }
-  const css = ['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+  const css = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    routeCss(files)
+  ].join('\n');
   const out: Array<{ page: PageDoc; html: string }> = [];
   for (const page of Object.values(state.pages)) {
     const Page = (await import(/* @vite-ignore */ join(dir, `src/routes${page.route}+page.svelte.js`))).default as Component<

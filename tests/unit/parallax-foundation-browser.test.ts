@@ -17,6 +17,7 @@ import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { renderRoute } from './fixtures/render-route';
+import { routeCss } from './fixtures/route-css';
 
 const VIEW = { width: 1280, height: 720 };
 const HERO: AssetRecord = {
@@ -112,7 +113,10 @@ beforeAll(async () => {
   const files = generateProject(s);
   const scoped: string[] = [];
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]), { css: scoped });
-  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
+  css = [
+    ...[...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), routeCss(files)],
+    ...scoped
+  ].join('\n');
 }, 60_000);
 
 const ready = existsSync(chromium.executablePath());
