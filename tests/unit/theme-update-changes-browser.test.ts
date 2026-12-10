@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { getTheme, registerPacks, type ThemePack } from '@catalogue/index';
+import { findTheme, getTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { themeUpdates, type ThemeUpdates } from '@engine/theme-updates';
 import { instancesOf } from '@engine/tree';
@@ -98,16 +98,18 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 }
 
 /**
- * A business site on Foundation with Acme's hero placed on Home, installed before that hero had its heading entrance.
- * Acme's release now has it; Foundation 9.0.0 changes only the code of one of the site's sections and ships the rest
- * as they are. So two updates are offered: one that adds a setting, from the second theme, and one that changes only
- * how a section looks.
+ * A business site on Foundation with Acme's hero placed on Home, installed from Acme 7.3.0, before that hero had its
+ * heading entrance. Acme 7.3.1 has it, under a name only Acme gives it, so what the row says can only have come from
+ * Acme's release; Foundation 9.0.0 changes only the code of one of the site's sections and ships the rest as they are.
+ * So two updates are offered: one that adds a setting, from the second theme, and one that changes only how a section
+ * looks.
  */
 async function mixed() {
   const committed = await restorePacks();
   const acme: ThemePack = { ...secondTheme(['hero.split']), version: '7.3.1' };
-  registerPacks([...committed.filter((p) => p.id !== acme.id), acme]);
   const hero = acme.components.find((c) => c.id === ACME_HERO)!;
+  (hero.properties.headingEntrance as { label: string }).label = 'Heading arrival';
+  registerPacks([...committed.filter((p) => p.id !== acme.id), acme]);
   const older = structuredClone(hero);
   delete (older.properties as Record<string, unknown>).headingEntrance;
   const start = createStarterState('business', 'Test Studio', false);
@@ -117,7 +119,7 @@ async function mixed() {
       { type: 'node.insert', owner: { kind: 'page', id: project.site.homePageId }, parentId: null, definitionId: ACME_HERO }
     ]).state
   );
-  project.themeLock.components[ACME_HERO] = { componentId: 'hero.split', version: acme.version, hash: definitionHash(older) };
+  project.themeLock.components[ACME_HERO] = { componentId: 'hero.split', version: '7.3.0', hash: definitionHash(older) };
   const foundation = getTheme('foundation');
   const code = Object.values(project.components).find(
     (d) => d.kind === 'code' && d.owner === 'theme' && d.provenance?.pack === 'foundation' && instancesOf(project, d.id).length > 0
@@ -206,30 +208,33 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     const heroName = `${hero.name} (Acme)`;
     const codeName = `${code.name} (${getTheme('foundation').name})`;
 
-    // The update from the second theme names the setting it adds, with its choices.
+    // The update from the second theme names the setting it adds, as Acme's release names it, with its choices.
     const entrance = hero.properties.headingEntrance as ComponentDefinition['properties'][string];
     const heroText = await heroRow.innerText();
     expect(heroText).toContain(heroName);
-    expect(heroText).toContain(`Adds the “${entrance.label}” setting, with `);
+    expect(heroText).toContain('Adds the “Heading arrival” setting, with a choice of ');
     expect(heroText).toContain(themeUpdateLines(offerOf(updates, ACME_HERO).changes)[0]);
-    // The one that changes only its code says it changes how its sections look.
+    // The one that changes only its code says it changes how it looks.
     const codeText = await codeRow.innerText();
     expect(codeText).toContain(codeName);
-    expect(codeText).toContain('Changes how its sections look, with nothing new to set.');
+    expect(codeText).toContain('Changes how it looks, with nothing new to set.');
     expect(await summary.innerText()).toContain('2 theme components have an update.');
     await summary.getByRole('button', { name: 'Update 2 components', exact: true }).waitFor();
     expect(await group.innerText()).not.toMatch(/[·•|]/);
 
     await codeRow.getByRole('button', { name: `Update ${codeName}`, exact: true }).click();
-    // While it saves, it says so on itself, and nothing else starts.
+    // While it saves, it says so on itself, and nothing else starts, pressed or not.
     await expect.poll(() => codeRow.locator('.btn.running').count()).toBe(1);
     expect(await heroRow.getByRole('button').getAttribute('aria-disabled')).toBe('true');
+    await heroRow.getByRole('button').click();
+    await codeRow.getByRole('button').click();
     release();
 
-    // Only that update, at the version its row described.
+    // Only that update, once, at the versions its row described.
     await expect.poll(() => applied.length).toBe(1);
+    const offer = offerOf(updates, code.id);
     expect(applied[0]).toEqual({
-      operations: [{ type: 'theme.refresh', definitionIds: [code.id], expected: { [code.id]: offerOf(updates, code.id).hash } }],
+      operations: [{ type: 'theme.refresh', definitionIds: [code.id], expected: { [code.id]: { from: offer.from, to: offer.to } } }],
       label: `Update ${code.name}`
     });
     expect(definitionHash(now().components[code.id])).toBe(definitionHash(newer));
@@ -243,6 +248,7 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     expect(await summary.getByRole('button').count()).toBe(0);
     await page.getByText(`${codeName} updated.`).waitFor();
     await expect.poll(focused).toBe(`Update ${heroName}`);
+    expect(applied).toHaveLength(1);
   });
 
   it('takes every update at once, each at the version it was listed with', async () => {
@@ -258,13 +264,19 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
         {
           type: 'theme.refresh',
           definitionIds: ids,
-          expected: Object.fromEntries(updates.available.map((u) => [u.id, u.hash]))
+          expected: Object.fromEntries(updates.available.map((u) => [u.id, { from: u.from, to: u.to }]))
         }
       ],
       label: 'Update theme components'
     });
     expect(themeUpdates(now()).available).toEqual([]);
+    // Each from its own theme's release.
     expect(now().themeLock.components[code.id].version).toBe('9.0.0');
+    expect(now().themeLock.components[ACME_HERO]).toEqual({
+      componentId: 'hero.split',
+      version: '7.3.1',
+      hash: definitionHash(findTheme(SECOND_THEME)!.components.find((c) => c.id === ACME_HERO)!)
+    });
     await page.locator('[data-group="updates"]').waitFor({ state: 'detached' });
     await page.getByText('2 components updated.').waitFor();
   });

@@ -23,7 +23,7 @@ import { diagnosticKey } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
 import {
   api,
-  applyOps,
+  commitOps,
   confirmDialog,
   getState,
   keepSamples,
@@ -361,6 +361,9 @@ export function HealthModal() {
     [projectState, usage.value]
   );
   const [busy, setBusy] = useState<string | null>(null);
+  // A theme update taken (`key`, as `busy` names it), until the project's snapshot reaches the revision it made: its
+  // row is still listed until then, and is not taken again.
+  const [landing, setLanding] = useState<{ key: string; revision: number; workspaceKey: string } | null>(null);
   // How many rows each list of findings shows (#5315): a large site's findings are not all drawn as the dialog opens.
   // Counts and the summary still say every one.
   const batches = useRowBatches();
@@ -473,7 +476,8 @@ export function HealthModal() {
     diagnostics.length,
     snap?.conflicts.length ?? 0,
     snap?.cloudCopies?.length ?? 0,
-    snap?.themeUpdates?.available.length ?? 0,
+    // By ID: an update taken as another is offered leaves the count as it was.
+    snap?.themeUpdates?.available.map((u) => u.id).join(' ') ?? '',
     otherRelease?.held.length ?? 0,
     snap?.savedCopies?.length ?? 0,
     !!snap?.saveFailure,
@@ -494,12 +498,15 @@ export function HealthModal() {
       if (!row && Date.now() < settled.back.until) return;
       if (row) {
         settledAt.current = null;
-        return row.querySelector<HTMLElement>('.health-actions button')?.focus();
+        return row.querySelector<HTMLElement>('.health-actions button:not(:disabled)')?.focus();
       }
     }
     settledAt.current = null;
     const rows = settled ? [...(bodyRef.current?.querySelectorAll<HTMLElement>(`[data-item^="${settled.rows}"]`) ?? [])] : [];
-    const next = rows.length ? rows[Math.min(settled!.at, rows.length - 1)].querySelector<HTMLElement>('.health-actions button') : null;
+    // A button the same change disabled (updates wait on a file conflict) can't take focus: the summary does.
+    const next = rows.length
+      ? rows[Math.min(settled!.at, rows.length - 1)].querySelector<HTMLElement>('.health-actions button:not(:disabled)')
+      : null;
     (next ?? summaryRef.current)?.focus();
   }, [listed, status, busy]);
   // A new keep of sample content takes the footer's receipt over from what was said before it.
@@ -613,22 +620,27 @@ export function HealthModal() {
     const list = one ? [one] : (snap.themeUpdates?.available ?? []);
     if (!list.length) return;
     const what = one ? withTheme(one) : plural(list.length, 'component');
-    setBusy(one ? `theme:${one.id}` : 'theme');
+    const key = one ? `theme:${one.id}` : 'theme';
+    const pressed = document.activeElement;
+    setBusy(key);
     setStatus(`Updating ${what}…`);
     if (one) settledAt.current = { rows: 'update:', at };
     try {
-      const done = await applyOps(
+      const r = await commitOps(
         [
           {
             type: 'theme.refresh',
             definitionIds: list.map((u) => u.id),
-            expected: Object.fromEntries(list.map((u) => [u.id, u.hash]))
+            expected: Object.fromEntries(list.map((u) => [u.id, { from: u.from, to: u.to }]))
           }
         ],
         one ? `Update ${one.name}` : 'Update theme components'
       );
-      if (!done) settledAt.current = null;
-      setStatus(done ? `${capitalise(what)} updated.` : '');
+      if (r?.ok) setLanding({ key, revision: r.revision, workspaceKey: r.workspaceKey });
+      // Refused, or the author has moved on while it saved: focus stays where it is.
+      const now = document.activeElement;
+      if (!r?.ok || (now && now !== pressed && now !== document.body && !now.closest('[data-item^="update:"]'))) settledAt.current = null;
+      setStatus(r?.ok ? `${capitalise(what)} updated.` : '');
     } catch (e) {
       settledAt.current = null;
       setStatus('');
@@ -736,6 +748,14 @@ export function HealthModal() {
   // leads to both, otherwise.
   const toWarnings = atWarnings && warned > 0 && problems === 0;
   const updates = snap.themeUpdates?.available ?? [];
+  // The update being taken, while it saves or until the snapshot it made arrives; every Update waits on it.
+  const updating =
+    busy === 'theme' || busy?.startsWith('theme:')
+      ? busy
+      : landing && landing.workspaceKey === snap.workspaceKey && snap.revision < landing.revision
+        ? landing.key
+        : null;
+  const updatesHeld = !!busy || !!updating;
   // Sections from another release of their theme that the update can't bring onto the one installed: listed apart, with
   // why, so the update's own list of what it leaves alone doesn't say it twice.
   const stranded = otherRelease?.held ?? [];
@@ -1622,12 +1642,12 @@ export function HealthModal() {
                   readOnly || updates.length < 2 ? undefined : (
                     // Held, not disabled, while busy: focus stays on it.
                     <button
-                      className={`btn btn-sm${busy === 'theme' ? ' running' : ''}`}
-                      aria-disabled={!!busy || undefined}
+                      className={`btn btn-sm${updating === 'theme' ? ' running' : ''}`}
+                      aria-disabled={updatesHeld || undefined}
                       disabled={!!snap.conflicts.length}
-                      onClick={() => !busy && void updateTheme()}
+                      onClick={() => !updatesHeld && void updateTheme()}
                     >
-                      {busy === 'theme' && <Spinner decorative />}
+                      {updating === 'theme' && <Spinner decorative />}
                       Update {plural(updates.length, 'component')}
                     </button>
                   )
@@ -1690,13 +1710,13 @@ export function HealthModal() {
                   actions={
                     readOnly ? undefined : (
                       <button
-                        className={`btn btn-sm${busy === `theme:${u.id}` ? ' running' : ''}`}
+                        className={`btn btn-sm${updating === `theme:${u.id}` ? ' running' : ''}`}
                         aria-label={`Update ${withTheme(u)}`}
-                        aria-disabled={!!busy || undefined}
+                        aria-disabled={updatesHeld || undefined}
                         disabled={!!snap.conflicts.length}
-                        onClick={() => !busy && void updateTheme(u, i)}
+                        onClick={() => !updatesHeld && void updateTheme(u, i)}
                       >
-                        {busy === `theme:${u.id}` && <Spinner decorative />}
+                        {updating === `theme:${u.id}` && <Spinner decorative />}
                         Update
                       </button>
                     )

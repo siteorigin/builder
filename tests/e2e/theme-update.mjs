@@ -52,11 +52,11 @@ await win.locator('.status-bar button.problems').click();
 const health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 await eventually(async () => assert.ok(await health.getByText('1 theme component has an update.').isVisible(), 'the update is listed'));
-// What the update changes is said before it is taken (#5358): this one changes only the theme's details about the hero.
+// What the update changes is said before it is taken (#5358): this one adds nothing and leaves the hero's code as it is.
 const offer = health.locator(`[data-item="update:${HERO}"]`);
 await eventually(async () =>
   assert.ok(
-    await offer.getByText('Changes only the theme’s details about it, not how its sections look.').isVisible(),
+    await offer.getByText('Updates it to its theme’s current release, with nothing new to set.').isVisible(),
     'the update says what it changes'
   )
 );

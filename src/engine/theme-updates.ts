@@ -152,8 +152,12 @@ export interface ThemeUpdates {
   available: Array<{
     id: string;
     name: string;
-    /** The version it would take, as definitionHash has it: theme.refresh's `expected` names it, so no other is taken. */
-    hash: string;
+    /**
+     * The installed version and the one it would take, as definitionHash has them: theme.refresh's `expected` names
+     * both, so an update is taken only as it was described.
+     */
+    from: string;
+    to: string;
     changes: ThemeUpdatePreview;
   }>;
   /**
@@ -446,7 +450,8 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       });
       continue;
     }
-    if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
+    const from = definitionHash(def);
+    if (state.themeLock.components[def.id]?.hash !== from) {
       keep('Its stored definition was changed outside the theme.');
       continue;
     }
@@ -472,7 +477,16 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep(conflicts.join(' '));
       continue;
     }
-    out.available.push({ id: def.id, name: def.name, hash: catalogueHash(next), changes: themeUpdatePreview(def, next) });
+    // An update is offered only as it can be described (#5358): a release Project health can't read what it changes in
+    // is never taken unseen.
+    let changes: ThemeUpdatePreview;
+    try {
+      changes = themeUpdatePreview(def, next);
+    } catch {
+      keep('What its theme’s newer version changes could not be read.');
+      continue;
+    }
+    out.available.push({ id: def.id, name: def.name, from, to: catalogueHash(next), changes });
   }
   return out;
 }
@@ -481,21 +495,25 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
 export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { updated: string[]; kept: ThemeUpdates['kept'] } {
   const theme = getTheme(state.site.themeId);
   const updates = themeUpdates(state);
-  const ready = new Set(updates.available.map((u) => u.id));
-  for (const id of op.definitionIds ?? []) {
+  const ready = new Map(updates.available.map((u) => [u.id, u]));
+  // The updates named, or with `expected` alone, those it names: never one nobody was shown.
+  const asked = op.definitionIds ?? (op.expected ? Object.keys(op.expected) : undefined);
+  for (const id of asked ?? []) {
     if (ready.has(id)) continue;
     const held = updates.kept.find((k) => k.id === id);
     fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : `"${id}" has no theme update.`);
   }
-  const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
-  // Each as it was described before it was chosen (Project health's list): a theme installed or reloaded since may ship
-  // another version, which is shown again rather than taken unseen.
-  for (const id of targets) {
-    const expected = op.expected && Object.hasOwn(op.expected, id) ? op.expected[id] : undefined;
-    const now = updates.available.find((u) => u.id === id)!;
-    if (expected !== undefined && now.hash !== expected)
-      fail(`"${now.name}" has changed in its theme since its update was listed. Look at what the update changes again before taking it.`);
-  }
+  const targets = asked ? [...new Set(asked)] : [...ready.keys()];
+  // Each as it was described before it was chosen (Project health's list): a theme installed or reloaded since, or the
+  // installed copy changed on disk, makes it another update, which is shown again rather than taken unseen.
+  if (op.expected)
+    for (const id of targets) {
+      const want = Object.hasOwn(op.expected, id) ? op.expected[id] : undefined;
+      const now = ready.get(id)!;
+      if (!want) fail(`"${now.name}" was not among the updates listed.`);
+      if (want.from !== now.from || want.to !== now.to)
+        fail(`"${now.name}" has changed since its update was listed. Look at what the update changes again before taking it.`);
+    }
   for (const id of targets) {
     const { pack, next } = themeVersionOf(state.components[id])!;
     // Placements keep what they show from the installed version where the new one's defaults differ.

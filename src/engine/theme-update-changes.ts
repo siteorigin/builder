@@ -6,11 +6,20 @@
  * component came from.
  */
 import type { ComponentDefinition, PropSchema } from '@shared/types';
-import { STYLE_PROP_MAP, partStyleControls } from '@shared/styles';
+import { partStyleControls, styleControlLabel } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
-const optionLabels = (options: Array<{ value: string; label: string }>) => Object.fromEntries(options.map((o) => [o.value, o.label]));
+type Option = { value: string; label: string };
+/** A choice's options as they can be read: a release whose list holds something else is described by the rest. */
+const optionsOf = (options: unknown): Option[] =>
+  Array.isArray(options)
+    ? options.filter(
+        (o): o is Option =>
+          !!o && typeof o === 'object' && typeof (o as Option).value === 'string' && typeof (o as Option).label === 'string'
+      )
+    : [];
+const optionLabels = (options: unknown) => Object.fromEntries(optionsOf(options).map((o) => [o.value, o.label]));
 
 /** A property as the newer version offers it: its label and type, and for a choice its options by stored value and label. */
 function propShape(s: PropSchema) {
@@ -30,9 +39,9 @@ function propShape(s: PropSchema) {
 }
 
 /** New choices of an enum: by stored value and label. */
-function newOptions(was: Array<{ value: string }>, now: Array<{ value: string; label: string }>) {
-  const had = new Set(was.map((o) => o.value));
-  return now.filter((o) => !had.has(o.value));
+function newOptions(was: unknown, now: unknown) {
+  const had = new Set(optionsOf(was).map((o) => o.value));
+  return optionsOf(now).filter((o) => !had.has(o.value));
 }
 
 export interface ThemeUpdateChanges {
@@ -129,11 +138,17 @@ export type ThemeUpdateAddition =
 export interface ThemeUpdatePreview {
   /** What it adds to set or style, in the order the Inspector shows them. */
   adds: ThemeUpdateAddition[];
-  /** Its code, design or variant styles differ: its sections look different, whether or not it adds anything. */
+  /** Its code, design, variant styles or where its parts are drawn differ: it looks different, whether or not it adds anything. */
   redesigned: boolean;
 }
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
+/** A design's tree as it renders: what Reset restores (`startStyles`) is the editor's alone. */
+const rendered = (tree: ComponentDefinition['tree']) =>
+  JSON.stringify(tree ?? null, (k, v: unknown) => (k === 'startStyles' ? undefined : v));
+/** Where each part is drawn and what a placement may set on it like a style: saved part styles follow the part. */
+const partPlaces = (def: ComponentDefinition) =>
+  json(Object.fromEntries(Object.entries(def.parts).map(([id, p]) => [id, { nodeId: p.nodeId, list: p.list, variables: p.variables }])));
 /** Each variant option's styles, by axis and option: the looks a variant gives, without its labels. */
 const variantStyles = (def: ComponentDefinition) =>
   json(
@@ -143,17 +158,19 @@ const variantStyles = (def: ComponentDefinition) =>
   );
 
 /**
- * Whether `next` draws its sections differently from `def`: its code, its design's tree, the UI state that tree reads, or
- * the styles its variants apply. A release that changes only its description, labels or the theme's notes about it
- * (copy fields, outlines) leaves them looking the same.
+ * Whether `next` draws its sections differently from `def`: its code, its design's tree, the UI state that tree reads,
+ * the styles its variants apply, or where its parts are drawn. Anything else (its description, labels, the theme's
+ * notes about it, the defaults placements keep through the update) is not read as a new look, and Project health then
+ * claims nothing about how it looks.
  */
 function redesigned(def: ComponentDefinition, next: ComponentDefinition): boolean {
   return (
     def.kind !== next.kind ||
     json(def.source) !== json(next.source) ||
-    json(def.tree) !== json(next.tree) ||
+    rendered(def.tree) !== rendered(next.tree) ||
     json(def.state) !== json(next.state) ||
-    variantStyles(def) !== variantStyles(next)
+    variantStyles(def) !== variantStyles(next) ||
+    partPlaces(def) !== partPlaces(next)
   );
 }
 
@@ -166,8 +183,10 @@ export function themeUpdatePreview(def: ComponentDefinition, next: ComponentDefi
     const s = own(next.properties, p);
     return s && (s.type === 'list' || s.type === 'object') ? own(s.fields, f) : undefined;
   };
-  const choices = (schema: { type: string; options?: Array<{ label: string }> } | undefined) =>
-    schema?.type === 'enum' && schema.options?.length ? { options: schema.options.map((o) => o.label) } : {};
+  const choices = (schema: { type: string; options?: unknown } | undefined) => {
+    const options = schema?.type === 'enum' ? optionsOf(schema.options) : [];
+    return options.length ? { options: options.map((o) => o.label) } : {};
+  };
   for (const p of Object.keys(c.properties ?? {})) adds.push({ kind: 'setting', label: label(p), ...choices(own(next.properties, p)) });
   for (const [key, options] of Object.entries(c.options ?? {})) {
     const dot = key.indexOf('.');
@@ -192,7 +211,7 @@ export function themeUpdatePreview(def: ComponentDefinition, next: ComponentDefi
     adds.push({
       kind: 'styles',
       part: own(next.parts, k)?.label ?? k,
-      controls: controls.map((id) => (Object.hasOwn(STYLE_PROP_MAP, id) ? STYLE_PROP_MAP[id].label : id))
+      controls: controls.map(styleControlLabel)
     });
   const axesWas = new Map(axesOf(def));
   const axesNow = new Map(axesOf(next));

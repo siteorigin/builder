@@ -1,8 +1,8 @@
 /**
  * What a theme component's update changes, as Project health says it beside the update before it is taken (#5358):
- * one sentence for each thing it adds, by the labels the Inspector shows, or, when it adds nothing, whether it changes
- * how its sections look. Main works out what changes with the offer itself (themeUpdates), from the release each
- * component came from, so this only words it.
+ * one sentence for each thing it adds, by the labels the Inspector shows, every one named, or, when it adds nothing,
+ * whether its code or design changes how it looks. Main works out what changes with the offer itself (themeUpdates),
+ * from the release each component came from, so this only words it.
  *
  * Wording follows docs/ui-copy.md: how things relate is said in words, never with a character standing between them.
  * No React and no store, so a test drives it.
@@ -11,17 +11,12 @@ import type { ThemeUpdateAddition, ThemeUpdatePreview } from '@engine/theme-upda
 import { listOf } from './list-of';
 
 const either = new Intl.ListFormat('en-GB', { type: 'disjunction' });
-/** Choices, styles or options named in full up to this many; a longer run is counted, naming its first few. */
-const NAMED = 4;
-const FIRST = 3;
 
 const quoted = (s: string) => `“${s}”`;
 
-/** "a choice of Filled button or Outlined button", or "6 choices, among them Left, Right and Centre". */
+/** "a choice of Filled button or Outlined button", or for a single one "Filled button as its only choice". */
 const choices = (options: string[]) =>
-  options.length > NAMED
-    ? `${options.length} choices, among them ${listOf(options.slice(0, FIRST))}`
-    : `a choice of ${either.format(options)}`;
+  options.length === 1 ? `${options[0]} as its only choice` : `a choice of ${either.format(options)}`;
 
 function sentence(a: ThemeUpdateAddition): string {
   switch (a.kind) {
@@ -31,7 +26,6 @@ function sentence(a: ThemeUpdateAddition): string {
         : `Adds the ${quoted(a.label)} setting.`;
     case 'options': {
       const of = a.field ? `${quoted(a.field)} in ${quoted(a.setting)}` : quoted(a.setting);
-      if (a.options.length > NAMED) return `Adds ${a.options.length} choices to ${of}, among them ${listOf(a.options.slice(0, FIRST))}.`;
       return `Adds ${listOf(a.options)} as ${a.options.length === 1 ? 'a choice' : 'choices'} for ${of}.`;
     }
     case 'field': {
@@ -43,25 +37,25 @@ function sentence(a: ThemeUpdateAddition): string {
     case 'parts':
       return `Adds ${listOf(a.labels.map(quoted))} as ${a.labels.length === 1 ? 'a part' : 'parts'} you can style.`;
     case 'styles':
-      return a.controls.length > NAMED
-        ? `Adds ${a.controls.length} styles to ${quoted(a.part)}, among them ${listOf(a.controls.slice(0, FIRST))}.`
-        : `Adds ${listOf(a.controls)} to the styles for ${quoted(a.part)}.`;
+      return `Adds ${listOf(a.controls)} to the styles for ${quoted(a.part)}.`;
     case 'variants':
-      if (a.added) return `Adds ${quoted(a.axis)} to its variants, with ${choices(a.options)}.`;
-      return a.options.length > NAMED
-        ? `Adds ${a.options.length} options to its ${quoted(a.axis)} variants, among them ${listOf(a.options.slice(0, FIRST))}.`
+      return a.added
+        ? `Adds ${quoted(a.axis)} to its variants, with ${choices(a.options)}.`
         : `Adds ${listOf(a.options)} to its ${quoted(a.axis)} variants.`;
     case 'slots':
       return `Adds the ${listOf(a.labels.map(quoted))} ${a.labels.length === 1 ? 'slot' : 'slots'} for placed content.`;
   }
 }
 
-/** The update as sentences: what it adds, in the order the Inspector shows it, or what it changes when it adds nothing. */
+/**
+ * The update as sentences: what it adds, in the order the Inspector shows it, or when it adds nothing, that it changes
+ * how it looks (its code or design changed), or only that it brings the component up to date, which is always true.
+ */
 export function themeUpdateLines(changes: ThemeUpdatePreview): string[] {
   if (changes.adds.length) return changes.adds.map(sentence);
   return [
     changes.redesigned
-      ? 'Changes how its sections look, with nothing new to set.'
-      : 'Changes only the theme’s details about it, not how its sections look.'
+      ? 'Changes how it looks, with nothing new to set.'
+      : 'Updates it to its theme’s current release, with nothing new to set.'
   ];
 }

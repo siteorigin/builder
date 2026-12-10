@@ -14,9 +14,12 @@ describe('what an update changes, in words', () => {
       'Adds the “Action style” setting, with a choice of Filled button or Outlined button.'
     ]);
     expect(lines({ kind: 'setting', label: 'Eyebrow' })).toEqual(['Adds the “Eyebrow” setting.']);
-    // A long run of choices is counted, naming the first few.
+    expect(lines({ kind: 'setting', label: 'Width', options: ['Full'] })).toEqual([
+      'Adds the “Width” setting, with Full as its only choice.'
+    ]);
+    // Every choice is named, however many there are: none is left to find out after taking it.
     expect(lines({ kind: 'setting', label: 'Layout', options: ['Left', 'Right', 'Centre', 'Wide', 'Narrow', 'Split'] })).toEqual([
-      'Adds the “Layout” setting, with 6 choices, among them Left, Right and Centre.'
+      'Adds the “Layout” setting, with a choice of Left, Right, Centre, Wide, Narrow or Split.'
     ]);
   });
 
@@ -27,8 +30,8 @@ describe('what an update changes, in words', () => {
     expect(lines({ kind: 'options', setting: 'Cards', field: 'Tone', options: ['Loud', 'Quiet'] })).toEqual([
       'Adds Loud and Quiet as choices for “Tone” in “Cards”.'
     ]);
-    expect(lines({ kind: 'options', setting: 'Size', options: ['XS', 'S', 'M', 'L', 'XL'] })).toEqual([
-      'Adds 5 choices to “Size”, among them XS, S and M.'
+    expect(lines({ kind: 'options', setting: 'Cards', field: 'Size', options: ['XS', 'S', 'M', 'L', 'XL'] })).toEqual([
+      'Adds XS, S, M, L and XL as choices for “Size” in “Cards”.'
     ]);
   });
 
@@ -38,6 +41,9 @@ describe('what an update changes, in words', () => {
     ]);
     expect(lines({ kind: 'field', setting: 'Image details', label: 'Caption', each: false })).toEqual([
       'Adds the “Caption” setting to “Image details”.'
+    ]);
+    expect(lines({ kind: 'field', setting: 'Image details', label: 'Align', each: false, options: ['Left', 'Right'] })).toEqual([
+      'Adds the “Align” setting to “Image details”, with a choice of Left or Right.'
     ]);
   });
 
@@ -50,6 +56,7 @@ describe('what an update changes, in words', () => {
         { kind: 'styles', part: 'Card', controls: ['Opacity', 'Shadow', 'Border', 'Radius', 'Blur'] },
         { kind: 'variants', axis: 'Density', options: ['Roomy', 'Tight'], added: true },
         { kind: 'variants', axis: 'Tone', options: ['Dark'], added: false },
+        { kind: 'variants', axis: 'Width', options: ['Narrow', 'Wide', 'Full', 'Bleed', 'Inset'], added: false },
         { kind: 'slots', labels: ['Aside'] },
         { kind: 'slots', labels: ['Aside', 'Footer'] }
       )
@@ -57,18 +64,23 @@ describe('what an update changes, in words', () => {
       'Adds “Badge” as a part you can style.',
       'Adds “Badge” and “Ribbon” as parts you can style.',
       'Adds Opacity and Shadow to the styles for “Badge”.',
-      'Adds 5 styles to “Card”, among them Opacity, Shadow and Border.',
+      'Adds Opacity, Shadow, Border, Radius and Blur to the styles for “Card”.',
       'Adds “Density” to its variants, with a choice of Roomy or Tight.',
       'Adds Dark to its “Tone” variants.',
+      'Adds Narrow, Wide, Full, Bleed and Inset to its “Width” variants.',
       'Adds the “Aside” slot for placed content.',
       'Adds the “Aside” and “Footer” slots for placed content.'
     ]);
   });
 
-  it('says what an update that adds nothing changes', () => {
-    expect(themeUpdateLines({ adds: [], redesigned: true })).toEqual(['Changes how its sections look, with nothing new to set.']);
+  it('says what an update that adds nothing changes, and claims no change to how it looks it cannot see', () => {
+    expect(themeUpdateLines({ adds: [], redesigned: true })).toEqual(['Changes how it looks, with nothing new to set.']);
     expect(themeUpdateLines({ adds: [], redesigned: false })).toEqual([
-      'Changes only the theme’s details about it, not how its sections look.'
+      'Updates it to its theme’s current release, with nothing new to set.'
+    ]);
+    // What it adds is said whether or not it also looks different.
+    expect(themeUpdateLines({ adds: [{ kind: 'slots', labels: ['Aside'] }], redesigned: true })).toEqual([
+      'Adds the “Aside” slot for placed content.'
     ]);
   });
 

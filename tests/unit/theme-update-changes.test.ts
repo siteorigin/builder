@@ -8,7 +8,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { definitionHash } from '@shared/definition-hash';
-import { STYLE_PROP_MAP } from '@shared/styles';
+import { STYLE_PROP_MAP, styleControlLabel } from '@shared/styles';
 import { applyOperations } from '@pipeline/apply';
 import { themeUpdates } from '@engine/theme-updates';
 import { themeUpdatePreview } from '@engine/theme-update-changes';
@@ -60,7 +60,7 @@ describe('what an update changes, by the labels the author sees', () => {
     expect(adds).toEqual([
       { kind: 'options', setting: schema.label, options: ['Extra choice'] },
       { kind: 'parts', labels: ['Badge'] },
-      { kind: 'styles', part: part.label, controls: [STYLE_PROP_MAP[dropped].label] },
+      { kind: 'styles', part: part.label, controls: [styleControlLabel(dropped)] },
       { kind: 'variants', axis: 'Density', options: ['Roomy', 'Tight'], added: true },
       { kind: 'slots', labels: ['Aside'] }
     ]);
@@ -104,7 +104,37 @@ describe('what an update changes, by the labels the author sees', () => {
     expect(themeUpdatePreview(was, next).adds).toEqual([{ kind: 'variants', axis: 'Tone', options: ['Dark'], added: false }]);
   });
 
-  it('says a new version changes how its sections look when its code, design or variant styles change, and not for its details', () => {
+  it('names a new field of an object setting, and style controls as the Inspector names them', () => {
+    const was = structuredClone(current(HERO));
+    was.properties.details = { type: 'object', label: 'Image details', default: {}, fields: {} } as never;
+    was.parts.root.styleControls = ['color'];
+    const next = structuredClone(was);
+    (next.properties.details as unknown as { fields: Record<string, unknown> }).fields.caption = {
+      type: 'enum',
+      label: 'Caption',
+      default: 'below',
+      options: [{ value: 'below', label: 'Below' }]
+    };
+    next.parts.root.styleControls = ['color', 'fontSize'];
+    expect(themeUpdatePreview(was, next).adds).toEqual([
+      { kind: 'field', setting: 'Image details', label: 'Caption', each: false, options: ['Below'] },
+      { kind: 'styles', part: next.parts.root.label, controls: ['Text size'] }
+    ]);
+  });
+
+  it('describes a release whose choices hold something unreadable by the rest, rather than failing', () => {
+    const was = structuredClone(current(HERO));
+    const next = structuredClone(was);
+    next.properties.shade = {
+      type: 'enum',
+      label: 'Shade',
+      default: 'dark',
+      options: [null, { value: 'dark', label: 'Dark' }, { value: 3 }]
+    } as never;
+    expect(themeUpdatePreview(was, next).adds).toEqual([{ kind: 'setting', label: 'Shade', options: ['Dark'] }]);
+  });
+
+  it('says a new version changes how it looks when its code, design, variant styles or parts change, and not for its details', () => {
     const hero = current(HERO);
     expect(themeUpdatePreview(hero, { ...hero, source: `${hero.source ?? ''}\n<!-- newer -->\n` })).toEqual({ adds: [], redesigned: true });
     // Its description, tags and release say nothing about how it looks.
@@ -125,17 +155,41 @@ describe('what an update changes, by the labels the author sees', () => {
     const relabelled = structuredClone(styled);
     relabelled.variantAxes!.tone.options.light.label = 'Pale';
     expect(themeUpdatePreview(styled, relabelled).redesigned).toBe(false);
+    // A part drawn on another element takes its saved styles there; a new label for it changes nothing drawn.
+    const moved = structuredClone(hero);
+    moved.parts.root = { ...moved.parts.root, nodeId: `${moved.parts.root.nodeId}-moved` };
+    expect(themeUpdatePreview(hero, moved).redesigned).toBe(true);
+    const renamed = structuredClone(hero);
+    renamed.parts.root = { ...renamed.parts.root, label: 'Whole section' };
+    expect(themeUpdatePreview(hero, renamed).redesigned).toBe(false);
+
+    // A design's tree: what it draws is a new look, what Reset restores (startStyles) is not.
+    const tree = (styles: object, startStyles?: object) =>
+      ({
+        ...hero,
+        kind: 'managed',
+        source: undefined,
+        tree: { rootIds: ['a'], nodes: { a: { id: 'a', kind: 'element', tag: 'div', styles, startStyles } } }
+      }) as never;
+    const design = tree({ base: { color: '#111' } });
+    expect(themeUpdatePreview(design, tree({ base: { color: '#222' } })).redesigned).toBe(true);
+    expect(themeUpdatePreview(design, tree({ base: { color: '#111' } }, { base: { color: '#333' } })).redesigned).toBe(false);
+    // So is the UI state a design reads.
+    expect(
+      themeUpdatePreview(design, { ...(design as object), state: { open: { type: 'boolean', default: false } } } as never).redesigned
+    ).toBe(true);
   });
 });
 
 describe('the offer', () => {
-  it('lists each update with what it changes and the version it would take', () => {
+  it('lists each update with what it changes, the version installed and the one it would take', () => {
     const s = beforeActionStyle();
     const offer = themeUpdates(s).available.find((u) => u.id === HEADER);
     expect(offer).toEqual({
       id: HEADER,
       name: s.components[HEADER].name,
-      hash: definitionHash(current(HEADER)),
+      from: definitionHash(s.components[HEADER]),
+      to: definitionHash(current(HEADER)),
       changes: { adds: [{ kind: 'setting', label: 'Action style', options: ['Filled button', 'Outlined button'] }], redesigned: false }
     });
   });
@@ -143,9 +197,10 @@ describe('the offer', () => {
   it('takes the version it was listed with, and refuses one its theme has changed since', () => {
     const s = beforeActionStyle();
     const offer = themeUpdates(s).available.find((u) => u.id === HEADER)!;
-    const taken = applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: offer.hash } }]);
+    const listed = { [HEADER]: { from: offer.from, to: offer.to } };
+    const taken = applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: listed }]);
     expect(taken.results[0].updated).toEqual([HEADER]);
-    expect(definitionHash(taken.state.components[HEADER])).toBe(offer.hash);
+    expect(definitionHash(taken.state.components[HEADER])).toBe(offer.to);
 
     // A release installed after the list was shown ships another header: what it changes was never shown, so it waits.
     const foundation = getTheme('foundation');
@@ -155,11 +210,55 @@ describe('the offer', () => {
       components: foundation.components.map((c) => (c.id === HEADER ? { ...c, description: `${c.description} Newer.` } : c))
     };
     registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), later]);
-    expect(themeUpdates(s).available.find((u) => u.id === HEADER)?.hash).not.toBe(offer.hash);
-    expect(() => applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: offer.hash } }])).toThrow(
-      /has changed in its theme since its update was listed/
+    expect(themeUpdates(s).available.find((u) => u.id === HEADER)?.to).not.toBe(offer.to);
+    expect(() => applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER], expected: listed }])).toThrow(
+      /has changed since its update was listed/
     );
-    // Without a version named (the assistant, which reads the newer version as it calls), it takes the one there now.
+    // Without a version named (an operation that reads the newer version as it is sent), it takes the one there now.
     expect(applyOperations(s, [{ type: 'theme.refresh', definitionIds: [HEADER] }]).results[0].updated).toEqual([HEADER]);
+  });
+
+  it('refuses an update whose installed copy changed since it was listed', () => {
+    const s = beforeActionStyle();
+    const offer = themeUpdates(s).available.find((u) => u.id === HEADER)!;
+    // Another checkout of the project brought in a header between the two, as the theme shipped it then.
+    const other = structuredClone(s);
+    other.components[HEADER].description = `${other.components[HEADER].description} In between.`;
+    other.themeLock.components[HEADER].hash = definitionHash(other.components[HEADER]);
+    expect(themeUpdates(other).available.find((u) => u.id === HEADER)?.to).toBe(offer.to);
+    expect(() =>
+      applyOperations(other, [
+        { type: 'theme.refresh', definitionIds: [HEADER], expected: { [HEADER]: { from: offer.from, to: offer.to } } }
+      ])
+    ).toThrow(/has changed since its update was listed/);
+  });
+
+  it('takes only the updates listed, each checked', () => {
+    const s = beforeActionStyle();
+    // The hero has an update too, which nobody was shown.
+    s.components[HERO].description = 'An older description';
+    s.themeLock.components[HERO].hash = definitionHash(s.components[HERO]);
+    const all = themeUpdates(s).available;
+    expect(all.map((u) => u.id)).toEqual(expect.arrayContaining([HEADER, HERO]));
+    const header = all.find((u) => u.id === HEADER)!;
+    const hero = all.find((u) => u.id === HERO)!;
+    // Named by `expected` alone, only those: never the hero.
+    const only = applyOperations(s, [{ type: 'theme.refresh', expected: { [HEADER]: { from: header.from, to: header.to } } }]);
+    expect(only.results[0].updated).toEqual([HEADER]);
+    // One named without what it was listed with is refused, and so is a batch where any one has changed.
+    expect(() =>
+      applyOperations(s, [
+        { type: 'theme.refresh', definitionIds: [HEADER, HERO], expected: { [HEADER]: { from: header.from, to: header.to } } }
+      ])
+    ).toThrow(/was not among the updates listed/);
+    expect(() =>
+      applyOperations(s, [
+        {
+          type: 'theme.refresh',
+          definitionIds: [HEADER, HERO],
+          expected: { [HEADER]: { from: header.from, to: header.to }, [HERO]: { from: hero.from, to: header.to } }
+        }
+      ])
+    ).toThrow(/has changed since its update was listed/);
   });
 });

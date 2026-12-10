@@ -288,7 +288,16 @@ describe('update_theme_component', () => {
     const out = await tool(h, 'update_theme_component', { definitionId: HEADER });
     expect(out.ok).toBe(true);
     expect(out.mutated).toBe(true);
-    expect(applied).toEqual([[{ type: 'theme.refresh', definitionIds: [HEADER] }]]);
+    // At the versions it read: a theme reloaded meanwhile is refused rather than taken with another version's additions.
+    expect(applied).toEqual([
+      [
+        {
+          type: 'theme.refresh',
+          definitionIds: [HEADER],
+          expected: { [HEADER]: { from: definitionHash(s.components[HEADER]), to: definitionHash(current(HEADER)) } }
+        }
+      ]
+    ]);
     expect((out.content as unknown as { component: { properties: Record<string, unknown> } }).component.properties.ctaStyle).toBeTruthy();
     expect(definitionHash(now().components[HEADER])).toBe(definitionHash(current(HEADER)));
     // Only the header: the hero the request did not need stays as it was.

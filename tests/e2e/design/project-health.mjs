@@ -235,7 +235,17 @@ await closeHealth();
 
 // ---- A typical review: repeated button warnings on one page, the heading warnings, Search & AI readiness, updates ----
 {
-  const many = Array.from({ length: 15 }, (_, i) => ({ id: `foundation.part-${i}`, name: `Part ${i + 1}` }));
+  // Each with what it changes (#5358): a new setting on some, a new look on the rest.
+  const many = Array.from({ length: 15 }, (_, i) => ({
+    id: `foundation.part-${i}`,
+    name: `Part ${i + 1}`,
+    from: `sha256:part-${i}-installed`,
+    to: `sha256:part-${i}`,
+    changes:
+      i % 3
+        ? { adds: [], redesigned: true }
+        : { adds: [{ kind: 'setting', label: 'Action style', options: ['Filled button', 'Outlined button'] }], redesigned: false }
+  }));
   await seed((s) => {
     const contact = pageNamed(s, 'Contact');
     const ids = Object.keys(contact.nodes);
@@ -303,14 +313,22 @@ const THEME_UPDATES = {
     {
       id: 'foundation.hero.centered',
       name: 'Hero',
-      hash: 'sha256:hero',
+      from: 'sha256:hero-installed',
+      to: 'sha256:hero',
       changes: { adds: [{ kind: 'setting', label: 'Action style', options: ['Filled button', 'Outlined button'] }], redesigned: true }
     },
-    { id: 'foundation.content.text', name: 'Text', hash: 'sha256:text', changes: { adds: [], redesigned: true } },
+    {
+      id: 'foundation.content.text',
+      name: 'Text',
+      from: 'sha256:text-installed',
+      to: 'sha256:text',
+      changes: { adds: [], redesigned: true }
+    },
     {
       id: 'foundation.contact.form',
       name: 'Contact form',
-      hash: 'sha256:form',
+      from: 'sha256:form-installed',
+      to: 'sha256:form',
       changes: {
         adds: [
           { kind: 'slots', labels: ['Aside'] },

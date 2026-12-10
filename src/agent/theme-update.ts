@@ -14,6 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import { listThemes, packsGeneration } from '@catalogue/index';
 import { themeUpdates, themeVersionOf, type ThemeUpdates } from '@engine/theme-updates';
 import { themeUpdateChanges, type ThemeUpdateChanges } from '@engine/theme-update-changes';
+import { definitionHash } from '@shared/definition-hash';
 import { getTree, instancesOf, subtreeIds } from '@engine/tree';
 import { componentDetail } from './context';
 import type { ToolDefinition } from './types';
@@ -279,7 +280,10 @@ export async function runUpdateThemeComponent(
     return toolError('UPDATE_HELD', `"${def.name}" cannot be updated. ${heldNote(held.reason)}`, {
       details: { newVersionAdds: Object.keys(adds).length ? adds : null }
     });
-  const ops: EditOperation[] = [{ type: 'theme.refresh', definitionIds: [def.id] }];
+  // The version described here, and no other a theme reloaded meanwhile ships: `added` is what this call takes.
+  const ops: EditOperation[] = [
+    { type: 'theme.refresh', definitionIds: [def.id], expected: { [def.id]: { from: definitionHash(def), to: definitionHash(next) } } }
+  ];
   const res = await host.apply(ops, host.revision(), `Update ${def.name} to the theme's newer version`, callId, { themeRefresh: def.id });
   if (!res.ok) return applyFailure(res);
   const now = host.state().components[def.id] ?? next;
