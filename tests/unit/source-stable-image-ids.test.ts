@@ -489,6 +489,27 @@ describe('an address’s signature', () => {
       `https://site.example.test/_next/image?url=${encodeURIComponent(unsignedUrl(inner)!)}&w=640`
     );
     expect(unsignedUrl('https://site.example.test/_next/image?url=https%3A%2F%2Fcdn.example.test%2Fa.png&w=640')).toBeNull();
+    // Wrapped in more services than are followed: stripped at three, left out whole at four, never kept signed.
+    const wrap = (u: string, n: number): string => (n ? wrap(`https://p${n}.example.test/i?url=${encodeURIComponent(u)}&w=1`, n - 1) : u);
+    const three = unsignedUrl(wrap(inner, 3))!;
+    expect(decodeURIComponent(decodeURIComponent(decodeURIComponent(three)))).toContain(unsignedUrl(inner)!);
+    const four = unsignedUrl(wrap(inner, 4))!;
+    expect(four).toBe(
+      'https://p1.example.test/i?url=' +
+        encodeURIComponent(
+          'https://p2.example.test/i?url=' +
+            encodeURIComponent('https://p3.example.test/i?url=' + encodeURIComponent('https://p4.example.test/i?w=1') + '&w=1') +
+            '&w=1'
+        ) +
+        '&w=1'
+    );
+    for (const out of [three, four]) {
+      let text = out;
+      for (let i = 0; i < 6; i++) text = decodeURIComponent(text);
+      expect(text).not.toMatch(/X-Amz-(Signature|Credential)/i);
+    }
+    // Deep but unsigned stays as given.
+    expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 5))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
     expect(unsignedUrl('https://imagedelivery.net/acct/img-1/public?exp=1700000000&sig=abc123')).toBe(
       'https://imagedelivery.net/acct/img-1/public'

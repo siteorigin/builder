@@ -490,6 +490,30 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
  * file's own address, the same on every read, with every other parameter as it was written (a size or version the
  * address chooses), in order. An address written into HTML (`&amp;`) is read and given back as written there.
  */
+/** Every parameter name that marks a signature in some family, for an address too deeply nested to be read. */
+const SIGNING_MARKS = [...new Set(SIGNING.flatMap((f) => f.marks))];
+
+/**
+ * Whether an address nested past the depth unsignedUrl follows names a signature at any depth: its text, decoded
+ * as many times as it was encoded (bounded), holds a signing family's parameter given a value.
+ */
+function holdsSignature(value: string): boolean {
+  let text = value;
+  for (let i = 0; i < 8; i++) {
+    const lower = text.toLowerCase();
+    if (SIGNING_MARKS.some((m) => new RegExp(`[?&;]${m}=`).test(lower))) return true;
+    let next: string;
+    try {
+      next = decodeURIComponent(text);
+    } catch {
+      return false;
+    }
+    if (next === text) return false;
+    text = next;
+  }
+  return true;
+}
+
 export function unsignedUrl(url: string, depth = 0): string | null {
   const read = signedQuery(url);
   if (!read) return null;
@@ -500,12 +524,20 @@ export function unsignedUrl(url: string, depth = 0): string | null {
     .map((p) => {
       // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
       const value = paramValue(p);
-      // Three addresses deep at most: no picture service wraps its own address in more.
-      const inner = depth < 3 && /^(?:https?:)?\/\//i.test(value) ? unsignedUrl(value, depth + 1) : null;
+      if (!/^(?:https?:)?\/\//i.test(value)) return p;
+      // Three addresses deep at most: no picture service wraps its own address in more. One nested deeper that still
+      // names a signature is left out whole, never kept with it.
+      if (depth >= 3) {
+        if (!holdsSignature(value)) return p;
+        changed = true;
+        return null;
+      }
+      const inner = unsignedUrl(value, depth + 1);
       if (inner === null) return p;
       changed = true;
       return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
-    });
+    })
+    .filter((p): p is string => p !== null);
   return changed ? `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}` : null;
 }
 
