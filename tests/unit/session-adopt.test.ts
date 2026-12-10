@@ -410,6 +410,38 @@ describe('adopting a design variation (#5177)', () => {
   });
 });
 
+describe('promoting a variation to the conversation its family started from (#5435)', () => {
+  it('opens that conversation with its own design, then applies the branch’s whole design to it as a step Undo takes back alone', async () => {
+    const { dir, s } = await variations();
+    // The author opened Bold to refine it: its design is on the canvas.
+    await checkout(s, 'c_b');
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    const { c_a: root, c_b: bold } = heads(dir);
+    // Promoting it opens c_a, where the family started, its own design put back on the site as a step of its own.
+    expect(await s.checkoutBranch('c_a', { title: 'c_a', running: null })).toMatchObject({ status: 'applied' });
+    expect(s.state.tokens.overrides['color.brand']).not.toBe('#0b3d2e');
+    // Then Bold's whole design is applied to c_a.
+    const r = await s.adoptVariation((await review(s, 'c_b')).stamp, { whole: true }, 'Bold');
+    expect(r).toMatchObject({ ok: true, entryId: expect.any(String) });
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(-2)
+        .map((e) => e.label)
+    ).toEqual(['Switch to “c_a”', 'Apply “Bold” design']);
+    // c_a's branch has Bold's design now, and Bold's own is where it was.
+    expect(heads(dir).c_b).toEqual(bold);
+    expect(heads(dir).c_a.head).not.toBe(root.head);
+    // The notice's Undo takes back the apply alone: c_a keeps the site, with the design it had.
+    await ok(s.undoEntry(r.entryId!));
+    expect(s.state.tokens.overrides['color.brand']).not.toBe('#0b3d2e');
+    expect(heads(dir).c_a.head).toBe(root.head);
+    expect(heads(dir).c_b).toEqual(bold);
+    expect((await review(s, 'c_b')).stamp.into).toBe('c_a');
+  });
+});
+
 describe('what a variation applied must not leave broken (#5177)', () => {
   it('finds a link of the header that would go nowhere on one more page than it does now', () => {
     const s = structuredClone(createStarterState('business', 'Coast', false));
