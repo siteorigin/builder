@@ -46,7 +46,7 @@ function board(kinds: Record<string, Uint8Array | string>): ClipboardReader & { 
       return [
         {
           types: Object.keys(kinds),
-          getType: async (type: string) => new Blob([kinds[type] as BlobPart])
+          getType: async (type: string) => new Blob([kinds[type]] as ConstructorParameters<typeof Blob>[0])
         }
       ];
     }
@@ -62,6 +62,10 @@ describe('Webflow’s JSON in Chromium’s web custom data', () => {
       text: DESIGNER
     });
     expect(pickledValue(PICKLED, 'text/html')).toBeNull();
+    // From a view into a larger buffer, as well.
+    const within = new Uint8Array(PICKLED.length + 8);
+    within.set(PICKLED, 8);
+    expect(pickledValue(within.subarray(8), 'application/json')?.text).toBe(DESIGNER);
   });
 
   it('finds the type among others, whatever its place', () => {
@@ -79,6 +83,9 @@ describe('Webflow’s JSON in Chromium’s web custom data', () => {
     expect(value).toMatchObject({ length: DESIGNER.length, text: null });
     expect(DESIGNER.startsWith(value!.head)).toBe(true);
     expect(value!.head.length).toBeGreaterThan(100);
+    // Cut within a character of the first ones (the value starts at byte 48): that character's first byte is left out.
+    const odd = pickledValue(PICKLED.subarray(0, 48 + 2 * 50 + 1), 'application/json');
+    expect(odd).toMatchObject({ length: DESIGNER.length, text: null, head: DESIGNER.slice(0, 50) });
   });
 
   it('reads nothing from an entry whose lengths run past its bytes, or are negative, or that is cut short', () => {
@@ -90,6 +97,12 @@ describe('Webflow’s JSON in Chromium’s web custom data', () => {
     const negative = good.slice();
     new DataView(negative.buffer).setInt32(8, -1, true);
     expect(pickledValue(negative, 'application/json')).toBeNull();
+    // A value's length negative (after the type's 4 + 2 × 16 bytes).
+    const negativeValue = good.slice();
+    new DataView(negativeValue.buffer).setInt32(8 + 4 + 32, -1, true);
+    expect(pickledValue(negativeValue, 'application/json')).toBeNull();
+    // A payload size smaller than the bytes: nothing past it is read.
+    expect(pickledValue(pickle([['application/json', '{"a":1}']], { size: 20 }), 'application/json')).toBeNull();
     // More entries promised than there are.
     const more = good.slice();
     new DataView(more.buffer).setUint32(4, 1_000_000, true);
@@ -114,7 +127,9 @@ describe('reading the clipboard for ⌘V', () => {
   it('gives the same payload the same stamp, and another payload another', async () => {
     const a = await readWebflowClipboard(board({ [MAC]: PICKLED }));
     const again = await readWebflowClipboard(board({ [MAC]: PICKLED }));
-    const other = DESIGNER.replace('Section', 'Section ');
+    // Another payload of the same length.
+    const other = DESIGNER.replace('Section', 'Sektion');
+    expect(other).toHaveLength(DESIGNER.length);
     const b = await readWebflowClipboard(board({ [MAC]: pickle([['application/json', other]]) }));
     expect(again.stamp).toBe(a.stamp);
     expect(b.stamp).not.toBe(a.stamp);
@@ -130,6 +145,9 @@ describe('reading the clipboard for ⌘V', () => {
     const none = { text: null, stamp: null };
     expect(await readWebflowClipboard(board({ [MAC]: pickle([['application/json', '{"type":"@figma/node"}']]) }))).toEqual(none);
     expect(await readWebflowClipboard(board({ 'text/plain': 'Hello there' }))).toEqual(none);
+    // JSON that only mentions Designer's type within it, which Webflow paste refuses.
+    expect(await readWebflowClipboard(board({ 'text/plain': '{"example":{"type":"@webflow/XscpData","payload":{}}}' }))).toEqual(none);
+    expect(await readWebflowClipboard(board({ 'text/plain': '{"type":"@webflow/XscpData","payload":"nodes"}' }))).toEqual(none);
     expect(await readWebflowClipboard(board({ 'image/png': new Uint8Array([137, 80, 78, 71]) }))).toEqual(none);
     expect(await readWebflowClipboard(board({ [MAC]: new Uint8Array([1, 2, 3]) }))).toEqual(none);
     expect(
@@ -139,6 +157,20 @@ describe('reading the clipboard for ⌘V', () => {
         }
       })
     ).toEqual(none);
+  });
+
+  it('holds nothing when the clipboard hasn’t answered in time', async () => {
+    const started = Date.now();
+    expect(await readWebflowClipboard({ read: () => new Promise(() => {}) }, 20)).toEqual({ text: null, stamp: null });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('reads plain text within what a paste takes whole, however many bytes its characters take', async () => {
+    // Each character three bytes as UTF-8: more bytes than the web custom data's UTF-16 would take.
+    const wide = `{"type":"@webflow/XscpData","payload":{"nodes":[],"pad":"${'€'.repeat(800_000)}"}}`;
+    expect(wide.length).toBeLessThan(WEBFLOW_LIMITS.chars);
+    expect(Buffer.byteLength(wide)).toBeGreaterThan(WEBFLOW_LIMITS.chars * 2 + 64 * 1024);
+    expect(await readWebflowClipboard(board({ 'text/plain': wide }))).toMatchObject({ text: wide });
   });
 
   it('says a payload too large to paste is too large, without reading all of it', async () => {

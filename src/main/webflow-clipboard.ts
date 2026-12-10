@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { WebflowClipboard } from '@shared/api';
-import { looksLikeWebflow, WEBFLOW_LIMITS } from '@engine/webflow-paste';
+import { looksLikeWebflow, WEBFLOW_LIMITS, WEBFLOW_TYPE } from '@engine/webflow-paste';
 
 /**
  * A section copied in Webflow's Designer, read from the system clipboard for the editor's ⌘V (#5387). Designer puts its
@@ -30,10 +30,17 @@ const WEB_CUSTOM_DATA =
  * room for the entry's other types. Past it, only its start is read, to say that it is too large.
  */
 const MOST_BYTES = WEBFLOW_LIMITS.chars * 2 + 64 * 1024;
+/** The most of the clipboard's plain text read whole: the same payload as UTF-8, up to three bytes a character. */
+const MOST_TEXT_BYTES = WEBFLOW_LIMITS.chars * 3 + 64 * 1024;
 /** How much of an entry too large to read whole is read to tell whether it is Webflow's. */
 const HEAD_BYTES = 4096;
 /** The characters looksLikeWebflow reads. */
 const HEAD_CHARS = 200;
+/**
+ * How long a read of the clipboard may take before it counts as holding nothing: an app slow to hand over what it put
+ * there never holds up a Copy, or a Paste of a copy made here.
+ */
+const READ_MS = 2000;
 
 /** A value in the web custom data: its length in characters, its first characters, and all of it when it was read whole. */
 export type PickledValue = { length: number; head: string; text: string | null };
@@ -89,11 +96,24 @@ const stampOf = (text: string) => createHash('sha256').update(text).digest('hex'
 /** As a Blob, what a clipboard entry gives for a kind; null for anything else. */
 const asBlob = (v: unknown): Blob | null => (v instanceof Blob ? v : null);
 
+/** Whether `text` is Designer's payload as Webflow paste reads it: its type and its payload at the top, not within. */
+function isDesigners(text: string): boolean {
+  try {
+    const data: unknown = JSON.parse(text);
+    const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+    return obj(data) && data.type === WEBFLOW_TYPE && obj(data.payload);
+  } catch {
+    return false;
+  }
+}
+
 /** Designer's payload, or that it is too large to paste, from its value (or the start of it) in an entry. */
 function payload(value: PickledValue): WebflowClipboard | null {
   if (!looksLikeWebflow(value.head)) return null;
   if (value.text === null || value.length > WEBFLOW_LIMITS.chars)
     return { text: null, tooLarge: true, stamp: stampOf(`${value.length}\n${value.head}`) };
+  // Other JSON that only mentions Designer's type never stands in for a copy made here.
+  if (!isDesigners(value.text)) return null;
   return { text: value.text, stamp: stampOf(value.text) };
 }
 
@@ -110,7 +130,7 @@ async function fromCustomData(item: { getType(type: string): Promise<unknown> },
 async function fromText(item: { getType(type: string): Promise<unknown> }): Promise<WebflowClipboard | null> {
   const blob = asBlob(await item.getType('text/plain'));
   if (!blob) return null;
-  if (blob.size > MOST_BYTES) {
+  if (blob.size > MOST_TEXT_BYTES) {
     const head = await blob.slice(0, HEAD_BYTES).text();
     return payload({ length: Infinity, head: head.slice(0, HEAD_CHARS), text: null });
   }
@@ -118,11 +138,7 @@ async function fromText(item: { getType(type: string): Promise<unknown> }): Prom
   return payload({ length: text.length, head: text.slice(0, HEAD_CHARS), text });
 }
 
-/**
- * What of Webflow's the clipboard holds now: Designer's payload, or that it is too large to paste, with its stamp; or
- * nothing. Its JSON first, then its plain text. Nothing when the clipboard can't be read.
- */
-export async function readWebflowClipboard(board: ClipboardReader): Promise<WebflowClipboard> {
+async function readBoard(board: ClipboardReader): Promise<WebflowClipboard> {
   try {
     for (const item of await board.read()) {
       const custom = item.types.find((t) => WEB_CUSTOM_DATA.test(t));
@@ -134,4 +150,18 @@ export async function readWebflowClipboard(board: ClipboardReader): Promise<Webf
     // A clipboard that can't be read holds nothing to paste from here.
   }
   return NONE;
+}
+
+/**
+ * What of Webflow's the clipboard holds now: Designer's payload, or that it is too large to paste, with its stamp; or
+ * nothing. Its JSON first, then its plain text. Nothing when the clipboard can't be read, or hasn't answered in `ms`.
+ */
+export async function readWebflowClipboard(board: ClipboardReader, ms = READ_MS): Promise<WebflowClipboard> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<WebflowClipboard>((done) => (timer = setTimeout(() => done(NONE), ms)));
+  try {
+    return await Promise.race([readBoard(board), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

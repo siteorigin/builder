@@ -24,7 +24,9 @@ const CUSTOM = 'electron application/osclipboard;format="org.chromium.web-custom
 /** The system clipboard: one entry, its kinds read as Electron's clipboard reads them. */
 let system: Record<string, Uint8Array | string> = {};
 const board = {
-  read: async () => [{ types: Object.keys(system), getType: async (type: string) => new Blob([system[type] as BlobPart]) }]
+  read: async () => [
+    { types: Object.keys(system), getType: async (type: string) => new Blob([system[type]] as ConstructorParameters<typeof Blob>[0]) }
+  ]
 };
 /** Designer copies the fixture's section, as a browser puts it on the clipboard. */
 const copyInWebflow = () => (system = { 'text/plain': 'Gardens that grow with you', [CUSTOM]: PICKLED });
@@ -185,14 +187,15 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     const first = roots()[0];
     setState({ selection: ref(first) });
     const planned = insert.webflowPlace().at;
-    const count = roots().length;
+    const was = [...roots()];
     const before = entries().length;
     expect(pressPaste()).toBe(true);
     await expectWebflowPasted(before);
     // In a new section of its own just after the selected one, as Insert's Paste from Webflow puts it.
     expect(planned).toMatchObject({ owner: home(), parentId: null, index: 1 });
-    expect(roots()).toHaveLength(count + 1);
-    expect(roots()[0]).toBe(first);
+    expect(roots()).toEqual([first, expect.any(String), ...was.slice(1)]);
+    expect(was).not.toContain(roots()[1]);
+    const count = was.length;
     await bridge.project.undo();
     expect(roots()).toHaveLength(count);
     expect(pastedWebflow()).toBe(false);
@@ -212,11 +215,11 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
   it('leaves ⌘V in text being edited on the page to the browser’s own paste', async () => {
     copyInWebflow();
     // Inline text being edited keeps its keys (the frame's bridge hands on none), and main's press never runs there.
-    const editing = { editor: true, mode: 'edit', inlineEdit: true, frameText: true, overlay: false, focus: 'canvas' };
+    const editing = { editor: true, mode: 'edit', inlineEdit: true, frameText: false, overlay: false, focus: 'canvas' };
     expect(history.forwardedKeyRuns(editing, 'v', true)).toBe(false);
     // Nor in a field the site's own page has, or in Preview.
-    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false }, 'v', true)).toBe(false);
-    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false, frameText: false, mode: 'preview' }, 'v', true)).toBe(false);
+    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false, frameText: true }, 'v', true)).toBe(false);
+    expect(history.forwardedKeyRuns({ ...editing, inlineEdit: false, mode: 'preview' }, 'v', true)).toBe(false);
   });
 
   it('pastes a Copy made here after the Webflow copy, not the older Webflow copy still on the clipboard', async () => {
@@ -232,6 +235,8 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
   });
 
   it('pastes a Webflow copy made after the latest Copy here, in its place', async () => {
+    // Another section copied in Webflow before the Copy here: the one copied since is newer.
+    system = { 'text/plain': DESIGNER.replace('Gardens that grow with you', 'Gardens copied earlier') };
     await copySection();
     copyInWebflow();
     const before = entries().length;
@@ -246,6 +251,12 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     copyInWebflow();
     expect(clipboard.copyComponent((placed as { definitionId: string }).definitionId)).toBe(true);
     await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Copied /));
+    // Pasted at once, the component is the newer copy.
+    const placedBefore = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(placedBefore + 1));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
     // The editor loads again: the app still holds the component, copied after the Webflow copy.
     await loadEditor();
     setState({ toasts: [], selection: null, pageId: homeId(), mode: 'edit', modal: null, runStatus: null });
@@ -268,7 +279,11 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(entries()).toHaveLength(before + 1);
   });
 
-  it('adds nothing once the author has moved on while the clipboard was being read', async () => {
+  it.each([
+    ['with no Copy here', false],
+    ['with an older Copy here', true]
+  ])('adds nothing once the author has moved on while the clipboard was being read, %s', async (_, held) => {
+    if (held) await copySection();
     copyInWebflow();
     let answer: (() => void) | undefined;
     clipboardReads.mockImplementationOnce(
@@ -287,13 +302,19 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(pastedWebflow()).toBe(false);
   });
 
-  it('pastes the Copy made here when the clipboard holds nothing of Webflow’s', async () => {
+  it('pastes the Copy made here when the clipboard holds nothing of Webflow’s, or can’t be read', async () => {
     await copySection();
     const count = roots().length;
     expect(pressPaste()).toBe(true);
     await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
     await pending;
     expect(entries().at(-1)?.label).toMatch(/^Paste /);
+    copyInWebflow();
+    clipboardReads.mockImplementationOnce(() => Promise.reject(new Error('The window closed.')));
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 2));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
   });
 
   it('says what holds it while the project is read-only or the AI is making changes, and adds nothing', async () => {
@@ -320,6 +341,13 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(pressPaste()).toBe(true);
     await vi.waitFor(() => expect(lastToast()).toEqual(expect.objectContaining({ text: WEBFLOW_TOO_LARGE, kind: 'error' })));
     expect(entries()).toHaveLength(before);
+    // A Copy made here since is the newer copy, and is pasted.
+    await copySection();
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(lastToast()?.text).not.toBe(WEBFLOW_TOO_LARGE);
   });
 
   it('leaves ⌘V to the Copy made here in Content mode, where sections are protected, never reading the clipboard', async () => {

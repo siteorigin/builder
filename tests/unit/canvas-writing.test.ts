@@ -476,16 +476,23 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await editAt('h', 'Lane');
       await page.keyboard.press('ControlOrMeta+A');
       const before = (await messages()).length;
-      await frame.evaluate(`(() => {
+      // The key press is left to the browser (a cancelled ⌘V would never paste), and the paste it makes puts in the words.
+      const keyCancelled = await frame.evaluate(`(() => {
         const key = { key: 'v', code: 'KeyV', bubbles: true, cancelable: true, [navigator.platform.startsWith('Mac') ? 'metaKey' : 'ctrlKey']: true };
-        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', key));
+        const press = new KeyboardEvent('keydown', key);
+        document.activeElement.dispatchEvent(press);
         const dt = new DataTransfer();
         dt.setData('application/json', ${JSON.stringify(webflow)});
         dt.setData('text/plain', 'Gardens that grow');
         document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        return press.defaultPrevented;
       })()`);
+      expect(keyCancelled).toBe(false);
       expect(await commit()).toBe('Gardens that grow');
-      expect((await messages()).slice(before).filter((m) => m.type === 'key')).toEqual([]);
+      const sent = (await messages()).slice(before);
+      expect(sent.filter((m) => m.type === 'key')).toEqual([]);
+      // Nor is the Webflow copy handed to the editor any other way.
+      expect(sent.filter((m) => JSON.stringify(m).includes('@webflow'))).toEqual([]);
     });
 
     it('rebuilds markup the browser has not cleaned, keeping only what the text can hold', async () => {

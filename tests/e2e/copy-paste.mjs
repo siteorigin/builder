@@ -416,9 +416,31 @@ await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gal
 
 step('⌘V adds a section copied in Webflow’s Designer, from the canvas and from the page, and a Copy made here since wins (#5387)');
 // What a browser puts on the clipboard as Designer copies a section: its JSON in Chromium's web custom data, beside plain
-// text (unit/fixtures/webflow). The author's clipboard is put back afterwards.
+// text (unit/fixtures/webflow). The author's clipboard, every kind it holds, is kept in the app's main process and put back
+// afterwards.
 const PICKLED = readFileSync(new URL('../unit/fixtures/webflow/designer-section.web-custom-data.bin', import.meta.url)).toString('base64');
-const clipboardBefore = await app.evaluate(({ clipboard }) => clipboard.readText());
+await app.evaluate(async ({ clipboard }) => {
+  const kinds = async (item) =>
+    Object.fromEntries(
+      (
+        await Promise.all(
+          item.types.map((t) =>
+            item.getType(t).then(
+              (v) => [t, v],
+              () => null
+            )
+          )
+        )
+      ).filter(Boolean)
+    );
+  globalThis.__clipboardBefore = {
+    text: clipboard.readText(),
+    items: await clipboard.read().then(
+      (items) => Promise.all(items.map(kinds)),
+      () => []
+    )
+  };
+});
 const copyInWebflow = () =>
   app.evaluate(async ({ clipboard, ClipboardItem }, bytes) => {
     const name =
@@ -486,7 +508,12 @@ try {
   await win.keyboard.press(`${MOD}+z`);
   await eventually(async () => assert.equal(await count('Contact', first), before));
 } finally {
-  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clipboardBefore);
+  await app.evaluate(async ({ clipboard, ClipboardItem }) => {
+    const { text, items } = globalThis.__clipboardBefore;
+    const kept = items.filter((kinds) => Object.keys(kinds).length);
+    if (!kept.length) return clipboard.clear();
+    await clipboard.write(kept.map((kinds) => new ClipboardItem(kinds))).catch(() => clipboard.writeText(text));
+  });
 }
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
