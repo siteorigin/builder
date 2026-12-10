@@ -4,10 +4,11 @@
  * the dark palette, reviewed and applied to Site styles in one change (token.applyPreset) as DTCG files are.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectSession } from '../../src/main/project/session';
+import { readTokenFile } from '../../src/main/text-file';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -65,6 +66,23 @@ const got = (r: DtcgImport, path: string) => {
 };
 
 describe('reading a Figma variables export', () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  it('chooses a file up to 5 MB from disk, more than a DTCG file may be', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'figma-file-'));
+    dirs.push(dir);
+    const at = (name: string, bytes: number) => {
+      writeFileSync(join(dir, name), ' '.repeat(bytes));
+      return join(dir, name);
+    };
+    expect(await readTokenFile(at('fits.json', TOKEN_FILE_MAX_BYTES))).toMatchObject({ ok: true, name: 'fits.json' });
+    expect(await readTokenFile(at('big.json', TOKEN_FILE_MAX_BYTES + 1))).toEqual({
+      ok: false,
+      message: 'big.json is larger than 5 MB, more than the token import reads.'
+    });
+  });
+
   it('recognizes the REST response and its meta, says Figma’s own errors, and leaves DTCG files to the DTCG reader', () => {
     expect(readTokenSource(JSON.stringify(FILE))).toMatchObject({ kind: 'figma' });
     expect(readTokenSource(JSON.stringify(FILE.meta))).toMatchObject({ kind: 'figma' });
