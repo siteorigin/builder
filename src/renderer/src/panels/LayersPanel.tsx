@@ -3106,12 +3106,7 @@ function LayerRowBody({
           <Tooltip
             side="right"
             label={label.full}
-            // Its conditions too: a narrow sidebar's row gives their mark's room to its controls under the pointer (#5238).
-            state={
-              [path.length ? `In ${path.join(' › ')}` : '', conditions.length ? conditionsTip(conditions) : '']
-                .filter(Boolean)
-                .join('\n') || undefined
-            }
+            state={path.length ? `In ${path.join(' › ')}` : undefined}
             clipped={!label.excerpt?.endsWith('…')}
           >
             <span className="grow ellipsis layer-name" data-peek={title} data-entrance={entranceTag ? entranceWords(entrance) : undefined}>

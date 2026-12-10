@@ -449,10 +449,10 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await drawn(flag)).toBeGreaterThan(0);
     });
 
-    it('keep a hidden conditions mark’s rule in the name’s tooltip', async () => {
+    it('keep a conditions mark, whose tooltip reads its rule, beside the row’s controls', async () => {
       await styles();
       await width(200);
-      // The Services grid as a design the project holds, each of its elements hidden when everything in it is.
+      // The Services grid as a design the project holds, each of its elements hidden when everything in it is, in a narrow sidebar.
       const held = withManaged(structuredClone(state), 'features.grid');
       const id = Object.keys(held.components).find((k) => held.components[k].componentId === 'features.grid')!;
       for (const node of Object.values(held.components[id].tree!.nodes)) if (node.kind === 'element') node.collapseEmpty = true;
@@ -465,7 +465,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await drawn(cond)).toBeGreaterThan(0);
       await row.locator('.layer-name').hover();
       await expect.poll(() => row.locator('.actions').isVisible()).toBe(true);
-      expect(await drawn(cond)).toBe(0);
+      expect(await drawn(cond)).toBeGreaterThan(0);
+      await cond.hover();
       await expect.poll(() => page.locator('.tip').innerText()).toContain('Hidden when every item inside is hidden');
     });
   });
