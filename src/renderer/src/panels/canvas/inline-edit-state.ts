@@ -21,8 +21,11 @@ export interface PendingTextEdit {
   restored?: boolean;
   /** The page has begun it (textEditStarted). */
   started?: boolean;
-  /** What to do instead should the page find nothing to edit before it begins (Get started's heading, #4994). */
-  fallback?: () => void;
+  /**
+   * What to do instead should the page find nothing to edit before it begins (Get started's heading, #4994), with the
+   * page's reason (`keyboard`: the author took the keyboard elsewhere on the page meanwhile).
+   */
+  fallback?: (reason?: string) => void;
 }
 
 /** True while an inline text edit is open in the preview; shortcuts must not act on the selection then. */

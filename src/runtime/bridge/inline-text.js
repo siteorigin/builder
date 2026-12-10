@@ -134,7 +134,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     const at = document.activeElement;
     const was = hit.focusAt && hit.focusAt.deref();
     if (hit.click && at && at !== was && at !== document.body && at !== document.documentElement)
-      return send('textCancel', { desc, editId });
+      return send('textCancel', { desc, editId, reason: 'keyboard' });
   }
   // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
   // before an eyebrow above it (#4948), while it still is that text inside the selection; else the first copy that
@@ -173,7 +173,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   let node = hit && hit.at && hit.at.node.deref();
   // The words under the pointer changed before the editor answered: the word clicked is no longer there.
   if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
-  if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
+  // Found anywhere in it (the page can have wrapped them, a date in its <time>), where the same words show only once.
+  if (node && !el.contains(node)) {
+    const same = textNodes(el).filter((n) => n.nodeValue === hit.at.text);
+    node = same.length === 1 ? same[0] : null;
+  }
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
@@ -185,6 +189,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     copyOnly: !!copyOnly,
     before: rich ? null : plainText(el).replace(/\s+/g, ' ').trim(),
     base: editedForm(el, rich),
+    // Its words exactly as the page shows them, which the caret is measured in when an update renders them again.
+    raw: el.textContent,
     keep: !!keep,
     composing: false,
     // The page shows this text once, as the only copy of it: an edit carries on through an update that renders it again
@@ -383,6 +389,8 @@ export function carryEdit() {
     return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
   if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
+  // Its words exactly as they were, spaces and all: the caret goes back as far into them as it was.
+  if (next.textContent !== e.raw) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;
   const outline = e.outline;

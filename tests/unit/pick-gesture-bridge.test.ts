@@ -251,8 +251,12 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await reset();
     await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-late', hit: hop.payload.hit });
     await expect
-      .poll(async () => (await flushed()).filter((m) => m.type === 'textCancel').map((m) => (m.payload as { editId?: unknown }).editId))
-      .toEqual(['e-late']);
+      .poll(async () =>
+        (await flushed())
+          .filter((m) => m.type === 'textCancel')
+          .map((m) => [(m.payload as { editId?: unknown }).editId, (m.payload as { reason?: unknown }).reason])
+      )
+      .toEqual([['e-late', 'keyboard']]);
     expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
     expect(await focused()).toBe('about');
     // Nor after the author went to a link inside the pressed text itself.
@@ -284,6 +288,27 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
   });
 
+  it('puts the caret where the text was pressed when the page has wrapped the words since (#5297)', async () => {
+    const plain = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"] p').innerHTML`);
+    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    // Before the editor answers, the page puts the same words in an element of their own (a date in its <time>).
+    await frame.evaluate(`(() => {
+      const p = document.querySelector('[data-so-node="copy"] p');
+      const span = document.createElement('span');
+      span.textContent = p.firstChild.nodeValue;
+      p.firstChild.replaceWith(span);
+    })()`);
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-wrapped', hit: press.payload.hit });
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
+    await page.keyboard.type('X ');
+    expect(await frame.locator('[data-so-node="copy"]').innerText()).toMatch(/^X Some words/);
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+    await frame.evaluate(`document.querySelector('[data-so-node="copy"] p').innerHTML = ${JSON.stringify(plain)}`);
+  });
+
   it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
     const title = frame.locator('[data-so-node="title"]');
     await editText('e-carry');
@@ -310,6 +335,20 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
         (m.payload as { text?: unknown }).text
       ])
     ).toEqual([['e-carry', true, `${words}aXb`]]);
+  });
+
+  it('ends an edit when an update renders its words again with other spacing (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-space');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('c');
+    // The same words to read, not to measure the caret in: the edit is handed back to be checked, as before.
+    await rerender(`  ${words}`);
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-space', true]]);
+    await rerender(words);
   });
 
   it('leaves the keyboard where it went as an update renders the text again (#5297)', async () => {

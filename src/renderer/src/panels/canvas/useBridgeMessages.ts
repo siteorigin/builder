@@ -223,7 +223,7 @@ export interface BridgeContext {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: () => void }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void }
   ) => boolean;
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
@@ -1009,8 +1009,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             const panel = !held || held.right === rightSideKey(getState()) ? canvasPickPanel(getState()) : null;
             if (panel) setState(panel);
             const pressed = { pointer: p.pointer, picked: true, held: !!held };
-            const refused = () => {
-              if (keyboardLeavesPage(keyboardAt(getState()), pressed)) frameRef.current?.blur();
+            // Refused because the author took the keyboard elsewhere on the page meanwhile: it stays there.
+            const refused = (reason?: string) => {
+              if (reason !== 'keyboard' && keyboardLeavesPage(keyboardAt(getState()), pressed)) frameRef.current?.blur();
             };
             if (!beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: refused })) refused();
             break;
@@ -1268,7 +1269,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!edit) break;
           endInlineEdit(String(p.editId));
           // The page found nothing to edit where it was asked to begin: the edit goes where it was asked to instead.
-          if (!edit.started) edit.fallback?.();
+          if (!edit.started) edit.fallback?.(typeof p.reason === 'string' ? p.reason : undefined);
           // Ended with nothing to save (Escape, or the text as it was): what was kept of it goes. Kept text put back
           // whose element the page could not find stays on offer.
           if (edit.restored && !edit.started)

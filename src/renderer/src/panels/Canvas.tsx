@@ -1682,7 +1682,7 @@ export function Canvas() {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: () => void }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void }
   ): boolean {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
