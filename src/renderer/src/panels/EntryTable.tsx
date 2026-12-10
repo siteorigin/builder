@@ -324,7 +324,12 @@ export function EntryTable({
         : () => {};
     const at = savingKey(collectionId, entryId, column);
     SAVING.add(at);
-    const p = trySave(entryId, column, input, expected, wanted, ask);
+    // Publishing refused for any reason is tried again only by the author choosing to (never a blur or a project save),
+    // so it is asked about again as it is then.
+    const publishing = column === 'status' && input === 'published';
+    const p = trySave(entryId, column, input, expected, wanted, ask).then((r) =>
+      publishing && !r.done && r.reason ? { ...r, ask: true } : r
+    );
     void p
       .finally(() => {
         SAVING.delete(at);
@@ -371,14 +376,14 @@ export function EntryTable({
           return {
             done: false,
             ask: true,
-            reason: `The project changed meanwhile, so the ${noun} stays a draft. Choose Published again to check it as it is now.`
+            reason: `The project changed meanwhile, so the ${noun} stays a draft. Press Enter on it to check it again as it is now.`
           };
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
         if (asked !== null && (q?.subject ?? '') !== asked)
           return {
             done: false,
             ask: true,
-            reason: `The ${noun}’s date changed meanwhile, so it was not published. Choose Published again to check it.`
+            reason: `The ${noun}’s date changed meanwhile, so it was not published. Press Enter on it to check it again.`
           };
       }
       tries++;
