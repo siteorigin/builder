@@ -9,13 +9,14 @@
  * its layout. A fade takes its opacity from transparent to the author's own. Each starts away from its place (below
  * it, to one side, transparent, a little smaller) and ends in it; once its entry is over the container simply sits
  * as the author made it. A slide is mirrored on a right-to-left page (`:dir(rtl)`), and while any container slides the
- * page's `main` clips what sticks out sideways (`overflow-x: clip`, which makes no scroll container, so the view
- * timeline and sticky positioning still see the page's own scroller), so a slide never gives the page a sideways
- * scroll.
+ * page clips what sticks out past its sides at the root (`html { overflow-x: clip }`, which the browser takes to the
+ * viewport and which makes no scroll container of its own, so the view timeline and sticky positioning still see the
+ * page's scroller), so a slide, one positioned outside the page's flow included, never gives the page a sideways
+ * scroll, and nothing the viewport already shows is cut.
  *
  * Everything that moves is inside `@supports` for the view timeline, its entry range and additive composition, and a
  * screen whose visitor has not asked for reduced motion; a slide also needs `overflow-x: clip` and `:has()`, for the
- * clip that holds it in. Anywhere else (an older browser, print, reduced motion) the container sits still where the
+ * clip that holds it in, and `:dir()`, so it never runs the wrong way on a right-to-left page. Anywhere else (an older browser, print, reduced motion) the container sits still where the
  * author put it. It holds still too while it holds the keyboard's focus, or the card link wrapped around it does, so
  * what a visitor is tabbing through never moves under them, and, in the editor's preview only, in Edit
  * (`html[data-so-editing]`), so what the author is selecting stays put.
@@ -60,8 +61,8 @@ export function siteRises(state: ProjectState): Rise[] {
 }
 
 const SUPPORTS = '@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) and (animation-composition: add)';
-/** What a slide also needs: the clip on `main` that keeps it from giving the page a sideways scroll. */
-const SLIDE_SUPPORTS = '@supports (overflow-x: clip) and selector(main:has(*))';
+/** What a slide also needs: the root's clip that keeps it from giving the page a sideways scroll, and its mirroring. */
+const SLIDE_SUPPORTS = '@supports (overflow-x: clip) and selector(html:has(*)) and selector(:dir(rtl))';
 const MOTION = '@media screen and (prefers-reduced-motion: no-preference)';
 const DISTANCE_VAR = '--so-rise-distance';
 const SHIFT_VAR = '--so-slide-shift';
@@ -103,8 +104,8 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
       if (motion.preset === 'rise') vars.push(`\t${DISTANCE_VAR}: ${motion.distance}px;`);
       if (isSlide(motion)) {
         // Slide Left starts to the right of its place on a left-to-right page, Slide Right to its left, mirrored on a
-        // right-to-left one; a browser without :dir() keeps the left-to-right way. Rules of their own, so the
-        // right-to-left one outweighs the other whatever the rule that plays it.
+        // right-to-left one (a browser without :dir() plays no slide). Rules of their own, so the right-to-left one
+        // outweighs the other whatever the rule that plays it.
         const ltr = motion.preset === 'slide-left' ? (motion.distance ?? 0) : -(motion.distance ?? 0);
         before.push(`${c} {\n\t${SHIFT_VAR}: ${ltr}px;\n}`, `${c}:dir(rtl) {\n\t${SHIFT_VAR}: ${-ltr}px;\n}`);
       }
@@ -136,7 +137,7 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
       `\t\t${SLIDE_SUPPORTS} {\n${indent(
         [
           // Whatever a slide pushes past the side of the page is clipped there, never scrolled to.
-          `main:has(${slides.map(own).join(', ')}) {\n\toverflow-x: clip;\n}`,
+          `html:has(${slides.map(own).join(', ')}) {\n\toverflow-x: clip;\n}`,
           ...keyframes(slides),
           ...rules(slides)
         ],

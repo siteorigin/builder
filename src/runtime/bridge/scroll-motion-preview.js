@@ -126,7 +126,8 @@ export async function startScrollMotionPreview(id, desc, point) {
   // The same motion, at the same place: one the page started afresh, or a page that moved on, is measured no more.
   if (motionOf(el) !== a) return answer({ status: 'unavailable' });
   const progress = Math.min(1, Math.max(0, progressOf(a, place.end)));
-  const rtl = getComputedStyle(el).direction === 'rtl';
+  // The direction the site's CSS mirrors a slide by (`:dir(rtl)`), not the computed `direction` a rule may set.
+  const rtl = el.matches(':dir(rtl)');
   if (Math.abs(scrollY - to) > NEAR) return answer({ status: 'moved', progress, rtl });
   answer({ status: Math.abs(to - place.at) > NEAR ? 'clamped' : 'reached', progress, rtl });
 }

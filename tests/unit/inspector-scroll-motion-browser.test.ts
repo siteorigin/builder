@@ -610,6 +610,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       [{ preset: 'fade', start: 10, end: 70 }, { progress: 0.5 }, 'At its start, it is 50% faded in.'],
       [{ preset: 'fade', start: 10, end: 70 }, { progress: 1 }, 'At its start, it shows fully.'],
       [{ preset: 'scale', start: 10, end: 70 }, { progress: 0 }, 'At its start, it is at 92% of its size.'],
+      [{ preset: 'scale', start: 10, end: 70 }, { progress: 0.5 }, 'At its start, it is at 96% of its size.'],
       [{ preset: 'scale', start: 10, end: 70 }, { progress: 1 }, 'At its start, it is at its full size.'],
       [{ ...TUNED, preset: 'slide-left' }, { progress: 0.5 }, 'At its start, it sits 16 px to the right of its place.'],
       [{ ...TUNED, preset: 'slide-left' }, { progress: 0.5, rtl: true }, 'At its start, it sits 16 px to the left of its place.'],

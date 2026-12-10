@@ -105,6 +105,12 @@ function presetSite(): ProjectState {
   add('n_right', { preset: 'slide-right', distance: DISTANCE, start: 0, end: 100 });
   add('n_fade', { preset: 'fade', start: 0, end: 100 }, { opacity: '0.8' });
   add('n_scale', { preset: 'scale', start: 0, end: 100 });
+  // Placed outside the page's flow, against the page itself rather than its main: still never a sideways scroll.
+  add(
+    'n_abs',
+    { preset: 'slide-left', distance: DISTANCE, start: 0, end: 100 },
+    { position: 'absolute', top: '3000px', left: '0px', width: '100%' }
+  );
   home.nodes.n_tail = { id: 'n_tail', kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode;
   home.rootIds = [...ids, 'n_tail'];
   return s;
@@ -369,12 +375,21 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
       await close();
     }
   });
-  /** How wide the container is drawn against its laid-out width, and how far the page can scroll sideways. */
+  /** How wide the container is drawn against its laid-out width. */
   const extra = (id: string) => `(() => {
     const el = document.querySelector('.so-n-${id}');
-    const root = document.scrollingElement;
-    return { ratio: el.getBoundingClientRect().width / el.offsetWidth, sideways: root.scrollWidth - root.clientWidth, scrollX };
+    return { ratio: el.getBoundingClientRect().width / el.offsetWidth };
   })()`;
+  /** How far a visitor's sideways scroll (a wheel, then the arrow key) moves the page, put back after. */
+  async function sideways(page: Page): Promise<number> {
+    await page.mouse.move(VIEW.width / 2, VIEW.height / 2);
+    await page.mouse.wheel(400, 0);
+    await page.keyboard.press('ArrowRight');
+    await frames(page);
+    const x = await page.evaluate<number>('scrollX');
+    await page.evaluate('window.scrollTo({ left: 0, behavior: "instant" })');
+    return x;
+  }
 
   for (const dir of [undefined, 'rtl'] as const) {
     it(`slides into place ${dir ? 'mirrored on a right-to-left page' : 'sideways'}, never giving the page a sideways scroll`, async () => {
@@ -383,16 +398,15 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
       try {
         for (const [id, from] of [
           ['n_left', DISTANCE * flip],
-          ['n_right', -DISTANCE * flip]
+          ['n_right', -DISTANCE * flip],
+          ['n_abs', DISTANCE * flip]
         ] as const) {
           for (const progress of [-0.5, 0, 0.5, 1.5]) {
             const r = await at(page, progress, reader(id));
             const left = progress <= 0 ? 1 : progress >= 1 ? 0 : 1 - progress;
             expect(r.dx, `${id} x at ${progress}`).toBeCloseTo(from * left, 0);
             expect(r.dy, `${id} y at ${progress}`).toBeCloseTo(0, 1);
-            const { sideways, scrollX } = await page.evaluate<{ sideways: number; scrollX: number }>(extra(id));
-            expect(sideways, `${id} sideways scroll at ${progress}`).toBe(0);
-            expect(scrollX).toBe(0);
+            expect(await sideways(page), `${id} sideways scroll at ${progress}`).toBe(0);
           }
         }
       } finally {
@@ -400,6 +414,16 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
       }
     });
   }
+
+  it('would scroll sideways without the root’s clip, so the check above can fail', async () => {
+    const { page, close } = await open({ sheet: presetCss.replace(/overflow-x: clip;/, ''), markup: presetBody });
+    try {
+      await at(page, -0.5, reader('n_abs'));
+      expect(await sideways(page)).toBeGreaterThan(0);
+    } finally {
+      await close();
+    }
+  });
 
   it('fades in to the author’s own opacity, and back out as it scrolls away', async () => {
     const { page, close } = await open({ sheet: presetCss, markup: presetBody });

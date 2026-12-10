@@ -116,6 +116,8 @@ describe('the scroll motion contract', () => {
       { preset: 'fade', distance: 24, start: 0, end: 80 },
       { preset: 'scale', distance: 1, start: 0, end: 80 },
       { preset: 'fade', start: 60, end: 40 },
+      { preset: 'scale', start: 40, end: 40 },
+      { preset: 'fade', start: 0.5, end: 40 },
       { preset: 'slide', distance: 24, start: 0, end: 80 },
       undefined,
       'rise'
@@ -146,6 +148,7 @@ describe('the scroll motion contract', () => {
 
   it('keeps the range when the preset changes, and the distance between presets that travel', () => {
     expect(withScrollPreset(RISE, 'slide-right')).toEqual({ ...RISE, preset: 'slide-right' });
+    expect(withScrollPreset({ ...RISE, preset: 'slide-right' }, 'rise')).toEqual(RISE);
     expect(withScrollPreset(RISE, 'fade')).toEqual({ preset: 'fade', start: 10, end: 70 });
     expect(withScrollPreset({ preset: 'scale', start: 5, end: 50 }, 'slide-left')).toEqual({
       preset: 'slide-left',
@@ -327,9 +330,9 @@ describe('the site’s stylesheet', () => {
       setMotion(page(LANDING), inner, { preset: 'slide-right', distance: 16, start: 0, end: 50 })
     ]).state;
     const slid = generateSiteCss(sliding);
-    expect(slid).toContain('@supports (overflow-x: clip) and selector(main:has(*))');
+    expect(slid).toContain('@supports (overflow-x: clip) and selector(html:has(*)) and selector(:dir(rtl))');
     const held = [section, inner].sort().map((id) => `.so-n-${id}`);
-    expect(slid).toContain(`main:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
+    expect(slid).toContain(`html:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
     expect(slid.match(/@keyframes so-scroll-slide/g)).toHaveLength(1);
     expect(slid).toContain('from { translate: var(--so-slide-shift, 0px) 0; }');
     expect(slid).toContain(`.so-n-${section} {\n\t\t\t\t--so-slide-shift: 40px;`);
@@ -338,6 +341,8 @@ describe('the site’s stylesheet', () => {
     expect(slid).toContain(`.so-n-${inner}:dir(rtl) {\n\t\t\t\t--so-slide-shift: 16px;`);
     expect(rule(slid, section)).toContain('animation-name: so-scroll-slide;');
     expect(rule(slid, section)).toContain('animation-composition: add;');
+    expect(rule(slid, inner)).toContain('animation-name: so-scroll-slide;');
+    expect(rule(slid, inner)).toContain('animation-composition: add;');
     // Still nothing more than the one block.
     expect(slid.replace(/\n\/\* Scroll motion:[\s\S]*?\n}\n/, '')).toBe(generateSiteCss(s));
   });
