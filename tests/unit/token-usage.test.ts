@@ -16,7 +16,7 @@ import { allTrees } from '@engine/tree';
 import { darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
 import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
 import type { FromWorker, QueryHandler } from '../../src/renderer/src/lib/project-worker/protocol';
-import { tokenUsage, tokenUsageQuery, type TokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
+import { tokenUsage, tokenUsageQuery, unusedStyles, type TokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
 import usageAnswer from '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
 import { effectiveTokens } from '@engine/effective-tokens';
 
@@ -329,5 +329,61 @@ describe('Site styles → Yours (#2308)', () => {
       'Written into <strong>Home, the site’s custom CSS</strong> as <span class="mono">--so-color-custom-teal</span>.'
     );
     expect(html).not.toContain('ss-custom-used-in">Used in');
+  });
+});
+
+describe('the styles nothing uses, as Project health lists them (#5307)', () => {
+  const unused = (s: ProjectState) => unusedStyles(s, tokenUsage(s)).map((t) => t.id);
+
+  it('lists a style of the project’s own that nothing links to or names, and removes it with nothing in its place', () => {
+    const s = withTeal();
+    expect(unused(s)).toEqual([TEAL]);
+    // Remove asks for no replacement and keeps no value: the engine takes it as it is.
+    const removed = run(s, { type: 'token.remove', tokenId: TEAL });
+    expect(removed.tokens.custom.some((t) => t.id === TEAL)).toBe(false);
+    expect(unused(removed)).toEqual([]);
+  });
+
+  it('never lists one an element, another style, the dark palette or a component property links to', () => {
+    const s = withTeal();
+    // An element's colour.
+    expect(unused(colour(s, homeOwner(s), { token: TEAL }))).toEqual([]);
+    // Another of the project's own styles following it: that one is unused, Teal is not.
+    const aliased = run(s, { type: 'token.create', group: 'color', label: 'Ocean', value: { token: TEAL } as never });
+    expect(unused(aliased)).toEqual(['color.custom-ocean']);
+    // A theme colour's dark value, kept while the dark palette is off too.
+    const dark = structuredClone(s);
+    dark.tokens.darkOverrides = { ...dark.tokens.darkOverrides, [themeColour(s).id]: { token: TEAL } as never };
+    expect(unused(dark)).toEqual([]);
+    // Every one of them is what Remove refuses without a replacement.
+    for (const used of [colour(s, homeOwner(s), { token: TEAL }), dark])
+      expect(() => applyOperations(used, [{ type: 'token.remove', tokenId: TEAL }])).toThrow(/is used/);
+  });
+
+  it('never lists one CSS text names, which Remove refuses whatever takes its place', () => {
+    const s = structuredClone(withTeal());
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal); }';
+    expect(unused(s)).toEqual([]);
+    // A longer variable that starts the same is another style's.
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal-2); }';
+    expect(unused(s)).toEqual([TEAL]);
+  });
+
+  it('lists one only an entrance’s first frame names, whose value Remove keeps there', () => {
+    const s = structuredClone(withTeal());
+    const t = tree(s, homeOwner(s));
+    const node = t.tree.nodes[t.tree.rootIds[0]];
+    node.startStyles = { base: { color: { token: TEAL } as never } };
+    expect(unused(s)).toEqual([TEAL]);
+    const removed = run(s, { type: 'token.remove', tokenId: TEAL });
+    const kept = tree(removed, homeOwner(removed)).tree.nodes[t.tree.rootIds[0]];
+    expect(kept.startStyles?.base?.color).toBe('#008080');
+  });
+
+  it('never lists the theme’s own styles, changed or not', () => {
+    const s = structuredClone(withTeal());
+    const theme = themeColour(s);
+    s.tokens.overrides = { ...s.tokens.overrides, [theme.id]: '#123456' };
+    expect(unused(s)).toEqual([TEAL]);
   });
 });

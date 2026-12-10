@@ -9,6 +9,7 @@ import {
   INSPECT_DEADLINE_MS,
   NOT_CAUGHT_UP,
   RETRY_MS,
+  STOPPED_ERROR,
   inspectLayoutPage,
   measureWhenPublished,
   type LayoutDeps,
@@ -233,6 +234,39 @@ describe('a layout check waits for the preview to publish', () => {
     await vi.advanceTimersByTimeAsync(1);
     await failed;
     expect(signal!.aborted).toBe(true);
+  });
+
+  it('calls the check off when its asker does, its window with it, and throws (#5307)', async () => {
+    const cancel = new AbortController();
+    let signal: AbortSignal | null = null;
+    const answer = measureWhenPublished(
+      async () => ({ previewRevision: 7, caughtUp: true }),
+      (s) => ((signal = s), new Promise(() => undefined)),
+      INSPECT_DEADLINE_MS,
+      cancel.signal
+    );
+    const failed = expect(answer).rejects.toThrow(STOPPED_ERROR);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(signal!.aborted).toBe(false);
+    cancel.abort();
+    await failed;
+    expect(signal!.aborted).toBe(true);
+    // Called off before it was asked for, nothing is measured at all.
+    const measure = vi.fn(async () => ({ issues: [] }));
+    await expect(
+      measureWhenPublished(async () => ({ previewRevision: 7, caughtUp: true }), measure, INSPECT_DEADLINE_MS, cancel.signal)
+    ).rejects.toThrow(STOPPED_ERROR);
+    expect(measure).not.toHaveBeenCalled();
+    // A check that answered keeps its answer, whatever its asker does after.
+    const later = new AbortController();
+    const done = await measureWhenPublished(
+      async () => ({ previewRevision: 7, caughtUp: true }),
+      measuring({ issues: [] }),
+      INSPECT_DEADLINE_MS,
+      later.signal
+    );
+    later.abort();
+    expect(done).toEqual({ issues: [], previewRevision: 7 });
   });
 
   it('throws when the request could not be made, whatever the measurement made of it', async () => {

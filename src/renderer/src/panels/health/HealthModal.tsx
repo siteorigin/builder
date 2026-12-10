@@ -81,6 +81,10 @@ import { PackagesGroup } from './Packages';
 import { SavedCopies } from './SavedCopies';
 import { MissingTheme } from './MissingTheme';
 import { TurnedOffRules } from './HealthRules';
+import { UnusedStyles } from './UnusedStyles';
+import { ResponsiveLayout } from './ResponsiveLayout';
+import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
+import { tokenUsage, tokenUsageQuery, unusedStyles } from '../../lib/project-worker/queries/token-uses';
 import { healthRulesOf, performanceAsRuled } from '@shared/health-rules';
 
 /** Why a theme component stays as it is, in plain words where the engine's reason is about its stored data. */
@@ -337,6 +341,13 @@ export function HealthModal() {
       ),
     [seoAudit]
   );
+  // The project's own styles nothing uses (#5307), from the worker's walk Site styles reads too. Remove asks the engine,
+  // which refuses one something has come to use since the walk.
+  const usage = useProjectAnswer(tokenUsageQuery, projectState ?? null, tokenUsage, 'tokenUses');
+  const unusedTokens = useMemo(
+    () => (projectState && usage.value ? unusedStyles(projectState, usage.value) : []),
+    [projectState, usage.value]
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   // A rule change's Undo, said done only once History has taken the step back; a refusal is said in its place.
@@ -453,6 +464,7 @@ export function HealthModal() {
     !!snap?.saveFailure,
     runtime.state,
     !!pageIssue,
+    unusedTokens.length,
     seoAudit?.ok ? seoAudit.findings.length : -1,
     // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
     performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
@@ -784,6 +796,7 @@ export function HealthModal() {
     // Search & AI's notes, when they are all it has: optional, so read for reference.
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
+    { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
@@ -1467,6 +1480,8 @@ export function HealthModal() {
             {diagnosticRows(reviewItems, 'r', true)}
           </HealthGroup>
         )}
+        {/* A page measured at every width, on demand: checked before publishing, never as the site is edited (#5307). */}
+        <ResponsiveLayout state={st} />
         {/* Search & AI with findings to fix is checked before publishing; with only notes, it is read for reference. */}
         {seoAudit && projectState && (!seoAudit.ok || seoDue.length > 0) && (
           <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />
@@ -1484,6 +1499,7 @@ export function HealthModal() {
             {diagnosticRows(notes, 'n')}
           </HealthGroup>
         )}
+        <UnusedStyles styles={unusedTokens} onRemoved={(text, undo) => setStatus(text, { undo })} />
         {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
         {updatesListed > 0 && (
           <HealthGroup title="Updates" count={updatesListed} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>

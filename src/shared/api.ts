@@ -175,6 +175,7 @@ import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
 import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
 import type { ViewAsRole } from './view-as';
+import type { ResponsiveCheckResult } from './responsive-check';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -5352,6 +5353,13 @@ export interface BuilderApi {
     setPackageAdvisoryConsent(opening: string, allowed: boolean): Promise<{ ok: boolean; allowed: boolean; message?: string }>;
     /** Stop the checks running for the project open as `opening` (#4632): their answers are no longer wanted. */
     cancelPackageChecks(opening: string): Promise<void>;
+    /**
+     * Project health's responsive layout check (#5307): measure page `pageId` of the project open as `opening` at
+     * phone, tablet and desktop widths, in hidden windows, now. A second check for the project calls the first off.
+     */
+    checkResponsiveLayout(opening: string, pageId: string): Promise<ResponsiveCheckResult>;
+    /** Call off the responsive layout check running for the project open as `opening` (#5307), its windows with it. */
+    cancelResponsiveLayout(opening: string): Promise<void>;
     /**
      * Where the project open as `opening` uses the npm package `name` (#4633), found offline in its code components,
      * its own code files and package.json's scripts; or why it can't be told.
