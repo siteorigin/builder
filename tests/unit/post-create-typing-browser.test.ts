@@ -605,7 +605,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     const focusedStarter = () => so<string | null>('focusedStarter');
     const addFocused = () => so<boolean>('focusedAdd');
     await placeholder.waitFor();
-    for (const leave of ['Escape', 'Cancel', 'toggle'] as const) {
+    for (const leave of ['Escape', 'Cancel', 'toggle', 'custom Escape'] as const) {
       await add.click();
       await chooser.waitFor();
       // The starters take the wide centre, in place of its placeholder; the sidebar keeps its collections.
@@ -615,7 +615,15 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
       expect(await placeholder.count()).toBe(0);
       expect(await add.getAttribute('aria-expanded')).toBe('true');
       await expect.poll(focusedStarter).toBe('team');
-      if (leave === 'Escape') await page.keyboard.press('Escape');
+      if (leave === 'custom Escape') {
+        // From the custom form too, one Escape closes it.
+        await page
+          .locator('#writer')
+          .getByRole('button', { name: /Custom collection/ })
+          .click();
+        await page.locator('#writer').getByLabel('Name').fill('Events');
+        await page.keyboard.press('Escape');
+      } else if (leave === 'Escape') await page.keyboard.press('Escape');
       else if (leave === 'Cancel') await page.locator('#writer').getByRole('button', { name: 'Cancel' }).click();
       else await add.click();
       await chooser.waitFor({ state: 'detached' });
@@ -630,7 +638,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await chooser.waitFor({ state: 'detached' });
   });
 
-  it('shows Add a collection over an entry left open at Content, and gives the entry back as it was (#5231)', async () => {
+  it('lets go of an entry left open at Content, once saved, to show Add a collection in its place (#5231)', async () => {
     await mountBlog();
     const text = page.locator('#writer .post-body p').first();
     await text.click();
@@ -641,20 +649,57 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
     await add.click();
     await chooser.waitFor();
-    // The entry is put away (and saved), not closed: its writer is hidden under the chooser.
-    expect(await text.isVisible()).toBe(false);
-    await expect.poll(() => bodies().then((b) => b['Post 1'])).toBe('The first post. More words.');
+    // The entry is saved and closed, never kept out of sight behind the chooser.
+    expect(await open()).toBeNull();
+    expect(await text.count()).toBe(0);
+    expect((await bodies())['Post 1']).toBe('The first post. More words.');
     await page.keyboard.press('Escape');
     await chooser.waitFor({ state: 'detached' });
-    await text.waitFor();
-    expect(await text.innerText()).toBe('The first post. More words.');
+    await page.locator('#writer').getByText('Choose a collection to see its entries.').waitFor();
+  });
+
+  it('keeps an entry open at Content, and Add a collection closed, while its text cannot be saved (#5231)', async () => {
+    await mountBlog();
+    await set('refuse', 'entry.update');
+    const text = page.locator('#writer .post-body p').first();
+    await text.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Unsaved words.');
+    await so('set', { contentIndex: true });
+    await page.locator('#panel .posts-head-add').click();
+    await expect
+      .poll(toasts)
+      .toContain('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.');
     expect(await open()).toBe('Post 1');
-    // A collection made from there lists its entries, the open entry let go once saved.
+    expect(await page.locator('#writer [role="group"][aria-label="Add a collection"]').count()).toBe(0);
+    expect(await text.innerText()).toBe('The first post. Unsaved words.');
+    expect(await page.locator('#panel .posts-head-add').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('leaves a newer Add a collection alone when a collection asked for from a closed one lands (#5231)', async () => {
+    await mount(start, null, 'posts');
+    await so('set', { contentIndex: true });
+    await set('holdCollection', true);
+    const add = page.locator('#panel .posts-head-add');
+    const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
     await add.click();
     await page.locator('#writer [data-starter="team"]').click();
-    await expect.poll(() => so<string | null>('contentCollection')).toBe('team');
-    await expect.poll(open).toBeNull();
-    expect((await bodies())['Post 1']).toBe('The first post. More words.');
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    await page.locator('#writer').getByRole('button', { name: 'Cancel' }).click();
+    await chooser.waitFor({ state: 'detached' });
+    await add.click();
+    await chooser.waitFor();
+    await page
+      .locator('#writer')
+      .getByRole('button', { name: /Custom collection/ })
+      .click();
+    await page.locator('#writer').getByLabel('Name').fill('Events');
+    await release();
+    await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toContain('team');
+    // The new chooser, with what is typed in it, stays; the Content level stays where it was.
+    expect(await page.locator('#writer').getByLabel('Name').inputValue()).toBe('Events');
+    expect(await so<string | null>('contentCollection')).toBe('posts');
+    expect(await add.getAttribute('aria-expanded')).toBe('true');
   });
 
   /** The centre's Custom collection form, over a site with no collections, with `name` typed in it. */

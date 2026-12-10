@@ -109,7 +109,7 @@ import {
   pluralNoun,
   isArticleCollection
 } from '@shared/content';
-import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
+import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex, toggleAddCollection } from '../lib/actions';
 import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
@@ -881,10 +881,7 @@ export function PostsPanel() {
   /** Where Collection settings opens: at its Fields from an empty list that has none. */
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   // Add a collection, from the Content level's head: it shows in the writer's wide pane (#5231), never this narrow one.
-  const addingCollection = useStore((s) => s.contentAdding);
-  const setAddingCollection = (on: boolean) => {
-    if (getState().contentAdding !== on) setState(on ? { contentAdding: true, postView: 'write' } : { contentAdding: false });
-  };
+  const addingCollection = useStore((s) => !!s.contentAdding);
   /** The site's authors (#4331), open in their dialog. */
   // The site's authors, open at one of them when Find (or another finding) asked for that author (#4332).
   const [authorsOpen, setAuthorsOpen] = useState<boolean | ShowAuthor>(() => takeShownAuthor() ?? false);
@@ -1230,13 +1227,6 @@ export function PostsPanel() {
   // A live session's guest (#2187) writes entries and adds drafts (never while its editing is paused, nor as a viewer),
   // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
   const role = useStore(shellRole);
-  // Add a collection belongs to the Content level, for whoever can change the project: it goes when the level does (a
-  // collection or entry chosen, from here or elsewhere), when the last collection does, and when the project can no
-  // longer be changed here; another project starts without it (App).
-  const addingAllowed = atIndex && !!collection && role === null && !snap?.readOnly;
-  useEffect(() => {
-    if (addingCollection && !addingAllowed) setAddingCollection(false);
-  }, [addingCollection, addingAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
   const held = useStore(guestHeld);
   /** The seconds before its source may be synced from here again (#4558): asked before anything can return early. */
   const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
@@ -1307,7 +1297,7 @@ export function PostsPanel() {
     const overtaken = choosing();
     const from = document.activeElement;
     // The Add a collection form belongs to the collections level, and is left with it.
-    setAddingCollection(false);
+    if (getState().contentAdding) setState({ contentAdding: 0 });
     if (id === collection?.settings.id) {
       setState({ contentIndex: false });
       return focusLevel(from);
@@ -2295,7 +2285,7 @@ export function PostsPanel() {
                 className="btn btn-sm btn-ghost posts-head-add"
                 aria-label="Add a collection"
                 aria-expanded={addingCollection}
-                onClick={() => setAddingCollection(!addingCollection)}
+                onClick={() => void toggleAddCollection()}
               >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">Add collection</span>
               </button>

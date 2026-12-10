@@ -128,7 +128,8 @@ export function AddCollection({
           void make(offersLink && customToMenu ? linked(plan) : plan, `Add the ${name.trim()} collection`);
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), setCustom(false));
+          // Escape goes back to the starters, or, from Content's Add collection, closes it in one press (Back is the way back).
+          if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), onCancel && !busy ? onCancel() : setCustom(false));
         }}
       >
         <div className="content-custom-head">

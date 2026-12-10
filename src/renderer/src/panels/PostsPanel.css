@@ -39,15 +39,7 @@
   .post-hold {
     display: contents;
   }
-  /* An open entry kept while Add a collection shows over it (#5231): its bars and text stay the writer's own rows. */
-  .post-kept {
-    display: contents;
-  }
-  .post-kept[hidden] {
-    display: none;
-  }
-  .post-hold[inert] > :not(.post-kept),
-  .post-hold[inert] > .post-kept > * {
+  .post-hold[inert] > * {
     opacity: 0.55;
     transition: opacity 0.12s 0.2s;
   }

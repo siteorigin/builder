@@ -650,10 +650,11 @@ export interface State {
    */
   contentIndex: boolean;
   /**
-   * Whether Add a collection, opened from the Content level's head (#5231), shows in the writer's wide pane. It belongs
-   * to that level: the sidebar lets go of it when the level does, and the writer shows it only there.
+   * Add a collection, opened from the Content level's head (#5231), in the writer's wide pane: the opening's number, or 0
+   * while it is closed (lib/actions toggleAddCollection). It belongs to that level, and the writer lets it go once the
+   * level goes, the writer is put away, an entry opens, or the project can no longer be changed here.
    */
-  contentAdding: boolean;
+  contentAdding: number;
   /** Whether the Posts workspace shows its writer, or the post on the canvas as visitors see it. */
   postView: 'write' | 'preview';
   /**
@@ -1303,7 +1304,7 @@ const live = create<State>((set) => ({
   post: null,
   contentCollection: null,
   contentIndex: false,
-  contentAdding: false,
+  contentAdding: 0,
   postView: 'write',
   postPreviewAt: null,
   sitePreviewAt: null,

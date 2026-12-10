@@ -482,13 +482,21 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   /** A collection's categories and tags (its groupings), from the bar over its entries. */
   const [terms, setTerms] = useState<string | null>(null);
   const canChange = !guest && !readOnly;
-  /** Add a collection, opened from the Content level's head (#5231): here, in the wide pane, over whatever it shows. */
-  const adding = useStore((s) => s.contentAdding) && atIndex && !!listed && canChange;
+  /**
+   * Add a collection, opened from the Content level's head (#5231): here, in the wide pane, in place of the level's
+   * placeholder. Its opening's number, while it still shows: it goes with the level, with the writer put away (another
+   * workspace, the preview), with an entry opened, and once the project can no longer be changed here.
+   */
+  const addOpening = useStore((s) => s.contentAdding);
+  const adding = addOpening !== 0 && atIndex && !!listed && canChange && !hidden && !post;
+  useEffect(() => {
+    if (addOpening && !adding && getState().contentAdding === addOpening) setState({ contentAdding: 0 });
+  }, [addOpening, adding]);
   const addRef = useRef<HTMLDivElement>(null);
   // Opened: focus goes to its first starter.
   useEffect(() => {
     if (adding) addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
-  }, [adding]);
+  }, [adding, addOpening]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
   const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
@@ -559,21 +567,26 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       setState({ contentCollection: id });
     }
   };
-  /** Cancel or Escape: the level's own Add collection, which opened it, takes focus back. */
+  /** Cancel or Escape: the level's own Add collection, which opened it, takes focus back (the writer, with the sidebar hidden). */
   const leaveAdding = () => {
-    setState({ contentAdding: false });
+    setState({ contentAdding: 0 });
     requestAnimationFrame(() => {
       const now = document.activeElement;
       if (now && now !== document.body) return;
-      document.querySelector<HTMLElement>('.posts-index .posts-head-add')?.focus();
+      const add = document.querySelector<HTMLElement>('.posts-index .posts-head-add');
+      add?.focus();
+      if (document.activeElement !== add) document.querySelector<HTMLElement>('.post-writer-holder')?.focus();
     });
   };
   /**
    * A collection made from the Content level: its entries are listed, as choosing it there does (the open entry saved and
    * let go first, staying when it could not be), and focus goes on to its first-entry action once it renders.
    */
+  const madeFrom = addOpening;
   const onIndexCollectionMade = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
-    setState({ contentAdding: false });
+    // Closed, or opened again, since: that stands, and the collection is simply in the list.
+    if (getState().contentAdding !== madeFrom) return;
+    setState({ contentAdding: 0 });
     if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
     noteContentChoice();
     const choice = contentChoiceCount();
@@ -625,13 +638,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       )}
       <div className="post-hold" inert={!!opening} aria-busy={opening ? true : undefined}>
         {post && keep ? (
-          <>
-            {/* Kept while Add a collection shows over it, with what is typed in it (put away, it is saved). */}
-            <div className="post-kept" hidden={adding}>
-              <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden || adding} />
-            </div>
-            {addChooser}
-          </>
+          <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
         ) : listed && atIndex ? (
           // Content itself.
           (addChooser ?? (

@@ -3297,6 +3297,25 @@ let contentChoices = 0;
 export const noteContentChoice = () => void ++contentChoices;
 export const contentChoiceCount = () => contentChoices;
 
+/** Content's Add collection openings, numbered: a collection made from one that has since closed changes nothing. */
+let addOpenings = 0;
+/**
+ * Open or close Add a collection from the Content level's head (#5231). It takes the writer's wide pane, so an entry
+ * left open beside the level is saved and let go first, as choosing a collection there does; it stays open, and the
+ * chooser closed, when it could not be saved.
+ */
+export async function toggleAddCollection(): Promise<void> {
+  if (getState().contentAdding) return void setState({ contentAdding: 0 });
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const workspaceKey = getState().snapshot?.workspaceKey;
+  if (getState().post && !(await saveOpenPost()))
+    return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  const s = getState();
+  if (choice !== contentChoiceCount() || s.snapshot?.workspaceKey !== workspaceKey || !s.contentIndex) return;
+  setState({ contentAdding: ++addOpenings, post: null, postView: 'write', postReveal: null });
+}
+
 /**
  * A collection's entries, listed in Content, as an AI result card's change to the collection opens them (#1963). The
  * list shows the open entry's collection while one is open (lib/posts listedCollection), so that entry is saved and let
