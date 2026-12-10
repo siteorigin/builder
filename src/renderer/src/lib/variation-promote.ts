@@ -73,9 +73,10 @@ type Archived = { count: number } | { message: string };
 
 /**
  * Archive the variations `ids` the author agreed to, of those main still lists as they were asked about: none archived
- * already, none with a request filed in it since (as main lists it, or as this window has heard), and none at all once
- * the family's first conversation (`root`, when it has one) is gone, whose design they were compared for. Saved as one
- * change to the project's organization, after any save of it already under way; counted as main saved it.
+ * already, none with a request filed in it since (as main lists it, or as this window has heard), none the author has
+ * opened in the chat since, and none at all once the family's first conversation (`root`, when it has one) is gone,
+ * whose design they were compared for. Saved as one change to the project's organization, after any save of it already
+ * under way; counted as main saved it.
  */
 async function archiveOthers(ids: readonly string[], root: string | null, opening: string): Promise<Archived> {
   try {
@@ -86,7 +87,8 @@ async function archiveOthers(ids: readonly string[], root: string | null, openin
     const list: ConversationSummary[] = listed.list;
     if (root && !list.some((c) => c.id === root)) return { message: 'the original conversation was deleted meanwhile.' };
     const was = new Set(listed.organization.archived);
-    const take = ids.filter((id) => list.some((c) => c.id === id && !c.run) && !was.has(id) && !busyNow(id));
+    const open = getState().conversation?.id;
+    const take = ids.filter((id) => list.some((c) => c.id === id && !c.run) && !was.has(id) && !busyNow(id) && id !== open);
     if (!take.length) return { count: 0 };
     const next = take.reduce((org, id) => withArchived(org, id, true), listed.organization);
     const saved = await api.ai.organizeConversations(next, listed.revision, opening);
