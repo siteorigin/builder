@@ -279,7 +279,7 @@ describe('a startup chat run', () => {
     expect(result).toMatchObject({ kind: 'tool_result', isError: true });
     expect(JSON.parse(result?.kind === 'tool_result' ? result.content : '{}')).toMatchObject({
       ok: false,
-      error: { code: 'INVALID_ARGUMENT' }
+      error: { code: 'VALIDATION_FAILED' }
     });
     expect(last.type === 'answer' && last.message.recommendations).toEqual([]);
   });
@@ -430,9 +430,9 @@ describe('the model a startup chat run goes to', () => {
   it('refuses a local model chosen on a server Settings no longer name', async () => {
     const configured = new FakeAdapter([said('never')]);
     const h = harness({
-      open: async () => ({ adapter: configured, model: 'qwen', provider: 'local', localServer: 'http://127.0.0.1:1234' })
+      open: async () => ({ adapter: configured, model: 'qwen', provider: 'local', localServer: 'http://127.0.0.1:1234/v1' })
     });
-    const last = await h.ended(await started(h.chat, 'A blog', { provider: 'local', model: 'qwen', localServer: 'http://127.0.0.1:8080' }));
+    const last = await h.ended(await started(h.chat, 'A blog', { provider: 'local', model: 'qwen', localServer: 'http://127.0.0.1:8080/v1' }));
     expect(last).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
     expect(configured.requests).toEqual([]);
   });
