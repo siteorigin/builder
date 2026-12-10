@@ -131,7 +131,9 @@ describe('reading a DTCG file', () => {
             letterSpacing: { value: -0.02, unit: 'rem' }
           }
         },
-        broken: { $value: { fontFamily: 'Georgia', fontSize: { value: 2, unit: 'em' }, fontWeight: 400, lineHeight: 1, letterSpacing: '0px' } }
+        broken: {
+          $value: { fontFamily: 'Georgia', fontSize: { value: 2, unit: 'em' }, fontWeight: 400, lineHeight: 1, letterSpacing: '0px' }
+        }
       }
     });
     expect(r.styles.overrides['text.h1']).toEqual({
@@ -149,7 +151,12 @@ describe('reading a DTCG file', () => {
     expect(readDtcgTokens('[1]', [])).toEqual({ error: expect.stringMatching(/not a design tokens file/) });
     expect(readDtcgTokens('{}', [])).toEqual({ error: 'The file holds no design tokens.' });
     expect(readDtcgTokens(' '.repeat(DTCG_MAX_TEXT + 1), [])).toEqual({ error: expect.stringMatching(/larger than/) });
-    const many = { color: { $type: 'color', ...Object.fromEntries(Array.from({ length: DTCG_MAX_TOKENS + 5 }, (_, i) => [`c${i}`, { $value: '#000000' }])) } };
+    const many = {
+      color: {
+        $type: 'color',
+        ...Object.fromEntries(Array.from({ length: DTCG_MAX_TOKENS + 5 }, (_, i) => [`c${i}`, { $value: '#000000' }]))
+      }
+    };
     const r = read(many);
     expect(r.tokens).toBe(DTCG_MAX_TOKENS);
     expect(r.skipped.filter((x) => /more than/.test(x.reason))).toHaveLength(1);
@@ -235,7 +242,10 @@ describe('applying imported tokens', () => {
 
   it('lists a font the project lacks as left out, and applies the rest', () => {
     const s = fresh();
-    const r = read({ font: { $type: 'fontFamily', body: { $value: 'Nonexistent Grotesk' } }, color: { brand: { $type: 'color', $value: '#123456' } } }, s);
+    const r = read(
+      { font: { $type: 'fontFamily', body: { $value: 'Nonexistent Grotesk' } }, color: { brand: { $type: 'color', $value: '#123456' } } },
+      s
+    );
     const plan = previewStylePreset(s, r.styles);
     expect(plan.skipped.find((x) => x.id === 'font.body')?.reason).toMatch(/not installed/);
     expect(plan.changes.map((c) => c.id)).toContain('color.brand');
@@ -243,7 +253,9 @@ describe('applying imported tokens', () => {
 
   it('adds an imported style beside the site’s own when the ID is taken by a different one', () => {
     let s = fresh();
-    s = applyOperations(s, [{ type: 'token.applyPreset', styles: read({ color: { $type: 'color', sea: { $value: '#000000' } } }, s).styles }]).state;
+    s = applyOperations(s, [
+      { type: 'token.applyPreset', styles: read({ color: { $type: 'color', sea: { $value: '#000000' } } }, s).styles }
+    ]).state;
     const r = read({ color: { $type: 'color', sea: { $value: '#0a7a8f' } } }, s);
     const after = applyOperations(s, [{ type: 'token.applyPreset', styles: r.styles }]).state;
     expect(value(after, 'color.custom-sea')).toBe('#000000');
@@ -255,7 +267,10 @@ describe('applying imported tokens', () => {
   it('gives a theme style an alias’s value even when the style it names is refused', () => {
     const s = fresh();
     // The secondary button's edge takes at most 8px, so it is refused; spacing md still takes 24px.
-    const r = read({ space: { $type: 'dimension', 'button-secondary-edge': { $value: '24px' }, md: { $value: '{space.button-secondary-edge}' } } }, s);
+    const r = read(
+      { space: { $type: 'dimension', 'button-secondary-edge': { $value: '24px' }, md: { $value: '{space.button-secondary-edge}' } } },
+      s
+    );
     expect(r.styles.overrides['space.md']).toBe('24px');
     const plan = previewStylePreset(s, r.styles);
     expect(plan.skipped.map((x) => x.id)).toEqual(['space.button-secondary-edge']);

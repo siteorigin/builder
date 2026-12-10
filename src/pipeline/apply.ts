@@ -419,7 +419,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'token.replace':
       return tokenReplace(state, op.tokenId, op.withTokenId);
     case 'token.applyPreset': {
-      const styles = readPresetStyles(op.styles) ?? fail('Those saved styles are damaged, so nothing was applied.');
+      const styles = readPresetStyles(op.styles) ?? fail('Those site styles are damaged, so nothing was applied.');
       const plan = applyStylePreset(state, styles);
       return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
     }

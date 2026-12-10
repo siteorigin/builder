@@ -172,7 +172,10 @@ function resolver(tokens: ReadonlyMap<string, RawToken>) {
     let r: Resolved;
     if (target === null) r = isRecord(t.value) && Object.hasOwn(t.value, '$ref') ? refused() : { ok: true, value: t.value, type: t.type };
     else if (!tokens.has(target))
-      r = { ok: false, reason: trail.length ? `It follows {${t.path}}, which follows {${target}}, which the file doesn’t have.` : missing(target) };
+      r = {
+        ok: false,
+        reason: trail.length ? `It follows {${t.path}}, which follows {${target}}, which the file doesn’t have.` : missing(target)
+      };
     else {
       const next = resolve(target, [...trail, path]);
       r = next.ok ? { ok: true, value: next.value, type: t.type ?? next.type } : next;
@@ -204,14 +207,19 @@ const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 export function dtcgColor(v: unknown): Converted {
   if (typeof v === 'string') {
     const s = v.trim();
-    return HEX.test(s) ? { ok: true, value: s.toLowerCase() } : { ok: false, reason: `"${s.slice(0, 40)}" is not a color the file format allows.` };
+    return HEX.test(s)
+      ? { ok: true, value: s.toLowerCase() }
+      : { ok: false, reason: `"${s.slice(0, 40)}" is not a color the file format allows.` };
   }
   if (!isRecord(v)) return { ok: false, reason: 'Its value is not a color.' };
   const space = v.colorSpace;
   if (space !== 'srgb')
     return {
       ok: false,
-      reason: typeof space === 'string' ? `Only sRGB colors are imported, and this one is in ${space.slice(0, 30)}.` : 'Its color has no color space.'
+      reason:
+        typeof space === 'string'
+          ? `Only sRGB colors are imported, and this one is in ${space.slice(0, 30)}.`
+          : 'Its color has no color space.'
     };
   const comps = v.components;
   const alpha = v.alpha === undefined ? 1 : v.alpha;
@@ -224,8 +232,7 @@ export function dtcgColor(v: unknown): Converted {
       rgb = (nums as number[]).map((c) => Math.round(c * 255));
   }
   // The hex the format gives beside the components, for when they are not readable.
-  if (!rgb && typeof v.hex === 'string' && /^#[0-9a-f]{6}$/i.test(v.hex.trim()))
-  {
+  if (!rgb && typeof v.hex === 'string' && /^#[0-9a-f]{6}$/i.test(v.hex.trim())) {
     const hex = v.hex.trim();
     rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   }
@@ -238,7 +245,9 @@ export function dtcgColor(v: unknown): Converted {
 export function dtcgDimension(v: unknown): Converted {
   if (typeof v === 'string') {
     const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim());
-    return m ? { ok: true, value: `${cssNumber(parseFloat(m[1]))}${m[2]}` } : { ok: false, reason: `"${v.trim().slice(0, 40)}" is not a px or rem size.` };
+    return m
+      ? { ok: true, value: `${cssNumber(parseFloat(m[1]))}${m[2]}` }
+      : { ok: false, reason: `"${v.trim().slice(0, 40)}" is not a px or rem size.` };
   }
   if (!isRecord(v) || typeof v.value !== 'number') return { ok: false, reason: 'Its value is not a size.' };
   if (v.unit !== 'px' && v.unit !== 'rem')
@@ -246,7 +255,6 @@ export function dtcgDimension(v: unknown): Converted {
   const n = cssNumber(v.value);
   return n === null ? { ok: false, reason: 'Its size is not a number CSS can write.' } : { ok: true, value: `${n}${v.unit}` };
 }
-
 
 /** A font family, or a list of them, as a CSS font stack. */
 export function dtcgFontFamily(v: unknown): Converted {
@@ -257,7 +265,10 @@ export function dtcgFontFamily(v: unknown): Converted {
   for (const raw of names as string[]) {
     const name = raw.trim();
     if (name.length > 80 || !/^[\p{L}\p{N}_ .-]+$/u.test(name))
-      return { ok: false, reason: `"${name.slice(0, 40)}" is not a font name that can be used: names take letters, numbers, spaces and hyphens.` };
+      return {
+        ok: false,
+        reason: `"${name.slice(0, 40)}" is not a font name that can be used: names take letters, numbers, spaces and hyphens.`
+      };
     out.push(fontStackEntry(name));
   }
   return { ok: true, value: out.join(', ') };
@@ -388,7 +399,8 @@ interface Candidate {
  * or why the file can't be read at all.
  */
 export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): DtcgImport | { error: string } {
-  if (text.length > DTCG_MAX_TEXT) return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
+  if (text.length > DTCG_MAX_TEXT)
+    return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
   let root: unknown;
   try {
     root = JSON.parse(text);

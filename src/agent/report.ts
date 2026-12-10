@@ -941,7 +941,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.applyPreset':
-        return plain(op, 'Applied saved site styles', view({ kind: 'siteStyles', section: 'tok-basics' }));
+        return plain(op, 'Applied site styles from a saved style or a tokens file', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':
         return plain(
           op,
