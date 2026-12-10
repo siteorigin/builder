@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import {
+  branchForest,
+  familyBranches,
+  findNode,
+  lineageOf,
+  pathTo,
+  visibleRows,
+  type TreeConversation
+} from '../../src/renderer/src/lib/branch-tree';
+
+const conv = (id: string, at: string, lineage?: { parentId: string; ancestorIds?: string[]; rootId?: string }): TreeConversation => ({
+  id,
+  title: id.toUpperCase(),
+  createdAt: `2026-12-0${at}T00:00:00.000Z`,
+  updatedAt: `2026-12-0${at}T00:00:00.000Z`,
+  ...(lineage
+    ? { lineage: { rootId: lineage.rootId ?? lineage.ancestorIds?.at(-1) ?? lineage.parentId, parentId: lineage.parentId, ancestorIds: lineage.ancestorIds ?? [] } }
+    : {})
+});
+
+const ids = (rows: ReturnType<typeof visibleRows>) => rows.map((r) => `${'  '.repeat(r.depth)}${r.node.c.id}`);
+
+describe('branch tree (#5173)', () => {
+  // root ─┬─ a ── a1
+  //       └─ b
+  // solo
+  const root = conv('root', '1');
+  const a = conv('a', '2', { parentId: 'root' });
+  const b = conv('b', '3', { parentId: 'root' });
+  const a1 = conv('a1', '4', { parentId: 'a', ancestorIds: ['root'] });
+  const solo = conv('solo', '5');
+
+  it('nests every fork under its parent, branches in the order they were forked and trees by their newest activity', () => {
+    const forest = branchForest([solo, a1, b, a, root]);
+    // The family's newest branch (a1, the 4th) is older than solo (the 5th): solo leads.
+    expect(forest.map((n) => n.c.id)).toEqual(['solo', 'root']);
+    expect(findNode(forest, 'root')!.descendants).toBe(3);
+    expect(findNode(forest, 'a')!.descendants).toBe(1);
+    expect(ids(visibleRows(forest, new Set(['root', 'a'])))).toEqual(['solo', 'root', '  a', '    a1', '  b']);
+    // Collapsed, a row hides every branch under it.
+    expect(ids(visibleRows(forest, new Set(['a'])))).toEqual(['solo', 'root']);
+    expect(visibleRows(forest, new Set(['root'])).find((r) => r.node.c.id === 'a')).toMatchObject({ depth: 1, parent: 'root', expanded: false });
+  });
+
+  it('puts a family continued in any branch at the top', () => {
+    const late = { ...a1, updatedAt: '2026-12-09T00:00:00.000Z' };
+    expect(branchForest([solo, late, b, a, root]).map((n) => n.c.id)).toEqual(['root', 'solo']);
+  });
+
+  it('hangs a fork whose parent was deleted under its nearest ancestor still listed, or on its own', () => {
+    // a deleted: a1 goes under root, its next ancestor.
+    const forest = branchForest([root, b, a1]);
+    expect(ids(visibleRows(forest, new Set(['root'])))).toEqual(['root', '  b', '  a1']);
+    // Every ancestor deleted: a1 is a tree of its own.
+    expect(branchForest([a1, solo]).map((n) => n.c.id)).toEqual(['solo', 'a1']);
+  });
+
+  it('never loops on a lineage that names itself or its own branch', () => {
+    const x = conv('x', '1', { parentId: 'y' });
+    const y = conv('y', '2', { parentId: 'x' });
+    const self = conv('self', '3', { parentId: 'self' });
+    const forest = branchForest([x, y, self]);
+    const all = visibleRows(forest, new Set(['x', 'y', 'self']));
+    expect(all.map((r) => r.node.c.id).sort()).toEqual(['self', 'x', 'y']);
+  });
+
+  it('counts the open conversation the list does not have yet, and finds the rows to expand to show it', () => {
+    const open = conv('fresh', '6', { parentId: 'a', ancestorIds: ['root'] });
+    const forest = branchForest([root, a, b], open);
+    expect(pathTo(forest, 'fresh')).toEqual(['root', 'a']);
+    expect(pathTo(forest, 'root')).toEqual([]);
+    expect(pathTo(forest, 'missing')).toEqual([]);
+    expect(familyBranches(forest, 'fresh')).toBe(3);
+    expect(familyBranches(forest, 'root')).toBe(3);
+    expect(familyBranches(branchForest([solo]), 'solo')).toBe(0);
+  });
+
+  it('says where an open fork came from, and that its parent is deleted only once the list says so', () => {
+    const fork = { id: 'a', lineage: { parentId: 'root', parentTitle: 'Old name', turnNumber: 2 } };
+    expect(lineageOf(fork, null)).toEqual({ parentId: 'root', title: 'Old name', turnNumber: 2, deleted: false });
+    expect(lineageOf(fork, [{ id: 'root', title: 'Renamed' }])).toEqual({ parentId: 'root', title: 'Renamed', turnNumber: 2, deleted: false });
+    expect(lineageOf(fork, [{ id: 'other', title: 'Other' }])).toEqual({ parentId: 'root', title: 'Old name', turnNumber: 2, deleted: true });
+    expect(lineageOf({ id: 'root' }, [])).toBeNull();
+  });
+});
