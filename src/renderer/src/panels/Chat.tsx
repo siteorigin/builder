@@ -4726,7 +4726,13 @@ export function Chat() {
             <span>
               {handed.held ? 'Waiting to send' : 'About to send'}: {handed.text}
             </span>{' '}
-            {handed.held && (
+            {/* With no AI set up, Send could only open Settings: the link says so rather than promising a send (#5245). */}
+            {handed.held && !configured && (
+              <button className="link" onClick={openSettings}>
+                Connect AI to send
+              </button>
+            )}
+            {handed.held && configured && (
               <Tooltip state={running ? 'Available when the current request finishes' : undefined}>
                 <button className="link" disabled={running || sending || !conversation} onClick={() => sendHanded(handed)}>
                   Send

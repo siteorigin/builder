@@ -617,7 +617,7 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
             checked={pin.included}
             onChange={(e) => setState({ commentPins: withPinIncluded(getState().commentPins, pin.id, e.currentTarget.checked) })}
           />
-          Include in Send
+          Include in Send to AI
         </label>
         <span className="grow" />
         <Tooltip label="Attach images" state={`Up to ${MAX_PIN_IMAGES}, from Assets`}>
@@ -641,9 +641,16 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
             <Trash2 />
           </button>
         </Tooltip>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => closePin()}>
-          {everKept(pin) || content.text.trim() || content.assetIds.length ? 'Done' : 'Cancel'}
-        </button>
+        {/* Done keeps what the pin says, so it is the primary; Cancel on a pin with nothing to keep only closes it (#5245). */}
+        {everKept(pin) || content.text.trim() || content.assetIds.length ? (
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => closePin()}>
+            Done
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm" onClick={() => closePin()}>
+            Cancel
+          </button>
+        )}
       </div>
       {menu.node}
     </div>,
@@ -763,7 +770,7 @@ export function CommentPinBar() {
         side="top"
       >
         <button type="button" aria-disabled={!sendable.length || undefined} onClick={() => sendable.length && sendPins()}>
-          <Send aria-hidden="true" /> Send {sendable.length}
+          <Send aria-hidden="true" /> Send {sendable.length} to AI
         </button>
       </Tooltip>
       <Tooltip label="Leave Comment pin mode" side="top" state="Your pins stay on the page">

@@ -108,6 +108,11 @@ try {
   const snap = await win.evaluate(() => window.builder.project.snapshot());
   assert.equal(Object.keys(snap.state.assets.assets).length, assetsBefore, 'nothing was added to Assets');
   await win.screenshot({ path: join(SHOTS, 'comment-pins-editor.png') });
+  // An empty pin only closes: its Cancel is a plain button, and Done, once there is something to keep, the primary (#5245).
+  const close = () => editor().locator('.comment-pin-foot .btn').last();
+  assert.equal((await close().textContent()).trim(), 'Cancel');
+  assert.equal(await close().evaluate((el) => el.classList.contains('btn-primary')), false, 'Cancel is not the primary');
+  await editor().getByText('Include in Send to AI').waitFor();
 
   step('@ offers mentions, and Escape closes them before the editor');
   await comment(1).pressSequentially('Make @');
@@ -116,6 +121,8 @@ try {
   await editor().locator('.mention-menu').waitFor({ state: 'detached' });
   assert.equal(await editor().count(), 1, 'the editor stays open');
   await comment(1).fill('Make the heading shorter');
+  assert.equal((await close().textContent()).trim(), 'Done');
+  assert.equal(await close().evaluate((el) => el.classList.contains('btn-primary')), true, 'Done is the primary');
 
   step('a click outside keeps what was written');
   const scroll = await win.locator('.canvas-scroll').boundingBox();
@@ -125,7 +132,7 @@ try {
   assert.match(await markers().first().getAttribute('aria-label'), /Make the heading shorter/);
   await bar().getByText('1 pin').waitFor();
   await bar()
-    .getByRole('button', { name: /Send 1/ })
+    .getByRole('button', { name: 'Send 1 to AI' })
     .waitFor();
 
   step('Escape on a new pin takes it away again');
