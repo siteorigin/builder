@@ -38,6 +38,7 @@ import type { SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
 import { csvLink } from '@shared/csv-source';
+import { withoutSignedUrls } from './protocol';
 
 /** The open project as the tools read it. */
 export interface AgentSourceProject {
@@ -459,7 +460,10 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       // A website's address in place of its feed's (#4557): the feeds its page names, to connect one of them instead.
       if (r.feeds)
         return fail(
-          `${r.message}\nThe feeds it names: ${r.feeds.feeds.map((f) => `${f.url}${f.title ? ` (“${f.title}”)` : ''}`).join(', ')}. Connect one as settings.url: the one the author asked for, or ask them which when it isn’t plain.`,
+          // Without a signature any address may carry (#5364), as everything else a Test shows the assistant.
+          withoutSignedUrls(
+            `${r.message}\nThe feeds it names: ${r.feeds.feeds.map((f) => `${f.url}${f.title ? ` (“${f.title}”)` : ''}`).join(', ')}. Connect one as settings.url: the one the author asked for, or ask them which when it isn’t plain.`
+          ),
           true,
           { ...(r.code ? { code: r.code } : {}), issues: [{ stage: 'records', message: 'The address is a website, not a feed.' }] }
         );

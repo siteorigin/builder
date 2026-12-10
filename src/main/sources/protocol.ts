@@ -379,15 +379,13 @@ export const imageKey = (img: SourceImage): string => `${img.id !== undefined ? 
  * A way a web address is signed for a while in its query (#5364): S3's (Notion's files), CloudFront's, Google Cloud
  * Storage's and Cloud CDN's, and Azure's. Each is known only by the parameters that together say a signature (`marks`
  * all, and one of `anyOf` when given, with the value of `long` when given at least SIGNATURE_LENGTH long), never by one
- * alone, so a picture service's own `signature`, `sig` or `expires` is left as it is. Once known, all its `params` go;
- * `secrets` are the ones that carry the signature, or what signs it.
+ * alone, so a picture service's own `signature`, `sig` or `expires` is left as it is. Once known, all its `params` go.
  */
 interface SigningFamily {
   marks: readonly string[];
   anyOf?: readonly string[];
   long?: string;
   params: readonly string[];
-  secrets: readonly string[];
 }
 
 /** The shortest signature a family that names it plainly (`sig`, `signature`) is taken to give. */
@@ -406,28 +404,24 @@ const SIGNING: readonly SigningFamily[] = [
       'x-amz-signature',
       'x-amz-signedheaders',
       'x-amz-user-agent'
-    ],
-    secrets: ['x-amz-signature', 'x-amz-credential', 'x-amz-security-token']
+    ]
   },
   {
     marks: ['awsaccesskeyid', 'signature', 'expires'],
-    params: ['awsaccesskeyid', 'signature', 'expires', 'x-amz-security-token'],
-    secrets: ['signature', 'x-amz-security-token']
+    params: ['awsaccesskeyid', 'signature', 'expires', 'x-amz-security-token']
   },
-  { marks: ['key-pair-id', 'signature'], params: ['key-pair-id', 'signature', 'expires', 'policy'], secrets: ['signature', 'policy'] },
+  { marks: ['key-pair-id', 'signature'], params: ['key-pair-id', 'signature', 'expires', 'policy'] },
   {
     marks: ['x-goog-signature', 'x-goog-credential'],
-    params: ['x-goog-algorithm', 'x-goog-credential', 'x-goog-date', 'x-goog-expires', 'x-goog-signature', 'x-goog-signedheaders'],
-    secrets: ['x-goog-signature', 'x-goog-credential']
+    params: ['x-goog-algorithm', 'x-goog-credential', 'x-goog-date', 'x-goog-expires', 'x-goog-signature', 'x-goog-signedheaders']
   },
-  { marks: ['googleaccessid', 'signature', 'expires'], params: ['googleaccessid', 'signature', 'expires'], secrets: ['signature'] },
-  { marks: ['keyname', 'signature', 'expires'], long: 'signature', params: ['keyname', 'signature', 'expires'], secrets: ['signature'] },
+  { marks: ['googleaccessid', 'signature', 'expires'], params: ['googleaccessid', 'signature', 'expires'] },
+  { marks: ['keyname', 'signature', 'expires'], long: 'signature', params: ['keyname', 'signature', 'expires'] },
   {
     marks: ['sig', 'sv'],
     anyOf: ['se', 'si'],
     long: 'sig',
-    params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv'],
-    secrets: ['sig']
+    params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv']
   }
 ];
 
@@ -459,7 +453,8 @@ const HTML_AMPERSAND = /&(?:amp|#0*38|#x0*26);/i;
  * whose parameters it carries (SIGNING). Null for an address with no query.
  */
 function signedQuery(url: string): { base: string; parts: string[]; sep: string; families: SigningFamily[]; rest: string } | null {
-  const hashAt = url.indexOf('#');
+  // A `#` that begins a character reference (`&#38;`) is no fragment.
+  const hashAt = url.search(/(?<!&)#/);
   const head = hashAt < 0 ? url : url.slice(0, hashAt);
   const q = head.indexOf('?');
   if (q < 0) return null;
@@ -487,20 +482,6 @@ export function unsignedUrl(url: string): string | null {
   const drop = new Set(read.families.flatMap((f) => f.params));
   const kept = read.parts.filter((p) => p && !drop.has(paramName(p)));
   return `${read.base}${kept.length ? `?${kept.join(read.sep)}` : ''}${read.rest}`;
-}
-
-/**
- * The signature a signed web address carries (unsignedUrl): the values of its families' `secrets`, decoded, each
- * long enough to be one. None when it is not signed.
- */
-export function urlSignatures(url: string): string[] {
-  const read = signedQuery(url);
-  if (!read?.families.length) return [];
-  const secrets = new Set(read.families.flatMap((f) => f.secrets));
-  return read.parts
-    .filter((p) => secrets.has(paramName(p)))
-    .map(paramValue)
-    .filter((v) => v.length >= 16);
 }
 
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
@@ -546,6 +527,24 @@ export function withoutSignedUrls<T>(v: T): T {
     return x;
   };
   return walk(v) as T;
+}
+
+/**
+ * A record with every signed web address in its text without its signature (#5364): its text fields, links and
+ * formatted text, as an entry would keep them. A signed address stops working once it expires, lets whoever reads the
+ * entry read the file until then, and changes on every read, so a record that kept one would be written again on every
+ * sync. Only the addresses its pictures are fetched from keep theirs: a picture reference's, and a picture in text's.
+ */
+export function withoutTextSignatures(r: NormalizedRecord): NormalizedRecord {
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') return unsignedText(x);
+    if (isImageRef(x) || !x || typeof x !== 'object') return x;
+    if (Array.isArray(x)) return x.map(walk);
+    const o = x as Record<string, unknown>;
+    const inText = o.type === 'image' && typeof o.assetId === 'string' && o.assetId.startsWith(TEXT_IMAGE);
+    return Object.fromEntries(Object.entries(o).map(([k, y]) => [k, inText && k === 'assetId' ? y : walk(y)]));
+  };
+  return walk(r) as NormalizedRecord;
 }
 
 /** Whether a value is a picture reference. */

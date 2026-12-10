@@ -34,15 +34,7 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import {
-  recordImages,
-  SAMPLE_SIZE,
-  urlSignatures,
-  withoutSignedUrls,
-  type FieldKinds,
-  type NormalizedRecord,
-  type TermNames
-} from './protocol';
+import { SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -347,20 +339,8 @@ export function syncPreflight(
   // The entries as they would be written, text runs joined and all: no secret is ever put together from its parts.
   const written = Object.hasOwn(next.collections, plan.collectionId) ? next.collections[plan.collectionId].entries : {};
   if (holdsSecret(textOf(written), values)) return SECRET_IN_RECORDS;
-  // A picture's signed address is fetched and never kept (#5364): one a record also reads into an entry's text or link
-  // would stop working once it expires, and lets whoever reads the entry read the file until then.
-  // Every picture of every record written, not only the one address a picture is fetched at.
-  const kinds = fieldKinds(state, plan.collectionId);
-  const signatures = [...plan.creates, ...plan.updates].flatMap((p) =>
-    recordImages(p.record, kinds).flatMap((img) => urlSignatures(img.url))
-  );
-  if (signatures.length && holdsSecret(textOf(written), signatures)) return SIGNED_IN_RECORDS;
   return null;
 }
-
-/** Why a sync wrote nothing when a record reads a picture's signed address into an entry's text or link. */
-export const SIGNED_IN_RECORDS =
-  'a record reads a picture’s signed address, which expires, into an entry’s text or link: read it into an image field instead';
 
 /** Why a sync wrote nothing when what a source sent holds one of the user's secrets. */
 export const SECRET_IN_RECORDS = 'what it sent holds one of your secrets, which is never written into the project';

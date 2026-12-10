@@ -21,14 +21,13 @@ import {
   imageKey,
   isImageRef,
   unsignedUrl,
-  urlSignatures,
   withoutSignedUrls,
   type FieldKinds,
   type NormalizedRecord,
   type SyncRequest
 } from '../../src/main/sources/protocol';
 import { createSyncRunner, type SyncHandle } from '../../src/main/sources/client';
-import { inspectSource, sampleSource, SIGNED_IN_RECORDS, syncPreflight } from '../../src/main/sources/sync';
+import { inspectSource, sampleSource } from '../../src/main/sources/sync';
 import type { SecretStore } from '../../src/main/sources/secrets';
 
 const FIELDS: FieldKinds = {
@@ -281,15 +280,18 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
           fixture: {
             origin: () => 'https://api.example.test',
             items: async () => {
-              throw new AdapterError('invalid', `${'x'.repeat(200)} ${signed}`);
+              throw new AdapterError('invalid', `the server said ${signed} is gone`);
             }
           } as unknown as SourceAdapter
         },
         fetchImage: async () => expect.unreachable('nothing is fetched')
       }
     );
-    expect(reply).toMatchObject({ ok: false, code: 'invalid' });
-    expect(JSON.stringify(reply)).not.toMatch(/X-Amz-(Signature|Credential)|deadbeef/);
+    expect(reply).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'the server said https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-z/file-z.png?x-id=GetObject is gone'
+    });
   });
 
   it('knows a file a source gives an ID by it and what says it was replaced, wherever it is', () => {
@@ -303,18 +305,30 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     expect(key(at(1))).toBe(key(at(1)));
     // Replaced at the same address: a new version is another picture.
     expect(key(at(2))).not.toBe(key(at(1)));
-    // Two files with one ID at two addresses are two pictures.
+    // Two files with one ID at two addresses are two pictures, and so are two IDs at one address.
     expect(key(at(1, 'https://cdn.example.test/other.png'))).not.toBe(key(at(1)));
+    expect(key({ ...at(1), img: { ...at(1).img, id: 'asset-8' } })).not.toBe(key(at(1)));
+    expect(key({ ...at(1), img: { ...at(1).img, etag: 'e2' } })).not.toBe(key(at(1)));
   });
 
   it('knows a converter’s signed picture by its file, given no ID', () => {
     const ref = (read: number) =>
       shapeConverted(
-        { externalId: '1', title: 'A', featuredImage: { $image: { url: notionFile('file-c', read).file.url } } },
+        {
+          externalId: '1',
+          title: 'A',
+          featuredImage: { $image: { url: notionFile('file-c', read).file.url } },
+          values: {
+            photo: { $image: { url: notionFile('file-d', read).file.url } },
+            shots: [{ id: 'r1', pic: { $image: { url: notionFile('file-e', read).file.url } } }]
+          }
+        },
         FIELDS
       ) as NormalizedRecord;
     expect(recordHash(ref(2))).toBe(recordHash(ref(1)));
-    expect((ref(1).featuredImage as { $image: { id?: string } }).$image.id).toMatch(/^url:/);
+    const r = ref(1);
+    for (const pic of [r.featuredImage, r.values!.photo, (r.values!.shots as unknown as Array<{ pic: unknown }>)[0].pic])
+      expect((pic as { $image: { id?: string } }).$image.id).toMatch(/^url:/);
   });
 
   it('keeps a picture in text the same picture at a rotated address', () => {
@@ -329,23 +343,40 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     expect(recordHash(mapRecord(text(2, 'file-body-2'), mapping, FIELDS, 0))).not.toBe(recordHash(a));
   });
 
-  it('refuses a record that writes a picture’s signed address into an entry’s text', async () => {
-    const photo = notionFile('file-photo', 1).file.url;
-    const s = project();
-    const mapping = { ...MAPPING, values: { ...MAPPING.values, original: 'photo.file.url' } };
-    const r = mapRecord(item(1), mapping, FIELDS, 0);
-    expect(r.values?.original).toBe(photo);
-    expect(syncPreflight(s, s.sources!.people as SourceDoc, [r], '2026-12-10T10:00:00.000Z')).toBe(SIGNED_IN_RECORDS);
-    // Two records show one file at two signed addresses, and the second copies its own into its text: the address the
-    // picture is fetched at (the first's) is no cover for the other's.
-    const plain = mapRecord(item(1), MAPPING, FIELDS, 0);
-    const other = mapRecord({ ...item(1), id: 'rec2', photo: notionFile('file-photo', 2) }, MAPPING, FIELDS, 0);
-    const copied = { ...other, values: { ...other.values, original: notionFile('file-photo', 2).file.url } };
-    expect(syncPreflight(s, s.sources!.people as SourceDoc, [plain, copied], '2026-12-10T10:00:00.000Z')).toBe(SIGNED_IN_RECORDS);
-    // Without it, the record is written as it is.
-    expect(
-      syncPreflight(s, s.sources!.people as SourceDoc, [mapRecord(item(1), MAPPING, FIELDS, 0)], '2026-12-10T10:00:00.000Z')
-    ).toBeNull();
+  it('writes no signed address into an entry’s text, and keeps the record the same at a rotated one', async () => {
+    const mapping = { ...MAPPING, body: 'body', bodyFormat: 'html' as const, values: { ...MAPPING.values, original: 'photo.file.url' } };
+    const linked = (read: number) => ({
+      ...item(read),
+      body: `<p>Get <a href="${notionFile('file-pdf', read).file.url.replace(/&/g, '&amp;')}">the file</a>.</p>`
+    });
+    const read = async (n: number, known: Record<string, string> = {}) => {
+      const fetched: string[] = [];
+      const reply = await runSync(
+        { id: 1, adapter: 'fixture', config: {}, mapping, fields: FIELDS, secrets: {}, known },
+        {
+          adapters: { fixture: adapterOf(() => [linked(n)]) },
+          fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' })
+        }
+      );
+      return { records: recordsOf(reply), fetched };
+    };
+    const one = await read(1);
+    const [r] = one.records;
+    // The text and the link say the file's own address; the pictures are still fetched where they are.
+    expect(r.values?.original).toBe(
+      'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-photo/file-photo.png?x-id=GetObject'
+    );
+    expect(JSON.stringify(r.body)).toContain('/file-pdf/file-pdf.png?x-id=GetObject');
+    expect(JSON.stringify({ ...r, featuredImage: null, values: { ...r.values, photo: null, shots: null } })).not.toMatch(
+      /X-Amz-(Signature|Credential)|deadbeef/
+    );
+    expect(one.fetched).toContain(notionFile('file-photo', 1).file.url);
+    const { next } = land(project(), one.records);
+    expect(JSON.stringify(next.collections.team.entries)).not.toMatch(/X-Amz-(Signature|Credential)|deadbeef/);
+    // Read again at new addresses, the record is the same one: nothing fetched, nothing written.
+    const two = await read(2, known(one.records));
+    expect(two.fetched).toEqual([]);
+    expect(land(next, two.records).plan.updates).toEqual([]);
   });
 
   it('keeps a picture with a plain address named by its address, as before', () => {
@@ -382,7 +413,7 @@ describe('an address’s signature', () => {
     expect(unsignedUrl('https://storage.googleapis.com/b/a.png?X-Goog-Signature=s&X-Goog-Credential=c&X-Goog-Date=d')).toBe(
       'https://storage.googleapis.com/b/a.png'
     );
-    expect(unsignedUrl('https://acct.blob.core.windows.net/c/a.png?sv=2024&se=2026&sp=r&sig=s%3D')).toBe(
+    expect(unsignedUrl(`https://acct.blob.core.windows.net/c/a.png?sv=2024&se=2026&sp=r&sig=${'Q'.repeat(43)}%3D`)).toBe(
       'https://acct.blob.core.windows.net/c/a.png'
     );
     expect(unsignedUrl(`https://acct.blob.core.windows.net/c/a.png?sv=2024&si=policy1&sr=b&sig=${'A'.repeat(43)}%3D`)).toBe(
@@ -398,16 +429,10 @@ describe('an address’s signature', () => {
     expect(unsignedUrl('https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&amp;w=8&amp;X-Amz-Credential=c')).toBe(
       'https://b.s3.amazonaws.com/a.png?w=8'
     );
-    expect(
-      urlSignatures(
-        `https://b.s3.amazonaws.com/a.png?X-Amz-Signature=${'s'.repeat(20)}&X-Amz-Credential=AKIAEXAMPLE%2F20261210%2Fus&X-Amz-Date=d`
-      )
-    ).toEqual(['s'.repeat(20), 'AKIAEXAMPLE/20261210/us']);
-    expect(urlSignatures('https://img.example.test/a.png?signature=abc')).toEqual([]);
-    // Only what signs it: a parameter of the address's own is never taken for one.
-    expect(urlSignatures(`https://b.s3.amazonaws.com/a.png?policy=public&X-Amz-Signature=${'f'.repeat(64)}&X-Amz-Credential=c`)).toEqual([
-      'f'.repeat(64)
-    ]);
+    // A parameter of the address's own, whatever it is called, stays.
+    expect(unsignedUrl(`https://b.s3.amazonaws.com/a.png?policy=${'p'.repeat(20)}&X-Amz-Signature=s&X-Amz-Credential=c`)).toBe(
+      `https://b.s3.amazonaws.com/a.png?policy=${'p'.repeat(20)}`
+    );
   });
 
   it('is never in what is shown, wherever in it an address is', () => {
