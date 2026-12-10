@@ -16,10 +16,11 @@ import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
+import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from './kit-covers';
 import type { ThemePack } from './pack';
 import { variationFonts, variationSwatches, type StyleFont } from './site-look';
 import type { ThemeCatalogueEntry, ThemeCatalogueRelease, ThemeCatalogueView } from './theme-catalogue';
-import { installedCounts, projectThemeChoices, type ProjectThemeNotice } from './theme-choices';
+import { installedCounts, projectThemeChoices, type ProjectThemeChoice, type ProjectThemeNotice } from './theme-choices';
 
 // What a design's availability is and what a recommendation of one holds are the editor's too (the startup chat, #5337).
 export type { DesignAvailability, RecommendedDesign } from '@shared/startup-chat';
@@ -245,6 +246,16 @@ export interface DesignInventoryOptions {
  * the view has withdrawn is left out, and its theme isn't offered from the catalogue in its place: the assistant never
  * recommends a withdrawn release. A theme without a site kit is no design.
  */
+/**
+ * The theme choices the assistant reads designs from: every installed theme read as installed (every one is held), never
+ * as the newer release the gallery updates it to, since what it describes is what is on this computer; and an installed
+ * release the view has withdrawn left out.
+ */
+function inventoryChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking: boolean) {
+  const read = projectThemeChoices(view, installed, checking, new Set(installed.map((t) => t.id)));
+  return { ...read, choices: read.choices.filter((c) => c.kind === 'available' || !packRevocation(view.revoked, c.theme)) };
+}
+
 export function designInventory(
   view: ThemeCatalogueView,
   installed: readonly ThemePack[],
@@ -252,13 +263,10 @@ export function designInventory(
 ): DesignInventory {
   const checking = options.checking ?? false;
   const none: ReadonlySet<string> = new Set();
-  // The assistant reads an installed theme as installed (every one is held), never as the newer release the gallery
-  // updates it to: what it describes is what is on this computer.
-  const { choices, canDownload, notice } = projectThemeChoices(view, installed, checking, new Set(installed.map((t) => t.id)));
+  const { choices, canDownload, notice } = inventoryChoices(view, installed, checking);
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
       if (choice.kind === 'available') return [catalogueTheme(choice.theme, choice.release, canDownload ? 'download' : 'saved-only')];
-      if (packRevocation(view.revoked, choice.theme)) return [];
       return [
         installedTheme(
           choice.theme,
@@ -278,5 +286,38 @@ export function designInventory(
       ...(notice.kind !== 'online' ? { message: notice.message } : {})
     },
     featured: view.featured.map((f) => ({ ...f }))
+  };
+}
+
+/**
+ * The covers of design `kitId` of theme `themeId` in style `shown` (none: the kit's own), exactly as New project's
+ * gallery pictures it (renderer/src/lib/design-gallery.ts), for the design as designInventory reads it from the same
+ * view and themes: an installed kit by the covers its release carries, else by what the catalogue lists of that release
+ * (installedKitCovers), and a kit the catalogue offers by its release's (catalogueKitCovers). With the release they
+ * picture (`version`, `digest`) and the theme's ID as a release's files are read by (`pack`). Null when the design isn't
+ * one designInventory offers: its theme withdrawn or not on offer, or without that kit.
+ */
+export function designCovers(
+  view: ThemeCatalogueView,
+  installed: readonly ThemePack[],
+  themeId: string,
+  kitId: string,
+  shown?: string
+): { version: string; digest?: string; pages: KitCoverPage[] } | null {
+  if (NOT_KITS.has(kitId)) return null;
+  const choice: ProjectThemeChoice | undefined = inventoryChoices(view, installed, false).choices.find((c) => c.theme.id === themeId);
+  if (!choice) return null;
+  if (choice.kind === 'available') {
+    const { release } = choice;
+    if (!release.offers.siteKits.some((k) => k.id === kitId)) return null;
+    return { version: release.version, digest: release.digest, pages: catalogueKitCovers(release.offers, kitId, shown) };
+  }
+  const theme = choice.theme;
+  const kit = theme.siteKits?.find((k) => k.id === kitId);
+  if (!kit) return null;
+  return {
+    version: theme.version,
+    ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
+    pages: installedKitCovers(choice.offers, kit, shown, { pack: theme.id, exact: !!choice.exact })
   };
 }

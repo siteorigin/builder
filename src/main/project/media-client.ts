@@ -8,7 +8,7 @@
  * them, as a very large picture already is. The worker starts on the first request and is stopped once it
  * has been idle for a while.
  */
-import type { ConvertedPicture, EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from './image-variants';
+import type { ConvertedPicture, CoverCopy, EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from './image-variants';
 import type { CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
@@ -49,6 +49,14 @@ export const SVG_IMPORT_MS = 5_000;
 export const WEB_EDGE = 2560;
 
 /**
+ * A theme cover's small copy for a model to look at (#5338, renderCoverCopy): at most this long on its longest side, at
+ * most COVER_COPY_MAX_BYTES, from a picture of at most COVER_COPY_MAX_PIXELS. A desktop cover is drawn at 2560 by 1600.
+ */
+export const COVER_COPY_EDGE = 1024;
+export const COVER_COPY_MAX_BYTES = 256 * 1024;
+export const COVER_COPY_MAX_PIXELS = 16_000_000;
+
+/**
  * A web-sized copy's size: the picture as displayed, fitted inside `edge` on its longest side and never enlarged.
  * The copy is made at exactly this size, so what an import review promises is what arrives.
  */
@@ -62,10 +70,24 @@ export interface VariantRequest {
   /**
    * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, the
    * website's square PNG icons (see site-icons.ts), a library image's small copy for a model to read (#4262), or a
-   * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture), or one of the file checks of
-   * file-checks.ts (#4282): a desktop font's WOFF2 web font, a web font's details, or an SVG made safe.
+   * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture), a theme cover's small JPEG
+   * for a model to look at (#5338, renderCoverCopy), or one of the file checks of file-checks.ts (#4282): a desktop
+   * font's WOFF2 web font, a web font's details, or an SVG made safe.
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial' | 'convert' | 'woff2' | 'font' | 'svg';
+  kind?:
+    | 'variants'
+    | 'web'
+    | 'opaque'
+    | 'icons'
+    | 'library'
+    | 'edit'
+    | 'model'
+    | 'editorial'
+    | 'convert'
+    | 'cover'
+    | 'woff2'
+    | 'font'
+    | 'svg';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -172,6 +194,7 @@ export type VariantReply = (
       edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } };
       converted?: { data: Uint8Array; width: number; height: number };
       model?: { data: Uint8Array; mime: ModelCopy['mime']; width: number; height: number };
+      cover?: { data: Uint8Array; width: number; height: number };
       editorial?: Omit<SanitizedPicture, 'data'> & { data: Uint8Array };
       /** The file checks (#4282): a desktop font's WOFF2 web font, a web font's details, an SVG's rebuilt markup. */
       woff2?: Uint8Array;
@@ -210,6 +233,9 @@ export type ConvertResult = { ok: true; picture: ConvertedPicture } | { ok: fals
  * cancelled.
  */
 export type ModelCopyResult = { ok: true; copy: ModelCopy } | { ok: false; unreadable: boolean; changed?: true };
+
+/** A theme cover's small JPEG for a model to look at (#5338), or none: the picture, the worker or the request failed. */
+export type CoverCopyResult = { ok: true; copy: CoverCopy } | { ok: false };
 
 /**
  * A file check's answer (#4282): what it made, or why not. `error` is the file's own reason, as the check threw it (a
@@ -277,6 +303,11 @@ export interface VariantClient {
    * rejects.
    */
   modelCopy(path: string, folder: string, mime: string, hash: string, pixels?: number, signal?: AbortSignal): Promise<ModelCopyResult>;
+  /**
+   * A theme cover's small JPEG for a model to look at (#5338): see renderCoverCopy. `signal` skips a request still
+   * waiting for the worker (one under way finishes, unseen). Never rejects.
+   */
+  coverCopy(buf: Buffer, mime: string, signal?: AbortSignal): Promise<CoverCopyResult>;
   /**
    * A contributor's attached picture made safe to stage (#4329), or why it is refused: see sanitizeContributorPicture. A
    * worker that fails, crashes or takes too long refuses it too, as nothing proves it safe. Never rejects.
@@ -602,6 +633,13 @@ export function createVariantClient(
             : r.ok && r.model
               ? { ok: true, copy: { ...r.model, data: toBuffer(r.model.data) } }
               : { ok: false, unreadable: !r.ok && !!r.unreadable, ...(!r.ok && r.changed ? { changed: true as const } : {}) }
+      ),
+    coverCopy: (buf, mime, signal) =>
+      // Counted at the most a cover may decode to: whatever the file says of itself is checked in the worker.
+      request({ kind: 'cover', data: bytes(buf), mime, width: 0 }, COVER_COPY_MAX_PIXELS, undefined, signal).then(
+        (r): CoverCopyResult =>
+          // A cancelled request's answer, whatever it is, is no one's.
+          !signal?.aborted && r?.ok && r.cover ? { ok: true, copy: { ...r.cover, data: toBuffer(r.cover.data) } } : { ok: false }
       ),
     editorial: (buf, mediaType) =>
       // Counted at the most a picture may decode to: whatever the file says of itself is checked in the worker.
