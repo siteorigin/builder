@@ -1384,6 +1384,9 @@ export function InsertPanel() {
   const [scrolled, setScrolled] = useState<Kind | null>(null);
   const [allMine, setAllMine] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  // The tile that had focus as the panel crossed the narrow width: its grid regroups into rows of another size, which
+  // moves the tile under another row and drops its focus, so it takes focus again once the rows are rebuilt.
+  const narrowRefocus = useRef<string | null>(null);
   const [showVariants, setShowVariants] = useState(readShowVariants);
   const toggleVariants = () => {
     const next = !showVariants;
@@ -1544,7 +1547,7 @@ export function InsertPanel() {
       setPeek(null);
     }
   }, [searching]);
-  // A narrow sidebar gives element tiles one column (and the grid one cell per row), so names never clip, and the
+  // A narrow sidebar gives element and section tiles one column (and the grid one cell per row), so names never clip, and the
   // header's actions become icons. The panel's own width, scrollbar included: Windows and Linux draw a scrollbar that
   // takes room (macOS overlays its own), and the sidebar at its usual width is not narrow there either. The panel stays
   // mounted while another sidebar tab shows, with no width at all: it keeps its layout then, so opening it never shows
@@ -1552,11 +1555,28 @@ export function InsertPanel() {
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
-    const ro = new ResizeObserver(() => setNarrow((was) => narrowLayout(body.offsetWidth, was)));
+    const ro = new ResizeObserver(() => {
+      const a = document.activeElement;
+      const tile = a instanceof HTMLElement && body.contains(a) ? a.closest<HTMLElement>('[role="gridcell"] > [data-key]') : null;
+      narrowRefocus.current = tile?.dataset.key ?? null;
+      setNarrow((was) => narrowLayout(body.offsetWidth, was));
+    });
     ro.observe(body);
     return () => ro.disconnect();
     // The body exists only once there is a project to show: a panel mounted before it observes it when it arrives.
   }, [!!snap]);
+  useLayoutEffect(() => {
+    const key = narrowRefocus.current;
+    narrowRefocus.current = null;
+    const a = document.activeElement;
+    if (!key || (a && a !== document.body && a.isConnected)) return;
+    const next = bodyRef.current?.querySelector<HTMLElement>(`[role="gridcell"] > [data-key="${CSS.escape(key)}"]`);
+    if (!next) return;
+    for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
+      c.tabIndex = c === next ? 0 : -1;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
+  }, [narrow]);
   useEffect(() => {
     if (!added) {
       setHoldPointer(false);
@@ -3264,7 +3284,8 @@ export function InsertPanel() {
                 <TileGrid
                   {...(showVariants ? { bands: bandsOf(list) } : { items: list })}
                   labelledBy={`${id}-g${gi}`}
-                  className={showVariants ? 'banded' : ''}
+                  className={[showVariants && 'banded', narrow && 'list'].filter(Boolean).join(' ')}
+                  cols={narrow ? 1 : 2}
                   render={(it) =>
                     tileTip(
                       it,
