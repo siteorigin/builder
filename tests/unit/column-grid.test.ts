@@ -184,6 +184,8 @@ describe('the column grid’s settings popover (#4895)', () => {
     expect(placeColumnGridPopover({ left: 1580, right: 1660, bottom: 46 }, 320, 1680)).toEqual({ left: 1340, top: 52 });
     // Too near the left edge to line up right edges: their left edges line up instead.
     expect(placeColumnGridPopover({ left: 100, right: 144, bottom: 46 }, 320, 1680)).toEqual({ left: 100, top: 52 });
+    // Exactly 8px in, right edges still line up.
+    expect(placeColumnGridPopover({ left: 284, right: 328, bottom: 46 }, 320, 1680)).toEqual({ left: 8, top: 52 });
     // An anchor wider than it (the whole bar, with no grid controls or Zoom on it): under its right end, inside the window.
     expect(placeColumnGridPopover({ left: 0, right: 1680, bottom: 46 }, 320, 1680)).toEqual({ left: 1352, top: 52 });
     // A window too narrow for either edge: 8px in from its left edge.

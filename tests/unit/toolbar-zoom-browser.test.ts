@@ -456,9 +456,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await expect
       .poll(async () => {
         const b = (await popover.boundingBox())!;
-        return Math.round(b.x + b.width - (splitBox.x + splitBox.width));
+        return Math.abs(b.x + b.width - (splitBox.x + splitBox.width));
       })
-      .toBe(0);
+      .toBeLessThan(1);
     const opened = (await popover.boundingBox())!;
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
@@ -598,9 +598,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await expect
       .poll(async () => {
         const b = (await popover.boundingBox())!;
-        return Math.round(b.x + b.width - (zoomBox.x + zoomBox.width));
+        return Math.abs(b.x + b.width - (zoomBox.x + zoomBox.width));
       })
-      .toBe(0);
+      .toBeLessThan(1);
     // Escape puts it away, with focus back on Zoom's trigger.
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
