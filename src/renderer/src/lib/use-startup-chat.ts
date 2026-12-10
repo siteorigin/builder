@@ -96,19 +96,24 @@ export function useStartupChat(): StartupChat {
     // Events not applied yet, in the order main sent them.
     let waiting: StartupChatEvent[] = [];
     let asking = false;
+    // Reads refused in a row: retried a few times, later each time, while events wait on one.
+    let refused = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
-      if (asking) return;
+      if (asking || !live) return;
       asking = true;
       void Promise.resolve()
         .then(() => api.ai.startupChatState())
         .then(
           (raw) => {
             asking = false;
+            refused = 0;
             const state = readState(raw);
             if (live && state) take(state);
           },
           () => {
             asking = false;
+            if (live && waiting.length && ++refused <= 3) retry = setTimeout(ask, 250 * refused);
           }
         );
     };
@@ -159,6 +164,7 @@ export function useStartupChat(): StartupChat {
     return () => {
       live = false;
       mounted.current = false;
+      clearTimeout(retry);
       off();
     };
   }, [commit]);

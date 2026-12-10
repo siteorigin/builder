@@ -1682,6 +1682,10 @@
       width: min(380px, calc(100vw - var(--welcome-rail)));
       box-shadow: var(--shadow-lg);
     }
+    /* The light and dark toggle is under it too, and leaves the window's drag strip whole meanwhile. */
+    .welcome.finder-open .welcome-main .appearance-toggle {
+      display: none;
+    }
     /* What it covers is out of reach until it closes, which a click there does. */
     .welcome-finder-scrim {
       position: fixed;
@@ -1718,6 +1722,19 @@
   .hero-finder-label {
     font-size: 13px;
     color: var(--text-2);
+  }
+  .hero-finder-model {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .hero-finder-model svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
   }
   .hero-finder-field {
     display: flex;

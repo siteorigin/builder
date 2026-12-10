@@ -9,6 +9,7 @@ import {
   startupPickerRows,
   startupReadiness,
   startupTarget,
+  startupTargetPhrase,
   startupTargetText,
   type StartupPickerRow
 } from '../../src/renderer/src/lib/startup-model-picker';
@@ -248,6 +249,16 @@ describe('the design finder’s model (#5339)', () => {
     expect(startupTargetText({ kind: 'bundled' }, ALL)).toBe('On-device model');
     expect(startupTargetText({ kind: 'model', provider: 'openai', id: 'gpt-b' }, ALL)).toBe('GPT B');
     expect(startupTargetText({ kind: 'model', provider: 'local', id: null, localServer: LOCAL_URL }, ALL)).toBe('Local model');
+    expect(startupTargetPhrase({ kind: 'bundled' }, ALL)).toBe('the on-device model');
+    expect(startupTargetPhrase({ kind: 'routed' }, ALL)).toBe('the model AI settings choose');
+    expect(startupTargetPhrase({ kind: 'model', provider: 'openai', id: 'gpt-b' }, ALL)).toBe('GPT B from OpenAI');
+    expect(startupTargetPhrase({ kind: 'model', provider: 'siteorigin', id: null }, ALL)).toBe('SiteOrigin AI');
+    expect(startupTargetPhrase({ kind: 'model', provider: 'local', id: 'qwen', localServer: LOCAL_URL }, ALL)).toBe(
+      'qwen on this computer'
+    );
+    expect(startupTargetPhrase({ kind: 'model', provider: 'local', id: null, localServer: 'http://10.0.0.5:8080/v1' }, ALL)).toBe(
+      'the first model on the server at 10.0.0.5:8080'
+    );
     expect(startupTargetText({ kind: 'model', provider: 'local', id: 'qwen', localServer: 'http://10.0.0.5:8080/v1' }, ALL)).toBe(
       'qwen on 10.0.0.5:8080'
     );

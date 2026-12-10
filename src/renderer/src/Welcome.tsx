@@ -18,6 +18,7 @@ import {
   ArrowRight,
   ArrowUp,
   CircleAlert,
+  Cpu,
   Folder,
   FolderOpen,
   FolderX,
@@ -75,7 +76,7 @@ import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
 import { useBundledModel } from './lib/bundled-model';
 import { useStartupChat, useStartupChoice } from './lib/use-startup-chat';
-import { sendChoice, startupReadiness, startupTarget } from './lib/startup-model-picker';
+import { sendChoice, startupReadiness, startupTarget, startupTargetPhrase } from './lib/startup-model-picker';
 import { localServerKey } from '@shared/local';
 import { isImeComposing } from './lib/ime';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
@@ -251,6 +252,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Too narrow for three columns, the finder lies over the pane: the pane is out of reach until it closes.
   const narrow = useMediaMatch('(max-width: 999.98px)');
   const finderOver = aiOn && finderOpen && narrow;
+  const mainPane = useRef<HTMLElement>(null);
+  // The window narrowed with the finder open and the focus in the pane, which is now out of reach: the finder takes it.
+  useEffect(() => {
+    if (!finderOver) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || mainPane.current?.contains(at)) setFinderFocus((n) => n + 1);
+  }, [finderOver]);
   // Counted up each time the finder should take the focus: opened by the author, or a message sent from the hero.
   const [finderFocus, setFinderFocus] = useState(0);
   const finderId = useId();
@@ -1196,6 +1204,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       </aside>
       <main
         className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}
+        ref={mainPane}
         inert={finderOver || undefined}
       >
         <div className="sr-only" role="status">
@@ -1240,6 +1249,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   <div className="hero-finder-field">
                     <textarea
                       id={`${finderId}-hero`}
+                      aria-describedby={`${finderId}-hero-model`}
                       ref={heroPromptBox}
                       rows={1}
                       value={heroPrompt}
@@ -1260,12 +1270,20 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                         type="submit"
                         className="send-btn"
                         aria-label="Find designs"
-                        aria-disabled={!heroPrompt.trim() || finderChat.sending || !!finderChat.view.active || !!opening || undefined}
+                        aria-disabled={
+                          !heroPrompt.trim() || finderChat.sending || !!finderChat.view.active || settingsSaving || !!opening || undefined
+                        }
                       >
                         <ArrowUp aria-hidden="true" />
                       </button>
                     </Tooltip>
                   </div>
+                  {/* Where the description goes, as the finder's box says it: changed in the finder. */}
+                  {finderTarget && (
+                    <p className="hero-finder-model" id={`${finderId}-hero-model`}>
+                      <Cpu aria-hidden="true" /> Answered by {startupTargetPhrase(finderTarget, providers)}
+                    </p>
+                  )}
                 </form>
               )}
             </div>

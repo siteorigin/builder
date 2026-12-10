@@ -46,6 +46,7 @@ import {
   startupPickerRows,
   startupReadiness,
   startupTarget,
+  startupTargetPhrase,
   startupTargetText
 } from '../lib/startup-model-picker';
 import { Md } from '../panels/chat/Markdown';
@@ -268,16 +269,23 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
    * whatever the menu says now: a message meant for this computer stays here. With `share`, once the author has agreed
    * that model may have the conversation.
    */
+  const againTo = (ended: StartupChatEnded): { model: StartupChatModelChoice | undefined; name: string } => {
+    if (ended.model) return { model: pinnedChoice(ended.model) ?? undefined, name: startupModelText(ended.model) };
+    const named = ended.runId ? chat.sentWith(ended.runId) : { has: false, model: undefined };
+    const model = named.has ? named.model : target ? sendChoice(choice, target) : undefined;
+    const where = named.has && ai ? startupTarget(model, ai, bundled) : target;
+    return { model, name: where ? startupTargetPhrase(where, providers) : 'the same model' };
+  };
   const resend = (ended: StartupChatEnded, share: boolean) => {
     if (!target || !ended.runId || running || sending || switching || covered) return;
     following.current = true;
-    const went = ended.model ? pinnedChoice(ended.model) : null;
-    const named = chat.sentWith(ended.runId);
-    const model = went ?? (named.has ? named.model : sendChoice(choice, target));
-    void chat.send(ended.user.text, model, share ? ended.runId : undefined);
+    void chat.send(ended.user.text, againTo(ended).model, share ? ended.runId : undefined);
   };
-  /** The question put away: the message goes back in the box, before anything written since, to send elsewhere or not at all. */
-  const cancelShare = (ended: StartupChatEnded) => {
+  /**
+   * The message put back in the box, before anything written since, to change it, send it elsewhere, or not at all: the
+   * share question declined, or a message to write again (its model gone, say).
+   */
+  const putBack = (ended: StartupChatEnded) => {
     chat.dismiss();
     setDraft(draft.trim() ? `${ended.user.text}\n\n${draft}` : ended.user.text);
     focusBox();
@@ -464,9 +472,10 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
             ended={view.ended}
             idBase={id}
             busy={running || sending || switching || covered}
+            againName={againTo(view.ended).name}
             onRetry={() => view.ended && resend(view.ended, false)}
             onShare={() => view.ended && resend(view.ended, true)}
-            onCancel={() => view.ended && cancelShare(view.ended)}
+            onPutBack={() => view.ended && putBack(view.ended)}
             onRepair={(repair) => openSettings(repair === 'key' ? repairProvider(view.ended, target) : undefined)}
           />
         )}
@@ -662,19 +671,27 @@ function Ended({
   ended,
   idBase,
   busy,
+  againName,
   onRetry,
   onShare,
-  onCancel,
+  onPutBack,
   onRepair
 }: {
   ended: StartupChatEnded;
   idBase: string;
   busy: boolean;
+  /** Where sending it again goes: the model it went to, said on the button, whatever the menu says now. */
+  againName: string;
   onRetry(): void;
   onShare(): void;
-  onCancel(): void;
+  onPutBack(): void;
   onRepair(repair: 'settings' | 'key'): void;
 }) {
+  const edit = (
+    <button type="button" className="link-btn" disabled={busy} onClick={onPutBack}>
+      Edit message
+    </button>
+  );
   const outcome = ended.outcome;
   const share = outcome.kind === 'failed' && outcome.error.code === 'share' && ended.model;
   return (
@@ -702,8 +719,9 @@ function Ended({
           <p className="finder-ended">
             <CircleStop aria-hidden="true" /> {STOPPED[outcome.reason]}{' '}
             <button type="button" className="link-btn" disabled={busy} onClick={onRetry}>
-              Send again
-            </button>
+              Send again to {againName}
+            </button>{' '}
+            {edit}
           </p>
         ) : share ? (
           // Messages answered on this computer would go to a model elsewhere with this one: only once the author agrees.
@@ -715,7 +733,7 @@ function Ended({
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={onShare}>
                 Send to {ended.model?.label}
               </button>
-              <button type="button" className="btn btn-sm" disabled={busy} onClick={onCancel}>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={onPutBack}>
                 Cancel
               </button>
             </div>
@@ -732,7 +750,10 @@ function Ended({
                   </button>
                 )}{' '}
                 <button type="button" className="link" disabled={busy} onClick={onRetry}>
-                  Try again
+                  Try again with {againName}
+                </button>{' '}
+                <button type="button" className="link" disabled={busy} onClick={onPutBack}>
+                  Edit message
                 </button>
               </span>
             </div>

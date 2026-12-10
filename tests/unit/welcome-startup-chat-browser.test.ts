@@ -237,7 +237,10 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
   const calls = (page: Page, path: string) => page.evaluate<Call[]>(`window.__calls.filter((c) => c.path === ${json(path)})`);
   const sent = async (page: Page) => (await calls(page, 'ai.startupChatSend')).map((c) => c.args[0]);
   let sequence = 0;
-  const emit = async (page: Page, ...events: Array<Omit<Extract<StartupChatEvent, { runId: string }>, 'sequence'>>) => {
+  // Each event of a run as main sends it, less the sequence this numbers them with (Omit taken over each kind).
+  type RunEvent = Extract<StartupChatEvent, { runId: string }>;
+  type Unsequenced = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'sequence'> : never) : never;
+  const emit = async (page: Page, ...events: Unsequenced[]) => {
     for (const e of events) await page.evaluate(`window.__emit('ai:startupChat', ${json({ ...e, sequence: ++sequence })})`);
   };
   const finder = (page: Page) => page.locator('.welcome-finder');
@@ -254,6 +257,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => focused(page)).toBe('New project');
       const hero = page.locator('.hero-finder');
       await hero.waitFor();
+      // It says where the description goes.
+      expect(await hero.locator('.hero-finder-model').innerText()).toBe('Answered by the on-device model');
       await hero.getByRole('textbox').fill('A bakery with online orders');
       await hero.getByRole('textbox').press('Enter');
       // Named for the on-device model the composer promises, so a model that stops meanwhile sends nothing elsewhere.
@@ -367,6 +372,12 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => menu.count()).toBe(0);
       // Escape in the menu closes only the menu.
       expect(await finder(page).count()).toBe(1);
+      // A dialog opened over Welcome (App settings, from the app's menu) takes the model menu away.
+      await picked.click();
+      await menu.waitFor();
+      await page.evaluate(`window.__store.setState({ modal: { kind: 'settings', tab: 'ai' } })`);
+      await expect.poll(() => menu.count()).toBe(0);
+      await page.evaluate(`window.__store.setState({ modal: null })`);
       await box(page).fill('Something darker');
       await box(page).press('Enter');
       await expect
@@ -389,11 +400,14 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => focused(page)).toBe('Find a design with AI');
 
-      // Too narrow for three columns, it lies over the pane, which is out of reach until a click there closes it.
-      await page.setViewportSize({ width: 900, height: 700 });
+      // Too narrow for three columns, it lies over the pane, which is out of reach until a click there closes it: the
+      // window narrowed while the focus was in the pane, the finder takes it.
       await entry(page).click();
       await finder(page).waitFor();
-      expect(await page.locator('.welcome-main').getAttribute('inert')).not.toBeNull();
+      await page.locator('.recent-card').first().focus();
+      await page.setViewportSize({ width: 900, height: 700 });
+      await expect.poll(() => page.locator('.welcome-main').getAttribute('inert')).not.toBeNull();
+      await expect.poll(() => focused(page)).toBe('Describe the site you want');
       const [over, side] = await Promise.all([finder(page).boundingBox(), page.locator('.welcome-side').boundingBox()]);
       expect(over!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 0.5);
       expect(await entry(page).isEnabled()).toBe(true);
@@ -450,11 +464,11 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await notice.waitFor();
       expect(await notice.innerText()).toContain('Can’t use your local model server.');
       expect(await notice.innerText()).toContain('Could not connect to the server.');
-      // Checked again while the server still doesn't answer: the notice stays, with what the check said now.
-      const still = provider('local', true, { check: { ok: false, stage: 'server', message: 'The server refused the connection.' } });
+      // Checked again: the server answers now but its model doesn't, and the notice says so.
+      const still = provider('local', true, { check: { ok: false, stage: 'chat', message: 'The model returned an error.' } });
       await page.evaluate(`window.__providers = ${json([...OPENAI.slice(0, 3), still])}`);
       await notice.getByRole('button', { name: 'Check again', exact: true }).click();
-      await expect.poll(() => notice.innerText()).toContain('The server refused the connection.');
+      await expect.poll(() => notice.innerText()).toContain('Your local model did not answer. The model returned an error.');
       expect(await calls(page, 'ai.localModels')).toHaveLength(1);
       // The server answers now: checked again, the notice goes, and a message goes to it.
       await page.evaluate(`window.__providers = ${json([...OPENAI.slice(0, 3), provider('local', true, { check: { ok: true } })])}`);
@@ -595,9 +609,21 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       );
       await page.evaluate(`window.__emit('ai:bundledModel', { state: 'warming' })`);
       await finder(page).getByRole('button', { name: 'This chat: GPT A. Change this chat’s model', exact: true }).waitFor();
-      await finder(page).getByRole('button', { name: 'Try again', exact: true }).click();
+      // Named for where it goes, whatever the menu says now.
+      await finder(page).getByRole('button', { name: 'Try again with the on-device model', exact: true }).click();
       // Still on this computer: main says the on-device model isn't ready, rather than the brief going to OpenAI.
       await expect.poll(async () => (await sent(page))[1]).toEqual({ text: 'A bakery', model: 'bundled' });
+      // Failed again, it can be put back in the box instead, to send to the model the menu shows.
+      await emit(
+        page,
+        { type: 'started', runId: 'run-2', user: { role: 'user', runId: 'run-2', text: 'A bakery' } },
+        { type: 'failed', runId: 'run-2', error: { code: 'unavailable', message: 'The on-device model isn’t ready yet.' } }
+      );
+      await finder(page).getByRole('button', { name: 'Edit message', exact: true }).click();
+      await expect.poll(() => box(page).inputValue()).toBe('A bakery');
+      expect(await finder(page).locator('.finder-failed').count()).toBe(0);
+      await box(page).press('Enter');
+      await expect.poll(async () => (await sent(page))[2]).toEqual({ text: 'A bakery', model: { provider: 'openai', model: 'gpt-a' } });
       expect(errors).toEqual([]);
     } finally {
       await close();

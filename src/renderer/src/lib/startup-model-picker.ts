@@ -109,6 +109,19 @@ export function startupTargetText(target: StartupTarget, providers: readonly Pro
   return (target.id && status?.models.find((m) => m.id === target.id)?.label) || target.id || providerLabel(target.provider);
 }
 
+/** The target as a sentence names it, the way an answer says what wrote it: "GPT A from OpenAI", "qwen on this computer". */
+export function startupTargetPhrase(target: StartupTarget, providers: readonly ProviderStatus[]): string {
+  if (target.kind === 'bundled') return `the ${ON_DEVICE.toLowerCase()}`;
+  if (target.kind === 'routed') return 'the model AI settings choose';
+  if (target.provider === 'siteorigin') return providerLabel('siteorigin');
+  if (target.provider === 'local') {
+    const where = remoteServerHost(target.localServer);
+    const name = target.id ? localModelName(target.id) : 'the first model';
+    return where ? `${name} on the server at ${where}` : `${name} on this computer`;
+  }
+  return `${startupTargetText(target, providers)} from ${providerLabel(target.provider)}`;
+}
+
 /** One row of the finder's model menu: the default and the on-device model first, then every provider's, as Chat lists them. */
 export type StartupPickerRow =
   | { kind: 'default'; label: string; description: string; checked: boolean }
