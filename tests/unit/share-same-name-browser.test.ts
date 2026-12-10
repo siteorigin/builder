@@ -194,10 +194,16 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     const tabs = dialog.getByRole('tablist', { name: 'Ways to share' }).getByRole('tab');
     expect(await tabs.allInnerTexts()).toEqual(['Live session', 'Client review', 'Contributors']);
     const selected = () => dialog.locator('[role="tab"][aria-selected="true"]').innerText();
-    // Live session first, its Start where focus begins.
+    // Live session first, where focus begins; Tab goes on into its panel.
     expect(await selected()).toBe('Live session');
-    await expect.poll(() => p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Start live session');
+    await expect.poll(() => p.evaluate('document.activeElement?.getAttribute("role")')).toBe('tab');
+    expect(await p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Live session');
     expect(await dialog.getByRole('tabpanel').innerText()).toContain('only while SiteOrigin Builder stays open');
+    // A length chosen stays chosen while the other ways are looked at.
+    await dialog.getByRole('radio', { name: '8 hours' }).click();
+    await dialog.getByRole('tab', { name: 'Contributors' }).click();
+    await dialog.getByRole('tab', { name: 'Live session' }).click();
+    expect(await dialog.getByRole('radio', { name: '8 hours' }).getAttribute('aria-checked')).toBe('true');
 
     // Client review: its own words and button, which opens Client review pages in Publish.
     await dialog.getByRole('tab', { name: 'Client review' }).click();
@@ -225,10 +231,13 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
     expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
 
-    // And back to Live session, where Start is again.
+    // And back to Live session, where Start is again; Escape puts Share away, focus on its button.
     await p.evaluate(`window.__store.setState({ modal: null, shareOpen: true })`);
     await dialog.getByRole('tab', { name: 'Live session' }).click();
     expect(await dialog.getByRole('button', { name: 'Start live session' }).count()).toBe(1);
+    await p.keyboard.press('Escape');
+    await expect.poll(() => p.evaluate('window.__store.getState().shareOpen')).toBe(false);
+    await expect.poll(() => p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
   });
 
   it('draws Copy link as tall as the invite link (#3389)', async () => {

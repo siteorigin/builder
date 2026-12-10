@@ -204,8 +204,11 @@ function SharePopover({
   // The editor's own shortcuts stay out of the way while it is open, as for a menu; focus starts on its first control.
   useEffect(() => {
     openMenus.count++;
+    // Idle, the way to share chosen (#5313), so the three ways are where the keyboard starts.
     const first =
-      box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current?.querySelector<HTMLElement>('button, input, select');
+      box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+      box.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+      box.current?.querySelector<HTMLElement>('button, input, select');
     // Where the popover puts focus, not where the person moved: its first control's tooltip has nothing new to say.
     if (first) quietFocus(first, { preventScroll: true });
     lastPress.key = false;
@@ -358,6 +361,8 @@ const SHARE_MODES: Array<{ value: ShareMode; label: string; icon: ReactNode }> =
 
 function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
   const [mode, setMode] = useState<ShareMode>(lastMode);
+  // Kept here, so a length chosen stays chosen while another way to share is looked at.
+  const [duration, setDuration] = useState<SessionDuration>('2h');
   const base = useId();
   const choose = (m: ShareMode) => {
     lastMode = m;
@@ -380,7 +385,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
       />
       <div className="share-mode" role="tabpanel" id={`${base}-${mode}`} aria-labelledby={`${base}-${mode}-tab`}>
         {mode === 'live' ? (
-          <LiveStart />
+          <LiveStart duration={duration} setDuration={setDuration} />
         ) : mode === 'review' ? (
           <>
             <p className="share-lead">
@@ -425,8 +430,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
 }
 
 /** Live session's part of the idle popover: its length, and Start. */
-function LiveStart() {
-  const [duration, setDuration] = useState<SessionDuration>('2h');
+function LiveStart({ duration, setDuration }: { duration: SessionDuration; setDuration: (d: SessionDuration) => void }) {
   const [starting, setStarting] = useState(false);
   const failure = useStore((s) => s.shareStartFailure);
   const labelId = useId();
