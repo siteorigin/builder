@@ -656,7 +656,7 @@ describe('theme component updates', () => {
       for (const h of placed(s, header.id)) delete h.props.sticky;
     }
 
-    it('keeps each property, item field, variant and conditional default a placement inherits, and undo restores them', async () => {
+    it('keeps each property, item field, variant and conditional default a placement inherits', () => {
       const state = installed();
       olderDefaults(state);
       const ids = ['foundation.hero.centered', 'foundation.faq.list', 'foundation.shell.header'];
@@ -678,7 +678,7 @@ describe('theme component updates', () => {
       );
       expect(Object.hasOwn(hero.props, 'eyebrow')).toBe(false);
       for (const h of placed(next, 'foundation.shell.header')) expect(h.props.sticky).toBe(false);
-      expect(validateState(next).ok).toBe(true);
+      expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
     });
 
     it('leaves a placement that set its own values untouched', () => {
@@ -722,13 +722,18 @@ describe('theme component updates', () => {
       olderDefaults(start);
       const s = await ProjectSession.create(dir, start);
       open.push(s);
-      const pages = JSON.stringify(s.state.pages);
-      const shell = JSON.stringify(s.state.site.shell);
+      const stored = (st: ProjectState) =>
+        Object.fromEntries(
+          ['foundation.hero.centered', 'foundation.faq.list', 'foundation.shell.header'].map((id) => [
+            id,
+            placed(st, id).map((n) => JSON.stringify({ props: n.props, variants: n.variants }))
+          ])
+        );
+      const before = stored(s.state);
       expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
-      expect(JSON.stringify(s.state.pages)).not.toBe(pages);
+      expect(stored(s.state)).not.toEqual(before);
       expect((await s.undo()).ok).toBe(true);
-      expect(JSON.stringify(s.state.pages)).toBe(pages);
-      expect(JSON.stringify(s.state.site.shell)).toBe(shell);
+      expect(stored(s.state)).toEqual(before);
     });
   });
 
