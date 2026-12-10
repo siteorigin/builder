@@ -2162,9 +2162,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
   const unsavedMark = () =>
-    [...document.querySelectorAll('.post-page [aria-invalid="true"]'), ...(metaRef.current?.querySelectorAll('[aria-invalid="true"]') ?? [])].some(
-      (el) => !el.closest(SAVED_DESTINATION)
-    );
+    [
+      ...document.querySelectorAll('.post-page [aria-invalid="true"]'),
+      ...(metaRef.current?.querySelectorAll('[aria-invalid="true"]') ?? [])
+    ].some((el) => !el.closest(SAVED_DESTINATION));
   // Not the view's Address, which slugHeld asks after: the writer could show no note for it.
   const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]:not(#seo-view-address)`);
   /**
@@ -3062,14 +3063,21 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
   // From anywhere in a long article to its details, in the Inspector (#5309): the dock shown on the Inspector, the
   // details opened if closed, brought into view and their heading focused.
-  const showDetails = () => showInInspector((meta) => meta.querySelector<HTMLElement>('[data-section="post-details"]'), (section) => {
-    window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details', scroll: false } }));
-    requestAnimationFrame(() => {
-      section.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      // Chosen from a menu by pointer too, the heading shows it has focus: that is where the author landed.
-      section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-    });
-  });
+  const showDetails = () =>
+    showInInspector(
+      (meta) => meta.querySelector<HTMLElement>('[data-section="post-details"]'),
+      (section) => {
+        window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details', scroll: false } }));
+        requestAnimationFrame(() => {
+          section.scrollIntoView({
+            block: 'start',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+          });
+          // Chosen from a menu by pointer too, the heading shows it has focus: that is where the author landed.
+          section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+        });
+      }
+    );
 
   // What the bar does less often, behind its … button: saving the draft by hand (it saves as it is typed), going to the
   // details from deep in a long article, and taking a published entry off the website.
