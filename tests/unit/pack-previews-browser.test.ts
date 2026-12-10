@@ -440,9 +440,13 @@ describe('full-length capture limits (#5140)', () => {
     // In another style, named as its cover is, and never as the kit's own style's (#5283).
     expect(captureFile('business', 'home', 'phone', 'night')).toBe('captures/phone-style.business.home.night.webp');
     const long = ['k'.repeat(60), 'p'.repeat(60), 'v'.repeat(30)] as const;
-    expect(captureFile(long[0], long[1], 'desktop', long[2]).replace('captures/', 'covers/')).toBe(
-      coverFile(long[0], long[1], 'desktop', long[2])
-    );
+    for (const viewport of ['desktop', 'phone'] as const)
+      for (const variation of [undefined, long[2]]) {
+        const file = captureFile(long[0], long[1], viewport, variation);
+        expect(file.replace('captures/', 'covers/'), file).toBe(coverFile(long[0], long[1], viewport, variation));
+        // Shortened, and told apart by a hash of the whole of them.
+        expect(file, file).toMatch(/\.[0-9a-f]{24}\.webp$/);
+      }
     expect(captureFile('business', 'home', 'phone', 'night')).not.toBe(captureFile('business', 'home', 'phone'));
   });
 

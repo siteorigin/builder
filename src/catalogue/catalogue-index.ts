@@ -153,8 +153,8 @@ export interface CatalogueOffers {
   counts?: CatalogueCounts;
   /**
    * Pictures of its kits' pages from top to bottom, beside the covers' first screens (#5139), within
-   * CATALOGUE_PICTURE_LIMITS: at most one of each page on each viewport. A page may have a render, a cover, both or
-   * neither. Absent when it has none.
+   * CATALOGUE_PICTURE_LIMITS: at most one of each page on each viewport in each style (`variation`, #5283). A page may
+   * have a render, a cover, both or neither. Absent when it has none.
    */
   renders?: CatalogueRender[];
 }

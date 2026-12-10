@@ -445,8 +445,9 @@ optional, and an index with none of them verifies as before:
   components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
   the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
 - **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
-  URL, size, SHA-256, width, height and alt text), at most 2,000 of them, at most one of each page on each viewport,
-  each of a kit and page the release has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
+  style variation when not the kit's own, URL, size, SHA-256, width, height and alt text), at most 4,096 of them (as
+  covers, #5283), at most one of each page on each viewport in each style, each of a kit, page and style the release
+  has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
   (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's capture in pixels, twice its CSS
   width (`CAPTURE_VIEWPORTS`, #5211: 2,560 pixels on a desktop and 780 on a phone), at most 16,383 pixels tall (the most a WebP picture can be, so a page
   taller than that is cut there), and at most 4 MB, the most the picture fetcher reads (below). Like a cover, it is

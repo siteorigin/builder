@@ -949,12 +949,13 @@ export async function renderKitPictures(
       .digest('hex');
   // The html is the page in its style, its tokens and fonts included, so a style that draws it differently has a key of
   // its own; two covers that draw it the same share the picture, each under its own release file. A capture's key also
-  // names its style, so one drawn in one style is never found for another (#5283).
+  // names its theme and the style it is drawn in, so one drawn for another theme or style is never found for it, even
+  // where the html is the same (#5283).
   const pages = await kitPagesHtml(pack);
   const docs: KitPageDoc[] = pages.flatMap(({ kit, page, variation, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
       const key = (settings: string) => createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
-      const capture = key(`${captureSettings(viewport)}\n${JSON.stringify(variation ?? null)}`);
+      const capture = key(`${captureSettings(viewport)}\n${JSON.stringify([pack.id, variation ?? kit.variation ?? null])}`);
       return {
         pack,
         kit,
