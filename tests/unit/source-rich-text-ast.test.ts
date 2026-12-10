@@ -3,7 +3,7 @@
  * of them has its text synced, never dropped as something that is not text.
  */
 import { describe, expect, it } from 'vitest';
-import { isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
+import { htmlRichText, isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
 import { flattenStrapi, sanityImageUrls, wordpressView } from '../../src/main/sources/adapters';
 
 const PORTABLE = [
@@ -271,5 +271,17 @@ describe('what the CMSs send', () => {
       terms: { category: ['News'], post_tag: ['Beans'], genre: ['Mystery'] },
       yoast: { title: 'Beans | Site', robots: { index: 'noindex' } }
     });
+  });
+});
+
+describe('a connected source’s HTML with a picture in a table (#5300)', () => {
+  it('keeps the table’s words and leaves its picture out, so a picture the sync cannot fetch never fails it', () => {
+    const text = htmlRichText(
+      '<table><tr><td>Hours<img src="https://example.com/old.jpg" alt="Old"></td></tr></table><img src="https://example.com/new.jpg" alt="New">'
+    );
+    expect(text).toEqual([
+      { type: 'table', rows: [[[{ text: 'Hours' }]]] },
+      { type: 'image', assetId: '$image:https://example.com/new.jpg', alt: 'New' }
+    ]);
   });
 });

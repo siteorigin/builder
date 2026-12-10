@@ -99,6 +99,11 @@ export interface ReadHtmlOptions {
   wordpress?: { footnotes: Footnote[] };
   /** The export's pictures, for a [gallery] shortcode: without it a gallery is removed like any other shortcode. */
   gallery?: GalleryPictures;
+  /**
+   * False to leave out the pictures in a table's cells, as a table's words alone are read. Otherwise each comes after
+   * its table (#5300). A connected source's sync fails on a picture it can't fetch (sources/run.ts), so it keeps them out.
+   */
+  tablePictures?: false;
 }
 
 /** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
@@ -1107,7 +1112,7 @@ function convert(
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
     } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
-    else if (tag === 'table' && !inTable) {
+    else if (tag === 'table' && !inTable && opts.tablePictures !== false) {
       // A table's cells hold words alone: each picture in them (a layout table's photos, #5300), a table's within them
       // too, comes after the table, in the order they were in, so it is brought, or named as missing, like any other.
       const lifted: RichDomNode[] = [];
