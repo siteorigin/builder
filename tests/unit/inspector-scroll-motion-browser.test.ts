@@ -182,13 +182,34 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       expect(await motion().inputValue()).toBe('');
       expect(await optionsOf(motion())).toEqual([
         { label: 'None', disabled: false },
-        { label: 'Rise', disabled: false }
+        { label: 'Rise', disabled: false },
+        { label: 'Fade', disabled: false },
+        { label: 'Scale', disabled: false },
+        { label: 'Slide left', disabled: false },
+        { label: 'Slide right', disabled: false }
       ]);
       await expect.poll(() => number('Distance (px)').count()).toBe(0);
       await motion().selectOption('rise');
       await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: id, motion: RISE }]]);
       // Planned on the project as shown: a rise set elsewhere meanwhile refuses it rather than being replaced.
       expect(await page.evaluate('window.calls[0][0].expectedRevision')).toBe(7);
+    }
+  });
+
+  it('sets each other preset in one edit, with a distance only for a slide', async () => {
+    let revision = 0;
+    for (const [preset, expected] of [
+      ['fade', { preset: 'fade', start: 0, end: 80 }],
+      ['scale', { preset: 'scale', start: 0, end: 80 }],
+      ['slide-left', { ...RISE, preset: 'slide-left' }],
+      ['slide-right', { ...RISE, preset: 'slide-right' }]
+    ] as const) {
+      // Each shown at a revision past the last save's, so the control has nothing on its way.
+      await show(s, box, at(s, (revision += 100)));
+      await reset();
+      await motion().selectOption(preset);
+      await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: expected }]]);
+      await answer();
     }
   });
 
@@ -236,6 +257,34 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
   });
 
+  it('switches a saved motion to another preset in one edit, keeping its range, and its distance between presets that travel', async () => {
+    await show(tuned, box, at(tuned, 3));
+    await reset();
+    await motion().selectOption('slide-left');
+    await expect.poll(sent).toEqual([step({ ...TUNED, preset: 'slide-left' })]);
+    expect(await page.evaluate('window.calls[0][0].expectedRevision')).toBe(3);
+    await answer();
+    // A fade travels no distance: it is dropped, and its field goes. (Shown at a revision past the save's.)
+    const fading = withMotion(s, { preset: 'fade', start: 10, end: 70 });
+    await show(fading, box, at(fading, 100));
+    await reset();
+    expect(await motion().inputValue()).toBe('fade');
+    await expect.poll(() => number('Distance (px)').count()).toBe(0);
+    expect(await number('Start (%)').inputValue()).toBe('10');
+    await page.getByText(/Fades in from transparent as it comes into view/).waitFor();
+    expect(await summary()).toContain('Fade on scroll');
+    // From one that doesn't travel to one that does, the default distance.
+    await motion().selectOption('rise');
+    await expect.poll(sent).toEqual([step({ preset: 'rise', distance: 24, start: 10, end: 70 })]);
+    await answer();
+    // The range is typed over a fade as over a rise.
+    await show(fading, box, at(fading, 200));
+    await reset();
+    await number('End (%)').fill('90');
+    await number('End (%)').press('Enter');
+    await expect.poll(sent).toEqual([step({ preset: 'fade', start: 10, end: 90 })]);
+  });
+
   it('holds a number typed over a rise changed meanwhile for the author, and keeps one that no longer fits unsaved', async () => {
     const short = withMotion(s, { ...TUNED, start: 10, end: 30 });
     await show(short, box, at(short, 1));
@@ -246,7 +295,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(moved, box, at(moved, 2));
     await number('Start (%)').press('Enter');
     // Built on the rise as typing began, the guard sees the rise changed and holds it: nothing is written over.
-    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    await page.getByText(/A change to this scroll motion is waiting for you to save it or put it aside/).waitFor();
     expect(await sent()).toEqual([]);
   });
 
@@ -259,13 +308,13 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     const moved = withMotion(s, { ...TUNED, start: 10, end: 60 });
     await show(moved, box, at(moved, 2));
     await number('Start (%)').press('Enter');
-    await page.getByText(/The rise changed while you typed, so this no longer fits it/).waitFor();
+    await page.getByText(/The scroll motion changed while you typed, so this no longer fits it/).waitFor();
     await page.waitForTimeout(600);
-    await page.getByText(/The rise changed while you typed, so this no longer fits it/).waitFor();
+    await page.getByText(/The scroll motion changed while you typed, so this no longer fits it/).waitFor();
     expect(await sent()).toEqual([]);
     // Typed again over the rise as it is now, it is saved, and the note goes.
     await number('Start (%)').fill('40');
-    expect(await page.getByText(/The rise changed while you typed/).count()).toBe(0);
+    expect(await page.getByText(/The scroll motion changed while you typed/).count()).toBe(0);
     await number('Start (%)').press('Enter');
     await expect.poll(sent).toEqual([step({ ...TUNED, start: 40, end: 60 })]);
     expect(await page.getByText(/Not saved\./).count()).toBe(0);
@@ -289,7 +338,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await expect.poll(() => editable('Start (%)')).toBe(true);
     await number('Start (%)').fill('20');
     await number('Start (%)').press('Enter');
-    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    await page.getByText(/A change to this scroll motion is waiting for you to save it or put it aside/).waitFor();
     expect(await sent()).toEqual([step({ ...TUNED, distance: 40 })]);
   });
 
@@ -321,7 +370,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       phase: 'waiting'
     };
     await show(tuned, box, { heldEdits: [heldEdit] });
-    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    await page.getByText(/A change to this scroll motion is waiting for you to save it or put it aside/).waitFor();
     expect(await editable('Distance (px)')).toBe(false);
     expect(await motion().isDisabled()).toBe(true);
     await show(tuned, box, { heldEdits: [] });
@@ -373,15 +422,19 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await reset();
     expect(await optionsOf(motion())).toEqual([
       { label: 'None', disabled: false },
-      { label: 'Rise', disabled: true }
+      { label: 'Rise', disabled: true },
+      { label: 'Fade', disabled: true },
+      { label: 'Scale', disabled: true },
+      { label: 'Slide left', disabled: true },
+      { label: 'Slide right', disabled: true }
     ]);
     await page.getByText(/has the lift entrance, set here/).waitFor();
     await page.getByRole('button', { name: 'Clear entrance', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setContent', owner, nodeId: box, field: 'appear', value: null }]]);
-    // A site's motion style is no conflict: a rise takes the place of the entrance it gives.
+    // A site's motion style is no conflict: scroll motion takes the place of the entrance it gives.
     const site = apply(s, { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } });
     await show(site, box);
-    expect((await optionsOf(motion()))[1]).toEqual({ label: 'Rise', disabled: false });
+    expect((await optionsOf(motion())).slice(1).every((o) => !o.disabled)).toBe(true);
   });
 
   it('offers no entrance to a container that rises, and removes its scroll motion in one edit', async () => {
@@ -394,7 +447,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       { label: 'Lift', disabled: true },
       { label: 'Subtle scale', disabled: true }
     ]);
-    await page.getByText(/rises with the scroll\. A container enters once/).waitFor();
+    await page.getByText(/moves with the scroll\. A container enters once/).waitFor();
     await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null }]]);
   });
@@ -428,14 +481,14 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await reset();
     expect(await motion().inputValue()).toBe('');
     expect((await optionsOf(motion()))[1]).toEqual({ label: 'Rise', disabled: true });
-    await page.getByText(/so the rise it keeps doesn’t play/).waitFor();
+    await page.getByText(/so the scroll motion it keeps doesn’t play/).waitFor();
     // The engine refuses any other entrance while the rise is kept: none is offered.
     expect((await optionsOf(entrance())).slice(2)).toEqual([
       { label: 'Fade', disabled: true },
       { label: 'Lift', disabled: true },
       { label: 'Subtle scale', disabled: true }
     ]);
-    await page.getByText(/also keeps a rise, which doesn’t play while it has an entrance/).waitFor();
+    await page.getByText(/also keeps a scroll motion, which doesn’t play while it has an entrance/).waitFor();
     await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).click();
     await page.getByRole('button', { name: 'Clear entrance', exact: true }).click();
     await expect
@@ -490,7 +543,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     const [first] = await jumps();
     expect(first.point).toBe('start');
     // The page's answer: what its CSS shows there, said beside the buttons.
-    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await settle({ id: first.id, point: 'start', status: 'reached', progress: 0 });
     await expect.poll(jumpNote).toContain('At its start, it sits 32 px below its place.');
 
     await page.keyboard.press('Tab');
@@ -499,25 +552,25 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     const second = (await jumps())[1];
     expect(second.point).toBe('midpoint');
     // A late answer to the jump before is not this one's.
-    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await settle({ id: first.id, point: 'start', status: 'reached', progress: 0 });
     await expect.poll(jumpNote).not.toContain('At its start');
-    await settle({ id: second.id, point: 'midpoint', status: 'reached', risen: 0.5 });
+    await settle({ id: second.id, point: 'midpoint', status: 'reached', progress: 0.5 });
     await expect.poll(jumpNote).toContain('At its midpoint, it sits 16 px below its place.');
 
     // Start pressed again, then a late answer to the first Start: the same point, but not this jump.
     await jumpButton('Start').click();
     const again = (await jumps())[2];
-    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await settle({ id: first.id, point: 'start', status: 'reached', progress: 0 });
     await page.waitForTimeout(50);
     expect(await jumpNote()).not.toContain('At its start');
-    await settle({ id: again.id, point: 'start', status: 'reached', risen: 0 });
+    await settle({ id: again.id, point: 'start', status: 'reached', progress: 0 });
     await expect.poll(jumpNote).toContain('At its start, it sits 32 px below its place.');
 
     await jumpButton('End').click();
     const third = (await jumps())[3];
-    await settle({ id: third.id, point: 'end', status: 'reached', risen: 1 });
+    await settle({ id: third.id, point: 'end', status: 'reached', progress: 1 });
     await expect.poll(jumpNote).toContain('At its end, it sits in its place.');
-    await settle({ id: third.id, point: 'end', status: 'clamped', risen: 0 });
+    await settle({ id: third.id, point: 'end', status: 'clamped', progress: 0 });
     // Answered once: a second answer to the same jump changes nothing.
     expect(await jumpNote()).toContain('At its end, it sits in its place.');
     // Nothing is saved: a jump is a scroll of the preview.
@@ -533,20 +586,44 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
   it('says what the page found when it can’t show the point, and why it holds still', async () => {
     await show(tuned, box, at(tuned, 3));
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ status: 'clamped', risen: 1 }, 'The page can’t scroll far enough to show its start. As near as it gets, it sits in its place.'],
+      [{ status: 'clamped', progress: 1 }, 'The page can’t scroll far enough to show its start. As near as it gets, it sits in its place.'],
       [
-        { status: 'clamped', risen: 0.25 },
+        { status: 'clamped', progress: 0.25 },
         'The page can’t scroll far enough to show its start. As near as it gets, it sits 24 px below its place.'
       ],
-      [{ status: 'moved', risen: 1 }, 'The page didn’t stay at its start. Where the page settled, it sits in its place.'],
+      [{ status: 'moved', progress: 1 }, 'The page didn’t stay at its start. Where the page settled, it sits in its place.'],
       [{ status: 'focus' }, 'It holds still while part of it has the keyboard focus in the canvas.'],
       [{ status: 'reduced' }, 'It holds still while the canvas shows reduced motion.'],
-      [{ status: 'unavailable' }, 'Its rise isn’t showing in the canvas, so there’s nowhere to scroll to.']
+      [{ status: 'unavailable' }, 'Its scroll motion isn’t showing in the canvas, so there’s nowhere to scroll to.']
     ];
     for (const [answer, words] of cases) {
       await jumpButton('Start').click();
       const { id } = (await jumps()).at(-1)!;
       await settle({ id, point: 'start', ...answer });
+      await expect.poll(jumpNote).toContain(words);
+    }
+  });
+
+  it('says how a fade, a scale and a slide show at the point jumped to, a slide mirrored right to left', async () => {
+    const cases: Array<[unknown, Record<string, unknown>, string]> = [
+      [{ preset: 'fade', start: 10, end: 70 }, { progress: 0 }, 'At its start, it is transparent.'],
+      [{ preset: 'fade', start: 10, end: 70 }, { progress: 0.5 }, 'At its start, it is 50% faded in.'],
+      [{ preset: 'fade', start: 10, end: 70 }, { progress: 1 }, 'At its start, it shows fully.'],
+      [{ preset: 'scale', start: 10, end: 70 }, { progress: 0 }, 'At its start, it is at 92% of its size.'],
+      [{ preset: 'scale', start: 10, end: 70 }, { progress: 0.5 }, 'At its start, it is at 96% of its size.'],
+      [{ preset: 'scale', start: 10, end: 70 }, { progress: 1 }, 'At its start, it is at its full size.'],
+      [{ ...TUNED, preset: 'slide-left' }, { progress: 0.5 }, 'At its start, it sits 16 px to the right of its place.'],
+      [{ ...TUNED, preset: 'slide-left' }, { progress: 0.5, rtl: true }, 'At its start, it sits 16 px to the left of its place.'],
+      [{ ...TUNED, preset: 'slide-right' }, { progress: 0 }, 'At its start, it sits 32 px to the left of its place.'],
+      [{ ...TUNED, preset: 'slide-right' }, { progress: 0, rtl: true }, 'At its start, it sits 32 px to the right of its place.']
+    ];
+    let revision = 10;
+    for (const [m, answer, words] of cases) {
+      const st = withMotion(s, m);
+      await show(st, box, at(st, ++revision));
+      await jumpButton('Start').click();
+      const { id } = (await jumps()).at(-1)!;
+      await settle({ id, point: 'start', status: 'reached', ...answer });
       await expect.poll(jumpNote).toContain(words);
     }
   });
@@ -580,7 +657,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
           }
         ] as const
       );
-      await settle({ id, point: 'end', status: 'reached', risen: 1 });
+      await settle({ id, point: 'end', status: 'reached', progress: 1 });
       await page.waitForTimeout(50);
       expect(await jumpNote()).not.toContain('At its end');
     }
@@ -588,7 +665,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(tuned, box, at(tuned, 3));
     await jumpButton('End').click();
     const { id } = (await jumps()).at(-1)!;
-    await settle({ id, point: 'end', status: 'reached', risen: 1 });
+    await settle({ id, point: 'end', status: 'reached', progress: 1 });
     await expect.poll(jumpNote).toContain('At its end');
     await page.evaluate(
       (st) => (globalThis as unknown as { patch: (p: unknown) => void }).patch({ snapshot: { workspaceKey: 'w', state: st, revision: 5 } }),
@@ -601,7 +678,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(tuned, box, at(tuned, 3));
     await jumpButton('Midpoint').click();
     const { id } = (await jumps()).at(-1)!;
-    await settle({ id, point: 'midpoint', status: 'reached', risen: 0.5 });
+    await settle({ id, point: 'midpoint', status: 'reached', progress: 0.5 });
     await expect.poll(jumpNote).toContain('At its midpoint');
     // A #section followed, Back, a link: the place the jump showed is left, and Preview selects nothing again (Canvas
     // lets go of where Edit would return to first).
@@ -614,14 +691,14 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(tuned, box, at(tuned, 3));
     await jumpButton('End').click();
     const answered = (await jumps()).at(-1)!;
-    await settle({ id: answered.id, point: 'end', status: 'reached', risen: 1 });
+    await settle({ id: answered.id, point: 'end', status: 'reached', progress: 1 });
     await expect.poll(jumpNote).toContain('At its end');
     await page.evaluate('window.frameReady()');
     await expect.poll(jumpNote).not.toContain('At its end');
     await jumpButton('Start').click();
     const waiting = (await jumps()).at(-1)!;
     await page.evaluate('window.frameReady()');
-    await settle({ id: waiting.id, point: 'start', status: 'reached', risen: 0 });
+    await settle({ id: waiting.id, point: 'start', status: 'reached', progress: 0 });
     await expect.poll(jumpNote).toContain('At its start');
 
     // A container picked while previewing (in Layers) is the author's own pick: it stays.
@@ -653,7 +730,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await number('Distance (px)').fill('40');
     await number('Distance (px)').press('Enter');
     await expect.poll(() => jumpButton('Midpoint').getAttribute('aria-disabled')).toBe('true');
-    await expect.poll(jumpNote).toContain('Off until the change to its rise is saved.');
+    await expect.poll(jumpNote).toContain('Off until the change to its motion is saved.');
     await jumpButton('Midpoint').focus();
     await page.keyboard.press('Enter');
     expect(await jumps()).toEqual([]);

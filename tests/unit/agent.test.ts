@@ -18701,6 +18701,34 @@ describe('scroll motion on a selected container (#5055)', () => {
     );
   });
 
+  it('sets each other preset, a fade without a distance and a slide with one, and refuses a fade sent a distance (#5203)', async () => {
+    for (const motion of [
+      { preset: 'fade', start: 0, end: 60 },
+      { preset: 'scale', start: 5, end: 50 },
+      { preset: 'slide-left', distance: 20, start: 0, end: 80 },
+      { preset: 'slide-right', distance: 64, start: 0, end: 100 }
+    ]) {
+      const env = await setup([() => [call('m1', 'apply_operations', batch(env, op(env, BOX, motion)))], () => finish('Done.')], {
+        prepare: (s) => withBox(s)
+      });
+      await env.run('Make this box move as it scrolls into view', refFor(env, BOX));
+      expect(motionOf(env)).toEqual(motion);
+    }
+    // The tool's schema names every preset, and a distance only for those that travel.
+    const env = await setup(
+      [
+        () => [call('m1', 'apply_operations', batch(env, op(env, BOX, { preset: 'fade', distance: 24, start: 0, end: 60 })))],
+        () => finish('Done.')
+      ],
+      { prepare: (s) => withBox(s) }
+    );
+    await env.run('Make this box fade in', refFor(env, BOX));
+    const schema = JSON.stringify(env.adapter.requests[0].tools.find((t) => t.name === 'apply_operations')?.parameters);
+    for (const preset of ['rise', 'fade', 'scale', 'slide-left', 'slide-right']) expect(schema).toContain(`"${preset}"`);
+    expect(motionOf(env)).toBeUndefined();
+    expect(lastResult(env)).not.toMatch(/ok\W+true/);
+  });
+
   it('takes the shared schema’s validation errors without changing the page', async () => {
     const env = await setup(
       [() => [call('m1', 'apply_operations', batch(env, op(env, BOX, { ...MOTION, start: 80, end: 20 })))], () => finish('Done.')],
@@ -18719,7 +18747,7 @@ describe('scroll motion on a selected container (#5055)', () => {
     // Not offered for it, and a send is refused all the same.
     expect(offersIt(env.adapter.requests[0])).toBe(false);
     expect(motionOf(env)).toBeUndefined();
-    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*cannot rise/);
+    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*cannot move/);
   });
 
   it('refuses a selection that is not a page container, and one that is not the container sent', async () => {
@@ -18741,7 +18769,7 @@ describe('scroll motion on a selected container (#5055)', () => {
     expect(motionOf(env)).toBeUndefined();
     expect(JSON.stringify(second.items.at(-1))).toContain('SCOPE_MISMATCH');
     // The selected section itself is no container: refused, not sent to the engine.
-    expect(JSON.stringify(env.adapter.requests[2].items.at(-1))).toMatch(/SCOPE_MISMATCH.*cannot rise/);
+    expect(JSON.stringify(env.adapter.requests[2].items.at(-1))).toMatch(/SCOPE_MISMATCH.*cannot move/);
   });
 
   it('takes scroll motion on its own: a batch that also copies into the container is refused whole', async () => {

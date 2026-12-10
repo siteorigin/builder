@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { DEFAULT_SCROLL_MOTION, isScrollMotion, scrollMotionProblem, type ScrollMotion } from '@shared/scroll-motion';
+import { DEFAULT_SCROLL_MOTION, isScrollMotion, scrollMotionProblem, withScrollPreset, type ScrollMotion } from '@shared/scroll-motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
@@ -95,6 +95,9 @@ describe('the scroll motion contract', () => {
     expect(ok(null)).toBe(true);
     expect(ok({ ...RISE, distance: 1 })).toBe(true);
     expect(ok({ ...RISE, distance: 64, start: 0, end: 100 })).toBe(true);
+    // Each other preset: a slide travels a distance, a fade and a scale take none.
+    for (const preset of ['slide-left', 'slide-right'] as const) expect(ok({ ...RISE, preset })).toBe(true);
+    for (const preset of ['fade', 'scale'] as const) expect(ok({ preset, start: 0, end: 100 })).toBe(true);
     for (const bad of [
       { ...RISE, preset: 'fall' },
       { ...RISE, distance: 0 },
@@ -107,6 +110,15 @@ describe('the scroll motion contract', () => {
       { ...RISE, start: 80, end: 20 },
       { ...RISE, easing: 'ease' },
       { preset: 'rise', distance: 24, start: 0 },
+      { preset: 'rise', start: 0, end: 80 },
+      { preset: 'slide-left', start: 0, end: 80 },
+      { preset: 'slide-right', distance: 65, start: 0, end: 80 },
+      { preset: 'fade', distance: 24, start: 0, end: 80 },
+      { preset: 'scale', distance: 1, start: 0, end: 80 },
+      { preset: 'fade', start: 60, end: 40 },
+      { preset: 'scale', start: 40, end: 40 },
+      { preset: 'fade', start: 0.5, end: 40 },
+      { preset: 'slide', distance: 24, start: 0, end: 80 },
       undefined,
       'rise'
     ])
@@ -129,6 +141,21 @@ describe('the scroll motion contract', () => {
     expect(scrollMotionProblem({ ...RISE, distance: Number.NaN })).toMatch(/whole number of pixels/);
     expect(scrollMotionProblem({ ...RISE, extra: 1 })).toMatch(/no "extra"/);
     expect(isScrollMotion(null)).toBe(false);
+    expect(isScrollMotion({ preset: 'fade', start: 0, end: 50 })).toBe(true);
+    expect(scrollMotionProblem({ preset: 'scale', distance: 10, start: 0, end: 50 })).toMatch(/travels no distance/);
+    expect(scrollMotionProblem({ preset: 'slide-left', start: 0, end: 50 })).toMatch(/whole number of pixels/);
+  });
+
+  it('keeps the range when the preset changes, and the distance between presets that travel', () => {
+    expect(withScrollPreset(RISE, 'slide-right')).toEqual({ ...RISE, preset: 'slide-right' });
+    expect(withScrollPreset({ ...RISE, preset: 'slide-right' }, 'rise')).toEqual(RISE);
+    expect(withScrollPreset(RISE, 'fade')).toEqual({ preset: 'fade', start: 10, end: 70 });
+    expect(withScrollPreset({ preset: 'scale', start: 5, end: 50 }, 'slide-left')).toEqual({
+      preset: 'slide-left',
+      distance: 24,
+      start: 5,
+      end: 50
+    });
   });
 });
 
@@ -143,6 +170,19 @@ describe('setting scroll motion', () => {
     after = applyOperations(after, [setMotion(page(LANDING), section, null)]).state;
     expect(Object.hasOwn(nodeOf(after, section), 'scrollMotion')).toBe(false);
     expect(nodeOf(after, inner).scrollMotion).toEqual(DEFAULT_SCROLL_MOTION);
+  });
+
+  it('stores a fade or a scale without a distance, and a slide with one', () => {
+    const { s, section, inner } = landing();
+    const after = applyOperations(s, [
+      setMotion(page(LANDING), section, { preset: 'fade', start: 0, end: 60 }),
+      setMotion(page(LANDING), inner, { preset: 'slide-right', distance: 40, start: 0, end: 60 })
+    ]).state;
+    expect(nodeOf(after, section).scrollMotion).toEqual({ preset: 'fade', start: 0, end: 60 });
+    expect(Object.hasOwn(nodeOf(after, section).scrollMotion!, 'distance')).toBe(false);
+    expect(nodeOf(after, inner).scrollMotion).toEqual({ preset: 'slide-right', distance: 40, start: 0, end: 60 });
+    // Each preset refuses an explicit entrance the same way.
+    expect(refused(after, setAppear(page(LANDING), section, 'lift'))).toMatch(/moves with the scroll/);
   });
 
   it('refuses anything but an ordinary container of a page', () => {
@@ -170,13 +210,13 @@ describe('setting scroll motion', () => {
   it('refuses an explicit entrance and scroll motion together, in either order, all or nothing', () => {
     const { s, section, inner } = landing();
     const rising = applyOperations(s, [setMotion(page(LANDING), section, RISE)]).state;
-    expect(refused(rising, setAppear(page(LANDING), section, 'lift'))).toMatch(/rises with the scroll/);
+    expect(refused(rising, setAppear(page(LANDING), section, 'lift'))).toMatch(/moves with the scroll/);
     const entering = applyOperations(s, [setAppear(page(LANDING), section, 'fade')]).state;
     expect(refused(entering, setMotion(page(LANDING), section, RISE))).toMatch(/already has an entrance/);
     // A batch that would end with both is refused whole, the edit before it too.
     expect(
       refused(s, setMotion(page(LANDING), inner, RISE), setMotion(page(LANDING), section, RISE), setAppear(page(LANDING), section, 'lift'))
-    ).toMatch(/rises with the scroll/);
+    ).toMatch(/moves with the scroll/);
     expect(nodeOf(s, inner).scrollMotion).toBeUndefined();
     // Turning a site's entrance off, and clearing either, always works; so does switching, one cleared first.
     const off = nodeOf(applyOperations(rising, [setAppear(page(LANDING), section, 'none')]).state, section);
@@ -265,6 +305,81 @@ describe('the site’s stylesheet', () => {
       setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION)
     ]).state;
     expect(generateSiteCss(other)).toBe(css);
+  });
+
+  it('writes the keyframes of the presets in use only, a slide mirrored right to left and held inside the page’s width', () => {
+    const { s, section, inner } = landing();
+    const fading = applyOperations(s, [
+      setMotion(page(LANDING), section, { preset: 'fade', start: 0, end: 50 }),
+      setMotion(page(LANDING), inner, { preset: 'scale', start: 20, end: 90 })
+    ]).state;
+    const css = generateSiteCss(fading);
+    expect(css).toContain('@keyframes so-scroll-fade {\n\t\t\tfrom { opacity: 0; }\n\t\t}');
+    expect(css).toContain('from { scale: 0.92; }');
+    expect(css).not.toMatch(/so-scroll-rise|so-scroll-slide|overflow-x|:dir\(/);
+    const rule = (c: string, id: string) => c.slice(c.indexOf(`.so-n-${id}:not(`), c.indexOf('}', c.indexOf(`.so-n-${id}:not(`)));
+    // A fade ends on the container's own opacity, a scale adds to its own size.
+    expect(rule(css, section)).toContain('animation-name: so-scroll-fade;');
+    expect(rule(css, section)).toContain('animation-composition: replace;');
+    expect(rule(css, inner)).toContain('animation-name: so-scroll-scale;');
+    expect(rule(css, inner)).toContain('animation-composition: add;');
+    expect(rule(css, inner)).toContain('animation-range: entry 20% entry 90%;');
+
+    const sliding = applyOperations(s, [
+      setMotion(page(LANDING), section, { preset: 'slide-left', distance: 40, start: 0, end: 50 }),
+      setMotion(page(LANDING), inner, { preset: 'slide-right', distance: 16, start: 0, end: 50 })
+    ]).state;
+    const slid = generateSiteCss(sliding);
+    expect(slid).toContain('@supports (overflow-x: clip) and selector(main:has(*)) and selector(:dir(rtl))');
+    const held = [section, inner].sort().map((id) => `.so-n-${id}`);
+    expect(slid).toContain(`main:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
+    expect(slid.match(/@keyframes so-scroll-slide/g)).toHaveLength(1);
+    expect(slid).toContain('from { translate: var(--so-slide-shift, 0px) 0; }');
+    expect(slid).toContain(`.so-n-${section} {\n\t\t\t\t--so-slide-shift: 40px;`);
+    expect(slid).toContain(`.so-n-${section}:dir(rtl) {\n\t\t\t\t--so-slide-shift: -40px;`);
+    expect(slid).toContain(`.so-n-${inner} {\n\t\t\t\t--so-slide-shift: -16px;`);
+    expect(slid).toContain(`.so-n-${inner}:dir(rtl) {\n\t\t\t\t--so-slide-shift: 16px;`);
+    expect(rule(slid, section)).toContain('animation-name: so-scroll-slide;');
+    expect(rule(slid, section)).toContain('animation-composition: add;');
+    expect(rule(slid, inner)).toContain('animation-name: so-scroll-slide;');
+    expect(rule(slid, inner)).toContain('animation-composition: add;');
+    // Still nothing more than the one block.
+    expect(slid.replace(/\n\/\* Scroll motion:[\s\S]*?\n}\n/, '')).toBe(generateSiteCss(s));
+  });
+
+  it('holds still a slide that could escape the page’s clip: on a container placed absolutely or fixed, or inside one', () => {
+    const { s, section, inner } = landing();
+    const slide = { preset: 'slide-left', distance: 24, start: 0, end: 80 };
+    const sliding = applyOperations(s, [setMotion(page(LANDING), inner, slide)]).state;
+    expect(siteRises(sliding).map((r) => r.nodeId)).toEqual([inner]);
+    for (const [where, styles] of [
+      ['the container, at one size', { tablet: { position: 'absolute' } }],
+      ['the container, in a state', { 'base:hover': { position: 'fixed' } }]
+    ] as const) {
+      const placed = structuredClone(sliding);
+      nodeOf(placed, inner).styles = styles as never;
+      expect(siteRises(placed), where).toEqual([]);
+      expect(generateSiteCss(placed), where).not.toContain('so-scroll-slide');
+    }
+    // A container it sits in, placed out of flow, carries it outside the clip too.
+    const around = structuredClone(sliding);
+    nodeOf(around, section).styles = { base: { position: 'absolute' } } as never;
+    expect(siteRises(around)).toEqual([]);
+    // Sticky and relative stay in the page's flow; and a fade or a rise of a placed container still plays.
+    const sticky = structuredClone(sliding);
+    nodeOf(sticky, section).styles = { base: { position: 'sticky' } } as never;
+    expect(siteRises(sticky).map((r) => r.nodeId)).toEqual([inner]);
+    const fading = structuredClone(around);
+    nodeOf(fading, inner).scrollMotion = { preset: 'fade', start: 0, end: 80 };
+    expect(siteRises(fading).map((r) => r.nodeId)).toEqual([inner]);
+    // Reset defaults are not what the page draws: a position kept only there holds nothing still.
+    const reset = structuredClone(sliding);
+    Object.assign(nodeOf(reset, section), { startStyles: { base: { position: 'absolute' } } });
+    expect(siteRises(reset).map((r) => r.nodeId)).toEqual([inner]);
+    // A tree edited by hand into a cycle (a container listed as a child of its own child) ends the walk.
+    const cycle = structuredClone(sliding);
+    nodeOf(cycle, inner).children.push(section);
+    expect(siteRises(cycle).map((r) => r.nodeId)).toEqual([inner]);
   });
 
   it('plays the entrance of a container edited by hand to have both, and nothing of a value it cannot read or reach', () => {

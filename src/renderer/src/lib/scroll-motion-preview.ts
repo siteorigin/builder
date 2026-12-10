@@ -4,8 +4,8 @@ import { getState, setState, useStore, type State } from '../store';
 import { setMode } from './actions';
 
 /**
- * The Inspector's Start, Midpoint and End for a container that rises with the scroll (#5056): the canvas shows Preview,
- * with the container still selected, and scrolls the page to that point of its rise (bridge/scroll-motion-preview.js),
+ * The Inspector's Start, Midpoint and End for a container that moves with the scroll (#5056): the canvas shows Preview,
+ * with the container still selected, and scrolls the page to that point of its motion (bridge/scroll-motion-preview.js),
  * then says what the page's own CSS shows there. One jump at a time: a newer one replaces it, and another selection,
  * mode, page or revision lets go of it, as does the visitor moving on in Preview (a link, a #section, Back, the page
  * loaded again), so a page's late answer never speaks for what is shown now. Nothing of it is saved, and nothing
@@ -33,8 +33,10 @@ export interface ScrollMotionJump {
   pageId: string | null;
   revision: number;
   status: ScrollMotionJumpStatus;
-  /** How far the rise has gone where the page landed, from 0 (its whole distance below its place) to 1 (in it). */
-  risen?: number;
+  /** How far the motion has gone where the page landed, from 0 (where it starts, away from its place) to 1 (in it). */
+  progress?: number;
+  /** The container is laid out right to left, so a slide comes from the other side. */
+  rtl?: boolean;
 }
 
 let current: ScrollMotionJump | null = null;
@@ -94,7 +96,7 @@ export function useScrollMotionJump(): ScrollMotionJump | null {
 }
 
 /**
- * Shows `point` of the rise of `nodeId`, the selected container of page `owner`, in Preview: the canvas enters Preview
+ * Shows `point` of the scroll motion of `nodeId`, the selected container of page `owner`, in Preview: the canvas enters Preview
  * if it isn't there, with the container still selected so the Inspector (and the button pressed in it) stays.
  */
 export function previewScrollMotion(owner: OwnerRef, nodeId: string, point: ScrollMotionPoint) {
@@ -126,6 +128,7 @@ export function settleScrollMotionJump(payload: Record<string, unknown>) {
   if (!jump || jump.status !== 'pending' || payload.id !== jump.id || payload.point !== jump.point) return;
   const status = ANSWERS.find((a) => a === payload.status);
   if (!status) return;
-  const risen = typeof payload.risen === 'number' && Number.isFinite(payload.risen) ? Math.min(1, Math.max(0, payload.risen)) : undefined;
-  set({ ...jump, status, ...(risen !== undefined ? { risen } : {}) });
+  const progress =
+    typeof payload.progress === 'number' && Number.isFinite(payload.progress) ? Math.min(1, Math.max(0, payload.progress)) : undefined;
+  set({ ...jump, status, ...(progress !== undefined ? { progress } : {}), ...(payload.rtl === true ? { rtl: true } : {}) });
 }

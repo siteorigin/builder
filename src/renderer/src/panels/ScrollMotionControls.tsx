@@ -6,7 +6,10 @@ import {
   DEFAULT_SCROLL_MOTION,
   SCROLL_MOTION_DISTANCE,
   SCROLL_MOTION_PRESETS,
+  SCROLL_SCALE_FROM,
   isScrollMotion,
+  travels,
+  withScrollPreset,
   pageContainerReached,
   scrollMotionProblem,
   type ScrollMotion,
@@ -25,7 +28,13 @@ import {
 } from '../lib/scroll-motion-preview';
 
 /** Each scroll motion as the editor names it. */
-export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = { rise: 'Rise' };
+export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = {
+  rise: 'Rise',
+  fade: 'Fade',
+  scale: 'Scale',
+  'slide-left': 'Slide left',
+  'slide-right': 'Slide right'
+};
 
 /** A page's container's scroll motion in words ("Rise on scroll"), for a section's summary line, or nothing. */
 export function scrollMotionSummary(state: ProjectState, owner: OwnerRef, node: ElementNode): string | undefined {
@@ -40,11 +49,20 @@ export function scrollMotionPlace(state: ProjectState, owner: OwnerRef, node: El
   return !!tree && pageContainerReached(tree, node.id);
 }
 
-const HINT =
-  'Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
-const DISTANCE_HINT = `How far below its place it starts, from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max} pixels.`;
+const STILL_WHERE = 'In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
+const HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, slides, fades or grows in. ${STILL_WHERE}`;
+/** What each preset does, said under the choice once it is made. */
+const PRESET_HINTS: Record<ScrollMotionPreset, string> = {
+  rise: `Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. ${STILL_WHERE}`,
+  'slide-left': `Sits a little to the right of its place as it starts to come into view, and slides left into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the left. Only its position moves, and nothing sticks out past the side of the page. On a container placed absolutely or fixed, or inside one, it holds still. ${STILL_WHERE}`,
+  'slide-right': `Sits a little to the left of its place as it starts to come into view, and slides right into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the right. Only its position moves, and nothing sticks out past the side of the page. On a container placed absolutely or fixed, or inside one, it holds still. ${STILL_WHERE}`,
+  fade: `Fades in from transparent as it comes into view, and out again as the visitor scrolls back up. Only its opacity changes. ${STILL_WHERE}`,
+  scale: `Starts a little smaller and grows to its full size as it comes into view, shrinking back as the visitor scrolls up. Only its size changes, and nothing around it moves. ${STILL_WHERE}`
+};
+const distanceHint = (preset: ScrollMotionPreset) =>
+  `How far ${preset === 'rise' ? 'below' : 'to the side of'} its place it starts, from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max} pixels.`;
 const RANGE_HINT =
-  'Where in its entry into view it starts and finishes rising: 0% as its top edge first shows at the bottom of the screen, 100% once all of it is in view, or it fills the screen.';
+  'Where in its entry into view it starts and finishes moving: 0% as its top edge first shows at the bottom of the screen, 100% once all of it is in view, or it fills the screen.';
 
 /** `what` was done to the scroll motion of `nodeId`, named for History from the project as it is now. */
 function named(what: string, owner: OwnerRef, nodeId: string): string {
@@ -61,11 +79,11 @@ function readWhole(text: string, unit: string): number | null {
 /** A save of this control on its way: until it is refused, or lands and the project shows it, the control waits. */
 interface Flight {
   nodeId: string;
-  /** Once saved: the project's revision with it. Until this window shows that revision, its rise is not the newest. */
+  /** Once saved: the project's revision with it. Until this window shows that revision, its motion is not the newest. */
   revision?: number;
 }
 
-/** The rise `nodeId` of `owner` has in `state`, when it is one the editor can read. */
+/** The scroll motion `nodeId` of `owner` has in `state`, when it is one the editor can read. */
 function riseIn(state: ProjectState, owner: OwnerRef, nodeId: string): ScrollMotion | undefined {
   const tree = treeFor(state, owner);
   const n = tree?.nodes && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
@@ -73,18 +91,19 @@ function riseIn(state: ProjectState, owner: OwnerRef, nodeId: string): ScrollMot
 }
 
 /**
- * How one of a page's containers moves with the page's scroll (#5054): Rise, or none, and a rise's distance and the
- * part of its entry it rises over. Each change is one edit of the whole rise: a number builds on the rise as the
- * author saw it when they began typing, the same one the store's guard checks, so a rise changed elsewhere meanwhile
- * is held for them rather than written over. While a save is on its way the control waits until this window shows the
+ * How one of a page's containers moves with the page's scroll (#5054, #5203): a preset (Rise, Fade, Scale, Slide left,
+ * Slide right) or none, the distance of one that travels, and the part of its entry it moves over. Each change is one
+ * edit of the whole motion: a number builds on the motion as the author saw it when they began typing, the same one
+ * the store's guard checks, so a motion changed elsewhere meanwhile is held for them rather than written over. Another
+ * preset keeps the range, and the distance between presets that travel. While a save is on its way the control waits until this window shows the
  * project with it, and while an edit is held for the author it waits for that to be saved or put aside. A container
- * takes an entrance or scroll motion, never both, so while it has an entrance of its own Rise is off and says why, with
+ * takes an entrance or scroll motion, never both, so while it has an entrance of its own every preset is off and says why, with
  * the entrance a click away from clearing. Anywhere scroll motion can't play (a container in a list, a slot or a design)
  * shows nothing, unless a value was left there, which can only be removed.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
   const [flight, setFlight] = useState<Flight | null>(null);
-  // Each number writes the whole rise, built on the rise as its typing began, so the three are never one control to
+  // Each number writes the whole motion, built on the motion as its typing began, so the three are never one control to
   // the store: a save from one is a change the others must not write over, which the guard holds for the author.
   const held = useRiseHeld(owner, node.id);
   const shown = useStore((s) => s.snapshot?.revision ?? 0);
@@ -92,7 +111,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const page = { kind: 'page' as const, id: owner.id };
   const waiting = !!flight && flight.nodeId === node.id && (flight.revision === undefined || shown < flight.revision);
 
-  // Declared before anything returns: the Remove of a rise left where it can't play sends through it too.
+  // Declared before anything returns: the Remove of a motion left where it can't play sends through it too.
   function send(motion: ScrollMotion | null, edit?: PendingEdit, expectedRevision?: number) {
     const mine: Flight = { nodeId: node.id };
     setFlight(mine);
@@ -136,13 +155,14 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const still = waiting || held;
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
     if (still) return false;
-    // The rise the typed guard checks: as the author saw it when they began typing. A number that doesn't fit it (an end
-    // moved past the start typed, elsewhere, meanwhile) is refused and stays in its field, unsaved, never sent on
-    // another rise.
+    // The motion the typed guard checks: as the author saw it when they began typing. A number that doesn't fit it (an
+    // end moved past the start typed, elsewhere, meanwhile) is refused and stays in its field, unsaved, never sent on
+    // another motion.
     const typed = typedBase();
     const from = typed ? riseIn(typed.state, owner, node.id) : saved;
     if (!from || scrollMotionProblem({ ...from, ...patch })) return false;
-    const next = { ...from, ...patch };
+    // Checked just above: the same preset, with a number of its own changed.
+    const next = { ...from, ...patch } as ScrollMotion;
     if (next.distance === from.distance && next.start === from.start && next.end === from.end) return;
     send(next, edit);
   };
@@ -158,13 +178,15 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         label="Scroll motion"
         hint={
           held ? (
-            'A change to this rise is waiting for you to save it or put it aside. Its settings can be changed once it has.'
+            'A change to this scroll motion is waiting for you to save it or put it aside. Its settings can be changed once it has.'
           ) : entrance ? (
             <>
               This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here
-              {saved ? ', so the rise it keeps doesn’t play' : ''}. A container enters once or rises with the scroll, not both: clear its
-              entrance to give it scroll motion{saved ? ', or remove its scroll motion under Entrance' : ''}.
+              {saved ? ', so the scroll motion it keeps doesn’t play' : ''}. A container enters once or moves with the scroll, not both:
+              clear its entrance to give it scroll motion{saved ? ', or remove its scroll motion under Entrance' : ''}.
             </>
+          ) : saved ? (
+            PRESET_HINTS[saved.preset]
           ) : (
             HINT
           )
@@ -183,9 +205,12 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
           disabled={still}
           onChange={(e) => {
             const v = e.target.value;
-            if (!v) send(null, undefined, getState().snapshot?.revision);
-            // Planned on the project as shown: a rise set elsewhere that this window hasn't shown yet is never replaced.
-            else if (!saved) send({ ...DEFAULT_SCROLL_MOTION, preset: v as ScrollMotionPreset }, undefined, getState().snapshot?.revision);
+            // Planned on the project as shown: a motion set or changed elsewhere that this window hasn't shown yet is never
+            // replaced. Another preset keeps the range and, between presets that travel, the distance.
+            const at = getState().snapshot?.revision;
+            if (!v) send(null, undefined, at);
+            else if (!saved) send(withScrollPreset(DEFAULT_SCROLL_MOTION, v as ScrollMotionPreset), undefined, at);
+            else if (v !== saved.preset) send(withScrollPreset(saved, v as ScrollMotionPreset), undefined, at);
           }}
         >
           <option value="">None</option>
@@ -198,19 +223,21 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
       </Field>
       {saved && !entrance && (
         <>
-          <WholeField
-            label="Distance"
-            unit="px"
-            hint={DISTANCE_HINT}
-            value={saved.distance}
-            readOnly={still}
-            check={(n) =>
-              n >= SCROLL_MOTION_DISTANCE.min && n <= SCROLL_MOTION_DISTANCE.max
-                ? null
-                : `Use a whole number of pixels from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}.`
-            }
-            onCommit={(distance, edit) => change({ distance }, edit)}
-          />
+          {travels(saved.preset) && saved.distance !== undefined && (
+            <WholeField
+              label="Distance"
+              unit="px"
+              hint={distanceHint(saved.preset)}
+              value={saved.distance}
+              readOnly={still}
+              check={(n) =>
+                n >= SCROLL_MOTION_DISTANCE.min && n <= SCROLL_MOTION_DISTANCE.max
+                  ? null
+                  : `Use a whole number of pixels from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}.`
+              }
+              onCommit={(distance, edit) => change({ distance }, edit)}
+            />
+          )}
           <WholeField
             label="Start"
             unit="%"
@@ -232,7 +259,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             }
             onCommit={(end, edit) => change({ end }, edit)}
           />
-          <RiseJumps owner={page} nodeId={node.id} rise={saved} still={still} />
+          <MotionJumps owner={page} nodeId={node.id} motion={saved} still={still} />
         </>
       )}
     </div>
@@ -241,48 +268,65 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
 
 const POINT_LABELS: Record<ScrollMotionPoint, string> = { start: 'Start', midpoint: 'Midpoint', end: 'End' };
 const POINT_WORDS: Record<ScrollMotionPoint, string> = { start: 'start', midpoint: 'midpoint', end: 'end' };
-const JUMPS_HINT = 'Scrolls the page in Preview to where its rise starts, is halfway, or ends, to see it there.';
-const JUMPS_REDUCED = 'Off while the canvas shows reduced motion, where the rise holds still.';
-const JUMPS_STILL = 'Off until the change to its rise is saved.';
+const JUMPS_HINT = 'Scrolls the page in Preview to where its motion starts, is halfway, or ends, to see it there.';
+const JUMPS_REDUCED = 'Off while the canvas shows reduced motion, where it holds still.';
+const JUMPS_STILL = 'Off until the change to its motion is saved.';
 
-/** Where the rise sits once the page has scrolled to a point of it, in words. */
-function sits(jump: ScrollMotionJump, distance: number): string {
-  const below = Math.round(distance * (1 - (jump.risen ?? 0)));
-  return below <= 0 ? 'it sits in its place' : `it sits ${below} px below its place`;
+/** How the container shows once the page has scrolled to a point of its motion, in words. */
+function sits(jump: ScrollMotionJump, motion: ScrollMotion): string {
+  const left = 1 - (jump.progress ?? 0);
+  switch (motion.preset) {
+    case 'fade': {
+      const shown = Math.round(100 * (1 - left));
+      return shown >= 100 ? 'it shows fully' : shown <= 0 ? 'it is transparent' : `it is ${shown}% faded in`;
+    }
+    case 'scale': {
+      const size = Math.round(100 * (1 - (1 - SCROLL_SCALE_FROM) * left));
+      return size >= 100 ? 'it is at its full size' : `it is at ${size}% of its size`;
+    }
+    default: {
+      const away = Math.round((motion.distance ?? 0) * left);
+      if (away <= 0) return 'it sits in its place';
+      if (motion.preset === 'rise') return `it sits ${away} px below its place`;
+      // Slide Left starts to the right of its place, Slide Right to its left, mirrored right to left.
+      const right = (motion.preset === 'slide-left') !== !!jump.rtl;
+      return `it sits ${away} px to the ${right ? 'right' : 'left'} of its place`;
+    }
+  }
 }
 
-/** What the page showed at the point of the rise the author jumped to, or nothing while it hasn't answered. */
-function jumpSaid(jump: ScrollMotionJump, distance: number): string | null {
+/** What the page showed at the point of the motion the author jumped to, or nothing while it hasn't answered. */
+function jumpSaid(jump: ScrollMotionJump, motion: ScrollMotion): string | null {
   const at = POINT_WORDS[jump.point];
   switch (jump.status) {
     case 'reached':
-      return `At its ${at}, ${sits(jump, distance)}.`;
+      return `At its ${at}, ${sits(jump, motion)}.`;
     case 'clamped':
-      return `The page can’t scroll far enough to show its ${at}. As near as it gets, ${sits(jump, distance)}.`;
+      return `The page can’t scroll far enough to show its ${at}. As near as it gets, ${sits(jump, motion)}.`;
     case 'moved':
-      return `The page didn’t stay at its ${at}. Where the page settled, ${sits(jump, distance)}.`;
+      return `The page didn’t stay at its ${at}. Where the page settled, ${sits(jump, motion)}.`;
     case 'focus':
       return 'It holds still while part of it has the keyboard focus in the canvas. Click elsewhere on the page, then try again.';
     case 'reduced':
       return 'It holds still while the canvas shows reduced motion.';
     case 'unavailable':
-      return 'Its rise isn’t showing in the canvas, so there’s nowhere to scroll to.';
+      return 'Its scroll motion isn’t showing in the canvas, so there’s nowhere to scroll to.';
     default:
       return null;
   }
 }
 
 /**
- * Start, Midpoint and End of a saved rise (#5056): each scrolls the page in Preview, entering it with the container
- * still selected, to that point of its rise, and says what shows there. Off, saying why, while the canvas shows
- * reduced motion, and while an edit of the rise is on its way or held. Off buttons keep the keyboard's focus.
+ * Start, Midpoint and End of a saved scroll motion (#5056): each scrolls the page in Preview, entering it with the
+ * container still selected, to that point of its motion, and says what shows there. Off, saying why, while the canvas
+ * shows reduced motion, and while an edit of the motion is on its way or held. Off buttons keep the keyboard's focus.
  */
-function RiseJumps({ owner, nodeId, rise, still }: { owner: OwnerRef; nodeId: string; rise: ScrollMotion; still: boolean }) {
+function MotionJumps({ owner, nodeId, motion, still }: { owner: OwnerRef; nodeId: string; motion: ScrollMotion; still: boolean }) {
   const reduced = useCanvasReduced();
   const jump = useScrollMotionJump();
   const selected = useStore((s) => s.selection);
   const ours = !!jump && !!selected && selected.owner.id === owner.id && selected.nodeId === nodeId && !selected.instancePath.length;
-  const said = ours && jump ? jumpSaid(jump, rise.distance) : null;
+  const said = ours && jump ? jumpSaid(jump, motion) : null;
   const off = reduced || still;
   return (
     <Field label="Preview at" hint={reduced ? JUMPS_REDUCED : still ? JUMPS_STILL : (said ?? JUMPS_HINT)}>
@@ -308,7 +352,7 @@ function RiseJumps({ owner, nodeId, rise, still }: { owner: OwnerRef; nodeId: st
   );
 }
 
-const CHANGED = 'The rise changed while you typed, so this no longer fits it. Check its numbers and type it again.';
+const CHANGED = 'The scroll motion changed while you typed, so this no longer fits it. Check its numbers and type it again.';
 
 /** One whole number of a scroll motion, typed with or without its unit, refused with a reason when it can't be saved. */
 function WholeField({
@@ -324,7 +368,7 @@ function WholeField({
   unit: 'px' | '%';
   hint?: string;
   value: number;
-  /** While an edit of the rise is on its way or held: shown, never changed. */
+  /** While an edit of the motion is on its way or held: shown, never changed. */
   readOnly: boolean;
   /** Why a whole number can't be saved, or null. */
   check: (n: number) => string | null;
@@ -332,7 +376,7 @@ function WholeField({
   onCommit: (n: number, edit?: PendingEdit) => unknown;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
-  // A number refused because the rise changed while it was typed: said until the author types again.
+  // A number refused because the motion changed while it was typed: said until the author types again.
   const [changed, setChanged] = useState(false);
   const shown = problem ?? (changed ? CHANGED : null);
   const read = (t: string) => readWhole(t, unit);
@@ -366,7 +410,7 @@ function WholeField({
           const n = read(t);
           if (n === null || why(t)) return false;
           const r = onCommit(n, edit);
-          // Refused against the rise as typing began, which changed meanwhile: said, never put back without a word.
+          // Refused against the motion as typing began, which changed meanwhile: said, never put back without a word.
           setChanged(r === false);
           return r;
         }}

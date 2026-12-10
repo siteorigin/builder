@@ -1711,10 +1711,14 @@ export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollM
     );
   if (isAppearPreset(node.appear))
     fail(
-      'This container already has an entrance. Clear its entrance (appear) first: a container rises with the scroll or enters once, not both.'
+      'This container already has an entrance. Clear its entrance (appear) first: a container moves with the scroll or enters once, not both.'
     );
-  const { preset, distance, start, end } = op.motion;
-  node.scrollMotion = { preset, distance, start, end };
+  const m = op.motion;
+  // Only what a motion holds, in its own order: a stored value never keeps a key the schema let through.
+  node.scrollMotion =
+    'distance' in m
+      ? { preset: m.preset, distance: m.distance, start: m.start, end: m.end }
+      : { preset: m.preset, start: m.start, end: m.end };
   return {};
 }
 
@@ -2075,7 +2079,7 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
       if (isAppearPreset(a) && activeScrollMotion(op.owner.kind, tree, node, false))
         fail(
-          'This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.'
+          'This container moves with the scroll. Clear its scroll motion first: a container moves with the scroll or enters once, not both.'
         );
       // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.

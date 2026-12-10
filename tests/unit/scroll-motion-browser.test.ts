@@ -1,5 +1,5 @@
 /**
- * Scroll motion (#5051) in a real headless browser: a page with a container that rises into place with the scroll,
+ * Scroll motion (#5051, #5203) in a real headless browser: a page with a container that rises into place with the scroll,
  * prerendered as the exported site renders it, with its generated stylesheets and no script at all. Checks where the
  * container is drawn at points of its entry into view, scrolling down and back up again (it starts its distance below
  * its place and rises into it, the author's own shift added, its opacity untouched, and nothing around it moving), and
@@ -78,6 +78,45 @@ function site(): ProjectState {
   return s;
 }
 
+/**
+ * A home page with a container of each other preset (#5203), each 300px tall between tall spacers: a full-width section
+ * that slides left, one that slides right, one that fades in to the author's own opacity and one that grows in to the
+ * author's own size, each over the whole of its entry.
+ */
+function presetSite(): ProjectState {
+  const s = createStarterState('business', 'Rise Studio', false);
+  const home = s.pages[s.site.homePageId];
+  for (const id of home.rootIds) delete home.nodes[id];
+  const ids: string[] = [];
+  const add = (id: string, scrollMotion: unknown, styles: Record<string, string> = {}) => {
+    const gap = `${id}_gap`;
+    home.nodes[gap] = { id: gap, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode;
+    home.nodes[id] = {
+      id,
+      kind: 'element',
+      tag: 'section',
+      children: [],
+      styles: { base: { height: `${HEIGHT}px`, ...styles } },
+      scrollMotion
+    } as ElementNode;
+    ids.push(gap, id);
+  };
+  add('n_left', { preset: 'slide-left', distance: DISTANCE, start: 0, end: 100 });
+  add('n_right', { preset: 'slide-right', distance: DISTANCE, start: 0, end: 100 });
+  add('n_fade', { preset: 'fade', start: 0, end: 100 }, { opacity: '0.8' });
+  add('n_scale', { preset: 'scale', start: 0, end: 100 });
+  // Placed outside the page's flow, against the page itself rather than its main: it holds still, never sliding past
+  // the clip.
+  add(
+    'n_abs',
+    { preset: 'slide-left', distance: DISTANCE, start: 0, end: 100 },
+    { position: 'absolute', top: '3000px', left: '0px', width: '100%' }
+  );
+  home.nodes.n_tail = { id: 'n_tail', kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode;
+  home.rootIds = [...ids, 'n_tail'];
+  return s;
+}
+
 /** The page's body HTML as the exported site prerenders it, without hydration comments. */
 async function renderRoute(files: Map<string, string>, route: string): Promise<string> {
   const entry = `export { render } from 'svelte/server';\nexport { default as Page } from ${JSON.stringify(GEN + route)};`;
@@ -138,6 +177,8 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
 let body = '';
 let css = '';
 let editorCss = '';
+let presetBody = '';
+let presetCss = '';
 
 /** The site's stylesheets, then each component's own styles, as the built site (or the editor's preview) ships them. */
 function sheets(files: Map<string, string>): string {
@@ -153,6 +194,10 @@ beforeAll(async () => {
   css = sheets(files);
   editorCss = sheets(generateProject(s, { instrument: true }));
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
+  const p = presetSite();
+  const presetFiles = generateProject(p);
+  presetCss = sheets(presetFiles);
+  presetBody = await renderRoute(presetFiles, pageFile(p.pages[p.site.homePageId]));
 }, 60_000);
 
 const ready = existsSync(chromium.executablePath());
@@ -193,13 +238,13 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
 
   /** The page, without any script of its own (as a page served as plain HTML is), with the stylesheet as given. */
   async function open(
-    options: BrowserContextOptions & { sheet?: string; editing?: boolean } = {}
+    options: BrowserContextOptions & { sheet?: string; editing?: boolean; markup?: string; dir?: 'rtl' } = {}
   ): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { sheet = css, editing = false, ...contextOptions } = options;
+    const { sheet = css, editing = false, markup = body, dir, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: VIEW, ...contextOptions });
     const page = await context.newPage();
     await page.setContent(
-      `<!doctype html><html${editing ? ' data-so-editing' : ''}><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${body}</main></body></html>`,
+      `<!doctype html><html${editing ? ' data-so-editing' : ''}${dir ? ` dir="${dir}"` : ''}><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${markup}</main></body></html>`,
       { waitUntil: 'domcontentloaded' }
     );
     return { page, close: () => context.close() };
@@ -327,6 +372,108 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
       expect((await page.evaluate<Read>(inner)).dy).toBeCloseTo(0, 1);
       await page.evaluate('document.activeElement.blur()');
       expect((await at(page, 0.5, inner)).dy).toBeCloseTo(DISTANCE / 2, 0);
+    } finally {
+      await close();
+    }
+  });
+  /** How wide the container is drawn against its laid-out width. */
+  const extra = (id: string) => `(() => {
+    const el = document.querySelector('.so-n-${id}');
+    return { ratio: el.getBoundingClientRect().width / el.offsetWidth };
+  })()`;
+  /** How far a visitor's sideways scroll (a wheel, then the arrow key) moves the page, put back after. */
+  async function sideways(page: Page): Promise<number> {
+    await page.mouse.move(VIEW.width / 2, VIEW.height / 2);
+    await page.mouse.wheel(400, 0);
+    await page.keyboard.press('ArrowRight');
+    await frames(page);
+    const x = await page.evaluate<number>('scrollX');
+    await page.evaluate('window.scrollTo({ left: 0, behavior: "instant" })');
+    return x;
+  }
+
+  for (const dir of [undefined, 'rtl'] as const) {
+    it(`slides into place ${dir ? 'mirrored on a right-to-left page' : 'sideways'}, never giving the page a sideways scroll`, async () => {
+      const { page, close } = await open({ sheet: presetCss, markup: presetBody, dir });
+      const flip = dir ? -1 : 1;
+      try {
+        for (const [id, from] of [
+          ['n_left', DISTANCE * flip],
+          ['n_right', -DISTANCE * flip],
+          ['n_abs', 0]
+        ] as const) {
+          for (const progress of [-0.5, 0, 0.5, 1.5]) {
+            const r = await at(page, progress, reader(id));
+            const left = progress <= 0 ? 1 : progress >= 1 ? 0 : 1 - progress;
+            expect(r.dx, `${id} x at ${progress}`).toBeCloseTo(from * left, 0);
+            expect(r.dy, `${id} y at ${progress}`).toBeCloseTo(0, 1);
+            expect(await sideways(page), `${id} sideways scroll at ${progress}`).toBe(0);
+          }
+        }
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  it('would scroll sideways without the page’s clip, so the check above can fail', async () => {
+    const { page, close } = await open({ sheet: presetCss.replace(/overflow-x: clip;/, ''), markup: presetBody });
+    try {
+      await at(page, -0.5, reader('n_left'));
+      expect(await sideways(page)).toBeGreaterThan(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('fades in to the author’s own opacity, and back out as it scrolls away', async () => {
+    const { page, close } = await open({ sheet: presetCss, markup: presetBody });
+    try {
+      for (const [progress, opacity] of [
+        [-0.5, 0],
+        [0.5, 0.4],
+        [1.5, 0.8],
+        [0.25, 0.2]
+      ] as const) {
+        const r = await at(page, progress, reader('n_fade'));
+        expect(Number(r.opacity), `opacity at ${progress}`).toBeCloseTo(opacity, 1);
+        expect(r.dx).toBeCloseTo(0, 1);
+        expect(r.dy).toBeCloseTo(0, 1);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('grows in from a little smaller, its place in the page unmoved', async () => {
+    const { page, close } = await open({ sheet: presetCss, markup: presetBody });
+    try {
+      for (const [progress, ratio] of [
+        [-0.5, 0.92],
+        [0.5, 0.96],
+        [1.5, 1]
+      ] as const) {
+        const r = await at(page, progress, reader('n_scale'));
+        const { ratio: drawn } = await page.evaluate<{ ratio: number }>(extra('n_scale'));
+        expect(drawn, `size at ${progress}`).toBeCloseTo(ratio, 2);
+        expect(r.opacity).toBe('1');
+        expect(r.afterDoc - r.layoutDoc).toBe(HEIGHT);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('holds every preset still for a visitor who asks for reduced motion', async () => {
+    const { page, close } = await open({ sheet: presetCss, markup: presetBody, reducedMotion: 'reduce' });
+    try {
+      for (const id of ['n_left', 'n_right', 'n_fade', 'n_scale']) {
+        const r = await at(page, 0.5, reader(id));
+        expect(r.animation, id).toBe('none');
+        expect(r.dx).toBeCloseTo(0, 1);
+        expect((await page.evaluate<{ ratio: number }>(extra(id))).ratio).toBeCloseTo(1, 3);
+      }
+      expect(Number((await at(page, 0.5, reader('n_fade'))).opacity)).toBeCloseTo(0.8, 2);
     } finally {
       await close();
     }

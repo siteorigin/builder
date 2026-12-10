@@ -1925,14 +1925,14 @@ export function describeSelection(
     const selected = tree.nodes[ref.nodeId];
     if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
-    // A selected container that can rise with the scroll says what it does now and how it is set (#5055): only then, so
+    // A selected container that can move with the scroll says what it does now and how it is set (#5055): only then, so
     // nothing is added for any other selection.
     const motion =
       opts.operations !== false && selectionTakesScrollMotion(state, { owner: ref.owner, nodeId: ref.nodeId })
         ? {
             scrollMotion: {
               current: selected?.kind === 'element' ? (selected.scrollMotion ?? null) : null,
-              note: 'Set or clear it with node.setScrollMotion (motion null clears); a container with an entrance (appear) takes it only once that is cleared.'
+              note: 'Set or clear it with node.setScrollMotion (motion null clears): rise, slide-left or slide-right with a distance, or fade or scale without one. A container with an entrance (appear) takes it only once that is cleared.'
             }
           }
         : {};

@@ -533,7 +533,7 @@ export function selectionTakesBackground(state: ProjectState, target: SelectionT
 }
 
 /**
- * Whether the selection is a container that can rise with the page's scroll (#5055): an ordinary container of a page,
+ * Whether the selection is a container that can move with the page's scroll (#5055): an ordinary container of a page,
  * reached from its top level through containers alone, that neither it nor anything around it has locked. Only then
  * does a run take node.setScrollMotion; the engine still checks a send (an entrance it already has, say).
  */
@@ -547,7 +547,7 @@ export function selectionTakesScrollMotion(state: ProjectState, target: Selectio
  * Why a batch's scroll motion is refused, or null (#5055). It is the run's one selected container's alone: a run with
  * nothing selected, layers selected together, or a scope widened past the selection never takes it, nor does a batch
  * that sends anything else beside it (a copy into the container would carry the motion to a node nobody selected). A
- * rise is set only on a container that can take it; clearing is allowed on the selected one whatever its state. What
+ * motion is set only on a container that can take it; clearing is allowed on the selected one whatever its state. What
  * else is wrong with it (an entrance it already has) is the engine's to say.
  */
 export function scrollMotionRefusal(
@@ -569,7 +569,7 @@ export function scrollMotionRefusal(
   if (!sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId))
     return 'Scroll motion is set on the selected container only.';
   return sent.some((o) => o.motion !== null) && !selectionTakesScrollMotion(state, target)
-    ? 'The selection cannot rise with the scroll: only an unlocked container reached from the page’s top level through containers can.'
+    ? 'The selection cannot move with the scroll: only an unlocked container reached from the page’s top level through containers can.'
     : null;
 }
 
