@@ -34,7 +34,7 @@ import {
   type QueryClause,
   type QueryOperator
 } from '@shared/collection-query';
-import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
+import { fieldFitProblem, normalizeConnection, rowFieldSchemas, titleFills } from '@shared/collection-rows';
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { entryFieldLabel, isEntryDateField, isShownOnly } from '@shared/entry-fields';
 import { archiveDatesOf } from '@shared/archive-sort';
@@ -1164,9 +1164,13 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
   return { query: { collectionId: first.settings.id }, fields: map };
 }
 
-/** What an item field left unfilled shows: its default words, or nothing. */
-function unfilled(target: ListProp['fields'][string]): string {
+/**
+ * What an item field left unfilled shows: its default words, or nothing. Words that are only sample copy never show:
+ * the item's title field shows the entry's title instead, any other nothing (see connectedItems).
+ */
+function unfilled(target: ListProp['fields'][string], title: boolean): string {
   if (target.required) return 'Choose a field';
+  if (target.sampleDefault) return title ? 'Its title' : 'Nothing';
   const d = target.default;
   if (typeof d === 'string' && d.trim()) {
     const words = d.trim();
@@ -1319,7 +1323,7 @@ export function ListSourceSwitch({
                 send({ ...connection, fields }, `Choose what the ${label} show as ${target.label.toLowerCase()}`);
               }}
             >
-              <option value="">{unfilled(target)}</option>
+              <option value="">{unfilled(target, name === schema.titleField && !!collection && titleFills(collection, target))}</option>
               {/* A field it read that the collection no longer has: said, rather than a blank select. */}
               {connection.fields[name] && !sources.some(([f]) => f === connection.fields[name]) && (
                 <option value={connection.fields[name]}>Field no longer available</option>

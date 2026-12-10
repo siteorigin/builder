@@ -173,14 +173,18 @@ export function projectField(
 
 /**
  * A connected list's items: one per entry, keyed by the entry's ID, each item field the map fills read from the
- * entry, and every other one its default. Fields the map names that the list no longer has are left out.
+ * entry, and every other one its default. Where that default is only sample words (#5302), which would show on every
+ * item (a Services grid's "Describe what this service includes"), the item's title field (`titleField`) shows the
+ * entry's title, so a menu's link still has words, and any other field is empty. Fields the map names that the list
+ * no longer has are left out.
  */
 export function connectedItems(
   state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>,
   fields: Record<string, PropSchema>,
   connection: Pick<ListConnection, 'fields'>,
   collection: Collection | undefined,
-  entries: readonly EntryDoc[]
+  entries: readonly EntryDoc[],
+  titleField?: string
 ): Array<Record<string, unknown>> {
   if (!collection) return [];
   const map = connection.fields && typeof connection.fields === 'object' ? connection.fields : {};
@@ -191,10 +195,23 @@ export function connectedItems(
       item[name] =
         typeof source === 'string' && rowFieldSchema(collection, source)
           ? projectField(state, collection, entry, source, schema)
-          : structuredClone(schema.default);
+          : schema.sampleDefault
+            ? name === titleField && titleFills(collection, schema)
+              ? projectField(state, collection, entry, 'title', schema)
+              : asType(schema.type, undefined)
+            : structuredClone(schema.default);
     }
     return item;
   });
+}
+
+/**
+ * Whether an item's title field left unmapped shows the entry's title in place of its sample default (see
+ * connectedItems): only one that can show text.
+ */
+export function titleFills(collection: Pick<Collection, 'settings'>, target: PropSchema): boolean {
+  const title = rowFieldSchema(collection, 'title');
+  return !!title && !fieldFitProblem(title, target);
 }
 
 /** A connection read into its canonical form, or null when it is none: a query that is no query, or a map that is not text to text. */
