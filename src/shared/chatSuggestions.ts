@@ -9,7 +9,9 @@ import type {
   ProjectState,
   PropSchema
 } from '@shared/types';
-import type { SeoFinding } from '@shared/seo';
+import { siteNoindex, type SeoFinding } from '@shared/seo';
+import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
+import { formDestinationLookup, type FormDestinationLookup } from '@engine/form-destinations';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
 import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
@@ -150,8 +152,8 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       if (writable) out.editable++;
     }
   };
-  const field = (schema: PropSchema, v: unknown, key: string, described: Set<string>) => {
-    if (schema.type === 'string' || schema.type === 'richtext') copy(v);
+  const field = (schema: PropSchema, v: unknown, key: string, described: Set<string>, writable: boolean) => {
+    if (schema.type === 'string' || schema.type === 'richtext') copy(v, writable);
     else if (schema.type === 'table') {
       // A table's column names and cells are its copy, counted as one piece of text.
       const t = (v && typeof v === 'object' ? v : schema.default) as { columns?: unknown; rows?: unknown };
@@ -171,7 +173,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
         if (!item || typeof item !== 'object') continue;
         // A field a stored item leaves out is shown as the list's own default for it.
         for (const [k, f] of Object.entries(schema.fields))
-          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, described);
+          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, described, writable);
       }
     }
   };
@@ -191,8 +193,18 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const def = own(state.components, n.definitionId);
       const described = describedImages(def);
       const props = n.props ?? {};
-      for (const [key, schema] of Object.entries(def?.properties ?? {}))
-        field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, described);
+      const feed = Object.values(def?.properties ?? {}).some((p) => p.type === 'list' && p.feed === 'entries');
+      for (const [key, schema] of Object.entries(def?.properties ?? {})) {
+        // What Content mode keeps for the site's setup: which entries a feed shows, a list filled from elsewhere (its
+        // rows kept here are not what shows), and where a contact form sends.
+        const writable =
+          top &&
+          !(feed && (ENTRY_QUERY_PROPS as readonly string[]).includes(key)) &&
+          !(schema.type === 'list' && schema.feed === 'entries') &&
+          !Object.hasOwn(n.listSources ?? {}, key) &&
+          !formDestination(state)(n.definitionId, key);
+        field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, described, writable);
+      }
       // Copy written into the component itself (a component made from a filled section) is on the page too.
       if (top && def?.tree) {
         const inner = contentOf(state, def.tree, def.tree.rootIds, false);
@@ -208,6 +220,14 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
 }
 
 const pageContent = (state: ProjectState, page: PageDoc): Content => contentOf(state, page, page.rootIds);
+
+/** Whether a property says where a contact form sends, read once per project state. */
+const destinations = new WeakMap<ProjectState, FormDestinationLookup>();
+function formDestination(state: ProjectState): FormDestinationLookup {
+  let lookup = destinations.get(state);
+  if (!lookup) destinations.set(state, (lookup = formDestinationLookup(state)));
+  return lookup;
+}
 const isSparse = (c: Content) => c.units <= SPARSE_UNITS && c.chars < SPARSE_CHARS;
 
 const imageAssets = (state: ProjectState) => Object.values(state.assets.assets).filter((a) => a.kind === 'image');
@@ -251,9 +271,12 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   // Only an empty image the page shows a placeholder for, as Project health counts them: a logo or a card's picture
   // that is left out until it is chosen is not one to fill. In Content mode, only one the page itself holds: an empty
   // image drawn by a design is the design's.
+  const unfilled = unfilledImages(state, page);
   if (
-    (unfilledImages(state, page).length || emptyStepPicture(state, page)) &&
-    (!locked || content.images.some((s) => !s.asset && !s.decorative && !s.fallback))
+    locked
+      ? // One the page holds, or a placement's field fills: not a picture drawn by a design, which is the design's.
+        unfilled.some((u) => u.field || own(page.nodes, u.nodeId)?.kind === 'image') || emptyStepPicture(state, page)
+      : unfilled.length || emptyStepPicture(state, page)
   ) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
@@ -490,7 +513,12 @@ function seoStarter(
   };
   const texts = findings.filter(isPageText);
   // Home kept out of search engines needs no copy to fix.
-  if (page && findings.some((f) => f.aiFixable && f.code === 'SEO_HOME_NOINDEX' && f.owner?.id === page.id))
+  // In Content mode, only while the page's own setting is what hides it: the whole site's is the site's settings.
+  if (
+    page &&
+    !(locked && siteNoindex(state.site)) &&
+    findings.some((f) => f.aiFixable && f.code === 'SEO_HOME_NOINDEX' && f.owner?.id === page.id)
+  )
     return { kind: 'page', text: `Let search engines list the ${pageName(state, page)} page again` };
   if (hasCopy(page)) {
     const on = pageName(state, page);
@@ -575,6 +603,37 @@ function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphN
  * words, change its picture and alt text, retarget its link, where the page (or the shared header or footer) holds
  * them. Empty when there is nothing of that kind, rather than the page's starters, since the message still goes to it.
  */
+const CONTENT_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', 'richtext', 'image', 'link']);
+
+/**
+ * Whether a value a design's node takes from its placement can be rewritten in Content mode for that node alone: a
+ * text, picture or link property (or list item field) the design shows nowhere else, so changing it changes only the
+ * selection.
+ */
+function boundAlone(def: ComponentDefinition | undefined, ref: ElementRef, v: unknown): boolean {
+  if (!def?.tree || !v || typeof v !== 'object') return false;
+  let schema: PropSchema | undefined;
+  let key: (b: unknown, nodeId: string) => boolean;
+  if ('$prop' in v && typeof v.$prop === 'string') {
+    const prop = v.$prop;
+    schema = own(def.properties, prop);
+    key = (b) => isBinding(b) && '$prop' in b && b.$prop === prop;
+  } else if ('$item' in v && typeof v.$item === 'string') {
+    const list = listPropFor(def, ref.nodeId);
+    const items = list ? own(def.properties, list) : undefined;
+    const field = v.$item;
+    schema = items?.type === 'list' ? own(items.fields, field) : undefined;
+    key = (b, nodeId) => isBinding(b) && '$item' in b && b.$item === field && listPropFor(def, nodeId) === list;
+  } else return false;
+  if (!schema || !CONTENT_TYPES.has(schema.type)) return false;
+  let uses = 0;
+  for (const n of Object.values(def.tree.nodes)) {
+    const values = n.kind === 'text' ? [n.text] : n.kind === 'link' ? [n.label, n.link] : n.kind === 'image' ? [n.image] : [];
+    for (const b of values) if (key(b, n.id)) uses++;
+  }
+  return uses === 1;
+}
+
 function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: boolean): ChatSuggestion[] | null {
   const { state } = input;
   let r: ReturnType<typeof resolveRef>;
@@ -607,9 +666,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   const writable = (v: unknown): boolean =>
     !locked ||
     (placed &&
-      (isBinding(v)
-        ? ref.instancePath.length === 1 && ('$prop' in v || '$item' in v) && resolved(r, ref, v).known
-        : !ref.instancePath.length));
+      (isBinding(v) ? ref.instancePath.length === 1 && boundAlone(r.def, ref, v) && resolved(r, ref, v).known : !ref.instancePath.length));
 
   if (locked && !placed) return [];
   if (n.kind === 'text') {
@@ -918,7 +975,13 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
       );
     }
     // In Content mode, the pages' own search details alone: an audit would reach the site's settings.
-    return workspaceList([seoStarter(state, findings, undefined, locked)?.text, locked ? null : AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+    // Pages with no words of their own a change may rewrite have nothing to describe yet.
+    const described =
+      !locked || state.site.pageOrder.some((id) => (own(state.pages, id) ? pageContent(state, state.pages[id]).editable > 0 : false));
+    return workspaceList(
+      [seoStarter(state, findings, undefined, locked)?.text, locked ? null : AUDIT_STARTER, described ? SITE_TEXTS_STARTER : null],
+      kind
+    );
   }
   // The writer with no post open: nothing is in front to start from.
   if (scope.empty) return [];

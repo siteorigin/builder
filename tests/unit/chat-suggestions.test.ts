@@ -17,6 +17,7 @@ import { managedFoundation } from './fixtures/agent-designs';
 import { withManaged } from './fixtures/component-contract-designs';
 import { useManaged } from './fixtures/engine-designs';
 import { projectDesign } from './fixtures/packs';
+import { P, prop } from '@catalogue/dsl';
 
 const ALL = { page: true, selection: true };
 
@@ -1114,7 +1115,8 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     // An empty page has no words to rewrite, and Home's are still offered.
     const blank = locked(createStarterState('blank', 'Kloof', false));
     expect(starters(blank, blank.site.homePageId)).toEqual([]);
-    expect(texts(starters(locked(lighthouse().state), home))).toEqual([
+    const again = lighthouse();
+    expect(texts(starters(locked(again.state), again.home))).toEqual([
       'Tighten the wording on the “Home” page',
       'On another page, “お問い合わせ”: tighten its wording'
     ]);
@@ -1147,6 +1149,7 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
       componentId: 'project.kept-copy',
       name: 'Kept copy',
       properties: {},
+      parts: {},
       build: (b) => b.el('r', 'section', { name: 'Section' }, [b.text('t', 'p', 'Words the design holds', { name: 'Words' })])
     });
     const placed = makeInstance(managed, {});
@@ -1166,6 +1169,59 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     expect(
       starters(biz, bizHome, { selection: { owner: { kind: 'page', id: bizHome }, instancePath: [inst.id], nodeId: part.nodeId, partId } })
     ).toEqual([]);
+  });
+
+  it('rewrites a design’s words only where the placement holds them for that element alone, as text', () => {
+    const { state, home } = lighthouse();
+    const def = projectDesign(state, {
+      componentId: 'project.bound',
+      name: 'Bound',
+      properties: {
+        heading: P.str('Heading', 'Hello there'),
+        echo: P.str('Echo', 'Twice'),
+        count: P.num('Count', 3),
+        photo: P.image('Photo')
+      },
+      parts: {},
+      build: (b) =>
+        b.el('r', 'section', { name: 'Section' }, [
+          b.text('h', 'h2', prop('heading'), { name: 'Heading' }),
+          b.text('e1', 'p', prop('echo'), { name: 'Echo' }),
+          b.text('e2', 'p', prop('echo'), { name: 'Echo again' }),
+          b.text('n', 'p', prop('count'), { name: 'Count' }),
+          b.image('img', { $prop: 'photo' }, { name: 'Photo' }),
+          b.image('art', { assetId: null, alt: '' }, { name: 'Art' })
+        ])
+    });
+    const placed = makeInstance(def, {});
+    state.pages[home].nodes[placed.id] = placed;
+    state.pages[home].rootIds.push(placed.id);
+    const inside = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [placed.id], nodeId });
+    locked(state);
+    expect(texts(starters(state, home, { selection: inside('h') }))[0]).toBe('Make the Heading warmer and more confident');
+    // Shown twice, a change to one is a change to both; a number is not words.
+    expect(starters(state, home, { selection: inside('e1') })).toEqual([]);
+    expect(starters(state, home, { selection: inside('n') })).toEqual([]);
+    // The placement's own picture can be chosen; the one drawn by the design is the design's.
+    expect(texts(starters(state, home, { selection: inside('img') }))).toEqual(['Suggest what kind of photo suits the Photo']);
+    expect(starters(state, home, { selection: inside('art') })).toEqual([]);
+  });
+
+  it('does not offer to fill an empty picture a design draws', () => {
+    const { state, second } = lighthouse();
+    state.assets.assets.a_new = asset('a_new', 'Sea wall');
+    const def = projectDesign(state, {
+      componentId: 'project.art',
+      name: 'Art',
+      properties: { photo: P.image('Photo') },
+      parts: {},
+      build: (b) => b.el('r', 'section', { name: 'Section' }, [b.image('art', { assetId: null, alt: '' }, { name: 'Art' })])
+    });
+    const placed = makeInstance(def, {});
+    state.pages[second].nodes[placed.id] = placed;
+    state.pages[second].rootIds.push(placed.id);
+    expect(starters(state, second)[0].text).toBe('Place the “Sea wall” image in the empty image on the “お問い合わせ” page');
+    expect(texts(starters(locked(state), second)).join('\n')).not.toMatch(/empty image/);
   });
 
   it('keeps search starters to the pages’ own titles and descriptions', () => {
@@ -1189,6 +1245,17 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
       kind: 'page',
       text: 'Write the missing meta description for the “Home” page'
     });
+    expect(
+      starters(state, home, {
+        seoFindings: [{ ...page(home), code: 'SEO_TITLE_LENGTH', destination: { kind: 'pageSeo', pageId: home, field: 'title' } }]
+      })[1]
+    ).toEqual({ kind: 'page', text: 'Improve the search title of the “Home” page for search results and AI answers' });
+    // Home's own setting can be changed; the whole site hidden from search engines is the site's settings.
+    const noindex: SeoFinding = { ...site('SEO_HOME_NOINDEX'), owner: { kind: 'page', id: home } };
+    expect(starters(state, home, { seoFindings: [noindex] })[1].text).toBe('Let search engines list the “Home” page again');
+    state.site.noindex = true;
+    expect(starters(state, home, { seoFindings: [noindex] })).toEqual(starters(state, home));
+    state.site.noindex = false;
     expect(starters(state, home, { seoFindings: [page(about)] })[1]).toEqual({
       kind: 'site',
       text: 'Write the missing meta descriptions for the site’s pages'
