@@ -402,13 +402,14 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   }
   if (hasDarkPalette(state.tokens)) {
     const afterDark = resolvedValues(state, 'dark');
+    const given = new Set(Object.keys(styles.darkOverrides ?? {}).map((k) => ids.get(k) ?? k));
     for (const [id, after] of afterDark) {
-      if (after.def.group !== 'color' || addedIds.has(id)) continue;
-      const before = beforeDark?.get(id);
-      // A palette new to the site shows the colours the saved style gives it; the rest are made from the light ones.
-      if (!beforeDark) {
-        const given = Object.keys(styles.darkOverrides ?? {}).some((k) => (ids.get(k) ?? k) === id);
-        if (!given) continue;
+      if (after.def.group !== 'color') continue;
+      const before = addedIds.has(id) ? undefined : beforeDark?.get(id);
+      // A palette new to the site, or a style new to it, shows the dark colours the saved style gives it; the rest are
+      // made from the light ones.
+      if (!beforeDark || addedIds.has(id)) {
+        if (!given.has(id)) continue;
       } else if (!before || sameValue(before.value, after.value)) continue;
       changes.push({ id, label: after.def.label, group: 'color', scheme: 'dark', before: before?.value ?? null, after: after.value });
     }

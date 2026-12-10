@@ -134,14 +134,14 @@ describe('applying saved styles', () => {
   it('points a variable naming a moved style at its new name', () => {
     const a = run(
       fresh(),
-      { type: 'token.create', group: 'space', label: 'Gap', value: '24px' },
-      { type: 'token.create', group: 'space', label: 'Big gap', value: 'calc(var(--so-space-custom-gap) * 2)' }
+      { type: 'token.create', group: 'color', label: 'Line', value: '#0a7a8f' },
+      { type: 'token.create', group: 'border', label: 'Rule', value: '1px solid var(--so-color-custom-line)' }
     );
-    const b = run(fresh(), { type: 'token.create', group: 'space', label: 'Gap', value: '8px' });
+    const b = run(fresh(), { type: 'token.create', group: 'color', label: 'Line', value: '#ff0000' });
     const after = apply(b, captureStylePreset(a)).state;
-    expect(custom(after, 'space.custom-gap')?.value).toBe('8px');
-    expect(custom(after, 'space.custom-gap-2')?.value).toBe('24px');
-    expect(custom(after, 'space.custom-big-gap')?.value).toBe('calc(var(--so-space-custom-gap-2) * 2)');
+    expect(custom(after, 'color.custom-line')?.value).toBe('#ff0000');
+    expect(custom(after, 'color.custom-line-2')?.value).toBe('#0a7a8f');
+    expect(custom(after, 'border.custom-rule')?.value).toBe('1px solid var(--so-color-custom-line-2)');
   });
 
   it('leaves out what the site’s theme lacks or has as another kind, and a font the project lacks, and says why', () => {
