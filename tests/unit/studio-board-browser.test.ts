@@ -357,8 +357,12 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await under(4, 4)).toContain('studio-board-corner');
     expect(await under(panned.card.r + 8, panned.col.b - 2)).toContain('studio-board-colhead');
     expect(await under(panned.row.r - 2, panned.col.b + 40)).toContain('studio-board-rowhead');
-    // A frame focused under the names scrolls clear of them, ring and all.
-    await page.getByRole('button', { name: /^Show Plain, Medium on the canvas/ }).focus();
+    // A frame reached from the keyboard under the names scrolls clear of them, ring and all.
+    await page.getByRole('button', { name: /^Show Soft, Large on the canvas/ }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(`document.activeElement.getAttribute('aria-label')`)).toBe('Show Plain, Medium on the canvas');
     const focused = await at();
     expect(focused.card.y - 6).toBeGreaterThanOrEqual(focused.col.b);
     expect(focused.card.x - 6).toBeGreaterThanOrEqual(focused.row.r);

@@ -458,7 +458,7 @@ export function StudioBoard({
           gap: GAP,
           scrollPaddingBottom: BAR_ROOM,
           // A grid's sticky names cover the top and the start of the list: a frame focused under them scrolls clear.
-          ...(grid ? { scrollPaddingTop: LABEL + GAP, scrollPaddingLeft: ROW_HEAD + GAP * 2 } : {}),
+          ...(grid ? { scrollPaddingTop: LABEL + GAP + 8, scrollPaddingLeft: ROW_HEAD + GAP * 2 } : {}),
           padding: `${GAP}px ${GAP}px ${GAP + BAR_ROOM}px`,
           gridTemplateColumns: grid ? `${ROW_HEAD}px repeat(${columns}, ${card}px)` : `repeat(${columns}, ${card}px)`
         }}
@@ -611,9 +611,18 @@ function BoardFrame({
         type="button"
         className="studio-board-choose"
         onClick={onChoose}
-        // Sticky past the rows' names, the button stays in view while its card is panned off: focus brings the card,
-        // and its ring, clear of the names (the list's scroll padding).
-        onFocus={inGrid ? (e) => e.currentTarget.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
+        // Sticky past the rows' names, the button stays in view while its card is panned off: at Fit, keyboard focus
+        // brings the card, and its ring, clear of the names (the list's scroll padding). Not a press of the pointer,
+        // which would move the button from under its click, nor at a set zoom, where the ring is on the button itself.
+        onFocus={
+          inGrid
+            ? (e) => {
+                const button = e.currentTarget;
+                if (button.matches(':focus-visible') && !button.closest('[data-zoomed]'))
+                  button.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }
+            : undefined
+        }
         aria-label={frame.current ? `${named}, on the canvas now` : `Show ${named} on the canvas`}
       >
         {!inGrid && <span className="studio-board-label">{named}</span>}

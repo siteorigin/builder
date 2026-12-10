@@ -236,7 +236,7 @@
     left: calc(112px + 16px);
   }
   .studio-board-rowhead .studio-board-name {
-    top: 48px;
+    top: 32px;
   }
   .studio-board-colhead.current,
   .studio-board-rowhead.current {
