@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FileText, VersionDiff, VersionReviewItem } from '@shared/api';
 import { ChevronRight } from 'lucide-react';
-import { api } from '../store';
+import { api, useStore } from '../store';
+import { Disclosure } from '../components/Disclosure';
 import { Spinner } from '../components/ui';
 import { plural } from '../lib/storage';
 import { sideSummary, versionLineDiff } from '../lib/version-diff';
@@ -20,8 +21,11 @@ type Loaded = { state: 'loading' } | { state: 'failed'; message: string } | { st
  * The files a saved version's review found differing, each opening on how it differs line by line (#4620): read only
  * when opened. Mounted afresh for each review shown (keyed by the caller), and a read that answers once this list has
  * gone (Back, another version, its pages) is dropped, and those still waiting their turn are told not to start.
+ * Outside Developer mode the list, with its project paths and raw document lines, is folded away under Technical
+ * details, closed, so the plain summary above it leads (#5246).
  */
 export function VersionDiffs({ versionId, items, workspaceKey }: { versionId: string; items: VersionReviewItem[]; workspaceKey: string }) {
+  const developer = useStore((s) => !!s.settings?.developerMode);
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
   const alive = useRef(true);
   const waiting = useRef(0);
@@ -48,46 +52,59 @@ export function VersionDiffs({ versionId, items, workspaceKey }: { versionId: st
   };
 
   if (!items.length) return null;
+  const lead = items.length === 1 ? 'The file that differs, line by line:' : `The ${items.length} files that differ, line by line:`;
+  const list = (
+    <ul>
+      {items.map((item) => {
+        const at = loaded[item.path];
+        const change = CHANGE[item.change];
+        return (
+          <li key={item.path} data-path={item.path}>
+            <details onToggle={(e) => e.currentTarget.open && load(item.path)}>
+              <summary>
+                <ChevronRight className="version-diff-chevron" aria-hidden="true" />
+                <span className="version-diff-name">
+                  <span>{item.label}</span>
+                  {item.label !== item.path && <code className="muted">{item.path}</code>}
+                </span>
+                <span className={`badge${change.tone ? ` ${change.tone}` : ''}`}>{change.word}</span>
+              </summary>
+              {item.change === 'kept' && <p className="muted">Restoring leaves this file as it is now.</p>}
+              {!at || at.state === 'loading' ? (
+                <p className="version-loading">
+                  <Spinner decorative /> Reading both versions of the file…
+                </p>
+              ) : at.state === 'failed' ? (
+                <p className="muted" role="alert">
+                  It couldn’t be compared: {at.message}{' '}
+                  <button type="button" className="link" onClick={() => load(item.path)}>
+                    Try again
+                  </button>
+                </p>
+              ) : (
+                <FileDiff now={at.diff.now} saved={at.diff.saved} kept={item.change === 'kept'} />
+              )}
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  if (!developer)
+    return (
+      <section className="version-diffs" data-testid="version-diffs">
+        <Disclosure className="version-diffs-details" summary="Technical details">
+          <p className="version-review-lead">{lead}</p>
+          {list}
+        </Disclosure>
+      </section>
+    );
   return (
     <section className="version-diffs" data-testid="version-diffs" aria-labelledby="version-diffs-head">
       <p id="version-diffs-head" className="version-review-lead">
-        {items.length === 1 ? 'The file that differs, line by line:' : `The ${items.length} files that differ, line by line:`}
+        {lead}
       </p>
-      <ul>
-        {items.map((item) => {
-          const at = loaded[item.path];
-          const change = CHANGE[item.change];
-          return (
-            <li key={item.path} data-path={item.path}>
-              <details onToggle={(e) => e.currentTarget.open && load(item.path)}>
-                <summary>
-                  <ChevronRight className="version-diff-chevron" aria-hidden="true" />
-                  <span className="version-diff-name">
-                    <span>{item.label}</span>
-                    {item.label !== item.path && <code className="muted">{item.path}</code>}
-                  </span>
-                  <span className={`badge${change.tone ? ` ${change.tone}` : ''}`}>{change.word}</span>
-                </summary>
-                {item.change === 'kept' && <p className="muted">Restoring leaves this file as it is now.</p>}
-                {!at || at.state === 'loading' ? (
-                  <p className="version-loading">
-                    <Spinner decorative /> Reading both versions of the file…
-                  </p>
-                ) : at.state === 'failed' ? (
-                  <p className="muted" role="alert">
-                    It couldn’t be compared: {at.message}{' '}
-                    <button type="button" className="link" onClick={() => load(item.path)}>
-                      Try again
-                    </button>
-                  </p>
-                ) : (
-                  <FileDiff now={at.diff.now} saved={at.diff.saved} kept={item.change === 'kept'} />
-                )}
-              </details>
-            </li>
-          );
-        })}
-      </ul>
+      {list}
     </section>
   );
 }

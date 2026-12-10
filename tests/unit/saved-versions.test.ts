@@ -2846,6 +2846,31 @@ describe('a saved version’s review, line by line (#4620)', () => {
     expect(diff.saved.state === 'text' && diff.saved.text).not.toContain('Renamed home');
   });
 
+  both('names the project file and the handover note by what they are, not by their paths (#5246)', async () => {
+    const { s } = await make();
+    const saved = await ok(s.saveVersion('Before'));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'site.update', name: 'Renamed site' },
+            { type: 'handover.update', note: 'Hi Ana!' }
+          ]
+        },
+        { label: 'Rename and hand over' }
+      )
+    );
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review!.items).toEqual(
+      expect.arrayContaining([
+        { path: 'siteorigin.project.json', label: 'Project settings', change: 'changed' },
+        { path: 'siteorigin/handover.json', label: 'Handover note', change: 'gone' },
+        { path: 'siteorigin/site.json', label: 'Site settings', change: 'changed' }
+      ])
+    );
+    expect(review!.other).toBe(true);
+  });
+
   both('shows a media file as text where it is, and one that isn’t by its sizes', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });

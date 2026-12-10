@@ -1344,8 +1344,13 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
         review.authors = true;
         label = 'Author profiles';
       }
-      // Any other document still changes, and the review says so rather than list nothing (#2281).
-      else review.other = true;
+      // Any other document still changes, and the review says so rather than list nothing (#2281): named by what it is
+      // where it has a name, not by its path (#5246).
+      else {
+        review.other = true;
+        if (p === MANIFEST_FILE) label = 'Project settings';
+        else if (p === HANDOVER_FILE) label = 'Handover note';
+      }
       docItems.push({ path: p, label, change });
     }
     for (const id of [...sources].sort()) {

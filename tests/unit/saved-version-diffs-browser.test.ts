@@ -25,7 +25,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SavedVersionsPanel } from ${renderer('panels/SavedVersions')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', settings: {}, modal: { kind: 'history', tab: 'versions' }, snapshot: { workspaceKey: 'w1', revision: 1, state: { manifest: {}, site: {} }, conflicts: [], diagnostics: [], versions: window.__versions } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', settings: window.__settings, modal: { kind: 'history', tab: 'versions' }, snapshot: { workspaceKey: 'w1', revision: 1, state: { manifest: {}, site: {} }, conflicts: [], diagnostics: [], versions: window.__versions } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(SavedVersionsPanel, { active: true, foot: document.getElementById('foot'), onBusy: () => {} })));"
 ].join('\n');
 
@@ -138,7 +138,8 @@ describe.skipIf(!browserInstalled)('A saved version’s review, line by line (#4
     expect(errors).toEqual([]);
   });
 
-  async function open() {
+  /** The panel as Developer mode shows it, unless `developer` is false: its default, folded away (#5246). */
+  async function open(developer = true) {
     const context = await browser.newContext({ viewport: { width: 640, height: 900 }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -152,7 +153,7 @@ describe.skipIf(!browserInstalled)('A saved version’s review, line by line (#4
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><div id="foot"></div><script>${BRIDGE}window.__versions = ${json({ list, bytes: 1000 })}; window.__reviews = ${json(reviews)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><div id="foot"></div><script>${BRIDGE}window.__versions = ${json({ list, bytes: 1000 })}; window.__reviews = ${json(reviews)}; window.__settings = ${json(developer ? { developerMode: true } : {})};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -190,6 +191,32 @@ describe.skipIf(!browserInstalled)('A saved version’s review, line by line (#4
     await row(HOME.path).locator('summary').click();
     await row(HOME.path).locator('summary').click();
     expect(await asked()).toHaveLength(1);
+  });
+
+  it('folds the files and their lines under Technical details outside Developer mode, and reads nothing until a file opens (#5246)', async () => {
+    await open(false);
+    await reviewOf('Launch');
+    // The plain summary leads; the safety note reads as a sentence.
+    const panel = page.getByTestId('version-diffs').locator('..');
+    expect(await panel.innerText()).toContain('Restoring it:');
+    expect(await panel.innerText()).toContain(
+      'Restoring this version saves your current work first as a version of its own, and Undo takes it back in one step.'
+    );
+    const fold = page.getByTestId('version-diffs').locator('details.version-diffs-details');
+    expect(await fold.getAttribute('open')).toBeNull();
+    expect(await row(HOME.path).isVisible()).toBe(false);
+    expect(await page.getByText(HOME.path).isVisible()).toBe(false);
+    expect(await page.getByText('The 2 files that differ, line by line:').isVisible()).toBe(false);
+    // Opened: the files and their paths, still read only once a file opens.
+    await page.getByTestId('version-diffs').getByText('Technical details').click();
+    expect(await page.getByText('The 2 files that differ, line by line:').isVisible()).toBe(true);
+    expect(await row(HOME.path).locator('summary').innerText()).toMatch(/Page “Home”\s+siteorigin\/pages\/home\.json\s+Changed/);
+    await page.waitForTimeout(100);
+    expect(await asked()).toEqual([]);
+    await row(HOME.path).locator('summary').click();
+    await expect.poll(asked).toEqual([`a:${HOME.path}`]);
+    await answer(0, { ok: true, now: text('{\n  "title": "Renamed"\n}\n'), saved: text('{\n  "title": "Home"\n}\n') });
+    await expect.poll(() => row(HOME.path).locator('ol.version-diff li').count()).toBe(4);
   });
 
   it('says what each side of a file that isn’t text holds, by its size', async () => {
