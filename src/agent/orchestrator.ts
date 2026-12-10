@@ -19,6 +19,7 @@ import {
   type ChatGeneratedFile,
   type ChatImageRef,
   type ChatMessage,
+  type Conversation,
   type ChatMode,
   type ChatReviewEdition,
   type ChatSteer,
@@ -322,6 +323,7 @@ import {
   QUESTION_TOOLS,
   REUSABILITY_CHECKS,
   RETRY_WAIT_CAP_MS,
+  type ForkStart,
   type RunDelegation,
   type RunHost,
   type RunSession,
@@ -384,6 +386,7 @@ import {
   withAttachments
 } from './orchestrator-prompts';
 import { ConversationStore, privateFolder } from './orchestrator-conversations';
+import { draftable, draftTools, variationAsk, variationsReply, variationTitle } from './variations';
 export { repeatedFailureSummary, plainFailure, LIMITS, addUsage, endpointGuidance, guestRunLabel } from './orchestrator-shared';
 export type {
   RunSession,
@@ -484,7 +487,8 @@ export class Orchestrator extends ConversationStore {
    * edit still waiting its turn (#5169).
    */
   get editRunId(): string | null {
-    for (const r of this.runs.values()) if (r.mode === 'edit' && r.dispatched) return r.id;
+    // A variation's request works on its own draft (#5176): the project is the author's meanwhile.
+    for (const r of this.runs.values()) if (r.mode === 'edit' && r.dispatched && r.target !== 'draft') return r.id;
     return null;
   }
 
@@ -627,7 +631,8 @@ export class Orchestrator extends ConversationStore {
       mode: run.mode,
       ...(this.saveable(run) ? { saveable: true } : {}),
       ...(run.capturing ? { capturing: true } : {}),
-      ...(status === 'queued' && run.position !== undefined ? { position: run.position } : {})
+      ...(status === 'queued' && run.position !== undefined ? { position: run.position } : {}),
+      ...(run.target ? { target: run.target } : {})
     });
   }
 
@@ -640,7 +645,15 @@ export class Orchestrator extends ConversationStore {
     if (this.holding || this.closing || !this.launches.size) return;
     const runs = [...this.runs.values()];
     const plan = planRuns(
-      runs.map((r) => ({ id: r.id, mode: r.mode, lane: r.lane, started: r.dispatched, seq: r.seq, prefix: r.prefix })),
+      runs.map((r) => ({
+        id: r.id,
+        mode: r.mode,
+        lane: r.lane,
+        started: r.dispatched,
+        seq: r.seq,
+        prefix: r.prefix,
+        ...(r.target ? { target: r.target } : {})
+      })),
       this.localAnchor,
       this.localBatch
     );
@@ -687,8 +700,10 @@ export class Orchestrator extends ConversationStore {
     if (run.message.model) run.message.model.unanswered = true;
     // Ended before anything is told of it, so a listener that throws never leaves it in the registry, or its end unsettled.
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
+    // A variation's draft, and anything prepared of it, go with it (#5176).
+    const disposed = run.dispose?.().catch(() => undefined);
     const saved = this.queueSave(run.transcript);
-    void saved.finally(() => run.finish?.());
+    void Promise.allSettled([saved, disposed]).then(() => run.finish?.());
     // Told after: one listener that throws keeps neither the rest from hearing nor the next waiting from going.
     const tell = (what: () => void) => {
       try {
@@ -726,7 +741,16 @@ export class Orchestrator extends ConversationStore {
   admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
     const run = this.runs.get(runId);
     const pending = run ? run.pendingQuestion : null;
-    if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted)
+    // Nor a variation's (#5176): an image added now goes into the site's Assets, which its draft never sees.
+    if (
+      !run ||
+      !pending ||
+      pending.id !== questionId ||
+      run.delegation ||
+      run.target === 'draft' ||
+      run.status !== 'awaiting-input' ||
+      run.abort.signal.aborted
+    )
       return null;
     const q = run.message.questions?.find((x) => x.id === questionId);
     if (!q || q.widen || q.formRouting) return null;
@@ -762,7 +786,8 @@ export class Orchestrator extends ConversationStore {
     context: ChatContext,
     conversationId?: string,
     recipient?: unknown,
-    delegation?: RunDelegation
+    delegation?: RunDelegation,
+    variation?: { conv: Conversation }
   ): Promise<{ ok: boolean; runId?: string; message?: string }> {
     // What a stop or a close turns away: a request still being admitted when either comes is never admitted after it.
     const generation = this.generation;
@@ -787,17 +812,22 @@ export class Orchestrator extends ConversationStore {
     // not read reliably here, so it takes no requests at all.
     if (session.readOnly && !(context?.mode === 'ask' && session.readOnly.canUnlock))
       return { ok: false, message: session.readOnly.reason };
-    if (!this.conversation) {
+    if (!variation && !this.conversation) {
       await this.loadConversations();
       // Checked again: a request or a clear may have started while the list was loading.
       if (delegation && this.runs.size) return idle;
       if (this.clearing) return clearing;
       if (this.compacting) return compacting;
     }
-    const conv = this.conversation!;
+    // A variation's request (#5176) goes in its own conversation, which is not the open one.
+    const conv = variation?.conv ?? this.conversation!;
+    /** The conversation it is sent in is still where it goes: the open one, or a variation's, not deleted since. */
+    const here = () => (variation ? !this.goneNow(conv.id) && this.opening === opening : this.conversation === conv);
     if (conversationId !== undefined && conv.id !== conversationId)
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
     if (this.runIn(conv.id, false)) return working;
+    // A variation whose request Try variations is still sending is that request's to start (#5176).
+    if (!variation && this.variationsSending.has(conv.id)) return working;
     // A collaborator's request is an edit of the page, the selection or the whole site it sent, or a question about the
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.
@@ -882,7 +912,7 @@ export class Orchestrator extends ConversationStore {
           ok: false,
           message: `${context.component.name || 'That component'} is no longer in the site. Choose what to change, then send again.`
         };
-      if (code && (this.conversation !== conv || this.deps.session() !== session))
+      if (code && (!here() || this.deps.session() !== session))
         return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
       if (context.selection && (context.selection.owner.kind !== 'component' || context.selection.owner.id !== def.id))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
@@ -1177,7 +1207,7 @@ export class Orchestrator extends ConversationStore {
     if (this.compacting) return compacting;
     if (this.generation !== generation)
       return { ok: false, message: 'The AI was stopped, so your message was not sent. It is still in the message box.' };
-    if (this.deps.session() !== session || this.opening !== opening || this.conversation !== conv)
+    if (this.deps.session() !== session || this.opening !== opening || !here())
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
     if (this.runIn(conv.id) || conv.messages.length !== turns) return working;
     if (delegation && this.runs.size) return idle;
@@ -1202,7 +1232,19 @@ export class Orchestrator extends ConversationStore {
     const elsewhere = !!session.branchNow && session.branchNow() !== conv.id && this.goingBeside(conv.id);
     // A collaborator's question is about the preview they see, whichever conversation the host has open.
     const asIs = !!delegation && mode === 'ask';
-    if (session.branchNow && session.branchNow() !== conv.id && !elsewhere && !asIs) {
+    // An edit of a conversation whose design is not on the site works on a draft of that design (#5176), never the
+    // site: a variation's always, and the author's own in a conversation with a design of its own, opened to be read
+    // while the site holds another's, whether or not another request is going. Anything a draft can't hold (a
+    // component's design, a post, a layout) has its design put on the site as it did, and so does a request with a
+    // selection: what is selected on the canvas belongs to the design the site shows.
+    const draft =
+      !!this.deps.variation &&
+      mode === 'edit' &&
+      !delegation &&
+      draftable(context) &&
+      (!!variation || (!!session.branchNow && session.branchNow() !== conv.id && !!session.branchHead?.(conv.id) && !context.selection));
+    if (variation && !draft) return { ok: false, message: 'That request can’t be tried as a variation.' };
+    if (session.branchNow && session.branchNow() !== conv.id && !elsewhere && !asIs && !draft) {
       const unloaded = await this.designFor(conv, session, !!delegation, context?.mode === 'ask');
       if (unloaded) return { ok: false, message: unloaded };
       handBack = (r) => {
@@ -1224,13 +1266,48 @@ export class Orchestrator extends ConversationStore {
         });
     }
     // Where its steps reach the project and its preview, bound now (#5167): never whichever project is open at a step.
-    const host = this.hostFor(session);
+    // A draft's (#5176) is a draft of its conversation's design, with its own preview, let go of once the request ends.
+    let host: RunHost | null;
+    let dispose: (() => Promise<void>) | undefined;
+    if (draft) {
+      const made = await this.deps.variation!(session, conv.id).catch((e: unknown) => ({
+        error: e instanceof Error ? e.message : String(e)
+      }));
+      if ('error' in made) return { ok: false, message: made.error };
+      host = made.host;
+      // Let go of once, however many ways the request ends (cancelled waiting, its end, a refusal now).
+      let disposing: Promise<void> | null = null;
+      dispose = () => (disposing ??= made.dispose());
+      // Checked again once it is made: the project, the conversation or a stop may have moved on meanwhile.
+      const moved = this.closing
+        ? 'The project is closing.'
+        : this.clearing
+          ? clearing.message
+          : this.compacting
+            ? compacting.message
+            : this.generation !== generation
+              ? 'The AI was stopped, so your message was not sent. It is still in the message box.'
+              : this.deps.session() !== session || this.opening !== opening || !here()
+                ? 'That conversation is no longer open, so your message was not sent. It is still in the message box.'
+                : this.runIn(conv.id) || conv.messages.length !== turns
+                  ? working.message
+                  : null;
+      // A page asked about is one the draft has: its conversation's design may have none by that ID.
+      const missing =
+        !moved && context.scope === 'page' && !Object.hasOwn(host.session.state.pages, context.pageId)
+          ? `${context.pageTitle || 'That page'} isn’t in this conversation’s design. Choose a page it has, then send again.`
+          : null;
+      if (moved || missing) {
+        await dispose().catch(() => undefined);
+        return { ok: false, message: (moved ?? missing)! };
+      }
+    } else host = this.hostFor(session);
     if (!host)
       return handBack({ ok: false, message: 'The project changed, so your message was not sent. It is still in the message box.' });
     // Checked in the same moment the request is installed: a design put on the site since it was sent (another's
     // opened, or an Undo across a switch) is not what an edit, or a collaborator's question about their preview, was
     // written for. The author's question is about the site as it is.
-    if ((mode === 'edit' || delegation) && session.checkouts !== designs)
+    if (!draft && (mode === 'edit' || delegation) && session.checkouts !== designs)
       return handBack({
         ok: false,
         message: 'The site’s design changed while your message was being sent, so it was not sent: check it still fits, then send it again.'
@@ -1240,7 +1317,7 @@ export class Orchestrator extends ConversationStore {
     const refusal = delegation?.accept(runId);
     if (refusal) return handBack({ ok: false, message: refusal });
     // Sent in, it is the conversation whose design the site holds, whichever was shown as the project opened.
-    if (!elsewhere && !asIs) this.knownOwner(conv);
+    if (!elsewhere && !asIs && !draft) this.knownOwner(conv);
     conv.messages.push(userMsg, assistant);
     if (!titled && text.trim()) conv.title = autoTitle(plainMentions(text));
     const transcript: RunTranscript = {
@@ -1279,7 +1356,9 @@ export class Orchestrator extends ConversationStore {
       message: assistant,
       conversationId: conv.id,
       designs,
-      ...(elsewhere ? { designLater: true } : {}),
+      ...(elsewhere && !draft ? { designLater: true } : {}),
+      // A draft's is checked as it starts against the draft, as one that waited its turn is against the site.
+      ...(draft ? { target: 'draft' as const, dispose, waited: true } : {}),
       reached: false,
       recipient: bound,
       routed,
@@ -1294,7 +1373,7 @@ export class Orchestrator extends ConversationStore {
       finish: () => ended()
     };
     // What an edit is limited to, as the project is now: one that waits its turn checks it again as it starts.
-    const authority = mode === 'edit' ? requestAuthority(stored, session.state) : null;
+    const authority = mode === 'edit' ? requestAuthority(stored, host.session.state) : null;
     if (authority?.kind === 'selection') active.selected = { part: !!authority.part };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.runs.set(runId, active);
@@ -1319,6 +1398,210 @@ export class Orchestrator extends ConversationStore {
     this.pump();
     if (!active.dispatched) active.waited = true;
     return { ok: true, runId };
+  }
+
+  /**
+   * Try variations (#5176): `count` variations (two or three) of request `text`, sent with `context` from the open
+   * conversation `conversationId`, each tried in a conversation of its own, on a draft of the design that conversation
+   * has now, while the site stays as it is. The request and a reply saying where the variations are join the
+   * conversation it was asked in, whose design they start from (variationSeed, held until each is forked from it);
+   * each variation is a fork of that reply, sent its own way to take the request (variationAsk) and admitted as any
+   * request is, so hosted ones go at once, up to the variations' share at a time, and this computer's model takes them
+   * one by one (run-scheduler). Resolves with the conversation the request was asked in as it is now, and each
+   * variation's conversation and request; a variation that could not be sent is said in `message`.
+   */
+  async tryVariations(
+    text: unknown,
+    context: ChatContext,
+    count: unknown,
+    conversationId?: string,
+    recipient?: unknown
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    conversation?: Conversation;
+    variations?: Array<{ conversationId: string; runId?: string }>;
+  }> {
+    const opening = this.opening;
+    const generation = this.generation;
+    const clears = this.clears;
+    if (this.switchingNow) await this.switched();
+    const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    if (count !== 2 && count !== 3) return unreadable;
+    if (typeof text !== 'string' || !context || typeof context !== 'object' || Array.isArray(context)) return unreadable;
+    if (!text.trim()) return { ok: false, message: 'Say what to try first, then choose Try variations.' };
+    const session = this.deps.session();
+    if (!session) return { ok: false, message: 'Open a project first.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    if (this.closing) return { ok: false, message: 'The project is closing.' };
+    if (!this.deps.variation || !session.variationSeed || !session.branchNow)
+      return { ok: false, message: 'Variations can’t be tried in this project.' };
+    if (!draftable(context))
+      return {
+        ok: false,
+        message: 'Variations are tried on a page, an element of it or the whole site. Choose one of those, then try again.'
+      };
+    // Each variation's run reads its pictures from its own conversation: a message's screenshots and pins stay with it.
+    if (context.screenshots?.length || context.pins?.length)
+      return { ok: false, message: 'Variations can’t be tried with screenshots or comment pins attached. Remove them, then try again.' };
+    if (!this.conversation) await this.loadConversations();
+    const parent = this.conversation;
+    const notOpen = {
+      ok: false as const,
+      message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.'
+    };
+    const working = { ok: false as const, message: 'The AI is already working on a request in this conversation.' };
+    const moved = (): { ok: false; message: string } | null =>
+      this.closing
+        ? { ok: false, message: 'The project is closing.' }
+        : this.clearing
+          ? { ok: false, message: 'The conversation history is being cleared. Send your message again in a moment.' }
+          : this.compacting
+            ? { ok: false, message: 'The conversation is being compacted. Send your message again in a moment.' }
+            : this.generation !== generation
+              ? { ok: false, message: 'The AI was stopped, so your message was not sent. It is still in the message box.' }
+              : this.deps.session() !== session || this.opening !== opening || this.conversation !== parent
+                ? notOpen
+                : parent && this.runIn(parent.id)
+                  ? working
+                  : null;
+    if (!parent || (conversationId !== undefined && parent.id !== conversationId)) return notOpen;
+    const before = moved();
+    if (before) return before;
+    // Its design: on the site, or its own while another's request holds the site. A conversation with neither (one
+    // nothing was sent in yet) takes the site as it is first, as a request sent in it would.
+    if (session.branchNow() !== parent.id && !session.branchHead?.(parent.id)) {
+      if (this.goingBeside(parent.id))
+        return {
+          ok: false,
+          message:
+            'The AI is still working in another conversation, which holds the site, and this one has no design of its own yet. Try variations again once it finishes.'
+        };
+      const unloaded = await this.designFor(parent, session);
+      if (unloaded) return { ok: false, message: unloaded };
+      const after = moved();
+      if (after) return after;
+    }
+    // What is selected on the canvas is part of the design the site shows: another conversation's, when this one's is
+    // its own branch. Its variations would change whatever has that ID in their design.
+    if (context.selection && session.branchNow() !== parent.id)
+      return {
+        ok: false,
+        message:
+          'What is selected belongs to the design on the site, not this conversation’s. Try variations of the page or the whole site.'
+      };
+    const runId = newId('run');
+    let seed: ForkStart;
+    try {
+      seed = await session.variationSeed(parent.id, runId);
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+    const late = moved();
+    if (late) {
+      await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
+      return late;
+    }
+    const titled = parent.named || parent.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
+    const time = new Date().toISOString();
+    const asked: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time, context: structuredClone(context) };
+    const said = variationsReply(count);
+    const reply: ChatMessage = {
+      id: newId('m'),
+      role: 'assistant',
+      text: '',
+      time,
+      runId,
+      result: { status: 'completed', summary: said, changes: [], validation: [], canUndo: false }
+    };
+    parent.messages.push(asked, reply);
+    if (!titled) parent.title = autoTitle(plainMentions(text));
+    const transcript: RunTranscript = {
+      opening,
+      session,
+      dir: session.local('sessions', 'chat'),
+      conv: parent,
+      deleted: this.deleted,
+      names: this.names
+    };
+    /** Whether the fan-out still goes on: never into a history cleared, a project closed or a Stop asked for since. */
+    const going = () =>
+      this.clears === clears &&
+      !this.clearing &&
+      !this.closing &&
+      this.generation === generation &&
+      this.opening === opening &&
+      this.deps.session() === session;
+    // Saved with the reply each variation is forked from before any is: a fork made once another conversation is
+    // opened reads it from its file.
+    await this.queueSave(transcript);
+    const children: Conversation[] = [];
+    let failed: string | null = null;
+    try {
+      for (let k = 1; k <= count; k++) {
+        if (!going()) throw new Error('the project changed.');
+        const made = await this.forkConversation(
+          parent.id,
+          { throughMessageId: reply.id, title: variationTitle(k, plainMentions(text)) },
+          () => this.opening === opening,
+          seed
+        );
+        // Its design is its branch's, kept in the project's History: the conversation's file names none. Being tried
+        // from now, it opens to be read until its request is admitted, or turned away (draftingIn).
+        const { designState: _designState, ...conv } = made;
+        this.variationsSending.set(conv.id, conv);
+        children.push(conv);
+      }
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (children.length) session.unpinDesign?.(seed);
+      else await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
+    }
+    const variations: Array<{ conversationId: string; runId?: string }> = [];
+    const unsent: string[] = [];
+    try {
+      for (const [i, conv] of children.entries()) {
+        // A Stop asked for during the fan-out stops the variations not sent yet too.
+        const r = !going()
+          ? { ok: false, message: 'The AI was stopped, so it was not sent.', runId: undefined }
+          : await this.send(variationAsk(i + 1, children.length), structuredClone(context), undefined, recipient, undefined, {
+              conv
+            }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e), runId: undefined }));
+        this.variationsSending.delete(conv.id);
+        variations.push({ conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
+        if (!r.ok) unsent.push(`“${conv.title}” wasn’t started: ${r.message ?? 'it could not be sent.'}`);
+      }
+    } finally {
+      for (const conv of children) this.variationsSending.delete(conv.id);
+    }
+    // The reply says what was tried: each variation whose request started.
+    const started = variations.filter((v) => v.runId).length;
+    if (!started)
+      reply.result = {
+        status: 'failed',
+        summary: children.length
+          ? `No variation could be started. ${unsent.join(' ')}`
+          : `The variations could not be made: ${failed ?? 'the project changed.'}`,
+        changes: [],
+        validation: [],
+        canUndo: false
+      };
+    else if (started < count) reply.result = { ...reply.result!, summary: variationsReply(started) };
+    // A history cleared meanwhile took the conversation with it: saved now, it would come back.
+    if (reply.result!.summary !== said && this.clears === clears && !this.clearing) await this.queueSave(transcript);
+    const message = [
+      failed && children.length ? `Only ${children.length} of ${count} variations could be made: ${failed}` : null,
+      ...unsent
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return {
+      ok: started > 0,
+      ...(message || !started ? { message: message || reply.result!.summary } : {}),
+      conversation: structuredClone(parent),
+      variations
+    };
   }
 
   /**
@@ -1370,10 +1653,14 @@ export class Orchestrator extends ConversationStore {
           // The design state the turn left (#5168), for a fork from it later: one its commit recorded is kept. Queued
           // before the project's next change can be, so it is the project as the turn left it, and recorded before
           // the transcript that ends with the turn is saved, so a reply on disk always has its state.
+          // A variation's (#5176) recorded its state as its draft was kept, if it was: the site's is not its own.
           const noted =
-            active.transcript.opening === this.opening
+            active.transcript.opening === this.opening && active.target !== 'draft'
               ? active.transcript.session.noteTurnState?.(runId, active.transcript.conv.id).catch(() => undefined)
               : undefined;
+          // Its draft, and the pages prepared of it, go now it has kept its changes or rolled them back: started at once,
+          // waited for before the request is said to have ended (finally, below).
+          void active.dispose?.().catch(() => undefined);
           // Only this run's own entry goes: the registry never loses another request's.
           if (this.runs.get(runId) === active) this.runs.delete(runId);
           // A thread that gained a turn while another was open has something new to read there (#5169), until opened.
@@ -1389,6 +1676,9 @@ export class Orchestrator extends ConversationStore {
           this.pump();
           await saved;
         } finally {
+          // However the end went (one of its steps threw), a variation's draft and isolated pages are gone before Stop,
+          // or anything else waiting on the request, hears it has ended.
+          await active.dispose?.().catch(() => undefined);
           active.finish?.();
         }
       });
@@ -1401,7 +1691,9 @@ export class Orchestrator extends ConversationStore {
     this.generation++;
     this.holding++;
     try {
-      for (const run of [...this.runs.values()]) if (!session || run.host.session === session) this.halt(run);
+      // A variation's request works on a draft of `session`'s project (#5176): it is that project's too.
+      for (const run of [...this.runs.values()])
+        if (!session || run.host.session === session || run.transcript.session === session) this.halt(run);
     } finally {
       this.holding--;
     }
@@ -1877,7 +2169,8 @@ export class Orchestrator extends ConversationStore {
         changes: extra.changes ?? [],
         validation: checks.map((c) => c.text),
         ...(checks.length ? { checks } : {}),
-        canUndo: !!extra.canUndo,
+        // A variation's change is its branch's (#5176): kept as one, never a step of the site's History to Undo.
+        canUndo: !!extra.canUndo && run.target !== 'draft',
         ...(versionsSaved.length ? { versionsSaved } : {}),
         error: extra.error,
         usage: extra.usage,
@@ -1996,7 +2289,8 @@ export class Orchestrator extends ConversationStore {
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
     // One that waited its turn (#5169), or was sent while another conversation's request held the site, starts on its
     // own conversation's design (#5170), put there now if the site holds another's.
-    const away = ask || ctl.carried || !(run.waited || run.designLater) ? null : await this.designAtStart(run, session);
+    const away =
+      ask || ctl.carried || run.target === 'draft' || !(run.waited || run.designLater) ? null : await this.designAtStart(run, session);
     // Stopped while it was put there: the design stays, a step Undo takes back, and the request ends here.
     if (signal.aborted) {
       await endBeforeWork('cancelled', 'Stopped.');
@@ -2497,8 +2791,9 @@ export class Orchestrator extends ConversationStore {
       // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
       // a request that changed notes keeps nothing of it: it is rolled back.
       // So is Make it my own (#3478): its design is kept only as the request it was checked for.
+      // So is a variation's (#5176): stopped while its draft waits to be kept, its branch keeps the design it had.
       const stillWanted =
-        reviewQueued || versionsQueued.size || stepped || noteStage.changes().length || rebuild
+        reviewQueued || versionsQueued.size || stepped || noteStage.changes().length || rebuild || run.target === 'draft'
           ? () => !run.abort.signal.aborted
           : undefined;
       if (!versions.length || !session.completeRunWithVersions)
@@ -2697,81 +2992,83 @@ export class Orchestrator extends ConversationStore {
     const webPageAsked = !!webPages && asksAboutLivePage(masked);
     /** The run's tools with each tool group open as `open` says. */
     const buildTools = (open: (g: ToolGroup) => boolean): RunTools =>
-      contentModeRun(
-        withLibraryTools(
-          withBriefTool({
-            ...(stopAsked ? { stopAsked } : {}),
-            ...(webPageAsked ? { webPageAsked } : {}),
-            ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
-            ...toolsForRun({
-              // A small model is offered the preview and History controls only when the request asks for them (#3863).
-              editor: delegation ? editor : { ...editor, asked: { preview: open('preview'), history: open('undo_redo') } },
-              state: session.state,
-              selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
-              // Layers selected together are each named by their ID (#2064).
-              group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
-              // A part of a placement (as the run's authority reads it) never changes its component's design.
-              ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
-              widened: authority.kind === 'site' ? selected : null,
-              capabilities: toolCaps,
-              codeEnabled,
-              // Contract edits are visual changes to managed components: offered whenever the run may change a component's
-              // design (the whole site, a component edited everywhere, or a selection inside one), with or without
-              // Developer mode.
-              definitionOps: canEditContracts(authority),
-              definition: definitionRun,
-              // Until the user lets the run change more: a small model edits the design with its definition tools.
-              definitionTarget: definitionTarget(authority),
-              ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
-              // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
-              ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
-              ...(svelteAsked ? { svelteRequest: true } : {}),
-              ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
-                ? { collectionRequest: true }
-                : {}),
-              ...(open('data_sources') ? { sourceRequest: true } : {}),
-              ...(open('remove_source') ? { sourceRemoval: true } : {}),
-              ...(open('performance') ? { performanceRequest: true } : {}),
-              ...(open('find_replace') ? { contentRequest: true } : {}),
-              ...(open('section_blocks') ? { blockRequest: true } : {}),
-              // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
-              ...(open('shop') ? { shopRequest: true } : {}),
-              ...(endpointHost ? { endpoints: true } : {}),
-              ...(open('api_endpoints') ? { endpointRequest: true } : {}),
-              ...(shopifyHost ? { shopify: true } : {}),
-              ...(open('shop') ? { shopifyRequest: true } : {}),
-              ...(delegation ? { delegated: true } : {}),
-              ...(open('open_page') ? { pageRequest: true } : {}),
-              ...(open('editor_views') ? { openRequest: true } : {}),
-              ...(open('import_posts') ? { importRequest: true } : {}),
-              ...(session.readOnly ? { readOnly: true } : {}),
-              ...(open('save_version') ? { versionRequest: true } : {}),
-              ...(open('versions') ? { versionReadRequest: true } : {}),
-              // Only while it may change the whole site.
-              ...(open('restore_version') && authority.kind === 'site' ? { restoreRequest: true } : {}),
-              ...(open('review_editions') ? { reviewRequest: true } : {}),
-              ...(open('capture_review_edition') ? { captureRequest: true } : {}),
-              ...(open('download') ? { downloadRequest: true } : {}),
-              ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
-              ...(describer ? { describer } : {}),
-              ...(codeWriter ? { codeWriter } : {}),
-              ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
-              attachedImages: !!userMsg.images?.length,
-              attachedFiles: attachedFiles.size > 0,
-              ...(webPages?.named() ? { webPages: true } : {}),
-              ask,
-              focused: onlyFocused,
-              page:
-                authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId)
-                  ? { route: session.state.pages[authority.pageId].route }
-                  : null,
-              entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
-              layout: authority.kind === 'template' ? { owner: authority.owner } : null
-            })
-          }),
-          open
-        ),
-        session.state
+      (run.target === 'draft' ? draftTools : (t: RunTools) => t)(
+        contentModeRun(
+          withLibraryTools(
+            withBriefTool({
+              ...(stopAsked ? { stopAsked } : {}),
+              ...(webPageAsked ? { webPageAsked } : {}),
+              ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
+              ...toolsForRun({
+                // A small model is offered the preview and History controls only when the request asks for them (#3863).
+                editor: delegation ? editor : { ...editor, asked: { preview: open('preview'), history: open('undo_redo') } },
+                state: session.state,
+                selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
+                // Layers selected together are each named by their ID (#2064).
+                group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
+                // A part of a placement (as the run's authority reads it) never changes its component's design.
+                ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
+                widened: authority.kind === 'site' ? selected : null,
+                capabilities: toolCaps,
+                codeEnabled,
+                // Contract edits are visual changes to managed components: offered whenever the run may change a component's
+                // design (the whole site, a component edited everywhere, or a selection inside one), with or without
+                // Developer mode.
+                definitionOps: canEditContracts(authority),
+                definition: definitionRun,
+                // Until the user lets the run change more: a small model edits the design with its definition tools.
+                definitionTarget: definitionTarget(authority),
+                ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
+                // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
+                ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
+                ...(svelteAsked ? { svelteRequest: true } : {}),
+                ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
+                  ? { collectionRequest: true }
+                  : {}),
+                ...(open('data_sources') ? { sourceRequest: true } : {}),
+                ...(open('remove_source') ? { sourceRemoval: true } : {}),
+                ...(open('performance') ? { performanceRequest: true } : {}),
+                ...(open('find_replace') ? { contentRequest: true } : {}),
+                ...(open('section_blocks') ? { blockRequest: true } : {}),
+                // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
+                ...(open('shop') ? { shopRequest: true } : {}),
+                ...(endpointHost ? { endpoints: true } : {}),
+                ...(open('api_endpoints') ? { endpointRequest: true } : {}),
+                ...(shopifyHost ? { shopify: true } : {}),
+                ...(open('shop') ? { shopifyRequest: true } : {}),
+                ...(delegation ? { delegated: true } : {}),
+                ...(open('open_page') ? { pageRequest: true } : {}),
+                ...(open('editor_views') ? { openRequest: true } : {}),
+                ...(open('import_posts') ? { importRequest: true } : {}),
+                ...(session.readOnly ? { readOnly: true } : {}),
+                ...(open('save_version') ? { versionRequest: true } : {}),
+                ...(open('versions') ? { versionReadRequest: true } : {}),
+                // Only while it may change the whole site.
+                ...(open('restore_version') && authority.kind === 'site' ? { restoreRequest: true } : {}),
+                ...(open('review_editions') ? { reviewRequest: true } : {}),
+                ...(open('capture_review_edition') ? { captureRequest: true } : {}),
+                ...(open('download') ? { downloadRequest: true } : {}),
+                ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
+                ...(describer ? { describer } : {}),
+                ...(codeWriter ? { codeWriter } : {}),
+                ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
+                attachedImages: !!userMsg.images?.length,
+                attachedFiles: attachedFiles.size > 0,
+                ...(webPages?.named() ? { webPages: true } : {}),
+                ask,
+                focused: onlyFocused,
+                page:
+                  authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId)
+                    ? { route: session.state.pages[authority.pageId].route }
+                    : null,
+                entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
+                layout: authority.kind === 'template' ? { owner: authority.owner } : null
+              })
+            }),
+            open
+          ),
+          session.state
+        )
       );
     /**
      * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group

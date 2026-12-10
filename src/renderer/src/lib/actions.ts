@@ -36,7 +36,8 @@ import {
   type Modal,
   type PostTextAt,
   type RemoteAiPin,
-  type State
+  type State,
+  variationsKey
 } from '../store';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
@@ -129,6 +130,7 @@ import {
   aiChatOffered,
   aiChatUnavailable,
   aiHandoffOffered,
+  editWithAiOffered,
   guestAiWaits,
   isRemoteShell,
   seoViewOffered,
@@ -2183,7 +2185,9 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
           selection: ref,
           ...(keep ? { layerSet: s.layerSet } : {}),
           chatMode: 'edit',
-          chatContextEnabled: { page: true, scope: 'selection' }
+          chatContextEnabled: { page: true, scope: 'selection' },
+          // An ordinary Edit with AI sends one request (Try variations… asks again for variations, #5176).
+          chatVariations: null
         }
       : {})
   });
@@ -2198,6 +2202,23 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
       )?.focus(),
     50
   );
+}
+
+/**
+ * Whether Try variations… (#5176) is offered on element `ref`: the author's own AI, in a project they can change, on
+ * an element of a page or of the shared header or footer (never a component's design, which variations don't try).
+ */
+export const variationsOfferedOn = (s: State, ref: ElementRef): boolean =>
+  editWithAiOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly && (ref.owner.kind === 'page' || ref.owner.kind === 'shell');
+
+/**
+ * Try variations… on element `ref` (#5176): Edit with AI on it (askAiAbout), the message the author then writes tried
+ * as variations, each in a conversation of its own.
+ */
+export function tryVariationsOn(ref: ElementRef, together = false) {
+  askAiAbout(ref, together);
+  const s = getState();
+  if (s.aiOpen && variationsOfferedOn(s, ref)) setState({ chatVariations: variationsKey(s) });
 }
 
 /**

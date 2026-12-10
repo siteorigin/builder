@@ -734,6 +734,12 @@ export interface State {
    * own copy of the list (Design Variations, its toggle in the chat) reads it again as it moves.
    */
   conversationsEdited: number;
+  /**
+   * The composer's message is tried as variations (#5176) when sent, as a selection's Try variations… asks: each in a
+   * conversation of its own, tried on drafts of the open one's design. Asked in one conversation of one opening of the
+   * project (variationsKey), and only there (variationsArmed): another conversation, or project, sends as usual.
+   */
+  chatVariations: string | null;
   componentPreview: {
     opening: string;
     id: string;
@@ -1307,6 +1313,7 @@ const live = create<State>((set) => ({
   assetsExpanded: null,
   designVariations: null,
   conversationsEdited: 0,
+  chatVariations: null,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -4657,7 +4664,8 @@ export function noteUnread(list: readonly { id: string; unread?: true }[]) {
  * (#5169) holds nothing, and is shown only in its own thread (shownRun).
  */
 export function projectRuns(runs: Record<string, RunState>): RunFields {
-  const all = Object.values(runs).filter((r) => r.status !== 'queued');
+  // A variation's request (#5176) works on its own draft: it holds nothing, and shows only in its own thread too.
+  const all = Object.values(runs).filter((r) => r.status !== 'queued' && r.target !== 'draft');
   const run = all.find((r) => r.mode !== 'ask') ?? all[0];
   if (!run)
     return {
@@ -4689,7 +4697,8 @@ export function projectRuns(runs: Record<string, RunState>): RunFields {
 function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing'> & Partial<RunFields>): Record<string, RunState> {
   const id = s.activeRunId;
   // None holding the app: only requests waiting their turn (#5169), which the run fields never show, may be tracked.
-  if (!id || !s.runStatus) return Object.fromEntries(Object.entries(s.aiRuns ?? {}).filter(([, r]) => r.status === 'queued'));
+  if (!id || !s.runStatus)
+    return Object.fromEntries(Object.entries(s.aiRuns ?? {}).filter(([, r]) => r.status === 'queued' || r.target === 'draft'));
   return {
     ...s.aiRuns,
     [id]: {
@@ -4704,6 +4713,14 @@ function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing
 }
 
 /** Request `runId` as `s` tracks it, going or waiting its turn (#5169), or null when it tracks none by that ID. */
+/** Where the composer was asked to try its message as variations (#5176): this opening of the project, this conversation. */
+export const variationsKey = (s: Pick<State, 'snapshot' | 'conversation'>): string | null =>
+  s.snapshot?.workspaceKey && s.conversation ? `${s.snapshot.workspaceKey}\n${s.conversation.id}` : null;
+
+/** Whether the composer's message is tried as variations (#5176): asked in the conversation open now, in this opening. */
+export const variationsArmed = (s: Pick<State, 'snapshot' | 'conversation' | 'chatVariations'>): boolean =>
+  s.chatVariations !== null && s.chatVariations === variationsKey(s);
+
 export const trackedRun = (s: Parameters<typeof trackedRuns>[0], runId: string): RunState | null => {
   const runs = trackedRuns(s);
   return Object.hasOwn(runs, runId) ? runs[runId] : null;
@@ -4754,8 +4771,10 @@ export function applyAiEvent(e: AiEvent) {
     // A question never changes the site, so edits typed while it runs are not held or checked against it. Nor does an
     // edit waiting its turn (#5169), or one cancelled before it started: neither ever held the project.
     const ask = e.mode === 'ask';
+    // Nor does a variation's (#5176), which edits a draft of its own.
+    const draft = e.target === 'draft' || was?.target === 'draft';
     const neverStarted = e.status === 'queued' || (terminal && was?.status === 'queued');
-    if (!ask && !neverStarted) aiEpoch++;
+    if (!ask && !draft && !neverStarted) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || was?.conversationId === '';
     // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
@@ -4776,22 +4795,24 @@ export function applyAiEvent(e: AiEvent) {
         conversationId: detached ? '' : e.conversationId,
         ...(!ask && e.status === 'awaiting-input' && e.saveable ? { saveable: true } : {}),
         ...(!ask && e.capturing ? { capturing: true } : {}),
-        ...(e.status === 'queued' && typeof e.position === 'number' ? { position: e.position } : {})
+        ...(e.status === 'queued' && typeof e.position === 'number' ? { position: e.position } : {}),
+        ...(draft ? { target: 'draft' as const } : {})
       };
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended,
     // and no other request that may change the site is going.
     const ended =
       terminal &&
       !ask &&
+      !draft &&
       !neverStarted &&
-      !Object.values(runs).some((r) => r.mode !== 'ask' && r.status !== 'queued') &&
+      !Object.values(runs).some((r) => r.mode !== 'ask' && r.status !== 'queued' && r.target !== 'draft') &&
       s.heldEdits.some((h) => h.waitsForEnd)
         ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) }
         : {};
     setState({
       ...projectRuns(runs),
       ...(terminal
-        ? { ...ended, ...unread, ...(ask || detached || neverStarted ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
+        ? { ...ended, ...unread, ...(ask || draft || detached || neverStarted ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
         : stopped !== s.chatQueue
           ? { chatQueue: stopped }
           : {})
@@ -4930,7 +4951,7 @@ export async function showConversation(
         ...fresh.map((r) => [r.runId, r] as const)
       ]);
       // An edit still waiting its turn (#5169) has not touched the project: no edit typed meanwhile is checked against it.
-      if (fresh.some((r) => r.mode !== 'ask' && r.status !== 'queued')) aiEpoch++;
+      if (fresh.some((r) => r.mode !== 'ask' && r.status !== 'queued' && r.target !== 'draft')) aiEpoch++;
       const same = Object.keys(next).length === Object.keys(runs).length && fresh.every((r) => sameRun(runs[r.runId], r));
       if (!same) status = projectRuns(next);
       for (const runId of Object.keys(runs)) {
@@ -4954,7 +4975,8 @@ const sameRun = (a: RunState | undefined, b: RunState) =>
   a.mode === b.mode &&
   a.conversationId === b.conversationId &&
   !!a.saveable === !!b.saveable &&
-  !!a.capturing === !!b.capturing;
+  !!a.capturing === !!b.capturing &&
+  a.target === b.target;
 
 /** Moves between conversations, counted: only the latest one asked for shows its conversation. */
 let navigation = 0;

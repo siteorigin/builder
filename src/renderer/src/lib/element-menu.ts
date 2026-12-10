@@ -16,6 +16,8 @@ export interface ElementMenuParts {
   /** Pin a note… (#4041), where a note left now would be pinned to this element (lib/notes notePinPage). */
   pin?: MenuItem[];
   ask: MenuItem;
+  /** Try variations… (#5176), where it is offered on this element (actions variationsOfferedOn). */
+  variations?: MenuItem[];
   /** Copy style and Paste style. */
   style: MenuItem[];
   /** Copy and Paste, moves, wraps, Duplicate, components and Delete, with their separators. */
@@ -38,7 +40,7 @@ export function elementMenu(offer: { ai: boolean; structure: boolean }, p: Eleme
     ...p.selectParent,
     p.inspect,
     ...(p.pin ?? []),
-    ...(offer.ai ? [p.ask] : []),
+    ...(offer.ai ? [p.ask, ...(p.variations ?? [])] : []),
     ...(offer.structure ? [...(p.style.length ? [{ separator: true }, ...p.style] : []), ...p.structure] : []),
     ...p.lock
   ];

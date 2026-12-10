@@ -17,6 +17,7 @@ import {
   Library,
   PanelRight,
   Pencil,
+  Shuffle,
   Sparkles,
   Trash2,
   Unlink
@@ -43,7 +44,9 @@ import {
   structuralTarget,
   ungroupLayers,
   wrapLayers,
-  inspectElement
+  inspectElement,
+  tryVariationsOn,
+  variationsOfferedOn
 } from '../../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy } from '../../lib/locks';
 import { selectionVisibilityMenu } from '../../lib/visibility-menu';
@@ -246,6 +249,9 @@ export function openCanvasContextMenu(
       inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
       pin: notePinPage(shown, ref) ? [{ label: 'Pin a note…', icon: <MapPin />, onSelect: () => pinNoteOn(ref) }] : [],
       ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
+      variations: variationsOfferedOn(shown, ref)
+        ? [{ label: 'Try variations…', icon: <Shuffle />, onSelect: live(ref, () => tryVariationsOn(ref)) }]
+        : [],
       style: styleItems,
       structure: [
         // A part of a placed section has no place of its own to paste at (nor a Duplicate): only a component's own root, edited everywhere, does.

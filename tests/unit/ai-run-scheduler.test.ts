@@ -4,7 +4,7 @@
  * requests for this computer's model go in the order that keeps the most of its cache.
  */
 import { describe, expect, it } from 'vitest';
-import { laneOf, localOrder, planRuns, resourcesOf, sharedPrefix, type SchedulerRun } from '@agent/run-scheduler';
+import { laneOf, localOrder, MAX_VARIATIONS_AT_ONCE, planRuns, resourcesOf, sharedPrefix, type SchedulerRun } from '@agent/run-scheduler';
 
 let seq = 0;
 const run = (id: string, mode: 'edit' | 'ask', lane: 'local' | 'hosted', started = false, prefix: string[] = []): SchedulerRun => ({
@@ -22,6 +22,14 @@ describe('what a request holds', () => {
     expect(resourcesOf({ mode: 'edit', lane: 'hosted' })).toEqual(['canvas']);
     expect(resourcesOf({ mode: 'ask', lane: 'local' })).toEqual(['local']);
     expect(resourcesOf({ mode: 'edit', lane: 'local' })).toEqual(['canvas', 'local']);
+  });
+
+  it('holds a variation slot, never the project, for an edit of a draft (#5176), and only this computer’s model on it', () => {
+    expect(resourcesOf({ mode: 'edit', lane: 'hosted', target: 'draft' })).toEqual(['variation']);
+    expect(resourcesOf({ mode: 'edit', lane: 'local', target: 'draft' })).toEqual(['local']);
+    expect(resourcesOf({ mode: 'edit', lane: 'hosted', target: 'canvas' })).toEqual(['canvas']);
+    // A question changes nothing, wherever it would go.
+    expect(resourcesOf({ mode: 'ask', lane: 'hosted', target: 'draft' })).toEqual([]);
   });
 
   it('runs a request on this computer’s model for a local server on this computer, or one whose address can’t be read', () => {
@@ -281,5 +289,54 @@ describe('on this computer’s model', () => {
     const plan = planRuns([{ ...x }, y, run('going', 'ask', 'local', true, ['g'])], null, ['gone', 'Y', 'X']);
     expect(plan.waiting.map((w) => w.id)).toEqual(['Y', 'X']);
     expect(plan.batch).toEqual(['Y', 'X']);
+  });
+});
+
+describe('variations on drafts (#5176)', () => {
+  const draft = (id: string, lane: 'local' | 'hosted', started = false, prefix: string[] = []): SchedulerRun => ({
+    ...run(id, 'edit', lane, started, prefix),
+    target: 'draft'
+  });
+
+  it('starts as many hosted variations at once as there are slots, and the next waits for one', () => {
+    expect(MAX_VARIATIONS_AT_ONCE).toBe(3);
+    const plan = planRuns([draft('v1', 'hosted'), draft('v2', 'hosted'), draft('v3', 'hosted'), draft('v4', 'hosted')], null);
+    expect(plan.start).toEqual(['v1', 'v2', 'v3']);
+    expect(plan.waiting).toEqual([{ id: 'v4', position: 1 }]);
+  });
+
+  it('counts the slots variations going hold, from every fan-out', () => {
+    const plan = planRuns([draft('a', 'hosted', true), draft('b', 'hosted', true), draft('c', 'hosted'), draft('d', 'hosted')], null);
+    expect(plan.start).toEqual(['c']);
+    expect(plan.waiting.map((w) => w.id)).toEqual(['d']);
+  });
+
+  it('leaves the live project free: an edit of the canvas and a question start beside variations going', () => {
+    const plan = planRuns(
+      [
+        draft('a', 'hosted', true),
+        draft('b', 'hosted', true),
+        draft('c', 'hosted', true),
+        run('edit', 'edit', 'hosted'),
+        run('ask', 'ask', 'hosted')
+      ],
+      null
+    );
+    expect(plan.start).toEqual(['edit', 'ask']);
+    // And a variation is never held behind an edit of the canvas going.
+    expect(planRuns([run('edit', 'edit', 'hosted', true), draft('v', 'hosted')], null).start).toEqual(['v']);
+  });
+
+  it('takes this computer’s model one variation at a time, whole, in the order that keeps its cache', () => {
+    // Siblings forked from one conversation share its messages: the next one goes before an unrelated thread sent earlier.
+    const going = draft('v1', 'local', true, ['p', 'q', 'v1']);
+    const other = run('other', 'ask', 'local', false, ['x']);
+    const v2 = draft('v2', 'local', false, ['p', 'q', 'v2']);
+    const plan = planRuns([going, other, v2], null);
+    expect(plan.start).toEqual([]);
+    expect(plan.waiting.map((w) => w.id)).toEqual(['v2', 'other']);
+    // A local variation takes no hosted variation's slot.
+    const mixed = planRuns([draft('l', 'local', true, ['l']), draft('h1', 'hosted'), draft('h2', 'hosted'), draft('h3', 'hosted')], null);
+    expect(mixed.start).toEqual(['h1', 'h2', 'h3']);
   });
 });

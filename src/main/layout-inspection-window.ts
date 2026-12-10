@@ -9,7 +9,7 @@
 import { session as electronSession, type BrowserWindow, type WebContents } from 'electron';
 import { HiddenPageHolder, inHiddenPage } from './hidden-page';
 import { measureLayoutPage } from './layout-inspection-page';
-import { inspectLayoutPage, type LayoutDeps, type LayoutLoad, type LayoutRequest } from './layout-inspection';
+import { inspectLayoutPage, type InspectTarget, type LayoutDeps, type LayoutLoad, type LayoutRequest } from './layout-inspection';
 import { MEASURE_AT_ONCE } from '@agent/preview-check';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { newSessionId } from '@shared/bridge';
@@ -36,9 +36,10 @@ export interface LayoutInspector {
    * Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. `admitted`, for
    * the first load, once its window shows its empty page and just before the frame is given the page: undefined to go
    * on, or the answer instead (the preview had not caught up), so what the preview published is read as late as the page
-   * is loaded, and where the page is read after it.
+   * is loaded, and where the page is read after it. `target`: the page is a variation's draft's (#5176), measured where
+   * it says against the site it says, never the open project's.
    */
-  inspect(req: LayoutRequest, signal: AbortSignal, admitted?: () => Promise<unknown>): Promise<unknown>;
+  inspect(req: LayoutRequest, signal: AbortSignal, admitted?: () => Promise<unknown>, target?: InspectTarget): Promise<unknown>;
   /** Call off every check under way or waiting, and destroy every window, held ones included. */
   dispose(): void;
 }
@@ -142,12 +143,13 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
     });
 
   return {
-    async inspect(req, signal, admitted) {
+    async inspect(req, signal, admitted, target) {
       const stop = AbortSignal.any([signal, ending.signal]);
       // A check called off part way answers as one, whatever it had measured.
       const report = await inspectLayoutPage(req, {
-        state: opts.state,
+        state: target ? () => target.state() : opts.state,
         preview: opts.preview,
+        ...(target ? { pageUrl: (route: string) => target.pageUrl(route) } : {}),
         scheme: opts.scheme,
         timing: opts.timing,
         // Each load has a lane of its own, given back while the page is given time before a second look, and is made

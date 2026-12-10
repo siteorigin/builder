@@ -4622,6 +4622,68 @@ export class ProjectLifecycle {
     return { ok: true, ...written, pageId: shown, pages };
   }
 
+  /**
+   * A page of a variation's draft (#5176) prepared to be measured, in the opening `opening`, for the preview server
+   * running now: made from the draft's site alone (`state`, never the project's documents), as a branch's page is
+   * (preparedBranchPage), so the page, its components and every stylesheet are the draft's, and nothing of the project or
+   * the canvas changes. Its files go under a key of their own, like a component preview's, and go with the preview
+   * server or the project; release them with releaseComponentPreview once the page is measured.
+   */
+  async prepareDraftPage(
+    state: ProjectState,
+    pageId: string,
+    opening: string
+  ): Promise<{ ok: true; key: string; path: string } | { ok: false; message: string }> {
+    const notRunning = { ok: false as const, message: 'The preview is not running.' };
+    const session = this.openedAs(opening);
+    if (!session) return { ok: false, message: 'That project is no longer open.' };
+    const dev = this.context.dev;
+    if (!dev?.url) return notRunning;
+    // A project another app took over is previewed from a copy once its preview restarts: nothing is written into its
+    // folder meanwhile.
+    if (!this.stage && session.readOnly) return notRunning;
+    const made = generatePagePreview(state, pageId, 'That page isn’t in this variation.');
+    if ('error' in made) return { ok: false, message: made.error };
+    const inlined = await inlinePackFonts(made.files, state, readPackFile);
+    if ('error' in inlined) return { ok: false, message: inlined.error };
+    const stillShown = () =>
+      this.context.session === session && this.context.dev === dev && !!dev.url && this.openedAs(opening) === session;
+    if (!stillShown()) return notRunning;
+    const root = this.stage ?? session.dir;
+    // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
+    if (!this.stage && !(await session.stillOwner())) return notRunning;
+    // Looked at again with nothing awaited before the write starts: from here, stopping the preview waits for the write,
+    // and for its files to go again if they are no longer wanted.
+    if (!stillShown() || (this.stage ?? session.dir) !== root) return notRunning;
+    let done!: () => void;
+    const busy = new Promise<void>((r) => (done = r));
+    this.branchWrites.add(busy);
+    try {
+      let written: { key: string; path: string };
+      try {
+        written = await writeComponentPreview(root, inlined.files);
+      } catch (e) {
+        return { ok: false, message: `The variation’s page could not be prepared: ${(e as Error).message}` };
+      }
+      // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go
+      // with it.
+      if (!stillShown() || (this.stage ?? session.dir) !== root) {
+        await removeComponentPreview(root, written.key).catch(() => undefined);
+        return notRunning;
+      }
+      this.componentPreviews.set(written.key, root);
+      return { ok: true, ...written };
+    } finally {
+      this.branchWrites.delete(busy);
+      done();
+    }
+  }
+
+  /** Whether the isolated preview under `key` is still there to be shown (prepareDraftPage): gone once its server stopped. */
+  hasComponentPreview(key: string): boolean {
+    return this.componentPreviews.has(key);
+  }
+
   /** Remove a prepared component preview's files. */
   async releaseComponentPreview(key: unknown): Promise<void> {
     if (typeof key !== 'string') return;

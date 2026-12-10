@@ -283,6 +283,7 @@ export interface SavedVersionsHost {
   stoppedSwitch: StoppedSwitch | null;
   stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
   conversationKept: (id: string) => Promise<boolean>;
+  headIsDesign: (id: string, docs: ReadonlyMap<string, string>) => Promise<boolean>;
   readonly cloudCopies: CloudCopy[];
   aiTurnReview: (entryId: string, keys?: readonly string[]) => Promise<{ error: string } | AiTurnReviewed>;
   captureAuto: (name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>) => Promise<SavedVersion>;
@@ -2777,6 +2778,19 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       : arrives !== null && (session.history.branches?.[arrives] || arrives === session.branchOwner || arrives === backTo)
         ? arrives
         : null;
+  // A variation kept while the site held another design (#5176) may have moved that conversation's head on from the
+  // design this step gives back (HistoryEntry.switched.kept): taken across, the step would put the older design on the
+  // site as its own, and its head back. Unless its head is that design again.
+  if (crossed && owner && crossed.kept?.includes(owner) && !(await session.headIsDesign(owner, docs)))
+    return {
+      ok: false,
+      revision: session.revision,
+      error: {
+        code: 'CONFLICT',
+        message: `Cannot ${direction} ${what}: that conversation’s design has changed since (a variation of it was kept). Open the conversation to put its design on the site.`,
+        recoverable: false
+      }
+    };
   const handsOver = owner !== undefined && owner !== session.branchOwner;
   // Only through one conversation's changes at a time, a switch between two on its own, and never from under a request.
   const made = new Set(steps.flatMap((e) => (e.branch ? [e.branch] : [])));

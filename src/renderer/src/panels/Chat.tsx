@@ -28,6 +28,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Shuffle,
   Sparkles,
   Square,
   Trash2,
@@ -80,7 +81,8 @@ import {
   stoppedRun,
   toastWithId,
   dismissToast,
-  errorText
+  errorText,
+  variationsArmed
 } from '../store';
 import {
   afterSendMessage,
@@ -382,6 +384,9 @@ export function Chat() {
   const targetSite = useStore((s) => s.chatTargetSite);
   const setAside = useStore((s) => s.chatSetAside);
   const chatMode = useStore((s) => s.chatMode);
+  /** The composer's message goes as Try variations (#5176), as asked from a selection's Try variations…. */
+  const chatVariations = useStore(variationsArmed);
+  const variationsMenu = useMenu();
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
   const askMode = chatMode === 'ask';
   const providers = useStore((s) => s.providers);
@@ -1683,10 +1688,11 @@ export function Chat() {
   const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
   /**
    * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
-   * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
+   * the host's own files never reach, nor a variation's, whose draft never sees the site's Assets (#5176,
+   * Orchestrator.admitAnswerImage). A library image still answers it.
    */
   const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion =>
-    takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+    takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest && runTracked(getState(), q.runId)?.target !== 'draft';
   /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
   const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
     const s = getState();
@@ -2947,7 +2953,12 @@ export function Chat() {
   };
   const sendLock = useRef(false);
   /** `started` hears the request main started for it, with the conversation it was filed in. */
-  type SendOpts = { keepFocus?: boolean; started?: (run: { runId: string; conversationId: string }) => void };
+  type SendOpts = {
+    keepFocus?: boolean;
+    started?: (run: { runId: string; conversationId: string }) => void;
+    /** Tried as that many variations (#5176), each in a conversation of its own, rather than sent here. */
+    variations?: 2 | 3;
+  };
   const send = async (text = draft, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (sendLock.current) return false;
     sendLock.current = true;
@@ -3046,7 +3057,7 @@ export function Chat() {
     }
     // Sent for the model the composer names now: if Settings or the local server would send it elsewhere by the time it
     // runs, nothing is sent and the turn says so.
-    let r: Awaited<ReturnType<typeof api.ai.send>>;
+    let r: Awaited<ReturnType<typeof api.ai.send>> & Partial<Pick<Awaited<ReturnType<typeof api.ai.tryVariations>>, 'conversation'>>;
     // The message is shown once it arrives, wherever the log was; it can arrive before main's answer. A queued one sent by
     // itself leaves the reader where they are.
     if (!opts?.keepFocus) {
@@ -3061,22 +3072,18 @@ export function Chat() {
     sendPicksAhead();
     try {
       // A chat that routes automatically names no one model (#3866): routing chooses where each request goes.
-      r = await api.ai.send(
-        text.trim(),
-        ctx,
-        conversationId,
-        next
-          ? routed
-            ? { provider: next.provider, model: next.id, routed: true as const }
-            : {
-                provider: next.provider,
-                model: next.id,
-                ...(next.provider === 'local'
-                  ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) }
-                  : {})
-              }
-          : undefined
-      );
+      const recipient = next
+        ? routed
+          ? { provider: next.provider, model: next.id, routed: true as const }
+          : {
+              provider: next.provider,
+              model: next.id,
+              ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {})
+            }
+        : undefined;
+      r = opts?.variations
+        ? await api.ai.tryVariations(text.trim(), ctx, opts.variations, conversationId, recipient)
+        : await api.ai.send(text.trim(), ctx, conversationId, recipient);
     } catch (e) {
       // A send that never got an answer leaves the composer usable, as a refused one does.
       r = { ok: false, message: e instanceof Error && e.message ? e.message : 'Could not start the request.' };
@@ -3084,9 +3091,31 @@ export function Chat() {
     setSending(false);
     if (!r.ok) {
       if (sent.current?.id === conversationId) sent.current = null;
+      // Variations made, none of them started: the request and the reply saying so are in the conversation now, and the
+      // variations in the list, so both are shown.
+      if (opts?.variations && r.conversation) {
+        const now = getState();
+        const here = now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
+        setState({ conversationsEdited: now.conversationsEdited + 1, ...(here ? { conversation: r.conversation } : {}) });
+      }
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
     }
     if (r.runId) opts?.started?.({ runId: r.runId, conversationId });
+    if (opts?.variations) {
+      // The request and the reply saying where its variations are join this conversation; each variation is a new one,
+      // compared with it side by side.
+      const now = getState();
+      const here = !!r.conversation && now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
+      // The choice to try variations goes once they are tried, in the conversation it was made in: one made since in
+      // another conversation stays.
+      setState({
+        ...(here ? { chatVariations: null, conversation: r.conversation } : {}),
+        conversationsEdited: now.conversationsEdited + 1
+      });
+      if (r.message) toast(r.message, 'info');
+      // Compared only where they were asked for: with that conversation still open, in the same opening of the project.
+      if (here) void openDesignVariations();
+    }
     // A continuation was never typed, so whatever is in the composer is the user's own next message.
     if (context) return true;
     // Clear what was sent, but never text typed (or images attached) while the request was starting.
@@ -4089,7 +4118,7 @@ export function Chat() {
     else if (action === 'steer') void steerDraft();
     else if (action === 'hold')
       toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
-    else if (action === 'send') void send();
+    else if (action === 'send') void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
     else if (action === 'command' && command) runCommand(command);
   };
   /** Write into the message box as the author would: at the caret (after a selection), never inside a mention. */
@@ -5178,7 +5207,9 @@ export function Chat() {
                       : // What it applies to is named on the chip above the text, so the prompt can simply ask.
                         askMode
                         ? 'What would you like to know?'
-                        : 'What would you like to change?'
+                        : chatVariations
+                          ? 'What should each variation try?'
+                          : 'What would you like to change?'
               }
               aria-label={asking ? 'Your answer' : 'Message'}
               aria-describedby={
@@ -5663,24 +5694,72 @@ export function Chat() {
                 <KeyRound /> Connect to send…
               </button>
             ) : (
-              <Tooltip
-                label="Send"
-                state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
-              >
-                <button
-                  className="send-btn"
-                  disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
-                  aria-label={running && !command ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
-                  onClick={(e) => {
-                    if (e.detail > 1) return;
-                    dictation.cancel();
-                    if (command) return runCommand(command);
-                    void send();
-                  }}
+              <>
+                {!askMode && !snap.readOnly && (
+                  // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
+                  // drafts of this conversation's design while the site stays as it is.
+                  <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
+                    <button
+                      type="button"
+                      className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
+                      aria-label="Try variations of this request"
+                      aria-pressed={chatVariations}
+                      disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                      {...variationsMenu.triggerProps()}
+                      onClick={(e) =>
+                        variationsMenu.openAt(
+                          e.currentTarget,
+                          [
+                            {
+                              label: 'Try 2 variations',
+                              icon: <Shuffle />,
+                              onSelect: () => void send(undefined, undefined, { variations: 2 })
+                            },
+                            {
+                              label: 'Try 3 variations',
+                              icon: <Shuffle />,
+                              onSelect: () => void send(undefined, undefined, { variations: 3 })
+                            },
+                            ...(chatVariations
+                              ? [
+                                  { separator: true },
+                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
+                                ]
+                              : [])
+                          ],
+                          'Try variations'
+                        )
+                      }
+                    >
+                      <Shuffle />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip
+                  label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
+                  state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
                 >
-                  <ArrowUp />
-                </button>
-              </Tooltip>
+                  <button
+                    className="send-btn"
+                    disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                    aria-label={
+                      running && !command
+                        ? 'Send (available when the other conversation’s request finishes)'
+                        : chatVariations && !askMode && !command
+                          ? 'Try 2 variations'
+                          : 'Send'
+                    }
+                    onClick={(e) => {
+                      if (e.detail > 1) return;
+                      dictation.cancel();
+                      if (command) return runCommand(command);
+                      void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
+                    }}
+                  >
+                    <ArrowUp />
+                  </button>
+                </Tooltip>
+              </>
             )}
           </div>
           {/* While dictating (#4536): the microphone's waveform and what dictation is doing, under the composer. */}

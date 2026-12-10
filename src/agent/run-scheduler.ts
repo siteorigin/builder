@@ -9,9 +9,14 @@
  *   with the app) holds that server's one working slot, so another one for this computer waits for it whatever it is.
  *   Two threads taking turns on one consumer GPU would push each other's prompt out of its cache at every step.
  *
- * A question to a hosted model needs neither, and starts at once beside anything going. A waiting request keeps its
- * place: one that waits for something holds it for itself too, so nothing admitted after it goes ahead in that line,
- * and nothing waits forever behind newer requests.
+ * - `variation`: an edit that works on a draft of a conversation branch's design of its own, never the live project
+ *   (#5176, a variation tried beside the canvas), holds one of a few slots for such runs on a hosted model, so a
+ *   fan-out of variations goes at once, up to MAX_VARIATIONS_AT_ONCE, while the author goes on editing. On this
+ *   computer's model it holds that model's slot instead, as any local request does.
+ *
+ * A question to a hosted model needs none of these, and starts at once beside anything going. A waiting request keeps
+ * its place: one that waits for something holds it for itself too, so nothing admitted after it goes ahead in that
+ * line, and nothing waits forever behind newer requests.
  *
  * Requests waiting for this computer's model take turns in the order that keeps the most of the server's cache: the
  * one whose conversation shares the longest run of messages with the conversation the server worked on last goes
@@ -37,8 +42,20 @@ export function laneOf(recipient: Pick<Recipient, 'provider' | 'localServer'> | 
   return check.ok && check.remote ? 'hosted' : 'local';
 }
 
-/** What a request holds while it runs: the live project, or this computer's model. */
-export type RunResource = 'canvas' | 'local';
+/** What a request holds while it runs: the live project, this computer's model, or a slot for a variation's draft. */
+export type RunResource = 'canvas' | 'local' | 'variation';
+
+/** How many variations' drafts (#5176) may be worked on at once on hosted models, across every fan-out. */
+export const MAX_VARIATIONS_AT_ONCE = 3;
+
+/** How many requests may hold `resource` at once. */
+const capacity = (resource: RunResource): number => (resource === 'variation' ? MAX_VARIATIONS_AT_ONCE : 1);
+
+/**
+ * Where an edit's changes go (#5176): the live project the canvas shows, or a draft of a conversation branch's design
+ * of its own (a variation), which leaves the live project free for the author and every other request.
+ */
+export type RunTarget = 'canvas' | 'draft';
 
 /** A request as the scheduler weighs it. */
 export interface SchedulerRun {
@@ -46,6 +63,8 @@ export interface SchedulerRun {
   /** ask: a read-only question; edit: a request that may change the site. */
   mode: 'edit' | 'ask';
   lane: RunLane;
+  /** Where an edit's changes go: the live project unless said (RunTarget). */
+  target?: RunTarget;
   /** Started (holding what it needs) or still waiting. */
   started: boolean;
   /** When it was admitted, as a count: the lower one was sent first. */
@@ -71,10 +90,13 @@ export interface SchedulerPlan {
 }
 
 /** What request `run` holds while it runs. */
-export function resourcesOf(run: Pick<SchedulerRun, 'mode' | 'lane'>): RunResource[] {
+export function resourcesOf(run: Pick<SchedulerRun, 'mode' | 'lane' | 'target'>): RunResource[] {
   const held: RunResource[] = [];
-  if (run.mode === 'edit') held.push('canvas');
+  const draft = run.mode === 'edit' && run.target === 'draft';
+  if (run.mode === 'edit' && !draft) held.push('canvas');
   if (run.lane === 'local') held.push('local');
+  // On this computer's model, its one slot is all a variation needs: it never takes a hosted variation's place.
+  else if (draft) held.push('variation');
   return held;
 }
 
@@ -158,8 +180,11 @@ export function waitingOrder<T extends SchedulerRun>(
  * as it now stands.
  */
 export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[] | null, batch: readonly string[] = []): SchedulerPlan {
-  const held = new Set<RunResource>();
-  for (const run of runs) if (run.started) for (const r of resourcesOf(run)) held.add(r);
+  // How many of each resource are held: most are held by one request at a time, a variation's slot by a few (capacity).
+  const held = new Map<RunResource, number>();
+  const take = (r: RunResource) => held.set(r, (held.get(r) ?? 0) + 1);
+  const free = (r: RunResource) => (held.get(r) ?? 0) < capacity(r);
+  for (const run of runs) if (run.started) for (const r of resourcesOf(run)) take(r);
   // One going on this computer is what its server holds now: the next one is weighed against it.
   const going = runs.find((r) => r.started && r.lane === 'local');
   const order = waitingOrder(
@@ -174,8 +199,8 @@ export function planRuns(runs: readonly SchedulerRun[], anchor: readonly string[
   let localStarted = false;
   for (const run of order) {
     const needs = resourcesOf(run);
-    if (needs.every((r) => !held.has(r) && !kept.has(r))) {
-      for (const r of needs) held.add(r);
+    if (needs.every((r) => free(r) && !kept.has(r))) {
+      for (const r of needs) take(r);
       start.push(run.id);
       if (run.lane === 'local') localStarted = true;
     } else {

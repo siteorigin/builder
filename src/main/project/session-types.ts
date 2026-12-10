@@ -95,6 +95,11 @@ export interface HistoryEntry {
      * back, the switch gives the site to it, so one that took the site as it was after the switch keeps its later steps.
      */
     back?: string;
+    /**
+     * The conversations a variation was kept in since (#5176): their heads have moved on from the designs this step
+     * moves between, so it is never taken back or put back for them, which would put the older design back as theirs.
+     */
+    kept?: string[];
   };
   /**
    * The conversation whose branch the step was saved as (#5170). Taken back or put back while another holds the site
@@ -265,6 +270,16 @@ export interface GeneratedManifest {
   files: Record<string, string>;
   /** Files a publication was writing when it stopped: each is this app's own if it holds that version. */
   pending?: Record<string, string>;
+}
+
+/**
+ * A variation's draft as ProjectSession.apply checks a batch against it (#5176): the site it holds and its revision,
+ * and, once a batch lands, the state it leaves and the batch's results, for the draft to take.
+ */
+export interface DraftBase {
+  readonly state: ProjectState;
+  readonly revision: number;
+  landed?: { state: ProjectState; results: unknown[] };
 }
 
 export interface CommitOptions {

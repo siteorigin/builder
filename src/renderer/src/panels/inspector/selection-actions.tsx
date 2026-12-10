@@ -1,4 +1,4 @@
-import { Lock, Trash2, Sparkles, Ellipsis } from 'lucide-react';
+import { Lock, Trash2, Sparkles, Ellipsis, Shuffle } from 'lucide-react';
 import type { ProjectState, ElementRef, OwnerRef } from '@shared/types';
 import { lockCommand } from '../../lib/locks';
 import { selectionVisibilityMenu } from '../../lib/visibility-menu';
@@ -9,7 +9,17 @@ import type { CopyPasteActions } from '../CopyPaste';
 import { copySelection, pasteFromMenu } from '../../lib/clipboard';
 import { editWithAiOffered } from '../../lib/remote-session';
 import { partDeletable } from '../../lib/part-delete';
-import { planLayers, asPlanned, wrapLayers, ungroupLayers, groupCount, deletePart, askAiAbout } from '../../lib/actions';
+import {
+  planLayers,
+  asPlanned,
+  wrapLayers,
+  ungroupLayers,
+  groupCount,
+  deletePart,
+  askAiAbout,
+  tryVariationsOn,
+  variationsOfferedOn
+} from '../../lib/actions';
 import { wrapItems } from '../WrapItems';
 
 /**
@@ -105,6 +115,8 @@ export function SelectionActions({
   const offered = useStore(editWithAiOffered);
   // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
   const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
+  // Try variations… (#5176): the author's own, on an element of a page or the shared header or footer.
+  const variations = useStore((s) => variationsOfferedOn(s, selection));
   return (
     <>
       {ask && offered && (
@@ -115,6 +127,17 @@ export function SelectionActions({
             onClick={() => askAiAbout(selection, true)}
           >
             <Sparkles />
+          </button>
+        </Tooltip>
+      )}
+      {ask && offered && variations && (
+        <Tooltip label="Try variations">
+          <button
+            className="icon-btn"
+            aria-label={`Try variations of ${together ? `the ${group} selected` : title}…`}
+            onClick={() => tryVariationsOn(selection, true)}
+          >
+            <Shuffle />
           </button>
         </Tooltip>
       )}

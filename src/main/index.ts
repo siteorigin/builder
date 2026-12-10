@@ -238,6 +238,8 @@ import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
 import { createLayoutInspector } from './layout-inspection-window';
+import { variationRunHost } from './variation-host';
+import { DraftSession } from './project/isolated-draft';
 import { createComponentInspector } from './component-inspection-window';
 import { STEP_MS } from './component-inspection-batch';
 import { measureWhenPublished } from './layout-inspection';
@@ -1653,6 +1655,38 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
   };
 }
 
+/**
+ * A draft of conversation `conversationId`'s branch head for a variation's request (#5176), in `session`, the project open
+ * now: its batches checked as the project's own are and kept in memory, compiled and measured on an isolated page of the
+ * one preview server, never the canvas. Refused once that project is no longer the one open.
+ */
+async function variationHost(
+  session: NonNullable<typeof controller.session>,
+  conversationId: string
+): Promise<{ host: RunHost; dispose(): Promise<void> } | { error: string }> {
+  const opening = controller.openingKey;
+  const live = () => controller.session === session && controller.openingKey === opening;
+  if (!opening || !live()) return { error: RUN_PROJECT_GONE };
+  const seed = await session.draftSeed(conversationId);
+  if (!seed.ok) return { error: seed.message };
+  if (!live()) {
+    session.unpinDesign(seed.pin);
+    return { error: RUN_PROJECT_GONE };
+  }
+  const draft = new DraftSession(session, conversationId, seed);
+  return variationRunHost(draft, {
+    // The project's own build-check outcomes: a file the draft has as the project does is not compiled again.
+    compile: (state) =>
+      compileProject(state, undefined, { cache: compileCacheFor(session), offload: (files) => compileWorkers.compile(files) }),
+    prepare: (state, pageId) => controller.prepareDraftPage(state, pageId, opening),
+    release: (key) => controller.releaseComponentPreview(key).catch(() => undefined),
+    prepared: (key) => controller.hasComponentPreview(key),
+    previewUrl: () => controller.previewServerUrl(),
+    inspect: (req, signal, target) => layoutInspector.inspect(req, signal, undefined, target),
+    live
+  });
+}
+
 /** Whether any AI request was admitted, and which one held the project, as the orchestrator last said (#5169). */
 let aiWasBusy = false;
 let aiHolder: string | null = null;
@@ -1662,6 +1696,10 @@ const orchestrator = new Orchestrator({
   // no opening any more (its requests are stopped as it goes), so nothing more is admitted to it.
   host: (session) =>
     controller.session && controller.session === session && controller.openingKey ? liveRunHost(controller.session) : null,
+  variation: (session, conversationId) =>
+    controller.session && controller.session === session && controller.openingKey
+      ? variationHost(controller.session, conversationId)
+      : Promise.resolve({ error: RUN_PROJECT_GONE }),
   learning: () => learning,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
@@ -3750,6 +3788,34 @@ function registerIpc() {
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) =>
     sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient)
   );
+  // Try variations (#5176): each variation is a request of its own, counted as one.
+  handle('ai:tryVariations', async (text: string, ctx, count: 2 | 3, conversationId?: string, recipient?: unknown) => {
+    perf.mark('ai.send', { mode: 'edit' });
+    if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+    const readOnly = readOnlyReason();
+    if (readOnly) return { ok: false, message: readOnly };
+    let admitted = 0;
+    for (; aiJournal && admitted < count; admitted++) if (!aiJournal.admit()) break;
+    const giveBack = (n: number) => {
+      for (let i = 0; i < n; i++) aiJournal?.giveBack();
+    };
+    if (aiJournal && admitted < count) {
+      giveBack(admitted);
+      return { ok: false, message: AI_TURNS_SPENT };
+    }
+    const made = await orchestrator.tryVariations(
+      text,
+      ctx as ChatContext,
+      count,
+      typeof conversationId === 'string' ? conversationId : undefined,
+      recipient
+    );
+    const started = made.variations?.filter((v) => v.runId) ?? [];
+    giveBack(Math.max(0, admitted - started.length));
+    // Admitted just before the deadline, but started after it stopped everything: stopped now.
+    if (aiJournal?.turns().spent) for (const v of started) void orchestrator.stopRun(v.runId!);
+    return made;
+  });
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId) => orchestrator.stopRun(runId));
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
