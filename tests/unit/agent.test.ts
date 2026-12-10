@@ -17521,6 +17521,29 @@ describe("the site motion style and each section's entrance (#3499)", () => {
     expect(refused).toMatch(/update_site_brand motionEntrance and motionSpeed/);
     expect(env.session.state.tokens.motion).toBeUndefined();
   });
+
+  it('never offers saved styles from the personal library, and refuses a raw token.applyPreset (#5312)', async () => {
+    let refused = '';
+    let offered = '';
+    const env = await setup([
+      (req) => {
+        offered = JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {});
+        return [
+          call('r1', 'apply_operations', {
+            expectedRevision: 0,
+            scope: { kind: 'site', targetIds: [] },
+            operations: [{ type: 'token.applyPreset', styles: { overrides: { 'color.brand': '#123456' }, themeTokens: {}, custom: [] } }]
+          })
+        ];
+      },
+      (req) => ((refused = JSON.stringify(req.items.at(-1))), finish('Use token.set.'))
+    ]);
+    const brand = env.session.state.tokens.overrides['color.brand'];
+    await env.run('Use my saved Coast styles');
+    expect(offered).not.toContain('token.applyPreset');
+    expect(refused).toMatch(/token.applyPreset is not available here/);
+    expect(env.session.state.tokens.overrides['color.brand']).toEqual(brand);
+  });
 });
 
 describe('bespoke motion written in code components (#3512)', () => {
