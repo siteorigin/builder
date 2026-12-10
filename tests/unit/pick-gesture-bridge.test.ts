@@ -224,4 +224,35 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await page.mouse.click(words.x + 4, words.y + words.height / 2);
     expect((await picks()).map((m) => [m.payload.chain?.[0]?.node, m.payload.fromEdit])).toEqual([['copy', undefined]]);
   });
+
+  it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    /** The page renders the heading afresh, as a hot update does, showing `words`. */
+    const rerender = (words: string) =>
+      frame.evaluate(`(() => {
+        const fresh = document.createElement('h1');
+        fresh.setAttribute('data-so-node', 'title');
+        fresh.setAttribute('data-so-ctx', 'page:p');
+        fresh.textContent = ${JSON.stringify(words)};
+        document.querySelector('[data-so-node="title"]').replaceWith(fresh);
+      })()`);
+    await editText('e-carry');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('ab');
+    await page.keyboard.press('ArrowLeft');
+    await rerender(words);
+    // The new heading takes the typing, with what was typed and the caret where it was: nothing is handed back.
+    await expect.poll(() => title.getAttribute('contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('title');
+    expect(await title.innerText()).toBe(`${words}ab`);
+    await page.keyboard.type('X');
+    expect(await title.innerText()).toBe(`${words}aXb`);
+    expect(await ends()).toEqual([]);
+    // An update that changed the heading's own words ends the edit, handing back what was typed to be checked.
+    await rerender('Another hero');
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-carry', true]]);
+  });
 });

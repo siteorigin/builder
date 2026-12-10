@@ -265,6 +265,8 @@ function listen(el, on) {
   set('input', scheduleRects);
   set('paste', onEditPaste);
   set('drop', onEditDrop);
+  // The caret moved by a key: selectionchange can still be on its way when an update re-renders the text.
+  set('keyup', noteCaret);
   if (desc.bind || !on) set('input', keepTyped);
   if (keep || !on) {
     set('input', scheduleCheckpoint);
@@ -290,7 +292,10 @@ function placeAt(el, chars) {
   }
   return last ? [last, last.length] : [el, el.childNodes.length];
 }
-/** Where the caret and the selection in the text being edited are, kept for carryEdit: the page forgets them with the element. */
+/**
+ * Where the caret and the selection in the text being edited are, kept for carryEdit: the page forgets them with the
+ * element. Noted as they change, as typing changes them and as the text is blurred.
+ */
 function noteCaret() {
   const e = bridge.editing;
   const s = getSelection();
@@ -515,6 +520,7 @@ function keepCaretClear() {
 /** After the browser's own scroll to the caret, which for typing comes after the input event. */
 function onEditInput() {
   noteChanged();
+  noteCaret();
   requestAnimationFrame(keepCaretClear);
 }
 /**
@@ -596,6 +602,8 @@ export function endEditByKey(end) {
   if (!bridge.editing) send('editLeftByKey', { editId });
 }
 function onEditBlur(e) {
+  // Where the caret was, while the text still holds it: an element being re-rendered away is blurred before it goes.
+  noteCaret();
   // Moving into the link editor or the toolbar is still the same edit.
   const edit = bridge.editing;
   if (!edit || bridge.linkEditor || (bridge.toolbar && e.relatedTarget === bridge.toolbar.host)) return;
