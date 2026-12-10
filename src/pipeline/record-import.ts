@@ -66,10 +66,11 @@ export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set([
 const BUILT_IN = ['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author'] as const;
 type BuiltIn = (typeof BUILT_IN)[number];
 /**
- * Where a column's cells go: an entry's title, slug, excerpt, status (published or draft), publication date, revision
- * date or author, the terms of one of its collection's groupings by ID, or one of its custom fields by name.
+ * Where a column's cells go: an entry's title, slug, excerpt, status (published or draft), whether it is archived (a
+ * yes makes it a draft, as another tool's file says so), publication date, revision date or author, the terms of one of
+ * its collection's groupings by ID, or one of its custom fields by name.
  */
-export type RecordTarget = BuiltIn | `terms:${string}` | `field:${string}`;
+export type RecordTarget = BuiltIn | 'archived' | `terms:${string}` | `field:${string}`;
 /** Each column's target, by its place in the file; null leaves the column out. */
 export type RecordMapping = Array<RecordTarget | null>;
 /** What an import does with a record whose slug names an entry already here: leaves the entry as it is, or updates it. */
@@ -95,12 +96,28 @@ const BUILT_IN_LABELS: Record<BuiltIn, string> = {
 };
 /** Other names a column may give a built-in target or a standard grouping by, as other tools' spreadsheets name them. */
 const ALIASES: Record<string, string[]> = {
+  archived: ['is archived'],
   status: ['published', 'draft', 'state', 'is published', 'is draft'],
-  publishedAt: ['date', 'published at', 'publication date', 'publish date', 'pubdate'],
+  publishedAt: ['date', 'published at', 'published on', 'publication date', 'publish date', 'pubdate'],
   updatedAt: ['updated', 'modified', 'last updated', 'updated at', 'modified at'],
   'terms:categories': ['category'],
   'terms:tags': ['tag']
 };
+const ARCHIVED_LABEL = 'Archived';
+/** The columns a Webflow CMS export starts with, which together say a file is one, and the targets those that hold an item's details go into. */
+const WEBFLOW_HEADER = ['Name', 'Slug', 'Collection ID', 'Item ID', 'Archived', 'Draft', 'Published On'];
+const WEBFLOW_COLUMNS: Record<string, RecordTarget> = {
+  Name: 'title',
+  Slug: 'slug',
+  Draft: 'status',
+  Archived: 'archived',
+  'Published On': 'publishedAt'
+};
+/** Whether a file's columns are a Webflow CMS export's (#5393): every one of its standard columns, named as Webflow names them. */
+export function isWebflowExport(columns: readonly string[]): boolean {
+  const names = new Set(columns.map((c) => c.trim()));
+  return WEBFLOW_HEADER.every((c) => names.has(c));
+}
 /** The most numbered slugs tried for one title before saying none is free. */
 const MAX_NUMBERED = 1000;
 
@@ -132,6 +149,7 @@ const BUILT_IN_NAMES = new Set(BUILT_IN.map(lower));
 /** What a target is called in the review: "Title", a grouping's label, or a field's own label. */
 export function targetLabel(collection: Pick<Collection, 'settings'>, target: RecordTarget): string {
   if (isBuiltIn(target)) return BUILT_IN_LABELS[target];
+  if (target === 'archived') return ARCHIVED_LABEL;
   if (target.startsWith('terms:')) {
     const label = own(collection.settings.taxonomies ?? {}, target.slice(6))?.label;
     return typeof label === 'string' && label.trim() ? label : target.slice(6);
@@ -146,6 +164,7 @@ export function recordTargets(collection: Pick<Collection, 'settings'>): RecordT
     'slug',
     'excerpt',
     'status',
+    'archived',
     'publishedAt',
     'updatedAt',
     'author',
@@ -162,7 +181,8 @@ const STANDARD_GROUPINGS = new Set(['categories', 'tags']);
  * for any other; a field its name, or `field.<name>` for one named as a built-in detail or a grouping.
  */
 function exportHeader(collection: Pick<Collection, 'settings'>, target: RecordTarget): string {
-  if (isBuiltIn(target)) return target;
+  // Archived is only ever read from another tool's file: a collection's own writes its status alone.
+  if (isBuiltIn(target) || target === 'archived') return target;
   const name = target.slice(6);
   if (target.startsWith('terms:')) return STANDARD_GROUPINGS.has(name) ? name : `terms.${name}`;
   const groupings = new Set(recordTaxonomies(collection).map(([id]) => lower(id)));
@@ -201,14 +221,21 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
     }
   }
   for (const t of targets) {
-    offer(near, loose(isBuiltIn(t) ? t : t.slice(6)), t);
+    offer(near, loose(isBuiltIn(t) || t === 'archived' ? t : t.slice(6)), t);
     offer(near, loose(targetLabel(collection, t)), t);
     for (const alias of own(ALIASES, t) ?? []) offer(near, loose(alias), t);
   }
   const first = (...found: Array<RecordTarget | null | undefined>) => found.find((t) => t !== undefined) ?? null;
   // A column named as a collection's file names a field or a grouping (`field.…`, `terms.…`) is that one or none.
   const prefixed = (c: string) => /^(field|terms)\./i.test(c.trim());
-  const wanted = columns.map((c) => first(spelled.get(c.trim()), cased.get(lower(c.trim())), prefixed(c) ? null : near.get(loose(c))));
+  let wanted = columns.map((c) => first(spelled.get(c.trim()), cased.get(lower(c.trim())), prefixed(c) ? null : near.get(loose(c))));
+  // A Webflow CMS export's own columns are its items' name, slug, flags and publication date, whatever else the
+  // collection has fields of the same names for; those targets are theirs alone.
+  if (isWebflowExport(columns)) {
+    const standard = columns.map((c) => own(WEBFLOW_COLUMNS, c.trim()) ?? null);
+    const reserved = new Set(standard.filter(Boolean));
+    wanted = wanted.map((t, i) => standard[i] ?? (t && reserved.has(t) ? null : t));
+  }
   const counts = new Map<RecordTarget, number>();
   for (const t of wanted) if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
   return wanted.map((t) => (t && counts.get(t) === 1 ? t : null));
@@ -475,6 +502,23 @@ const YES = /^(true|yes|y|1)$/i;
 const NO = /^(false|no|n|0)$/i;
 /** A day, alone or with a time of day after it ("2026-11-18", "2026-11-18T09:00:00Z", "2026-11-18 09:00+13:00"). */
 const DAY = /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/**
+ * A date as JavaScript writes one out, as a Webflow CMS export's cells hold them ("Thu Feb 08 2024 17:13:47 GMT+0000
+ * (Coordinated Universal Time)"): its weekday, month, day and year, then any time of day, its offset and the zone's name.
+ */
+const SPELLED_DAY =
+  /^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]* (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) (\d{1,2}) (\d{4})(?: ((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?(?: GMT[+-](?:[01]\d|2[0-3])[0-5]\d(?: \([^()]{0,80}\))?)?)?$/i;
+/**
+ * A date cell as written YYYY-MM-DD, or a date JavaScript wrote out (a Webflow export's) as that: the day and time of day
+ * as written, in the offset it was written in. Anything else is as it was.
+ */
+function isoDay(s: string): string {
+  const m = SPELLED_DAY.exec(s);
+  if (!m) return s;
+  const day = `${m[3]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  return m[4] ? `${day}T${m[4]}` : day;
+}
 
 class CellProblem extends Error {}
 const refuse = (message: string): never => {
@@ -568,7 +612,7 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       return found.value;
     }
     case 'date': {
-      const m = DAY.exec(s);
+      const m = DAY.exec(isoDay(s));
       if (!m || !isCalendarDate(m[1]))
         return refuse(
           schema.time
@@ -621,10 +665,19 @@ function draftValue(cell: unknown, column: string): boolean {
   return refuse(`“${s.slice(0, 40)}” is not published or draft`);
 }
 
+/** Whether an archived cell makes its entry a draft: a yes does; a no leaves it to the status. */
+function archivedValue(cell: unknown): boolean {
+  const s = textCell(cell, 'archived is yes or no');
+  if (typeof cell === 'boolean') return cell;
+  if (YES.test(s)) return true;
+  if (NO.test(s)) return false;
+  return refuse(`“${s.slice(0, 40)}” is not yes or no (true or false)`);
+}
+
 /** A publication or revision date, the day of a date written YYYY-MM-DD with or without a time of day. */
 function dayValue(cell: unknown): string {
   const s = textCell(cell, 'a date is one value');
-  const m = DAY.exec(s);
+  const m = DAY.exec(isoDay(s));
   if (!m || !isCalendarDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
   return m[1];
 }
@@ -746,6 +799,14 @@ export function planRecordImport(
   const slugAt = columnOf('slug');
   const excerptAt = columnOf('excerpt');
   const statusAt = columnOf('status');
+  const archivedAt = columnOf('archived');
+  // A Webflow item that isn't a draft but was never published is only queued for its first publish: its Draft column
+  // says nothing of whether it is on the website, so it is a record with no status (#5393).
+  const webflow = isWebflowExport(table.columns);
+  const queuedAt =
+    webflow && statusAt >= 0 && table.columns[statusAt]?.trim() === 'Draft'
+      ? table.columns.findIndex((c) => c.trim() === 'Published On')
+      : -1;
   const at = (row: number, column: number) => `${recordName(table, row)}, ${columnName(table, column)}`;
   // A CSV file's text, as its collection's file wrote it: a formula's apostrophe off.
   const csv = table.format === 'csv';
@@ -912,10 +973,16 @@ export function planRecordImport(
     };
     // Published or draft: a blank status leaves an entry here as it is, and makes a new one as the import says.
     const statusCell = cell(statusAt);
-    const draft =
+    const said =
       statusCell === undefined || isBlank(statusCell)
         ? undefined
         : reading(statusAt, () => draftValue(statusCell, table.columns[statusAt] ?? ''));
+    const queued = said === false && queuedAt >= 0 && (cells[queuedAt] === undefined || isBlank(cells[queuedAt]));
+    // An archived record is a draft, whatever its status says; one that isn't is as its status says.
+    const archivedCell = cell(archivedAt);
+    const archived =
+      archivedCell === undefined || isBlank(archivedCell) ? undefined : reading(archivedAt, () => archivedValue(archivedCell));
+    const draft = archived ? true : queued ? undefined : said;
     if (entry) {
       if (draft !== undefined && draft !== entry.draft) op.draft = draft;
     } else if (!(draft ?? newStatus === 'draft')) op.draft = false;
