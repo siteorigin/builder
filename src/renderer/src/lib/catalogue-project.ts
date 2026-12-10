@@ -70,6 +70,7 @@ export interface CatalogueProjectApi {
       version: string;
       digest: string;
       ifMissing?: boolean;
+      update?: boolean;
     }): Promise<ThemeInstallResult>;
     cancelCatalogueThemeInstall(requestId: string): Promise<void>;
   };
@@ -140,7 +141,7 @@ export interface CatalogueInstallRun {
 /**
  * Install the release `choice` names (#4991's first step, which Site styles' theme picker also takes on its own, #4992):
  * heard from before it is asked for, its progress only its own, as `options.id` names it. A theme installed by its turn
- * (from a file, another flow) is left as it is (`installed: null`).
+ * (from a file, another flow) is left as it is (`installed: null`), and so is one at the version an update asks for or newer.
  */
 export function installCatalogueChoice(
   api: Pick<CatalogueProjectApi, 'app' | 'on'>,
@@ -161,8 +162,9 @@ export function installCatalogueChoice(
         theme: choice.theme.id,
         version: choice.release.version,
         digest: choice.release.digest,
-        // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
-        ifMissing: true
+        // An older release installed is updated: one at this version or newer installed by its turn is kept. A theme
+        // that wasn't installed may be by its turn (from a file, say): that release is the one used.
+        ...(choice.installed ? { update: true } : { ifMissing: true })
       });
       if (r.ok) return { ok: true, installed: r.already ? null : { id: r.id, name: r.name, version: r.version } };
       if ('canceled' in r) return { ok: false, canceled: true, message: r.message || CANCELED };
@@ -211,8 +213,9 @@ export function createFromCatalogue(
   };
 
   const flow = async (): Promise<CatalogueProjectResult> => {
-    // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded.
-    const install = choice.kind === 'available' && !isInstalled(themeId) ? choice : null;
+    // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded. An
+    // older release installed is updated to the one shown first: the project is made from the newest release.
+    const install = choice.kind === 'available' && (choice.installed || !isInstalled(themeId)) ? choice : null;
     let installed: InstalledTheme | null = null;
     if (install) {
       const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);

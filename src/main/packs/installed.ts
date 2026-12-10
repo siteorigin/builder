@@ -50,6 +50,17 @@ export function packRoots(resources: string, userData: string, devDirs: readonly
   ];
 }
 
+/**
+ * The folders a launch reads themes from, of `roots` (packRoots): the releases committed to a checkout only in an
+ * automated launch (tests, the driver, screencasts) that doesn't ask to start without them (`skipBundled`,
+ * SITEORIGIN_SKIP_BUNDLED_PACKS, #5060). A launch a person makes gets its themes from the theme catalogue, as a packaged
+ * app (which carries none) does: what it shows and installs is what people get, and a committed release never keeps an
+ * installed one from loading or updating.
+ */
+export function launchPackRoots(roots: readonly PackRoot[], launch: { automated: boolean; skipBundled?: boolean }): PackRoot[] {
+  return launch.automated && !launch.skipBundled ? [...roots] : roots.filter((r) => r.source !== 'bundled');
+}
+
 /** The folders of the packs the app ships: Foundation's release, then the development fixtures'. */
 export function bundledPackRoots(resources: string): PackRoot[] {
   return [

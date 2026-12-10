@@ -369,7 +369,14 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   or from its list of themes without site kits. Settings → Themes manages the installed themes (updates, removal,
   withdrawals, theme files and development themes) and opens the Themes view to find more (#5148). New project installs a catalogue theme the same way when a
   project is made from one of its designs, and Site styles → Change theme when the theme is downloaded there
-  (`src/renderer/src/lib/catalogue-project.ts`). Each installed
+  (`src/renderer/src/lib/catalogue-project.ts`). A site made from a design is made from its theme's newest release: where SiteOrigin's
+  release installed is older than the one a current catalogue offers, the gallery shows that newer release (its kits,
+  styles and full-length pictures), and making a site updates the theme to it first (`projectThemeChoices`). That needs
+  a current catalogue (a saved copy downloads nothing) and SiteOrigin's release in the person's themes folder (the
+  app's own and a development folder's are never updated, nor someone else's under the theme's ID); otherwise the
+  release installed is shown and made. So is the theme of the project open now, whose release is never replaced under
+  it: its preview names the newer release and says to close the project to start from it. Site styles' in-place switch
+  to another theme uses the release installed, and an update on its own is App settings' or the Themes view's. Each installed
   release records how it came, `catalog` or `file`, in `.install-origin` beside its files: written by the installer
   after it drops every file the manifest doesn't list, outside the manifest and its signature, and read back as
   `ThemePack.installOrigin`, so Settings says where each theme came from.
@@ -383,14 +390,14 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   `src/main/packs/signing.ts`; the private key stays outside every repository. `npm run pack:sopack` signs and
   packages a built release.
 - A release is first-party (`ThemePack.firstParty`, #4981) when it is installed with a valid SiteOrigin signature, or is
-  one of the releases committed to this repository that a checkout loads. The code of every first-party release is
+  one of the releases committed to this repository that an automated launch from a checkout loads. The code of every first-party release is
   what an unsigned installed release may reuse unchanged: the loader reads the first-party releases before any unsigned
   one, whatever order the folders come in, so an unsigned release never decides what counts as reviewed, and one that
   reuses first-party code gains nothing else. A first-party release's sample pictures are dedicated to the public
   domain (`CC0-1.0`), which the one notice exported sites carry says. A development release is not first-party.
 - The IDs in `BUNDLED_PACKS` (Foundation's) belong to SiteOrigin: a signed release installs, reloads and is removed
-  under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in a
-  checkout, the committed one), that release is used, an installed one with its ID is listed among the themes that
+  under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in an
+  automated launch from a checkout, the committed one; a launch a person makes loads none), that release is used, an installed one with its ID is listed among the themes that
   could not be loaded, and installing one from a file is refused.
 
 ## The theme catalogue index
@@ -656,8 +663,9 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   passes `SITEORIGIN_ALLOW_DEV_PACKS=1`. With no folder named, nothing changes: no added folder and no added trust.
 - The loader (`src/main/packs/loader.ts`) gives those folders the `dev` source. A development release may bring Svelte
   code of its own without `pack.sig`; its code is still held to its manifest
-  (`packManifestProblems`). It takes the place of the committed release with its ID, in that release's place in the
-  catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
+  (`packManifestProblems`). It takes the place of the committed release with its ID where one loads (an automated
+  launch), in that release's place in the catalogue, and leads the themes in `BUNDLED_PACKS` order where none does, so
+  Foundation built from a checkout is still the default theme; one with an ID of its own follows the
   app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of
   them fails its checks. The code an installed theme may reuse stays the first-party releases' code.
 - The folders are read at launch and by their reload, and only then: installing or removing a theme keeps the
@@ -671,7 +679,9 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   guests' shipped-copy checks). The reload waits for the open project's edit in progress, so a theme switch landing
   meanwhile is seen.
 - A project's theme lock records no digest for a development release, which is rebuilt under one version: a project
-  made with development Foundation opens with the committed one later. Shipped-copy grants for live-session guests and
+  made with development Foundation opens for editing only while a development release of it is loaded (or, in an
+  automated launch, the committed one): with an installed one in its place, the lock names no copy to check it
+  against. Shipped-copy grants for live-session guests and
   the form-routing review treat a development release as not shipped. An editable export's sync script carries a
   development release of a theme of its own, as it does an installed theme; its README names no theme to install,
   since a project with no digest pin does not open with an installed release. Placed components are ordinary project

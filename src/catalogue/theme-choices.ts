@@ -24,8 +24,24 @@ import {
  * theme. `exact` when they are the catalogue's copy of the very release installed, not its newest.
  */
 export type ProjectThemeChoice =
-  | { kind: 'installed'; theme: ThemePack; offers?: CatalogueOffers; exact?: true }
-  | { kind: 'available'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
+  | {
+      kind: 'installed';
+      theme: ThemePack;
+      offers?: CatalogueOffers;
+      exact?: true;
+      /** The catalogue's newer release, not offered because the project open now holds this one: said, never hidden. */
+      newer?: string;
+    }
+  | {
+      kind: 'available';
+      theme: ThemeCatalogueEntry;
+      release: ThemeCatalogueRelease;
+      /**
+       * The older release of the theme installed now, which `release` updates before a project is made from it: shown
+       * and made from the catalogue's newest release, as a theme that isn't installed is.
+       */
+      installed?: ThemePack;
+    };
 
 /**
  * What a picker says about the themes it offers:
@@ -57,19 +73,47 @@ export interface ProjectThemeChoices {
 const NOT_CHECKED = 'The theme catalog has not been checked yet.';
 
 /**
- * The themes a project can be made from now. An installed theme is made from as it is installed, its own kits and
- * styles, also when the catalogue has a newer release of it. A theme that isn't installed is offered, with its newest
+ * The release of installed theme `theme` that a project is made from instead, or null: the catalogue's newest, when the
+ * catalogue is fresh and it is newer than SiteOrigin's release installed in the person's themes folder, which it
+ * updates (ThemeInstallRequest.update). The app's own committed releases and a development folder's are never updated.
+ */
+function updateOf(view: ThemeCatalogueView, theme: ThemePack): ThemeCatalogueEntry | null {
+  if (view.state !== 'fresh' || theme.source !== 'user' || theme.firstParty !== true) return null;
+  const entry = view.themes.find((t) => t.id === theme.id);
+  return entry?.installed.state === 'update-available' && entry.installed.version === theme.version && entry.releases[0] ? entry : null;
+}
+
+/**
+ * The themes a project can be made from now. A project is made from a theme's newest release: an installed theme the
+ * fresh catalogue has a newer release of is offered as that release, which updates it first (`installed`). Otherwise an
+ * installed theme is made from as it is installed, its own kits and styles: the catalogue out of reach, its release the
+ * newest, or `held` by the project open now, whose theme's release is never replaced under it (the main process refuses
+ * that update): then it is shown and made as installed, never as the newer release, which it names (`newer`) so the
+ * preview can say why. A theme that isn't installed is offered, with its newest
  * release, from the last index the app verified, fresh or a saved copy (stale), and while it is being checked again: a
  * person can look at anything the app has verified. Only a fresh one lets it be downloaded (`canDownload`). An expired
  * index offers nothing (its themes may have been withdrawn since), and neither does none at all. Development fixtures
  * make no project, so they are never offered.
  */
-export function projectThemeChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): ProjectThemeChoices {
+export function projectThemeChoices(
+  view: ThemeCatalogueView,
+  installed: readonly ThemePack[],
+  checking = false,
+  held: ReadonlySet<string> = new Set()
+): ProjectThemeChoices {
   const own = installed.filter((t) => !t.devOnly);
   const choices: ProjectThemeChoice[] = own.map((theme) => {
+    const update = updateOf(view, theme);
+    if (update && !held.has(theme.id)) return { kind: 'available', theme: update, release: update.releases[0]!, installed: theme };
     const offers = installedReleaseOffers(view, theme);
     const exact = !!offers && installedReleaseListed(view, theme);
-    return { kind: 'installed', theme, ...(offers ? { offers } : {}), ...(exact ? { exact: true as const } : {}) };
+    return {
+      kind: 'installed',
+      theme,
+      ...(offers ? { offers } : {}),
+      ...(exact ? { exact: true as const } : {}),
+      ...(update ? { newer: update.releases[0]!.version } : {})
+    };
   });
   const listed = view.state === 'fresh' || view.state === 'stale';
   if (listed) {

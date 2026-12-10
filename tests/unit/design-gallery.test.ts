@@ -14,6 +14,9 @@ import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choic
 import {
   blankTheme,
   chosenDesignTheme,
+  designDownloadsFirst,
+  designInstalled,
+  pickedDesignTheme,
   designThemes,
   filterGallery,
   GALLERY_SHOWCASE_MAX,
@@ -125,6 +128,66 @@ describe('New project gallery', () => {
     // Its own variation chosen by name is its own style: the same covers (#5133).
     expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
+  });
+
+  it('shows an installed theme the catalogue’s newer release updates as that release, with its full-length renders, still installed', () => {
+    const release = harbor.releases[0];
+    const render = {
+      ...release.offers.covers[0],
+      width: 1440,
+      height: 9000,
+      url: 'https://example.test/c-full.webp',
+      sha256: 'b'.repeat(64)
+    };
+    const dawn = { id: 'dawn', name: 'Dawn', swatches: ['#fed', '#123'] };
+    const newest = {
+      ...release,
+      version: '2.0.0',
+      offers: { ...release.offers, styleVariations: [...release.offers.styleVariations, dawn], renders: [render] }
+    };
+    const older = { ...foundation, id: 'harbor', name: 'Harbor', version: '1.0.0', source: 'user' as const, firstParty: true };
+    const [theme] = designThemes([{ kind: 'available', theme: { ...harbor, releases: [newest] }, release: newest, installed: older }]);
+    // What a site is made from is the newest release: its kits, styles and pictures, never the installed release's.
+    expect(theme.kits.map((k) => k.id)).toEqual(['cafe', 'gallery']);
+    expect(theme.update).toBe('1.0.0');
+    expect(theme.variations.map((v) => v.id)).toEqual(['night', 'dawn']);
+    const [home] = theme.kits.find((k) => k.id === 'cafe')!.coversIn();
+    // The whole page, to scroll, beside its first screen.
+    expect(home.desktop).toMatchObject({ source: { sha256: HASH }, height: 900 });
+    expect(home.full?.desktop).toMatchObject({ source: { sha256: 'b'.repeat(64) }, height: 9000 });
+    // Installed, and downloaded first all the same: the update comes before the site.
+    expect(designInstalled(theme)).toBe(true);
+    expect(designDownloadsFirst(theme, () => true)).toBe(true);
+    const [offered] = designThemes([available]);
+    expect([designInstalled(offered), designDownloadsFirst(offered, () => true), designDownloadsFirst(offered, () => false)]).toEqual([
+      false,
+      false,
+      true
+    ]);
+    // Held back by the project open now, the installed release is shown, and names the newer one.
+    const [held] = designThemes([{ kind: 'installed', theme: foundation, newer: '9.0.0' }]);
+    expect([held.download, held.newer, held.update]).toEqual([false, '9.0.0', undefined]);
+    expect([designInstalled(held), designDownloadsFirst(held, () => false)]).toEqual([true, false]);
+    // A blank site is made from a theme on this computer before one to download, an update's included.
+    expect(blankTheme([offered, theme])).toBe(theme);
+  });
+
+  it('lets a design picked go once another release of its theme takes the place of the one it was picked from', () => {
+    const [own, offered] = designThemes([installed, available]);
+    expect(pickedDesignTheme([own, offered], { themeId: 'harbor', release: '1.0.0' })).toBe(offered);
+    // Installed meanwhile at that release, it is the same design.
+    const landed = {
+      ...own,
+      id: 'harbor',
+      choice: { kind: 'installed' as const, theme: { ...foundation, id: 'harbor', version: '1.0.0' } }
+    };
+    expect(pickedDesignTheme([landed], { themeId: 'harbor', release: '1.0.0' })).toBe(landed);
+    // Another release in its place (an update taken back, or one installed from App settings) may differ: no longer offered.
+    const other = { ...landed, choice: { ...landed.choice, theme: { ...landed.choice.theme, version: '0.9.0' } } };
+    expect(pickedDesignTheme([other], { themeId: 'harbor', release: '1.0.0' })).toBeNull();
+    // Picked with no release recorded, it follows its theme; a theme gone takes it along.
+    expect(pickedDesignTheme([own], { themeId: own.id })).toBe(own);
+    expect(pickedDesignTheme([own], { themeId: 'harbor' })).toBeNull();
   });
 
   it('draws an installed kit from its release’s own covers, else what the catalogue lists of it, Home first, with its own sample pictures', () => {

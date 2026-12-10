@@ -19,7 +19,14 @@ import { installPackFile, removeInstalledPack } from '../../src/main/packs/insta
 import { webpPixels } from '../../src/main/packs/verify';
 import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
-import { loadInstalledPacks, packPreview, packRoots, reviewedWithout, shippedPackCode } from '../../src/main/packs/installed';
+import {
+  launchPackRoots,
+  loadInstalledPacks,
+  packPreview,
+  packRoots,
+  reviewedWithout,
+  shippedPackCode
+} from '../../src/main/packs/installed';
 import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
 import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -1881,6 +1888,20 @@ describe('development theme folders (#3781)', () => {
       dev('/dev/a'),
       user(join('/data', 'packs'))
     ]);
+  });
+
+  it('reads the releases committed to a checkout only in an automated launch, so a person’s launch gets its themes from the catalogue', () => {
+    const roots = packRoots('/app', '/data', ['/dev/a']);
+    const withoutCommitted = [dev('/dev/a'), user(join('/data', 'packs'))];
+    // `npm run dev` and `npm start` read what a packaged app reads: the development folders named, and what is installed,
+    // so an installed Foundation loads and updates in place of the committed one.
+    expect(launchPackRoots(roots, { automated: false })).toEqual(withoutCommitted);
+    // Asking for the committed releases by hand changes nothing: only a test can.
+    expect(launchPackRoots(roots, { automated: false, skipBundled: false })).toEqual(withoutCommitted);
+    expect(launchPackRoots(roots, { automated: false, skipBundled: true })).toEqual(withoutCommitted);
+    // Tests, the driver and screencasts keep them, unless a test starts as a fresh install does (#5060).
+    expect(launchPackRoots(roots, { automated: true })).toEqual(roots);
+    expect(launchPackRoots(roots, { automated: true, skipBundled: true })).toEqual(withoutCommitted);
   });
 
   it('loads code of its own from a development folder only, and keeps the code an installed pack may reuse to what ships', async () => {

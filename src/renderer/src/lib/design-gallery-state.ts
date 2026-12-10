@@ -15,7 +15,9 @@ import { api, errorText, toast, useStore } from '../store';
 import {
   blankTheme,
   chosenDesignTheme,
+  designRelease,
   designThemes,
+  pickedDesignTheme,
   filterGallery,
   galleryControls,
   galleryDesigns,
@@ -27,10 +29,14 @@ import { designDiscovery } from './design-order';
 import { useI18n } from './i18n';
 import { useProjectThemes } from './project-themes';
 
-/** What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
+/**
+ * What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development,
+ * `showcase`). `release`: the version of the theme it was picked from, which the gallery records as it is picked.
+ */
 export interface DesignPick {
   themeId: string;
   starter: StarterId;
+  release?: string;
 }
 
 /**
@@ -123,9 +129,16 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
 
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
   // again (one the catalogue offered, installed meanwhile, is the same design).
-  const [picked, setPicked] = useState<DesignPick | null>(
+  const [picked, setPickedAs] = useState<DesignPick | null>(
     design ? { themeId: design.themeId, starter: design.starter } : opened ? { themeId: opened.themeId, starter: opened.starter } : null
   );
+  // Picked, a design keeps the release it was shown from: one installed meanwhile at that release is the same design,
+  // but another release in its place (an update taken back once the catalogue can't be reached, an update installed
+  // from App settings) may have other kits, styles and pages, so it is a design no longer offered, never made unseen.
+  const setPicked = (pick: DesignPick | null) => {
+    const shown = pick && pick.release === undefined ? themes.find((t) => t.id === pick.themeId) : undefined;
+    setPickedAs(pick && shown ? { ...pick, release: designRelease(shown) } : pick);
+  };
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
   const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
   const starterOk = (t: DesignTheme | null, starter: StarterId) =>
@@ -145,7 +158,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
         !starterOk(shownDesign, arrival.starter) &&
         checking));
   const arrived = unsure ? null : shownDesign;
-  const pickedNow = arrival ? arrived : picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
+  const pickedNow = arrival ? arrived : picked ? pickedDesignTheme(themes, picked) : null;
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
   // The design's style variation; the kit's own until one is chosen.
   const [variation, setVariation] = useState(design?.variation ?? '');

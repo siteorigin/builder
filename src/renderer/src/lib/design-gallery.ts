@@ -54,8 +54,18 @@ export interface DesignTheme {
   id: string;
   name: string;
   description: string;
-  /** Whether it is downloaded first: a theme the catalogue offers that isn't installed. */
+  /**
+   * Whether it is downloaded first: a theme the catalogue offers that isn't installed, or one whose installed release
+   * the catalogue's newest updates (`update`).
+   */
   download: boolean;
+  /** The version installed now, when the release shown is the catalogue's newer one that a site made from it updates to. */
+  update?: string;
+  /**
+   * The catalogue's newer release of an installed theme shown as installed because the project open now uses it: a site
+   * made from it while that project is open is made from the installed release.
+   */
+  newer?: string;
   kits: DesignKit[];
   variations: DesignVariation[];
   /** The colours of its default style, for a variation choice's "default" entry. */
@@ -85,6 +95,30 @@ export interface Design {
 }
 
 export const designKey = (themeId: string, kitId: string) => `${themeId}\n${kitId}`;
+
+/** The release of its theme a design is shown from, and made from: the one installed, or the one the catalogue offers. */
+export const designRelease = (theme: Pick<DesignTheme, 'choice'>): string =>
+  theme.choice.kind === 'installed' ? theme.choice.theme.version : theme.choice.release.version;
+
+/**
+ * The theme of a design picked in the gallery, as the gallery has it now, or null when it is no longer offered: its
+ * theme gone, or another release of it in place of the one it was picked from (`release`), whose kits, styles and pages
+ * may differ, so it is never made unseen. The same release installed meanwhile is the same design.
+ */
+export function pickedDesignTheme(themes: readonly DesignTheme[], pick: { themeId: string; release?: string }): DesignTheme | null {
+  const theme = themes.find((t) => t.id === pick.themeId);
+  return theme && (pick.release === undefined || designRelease(theme) === pick.release) ? theme : null;
+}
+
+/** Whether a theme of the gallery is on this computer now: installed as it is shown, or at a release it updates. */
+export const designInstalled = (theme: Pick<DesignTheme, 'download' | 'update'>) => !theme.download || theme.update !== undefined;
+
+/**
+ * Whether a site made from `theme` downloads it first: one the catalogue offers that isn't installed by now, or an
+ * installed release it updates.
+ */
+export const designDownloadsFirst = (theme: Pick<DesignTheme, 'id' | 'download' | 'update'>, installed: (id: string) => boolean) =>
+  theme.download && (theme.update !== undefined || !installed(theme.id));
 
 /** The starting points that aren't kits: a kit of the same ID could only be made as them (src/catalogue/starters.ts). */
 const NOT_KITS: ReadonlySet<string> = new Set(['blank', 'showcase']);
@@ -118,6 +152,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     name: theme.name,
     description: theme.description,
     download: false,
+    ...(choice.newer ? { newer: choice.newer } : {}),
     kits,
     variations: (theme.styleVariations ?? []).map((v) => ({
       id: v.id,
@@ -134,7 +169,10 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
   };
 }
 
-/** A theme the catalogue offers, from what its newest release lists. */
+/**
+ * A theme the catalogue offers, from what its newest release lists: also one installed at an older release, which a
+ * site made from it updates first, so what is shown is what is made.
+ */
 function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): DesignTheme {
   const { theme, release } = choice;
   const { offers } = release;
@@ -147,6 +185,7 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     name: theme.name,
     description: theme.description,
     download: true,
+    ...(choice.installed ? { update: choice.installed.version } : {}),
     kits: ordered.map((kit) => ({
       id: kit.id,
       name: kit.name,
@@ -359,7 +398,7 @@ export function galleryControls(designs: readonly Design[]): GalleryControls {
  */
 export function blankTheme(themes: readonly DesignTheme[], avoid?: string): DesignTheme | null {
   const usable = themes.filter((t) => t.blank);
-  const pick = (list: readonly DesignTheme[]) => list.find((t) => !t.download) ?? list[0] ?? null;
+  const pick = (list: readonly DesignTheme[]) => list.find(designInstalled) ?? list[0] ?? null;
   return pick(usable.filter((t) => t.id !== avoid)) ?? pick(usable);
 }
 
