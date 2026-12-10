@@ -614,6 +614,16 @@
     font-size: 12px;
     line-height: 1.5;
   }
+  /* A theme component previewed over the canvas (#5236): what it offers, read-only. */
+  .insp-component-preview > .insp-note {
+    padding: 10px 14px 0;
+  }
+  .insp-preview-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
   /* Component Studio's overview of the component as a whole (#3462): Edit with AI, then where it is used (a way to each
      placement), its variants shown in the preview, and where it came from. */
   .studio-overview {

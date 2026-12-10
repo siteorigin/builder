@@ -333,6 +333,17 @@ describe('Cmd/Ctrl+J', () => {
     expect(panels()).toMatchObject({ dock: false, ai: false });
   });
 
+  it('opens the AI column about nothing out of sight while a theme component preview covers the canvas (#5236)', () => {
+    setState({ selection: ref, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'page' }, leftTab: 'components' });
+    setState({ componentPreview: { opening: 'w1', id: 'theme.hero' } });
+    handleShortcut('j', true, false, true);
+    expect(panels()).toMatchObject({ ai: true });
+    // The chat keeps the mode and scope the author chose: nothing scopes it to the section under the preview.
+    expect(getState().chatMode).toBe('ask');
+    expect(getState().chatContextEnabled.scope).toBe('page');
+    setState({ componentPreview: null });
+  });
+
   it.each(WIDTHS)('shows the AI in the right panel’s place at %ipx, and hides it with nothing brought back', (width) => {
     win.innerWidth = width;
     handleShortcut('j', true, false, true);
