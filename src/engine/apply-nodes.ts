@@ -1713,8 +1713,12 @@ export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollM
     fail(
       'This container already has an entrance. Clear its entrance (appear) first: a container moves with the scroll or enters once, not both.'
     );
-  const { preset, start, end } = op.motion;
-  node.scrollMotion = 'distance' in op.motion ? { preset, distance: op.motion.distance, start, end } : { preset, start, end };
+  const m = op.motion;
+  // Only what a motion holds, in its own order: a stored value never keeps a key the schema let through.
+  node.scrollMotion =
+    'distance' in m
+      ? { preset: m.preset, distance: m.distance, start: m.start, end: m.end }
+      : { preset: m.preset, start: m.start, end: m.end };
   return {};
 }
 
