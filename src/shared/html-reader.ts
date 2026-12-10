@@ -11,11 +11,11 @@
  * The reader never fails on bad markup (it closes what is left open, as a browser does), and every scan moves
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
-import type { LinkValue, RichText } from '@shared/types';
-import { cleanBlocks, codeLang, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from '@shared/richtext';
-import { blocksFromDom, type RichDomNode } from '@shared/richtext-tree';
-import { relsFromAttribute } from '@shared/link-rel';
-import { decodeEntities } from '@shared/html-entities';
+import type { LinkValue, RichText } from './types';
+import { cleanBlocks, codeLang, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
+import { blocksFromDom, type RichDomNode } from './richtext-tree';
+import { relsFromAttribute } from './link-rel';
+import { decodeEntities } from './html-entities';
 
 /** What reading a post's HTML left out or changed, for the import's report. */
 export interface HtmlReport {

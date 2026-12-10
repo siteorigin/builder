@@ -9,7 +9,7 @@
  * Nothing read is trusted: the JSON is bounded in size, its nesting and widgets are counted, and every setting is
  * checked for its type where it is used.
  */
-import { LONE_SHORTCODES } from './html';
+import { LONE_SHORTCODES } from '@shared/html-reader';
 import {
   MAX_ITEMS,
   MAX_LAYOUT_WIDGETS,

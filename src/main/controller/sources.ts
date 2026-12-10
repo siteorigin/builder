@@ -3,13 +3,24 @@
  * leaves, the assistant's source tools, testing and saving their settings, and a collection's record files and CSV.
  */
 import { app, dialog } from 'electron';
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { CollectionCsvResult, RecordFileResult, SourceReply, SourceSettingsDraft, SourceSyncStatus } from '@shared/api';
+import type {
+  CollectionCsvResult,
+  RecordFileResult,
+  RecordImportRequest,
+  RecordImportResult,
+  SourceReply,
+  SourceSettingsDraft,
+  SourceSyncStatus
+} from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState, SourceDoc } from '@shared/types';
+import type { AssetRecord, ProjectState, SourceDoc } from '@shared/types';
 import { exportedSourcesProblem } from '../export';
 import { ProjectSession } from '../project/session';
-import { importPackageImage } from '../project/assets';
+import { importImageBytes, importPackageImage } from '../project/assets';
+import { MAX_RECORD_PICTURE_BYTES, RECORD_PICTURE_DEADLINE_MS, stageRecordPictures } from '../record-pictures';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner } from '../sources/process';
 import { holdsSecret, sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from '../sources/sync';
 import { writingFingerprint } from '../sources/approvals';
@@ -25,8 +36,17 @@ import { SOURCE_SYNC_COOLDOWN_MS, syncCooldownMessage } from '@shared/sources';
 import { createAgentSources } from '../sources/agent';
 import { editsDrafts, effectiveMapping, sourceFingerprint, writeSecretName } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import { collectionSheet, recordImportTargetProblem } from '@pipeline/record-import';
-import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
+import { collectionSheet, planRecordImport, recordImportTargetProblem, recordTargets, type RecordMapping } from '@pipeline/record-import';
+import {
+  MAX_RECORD_COLUMNS,
+  MAX_RECORD_FILE_BYTES,
+  MAX_RECORD_ROWS,
+  RecordFileError,
+  columnName,
+  readRecordTable,
+  recordName,
+  type RecordFormat
+} from '@shared/record-table';
 import { readTextFile } from '../text-file';
 import { csvText } from '@shared/csv';
 import { atomicWrite } from '../project/fsutil';
@@ -242,6 +262,191 @@ export class SourceCoordinator {
       return { ok: false, message: `The collection was not exported: ${(e as Error).message}` };
     }
     return { ok: true, path: file, entries: sheet.length - 1 };
+  }
+
+  /** Imports downloading their pictures (#5394), by the editor's name for each: Cancel ends one. */
+  private recordImports = new Map<string, AbortController>();
+
+  /**
+   * Import records whose pictures are given by their web addresses into a collection (#5394), as the review planned the
+   * import at revision `expectedRevision`: planned again here, its pictures downloaded (all of them before anything is
+   * written, so one that can't be stops the import with every such picture named by record and column), added to the
+   * library, and landed as one change with the records, which one Undo takes back. Nothing lands if the project changed
+   * since the review, or the import is called off.
+   */
+  async importRecords(request: RecordImportRequest): Promise<RecordImportResult> {
+    const { opening, requestId, collectionId, table, existing, newStatus, expectedRevision, label } = request;
+    const s = this.context.session;
+    const closed = { ok: false as const, message: 'The project was closed before the records were imported.' };
+    const stale = {
+      ok: false as const,
+      message: 'The project changed while the import was being reviewed, so nothing was imported. Review it again.'
+    };
+    const now = () =>
+      this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing
+        ? closed
+        : s!.readOnly
+          ? { ok: false as const, message: s!.readOnly.reason }
+          : this.context.aiBusy()
+            ? { ok: false as const, message: 'The AI is making changes. Stop it before importing.' }
+            : s!.revision !== expectedRevision
+              ? stale
+              : null;
+    if (!s || this.recordImports.has(requestId)) return closed;
+    const before = now();
+    if (before) return before;
+    // The table as the file reader makes one, and a choice for each column of it: anything else is no review's.
+    const c = Object.hasOwn(s.state.collections, collectionId) ? s.state.collections[collectionId] : undefined;
+    const targets = new Set<string>(c ? recordTargets(c) : []);
+    const chosen = request.mapping.filter((t): t is string => t !== null);
+    if (
+      !c ||
+      table.columns.length > MAX_RECORD_COLUMNS ||
+      table.rows.length > MAX_RECORD_ROWS ||
+      request.mapping.length !== table.columns.length ||
+      table.rows.some((r) => r.length > table.columns.length) ||
+      (table.rowNumbers !== undefined && table.rowNumbers.length !== table.rows.length) ||
+      chosen.some((t) => !targets.has(t)) ||
+      new Set(chosen).size !== chosen.length ||
+      // No more than a file the reader takes could hold, its cells written out (quotes and escapes at most doubling it).
+      JSON.stringify(table.rows).length > 3 * MAX_RECORD_FILE_BYTES
+    )
+      return { ok: false, message: 'The import can’t be read as the review gave it, so nothing was imported. Review it again.' };
+    const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, { newStatus });
+    if (plan.problems.length)
+      return { ok: false, problems: plan.problems.map((message) => ({ message, column: plan.problemColumn[message] })) };
+    const urls = [...new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url))];
+    const abort = new AbortController();
+    this.recordImports.set(requestId, abort);
+    this.sourceSyncs.add(abort);
+    const canceled = { ok: false as const };
+    let dir: string | undefined;
+    try {
+      dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-record-pictures-'));
+      const got = await stageRecordPictures(urls, dir, abort.signal, {
+        ...(this.peers.library.remoteImageFetch ? { fetchImage: this.peers.library.remoteImageFetch } : {})
+      });
+      if (got.stopped === 'canceled') return now() ?? canceled;
+      if (got.stopped === 'too-large')
+        return {
+          ok: false,
+          message: `The pictures add up to more than ${MAX_RECORD_PICTURE_BYTES / 1024 ** 3} GB, the most one import downloads, so nothing was imported. Split the file into smaller ones.`
+        };
+      if (got.stopped === 'too-long')
+        return {
+          ok: false,
+          message: `The pictures took longer than ${RECORD_PICTURE_DEADLINE_MS / 60_000} minutes to download, so nothing was imported. Try again, or split the file into smaller ones.`
+        };
+      if (got.failed.size) {
+        // Each record a picture failed for, in the file's order, named as the review names a cell's problem.
+        const problems = plan.records.flatMap((r) =>
+          (r.pictures ?? []).flatMap((p) => {
+            const why = got.failed.get(p.url);
+            return why ? [{ message: `${recordName(table, r.row)}, ${columnName(table, p.column)}: ${why}.`, column: p.column }] : [];
+          })
+        );
+        return { ok: false, problems };
+      }
+      const staged = got.staged;
+      // Written before their records exist, as any import's files are: the session holds off sweeping meanwhile.
+      return await this.peers.assets.serialImport(() =>
+        s.withImport(async (): Promise<RecordImportResult> => {
+          const held = now();
+          if (held || abort.signal.aborted) return held ?? canceled;
+          const wanted = () => {
+            if (now() || abort.signal.aborted) throw new Error('Canceled');
+          };
+          const known = Object.values(s.state.assets.assets);
+          const altRoute = this.peers.assets.altRoute();
+          const added: AssetRecord[] = [];
+          const assetOf = new Map<string, string>();
+          for (const url of urls) {
+            const file = staged.get(url)!;
+            let made: Awaited<ReturnType<typeof importImageBytes>>;
+            try {
+              made = await importImageBytes(
+                s.dir,
+                file.name,
+                await fs.readFile(file.path),
+                known,
+                this.peers.assets.writeFence(s, wanted),
+                wanted
+              );
+            } catch (e) {
+              const stop = now();
+              if (stop || abort.signal.aborted) return stop ?? canceled;
+              // Its reason alone, for each record giving it: the importer's begin "{its name} was not imported because …".
+              const why = (e as Error).message.replace(/^.*? was not imported(?::| because)\s*/, '').replace(/\.$/, '');
+              return {
+                ok: false,
+                problems: plan.records.flatMap((r) =>
+                  (r.pictures ?? [])
+                    .filter((p) => p.url === url)
+                    .map((p) => ({ message: `${recordName(table, r.row)}, ${columnName(table, p.column)}: ${why}.`, column: p.column }))
+                )
+              };
+            }
+            if (made.restored) await this.peers.external.checkAssetFiles(s);
+            // Two addresses with the same picture are one image in the library, as two files of it are.
+            if (!made.existing) {
+              added.push(this.peers.assets.awaitingAlt(made.record, altRoute));
+              known.push(made.record);
+            }
+            assetOf.set(url, made.record.id);
+          }
+          const counts = { creates: 0, published: 0, updates: 0 };
+          const entries = s.state.collections[collectionId]?.entries ?? {};
+          const ops = plan.records.flatMap(({ op, pictures }) => {
+            const out = { ...op } as Record<string, unknown>;
+            if (pictures?.length) {
+              const values = { ...((out.values as Record<string, unknown> | undefined) ?? {}) };
+              const entry = op.type === 'entry.update' ? entries[op.entryId] : undefined;
+              for (const p of pictures) {
+                const assetId = assetOf.get(p.url)!;
+                const stored = entry?.values?.[p.field] as { assetId?: unknown } | undefined;
+                // The picture the entry already shows keeps its description.
+                if (stored?.assetId !== assetId) values[p.field] = assetId;
+              }
+              if (Object.keys(values).length) out.values = values;
+              // An entry whose pictures are all its own already is left as it is.
+              if (op.type === 'entry.update' && Object.keys(out).length === 3) return [];
+            }
+            if (op.type === 'entry.create') {
+              counts.creates++;
+              if (op.draft === false) counts.published++;
+            } else if (op.type === 'entry.update') counts.updates++;
+            return [out as EditOperation];
+          });
+          const operations: EditOperation[] = [...added.map((asset) => ({ type: 'asset.add' as const, asset })), ...ops];
+          if (abort.signal.aborted) return canceled;
+          // Every record already as the file has it, pictures and all: nothing to save.
+          if (!operations.length) return { ok: true, revision: s.revision, workspaceKey: opening, ...counts, pictures: 0 };
+          // Called off until the last moment the change can be turned away whole (CommitOptions.guard): after that, it
+          // lands, and the editor says so.
+          const guard = () =>
+            abort.signal.aborted ? { code: 'CANCELLED' as const, message: 'The import was called off.', recoverable: true } : null;
+          const r = await this.peers.editing.apply({ operations, expectedRevision }, { opening, label, guard });
+          // Turned away by the guard: said by no one, as the review is closed. Any other refusal is said, even after
+          // Cancel, since the change may have gone further than the guard could stop.
+          if (!r.ok)
+            return abort.signal.aborted && r.error?.code === 'CANCELLED'
+              ? canceled
+              : { ok: false, message: r.error?.message ?? 'The records could not be imported.' };
+          // Their words are written once they have landed (#4269), as any imported picture's are.
+          this.peers.assets.admitAlt(s, added, altRoute);
+          return { ...r, ok: true, workspaceKey: opening, ...counts, pictures: added.length };
+        })
+      );
+    } finally {
+      this.recordImports.delete(requestId);
+      this.sourceSyncs.delete(abort);
+      if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /** Call off import `requestId` (importRecords) while its pictures download. */
+  cancelRecordImport(requestId: string): void {
+    this.recordImports.get(requestId)?.abort();
   }
 
   /** The source syncs in progress: each is ended when its project closes. */

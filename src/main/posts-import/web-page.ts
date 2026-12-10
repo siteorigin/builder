@@ -10,7 +10,7 @@
  */
 import type { LinkValue, RichText } from '@shared/types';
 import { linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
-import { displayOf, emptyReport, htmlToPlain, htmlToRichText, unseenOnPage, type Display, type HtmlImage } from './html';
+import { displayOf, emptyReport, htmlToPlain, htmlToRichText, unseenOnPage, type Display, type HtmlImage } from '@shared/html-reader';
 import { downloadAddress, MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { firstHeading, pageFiles, pageParts, pageStyles } from './static-site';

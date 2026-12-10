@@ -15,7 +15,7 @@ import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
-import { emptyReport, htmlToPlain, htmlToRichText } from './html';
+import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { isLanguageCode } from '@shared/languages';
 import { isFileAddress, normalizeFileAddress, normalizeRoute, validateSegment } from '@shared/routes';

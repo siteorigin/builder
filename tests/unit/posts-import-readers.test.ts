@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { LinkValue } from '@shared/types';
 import { linkFromTarget } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '../../src/main/posts-import/html';
+import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '@shared/html-reader';
 import { reportNotes } from '../../src/main/posts-import/notes';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 

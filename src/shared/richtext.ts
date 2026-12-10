@@ -201,7 +201,8 @@ const sameMarks = (a: RichSpan, b: RichSpan) =>
   !!a.strong === !!b.strong &&
   !!a.em === !!b.em &&
   !!a.code === !!b.code &&
-  JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
+  // The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
+  (a.link === b.link || JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null));
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };
@@ -270,10 +271,13 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
  * Empty when it holds nothing but spaces.
  */
 export function codeText(text: string): string {
-  return text
-    .replace(/\r\n?/g, '\n')
-    .replace(/^(?:[ \t\f]*\n)+/, '')
-    .replace(/\s+$/, '');
+  return (
+    text
+      .replace(/\r\n?/g, '\n')
+      .replace(/^(?:[ \t\f]*\n)+/, '')
+      // trimEnd, not /\s+$/, which retries from every space of a long run before a word.
+      .trimEnd()
+  );
 }
 
 /** Whether a table is within what a table holds (MAX_TABLE_COLUMNS wide, MAX_TABLE_CELLS once every row is as wide as the widest). */
@@ -387,7 +391,15 @@ export type RichIndexes = Record<string, string>;
 export type RichRoutes = Record<string, LinkValue>;
 
 const URL_RE = /^https?:\/\/[^\s<>"]+$/i;
-const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+/**
+ * Whether text is an email address: a name, one @, and a domain with a dot inside it, none with spaces, quotes or angle
+ * brackets. Read in one pass: a pattern for it would retry every dot of a long domain.
+ */
+function isEmailAddress(t: string): boolean {
+  if (/[\s<>"]/.test(t)) return false;
+  const at = t.indexOf('@');
+  return at > 0 && t.indexOf('@', at + 1) < 0 && t.slice(at + 2, -1).includes('.');
+}
 const TEL_RE = /^[+0-9 ().-]{3,30}$/;
 const ANCHOR_RE = /^[A-Za-z][\w-]*$/;
 
@@ -442,7 +454,7 @@ export function linkFromTarget(
     const rels = canonicalRels(rel);
     return { type: 'url', target: t, ...tab, ...(rels.length ? { rel: rels } : {}) };
   }
-  if (/^mailto:/i.test(t)) return EMAIL_RE.test(t.slice(7)) ? { type: 'email', target: t.slice(7), ...tab } : null;
+  if (/^mailto:/i.test(t)) return isEmailAddress(t.slice(7)) ? { type: 'email', target: t.slice(7), ...tab } : null;
   if (/^tel:/i.test(t)) return isTelephone(t.slice(4)) ? { type: 'tel', target: t.slice(4), ...tab } : null;
   if (t.startsWith('#')) return ANCHOR_RE.test(t.slice(1)) ? { type: 'anchor', target: t.slice(1), ...tab } : null;
   // A page of the store's storefront (#3219), named as the link keeps it: whether the site has a store is the project's to say.
@@ -1030,11 +1042,18 @@ export function toRichText(v: unknown, plainAs?: RichListType): RichText {
 /** Neighbouring lists of the same kind, at the same depth, are one list. */
 export function mergeLists(blocks: RichText): RichText {
   const out: RichText = [];
+  // The lists made here, which take the next one's items in place: copying the whole list for each would be quadratic.
+  const own = new WeakSet<RichBlock>();
   for (const b of blocks) {
     const last = out[out.length - 1];
-    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0))
-      out[out.length - 1] = { ...last, items: [...last.items, ...b.items] };
-    else out.push(b);
+    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0)) {
+      if (own.has(last)) for (const item of b.items) last.items.push(item);
+      else {
+        const joined = { ...last, items: [...last.items, ...b.items] };
+        own.add(joined);
+        out[out.length - 1] = joined;
+      }
+    } else out.push(b);
   }
   return out;
 }

@@ -3355,7 +3355,7 @@ describe('reading Markdown posts: drafts, dates and text', () => {
   });
 });
 
-import { htmlToRichText } from '../../src/main/posts-import/html';
+import { htmlToRichText } from '@shared/html-reader';
 import { linkFromTarget } from '@shared/richtext';
 const htmlToRichTextFromMarkdown = (md: string) =>
   htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) });

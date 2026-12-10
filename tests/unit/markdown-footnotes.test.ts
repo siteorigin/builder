@@ -1,7 +1,7 @@
 /** Markdown footnotes (#2242): GFM's `[^id]` markers and notes become numbered endnotes, never `^id` reference links. */
 import { describe, expect, it } from 'vitest';
 import { linkFromTarget } from '@shared/richtext';
-import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownRichText } from '../../src/main/sources/richtext';
 import { looksLikeMarkdown, markdownToHtml, pastedMarkdownHtml } from '../../src/shared/markdown-html';
 

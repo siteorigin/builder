@@ -1,7 +1,7 @@
 /** What reading a post left out or changed, as the import's report says it. */
 import type { LinkValue } from '@shared/types';
 import { linkQuery, linkFromTarget, MAX_LINK_QUERY, type RichPages } from '@shared/richtext';
-import { MAX_POST_GALLERY_PICTURES, type HtmlReport } from './html';
+import { MAX_POST_GALLERY_PICTURES, type HtmlReport } from '@shared/html-reader';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX } from './source';
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}` : `${n} ${many}`);

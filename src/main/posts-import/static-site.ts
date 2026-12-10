@@ -1,7 +1,7 @@
 /**
  * A plain static HTML website (#4562): a folder whose top holds its home page (`index.html`) beside its other pages
  * (`about.html`, `team/index.html`), stylesheets and pictures, as a site made by hand or by a tool that writes finished
- * pages. Each page becomes a page of the project, its text read by the same HTML reader a WordPress post is (html.ts):
+ * pages. Each page becomes a page of the project, its text read by the same HTML reader a WordPress post is (shared/html-reader.ts):
  * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its `<title>`, else its first
  * heading, else its file's name. The home page is the old site's front page, which the author can put into Home
  * (#2155); every other page goes at the address it had less its `.html` (`/about.html` becomes `/about/`), its old
@@ -18,7 +18,7 @@ import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
-import { emptyReport, htmlToPlain, htmlToRichText } from './html';
+import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
 import { readContained } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';

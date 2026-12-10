@@ -653,6 +653,22 @@ export const IPC = {
   'project:cancelPostImport': ch('project.cancelPostImport', str),
   'project:stopPostRead': ch('project.stopPostRead', str),
   'project:exportCollectionCsv': ch('project.exportCollectionCsv', str, str),
+  // A collection's records whose pictures are downloaded as they land (#5394): the table the review read, and its choices.
+  'project:importRecords': ch(
+    'project.importRecords',
+    shape({
+      opening: str,
+      requestId: str,
+      collectionId: str,
+      table: shape({ name: str, format: oneOf('csv', 'json'), columns: strings, rows: arrayOf(list), rowNumbers: opt(arrayOf(int)) }),
+      mapping: arrayOf(nullable(str)),
+      existing: oneOf('skip', 'update'),
+      newStatus: oneOf('draft', 'published'),
+      expectedRevision: int,
+      label: str
+    })
+  ),
+  'project:cancelRecordImport': ch('project.cancelRecordImport', str),
   'project:fontFile': ch('project.fontFile', str, str),
   'project:themeFontFace': ch('project.themeFontFace', str, str),
   'project:fontTypography': ch('project.fontTypography', str, str),

@@ -6,7 +6,7 @@
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
-import { emptyReport, htmlToRichText } from '../posts-import/html';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { TEXT_IMAGE } from './protocol';
 

@@ -74,7 +74,8 @@ function stemOf(name: string): string {
   return stem.trim();
 }
 
-const platformFetchImage = createFetchImage();
+/** How a picture is fetched when the caller names no other way: safeFetch, through this computer's network. */
+export const platformFetchImage = createFetchImage();
 
 /** Why `url` could not be downloaded, from what the fetcher said. */
 function failure(url: string, e: unknown): string {
