@@ -1,7 +1,8 @@
 /**
  * A site kit pictured by its covers (#4990, renderer/src/components/KitCoverPreview.tsx), in a real browser with its
- * styles: at a glance, Home's desktop cover from the installed release, asked for by its file in the release loaded
- * now in the style named beside it (#5133), and the drawn starter in its place when the release has no picture to give;
+ * styles: at a glance, an installed theme's Home desktop cover as the catalogue lists it for the release installed
+ * (installedReleaseOffers: a release carries no pictures), in the style named beside it (#5133), the drawn starter in
+ * its place when the catalogue offers none of the theme, and why in the card when its picture can't be had;
  * inspected, each page on a desktop and a phone, the pictures from the catalogue going from loading to offline to
  * failed to drawn as each is asked for again, and following the style chosen without showing another's under its name.
  */
@@ -11,6 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://kit-cover-preview.test';
@@ -26,18 +28,18 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { registerPacks, getTheme } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
-  `import { installedKitCovers, catalogueKitCovers } from ${JSON.stringify(resolve('src/catalogue/kit-covers'))};`,
-  `import { KitCoverCard, KitCoverInspector, KitStage, installedVariation, catalogueVariation } from ${renderer('components/KitCoverPreview')};`,
+  `import { catalogueKitCovers } from ${JSON.stringify(resolve('src/catalogue/kit-covers'))};`,
+  `import { installedReleaseOffers } from ${JSON.stringify(resolve('src/catalogue/theme-catalogue'))};`,
+  `import { KitCoverCard, KitCoverInspector, KitStage, defaultKitCovers, installedVariation, catalogueVariation } from ${renderer('components/KitCoverPreview')};`,
   `import { useStore } from ${renderer('store')};`,
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
   "const theme = getTheme('foundation');",
-  "const kit = theme.siteKits.find((k) => k.id === 'business');",
   "const fallback = h('span', { className: 'drawn' }, 'Drawn starter');",
-  "const unreadable = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'unreadable') })) };",
-  "const broken = { ...kit, covers: kit.covers.map((c) => ({ ...c, file: c.file.replace('business', 'broken') })) };",
-  // Business with its covers drawn in Night as well, as a release built with its style variations' covers lists them.
-  "const night = { ...kit, covers: [...kit.covers, ...kit.covers.map((c) => ({ ...c, variation: 'night', file: c.file.replace(/^covers\\/(desktop|phone)\\.(.*)\\.webp$/, 'covers/$1-style.$2.night.webp') }))] };",
+  // What the catalogue lists of the installed release: its kits' covers, in their own style and in Night.
+  'const installed = installedReleaseOffers({ themes: [{ id: theme.id, releases: [{ digest: theme.digest, offers: window.__installed }] }] }, theme);',
+  // A theme the catalogue offers none of has no pictures.
+  'const unlisted = defaultKitCovers(theme, installedReleaseOffers({ themes: [] }, theme));',
   'function Styled() {',
   '  const [style, setStyle] = useState(undefined);',
   '  window.__style = (s) => flushSync(() => setStyle(s));',
@@ -58,10 +60,10 @@ const ENTRY = [
   // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
   "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
   "  window.__cards === 'chosen' && h('div', { id: 'chosen-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback, open: true })),",
-  "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, night, 'night'), variation: installedVariation(theme, 'night'), fallback })),",
-  "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, unreadable), fallback })),",
-  "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, broken), fallback })),",
-  "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: installedKitCovers(theme.id, { ...kit, covers: undefined }), fallback })),",
+  "  h('div', { id: 'installed', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: catalogueKitCovers(installed, 'business', 'night'), variation: installedVariation(theme, 'night'), fallback })),",
+  "  h('div', { id: 'unreadable', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: catalogueKitCovers(installed, 'unreadable'), fallback })),",
+  "  h('div', { id: 'broken', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: catalogueKitCovers(installed, 'broken'), fallback })),",
+  "  h('div', { id: 'none', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: unlisted?.pages ?? [], fallback })),",
   "  h('div', { id: 'catalogue', style: { width: '900px' } }, h(KitCoverInspector, { label: 'Shop', pages: catalogueKitCovers(window.__offers, 'shop'), variation: catalogueVariation('Harbor', window.__offers, undefined) })),",
   // Left out when a card is asked for: its open asks would fill the cache's slots before the gallery card's.
   "  !window.__cards && h('div', { id: 'styled', style: { width: '900px' } }, h(Styled))",
@@ -69,9 +71,9 @@ const ENTRY = [
 ].join('\n');
 
 /**
- * The preload bridge. A release's picture is answered with a picture naming its file and release (none for an
- * `unreadable` one); a catalogue picture naming its SHA-256 with `window.__answers[sha256]`, taken in turn, each ask
- * recorded. An ask with no answer left waits until `window.__answer(sha256, answer)` gives it one.
+ * The preload bridge. A catalogue picture naming its SHA-256 is answered with `window.__answers[sha256]`, taken in turn,
+ * each ask recorded. An ask with no answer left waits until `window.__answer(sha256, answer)` gives it one. A read of
+ * a release's own file is recorded too: no kit picture is ever read from a release.
  */
 const BRIDGE = `
   window.__releaseAsks = [];
@@ -102,9 +104,6 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'app.packPreview') {
         window.__releaseAsks.push(args);
-        if (args[1].includes('unreadable')) return Promise.resolve(null);
-        // Bytes main sent that the browser can't draw.
-        if (args[1].includes('broken')) return Promise.resolve('data:image/webp;base64,AAAA');
         return Promise.resolve('data:image/svg+xml,' + encodeURIComponent(picture(args[0] + ' ' + args[1] + ' ' + args[2])));
       }
       if (path === 'app.catalogueImage') {
@@ -217,6 +216,80 @@ const offers = {
   ].map(({ sha: name, ...r }) => ({ ...r, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) }))
 };
 
+/**
+ * What the catalogue lists of the installed Foundation release: its Business kit's covers on both screens, in the
+ * kit's own style and in Night, and the same kit again as `unreadable` and `broken`, whose pictures the catalogue
+ * answers with a failure and with bytes the browser can't draw. Each picture's SHA-256 names its kit, page, screen and
+ * style.
+ */
+function installedOffers(theme: ThemePack) {
+  const business = theme.siteKits!.find((k) => k.id === 'business')!;
+  const home = business.pages.find((p) => p.route === '/')!.key;
+  const kits = ['business', 'unreadable', 'broken'];
+  return {
+    siteKits: kits.map((id) => ({
+      id,
+      name: business.name,
+      description: '',
+      siteTypes: business.siteTypes ?? ['business'],
+      tags: [],
+      pages: business.pages.map((p) => ({ key: p.key, title: p.title })),
+      home,
+      ...(business.variation ? { variation: business.variation } : {}),
+      samplePictures: false
+    })),
+    styleVariations: (theme.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name, swatches: ['#000', '#fff'] })),
+    fonts: [],
+    covers: kits.flatMap((kit) =>
+      business.pages.flatMap((p) =>
+        (['desktop', 'phone'] as const).flatMap((viewport) =>
+          [undefined, 'night'].map((variation) => {
+            const name = installedCover(kit, p.key, viewport, variation);
+            return {
+              kit,
+              page: p.key,
+              viewport,
+              ...(variation ? { variation } : {}),
+              width: viewport === 'desktop' ? 2560 : 780,
+              height: viewport === 'desktop' ? 1600 : 1688,
+              alt: '',
+              url: `https://themes.example/${name}.webp`,
+              size: 100,
+              sha256: sha(name)
+            };
+          })
+        )
+      )
+    )
+  };
+}
+
+/**
+ * How the catalogue answers each installed cover unless a test says otherwise, so none waits for an answer (which
+ * would hold one of the picture cache's turns from the catalogue kits' pictures): Business's are drawn, Unreadable's
+ * fail, and Broken's come as bytes the browser can't draw.
+ */
+const installedAnswers = (theme: ThemePack): Record<string, unknown[]> =>
+  Object.fromEntries(
+    installedOffers(theme).covers.map((c) => [
+      c.sha256,
+      [
+        c.kit === 'unreadable'
+          ? { state: 'failed', reason: 'The picture isn’t the one the catalog lists.' }
+          : c.kit === 'broken'
+            ? { state: 'broken' }
+            : { state: 'ready' }
+      ]
+    ])
+  );
+
+/** The name an installed cover's SHA-256 is made from. */
+const installedCover = (kit: string, page: string, viewport: string, variation?: string) =>
+  [kit, page, viewport, variation ?? 'own'].join('-');
+
+/** Every picture of the catalogue kits (`offers`) answered, drawn. */
+const everyCatalogueCover: Record<string, unknown[]> = Object.fromEntries(offers.covers.map((c) => [c.sha256, [{ state: 'ready' }]]));
+
 async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
@@ -287,7 +360,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -303,42 +376,42 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       return svg.split('<desc>')[1].split('</desc>')[0];
     })()`);
 
-  it('shows Home’s desktop cover from the release loaded now, with the style named beside it, and asks the catalogue nothing for it', async () => {
-    await open({});
+  it('shows an installed kit’s Home desktop cover as the catalogue lists it for the release, with the style named beside it, reading nothing from the release', async () => {
     const kit = foundation.siteKits!.find((k) => k.id === 'business')!;
-    const own = kit.covers!.find(
-      (c) => c.page === kit.pages.find((p) => p.route === '/')!.key && c.viewport === 'desktop' && !c.variation
-    )!;
+    const home = sha(installedCover('business', kit.pages.find((p) => p.route === '/')!.key, 'desktop', 'night'));
+    // The inspectors' pictures answered too: one waiting goes ahead of a card's, and would keep its turn.
+    await open(everyCatalogueCover);
     // Its picture drawn in Night, the style named beside it, never the kit's own (#5133).
-    const home = { file: own.file.replace(/^covers\/desktop\.(.*)\.webp$/, 'covers/desktop-style.$1.night.webp') };
-    // Asked for by the release loaded now: its digest, or for a release without one, the catalogue it was loaded in.
-    await expect.poll(() => named('#installed img')).toBe(`foundation ${home.file} ${foundation.digest ?? 'loaded 1'}`);
+    await expect.poll(() => named('#installed img')).toBe(home);
     // Decorative at a glance: the card it sits in names the kit.
     expect(await page.locator('#installed .kit-cover-card').getAttribute('aria-hidden')).toBe('true');
     expect(await page.locator('#installed img').getAttribute('alt')).toBe('');
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
     expect(await page.locator('#installed .kit-variation-name').innerText()).toBe(night.name);
     expect(await page.locator('#installed .kit-swatches i').count()).toBe(3);
-    // Only Home's desktop cover is asked for at a glance, and nothing of the catalogue for an installed kit.
-    const asked = await page.evaluate<string[][]>('window.__releaseAsks.filter((a) => a[1].includes("business"))');
-    expect(asked.map((a) => a[1])).toEqual([home.file]);
-    const listed = offers.covers.map((c) => c.sha256);
-    expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => !listed.includes(s))).toEqual([]);
+    // Only Home's desktop cover in Night is asked of the catalogue at a glance, and nothing of the release itself.
+    expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => s.startsWith('business-'))).toEqual([home]);
+    expect((await page.evaluate<string[][]>('window.__releaseAsks')).filter((a) => String(a[1]).startsWith('covers/'))).toEqual([]);
     // The cover fills the frame it is given, so the card holds still from the first render.
     const box = await page.locator('#installed .kit-cover').boundingBox();
     expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([240, 160]);
   });
 
-  it('draws the starter instead when the release can’t give the picture, can’t be drawn, or drew no covers', async () => {
-    await open({});
-    await expect.poll(() => page.locator('#unreadable .drawn').count()).toBe(1);
-    // In the card's place, not inside its frame.
-    expect(await page.locator('#unreadable .kit-cover-card').count()).toBe(0);
-    expect(await page.locator('#unreadable .kit-cover').count()).toBe(0);
-    await expect.poll(() => page.locator('#broken .drawn').count()).toBe(1);
-    expect(await page.locator('#broken .kit-cover-card').count()).toBe(0);
+  it('draws the starter instead when the catalogue offers none of the theme, and says why in the card when its picture can’t be had', async () => {
+    // Unreadable's pictures fail, and Broken's can't be drawn (installedAnswers).
+    await open(everyCatalogueCover);
     expect(await page.locator('#none .drawn').count()).toBe(1);
     expect(await page.locator('#none .kit-cover').count()).toBe(0);
+    // A picture the catalogue can't give says so in the card's frame, with nothing to press at a glance.
+    const unreadable = page.locator('#unreadable .kit-cover');
+    await expect.poll(() => unreadable.getAttribute('data-state')).toBe('failed');
+    expect(await unreadable.innerText()).toContain('The picture isn’t the one the catalog lists.');
+    expect(await page.locator('#unreadable button').count()).toBe(0);
+    // One that came but can't be drawn too.
+    const broken = page.locator('#broken .kit-cover');
+    await expect.poll(() => broken.getAttribute('data-state')).toBe('failed');
+    expect(await broken.innerText()).toContain('The picture couldn’t be drawn.');
+    expect(await page.locator('#broken button').count()).toBe(0);
   });
 
   it('asks for the inspected kit’s and the chosen design’s pictures ahead of a gallery card’s (#5144)', async () => {

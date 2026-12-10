@@ -321,3 +321,18 @@ export type MissingThemeInstallResult =
       /** What the catalogue offers changed since the offer shown: ask again before downloading. */
       changed?: true;
     };
+
+/**
+ * What the catalogue says an installed release offers, for its pictures (kit-covers.ts): the catalogue's copy of that
+ * very release (its manifest digest), else, since the catalogue lists only a theme's current release, the newest one it
+ * offers of the theme, whose kits picture the installed ones by kit and page. Null when the catalogue offers none of
+ * the theme: then it has no pictures to show.
+ */
+export function installedReleaseOffers(
+  view: Pick<ThemeCatalogueView, 'themes'> | null | undefined,
+  theme: { id: string; digest?: string }
+): CatalogueOffers | null {
+  const entry = view?.themes.find((t) => t.id === theme.id);
+  if (!entry) return null;
+  return ((theme.digest !== undefined && entry.releases.find((r) => r.digest === theme.digest)) || entry.releases[0])?.offers ?? null;
+}

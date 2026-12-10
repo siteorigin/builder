@@ -28,7 +28,6 @@ import {
 } from '@catalogue/pack';
 import { sha256Hex } from '@shared/sha256';
 import { kitSheetCases, own } from '@catalogue/kit-sheets';
-import { COVER_VIEWPORTS, type CoverViewport } from '@catalogue/content';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, checkPackSignature } from '../../src/main/packs/signing';
@@ -348,8 +347,8 @@ export function staticHtmlDifferences(
 /**
  * The thumbnails a release lacks: every component the Insert panel offers (all but the shell) needs one of its
  * defaults and one per option of each variant axis other than the default, every look a site kit's pages show in
- * New project needs one in each of the theme's style variations, and every page of every site kit needs a cover on
- * each of COVER_VIEWPORTS, as the pack build draws them.
+ * New project needs one in each of the theme's style variations. A site kit's covers are not the release's: they travel
+ * beside it (writeCovers).
  */
 export function missingPreviews(pack: ThemePack): string[] {
   const out: string[] = [];
@@ -367,11 +366,6 @@ export function missingPreviews(pack: ThemePack): string[] {
       if (!(c.axis ? own(own(styled?.variants, c.axis), c.option!) : styled?.default))
         out.push(`${c.componentId}${c.axis ? ` ${c.axis}=${c.option}` : ''} in ${v.id}`);
     }
-  for (const kit of pack.siteKits ?? [])
-    for (const page of kit.pages)
-      for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
-        if (!kit.covers?.some((c) => c.page === page.key && c.viewport === viewport))
-          out.push(`the ${kit.id} kit's ${page.key} page on a ${viewport}`);
   return out;
 }
 
@@ -421,7 +415,7 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     const missing = missingPreviews(pack);
     if (missing.length)
       problems.push(
-        `${where} has no thumbnail or cover for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`
+        `${where} has no thumbnail for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`
       );
   }
   return problems;

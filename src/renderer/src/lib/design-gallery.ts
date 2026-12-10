@@ -101,6 +101,8 @@ export function installedCounts(theme: Pick<ThemePack, 'components' | 'pageLayou
 /** An installed theme's kits, as New project makes them (startersFor), less any `refused` (a kit the engine can't make). */
 function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refused: ReadonlySet<string>): DesignTheme {
   const theme: ThemePack = choice.theme;
+  // Its kits are pictured by what the catalogue lists of its release: none when the catalogue offers none of it.
+  const { offers } = choice;
   const kits = startersFor(theme.id).flatMap((s): DesignKit[] => {
     const kit = s.kit && !refused.has(s.id) && !NOT_KITS.has(s.id) ? theme.siteKits?.find((k) => k.id === s.id) : undefined;
     if (!kit) return [];
@@ -115,7 +117,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
         pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => p.title),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: !!s.samples,
-        coversIn: (shown?: string) => installedKitCovers(theme.id, kit, shown)
+        coversIn: (shown?: string) => installedKitCovers(offers, kit, shown)
       }
     ];
   });

@@ -9,10 +9,10 @@
  *   the catalogue lists a full-length render of it (#5139), with every page's covers fetched as the stage opens so the
  *   next page is drawn without a wait.
  *
- * The covers come from the installed release, offline, or from the theme catalogue before the theme is downloaded
- * (#5062), with a loading, offline and failed state. They are drawn in the style a picker shows (#5133), whose name and
- * swatches are said beside them. A kit without covers, or whose picture can't be read from its release, shows
- * `fallback` (StarterArt in New project).
+ * The covers come from the theme catalogue (#5062), whether the theme is installed or not, since a release carries
+ * none of its own (kit-covers.ts), with a loading, offline and failed state. They are drawn in the style a picker shows
+ * (#5133), whose name and swatches are said beside them. A kit without covers shows `fallback` (StarterArt in New
+ * project).
  */
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -22,10 +22,10 @@ import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
+import type { CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useNearView } from '../lib/near-view';
 import { variationSwatches } from '../lib/site-look';
-import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import { Modal, Spinner } from './ui';
 import './KitCoverPreview.css';
 
@@ -61,13 +61,7 @@ export function catalogueVariation(
 }
 
 /** One cover's picture: `ready` to draw, or why not yet. */
-type CoverState =
-  { state: 'loading' } | { state: 'ready'; url: string } | { state: 'missing' } | { state: 'offline' | 'failed'; reason: string };
-
-/** Draws one cover; the hook that fetches it is chosen by where it comes from, so each kind is its own component. */
-function Cover(props: CoverProps) {
-  return props.shot.source.from === 'release' ? <ReleaseCover {...props} /> : <CatalogueCover {...props} />;
-}
+type CoverState = CatalogueImageState;
 
 interface CoverProps {
   shot: KitCoverShot;
@@ -79,17 +73,10 @@ interface CoverProps {
   card?: { className?: string; variation?: ShownVariation };
   /** The design a person has open or chose, not one card among many: its picture is fetched ahead of the gallery's. */
   open?: boolean;
-  /** What stands in the card's place when the release has no picture to give. */
-  fallback?: ReactNode;
   /** Called once the picture is drawn, or there is a note to show in its place: the stage holds a page until then. */
   onDrawn?: () => void;
   /** Called as the picture is asked for (again): it is no longer drawn. */
   onPending?: () => void;
-}
-
-function ReleaseCover(props: CoverProps) {
-  const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'release' }>;
-  return <CoverFrame {...props} cover={usePackPreviewState(source.packId, source.file)} />;
 }
 
 /**
@@ -97,8 +84,8 @@ function ReleaseCover(props: CoverProps) {
  * a gallery of many kits loads as it is scrolled and holds only the pictures near the screen; one the editor already
  * has is drawn as soon as the card mounts, before it is placed. Inspected, it is asked for at once.
  */
-function CatalogueCover(props: CoverProps) {
-  const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
+function Cover(props: CoverProps) {
+  const { source } = props.shot;
   const frame = useRef<HTMLSpanElement>(null);
   const near = useNearView(frame, !!props.card);
   // A gallery card's picture waits behind the open design's (#5144).
@@ -110,21 +97,16 @@ function CoverFrame({
   shot,
   viewport,
   card,
-  fallback,
   cover: given,
   retry,
   frameRef,
   onDrawn,
   onPending
-}: CoverProps & { cover: CoverState; retry?: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
-  // A picture that came but can't be drawn: the release's is one it can't give, the catalogue's one to ask for again.
+}: CoverProps & { cover: CoverState; retry: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
+  // A picture that came but can't be drawn: one to ask the catalogue for again.
   const [broken, setBroken] = useState<string | null>(null);
   const cover: CoverState =
-    given.state === 'ready' && given.url === broken
-      ? retry
-        ? { state: 'failed', reason: 'The picture couldn’t be drawn.' }
-        : { state: 'missing' }
-      : given;
+    given.state === 'ready' && given.url === broken ? { state: 'failed', reason: 'The picture couldn’t be drawn.' } : given;
   // A note in the picture's place is as drawn as it gets.
   const noted = cover.state !== 'loading' && cover.state !== 'ready';
   useEffect(() => {
@@ -134,7 +116,6 @@ function CoverFrame({
   useEffect(() => {
     if (loading) onPending?.();
   }, [loading, onPending]);
-  if (cover.state === 'missing' && fallback !== undefined) return <>{fallback}</>;
   const decorative = !!card;
   const frame = (
     <span
@@ -161,14 +142,8 @@ function CoverFrame({
         )
       ) : (
         <span className="kit-cover-note" role={decorative ? undefined : 'status'}>
-          <span>
-            {cover.state === 'missing'
-              ? 'This picture couldn’t be read from the theme.'
-              : cover.state === 'offline' && !decorative
-                ? `${cover.reason} Try again once you’re online.`
-                : cover.reason}
-          </span>
-          {!decorative && retry && (cover.state === 'offline' || cover.state === 'failed') && (
+          <span>{cover.state === 'offline' && !decorative ? `${cover.reason} Try again once you’re online.` : cover.reason}</span>
+          {!decorative && (cover.state === 'offline' || cover.state === 'failed') && (
             <button
               type="button"
               className="btn btn-sm"
@@ -208,26 +183,26 @@ export function VariationNote({ variation }: { variation: ShownVariation }) {
   );
 }
 
-const coverKey = (shot: KitCoverShot) =>
-  shot.source.from === 'release' ? `${shot.source.packId}\n${shot.source.file}` : shot.source.sha256;
+const coverKey = (shot: KitCoverShot) => shot.source.sha256;
 
 /** Whether a kit has a cover to be shown by at a glance; without one a picker draws it some other way. */
 export const hasCovers = (pages: readonly KitCoverPage[]) => leadCover(pages) !== undefined;
 
 /**
- * The kit an installed theme is pictured by, the one New project selects first (else its first), with its covers;
- * null for a theme without kits, or whose release drew no covers of it.
+ * The kit an installed theme is pictured by, the one New project selects first (else its first), with its covers from
+ * what the catalogue lists of its release (`offers`, useInstalledThemeOffers); null for a theme without kits, or when the
+ * catalogue has no covers of that kit (or offers none of the theme).
  */
-export function defaultKitCovers(theme: Pick<ThemePack, 'id' | 'siteKits' | 'defaults'>) {
+export function defaultKitCovers(theme: Pick<ThemePack, 'siteKits' | 'defaults'>, offers: CatalogueOffers | null) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
   if (!kit) return null;
-  const pages = installedKitCovers(theme.id, kit);
+  const pages = installedKitCovers(offers, kit);
   return hasCovers(pages) ? { kit, pages } : null;
 }
 
 /**
  * The kit at a glance: its Home page's desktop cover, the variation's name and swatches beside it. Decorative, for a
- * card that names the kit itself; `fallback` when the kit has no desktop cover or its picture can't be read. `open`
+ * card that names the kit itself; `fallback` when the kit has no desktop cover. `open`
  * for the design a person chose, rather than one card of a gallery, so its picture goes ahead of the gallery's.
  */
 export function KitCoverCard({
@@ -246,9 +221,7 @@ export function KitCoverCard({
   const lead = leadCover(pages);
   if (!lead) return <>{fallback}</>;
   // Keyed by the picture, so one that couldn't be drawn is never held against the next kit's.
-  return (
-    <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} open={open} fallback={fallback} />
-  );
+  return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} open={open} />;
 }
 
 /**
@@ -326,10 +299,10 @@ export function KitCoverInspector({
 const coverShots = (pages: readonly KitCoverPage[]) => pages.flatMap((p) => [p.desktop, p.phone].filter((s): s is KitCoverShot => !!s));
 
 /**
- * Fetch the first screen of every page, so choosing another page draws it at once (#5147): the catalogue's into the
- * editor's cache of covers, behind the pictures on show (which are asked for as the open design's), the installed
- * release's one at a time. Let go of (asks not yet sent dropped) when the pages change or the stage closes. Renders are
- * fetched only as they are shown: they are a whole page each, and the page's cover stands in while one comes.
+ * Fetch the first screen of every page, so choosing another page draws it at once (#5147): into the editor's cache of
+ * covers, behind the pictures on show (which are asked for as the open design's). Let go of (asks not yet sent
+ * dropped) when the pages change or the stage closes. Renders are fetched only as they are shown: they are a whole page
+ * each, and the page's cover stands in while one comes.
  */
 function useWarmCovers(pages: readonly KitCoverPage[]) {
   const shots = coverShots(pages);
@@ -337,36 +310,17 @@ function useWarmCovers(pages: readonly KitCoverPage[]) {
   const latest = useRef(shots);
   latest.current = shots;
   useEffect(() => {
-    let live = true;
     const all = latest.current;
-    const cancels = all.flatMap((s) => (s.source.from === 'catalog' ? [prefetchCatalogueImage(s.source.sha256)] : []));
-    const fromRelease = all.flatMap((s) => (s.source.from === 'release' ? [s.source] : []));
-    void (async () => {
-      for (const s of fromRelease) {
-        if (!live) return;
-        await warmPackPreview(s.packId, s.file);
-      }
-    })();
+    const cancels = all.map((s) => prefetchCatalogueImage(s.source.sha256));
     return () => {
-      live = false;
       for (const cancel of cancels) cancel();
     };
   }, [key]);
 }
 
-/** The state of one picture as the stage shows it, from wherever it comes, handed to `children`. */
-function ShotState(props: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
-  return props.shot.source.from === 'release' ? <ReleaseShotState {...props} /> : <CatalogueShotState {...props} />;
-}
-
-function ReleaseShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState) => ReactNode }) {
-  const source = shot.source as Extract<KitCoverShot['source'], { from: 'release' }>;
-  return <>{children(usePackPreviewState(source.packId, source.file))}</>;
-}
-
-function CatalogueShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
-  const source = shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
-  const { retry, ...cover } = useCatalogueImage(source.sha256, true, 'open');
+/** The state of one picture as the stage shows it, handed to `children`. */
+function ShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
+  const { retry, ...cover } = useCatalogueImage(shot.source.sha256, true, 'open');
   return <>{children(cover, retry)}</>;
 }
 
@@ -533,9 +487,7 @@ function FullPage({
     state.state === 'loading' ? null : (
       <span className="kit-stage-full-note" role="status">
         <span>
-          {state.state === 'missing'
-            ? 'The whole page couldn’t be read from the theme.'
-            : `The whole page couldn’t be shown. ${state.state === 'offline' ? `${state.reason} Try again once you’re online.` : state.reason}`}
+          {`The whole page couldn’t be shown. ${state.state === 'offline' ? `${state.reason} Try again once you’re online.` : state.reason}`}
         </span>
         {retry && (state.state === 'offline' || state.state === 'failed') && (
           <button

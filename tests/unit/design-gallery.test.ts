@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
+import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
@@ -121,34 +122,64 @@ describe('New project gallery', () => {
     const cafe = offered.kits.find((k) => k.id === 'cafe')!;
     expect(cafe.samples).toBe(true);
     expect(cafe.variation).toBe('night');
-    expect(cafe.coversIn()[0].desktop?.source).toEqual({ from: 'catalog', sha256: HASH });
+    expect(cafe.coversIn()[0].desktop?.source).toEqual({ sha256: HASH });
     // Its own variation chosen by name is its own style: the same covers (#5133).
     expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
   });
 
-  it('draws an installed kit from its release, Home first, with its own sample pictures', () => {
-    const [own] = designThemes([installed]);
+  it('draws an installed kit from what the catalogue lists of its release, Home first, with its own sample pictures', () => {
     const kit = foundation.siteKits![0];
+    // The catalogue's covers of the kit's pages, in its own style and in one other (#5133): a release carries none.
+    const [first, second] = (foundation.styleVariations ?? []).filter((v) => v.id !== kit.variation);
+    const picture = (page: string, viewport: 'desktop' | 'phone', variation?: string): CatalogueCover => ({
+      kit: kit.id,
+      page,
+      viewport,
+      ...(variation ? { variation } : {}),
+      url: `https://themes.example/${page}.${viewport}.${variation ?? 'own'}.webp`,
+      size: 1,
+      sha256: `${page}-${viewport}-${variation ?? 'own'}`.padEnd(64, '0'),
+      width: viewport === 'desktop' ? 2560 : 780,
+      height: viewport === 'desktop' ? 1600 : 1688,
+      alt: ''
+    });
+    const offers: CatalogueOffers = {
+      siteKits: [
+        {
+          id: kit.id,
+          name: kit.name,
+          description: '',
+          siteTypes: kit.siteTypes ?? [],
+          tags: [],
+          pages: kit.pages.map((p) => ({ key: p.key, title: p.title })),
+          home: kit.pages.find((p) => p.route === '/')!.key,
+          ...(kit.variation ? { variation: kit.variation } : {}),
+          samplePictures: true
+        }
+      ],
+      styleVariations: [],
+      fonts: [],
+      covers: kit.pages.flatMap((p) =>
+        (['desktop', 'phone'] as const).flatMap((viewport) => [picture(p.key, viewport), picture(p.key, viewport, first.id)])
+      )
+    };
+    const [own] = designThemes([{ kind: 'installed', theme: foundation, offers }]);
     const shown = own.kits.find((k) => k.id === kit.id)!;
     expect(shown.pages[0]).toBe(kit.pages.find((p) => p.route === '/')!.title);
     expect(shown.siteTypes).toEqual(kit.siteTypes);
-    expect(shown.coversIn()[0]?.desktop?.source.from).toBe('release');
-    // In a style the release drew covers in, those (#5133); in one it drew none in, none, never its own under that name.
-    const [first, second] = (foundation.styleVariations ?? []).filter((v) => v.id !== kit.variation);
-    const ownCovers = (kit.covers ?? []).filter((c) => !c.variation);
-    const firstCovers = ownCovers.map((c) => ({ ...c, variation: first.id, file: `covers/${first.id}.${c.file.slice('covers/'.length)}` }));
-    const [styled] = designThemes([
-      { kind: 'installed', theme: { ...foundation, siteKits: [{ ...kit, covers: [...ownCovers, ...firstCovers] }] } }
-    ]);
-    const drawn = styled.kits[0].coversIn(first.id);
+    const home = kit.pages.find((p) => p.route === '/')!.key;
+    expect(shown.coversIn()[0]?.desktop?.source).toEqual({ sha256: picture(home, 'desktop').sha256 });
+    // In a style the catalogue lists covers in, those (#5133); in one it lists none in, none, never its own under that name.
+    const drawn = shown.coversIn(first.id);
     expect(drawn).toHaveLength(kit.pages.length);
     for (const p of drawn)
-      for (const viewport of ['desktop', 'phone'] as const) {
-        const file = firstCovers.find((c) => c.page === p.key && c.viewport === viewport)!.file;
-        expect(p[viewport]?.source, `${p.key} ${viewport}`).toEqual({ from: 'release', packId: foundation.id, file });
-      }
-    expect(styled.kits[0].coversIn(second.id).some((p) => p.desktop || p.phone)).toBe(false);
+      for (const viewport of ['desktop', 'phone'] as const)
+        expect(p[viewport]?.source, `${p.key} ${viewport}`).toEqual({ sha256: picture(p.key, viewport, first.id).sha256 });
+    expect(shown.coversIn(second.id).some((p) => p.desktop || p.phone)).toBe(false);
+    // Without the catalogue's word on the theme, an installed kit has no pictures: the release carries none.
+    const [unlisted] = designThemes([installed]);
+    expect(unlisted.kits.find((k) => k.id === kit.id)!.coversIn()).toEqual([]);
     expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
     expect(own.kits.some((k) => k.samples)).toBe(true);
     expect(own.variations.map((v) => v.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));

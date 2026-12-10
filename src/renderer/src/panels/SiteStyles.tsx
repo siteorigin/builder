@@ -41,7 +41,8 @@ import {
 } from '../lib/catalogue-project';
 import { switchVerdict, themePickerOptions, type SwitchVerdict, type ThemePickerOption } from '../lib/theme-picker';
 import { catalogueKitCovers, withFirstScreens } from '@catalogue/kit-covers';
-import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
+import { installedReleaseOffers, type ThemeInstallProgress } from '@catalogue/theme-catalogue';
+import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { installedFonts } from '@catalogue/fonts';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import {
@@ -865,11 +866,11 @@ function ThemeShot({ theme }: { theme: ThemePack }) {
 }
 
 /**
- * A theme as the chooser pictures it: the cover of its default site kit's Home page, as its release drew it (#4990),
- * or for a release without covers, its section thumbnail (ThemeShot).
+ * A theme as the chooser pictures it: the cover of its default site kit's Home page, as the catalogue pictures its
+ * release (#4990), or without one, its section thumbnail (ThemeShot).
  */
-function ThemeCover({ theme }: { theme: ThemePack }) {
-  const covers = defaultKitCovers(theme);
+function ThemeCover({ theme, offers }: { theme: ThemePack; offers: CatalogueOffers | null }) {
+  const covers = defaultKitCovers(theme, offers);
   const shot = <ThemeShot theme={theme} />;
   if (!covers) return shot;
   return <KitCoverCard className="ss-theme-shot ss-theme-cover" pages={covers.pages} fallback={shot} />;
@@ -1580,7 +1581,7 @@ function ThemeChooser({
   const packs = useStore((s) => s.packs);
   const opening = snap?.workspaceKey ?? '';
   const revision = snap?.revision ?? 0;
-  const { themes: catalogue, checking: catalogueChecking, retry } = useProjectThemes();
+  const { themes: catalogue, view: catalogueView, checking: catalogueChecking, retry } = useProjectThemes();
   const [picked, setPicked] = useState(theme.id);
   // Its default kit's pages, previewed in a dialog of their own (#4990).
   const [inspecting, setInspecting] = useState(false);
@@ -1736,13 +1737,20 @@ function ThemeChooser({
   // The picked theme's pictures: the site in its colours and fonts for a switch, and its default kit's covers (#4990),
   // else its section thumbnail once it has loaded. Without either, the sample takes the room.
   const nextLook = option.action === 'switch' && next ? lookOf(next.id) : null;
-  const nextCovers = next && option.action !== 'current' ? defaultKitCovers(next) : null;
+  const nextOffers = next ? installedReleaseOffers(catalogueView, next) : null;
+  const nextCovers = next && option.action !== 'current' ? defaultKitCovers(next, nextOffers) : null;
   const nextShot = usePackPreview(
     next && option.action !== 'current' && !nextCovers ? next.id : undefined,
     next ? themeShotFile(next) : undefined
   );
   const offered = option.choice.kind === 'available' ? option.choice : null;
   const offeredCovers = offered ? catalogueCovers(offered) : null;
+  // The catalogue's pictures can go while the pages are open (it expired, or lists a release without them): the dialog
+  // closes with them, rather than opening again by itself once they are back.
+  const pictured = !!(next ? nextCovers : offeredCovers);
+  useEffect(() => {
+    if (!pictured) setInspecting(false);
+  }, [pictured]);
   const thisDownload = download?.id === option.id ? download : null;
   const verdict = checked?.verdict ?? null;
   const notice = catalogue?.notice;
@@ -1805,7 +1813,11 @@ function ThemeChooser({
               onPointerDown={() => (pointer.current = true)}
             >
               <input type="radio" name={`${uid}-theme`} value={o.id} checked={option.id === o.id} onChange={() => pick(o.id)} />
-              {o.choice.kind === 'installed' ? <ThemeCover theme={o.choice.theme} /> : <CatalogueCover choice={o.choice} />}
+              {o.choice.kind === 'installed' ? (
+                <ThemeCover theme={o.choice.theme} offers={installedReleaseOffers(catalogueView, o.choice.theme)} />
+              ) : (
+                <CatalogueCover choice={o.choice} />
+              )}
               <span className="ss-theme-option-text">
                 <span className="ss-theme-option-name">
                   <strong>{o.name}</strong>
@@ -1856,7 +1868,7 @@ function ThemeChooser({
           {/* Its default kit as the release drew it, with each of its pages a click away. */}
           {(nextCovers || offeredCovers) && (
             <figure>
-              {next ? <ThemeCover theme={next} /> : offered && <CatalogueCover choice={offered} open />}
+              {next ? <ThemeCover theme={next} offers={nextOffers} /> : offered && <CatalogueCover choice={offered} open />}
               <figcaption>
                 {(nextCovers ?? offeredCovers)!.kit.name} site kit{' '}
                 <button type="button" className="link-btn" aria-haspopup="dialog" onClick={() => setInspecting(true)}>
