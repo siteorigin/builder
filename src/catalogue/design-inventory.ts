@@ -294,8 +294,10 @@ export function designInventory(
  * gallery pictures it (renderer/src/lib/design-gallery.ts), for the design as designInventory reads it from the same
  * view and themes: an installed kit by the covers its release carries, else by what the catalogue lists of that release
  * (installedKitCovers), and a kit the catalogue offers by its release's (catalogueKitCovers). With the release they
- * picture (`version`, `digest`) and the theme's ID as a release's files are read by (`pack`). Null when the design isn't
- * one designInventory offers: its theme withdrawn or not on offer, or without that kit.
+ * picture (`version`, `digest`). An installed kit whose release carries no covers of its own is pictured, as in the
+ * gallery, by the catalogue's newest release of its theme when the catalogue lists no copy of the one installed:
+ * `catalogueRelease` names that release then, as a cover of it may differ from the kit installed. Null when the design
+ * isn't one designInventory offers: its theme withdrawn or not on offer, or without that kit.
  */
 export function designCovers(
   view: ThemeCatalogueView,
@@ -303,7 +305,7 @@ export function designCovers(
   themeId: string,
   kitId: string,
   shown?: string
-): { version: string; digest?: string; pages: KitCoverPage[] } | null {
+): { version: string; digest?: string; pages: KitCoverPage[]; catalogueRelease?: string } | null {
   if (NOT_KITS.has(kitId)) return null;
   const choice: ProjectThemeChoice | undefined = inventoryChoices(view, installed, false).choices.find((c) => c.theme.id === themeId);
   if (!choice) return null;
@@ -315,9 +317,12 @@ export function designCovers(
   const theme = choice.theme;
   const kit = theme.siteKits?.find((k) => k.id === kitId);
   if (!kit) return null;
+  // Not the catalogue's copy of the release installed: its newest (installedReleaseOffers).
+  const newest = choice.offers && !choice.exact ? view.themes.find((t) => t.id === theme.id)?.releases[0]?.version : undefined;
   return {
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
-    pages: installedKitCovers(choice.offers, kit, shown, { pack: theme.id, exact: !!choice.exact })
+    pages: installedKitCovers(choice.offers, kit, shown, { pack: theme.id, exact: !!choice.exact }),
+    ...(newest !== undefined ? { catalogueRelease: newest } : {})
   };
 }

@@ -11,7 +11,7 @@ import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import type { AppCompatibility } from '@catalogue/catalogue-index';
+import type { AppCompatibility, CatalogueIndex } from '@catalogue/catalogue-index';
 import { designCovers, designInventory } from '@catalogue/design-inventory';
 import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
 import { catalogueEntries, type CatalogueImage, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
@@ -35,8 +35,12 @@ const APP: AppCompatibility = { version: '0.1.0', format: PACK_FORMAT, schemaVer
 const foundation = getTheme('foundation');
 const { index, pictures } = galleryCatalogue(NOW);
 
-/** The catalogue as the editor would be sent it in `state`, with `installed` loaded. */
-function catalogueView(state: 'fresh' | 'unavailable', installed: readonly ThemePack[] = [foundation]): ThemeCatalogueView {
+/** The catalogue as the editor would be sent it in `state`, with `installed` loaded, from `from` (the fixture's index). */
+function catalogueView(
+  state: 'fresh' | 'unavailable',
+  installed: readonly ThemePack[] = [foundation],
+  from: CatalogueIndex = index
+): ThemeCatalogueView {
   if (state === 'unavailable')
     return {
       state,
@@ -50,13 +54,23 @@ function catalogueView(state: 'fresh' | 'unavailable', installed: readonly Theme
   return {
     state,
     checkedAt: NOW.toISOString(),
-    index: { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt },
-    themes: catalogueEntries(index, APP, NOW, { packs: installed, committed: new Set(['foundation']) }),
-    revoked: index.revoked,
-    featured: index.featured ?? [],
+    index: { sequence: from.sequence, issuedAt: from.issuedAt, expiresAt: from.expiresAt },
+    themes: catalogueEntries(from, APP, NOW, { packs: installed, committed: new Set(['foundation']) }),
+    revoked: from.revoked,
+    featured: from.featured ?? [],
     canCheck: true
   } as ThemeCatalogueView;
 }
+
+/** The fixture's index, edited by `edit` on a copy of it. */
+function edited(edit: (copy: CatalogueIndex) => void): CatalogueIndex {
+  const copy = structuredClone(index);
+  edit(copy);
+  return copy;
+}
+
+/** Harbor's newest release in an index. */
+const harbor = (of: CatalogueIndex) => of.themes.find((t) => t.id === 'harbor')!.releases[0];
 
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
@@ -177,6 +191,8 @@ describe('view_design_cover', () => {
     const outcome = ok(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', variation: 'Day', page: '  ', viewport: null }));
     expect(outcome.content).toMatchObject({ page: { key: 'home' }, viewport: 'desktop' });
     expect(outcome.content.design).not.toHaveProperty('variation');
+    for (const variation of [null, '   '])
+      expect(ok(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', variation })).content.design).not.toHaveProperty('variation');
     expect(failed(await call(tool(), { themeId: 'harbor', kitId: 'restaurant', viewport: 'tablet' }))).toMatchObject({
       code: 'INVALID_ARGUMENT',
       recoverable: true
@@ -195,7 +211,8 @@ describe('view_design_cover', () => {
     expect(theme.message).toMatch(/No theme "nowhere" is on offer/);
     // The retired Gallery kit, which the catalogue still features.
     const retired = failed(await call(t, { themeId: 'harbor', kitId: 'gallery' }));
-    expect(retired.message).toMatch(/no longer offers the "gallery" kit|has no kit "gallery"/);
+    expect(retired.message).toMatch(/no longer offers the "gallery" kit/);
+    expect(retired.details).toMatchObject({ problems: [{ reason: 'retired-kit' }] });
     const style = failed(await call(t, { themeId: 'harbor', kitId: 'restaurant', variation: 'Dusk' }));
     expect(style.message).toMatch(/has no style "Dusk"/);
     expect(cataloguePicture).not.toHaveBeenCalled();
@@ -268,6 +285,83 @@ describe('view_design_cover', () => {
       designs: async () => ({ view: views++ ? catalogueView('unavailable') : catalogueView('fresh'), installed: [foundation] })
     });
     expect(failed(await call(withdrawn, { themeId: 'harbor', kitId: 'restaurant' })).message).toMatch(/changed while its cover was read/);
+    // The same release, the same page, another picture of it.
+    const repictured = edited((copy) => {
+      const cover = harbor(copy).offers.covers.find((c) => c.kit === 'restaurant' && c.page === 'home' && c.viewport === 'desktop')!;
+      cover.sha256 = 'f'.repeat(64);
+    });
+    let pictured = 0;
+    const redrawn = tool({
+      designs: async () => ({
+        view: pictured++ ? catalogueView('fresh', [foundation], repictured) : catalogueView('fresh'),
+        installed: [foundation]
+      })
+    });
+    expect(failed(await call(redrawn, { themeId: 'harbor', kitId: 'restaurant' })).message).toMatch(/changed while its cover was read/);
+  });
+
+  it('asks for a page by its key when two of a kit’s pages share the title asked for', async () => {
+    const twice = edited((copy) => {
+      const kit = harbor(copy).offers.siteKits.find((k) => k.id === 'restaurant')!;
+      kit.pages[2].title = kit.pages[1].title;
+    });
+    const t = tool({}, catalogueView('fresh', [foundation], twice));
+    const kit = harbor(twice).offers.siteKits.find((k) => k.id === 'restaurant')!;
+    const both = failed(await call(t, { themeId: 'harbor', kitId: 'restaurant', page: kit.pages[1].title }));
+    expect(both).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+    expect(both.message).toContain(`name it by its key (${kit.pages[1].key}, ${kit.pages[2].key})`);
+    // Its key still names it.
+    expect(ok(await call(t, { themeId: 'harbor', kitId: 'restaurant', page: kit.pages[2].key })).content.page).toMatchObject({
+      key: kit.pages[2].key
+    });
+  });
+
+  it('says when an installed kit is pictured by a newer release the catalogue offers, as the gallery pictures it', async () => {
+    // Foundation installed without covers of its own, and a catalogue listing only a newer release of it.
+    const bare = { ...foundation, siteKits: foundation.siteKits!.map((k) => ({ ...k, covers: undefined })) } as ThemePack;
+    const newer = edited((copy) => {
+      const from = harbor(copy);
+      const restaurant = from.offers.siteKits.find((k) => k.id === 'restaurant')!;
+      copy.themes.push({
+        ...copy.themes.find((t) => t.id === 'harbor')!,
+        id: 'foundation',
+        name: 'Foundation',
+        releases: [
+          {
+            ...from,
+            version: '99.0.0',
+            digest: 'e'.repeat(64),
+            offers: {
+              ...from.offers,
+              siteKits: [{ ...restaurant, id: 'business', variation: undefined, pages: [{ key: 'home', title: 'Home' }], home: 'home' }],
+              defaultKit: 'business',
+              covers: from.offers.covers.filter((c) => c.kit === 'restaurant' && c.page === 'home').map((c) => ({ ...c, kit: 'business' })),
+              renders: []
+            }
+          }
+        ]
+      });
+    });
+    const view = catalogueView('fresh', [bare], newer);
+    const packFile = vi.fn(readPackFile);
+    const outcome = ok(
+      await call(tool({ designs: async () => ({ view, installed: [bare] }), packFile }), { themeId: 'foundation', kitId: 'business' })
+    );
+    expect(packFile).not.toHaveBeenCalled();
+    expect(outcome.content).toMatchObject({
+      design: { themeId: 'foundation', version: foundation.version },
+      coverRelease: '99.0.0',
+      note: expect.stringContaining(`not the ${foundation.version} installed`)
+    });
+    await jpegOf(outcome);
+    // A release carrying its own covers is pictured by them, and says nothing more.
+    const own = ok(
+      await call(tool({ designs: async () => ({ view: catalogueView('fresh', [foundation], newer), installed: [foundation] }) }), {
+        themeId: 'foundation',
+        kitId: 'business'
+      })
+    );
+    expect(own.content).not.toHaveProperty('coverRelease');
   });
 
   it('stops when the run does, with no picture', async () => {
@@ -363,6 +457,21 @@ describe('renderCoverCopy', () => {
     expect(meta.exif).toBeUndefined();
     const { data } = await sharp(copy.data).raw().toBuffer({ resolveWithObject: true });
     expect([...data.subarray(0, 3)].every((c) => c > 250)).toBe(true);
+  });
+
+  it('puts a wide-gamut cover’s see-through parts on white in sRGB, not in its own colours', async () => {
+    // Half-transparent Display P3 green, 16 bits a channel: converted before it is flattened.
+    const wide = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 0.5 } } })
+      .toColourspace('rgb16')
+      .withIccProfile('p3')
+      .png()
+      .toBuffer();
+    expect(await sharp(wide).metadata()).toMatchObject({ depth: 'ushort', space: 'rgb16', hasAlpha: true });
+    const copy = await renderCoverCopy(wide);
+    const [r, g, b] = await sharp(copy.data).raw().toBuffer();
+    expect(Math.abs(r - 126)).toBeLessThanOrEqual(12);
+    expect(g).toBeGreaterThan(245);
+    expect(Math.abs(b - 128)).toBeLessThanOrEqual(12);
   });
 
   it('refuses a picture larger than a cover, and one the decoder can’t read, in the worker', async () => {

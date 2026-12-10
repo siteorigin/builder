@@ -1,5 +1,5 @@
 import type { DesignInventory, RecommendedDesign } from '@catalogue/design-inventory';
-import { dropPicture, estimateRequestTokens } from '@agent/budget';
+import { dropPicture, dropPictures, estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
 import { serializeResult, toolError, type ToolOutcome, type UnrevisedResult } from '@agent/result';
 import {
   runStartupDesignTool,
@@ -82,6 +82,8 @@ const LAST_STEP = 'Answer the author now, without calling a tool: this is the la
 const TOOLS_SPENT =
   'No more tool calls in this answer. Answer the author now with what the tools returned, and recommend designs only with recommend_designs results you already have.';
 const PICTURE_LEFT_OUT = 'Left out so the request fits the model’s context window: go by what you saw of it before.';
+const PICTURE_NO_ROOM = 'Left out: it doesn’t fit the model’s context window. Judge the design from its details instead.';
+const PICTURE_REFUSED = 'The AI provider would not take the picture. Judge the design from its details instead.';
 
 const STOPPED_MESSAGE: Record<StartupChatStopReason, string> = {
   user: 'Stopped.',
@@ -274,6 +276,8 @@ export function createStartupChat(deps: StartupChatDeps) {
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
     let calls = 0;
+    /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
+    let sent = 0;
     const answer = () => {
       const message: StartupChatAssistantMessage = {
         role: 'assistant',
@@ -284,6 +288,24 @@ export function createStartupChat(deps: StartupChatDeps) {
       };
       messages = [...messages, run.user, message];
       end(run, { type: 'answer', message });
+    };
+    /**
+     * The pictures tools gave, fitted to `request`: each goes again with every request while the request fits its share
+     * of the window (`room`), so a model comparing covers sees them side by side. Past that the ones it has already seen
+     * (the first `seen` items) are left out, oldest first, but never the latest picture; and whatever still leaves no room
+     * for an answer is left out too, oldest first. Each result says why.
+     */
+    const fitPictures = (request: CanonicalModelRequest, seen: number) => {
+      const size = () => estimateRequestTokens(request.system, tools, items, constrained, !!caps.sharedSchemas);
+      const pictured = items.flatMap((item, i) => (item.kind === 'tool_result' && item.image ? [{ item, seen: i < seen }] : []));
+      for (const p of pictured.slice(0, -1)) {
+        if (size() <= room) break;
+        if (p.seen) dropPicture(p.item, PICTURE_LEFT_OUT);
+      }
+      for (const p of pictured) {
+        if (caps.contextWindowTokens - size() >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) break;
+        dropPicture(p.item, p.seen ? PICTURE_LEFT_OUT : PICTURE_NO_ROOM);
+      }
     };
     for (let step = 1; step <= MAX_MODEL_STEPS; step++) {
       const request: CanonicalModelRequest = {
@@ -296,23 +318,19 @@ export function createStartupChat(deps: StartupChatDeps) {
         stableTools: tools.length,
         stableSystem: STARTUP_SYSTEM_PROMPT.length
       };
-      // Every picture a tool gave goes again with each request while it fits its share of the window: a model comparing
-      // covers sees them side by side. Past that the oldest are left out first, each result saying so, and the latest
-      // always goes, as it was asked for to be looked at now.
-      const pictured = items.filter((i) => i.kind === 'tool_result' && !!i.image);
-      for (const item of pictured.slice(0, -1)) {
-        if (estimateRequestTokens(request.system, tools, items, constrained, !!caps.sharedSchemas) <= room) break;
-        dropPicture(item, PICTURE_LEFT_OUT);
-      }
+      fitPictures(request, sent);
+      sent = items.length;
       let done: Extract<ModelEvent, { type: 'done' }> | null = null;
       let failed: Extract<ModelEvent, { type: 'error' }> | null = null;
       // A step's text follows the last step's, as the answer will.
       let gap = said.length > 0;
+      let streamed = false;
       for await (const ev of adapter.streamTurn(request, signal)) {
         if (!live(run)) return;
         if (ev.type === 'text' && ev.delta && !constrained) {
           const delta = gap ? `\n\n${ev.delta}` : ev.delta;
           gap = false;
+          streamed = true;
           run.text += delta;
           emit(run, { type: 'text', delta });
         } else if (ev.type === 'done') done = ev;
@@ -320,6 +338,21 @@ export function createStartupChat(deps: StartupChatDeps) {
       }
       if (!live(run)) return;
       if (failed) {
+        // A request the provider found too long, or whose picture it would not take, as the editor's chat reads them: the
+        // same step is asked again without the pictures, each result saying why, while it said nothing yet. Finite: each
+        // time leaves out at least one, and none comes back.
+        const tooLong =
+          failed.code === 'invalid_request' &&
+          (!!failed.context || /context.{0,20}(length|window|limit)|too long|too many tokens|maximum context/i.test(failed.message));
+        const pictureRefused =
+          !tooLong &&
+          (!!failed.noVision ||
+            ((failed.code === 'invalid_request' || failed.code === 'unknown') &&
+              /(?<![a-z])(?:images?|vision)(?![a-z])/i.test(failed.message)));
+        if ((tooLong || pictureRefused) && !streamed && dropPictures(items, pictureRefused ? PICTURE_REFUSED : PICTURE_NO_ROOM)) {
+          step--;
+          continue;
+        }
         // A key the provider refused is fixed with another key; anything else set up wrong, in AI settings.
         const cloud = model.source === 'openai' || model.source === 'anthropic';
         const repair = failed.setup ? 'settings' : failed.code === 'auth' ? (cloud ? 'key' : 'settings') : undefined;

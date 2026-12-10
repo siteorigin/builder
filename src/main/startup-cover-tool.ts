@@ -84,15 +84,19 @@ function withoutBlanks(args: unknown): unknown {
   );
 }
 
-/** A kit's page as a model named it: by its key, else by its key or its title ignoring case and accents. */
-function findPage<P extends { key: string; title: string }>(pages: readonly P[], wanted: string): P | undefined {
+/**
+ * A kit's page as a model named it: by its key, else by its key or its title ignoring case and accents. `ambiguous`
+ * lists the keys of the pages that share the title asked for.
+ */
+function findPage<P extends { key: string; title: string }>(pages: readonly P[], wanted: string): { found?: P; ambiguous?: string[] } {
   const exact = pages.find((p) => p.key === wanted);
-  if (exact) return exact;
+  if (exact) return { found: exact };
   const key = fold(wanted);
   const byKey = pages.find((p) => fold(p.key) === key);
-  if (byKey) return byKey;
+  if (byKey) return { found: byKey };
   const byTitle = pages.filter((p) => fold(p.title) === key);
-  return byTitle.length === 1 ? byTitle[0] : undefined;
+  if (byTitle.length === 1) return { found: byTitle[0] };
+  return byTitle.length ? { ambiguous: byTitle.map((p) => p.key) } : {};
 }
 
 const viewportsOf = (page: KitCoverPage) => VIEWPORTS.filter((v) => page[v]);
@@ -105,6 +109,8 @@ type Located =
   | {
       ok: true;
       design: { themeId: string; kitId: string; version: string; digest?: string; variation?: string };
+      /** The catalogue's release the cover is of, when it is not the one installed (designCovers). */
+      catalogueRelease?: string;
       page: KitCoverPage;
       viewport: KitViewport;
       shot: KitCoverShot;
@@ -137,7 +143,16 @@ function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalog
       .join(', ');
   let page: KitCoverPage | undefined;
   if (args.page !== undefined) {
-    const asked = findPage(kit.pages, args.page);
+    const named = findPage(kit.pages, args.page);
+    if (named.ambiguous)
+      return {
+        ok: false,
+        refusal: toolError(
+          'VALIDATION_FAILED',
+          `More than one of ${kit.name}’s pages is called "${args.page}": name it by its key (${named.ambiguous.join(', ')}).`
+        )
+      };
+    const asked = named.found;
     if (!asked)
       return {
         ok: false,
@@ -169,6 +184,7 @@ function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalog
       ...(covers.digest !== undefined ? { digest: covers.digest } : {}),
       ...(style ? { variation: style.id } : {})
     },
+    ...(covers.catalogueRelease !== undefined && 'sha256' in page[viewport]!.source ? { catalogueRelease: covers.catalogueRelease } : {}),
     page,
     viewport,
     shot: page[viewport]!,
@@ -241,6 +257,8 @@ export function designCoverTool(deps: DesignCoverDeps): StartupChatTool {
       now.design.kitId !== at.design.kitId ||
       now.design.version !== at.design.version ||
       now.design.digest !== at.design.digest ||
+      now.design.variation !== at.design.variation ||
+      now.catalogueRelease !== at.catalogueRelease ||
       now.page.key !== at.page.key ||
       sourceOf(now.shot) !== sourceOf(at.shot)
     )
@@ -248,19 +266,26 @@ export function designCoverTool(deps: DesignCoverDeps): StartupChatTool {
     if (signal.aborted) return toolError('CANCELLED', 'Stopped.');
     const { data, width, height } = copy.copy;
     const image: ToolImage = { mediaType: 'image/jpeg', data: data.toString('base64'), width, height, bytes: data.length };
-    const others = at.others.slice(0, OTHER_PAGES);
-    const alt = cutAtWord(at.shot.alt.replace(/\s+/g, ' ').trim(), 200);
-    const { digest: _digest, ...design } = at.design;
+    // Described as the designs are now: the same picture, its words read again.
+    const others = now.others.slice(0, OTHER_PAGES);
+    const alt = cutAtWord(now.shot.alt.replace(/\s+/g, ' ').trim(), 200);
+    const { digest: _digest, ...design } = now.design;
     return {
       ok: true,
       content: {
         design,
-        page: { key: at.page.key, title: at.page.title },
-        viewport: at.viewport,
+        page: { key: now.page.key, title: now.page.title },
+        viewport: now.viewport,
         ...(alt ? { shows: alt } : {}),
+        ...(now.catalogueRelease !== undefined
+          ? {
+              coverRelease: now.catalogueRelease,
+              note: `This cover is of the theme catalog’s ${now.catalogueRelease} release, not the ${now.design.version} installed, which may look different.`
+            }
+          : {}),
         picture: { attached: true, width, height },
         otherCovers: others.map((p) => ({ page: p.key, viewports: viewportsOf(p) })),
-        ...(at.others.length > others.length ? { moreCovers: at.others.length - others.length } : {})
+        ...(now.others.length > others.length ? { moreCovers: now.others.length - others.length } : {})
       },
       image
     };

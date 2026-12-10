@@ -507,8 +507,11 @@ export async function renderCoverCopy(buf: Buffer, tally?: Tally): Promise<Cover
         let img = open().autoOrient();
         if (size.width !== shown.width || size.height !== shown.height)
           img = img.resize({ width: size.width, height: size.height, fit: 'fill' });
-        return toSrgb(img, meta)
-          .toColourspace('srgb')
+        // 8 bits a channel in sRGB, as plain samples, before see-through parts go on white: flattened in the picture's own
+        // colours (a wide-gamut one's), they would come out shifted. Nothing of the file's own travels with them.
+        const samples = await toSrgb(img, meta).toColourspace('srgb').raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
+        const { width, height, channels } = samples.info;
+        return sharp(samples.data, { raw: { width, height, channels } })
           .flatten({ background: '#ffffff' })
           .jpeg({ quality })
           .toBuffer({ resolveWithObject: true });

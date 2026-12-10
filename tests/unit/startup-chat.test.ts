@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getTheme } from '@catalogue/index';
 import { designInventory } from '@catalogue/design-inventory';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
-import { estimateRequestTokens } from '@agent/budget';
+import { estimateRequestTokens, imageTokens } from '@agent/budget';
 import { STARTUP_DESIGN_TOOLS, STARTUP_SYSTEM_PROMPT, startupDesignToolDefinitions } from '@agent/startup-design-tools';
 import { toolError } from '@agent/result';
 import type { RouteOptions } from '@agent/routing';
@@ -395,33 +395,108 @@ describe('a startup chat run', () => {
     expect(last).toMatchObject({ type: 'answer', message: { text: 'It looks calm and orderly.' } });
   });
 
-  it('sends every picture again while the request fits its share of the window, then the latest alone', async () => {
-    // Pictures of about 5,300 tokens each: a 20,000-token window takes one beside the instructions and tools, not two.
-    const big: ToolImage = { mediaType: 'image/jpeg', data: 'AAAA', width: 2000, height: 2000, bytes: 3 };
-    const looking: StartupChatTool = {
-      definition: { name: 'inspect_cover', description: 'Look at a kit’s cover.', parameters: { type: 'object', properties: {} } },
-      vision: true,
-      run: async () => ({ ok: true, content: { picture: { attached: true, width: 2000, height: 2000 } }, image: big })
+  describe('pictures in a request', () => {
+    /** Pictures of about 5,300 tokens each, each told apart by its data. */
+    const picture = (n: number): ToolImage => ({ mediaType: 'image/jpeg', data: `PIC${n}`, width: 2000, height: 2000, bytes: 3 });
+    const PICTURE = imageTokens({ width: 2000, height: 2000 });
+    /** A seeing tool whose every call gives the next picture. */
+    function looking() {
+      let n = 0;
+      const tool: StartupChatTool = {
+        definition: { name: 'inspect_cover', description: 'Look at a kit’s cover.', parameters: { type: 'object', properties: {} } },
+        vision: true,
+        run: async () => ({ ok: true, content: { picture: { attached: true, width: 2000, height: 2000 } }, image: picture(++n) })
+      };
+      return tool;
+    }
+    /** What a request with no picture takes, besides each picture: the instructions, the tools and a few short items. */
+    const BASE =
+      estimateRequestTokens(STARTUP_SYSTEM_PROMPT, [...startupDesignToolDefinitions(), looking().definition], [], false, false) + 600;
+    /** The window whose share (CONTEXT_SHARE, less the answer's 4,096 tokens) holds `n` pictures and not one more. */
+    const windowFor = (n: number) => Math.ceil((BASE + n * PICTURE + PICTURE / 2 + 4096) / 0.75);
+    /** The pictures each request carried, by their data. */
+    const carried = (a: FakeAdapter) =>
+      a.requests.map((r) => r.items.flatMap((i) => (i.kind === 'tool_result' && i.image ? [i.image.data] : [])));
+    const why = (r: CanonicalModelRequest, n: number) => {
+      const result = r.items.filter((i) => i.kind === 'tool_result')[n];
+      return JSON.parse(result?.kind === 'tool_result' ? result.content : '{}').picture;
     };
-    const replies = () => [calls('', ['inspect_cover', {}]), calls('', ['inspect_cover', {}]), said('The second is calmer.')];
-    const pictures = (req: CanonicalModelRequest) => req.items.filter((i) => i.kind === 'tool_result' && i.image).length;
 
-    const small = new FakeAdapter(replies(), { vision: true, contextWindowTokens: 20_000 });
-    const h = harness({ bundled: { adapter: small, state: 'ready' }, tools: [looking] });
-    await h.ended(await started(h.chat, 'Compare two'));
-    expect(small.requests.map(pictures)).toEqual([0, 1, 1]);
-    const [first, second] = small.requests[2].items.filter((i) => i.kind === 'tool_result');
-    expect(first).not.toHaveProperty('image');
-    expect(JSON.parse(first.kind === 'tool_result' ? first.content : '{}').picture).toEqual({
-      attached: false,
-      why: expect.stringMatching(/context window/)
+    it('sends each again while the request fits its share of the window, then leaves out the oldest the model has seen', async () => {
+      const replies = () => [
+        calls('', ['inspect_cover', {}]),
+        calls('', ['inspect_cover', {}]),
+        calls('', ['inspect_cover', {}]),
+        said('The third is calmest.')
+      ];
+      const small = new FakeAdapter(replies(), { vision: true, contextWindowTokens: windowFor(2) });
+      const h = harness({ bundled: { adapter: small, state: 'ready' }, tools: [looking()] });
+      await h.ended(await started(h.chat, 'Compare three'));
+      expect(carried(small)).toEqual([[], ['PIC1'], ['PIC1', 'PIC2'], ['PIC2', 'PIC3']]);
+      expect(why(small.requests[3], 0)).toEqual({ attached: false, why: expect.stringMatching(/context window: go by what you saw/) });
+
+      const roomy = new FakeAdapter(replies(), { vision: true, contextWindowTokens: 200_000 });
+      const r = harness({ bundled: { adapter: roomy, state: 'ready' }, tools: [looking()] });
+      await r.ended(await started(r.chat, 'Compare three'));
+      expect(carried(roomy)).toEqual([[], ['PIC1'], ['PIC1', 'PIC2'], ['PIC1', 'PIC2', 'PIC3']]);
     });
-    expect(second).toMatchObject({ image: big });
 
-    const roomy = new FakeAdapter(replies(), { vision: true, contextWindowTokens: 200_000 });
-    const r = harness({ bundled: { adapter: roomy, state: 'ready' }, tools: [looking] });
-    await r.ended(await started(r.chat, 'Compare two'));
-    expect(roomy.requests.map(pictures)).toEqual([0, 1, 2]);
+    it('never leaves out a picture the model hasn’t seen to keep to its share, only one that leaves no room to answer', async () => {
+      // Two at once, in a window whose share holds one: both go, as neither has been seen.
+      const both = new FakeAdapter([calls('', ['inspect_cover', {}], ['inspect_cover', {}]), said('Both are bright.')], {
+        vision: true,
+        contextWindowTokens: windowFor(1)
+      });
+      const h = harness({ bundled: { adapter: both, state: 'ready' }, tools: [looking()] });
+      await h.ended(await started(h.chat, 'Compare two'));
+      expect(carried(both)).toEqual([[], ['PIC1', 'PIC2']]);
+
+      // A window a picture would leave too little room to answer in: it goes without it, its result saying so.
+      const tiny = new FakeAdapter([calls('', ['inspect_cover', {}]), said('I could not see it.')], {
+        vision: true,
+        contextWindowTokens: BASE + PICTURE,
+        maxOutputTokens: 1024
+      });
+      const t = harness({ bundled: { adapter: tiny, state: 'ready' }, tools: [looking()] });
+      const last = await t.ended(await started(t.chat, 'Look at one'));
+      expect(carried(tiny)).toEqual([[], []]);
+      expect(why(tiny.requests[1], 0)).toEqual({ attached: false, why: expect.stringMatching(/doesn’t fit the model’s context window/) });
+      expect(last).toMatchObject({ type: 'answer' });
+    });
+
+    it('asks the same step again without its pictures when the provider finds the request too long or won’t take one', async () => {
+      const refusal = (message: string, extra: Partial<Extract<ModelEvent, { type: 'error' }>> = {}): ModelEvent[] => [
+        { type: 'error', code: 'invalid_request', message, ...extra }
+      ];
+      const long = new FakeAdapter(
+        [calls('', ['inspect_cover', {}]), refusal('This model’s maximum context length is 8192 tokens.'), said('Here is what I found.')],
+        { vision: true }
+      );
+      const h = harness({ bundled: { adapter: long, state: 'ready' }, tools: [looking()] });
+      const runId = await started(h.chat, 'Look at one');
+      expect(await h.ended(runId)).toMatchObject({ type: 'answer', message: { text: 'Here is what I found.' } });
+      expect(carried(long)).toEqual([[], ['PIC1'], []]);
+      expect(why(long.requests[2], 0).why).toMatch(/doesn’t fit/);
+
+      const blind = new FakeAdapter(
+        [calls('', ['inspect_cover', {}]), refusal('The model can’t see pictures.', { noVision: true }), said('Going by its details.')],
+        { vision: true }
+      );
+      const b = harness({ bundled: { adapter: blind, state: 'ready' }, tools: [looking()] });
+      await b.ended(await started(b.chat, 'Look at one'));
+      expect(carried(blind)).toEqual([[], ['PIC1'], []]);
+      expect(why(blind.requests[2], 0).why).toMatch(/would not take the picture/);
+
+      // Once there is no picture left to leave out, the refusal ends the run, as before.
+      const still = new FakeAdapter(
+        [calls('', ['inspect_cover', {}]), refusal('Too many tokens.', { context: {} }), refusal('Too many tokens.', { context: {} })],
+        { vision: true }
+      );
+      const s = harness({ bundled: { adapter: still, state: 'ready' }, tools: [looking()] });
+      const ended = await s.ended(await started(s.chat, 'Look at one'));
+      expect(ended).toMatchObject({ type: 'failed', error: { code: 'model' } });
+      expect(still.requests).toHaveLength(3);
+    });
   });
 
   it('registers a scoped tool once, refusing a name already taken', () => {
