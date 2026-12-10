@@ -360,9 +360,8 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await row(page, third).click({ modifiers: [MOD as 'Meta' | 'Control'] });
       await frames(page);
       expect(await page.locator('.pages-list[aria-multiselectable="true"]').count()).toBe(0);
-      // Moving by keyboard or by drag changes nothing.
+      // Moving by keyboard changes nothing, and no row can be dragged.
       await row(page, third).press(`${MOD}+Shift+ArrowUp`);
-      await startDrag(page, third).catch(() => {});
       await drag(page, third, second);
       await frames(page);
       // Add page from the command menu or the toolbar says why instead of opening a form that would fail.
