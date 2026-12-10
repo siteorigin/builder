@@ -418,11 +418,22 @@ describe('Finding in Layers (#4168)', () => {
   });
 
   it('counts every row a find searches, parts and slots included (#5235)', () => {
-    const { s, lists } = business();
+    let s: ProjectState = createStarterState('business', 'Test Studio', false);
+    const [two] = installThemeDesigns(s, twoSlots());
+    const pageId = s.site.homePageId;
+    const owner = { kind: 'page' as const, id: pageId };
+    // A section with two empty slots: each is a row of its own.
+    s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: two.id }]).state;
+    const lists = layerLists(s, pageId, owner, null, null, null).flatMap((l) => (l.tree ? [{ ...l, tree: l.tree }] : []));
     const rows = lists.flatMap((l) => flattenLayers({ state: s, ...l, isOpen: () => true, size: 'desktop' }).filter(isItem));
     expect(rows.some((r) => r.kind === 'part')).toBe(true);
-    expect(countLayers(s, lists, 'desktop')).toBe(rows.length);
-    // A find for a word every row's text has can never list more rows than the field says there are.
-    expect(findLayers(s, lists, 'button', 'desktop')!.matches.size).toBeLessThanOrEqual(countLayers(s, lists, 'desktop'));
+    expect(rows.some((r) => r.kind === 'slot')).toBe(true);
+    const count = countLayers(s, lists, 'desktop');
+    expect(count).toBe(rows.length);
+    expect(count).toBeGreaterThan(rows.filter((r) => r.kind === 'layer').length);
+    // The field never says fewer rows than a find lists.
+    const buttons = findLayers(s, lists, 'button', 'desktop')!.matches.size;
+    expect(buttons).toBeGreaterThan(0);
+    expect(buttons).toBeLessThanOrEqual(count);
   });
 });

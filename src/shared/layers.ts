@@ -198,8 +198,11 @@ export function contentText(n: GraphNode): string | null {
   return null;
 }
 
-/** Per code component, the text properties each of its parts shows (codePartTextProps reads the whole source). */
-const codePartText = new WeakMap<ComponentDefinition, Map<string, string[]>>();
+/**
+ * Per code component, the text properties each of its parts shows (codePartTextProps reads the whole source), kept
+ * with the source they were read from, so a source changed in place is read again.
+ */
+const codePartText = new WeakMap<ComponentDefinition, { source: string; byPart: Map<string, string[]> }>();
 
 /** A value as words: plain text, rich text flattened, nothing for anything else (a binding the placement keeps). */
 function wordsOf(v: unknown): string {
@@ -224,8 +227,9 @@ export function partWords(state: ProjectState, n: InstanceNode, pid: string): st
     return '$prop' in v ? wordsOf(propBindingValue(setting(v.$prop), v)) : '';
   }
   if (!def.source) return '';
-  let byPart = codePartText.get(def);
-  if (!byPart) codePartText.set(def, (byPart = new Map()));
+  let cached = codePartText.get(def);
+  if (cached?.source !== def.source) codePartText.set(def, (cached = { source: def.source, byPart: new Map() }));
+  const byPart = cached.byPart;
   let props = byPart.get(pid);
   if (!props) byPart.set(pid, (props = codePartTextProps(def.source, pid)));
   return props
