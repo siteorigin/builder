@@ -143,10 +143,12 @@
     }
   }
   /* The theme group's source, pinned with its heading: the theme it offers (a way to the rest of its catalogue) and
-     Manage themes, so the catalogue stays named while it scrolls under. */
+     Manage themes, so the catalogue stays named while it scrolls under. Where the two don't fit on one line (a narrow
+     sidebar, a long name), Manage themes moves under the name rather than crushing it (#5241). */
   .cmp-source {
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     min-height: 26px;
     padding-block: 0 2px;
