@@ -188,6 +188,9 @@ export function Toolbar() {
     if (covered && gridSettingsOpen) setState({ columnGridOpen: false });
   }, [covered, gridSettingsOpen]);
   const post = useStore((s) => s.post);
+  // Escape leaves Content for the page from its lists, with no entry open or on its way (#5233), as it leaves the SEO
+  // view and Site settings.
+  const contentEscapes = useStore((s) => s.workspace === 'posts' && !s.post && !s.postOpening) && workspace === 'write';
   const listed = useStore((s) => s.contentCollection);
   const contentIndex = useStore((s) => s.contentIndex);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
@@ -1066,7 +1069,7 @@ export function Toolbar() {
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
               <Tooltip
                 label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeName}, in Content`}
-                state={seo || siteSetting ? 'Esc goes back to the page' : undefined}
+                state={seo || siteSetting || contentEscapes ? 'Esc goes back to the page' : undefined}
               >
                 <span className="toolbar-page">{place}</span>
               </Tooltip>
