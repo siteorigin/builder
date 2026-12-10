@@ -279,9 +279,9 @@ export const notion: SourceAdapter = {
               ? gone
               : property !== undefined
                 ? `Notion stopped finding a page’s ${property} part way through the read: sync again`
-              : later
-                ? 'Notion stopped finding the data source part way through the read: check it is still there and the integration is still connected to it, then sync again'
-                : NOT_FOUND
+                : later
+                  ? 'Notion stopped finding the data source part way through the read: check it is still there and the integration is still connected to it, then sync again'
+                  : NOT_FOUND
           );
         throw e;
       }

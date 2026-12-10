@@ -368,7 +368,9 @@ describe('a Notion source’s pages’ text', () => {
       ['Post 2', [{ type: 'p', spans: [{ text: 'Second' }] }]]
     ]);
     const asks = notion.blockAsks();
-    expect(asks.map((s) => [s.method, s.url.pathname, s.url.searchParams.get('page_size'), s.url.searchParams.get('start_cursor')])).toEqual([
+    expect(
+      asks.map((s) => [s.method, s.url.pathname, s.url.searchParams.get('page_size'), s.url.searchParams.get('start_cursor')])
+    ).toEqual([
       ['GET', `/v1/blocks/${pageId(1)}/children`, '100', null],
       ['GET', `/v1/blocks/${pageId(1)}/children`, '100', '0000@2'],
       ['GET', `/v1/blocks/${pageId(1)}/children`, '100', '0000@4'],
@@ -443,7 +445,10 @@ describe('a Notion source’s pages’ text', () => {
       { type: 'p', spans: [{ text: 'Before' }] },
       { type: 'p', spans: [{ text: 'Shared words' }] }
     ]);
-    expect(notion.blockAsks().map((s) => s.url.pathname)).toEqual([`/v1/blocks/${pageId(1)}/children`, '/v1/blocks/original-block/children']);
+    expect(notion.blockAsks().map((s) => s.url.pathname)).toEqual([
+      `/v1/blocks/${pageId(1)}/children`,
+      '/v1/blocks/original-block/children'
+    ]);
 
     delete children['original-block'];
     const r = await sync(fakeNotion({ pages: [page(1)], children }).fetch);
@@ -453,14 +458,20 @@ describe('a Notion source’s pages’ text', () => {
 
   it('fails the whole read when any block’s children will not load or cannot be read, so no entry gets part of its text', async () => {
     const make = () =>
-      tree({}, pageId(1), [['bulleted_list_item', [t('Beans')], [['paragraph', [t('Runner')]]]], ['paragraph', [t('After')]]]);
+      tree({}, pageId(1), [
+        ['bulleted_list_item', [t('Beans')], [['paragraph', [t('Runner')]]]],
+        ['paragraph', [t('After')]]
+      ]);
     const item = `${pageId(1)}.0`;
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     const cases: Array<[(id: string) => Response | undefined, string, string?]> = [
       [(id) => (id === item ? json({ object: 'error', code: 'internal_server_error' }, 500) : undefined), 'network'],
       [(id) => (id === item ? json({ object: 'error', code: 'object_not_found' }, 404) : undefined), 'failed', 'a page’s text'],
-      [(id) => (id === item ? json({ object: 'list', results: [{ object: 'block', type: 'paragraph' }], has_more: false }) : undefined), 'invalid'],
+      [
+        (id) => (id === item ? json({ object: 'list', results: [{ object: 'block', type: 'paragraph' }], has_more: false }) : undefined),
+        'invalid'
+      ],
       [(id) => (id === item ? json({ object: 'list', results: [], has_more: true, next_cursor: null }) : undefined), 'invalid'],
       [(id) => (id === item ? json({ object: 'list', results: [] }) : undefined), 'invalid']
     ];

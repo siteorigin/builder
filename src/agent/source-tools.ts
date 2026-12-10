@@ -229,7 +229,20 @@ export const WRITE_SOURCE_ARGS = z
   .strict();
 
 /** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
-const KINDS = ['rest', 'graphql', 'wordpress', 'ghost', 'contentful', 'sanity', 'strapi', 'storyblok', 'directus', 'csv', 'feed', 'notion'] as const;
+const KINDS = [
+  'rest',
+  'graphql',
+  'wordpress',
+  'ghost',
+  'contentful',
+  'sanity',
+  'strapi',
+  'storyblok',
+  'directus',
+  'csv',
+  'feed',
+  'notion'
+] as const;
 const pairs = (what: string) =>
   z
     .array(

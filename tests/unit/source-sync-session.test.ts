@@ -1057,7 +1057,14 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     const made = await s.apply(
       {
         operations: [
-          { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/' },
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Team',
+            kind: 'structured',
+            pages: { detail: true, archive: false },
+            route: '/team/'
+          },
           {
             type: 'source.upsert',
             sourceId: 'people',

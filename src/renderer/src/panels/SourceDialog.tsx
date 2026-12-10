@@ -1185,13 +1185,13 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
       ? 'the site address'
       : a === 'directus'
         ? 'the Directus address'
-      : a === 'ghost'
-        ? 'the API URL'
-        : a === 'csv'
-          ? 'the link'
-          : a === 'feed'
-            ? 'the feed or website address'
-            : 'the address',
+        : a === 'ghost'
+          ? 'the API URL'
+          : a === 'csv'
+            ? 'the link'
+            : a === 'feed'
+              ? 'the feed or website address'
+              : 'the address',
   graphql: () => 'the query',
   groq: () => 'the query',
   spaceId: () => 'the space ID',
@@ -2335,9 +2335,9 @@ export function SourceDialog({
               ? 'Leave it empty for a public source. Otherwise give the token any name, such as cms-token; its value is asked for below.'
               : form.adapter === 'storyblok'
                 ? 'Any name, such as storyblok-token: its value, a Public or Preview access token from the space’s Settings, is asked for below.'
-              : form.adapter === 'ghost'
-                ? 'Any name, such as ghost-key: its value, the Content API key of a custom integration in Ghost’s Admin settings, is asked for below.'
-                : 'Any name, such as cms-token: its value is asked for below.'
+                : form.adapter === 'ghost'
+                  ? 'Any name, such as ghost-key: its value, the Content API key of a custom integration in Ghost’s Admin settings, is asked for below.'
+                  : 'Any name, such as cms-token: its value is asked for below.'
           }
         >
           <input
@@ -2685,8 +2685,8 @@ export function SourceDialog({
                 In Notion, open the database’s <strong>•••</strong> menu, then <strong>Manage data sources</strong>, and copy its ID.
                 Connect the integration whose token signs in to the database under <strong>••• → Connections</strong>, or Notion will not
                 show it. Each property is read at <code>properties.</code> and its name, such as <code>properties.Tags</code>, with a dot in
-                a name written <code>%2E</code> (<code>properties.Price%2EUSD</code>); a date’s day at <code>properties.Date.start</code>.
-                A page’s own text is at <code>body</code>, read only when it is mapped, as the entry’s text or a rich text field.
+                a name written <code>%2E</code> (<code>properties.Price%2EUSD</code>); a date’s day at <code>properties.Date.start</code>. A
+                page’s own text is at <code>body</code>, read only when it is mapped, as the entry’s text or a rich text field.
               </>
             )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (

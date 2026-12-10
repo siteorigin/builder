@@ -506,7 +506,11 @@ export const isNotionBlocks = (v: unknown): boolean =>
   v.length > 0 &&
   v.every(
     (b) =>
-      !!b && typeof b === 'object' && !Array.isArray(b) && (b as NotionBlock).object === 'block' && typeof (b as NotionBlock).type === 'string'
+      !!b &&
+      typeof b === 'object' &&
+      !Array.isArray(b) &&
+      (b as NotionBlock).object === 'block' &&
+      typeof (b as NotionBlock).type === 'string'
   );
 
 /** A Notion block's own details (`block.paragraph`, `block.quote`…), or none. */
@@ -587,7 +591,8 @@ function notionWalk(blocks: unknown[], listDepth: number, read: LinkRead, out: R
       continue;
     }
     if (Object.hasOwn(NOTION_HEADINGS, type)) out.push({ type: NOTION_HEADINGS[type], spans: notionSpans(own.rich_text, read) });
-    else if (type === 'paragraph' || type === 'toggle' || type === 'callout') out.push({ type: 'p', spans: notionSpans(own.rich_text, read) });
+    else if (type === 'paragraph' || type === 'toggle' || type === 'callout')
+      out.push({ type: 'p', spans: notionSpans(own.rich_text, read) });
     else if (type === 'quote') out.push({ type: 'blockquote', spans: notionSpans(own.rich_text, read) });
     else if (type === 'code') {
       // Its text exactly as written, one unmarked run: a block of code has no bold in it.
