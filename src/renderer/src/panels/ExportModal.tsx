@@ -1534,6 +1534,8 @@ export function ExportModal() {
   const focusAsked = useRef<PublishFocus | null>(asked?.kind === 'export' ? (asked.focus ?? null) : null);
   // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web, for a
   // static site and a full site alike (#2525). It stays for this opening.
+  // Handed over from another dialog (Settings › Hosting, #5249): focus goes back to what opened that one.
+  const [opener] = useState(() => (asked?.kind === 'export' ? (asked.opener ?? undefined) : undefined));
   const [tab, setTab] = useState<PublishTab>(() =>
     asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'
   );
@@ -2539,7 +2541,8 @@ export function ExportModal() {
             </label>
           )}
           {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
-          opening it will have. */}
+          opening it will have. Unlike the switch above, it is the open project's own setting, so its hint says it locks
+          this project now, exported or not (#5249). */}
           <div className="export-content-mode">
             <SwitchRow
               checked={publishedOnly}
@@ -2550,7 +2553,7 @@ export function ExportModal() {
             />
             <ContentModeSetting
               disabled={!!busy || sideBusy}
-              hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable."
+              hint="Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable."
             />
           </div>
         </div>
@@ -2951,6 +2954,7 @@ export function ExportModal() {
                     : undefined
       }
       onClose={close}
+      opener={opener}
       busy={locked}
       onBusyEscape={
         busy === 'static'

@@ -19,7 +19,8 @@ import { HostMark } from '../components/HostMark';
 import { disconnectLabel, useSignOutWarning } from '../components/HostSignIn';
 import { Spinner } from '../components/ui';
 import { holdTargetChange, targetChanges } from '../lib/target-changes';
-import { api, toast } from '../store';
+import { api, toast, useStore } from '../store';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 
 /**
  * This computer's own hosting connections, whichever project is shown: as a guest in a live session `api.project` is the
@@ -75,7 +76,14 @@ function LeftAtHost({ provider }: { provider: CloudHostingProviderId }) {
   );
 }
 
-export function HostingSettings() {
+/**
+ * `onOpenPublish` closes Settings and opens the Publish dialog in its place, offered while a project of this computer's
+ * own is open for editing behind it (#5249): there, accounts are connected in that project's Publish, not after opening one.
+ */
+export function HostingSettings({ onOpenPublish }: { onOpenPublish?: () => void } = {}) {
+  const publishable = useStore(
+    (s) => s.screen === 'editor' && !!s.snapshot && !s.snapshot.readOnly && !isRemoteOpening(s.snapshot.workspaceKey) && !s.leaving
+  );
   const [read, setRead] = useState<Read | null>(null);
   const [reach, setReach] = useState<Record<string, Reach>>({});
   // One at a time: the row being asked about or forgotten, by its connection's ID.
@@ -249,9 +257,20 @@ export function HostingSettings() {
           </button>
         </div>
       ) : !connected!.length ? (
-        <p className="settings-aside" data-testid="settings-hosting-none">
-          No hosting accounts are connected. To connect one, open a project and choose Publish.
-        </p>
+        publishable && onOpenPublish ? (
+          <div className="settings-hosting-none">
+            <p className="settings-aside" data-testid="settings-hosting-none">
+              No hosting accounts are connected. Connect one in this project’s Publish dialog.
+            </p>
+            <button type="button" className="btn btn-sm" onClick={onOpenPublish}>
+              Open Publish…
+            </button>
+          </div>
+        ) : (
+          <p className="settings-aside" data-testid="settings-hosting-none">
+            No hosting accounts are connected. To connect one, open a project and choose Publish.
+          </p>
+        )
       ) : (
         connected!.map(({ provider, accounts }) => {
           const labels = accountLabels(accounts);

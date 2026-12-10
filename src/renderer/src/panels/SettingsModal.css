@@ -775,14 +775,16 @@
     flex: none;
   }
   .settings-hosting-problem,
-  .settings-hosting-left {
+  .settings-hosting-left,
+  .settings-hosting-none {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
     padding: 0 4px;
   }
-  .settings-hosting-left > p {
+  .settings-hosting-left > p,
+  .settings-hosting-none > p {
     margin: 0;
   }
   .my-theme-list {
