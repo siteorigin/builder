@@ -161,6 +161,8 @@ const BRIDGE = `
               window.__holds(id, !(window.__unknown ?? []).includes(id));
               return window.__open(id);
             }
+          : key === 'shownConversation'
+            ? async () => window.store.getState().conversation
           : key === 'providers'
             ? async () => []
           : key === 'newConversation'
@@ -997,7 +999,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
 
     // Deleted while the author was asked: said, nothing applied or archived, and the list read again, which offers to
     // carry on in the branch instead.
-    await page.evaluate("window.__unknown = []; window.__holds('c_bold'); 0");
+    await page.evaluate("window.__unknown = []; window.setState({ conversation: window.__open('c_bold') }); window.__holds('c_bold'); 0");
     await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
     await page.evaluate("window.__deleted = ['c_root']; window.__list = window.__list.filter((c) => c.id !== 'c_root'); 0");
@@ -1008,21 +1010,38 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(async () => (await more('Bold')).getByRole('menuitem', { name: /Carry on in this branch/ }).count()).toBe(1);
   });
 
-  it('applies nothing once Design Variations is closed before the first conversation has opened (#5435)', async () => {
+  it('finishes a promotion the author confirmed though Design Variations closes meanwhile, leaving a comparison opened since (#5435)', async () => {
     await shown();
+    const stamp = { conversationId: 'c_bold', into: 'c_root', head: 'b'.repeat(64), revision: 2 };
     await page.evaluate(
-      "window.__review = { ok: true, stamp: {}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__opening = new Promise((r) => (window.__opened_ = r)); 0"
+      `window.__review = { ok: true, stamp: ${JSON.stringify(stamp)}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__opening = new Promise((r) => (window.__opened_ = r)); 0`
     );
     await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
     await page.evaluate('window.getConfirm().resolve(true, true)');
     await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
-    // The author leaves the comparison while Brand refresh opens: it opens, and nothing more is done.
+    // The stage closes while Brand refresh opens (as the open itself can close it, taking away a view the first
+    // conversation's design doesn't have), and the author compares the family again before it has.
     await page.evaluate('window.setState({ designVariations: null })');
     await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    await page.evaluate("window.setState({ designVariations: { opening: 'w1', family: 'c_root' } })");
+    await page.getByTestId('design-variations').waitFor();
+    // While it goes on, the new stage offers no second promotion.
+    await expect
+      .poll(async () => (await more('Coastal')).getByRole('menuitem', { name: /Promote to/ }).getAttribute('aria-disabled'))
+      .toBe('true');
+    await page.keyboard.press('Escape');
     await page.evaluate('window.__opened_()');
-    await expect.poll(toasts).toContainEqual(['Nothing was applied: Design Variations was closed before it was done.', undefined]);
-    expect(await calls()).toEqual([1, 0, 0, 0]);
+    // What was confirmed is done, said with its Undo; the comparison opened since stays.
+    await expect
+      .poll(toasts)
+      .toContainEqual([`“Brand refresh” now has the design of “Bold”. The other variation is archived, and ${FOUND_AGAIN} it.`, 'Undo']);
+    expect(await page.evaluate('window.__adopts')).toEqual([{ stamp, selection: { whole: true }, title: 'Bold', opening: 'w1' }]);
+    expect(await stageOpen()).toBe(true);
+    // And promotes again, once that one is done.
+    await expect
+      .poll(async () => (await more('Coastal')).getByRole('menuitem', { name: /Promote to/ }).getAttribute('aria-disabled'))
+      .not.toBe('true');
   });
 
   it('carries on in a branch once the first conversation is deleted, naming it rather than a conversation that is gone (#5435)', async () => {

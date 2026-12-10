@@ -52,10 +52,10 @@ const busyNow = (id: string) => Object.values(getState().aiRuns ?? {}).some((r) 
 /** A conversation that went before it could be opened: main says it is unknown or deleted, or its file is gone. */
 const goneConversation = (e: unknown) => /Unknown conversation|deleted|ENOENT/i.test(errorText(e));
 
-/** A promotion under way, in any opening of the stage: one at a time. */
-let underWay = false;
-/** Whether a promotion is under way: the stage's item says so rather than start another. */
-export const promotionUnderWay = () => underWay;
+/** The project opening a promotion is under way in, whichever opening of the stage asked for it: one at a time there. */
+let underWay: string | null = null;
+/** Whether a promotion is under way in project opening `opening`: the stage's item says so rather than start another. */
+export const promotionUnderWay = (opening: string | null) => !!opening && underWay === opening;
 
 /** What the stage hands the action: the branch picked, where it goes, the variations offered, and the question's key. */
 export interface PromoteRequest {
@@ -113,22 +113,23 @@ function archivedText(a: Archived | null): string {
  * which the notice's Undo takes back. With that conversation deleted, the branch itself opens in the chat instead, its
  * design on the canvas, and nothing is applied. The other variations are archived once that is done, if the author
  * ticked it, and Design Variations closes. True once done. Each step is asked again once the one before has answered:
- * the project closed, another conversation opened, the AI started, or the stage closed meanwhile stops it before the
- * next. One at a time (promotionUnderWay).
+ * the project closed, another conversation opened, or the AI started meanwhile stops it before the next. The stage
+ * closing does not, once the author has confirmed: the open itself can close it (a view the first conversation's design
+ * doesn't have). One at a time in a project (promotionUnderWay).
  */
 export async function promoteVariation(request: PromoteRequest): Promise<boolean> {
-  if (underWay) return false;
-  underWay = true;
+  if (underWay === request.opening) return false;
+  underWay = request.opening;
   try {
     return await promote(request);
   } finally {
-    underWay = false;
+    if (underWay === request.opening) underWay = null;
   }
 }
 
 async function promote({ branch, target, others, opening, key }: PromoteRequest): Promise<boolean> {
   const here = () => getState().snapshot?.workspaceKey === opening;
-  /** The stage this was asked from, still open: closed (Escape, another view over the canvas), it was left. */
+  /** The stage this was asked from, still open: closed or opened again before the author answered, it was left. */
   const stage = getState().designVariations;
   const staged = () => here() && !!stage && getState().designVariations === stage;
   const root = target.kind === 'root' ? target : null;
@@ -202,13 +203,13 @@ async function promote({ branch, target, others, opening, key }: PromoteRequest)
   }
   /** The chat still where this left it: a move made since is the author's, and nothing more is done here. */
   const mark = navigationMark();
-  const stayed = () => staged() && navigationMark() === mark && getState().conversation?.id === dest;
+  const stayed = () => here() && navigationMark() === mark && getState().conversation?.id === dest;
   // Whose design the site holds, as main says it now rather than as its notices have reached this window yet: the
   // conversation opened, with its own design known to be there. An open that left the site another's (a request at work
   // elsewhere, Content mode), or that carries on from a design it can't read or doesn't know for its own, stops here.
   const snap = await api.project.snapshot().catch(() => null);
   if (!stayed()) {
-    if (here() && (root || archiving.length)) toast(`Nothing was ${root ? 'applied' : 'archived'}: ${movedOn(staged())}`, 'info');
+    if (here() && (root || archiving.length)) toast(`Nothing was ${root ? 'applied' : 'archived'}: ${MOVED_ON}`, 'info');
     return false;
   }
   if (snap?.workspaceKey !== opening || snap.canvasBranch?.conversationId !== dest || !snap.canvasBranch.known) {
@@ -226,7 +227,7 @@ async function promote({ branch, target, others, opening, key }: PromoteRequest)
       const review = await api.project.reviewVariation(branch.id, root.id, opening);
       if (!here()) return false;
       if (!review.ok) return (toast(review.message, 'error'), false);
-      if (!stayed()) return (toast(`Nothing was applied: ${movedOn(staged())}`, 'info'), false);
+      if (!stayed()) return (toast(`Nothing was applied: ${MOVED_ON}`, 'info'), false);
       const r = await api.project.adoptVariation(review.stamp, { whole: true }, branch.title, opening);
       if (!here()) return false;
       if (!r.ok) return (toast(r.message ?? 'That design could not be applied.', 'error'), false);
@@ -247,6 +248,5 @@ async function promote({ branch, target, others, opening, key }: PromoteRequest)
   return true;
 }
 
-/** Why a promotion stopped once the author moved on: the stage closed, or another conversation opened in the chat. */
-const movedOn = (stageOpen: boolean) =>
-  stageOpen ? 'another conversation is open in the chat now.' : 'Design Variations was closed before it was done.';
+/** Why a promotion stopped once the author moved on. */
+const MOVED_ON = 'another conversation is open in the chat now.';

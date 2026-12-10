@@ -690,7 +690,7 @@ export function DesignVariations() {
     // Held (the AI at work, read-only, Content mode), or this branch still being made: said on the item.
     const why = runWords(m.id)
       ? 'This branch is still being made'
-      : promotionUnderWay()
+      : promotionUnderWay(opening)
         ? 'A promotion is under way'
         : target.kind === 'root'
           ? adoptHeld(getState())
