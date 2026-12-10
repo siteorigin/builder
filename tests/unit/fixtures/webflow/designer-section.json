@@ -1,0 +1,190 @@
+{
+  "type": "@webflow/XscpData",
+  "payload": {
+    "nodes": [
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a001",
+        "type": "Section",
+        "tag": "section",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c01"],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a002"],
+        "data": { "tag": "section", "grid": { "type": "section" }, "xattr": [], "search": { "exclude": false }, "visibility": { "conditions": [] } }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a002",
+        "type": "Container",
+        "tag": "div",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c02"],
+        "children": [
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a003",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a005",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a010",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a020",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a030",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a040",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a050",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a060"
+        ],
+        "data": { "tag": "div", "grid": { "type": "container" }, "xattr": [] }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a003",
+        "type": "Heading",
+        "tag": "h1",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c03"],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a004"],
+        "data": { "tag": "h1", "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a004", "text": true, "v": "Gardens that grow with you" },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a005",
+        "type": "Paragraph",
+        "tag": "p",
+        "classes": [],
+        "children": [
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a006",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a007",
+          "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a009"
+        ],
+        "data": { "tag": "p", "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a006", "text": true, "v": "We design, plant and care for " },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a007",
+        "type": "Strong",
+        "tag": "strong",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a008"],
+        "data": { "tag": "strong" }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a008", "text": true, "v": "city gardens" },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a009", "text": true, "v": " all year round." },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a010",
+        "type": "Block",
+        "tag": "div",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c04"],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a011", "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a015"],
+        "data": { "tag": "div", "text": false, "xattr": [] }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a011",
+        "type": "Block",
+        "tag": "div",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c05"],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a012", "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a014"],
+        "data": { "tag": "div", "text": false, "xattr": [] }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a012",
+        "type": "Heading",
+        "tag": "h3",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a013"],
+        "data": { "tag": "h3", "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a013", "text": true, "v": "Design" },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a014",
+        "type": "Block",
+        "tag": "div",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a017"],
+        "data": { "tag": "div", "text": true, "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a017", "text": true, "v": "Plans drawn around how you use the space." },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a015",
+        "type": "Image",
+        "tag": "img",
+        "classes": [],
+        "children": [],
+        "data": {
+          "tag": "img",
+          "img": { "id": "64f0a1b2c3d4e5f6a7b8c9d0" },
+          "srcsetDisabled": false,
+          "attr": { "src": "https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg", "loading": "lazy", "alt": "" }
+        }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a020",
+        "type": "List",
+        "tag": "ul",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a021", "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a023"],
+        "data": { "tag": "ul", "xattr": [] }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a021",
+        "type": "ListItem",
+        "tag": "li",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a022"],
+        "data": { "tag": "li", "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a022", "text": true, "v": "Free first visit" },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a023",
+        "type": "ListItem",
+        "tag": "li",
+        "classes": [],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a024"],
+        "data": { "tag": "li", "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a024", "text": true, "v": "Seasonal care plans" },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a030",
+        "type": "Link",
+        "tag": "a",
+        "classes": ["2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c06"],
+        "children": ["6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a031"],
+        "data": { "tag": "a", "button": true, "block": "", "link": { "mode": "external", "url": "https://example.com/book" }, "xattr": [] }
+      },
+      { "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a031", "text": true, "v": "Book a visit" },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a040",
+        "type": "HtmlEmbed",
+        "tag": "div",
+        "classes": [],
+        "children": [],
+        "data": { "tag": "div", "embed": { "type": "html", "meta": { "html": "<script>alert('x')</script>", "div": false, "script": true, "compilable": false, "iframe": false } }, "insideRTE": false }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a050",
+        "type": "SymbolInstance",
+        "tag": "div",
+        "classes": [],
+        "children": [],
+        "data": { "sym": { "id": "8b2e4c1a-0000-4000-8000-000000000001", "name": "Footer" } }
+      },
+      {
+        "_id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a060",
+        "type": "HtmlEmbed",
+        "tag": "div",
+        "classes": [],
+        "children": [],
+        "data": { "tag": "div", "embed": { "type": "html", "meta": { "html": "<iframe src=\"https://example.com/map\"></iframe>" } } }
+      }
+    ],
+    "styles": [
+      { "style_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c01", "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c01", "fake": false, "type": "class", "name": "Hero Section", "namespace": "", "comb": "", "styleLess": "padding-top: 96px; padding-bottom: 96px; background-color: hsla(120, 30%, 95%, 1.00);", "variants": { "medium": { "styleLess": "padding-top: 64px; padding-bottom: 64px;" } }, "children": [], "createdBy": "5f00", "origin": null, "selector": null },
+      { "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c02", "fake": false, "type": "class", "name": "Container", "namespace": "", "comb": "", "styleLess": "max-width: 1100px;", "variants": {}, "children": [] },
+      { "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c03", "fake": false, "type": "class", "name": "Hero Heading", "namespace": "", "comb": "", "styleLess": "font-size: 56px; line-height: 1.1;", "variants": {}, "children": [] },
+      { "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c04", "fake": false, "type": "class", "name": "Services Grid", "namespace": "", "comb": "", "styleLess": "display: grid; grid-template-columns: 1fr 1fr; grid-column-gap: 24px;", "variants": {}, "children": [] },
+      { "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c05", "fake": false, "type": "class", "name": "Service Card", "namespace": "", "comb": "", "styleLess": "padding: 24px; border-radius: 12px;", "variants": {}, "children": [] },
+      { "_id": "2c8f1d1e-9a3b-6a6e-7d4c-0b5e2f8a1c06", "fake": false, "type": "class", "name": "Button", "namespace": "", "comb": "", "styleLess": "background-color: #2d6a4f; color: white;", "variants": {}, "children": [] }
+    ],
+    "assets": [
+      { "cdnUrl": "https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg", "siteId": "64f0", "width": 1600, "height": 1067, "fileName": "64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg", "createdOn": "2026-10-01T10:00:00.000Z", "origFileName": "garden.jpg", "fileHash": "abc", "variants": [], "mimeType": "image/jpeg", "isFromWellKnownFolder": false, "s3Url": "https://s3.amazonaws.com/webflow-prod-assets/64f0/garden.jpg", "_id": "64f0a1b2c3d4e5f6a7b8c9d0", "markedAsDeleted": false, "fileSize": 120000 }
+    ],
+    "ix1": [],
+    "ix2": {
+      "interactions": [
+        { "id": "e-1", "name": "Fade in hero", "eventTypeId": "SCROLL_INTO_VIEW", "action": { "id": "", "actionTypeId": "GENERAL_START_ACTION", "config": { "delay": 0, "easing": "", "duration": 0, "actionListId": "a" } }, "target": { "id": "6a1f0c2e-3b51-9d1e-4c0a-7f2b8e91a003", "appliesTo": "ELEMENT" } }
+      ],
+      "events": [],
+      "actionLists": []
+    }
+  },
+  "meta": { "unlinkedSymbolCount": 0, "droppedLinks": 0, "dynBindRemovedCount": 0, "dynListBindRemovedCount": 0, "paginationRemovedCount": 0 }
+}

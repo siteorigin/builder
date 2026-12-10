@@ -68,6 +68,7 @@ import { entriesInSentence, entryNounLower } from '@shared/content';
 import { withoutSlot } from '@shared/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
 import { PagesPanel } from './panels/PagesPanel';
+import { WebflowPasteModal } from './panels/WebflowPaste';
 import { FirstSteps, GetStartedStatus, useFirstStepsTracking } from './panels/FirstSteps';
 import { PostsPanel } from './panels/PostsPanel';
 import { PostWriter } from './panels/PostWriter';
@@ -2158,6 +2159,7 @@ export function Editor() {
         </DialogHandoff.Provider>
       )}
       {modal?.kind === 'new-component' && <NewComponentModal />}
+      {modal?.kind === 'webflow-paste' && <WebflowPasteModal opener={modal.opener} />}
       {modal?.kind === 'create-component' && <CreateComponentModal target={modal.ref} />}
       {modal?.kind === 'repeat-as-list' && <RepeatAsListModal target={modal.ref} workspaceKey={modal.workspaceKey} />}
       {modal?.kind === 'turn-into-slot' && <TurnIntoSlotModal target={modal.ref} workspaceKey={modal.workspaceKey} />}

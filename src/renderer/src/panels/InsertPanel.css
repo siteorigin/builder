@@ -17,6 +17,33 @@
   .insert-search.search {
     margin-inline-end: 21px;
   }
+  /* Search, with Paste from Webflow (#5385) beside it, lined up with the palette's right edge. */
+  .insert-search-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-block-end: 6px;
+    margin-inline-end: 21px;
+  }
+  .insert-search-row > .insert-search.search {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-block-end: 0;
+    margin-inline-end: 0;
+  }
+  .insert-search-row .insert-webflow {
+    flex: none;
+    width: 28px;
+    padding: 0;
+    color: var(--text-2);
+  }
+  .insert-search-row .insert-webflow svg {
+    width: 14px;
+    height: 14px;
+  }
+  .insert-search-row .insert-webflow:hover {
+    color: var(--text);
+  }
   .insert-search .input:not(:placeholder-shown) {
     padding-inline-end: 30px;
   }

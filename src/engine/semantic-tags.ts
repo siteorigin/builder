@@ -630,6 +630,27 @@ export function inlineHolder(state: ProjectState, owner: OwnerRef, parentId: str
 }
 
 /**
+ * Whether content placed in `parentId` (in its `slot`, for a placed component) renders directly inside a list (ul or
+ * ol), where only list items go: the element itself, or what a repeat, a slot or a component's outlet renders in.
+ */
+export function insertsInList(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): boolean {
+  const structure = new Structure(state);
+  const reader = new Reader(structure);
+  const ctx = structure.ctx(owner, getTree(state, owner));
+  const node = Object.hasOwn(ctx.tree.nodes, parentId) ? ctx.tree.nodes[parentId] : undefined;
+  if (!node) return false;
+  let parents: Around[] = [];
+  if (node.kind === 'element') parents = [{ ctx, id: parentId }];
+  else if (node.kind === 'repeat' || node.kind === 'slot') parents = structure.up(ctx, parentId).parents;
+  else if (node.kind === 'instance' && slot !== undefined) {
+    const inner = structure.defCtx(node.definitionId);
+    for (const outlet of Object.values(inner?.tree.nodes ?? {}))
+      if (inner && outlet.kind === 'slot' && outlet.slot === slot) parents.push(...structure.up(inner, outlet.id).parents);
+  }
+  return parents.some((p) => some(reader.around(p).tags, ['ul', 'ol']));
+}
+
+/**
  * Whether a placement of `def` renders only inline content, so a paragraph or span container can hold it: what its
  * design's root renders, and everything else the design shows, as the nesting rules read a placed component. `def`
  * need not be installed yet (a theme's component, before its first placement): `with` names what its installation

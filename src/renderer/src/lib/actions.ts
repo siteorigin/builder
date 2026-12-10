@@ -1261,14 +1261,36 @@ export async function insertHere(
   snap: ProjectSnapshot,
   tile?: unknown
 ): Promise<boolean> {
-  if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
-  const w = whereFor(snap.state, at, role);
-  const from = getState();
   // Named here, so what is selected is the thing inserted (or a new Grid's first column), not the last node the
   // change made.
   const named = newId('n');
   const ops = insertOps(at, spec, role, named);
-  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
+  return insertMade(ops, named, insertSelection(ops, named), name, role, at, snap, { tile });
+}
+
+/**
+ * Insert what `ops` make at `at` as insertHere does, `named` the node they insert there and `select` the one selected
+ * once it lands: planned on the project as `snap` had it, selected with the arrival cue, and said where it went with an
+ * Undo. `tile`: as insertHere's. `note`: said after where it went (what a paste from Webflow left out, #5385).
+ * `studio`: selected in the design Component Studio edits too, while the author is still in it, as a click on an
+ * Insert tile there is (a canvas drop there leaves the selection as it was).
+ */
+export async function insertMade(
+  ops: EditOperation[],
+  named: string,
+  select: string,
+  name: string,
+  role: InsertRole,
+  at: InsertAt,
+  snap: ProjectSnapshot,
+  { tile, note = '', studio = false }: { tile?: unknown; note?: string; studio?: boolean } = {}
+): Promise<boolean> {
+  if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
+  const w = whereFor(snap.state, at, role);
+  const from = getState();
+  // Still in the design it went into, in Component Studio, when that is where it is selected.
+  const inStudio = (v: State) => studio && at.owner.kind === 'component' && v.definitionMode?.definitionId === at.owner.id;
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: select };
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue. Not made, or no longer
   // shown: what was selected before is again, unless the author has picked something else meanwhile.
   const back = () => getState().selection === ref && setState(pickedBack(from));
@@ -1279,7 +1301,7 @@ export async function insertHere(
     (shown) => {
       const d = shownDesc(shown, ref.nodeId);
       const s = getState();
-      if (s.mode !== 'edit' || s.definitionMode || activeWorkspace(s) || !d || s.selection !== from.selection) return;
+      if (s.mode !== 'edit' || (s.definitionMode && !inStudio(s)) || activeWorkspace(s) || !d || s.selection !== from.selection) return;
       if (s.pageId !== from.pageId || s.templateMode !== from.templateMode || s.slotTarget !== from.slotTarget) return;
       markArrival(ref);
       setState({ selection: selectEarly(ref, d) });
@@ -1290,16 +1312,18 @@ export async function insertHere(
     back();
     return false;
   }
-  const id = r.results?.some((x) => x?.nodeId === named) ? insertSelection(ops, named) : undefined;
+  const id = r.results?.some((x) => x?.nodeId === named) ? select : undefined;
   const now = getState();
   const owner = at.owner;
   // The shared header and footer show on whatever page or layout the author is on: still on the one they added from.
   const here =
-    owner.kind === 'template' || owner.kind === 'archive'
-      ? !!now.templateMode && templateOwner(now.templateMode).kind === owner.kind && now.templateMode.collectionId === owner.id
-      : owner.kind === 'shell'
-        ? now.pageId === from.pageId && now.templateMode?.collectionId === from.templateMode?.collectionId
-        : now.pageId === owner.id && !now.templateMode;
+    owner.kind === 'component'
+      ? inStudio(now)
+      : owner.kind === 'template' || owner.kind === 'archive'
+        ? !!now.templateMode && templateOwner(now.templateMode).kind === owner.kind && now.templateMode.collectionId === owner.id
+        : owner.kind === 'shell'
+          ? now.pageId === from.pageId && now.templateMode?.collectionId === from.templateMode?.collectionId
+          : now.pageId === owner.id && !now.templateMode;
   const early = now.selection === ref;
   // Not once the author has picked something else while it showed.
   if (
@@ -1307,7 +1331,7 @@ export async function insertHere(
     here &&
     (early || sameRef(now.selection, from.selection)) &&
     now.mode === 'edit' &&
-    !now.definitionMode &&
+    (!now.definitionMode || inStudio(now)) &&
     !activeWorkspace(now)
   ) {
     // Selected already as it showed: its cue went with it.
@@ -1315,7 +1339,7 @@ export async function insertHere(
     setState({ selection: ref, ...placedPanel(now) });
     claimForInsert(tile, ref);
   }
-  toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.`, 'info', undoAction(r));
+  toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.${note ? ` ${note}` : ''}`, 'info', undoAction(r));
   return true;
 }
 
