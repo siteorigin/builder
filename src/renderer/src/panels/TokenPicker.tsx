@@ -157,7 +157,9 @@ export function TokenPicker({
     const room = popoverRoom(anchored, EDGE);
     // With little room its list scrolls in less height, rather than the picker running over the chrome.
     const tall = `${Math.max(0, room.bottom - room.top)}px`;
+    const wide = `${Math.max(0, room.right - room.left)}px`;
     if (el.style.maxHeight !== tall) el.style.maxHeight = tall;
+    if (el.style.maxWidth !== wide) el.style.maxWidth = wide;
     const { left, top } = placeTokenPicker(a, { w: el.offsetWidth, h: el.offsetHeight }, room, GAP);
     setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
   });

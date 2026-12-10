@@ -117,6 +117,10 @@
     outline: none;
     animation: menu-in 120ms ease-out;
   }
+  /* Capped to the room it opens in (#5221): the card scrolls, and its controls never shrink to fit. */
+  .color-pop > * {
+    flex-shrink: 0;
+  }
   @media (prefers-reduced-motion: reduce) {
     .color-pop {
       animation: fade-in 80ms ease-out;

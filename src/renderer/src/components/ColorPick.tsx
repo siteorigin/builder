@@ -475,14 +475,20 @@ function ColorPopover({
       const room = popoverRoom(anchor);
       // Taller than the room (the site's colours shown in a short window): it scrolls inside, never over the chrome.
       const tall = `${Math.max(0, room.bottom - room.top)}px`;
+      const wide = `${Math.max(0, room.right - room.left)}px`;
       if (el.style.maxHeight !== tall) el.style.maxHeight = tall;
+      if (el.style.maxWidth !== wide) el.style.maxWidth = wide;
       const { left, top } = placeColorPop(a, { w: el.offsetWidth, h: el.offsetHeight }, room);
       setAt((p) => (p && p.left === left && p.top === top ? p : { left, top }));
     };
     place();
+    // Its own content growing (a field's message, the site's colours loading) places it again, inside the room.
+    const grown = typeof ResizeObserver === 'undefined' || !box.current ? null : new ResizeObserver(place);
+    if (box.current) grown?.observe(box.current);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     return () => {
+      grown?.disconnect();
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
