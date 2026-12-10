@@ -169,9 +169,9 @@ describe('a Notion data source', () => {
   });
 
   it('keeps its pages oldest first, pages made together by their IDs, however Notion orders them', async () => {
-    const at = (n: number, day: string) => ({ ...page(n), created_time: `2026-03-${day}T09:00:00.000Z` });
+    const at = (n: number, day: string) => ({ ...page(n), created_time: `${day}T09:00:00.000Z` });
     // Post 5 was made first; Posts 2 and 1 together, after it.
-    const api = await notionApi([page(3), at(2, '01'), at(5, '00'), page(4), at(1, '01')], 5);
+    const api = await notionApi([page(3), at(2, '2026-03-01'), at(5, '2026-02-28'), page(4), at(1, '2026-03-01')], 5);
     const reply = await run(api.origin, { mode: 'sample' });
     expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['Post 5', 'Post 1', 'Post 2', 'Post 3', 'Post 4']);
   });
@@ -313,7 +313,8 @@ describe('a Notion data source', () => {
   });
 
   it('reads whole a property the query cut short, from the page’s own property, page after page', async () => {
-    const items = (type: string, values: unknown[]) => values.map((v) => ({ object: 'property_item', type, [type]: v }));
+    const items = (type: string, values: unknown[], id = 'rel%3A1') =>
+      values.map((v) => ({ object: 'property_item', id, type, [type]: v }));
     const longApi = (reply: (start: string | null) => unknown) =>
       server((req, res) => {
         if (req.headers.authorization !== `Bearer ${SECRET}`) return send(res, { object: 'error', code: 'unauthorized' }, 401);
@@ -343,7 +344,13 @@ describe('a Notion data source', () => {
     expect(api.seen.every((r) => r.headers['notion-version'] === NOTION_VERSION)).toBe(true);
     expect(reply.ok && (reply as { raw?: unknown[] }).raw?.[0]).toMatchObject({ properties: { Related: ['r1', 'r2', 'r3'] } });
     // A reply that is not that property, whole, fails the read: no part of it is ever kept as all of it.
-    for (const results of [items('people', [{ id: 'u1' }]), [{ object: 'property_item', type: 'relation' }], [{ id: 'r1' }]]) {
+    for (const results of [
+      items('people', [{ id: 'u1' }]),
+      items('relation', [{}]),
+      items('relation', [{ id: 'r9' }], 'other'),
+      [{ object: 'property_item', id: 'rel%3A1', type: 'relation' }],
+      [{ id: 'r1' }]
+    ]) {
       const odd = await longApi(() => ({ object: 'list', results, next_cursor: null, has_more: false }));
       expect(await run(odd.origin)).toMatchObject({
         ok: false,

@@ -290,27 +290,38 @@ export const notion: SourceAdapter = {
       const type = String(p.type);
       // A property's ID is given as it goes in an address, escaped already ("rel%3A1"): sent as it is, never twice.
       const propertyId = String(p.id);
-      if (!/^(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+$/.test(propertyId))
+      // One step of the address, never one that leads up or stays (".", "..", however escaped).
+      if (!/^(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+$/.test(propertyId) || /^(?:\.|%2e){1,2}$/i.test(propertyId))
         throw new AdapterError('invalid', 'Notion gave a property an ID that cannot be asked for');
       const what = `“${name.slice(0, 60)}”`;
       const items: unknown[] = [];
-      await each(
-        (cursor) => {
-          const u = new URL(`${base(env)}/v1/pages/${encodeURIComponent(pageId)}/properties/${propertyId}`);
-          u.searchParams.set('page_size', String(PAGE_SIZE));
-          if (cursor !== null) u.searchParams.set('start_cursor', cursor);
-          return ask(u.href, {}, true, what);
-        },
-        (results) => {
-          // Only the property asked for, each part of it there: anything else would write a part of it over the whole.
-          for (const x of results) {
-            if (!isPlain(x) || x.object !== 'property_item' || x.type !== type || !isPlain(x[type]))
-              throw new AdapterError('invalid', `Notion sent a page’s ${what} in a shape that cannot be read`);
-            items.push(x[type]);
+      // Each part as its kind must be: a reference or a person by ID, a piece of text with its words.
+      const part = (v: unknown) =>
+        isPlain(v) && (type === 'relation' || type === 'people' ? typeof v.id === 'string' : typeof v.plain_text === 'string');
+      try {
+        await each(
+          (cursor) => {
+            const u = new URL(`${base(env)}/v1/pages/${encodeURIComponent(pageId)}/properties/${propertyId}`);
+            u.searchParams.set('page_size', String(PAGE_SIZE));
+            if (cursor !== null) u.searchParams.set('start_cursor', cursor);
+            return ask(u.href, {}, true, what);
+          },
+          (results) => {
+            // Only the property asked for, each part of it there: anything else would write a part of it over the whole.
+            for (const x of results) {
+              if (!isPlain(x) || x.object !== 'property_item' || x.id !== p.id || x.type !== type || !part(x[type]))
+                throw new AdapterError('invalid', `Notion sent a page’s ${what} in a shape that cannot be read`);
+              items.push(x[type]);
+            }
+            if (items.length > MAX_RECORDS) throw new AdapterError('too-large', `a page’s ${what} is too long to sync`);
           }
-          if (items.length > MAX_RECORDS) throw new AdapterError('too-large', `a page’s ${what} is too long to sync`);
-        }
-      );
+        );
+      } catch (e) {
+        // Said with the property it was reading, whatever went wrong, its reason kept.
+        if (e instanceof AdapterError && !e.detail?.includes(what))
+          throw new AdapterError(e.code, `reading a page’s ${what} whole: ${e.detail ?? e.code}`);
+        throw e;
+      }
       return { ...p, [type]: items, has_more: false };
     };
     const pages: Record<string, unknown>[] = [];
