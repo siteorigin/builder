@@ -35,6 +35,9 @@ const h1 = frame.locator('h1').first();
 const lead = frame.locator('[data-so-text="lead"]').first();
 await lead.waitFor();
 assert.ok((await lead.innerText()).trim().length > 0, 'the heading has a paragraph under it');
+// The page settled at its scale, as a new site opens, so the press lands where it is aimed.
+await eventually(async () => assert.match(await win.locator('.zoom-btn').getAttribute('aria-label'), /^Zoom: fit to window, \d+%$/));
+await eventually(async () => assert.match(await win.locator('.get-started-toggle').innerText(), /0 of\s*\/?5/));
 await clickPreview(win, h1);
 await eventually(async () => assert.deepEqual(await editing(h1), typing, 'the heading is being edited'));
 await win.keyboard.press(`${MOD}+a`);
