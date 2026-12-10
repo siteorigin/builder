@@ -35,10 +35,10 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  'window.mount = (state, assetUsage, width) => {',
+  'window.mount = (state, assetUsage, width, subject) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
-  "    leftTab: 'seo', seoSubject: { kind: 'entry', collectionId: 'journal', entryId: 'en_kitchen' }",
+  "    leftTab: 'seo', seoSubject: subject",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(",
   "    h('div', { className: 'seo-view-holder', style: { position: 'relative', width: `${width}px`, height: '780px' } }, h(SeoView, { shown: true }))",
@@ -99,7 +99,8 @@ function journalPost(): ProjectState {
       draft: false,
       excerpt: 'Before the first sketch: how you cook, what you store and where the light falls.'
     } as EditOperation,
-    { type: 'entry.update', collectionId: 'journal', entryId: 'en_kitchen', seoTitle: SEO_TITLE } as EditOperation
+    { type: 'entry.update', collectionId: 'journal', entryId: 'en_kitchen', seoTitle: SEO_TITLE } as EditOperation,
+    { type: 'page.update', pageId: 'pg_services', seoTitle: SEO_TITLE } as EditOperation
   );
 }
 
@@ -142,13 +143,13 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     expect(errors).toEqual([]);
   });
 
-  async function mount(width = 844) {
+  const POST = { kind: 'entry', collectionId: 'journal', entryId: 'en_kitchen' };
+  async function mount(width = 844, subject: Record<string, string> = POST) {
     const state = journalPost();
-    await page.evaluate(([s, u, w]) => (globalThis as unknown as { mount(s: unknown, u: unknown, w: number): void }).mount(s, u, w), [
-      state as unknown,
-      assetUsages(state),
-      width
-    ] as const);
+    await page.evaluate(
+      ([s, u, w, d]) => (globalThis as unknown as { mount(s: unknown, u: unknown, w: number, d: unknown): void }).mount(s, u, w, d),
+      [state as unknown, assetUsages(state), width, subject] as const
+    );
     await page.locator('.seo-bar .seo-edit').waitFor();
   }
 
@@ -202,17 +203,24 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     expect(await page.locator('.seo-bar .seo-back-words').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(40);
   });
 
-  it('wraps a long Search title so all of it shows, and keeps it one line', async () => {
-    await mount();
-    const field = page.getByLabel('Search title', { exact: true });
-    expect(await field.evaluate((el) => el.tagName)).toBe('TEXTAREA');
-    const shown = await box('.seo-doc-settings [data-entry-field="seoTitle"] textarea');
-    expect(shown.hidden, `${shown.hidden}px of the title hidden`).toBeLessThanOrEqual(0);
-    expect(shown.cut).toBeLessThanOrEqual(0);
-    // More than one line tall: the title wraps rather than running off the side.
-    expect(shown.height).toBeGreaterThan(36);
-    // A line break, however it arrives, is a space: the title stays one line.
-    await field.fill(`${SEO_TITLE}\ntoday`);
-    expect(await field.inputValue()).toBe(`${SEO_TITLE} today`);
-  });
+  for (const [kind, subject] of [
+    ['post', POST],
+    ['page', { kind: 'page', pageId: 'pg_services' }]
+  ] as const)
+    it(`wraps a long Search title on a ${kind} so all of it shows, and keeps it one line`, async () => {
+      await mount(844, subject);
+      const field = page.getByLabel('Search title', { exact: true });
+      expect(await field.evaluate((el) => el.tagName)).toBe('TEXTAREA');
+      const shown = await field.evaluate((el) => {
+        const e = el as unknown as { clientWidth: number; scrollWidth: number; clientHeight: number; scrollHeight: number };
+        return { cut: e.scrollWidth - e.clientWidth, height: e.clientHeight, hidden: e.scrollHeight - e.clientHeight };
+      });
+      expect(shown.hidden, `${shown.hidden}px of the title hidden`).toBeLessThanOrEqual(0);
+      expect(shown.cut).toBeLessThanOrEqual(0);
+      // More than one line tall: the title wraps rather than running off the side.
+      expect(shown.height).toBeGreaterThan(36);
+      // A line break, however it arrives, is a space: the title stays one line.
+      await field.fill(`${SEO_TITLE}\ntoday`);
+      expect(await field.inputValue()).toBe(`${SEO_TITLE} today`);
+    });
 });
