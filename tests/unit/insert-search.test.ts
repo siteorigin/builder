@@ -236,15 +236,20 @@ describe('finding a category’s sections in Insert (#5303)', () => {
     expect(ranked('shop')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
     // Each word counts, so a word every item has does not hand the lead back to panel order.
     expect(ranked('shop section')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
-    // And a later word decides between items the first word ties.
-    expect(ranked('content voucher')).toEqual(['Gift card']);
-    expect(ranked('content agenda')).toEqual(['Schedule']);
+    // And a later word decides between items the first word ties, listed worse first.
+    const tied = [item('Talk', 'an agenda for the day', 'talk', 'Content'), item('Programme', 'the day', 'agenda', 'Content')];
+    expect(searchItems(tied, 'content agenda').map((it) => it.name)).toEqual(['Programme', 'Talk']);
+    // A whole word of a name says more than one the name only starts: a project's Shopping list, listed first, does not
+    // displace the Shop sections.
+    expect(searchItems([item('Shopping list', 'a list section'), ...items], 'shop section')[0].name).toBe('Product grid');
+  });
+
+  it('counts a word of the name an item shows, so the one named for a word leads', () => {
+    const item = (name: string, about: string, tags = '') => ({ name, hay: `${name} ${about} ${tags}`.toLowerCase(), ...searchedAs(tags) });
+    // Listed worse first: both hold both words, but only Banner is named by one.
     expect(
-      searchItems(
-        [item('Notes', 'running notes', 'workshop', 'Content'), item('Talk', 'a running talk', 'agenda', 'Content')],
-        'content agenda running'
-      ).map((it) => it.name)
-    ).toEqual(['Talk']);
+      searchItems([item('Promo strip', 'for a shop', 'banner'), item('Banner', 'a strip', 'shop')], 'banner shop').map((it) => it.name)
+    ).toEqual(['Banner', 'Promo strip']);
   });
 
   it('counts a word that starts a word of the name, so the layout named for it leads', () => {

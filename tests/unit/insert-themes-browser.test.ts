@@ -278,6 +278,9 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
         .toLowerCase()
     );
     expect(label).not.toContain(' goes ');
+    // The name says what the strip shows: the result, and where it goes ("Add Product grid at the end of Home").
+    const squash = (t: string) => t.replace(/[\s↵]+/g, '').toLowerCase();
+    expect(squash(label)).toBe(squash(`Add ${await strip.innerText()}`));
     const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
     // Scrolled out of view, the highlighted result is shown first, as Enter shows it, and the next click adds it.
     await page.evaluate(`(() => {

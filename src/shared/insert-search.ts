@@ -327,15 +327,14 @@ export const searchedAs = (tags: readonly string[] | string, category?: unknown)
 });
 
 /**
- * How well a word says what an item is, when the item's name does not hold every word: lower is better. A word that
- * starts a word of the name it shows, or is a whole word of its category ("Shop"), says most; then one that starts a
- * word of the category ("Shopping"), or is a whole word of its tags; then one that starts a tag; then one that starts a
+ * How well a word says what an item is, when the item's name does not hold every word: lower is better. A whole word
+ * of the name it shows, or of its category ("Shop"), says most; then one that starts a word of the name or the category
+ * ("Shopping"), or is a whole word of its tags; then one that starts a tag; then one that starts a
  * word anywhere in its text ("a shop's location"); and last one only inside another word ("workshop").
  */
 const weight = (it: Searched, word: string, shown: string) => {
-  if (startsWord(shown, word)) return 0;
-  if (it.category && wholeWord(it.category, word)) return 0;
-  if ((it.category && startsWord(it.category, word)) || (it.keys && wholeWord(it.keys, word))) return 1;
+  if (wholeWord(shown, word) || (it.category && wholeWord(it.category, word))) return 0;
+  if (startsWord(shown, word) || (it.category && startsWord(it.category, word)) || (it.keys && wholeWord(it.keys, word))) return 1;
   if (it.keys && startsWord(it.keys, word)) return 2;
   return startsWord(it.hay, word) ? 3 : 4;
 };
