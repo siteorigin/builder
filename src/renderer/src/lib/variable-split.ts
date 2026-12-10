@@ -29,10 +29,10 @@ import {
   isVariableStyleKey
 } from '@shared/part-variables';
 import { treeFor } from '@shared/model';
+import type { ScreenSize as Size } from '@shared/responsive-scopes';
 import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
 
-type Size = 'phone' | 'tablet' | 'desktop';
 
 /** A split the selection offers now: the handle, its variable, where a drag writes, and the value the page shows. */
 export interface VariableSplitPlan {
