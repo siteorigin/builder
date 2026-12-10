@@ -543,6 +543,20 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await apply.isDisabled()).toBe(true);
     await page.evaluate('window.__release()');
     await expect.poll(() => apply.isDisabled()).toBe(false);
+    // Apply refused as the site moved on, and the same ticks then refused by the check that follows: said once, by the
+    // check, and gone once Check again finds them fine.
+    await page.evaluate(
+      `window.__adopted = { ok: false, stale: true, message: 'Something here changed.' }; window.__checked = { ok: false, message: 'Something here changed.' }`
+    );
+    await apply.click();
+    await expect.poll(() => said.textContent()).toContain('Something here changed.');
+    expect(await dialog.getByRole('alert').count()).toBe(0);
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
+    await dialog.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
+    expect(await dialog.getByText('Something here changed.').count()).toBe(0);
     // Apply refused: said until the ticks change.
     await page.evaluate(`window.__adopted = { ok: false, message: 'Something here changed.' }`);
     await apply.click();
@@ -562,8 +576,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => apply.isDisabled()).toBe(false);
     await apply.click();
     await dialog.waitFor({ state: 'detached' });
-    // The refused try first, then this one.
-    expect(await page.evaluate('window.__adopts.length')).toBe(2);
+    // The refused tries first, then this one.
+    expect(await page.evaluate('window.__adopts.length')).toBe(3);
     expect(await page.evaluate('window.__adopts.at(-1)')).toEqual({
       stamp: review.stamp,
       // Brand ticked again last.
@@ -584,8 +598,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
     await page.evaluate('window.getConfirm().resolve(true)');
-    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(3);
-    expect(await page.evaluate('window.__adopts[2].selection')).toEqual({ whole: true });
+    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(4);
+    expect(await page.evaluate('window.__adopts[3].selection')).toEqual({ whole: true });
     // The stage stays open, every artboard with it.
     expect(await cards().count()).toBe(3);
 
@@ -601,7 +615,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect
       .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
       .toContain('Another conversation is open in the chat now, so nothing was applied.');
-    expect(await page.evaluate('window.__adopts.length')).toBe(3);
+    expect(await page.evaluate('window.__adopts.length')).toBe(4);
   });
 
   it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {

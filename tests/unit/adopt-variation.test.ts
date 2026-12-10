@@ -229,21 +229,38 @@ describe('adopting picked styles (#5177)', () => {
     ]);
     const source = structuredClone(
       apply(base, [
+        { type: 'asset.add', asset: face('a_f300', '300') },
         { type: 'asset.add', asset: face('a_f400', '400') },
-        { type: 'asset.add', asset: face('a_f400i', '400', 'italic') },
-        { type: 'asset.add', asset: face('a_f700', '700') }
+        { type: 'asset.add', asset: face('a_f400i', '400', 'italic') }
       ])
     );
     source.tokens.overrides['font.display'] = "'Fraunces', Georgia, serif";
     const { carried, used } = adoptPicked(current, source, { tokens: ['font.display'] }, 'Bold');
-    expect(carried.assets.sort()).toEqual(['a_f400i']);
-    // The faces the site has are used as they are, so their files are checked too.
-    expect(used.sort()).toEqual(['a_f400i', 'a_mine400', 'a_mine700']);
+    expect(carried.assets.sort()).toEqual(['a_f300', 'a_f400i']);
+    // The faces the site has are used as they are, the bold one only it has too, so their files are checked.
+    expect(used.sort()).toEqual(['a_f300', 'a_f400i', 'a_mine400', 'a_mine700']);
+    // A text style's family names its fonts; its other metrics never do, `uppercase` naming no font Uppercase.
+    const shouty = apply(current, [
+      { type: 'asset.add', asset: { ...face('a_upper', '400'), font: { family: 'Uppercase', weight: '400', style: 'normal' } } }
+    ]);
+    const titled = structuredClone(shouty);
+    const h1 = effectiveTokens(titled).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>;
+    titled.tokens.overrides['text.h1'] = { ...h1, family: "'Fraunces', serif", transform: 'uppercase' };
+    expect(adoptPicked(shouty, titled, { tokens: ['text.h1'] }, 'Bold').used.sort()).toEqual(['a_mine400', 'a_mine700']);
+    // A font left at its theme's value as the variation's release of the theme had it.
+    const themeTokens = getTheme(current.site.themeId).tokens.map((t) =>
+      t.id === 'font.display' ? { ...t, value: "'Fraunces', serif" } : t
+    );
+    const older = adoptPicked(current, current, { tokens: ['font.display'] }, 'Older', { themeTokens });
+    expect(older.state.tokens.overrides['font.display']).toBe("'Fraunces', serif");
+    expect(older.used.sort()).toEqual(['a_mine400', 'a_mine700']);
     // So it is for a style the picked one links to that the site has the same.
     const both = structuredClone(current);
     both.tokens.custom.push({ id: 'font.brandface', label: 'Brand face', group: 'font', value: "'Fraunces', serif" });
     const linking = structuredClone(both);
     linking.tokens.overrides['font.display'] = { token: 'font.brandface' };
+    // The bold face is the site's alone.
+    delete linking.assets.assets.a_mine700;
     expect(adoptPicked(both, linking, { tokens: ['font.display'] }, 'Bold').used.sort()).toEqual(['a_mine400', 'a_mine700']);
   });
 

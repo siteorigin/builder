@@ -30,7 +30,7 @@ import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { missingSectionLinks, type SectionLinkIssue } from '@generator/checks';
 import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
-import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, designStateSite, loadProblem, type BranchesHost } from './session-branches';
+import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
 import { stateToDocs } from './documents';
@@ -39,7 +39,7 @@ import { safeJoinLooking, sha } from './fsutil';
 /** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
 export type AdoptHost = Pick<
   BranchesHost,
-  'dir' | 'history' | 'branchOwner' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize' | 'coreOf'
+  'dir' | 'history' | 'branchOwner' | 'branchWanted' | 'unsettled' | 'getBlob' | 'serialize' | 'designStateSite' | 'loadProblem'
 > &
   Pick<
     SavedVersionsHost,
@@ -247,25 +247,25 @@ export function sectionLinkBroken(state: ProjectState, next: ProjectState): stri
 }
 
 /**
- * A code component's file that a save from `state` to `next` would write, named as another file of either is but for
- * its capital letters: on a disk that doesn't tell them apart (macOS, Windows) the two are one file, which the save
- * would write as one and remove or write again as the other. Files already there as they are never count. Null when
- * there is none.
+ * A file a save from `state` to `next` would write anew, write again or remove, named as another file of either is but
+ * for its capital letters: on a disk that doesn't tell them apart (macOS, Windows) the two are one file, so writing or
+ * removing one writes or removes the other. Every document counts, a code component's source and a page's alike; a pair
+ * the site already has that the save leaves as it is never does. Null when there is none.
  */
 export function caseOnlyFile(state: ProjectState, next: ProjectState): string | null {
-  const had = new Set(Object.values(state.components).flatMap((d) => (d.sourcePath ? [d.sourcePath] : [])));
-  const spelled = new Map<string, Set<string>>();
-  for (const d of [...Object.values(state.components), ...Object.values(next.components)])
-    if (d.sourcePath) {
-      const lower = d.sourcePath.toLowerCase();
-      if (!spelled.has(lower)) spelled.set(lower, new Set());
-      spelled.get(lower)!.add(d.sourcePath);
-    }
-  for (const d of Object.values(next.components)) {
-    if (!d.sourcePath || had.has(d.sourcePath)) continue;
-    const other = [...spelled.get(d.sourcePath.toLowerCase())!].find((p) => p !== d.sourcePath);
-    if (other !== undefined)
-      return `the ${quoted(d.name)} component keeps its code in “${d.sourcePath}”, which differs from “${other}” only in capital letters. Rename one of them first.`;
+  const before = stateToDocs(state);
+  const after = stateToDocs(next);
+  const spelled = new Map<string, string[]>();
+  for (const path of new Set([...before.keys(), ...after.keys()]))
+    spelled.set(path.toLowerCase(), [...(spelled.get(path.toLowerCase()) ?? []), path]);
+  const touched = [...[...after.keys()].filter((p) => before.get(p) !== after.get(p)), ...[...before.keys()].filter((p) => !after.has(p))];
+  for (const path of touched) {
+    const other = spelled.get(path.toLowerCase())!.find((p) => p !== path);
+    if (other === undefined) continue;
+    const def = [...Object.values(next.components), ...Object.values(state.components)].find((d) => d.sourcePath === path);
+    return def
+      ? `the ${quoted(def.name)} component keeps its code in “${path}”, which differs from “${other}” only in capital letters. Rename one of them first.`
+      : `the site would save “${path}”, which differs from “${other}” only in capital letters, and a disk that doesn’t tell capitals apart keeps the two as one file.`;
   }
   return null;
 }
@@ -305,7 +305,7 @@ async function branchDesign(session: AdoptHost, head: string): Promise<BranchDes
   const key = `${head}:${session.revision}`;
   const was = lastRead.get(session);
   if (was?.key === key) return was.read;
-  const site = await designStateSite(session, head);
+  const site = await session.designStateSite(head);
   if (!site.ok) return site;
   const read: BranchDesign = { ok: true, state: site.state, themeTokens: await storedThemeTokens(session, site.manifest) };
   lastRead.set(session, { key, read });
@@ -360,7 +360,7 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
   if (unnamed) return refuse(`${what} can’t be applied: ${unnamed}`);
   // As a conversation's design put on the site is checked (#5170): a project that couldn't be opened again, a synced
   // collection stranded, a component taken away that an API endpoint may import.
-  const load = await loadProblem(session, next);
+  const load = await session.loadProblem(next);
   if (load) return refuse(`${what} can’t be applied: ${load}`);
   // What it brings must still make sense with the site as it is now: refused for anything it would break, as an edit is.
   const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));

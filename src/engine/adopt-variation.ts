@@ -355,16 +355,13 @@ function takeFonts(ctx: Ctx, id: string) {
   // Only a font or a text style names fonts: a colour called `red` is never the Red font.
   const group = ctx.groups.get(id);
   if (group !== 'font' && group !== 'text') return;
-  const all: TokenDef[] = [...(Array.isArray(source.tokens.custom) ? source.tokens.custom : [])];
-  const values = [tokenEntry(source.tokens, id).override, all.find((d) => d.id === id)?.value];
+  // Its value as the variation shows it, a theme default from the release it was made with included: a font's stack,
+  // or a text style's family (never its other metrics, `uppercase` naming no font).
+  const value = ctx.shown.get(id);
   const names = new Set<string>();
-  const walk = (v: unknown) => {
-    if (typeof v === 'string') {
-      for (const e of fontStackEntries(v)) if (!isGenericEntry(e)) names.add(stackEntryName(e).toLowerCase());
-    } else if (Array.isArray(v)) v.forEach(walk);
-    else if (record(v)) Object.values(v).forEach(walk);
-  };
-  values.forEach(walk);
+  const stack = group === 'text' && record(value) ? value.family : value;
+  if (typeof stack === 'string')
+    for (const e of fontStackEntries(stack)) if (!isGenericEntry(e)) names.add(stackEntryName(e).toLowerCase());
   if (!names.size) return;
   // By face: a family the site has may lack the weight, style or characters a picked style uses.
   const faceKey = (a: AssetRecord) =>

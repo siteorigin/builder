@@ -121,6 +121,8 @@ export interface BranchesHost {
   committedDocs: () => Map<string, string>;
   designStateOf: (docs: ReadonlyMap<string, string>) => Promise<string>;
   designManifest: (ref: string) => Promise<Manifest | null>;
+  designStateSite: (ref: string) => Promise<DesignStateSite>;
+  loadProblem: (next: ProjectState) => Promise<string | null>;
   advanceBranch: (
     h: HistoryFile,
     owner: string | null | undefined,
@@ -547,7 +549,7 @@ async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk):
   if (refused) return blocked(refused.error?.message ?? LOCK_UNCHECKED);
   if (contentModeOn(session.state))
     return blocked(`Loading this conversation’s design would change the site’s design. ${CONTENT_MODE_UNLOCK}`);
-  const problem = await loadProblem(session, next);
+  const problem = await session.loadProblem(next);
   if (problem) return blocked(`This conversation’s design can’t be loaded: ${problem}`);
   // A change made outside the app and not loaded yet would vanish under it: it waits for that.
   const outside = (path: string) => {
@@ -608,7 +610,7 @@ async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk):
  * what its entries need, a post crediting an author the directory lacks, or a component taken away that an API
  * endpoint left in place may import. Null when it can.
  */
-export async function loadProblem(session: Pick<BranchesHost, 'state' | 'coreOf' | 'dir'>, next: ProjectState): Promise<string | null> {
+export async function loadProblem(session: BranchesHost, next: ProjectState): Promise<string | null> {
   const now = session.state;
   const fatal = (s: ProjectState) => session.coreOf(s).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
   const already = new Set(fatal(now).map((d) => d.message));
@@ -1099,7 +1101,7 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
   return session.serialize(async (): Promise<BranchSite> => {
     const ref = branchRef(await branchesNow(session), source);
     if (!ref) return { ok: false, message: BRANCH_STATE_GONE };
-    const read = await designStateSite(session, ref);
+    const read = await session.designStateSite(ref);
     if (!read.ok) return read;
     const pin: DesignPin = { ref };
     session.designPins.add(pin);
@@ -1107,16 +1109,16 @@ export function branchSite(session: BranchesHost, source: BranchPreviewSource): 
   }, false);
 }
 
+/** A design state read as a site (designStateSite), with the manifest naming its documents, or why it can't be. */
+export type DesignStateSite = { ok: true; state: ProjectState; manifest: Manifest } | { ok: false; message: string };
+
 /**
  * The site design state `ref` holds (branchSite, and adopting a variation, #5177): every document of the state that the
  * site shows, read from History's blob store as the project reads its folder, with nothing taken from the folder or the
  * open site, then checked as a project is as it opens. Read in the queue of writes by the caller, so no sweep takes
  * what it reads meanwhile; nothing is held once it returns.
  */
-export async function designStateSite(
-  session: Pick<BranchesHost, 'dir' | 'designManifest' | 'getBlob'>,
-  ref: string
-): Promise<{ ok: true; state: ProjectState; manifest: Manifest } | { ok: false; message: string }> {
+export async function designStateSite(session: BranchesHost, ref: string): Promise<DesignStateSite> {
   const stored = new Map<string, string>();
   let manifest: Manifest | null;
   try {

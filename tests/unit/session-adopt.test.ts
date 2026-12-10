@@ -360,10 +360,33 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     );
   });
 
-  it('finds a code component file a save would write that differs from another only in capital letters', () => {
+  it('tells two links of one placement apart by where they are, whatever their words, one put right as the other breaks', () => {
+    const s = structuredClone(createStarterState('business', 'Coast', false));
+    const home = s.site.homePageId;
+    (s.pages[home].nodes[s.pages[home].rootIds[0]] as { anchor?: string }).anchor = 'team';
+    const navOf = (state: ProjectState) => {
+      const header = state.site.shell.header;
+      return (header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ label?: unknown; link: unknown }> } }).props.links;
+    };
+    const links = navOf(s);
+    expect(links.length).toBeGreaterThan(1);
+    for (const item of links.slice(0, 2)) item.label = 'Team';
+    links[0].link = { type: 'anchor', target: 'team' };
+    links[1].link = { type: 'url', target: 'https://example.com/' };
+    expect(sectionLinkBroken(s, structuredClone(s))).toBeNull();
+    // The broken one put right, and the other, with the same words, broken the same way.
+    const next = structuredClone(s);
+    navOf(next)[0].link = { type: 'url', target: 'https://example.com/' };
+    navOf(next)[1].link = { type: 'anchor', target: 'team' };
+    expect(sectionLinkBroken(s, next)).toMatch(
+      /link in the header would go to “#team” on the “.+” page, which would have no section with that ID\./
+    );
+  });
+
+  it('finds a file a save would write or remove that differs from another only in capital letters', () => {
     const s = structuredClone(createStarterState('blank', 'Coast', false));
     const code = (id: string, name: string, sourcePath: string) =>
-      ({ id, name, kind: 'code', owner: 'project', sourcePath }) as unknown as ProjectState['components'][string];
+      ({ id, name, kind: 'code', owner: 'project', sourcePath, source: '<p>Hi</p>' }) as unknown as ProjectState['components'][string];
     s.components.c_badge = code('c_badge', 'Badge', 'src/lib/siteorigin/custom/Badge-c1.svelte');
     const next = structuredClone(s);
     expect(caseOnlyFile(s, next)).toBeNull();
@@ -379,7 +402,25 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     expect(caseOnlyFile(s, two)).toMatch(
       /^the “One” component keeps its code in “src\/lib\/siteorigin\/custom\/Pair\.svelte”, which differs from “src\/lib\/siteorigin\/custom\/PAIR\.svelte”/
     );
-    // Two the site has already, as they are, written by nothing: not this change's to refuse.
+    // Two the site has already, as they are, written by nothing: not this change's to refuse, nor a change elsewhere.
     expect(caseOnlyFile(two, structuredClone(two))).toBeNull();
+    const elsewhere = structuredClone(two);
+    elsewhere.site.title = 'Elsewhere';
+    expect(caseOnlyFile(two, elsewhere)).toBeNull();
+    // But writing one of them again writes the other, and removing one removes the other's file with it.
+    const rewritten = structuredClone(two);
+    rewritten.components.c_one.source = '<p>Changed</p>';
+    expect(caseOnlyFile(two, rewritten)).toMatch(/^the “One” component keeps its code in “src\/lib\/siteorigin\/custom\/Pair\.svelte”/);
+    const removed = structuredClone(two);
+    delete removed.components.c_two;
+    expect(caseOnlyFile(two, removed)).toMatch(/^the “Two” component keeps its code in “src\/lib\/siteorigin\/custom\/PAIR\.svelte”/);
+    // A page's document counts as much as a component's code.
+    const home = Object.keys(s.pages)[0];
+    const pages = structuredClone(s);
+    pages.pages.pg_Upper = { ...structuredClone(s.pages[home]), id: 'pg_Upper', route: '/upper' };
+    pages.pages.pg_upper = { ...structuredClone(s.pages[home]), id: 'pg_upper', route: '/lower' };
+    expect(caseOnlyFile(s, pages)).toMatch(
+      /^the site would save “siteorigin\/pages\/pg_Upper\.json”, which differs from “siteorigin\/pages\/pg_upper\.json” only in capital letters/
+    );
   });
 });

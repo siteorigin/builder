@@ -3191,6 +3191,12 @@ export class ProjectSession extends EventEmitter {
   private designManifest(ref: string): Promise<Manifest | null> {
     return conversationBranches.designManifest(this.host, ref);
   }
+  private designStateSite(ref: string): Promise<conversationBranches.DesignStateSite> {
+    return conversationBranches.designStateSite(this.host, ref);
+  }
+  private loadProblem(next: ProjectState): Promise<string | null> {
+    return conversationBranches.loadProblem(this.host, next);
+  }
   private designRoots(): Promise<DesignRoots> {
     return conversationBranches.designRoots(this.host);
   }
@@ -4154,6 +4160,8 @@ type SessionSees = {
   committedDocs: ProjectSession['committedDocs'];
   designStateOf: ProjectSession['designStateOf'];
   designManifest: ProjectSession['designManifest'];
+  designStateSite: ProjectSession['designStateSite'];
+  loadProblem: ProjectSession['loadProblem'];
   designRoots: ProjectSession['designRoots'];
   advanceBranch: ProjectSession['advanceBranch'];
   followBranch: ProjectSession['followBranch'];
