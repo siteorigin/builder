@@ -1383,4 +1383,19 @@
     width: 12px;
     height: 12px;
   }
+  /* Responsive layout (#5307): the page to check and the check, under the group's note. */
+  .responsive-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+  }
+  .responsive-actions > .select {
+    max-width: 240px;
+  }
+  .responsive-layout .health-hint {
+    display: block;
+    color: var(--text-2);
+  }
 }

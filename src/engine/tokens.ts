@@ -4,6 +4,7 @@ import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens, scrimColorVars } from './effective-tokens';
 import { colorAtStrength, linkOf, scrimVars, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
+import { ruleToken } from '@shared/start-styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
@@ -62,7 +63,8 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
     for (const scope of Object.values(rs ?? {})) {
       if (!scope) continue;
       for (const [k, v] of Object.entries(scope)) {
-        const ref = refOf(v);
+        // A text style is also written as its bare ID ("text.h2"), which the generator reads as that style (#5307).
+        const ref = refOf(v) ?? ruleToken(k, v);
         if (ref)
           fn(ref, {
             label,
@@ -210,7 +212,8 @@ export interface CssVarText {
 export function cssVarTexts(state: ProjectState): CssVarText[] {
   const out: CssVarText[] = [];
   const add = (place: string, text: unknown, tokenId?: string) => {
-    if (typeof text === 'string' && /var\(/i.test(text)) out.push({ place, text, ...(tokenId ? { tokenId } : {}) });
+    if (typeof text !== 'string' || !/var\(/i.test(text)) return;
+    out.push({ place, text, ...(tokenId ? { tokenId } : {}) });
   };
   for (const d of Object.values(state.components))
     if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
@@ -239,19 +242,41 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   }
   const labels = new Map(declaredTokens(state).map((t) => [t.id, t.label]));
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
-    add(`the site style "${labels.get(id) ?? id}"`, v, id);
+    // A text style's metrics are its own values, each of which can read another style's variable.
+    add(
+      `the site style "${labels.get(id) ?? id}"`,
+      v && typeof v === 'object'
+        ? Object.values(v)
+            .filter((x) => typeof x === 'string')
+            .join('\n')
+        : v,
+      id
+    );
   // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
   for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) add(`the dark palette's "${labels.get(id) ?? id}"`, v, id);
   add("the site's custom CSS", state.site.globalCss);
+  // A <style> of the author's own in every page's <head> reads the published site's variables too (#5307).
+  // Read whole: a `<!--` inside <style> is no comment to the browser, so a variable seen anywhere in it counts.
+  add("the site's head code", state.site.headCode);
   return out;
 }
+
+// One CSS comment, as a pattern with one way to match it: its opener, then anything up to the first closer. Bounded,
+// so each `var(` the search starts from costs the same however long the text runs: a comment of a few words, as one
+// beside a variable's name is, and never thousands of characters.
+const CSS_COMMENT = String.raw`\/\*[^*]{0,400}\*{1,40}(?:[^/*][^*]{0,400}\*{1,40}){0,8}\/`;
 
 /** Places CSS text names a token's variable. Pass `texts` from `cssVarTexts` when looking for several styles at once. */
 export function literalTokenUses(state: ProjectState, tokenId: string, texts: readonly CssVarText[] = cssVarTexts(state)): string[] {
   // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
   // A text style is also read one metric at a time (`--so-text-h1-size`, #4530).
   const metrics = tokenId.startsWith('text.') ? `(?:-(?:${TEXT_VAR_SUFFIXES.join('|')}))?` : '';
-  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
+  // A CSS comment may sit on either side of the name, as whitespace may (`var(/* accent */ --so-…)`). Read from the text
+  // as written (a `/*` in a string opens no comment), with a comment pattern that matches one way only, so a run of
+  // them is read in linear time.
+  // Whitespace, then comments each followed by whitespace: one way to read any gap, so nothing is tried twice.
+  const gap = `\\s*(?:${CSS_COMMENT}\\s*){0,8}`;
+  const re = new RegExp(`[vV][aA][rR]\\(${gap}${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}${gap}[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);
   return [...out];
@@ -289,8 +314,9 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   };
   const scan = (styles: unknown, mark: (id: string) => void) => {
     for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>))
-      for (const v of Object.values(scope ?? {})) {
-        const ref = refOf(v);
+      for (const [k, v] of Object.entries(scope ?? {})) {
+        // A text style written as its bare ID is a link too, as tokenUsageCounts counts it.
+        const ref = refOf(v) ?? ruleToken(k, v);
         if (ref) mark(ref);
       }
   };

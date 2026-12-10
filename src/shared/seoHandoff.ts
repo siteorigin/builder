@@ -23,7 +23,8 @@ import { headingQuote } from '@pipeline/validate';
 import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { pageOutline, type OutlineRow } from '@shared/outline';
-import { refLabel } from '@shared/model';
+import { ownerLabel, refLabel, treeFor } from '@shared/model';
+import { hasDarkPalette } from '@shared/color-scheme';
 
 export type SeoHandoff =
   /** An edit of one page: its own sections and settings, on the canvas when the chat opens. */
@@ -206,14 +207,60 @@ const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
   EMBED_TITLE_MISSING: (where) => `Give the embedded content in ${where} a title that says what it is`
 };
 
+/**
+ * The design warnings about an element (#5307): text too close to what is behind it, and the layout guardrails. What
+ * settles one may be the element or something around it (the colour of the section behind the text, the container that
+ * clips a sticky element, the grid a column span overflows), so the request is about the element, made of its page.
+ * Its own words follow, which name the element by what it shows and say how to fix it as its check found it (a wrapper
+ * for a page's own section, a text colour where a stronger overlay would not help).
+ */
+const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
+  TEXT_CONTRAST_LOW: (where) => `Make the text in ${where} readable against what is behind it, with the site’s own colors`,
+  TEXT_CONTRAST_UNVERIFIED: (where) => `Make sure the text in ${where} reads well over its background picture`,
+  LAYOUT_STICKY_CLIPPED: (where) => `Let the sticky element in ${where} stick while the page scrolls`,
+  LAYOUT_ABSOLUTE_UNANCHORED: (where) =>
+    `Place the absolutely positioned element in ${where} against a container rather than the whole page`,
+  LAYOUT_SPAN_OVERFLOW: (where) => `Make the grid item in ${where} fit the columns of its grid without squeezing the other items`
+};
+
+/** A design warning's own words without the name of its page or part it opens with (“About: …”). */
+const designDetail = (state: ProjectState, d: Diagnostic): string => {
+  // The label is the owner's own name, as the checks name it (a page or collection title can hold a colon); else up to
+  // the first colon.
+  const owner = d.owner as ElementRef['owner'] | undefined;
+  const labels = owner ? [ownerLabel(state, owner)] : [];
+  if (owner?.kind === 'archive') labels.push(`${state.collections[owner.id]?.settings.name ?? 'Collection'} archive layout`);
+  const label = labels.map((l) => `${l}: `).find((l) => d.message.startsWith(l));
+  return (label ? d.message.slice(label.length) : d.message.replace(/^[^:]+: /, '')).trim();
+};
+
+/**
+ * A theme colour pair too faint to read (pipeline/accessibility's COLOR_CONTRAST_LOW): the site's colours are changed,
+ * in the palette its place names (`contrast:<scheme>:<pair>`), for the pair and the contrast its message says.
+ */
+function forPalette(state: ProjectState, d: Diagnostic): SeoHandoff | null {
+  if (d.owner) return null;
+  const scheme = d.site ? /^contrast:(light|dark):./.exec(d.site)?.[1] : undefined;
+  // Read from the message's fixed ending: a pair's own name may hold any words, a colon or a contrast included.
+  const said = /^[^:]+: ([\s\S]+) has a contrast of [\d.]+:1, below the ([\d.]+):1 that keeps it readable \(WCAG 2\.2 AA\)\./.exec(
+    d.message
+  );
+  if (!scheme || !said) return null;
+  const palette = hasDarkPalette(state.tokens) ? ` in the ${scheme} palette` : '';
+  return site(
+    `Change the site’s colors so ${quoted(said[1])} is readable${palette}, reaching a contrast of at least ${said[2]}:1, keeping the site’s look as close as it can`
+  );
+}
+
 const SAMPLE_TEXT_CODES: ReadonlySet<string> = new Set(['SAMPLE_STARTER_COPY', 'SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB']);
 
 const NO_FACTS = 'without inventing names, prices or other facts';
 
 /**
- * The request for one Project health warning, or null when it isn't the AI's to settle: only words it can write (a
- * description of a picture, a name for a control, a heading's words or level, copy in place of the sample's). `places`
- * is how many elements of its page the same warning is about, when they are listed as one.
+ * The request for one Project health warning, or null when it isn't the AI's to settle: words it can write (a
+ * description of a picture, a name for a control, a heading's words or level, copy in place of the sample's), and the
+ * design it can change (colours too close to read, a layout guardrail, #5307). `places` is how many elements of its page
+ * the same warning is about, when they are listed as one.
  */
 export function diagnosticHandoff(state: ProjectState, d: Diagnostic, places = 1): SeoHandoff | null {
   try {
@@ -242,11 +289,16 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
       : null;
   }
   if (d.code.startsWith('HEADING_')) return forHeading(state, d);
-  const request = own(ELEMENT_REQUESTS, d.code);
+  if (d.code === 'COLOR_CONTRAST_LOW') return forPalette(state, d);
+  const design = own(DESIGN_REQUESTS, d.code);
+  const request = design ?? own(ELEMENT_REQUESTS, d.code);
   if ((!request && !sample) || !d.owner || !d.nodeId) return null;
   // A card showing its page's own sharing image: what describes it is the library's, which the AI can't change.
   if (d.code === 'ALT_MISSING' && d.message.includes('card shows its page’s sharing image')) return null;
   const { kind, id } = d.owner;
+  // A design warning in a project component's design or a collection's layout: a change to every place that shows it.
+  if (design && (kind === 'component' || kind === 'template' || kind === 'archive'))
+    return forDesignOwner(state, d, d.owner as ElementRef['owner'], d.nodeId, design, places);
   // Pages and the shared header and footer: a component's design and a collection's layouts are opened to be changed.
   const page = kind === 'page' ? own(state.pages, id) : undefined;
   const shell = kind === 'shell' && (id === 'header' || id === 'footer') ? state.site.shell[id] : undefined;
@@ -256,11 +308,52 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   const place = page ? `on the ${pageName(state, page)} page` : `in the site ${id}`;
   const where = places > 1 ? `${places} places ${place}` : `the ${refLabel(state, ref)} ${place}`;
   const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
-  const text = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
+  const asked = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
+  // One element's warning says which it is and how its check would fix it; several are said once, for the page.
+  const detail = design && places === 1 ? designDetail(state, d) : '';
+  const text = detail ? `${asked}. The check found: ${detail}` : asked;
   if (!page) return site(text);
-  return places > 1
+  // A design warning may be settled around the element, so it is asked of the page, which the element is named on.
+  return places > 1 || design
     ? { mode: 'edit', scope: 'page', pageId: page.id, text }
     : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
+}
+
+/**
+ * A design warning about an element of a project component's design, or of a collection's post or index layout
+ * (#5307): changing it changes every placement, or every post or index page, so it is asked of the whole site, naming
+ * the design. None for a theme's own component, which the project doesn't change, nor a collection synced from outside.
+ */
+function forDesignOwner(
+  state: ProjectState,
+  d: Diagnostic,
+  owner: ElementRef['owner'],
+  nodeId: string,
+  request: (where: string) => string,
+  places: number
+): SeoHandoff | null {
+  const tree = treeFor(state, owner);
+  if (!tree || !own(tree.nodes, nodeId)) return null;
+  let design: string;
+  if (owner.kind === 'component') {
+    const def = own(state.components, owner.id);
+    if (!def || def.owner !== 'project') return null;
+    design = `the design of the ${quoted(def.name)} component`;
+  } else {
+    const collection = writable(state, owner.id);
+    if (!collection) return null;
+    const name = quoted(seoText(collection.settings.name) || collection.settings.id);
+    design = owner.kind === 'template' ? `the ${name} post layout` : `the ${name} index layout`;
+  }
+  const where = places > 1 ? `${places} places in ${design}` : `the ${refLabel(state, { owner, instancePath: [], nodeId })} in ${design}`;
+  const asked = request(where);
+  // A guest's grant changes pages, never a component's design or a collection's layout.
+  return {
+    mode: 'edit',
+    scope: 'site',
+    text: places === 1 ? `${asked}. The check found: ${designDetail(state, d)}` : asked,
+    hostOnly: true
+  };
 }
 
 /**

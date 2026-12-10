@@ -8,6 +8,7 @@ import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { InstanceNode, OwnerRef, ProjectState, TokenDef } from '@shared/types';
 import { P } from '@catalogue/dsl';
+import { tokenVar } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -16,7 +17,7 @@ import { allTrees } from '@engine/tree';
 import { darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
 import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
 import type { FromWorker, QueryHandler } from '../../src/renderer/src/lib/project-worker/protocol';
-import { tokenUsage, tokenUsageQuery, type TokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
+import { tokenUsage, tokenUsageQuery, unusedStyles, type TokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
 import usageAnswer from '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
 import { effectiveTokens } from '@engine/effective-tokens';
 
@@ -329,5 +330,131 @@ describe('Site styles → Yours (#2308)', () => {
       'Written into <strong>Home, the site’s custom CSS</strong> as <span class="mono">--so-color-custom-teal</span>.'
     );
     expect(html).not.toContain('ss-custom-used-in">Used in');
+  });
+});
+
+describe('the styles nothing uses, as Project health lists them (#5307)', () => {
+  const unused = (s: ProjectState) => unusedStyles(s, tokenUsage(s)).map((t) => t.id);
+
+  it('lists a style of the project’s own that nothing links to or names, and removes it with nothing in its place', () => {
+    const s = withTeal();
+    expect(unused(s)).toEqual([TEAL]);
+    // Remove asks for no replacement and keeps no value: the engine takes it as it is.
+    const removed = run(s, { type: 'token.remove', tokenId: TEAL });
+    expect(removed.tokens.custom.some((t) => t.id === TEAL)).toBe(false);
+    expect(unused(removed)).toEqual([]);
+  });
+
+  it('never lists one an element, another style, the dark palette or a component property links to', () => {
+    const s = withTeal();
+    // An element's colour.
+    expect(unused(colour(s, homeOwner(s), { token: TEAL }))).toEqual([]);
+    // Another of the project's own styles following it: that one is unused, Teal is not.
+    const aliased = run(s, { type: 'token.create', group: 'color', label: 'Ocean', value: { token: TEAL } as never });
+    expect(unused(aliased)).toEqual(['color.custom-ocean']);
+    // A theme colour's dark value, kept while the dark palette is off too.
+    const dark = structuredClone(s);
+    dark.tokens.darkOverrides = { ...dark.tokens.darkOverrides, [themeColour(s).id]: { token: TEAL } as never };
+    expect(unused(dark)).toEqual([]);
+    // Every one of them is what Remove refuses without a replacement.
+    for (const used of [colour(s, homeOwner(s), { token: TEAL }), dark])
+      expect(() => applyOperations(used, [{ type: 'token.remove', tokenId: TEAL }])).toThrow(/is used/);
+  });
+
+  it('never lists one CSS text names, which Remove refuses whatever takes its place', () => {
+    const s = structuredClone(withTeal());
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal); }';
+    expect(unused(s)).toEqual([]);
+    // A longer variable that starts the same is another style's.
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal-2); }';
+    expect(unused(s)).toEqual([TEAL]);
+  });
+
+  it('lists one only an entrance’s first frame names, whose value Remove keeps there', () => {
+    const s = structuredClone(withTeal());
+    const t = tree(s, homeOwner(s));
+    const node = t.tree.nodes[t.tree.rootIds[0]];
+    node.startStyles = { base: { color: { token: TEAL } as never } };
+    expect(unused(s)).toEqual([TEAL]);
+    const removed = run(s, { type: 'token.remove', tokenId: TEAL });
+    const kept = tree(removed, homeOwner(removed)).tree.nodes[t.tree.rootIds[0]];
+    expect(kept.startStyles?.base?.color).toBe('#008080');
+  });
+
+  it('never lists a style a <style> of the site’s head code reads, nor removes it', () => {
+    const s = structuredClone(withTeal());
+    // Inside <style>, `<!--` is no comment to the browser (old pages wrap their CSS in it): the rule still reads it.
+    s.site.headCode = '<style><!-- .promo { color: var(--so-color-custom-teal); } --></style>';
+    expect(unused(s)).toEqual([]);
+    // Read with a CSS comment before its name, as the browser reads it.
+    s.site.headCode = '<style>.promo { color: var(/* accent */ --so-color-custom-teal); }</style>';
+    expect(unused(s)).toEqual([]);
+    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal /* accent */); }</style>';
+    expect(unused(s)).toEqual([]);
+    // A `/*` in a string opens no comment: what follows it still reads the style.
+    s.site.headCode = `<script>const icons = '/icons/*.svg';</script><style>.promo { color: var(--so-color-custom-teal); }</style>`;
+    expect(unused(s)).toEqual([]);
+    // Many comments before another style's name take no time to read past.
+    s.site.headCode = `<style>.promo { color: var(${'/**/'.repeat(5000)} --so-color-brand); }</style>`;
+    const started = performance.now();
+    expect(unused(s)).toEqual([TEAL]);
+    // Nor many places a search could start from inside one long comment, nor a long run of spaces.
+    s.site.headCode = `<style>/* ${'var(/* '.repeat(8000)} */ .a { padding: var(${' '.repeat(100_000)}x); }</style>`;
+    expect(unused(s)).toEqual([TEAL]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal); }</style>';
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: 'color.custom-teal', replacementTokenId: 'color.brand' }])).toThrow(
+      /head code/
+    );
+  });
+
+  it('never lists a style a text style’s own metric reads', () => {
+    let s = run(createStarterState('business', 'Test Studio', false), {
+      type: 'token.create',
+      group: 'space',
+      label: 'Display size',
+      value: '3rem'
+    });
+    const size = s.tokens.custom[0].id;
+    s = run(s, {
+      type: 'token.create',
+      group: 'text',
+      label: 'Display',
+      value: { family: 'serif', size: `var(${tokenVar(size)})`, lineHeight: '1.1', weight: 700, tracking: '0' } as never
+    });
+    const display = s.tokens.custom[1].id;
+    // The text style itself is unused; the size it reads is not, and can't be removed from under it.
+    expect(unused(s)).toEqual([display]);
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: size, detach: true }])).toThrow(/is written into/);
+  });
+
+  it('never lists a text style an element names by its bare ID, which the site renders as that style', () => {
+    const s = structuredClone(
+      run(createStarterState('business', 'Test Studio', false), {
+        type: 'token.create',
+        group: 'text',
+        label: 'Display',
+        value: { family: 'serif', size: '3rem', lineHeight: '1.1', weight: 700, tracking: '-0.01em' } as never
+      })
+    );
+    const id = s.tokens.custom[0].id;
+    expect(unused(s)).toEqual([id]);
+    const t = tree(s, homeOwner(s));
+    const node = t.tree.nodes[t.tree.rootIds[0]];
+    node.styles = { ...node.styles, base: { ...node.styles?.base, textStyle: id as never } };
+    expect(unused(s)).toEqual([]);
+    // Site styles names where, as it does for a linked use.
+    expect([...(tokenUsePlaces(s).get(id)?.pages.keys() ?? [])]).toEqual([s.site.homePageId]);
+    // Remove asks for another text style in its place, which takes the element's.
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: id }])).toThrow(/is used/);
+    const moved = run(s, { type: 'token.remove', tokenId: id, replacementTokenId: 'text.h2' });
+    expect(tree(moved, homeOwner(moved)).tree.nodes[t.tree.rootIds[0]].styles?.base?.textStyle).toEqual({ token: 'text.h2' });
+  });
+
+  it('never lists the theme’s own styles, changed or not', () => {
+    const s = structuredClone(withTeal());
+    const theme = themeColour(s);
+    s.tokens.overrides = { ...s.tokens.overrides, [theme.id]: '#123456' };
+    expect(unused(s)).toEqual([TEAL]);
   });
 });

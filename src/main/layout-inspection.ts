@@ -74,6 +74,8 @@ export const RETRY_MS = 1500;
 export const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
 /** How long a check may take, from the request: a page may be loaded twice (two 20s attempts plus a pause). */
 export const INSPECT_DEADLINE_MS = 50000;
+/** What a check called off by its asker answers (measureWhenPublished's `cancel`). */
+export const STOPPED_ERROR = 'The check was stopped.';
 
 /**
  * Measure a page once the preview has published what it is measured at, so its report says which project revision the
@@ -83,13 +85,16 @@ export const INSPECT_DEADLINE_MS = 50000;
  * were not in time) and answers undefined to go on, or the answer to give instead. So the revision said is the one
  * published as the page was loaded, not before it waited its turn or its window opened. Past `deadlineMs` from the
  * request, the check is called off (`measure`'s signal) and the answer is an error thrown, as it is when the request
- * could not be made.
+ * could not be made. `cancel`, the asker's own: once it aborts, the check is called off the same way, its window with
+ * it, and the answer is STOPPED_ERROR thrown.
  */
 export function measureWhenPublished(
   published: () => Promise<{ previewRevision: number | null; caughtUp: boolean }>,
   measure: (signal: AbortSignal, admitted: () => Promise<unknown>) => Promise<unknown>,
-  deadlineMs = INSPECT_DEADLINE_MS
+  deadlineMs = INSPECT_DEADLINE_MS,
+  cancel?: AbortSignal
 ): Promise<unknown> {
+  if (cancel?.aborted) return Promise.reject(new Error(STOPPED_ERROR));
   const stop = new AbortController();
   /** The revision the preview had published as the page was loaded; unknown until then. */
   let served: number | null = null;
@@ -108,24 +113,35 @@ export function measureWhenPublished(
   };
   return new Promise<unknown>((resolve, reject) => {
     let done = false;
-    const timer = setTimeout(() => {
+    const end = () => {
       done = true;
+      clearTimeout(timer);
+      cancel?.removeEventListener('abort', cancelled);
+    };
+    const timer = setTimeout(() => {
+      end();
       // Its window goes with it: a check past its deadline is measured for no one.
       stop.abort();
       reject(new Error('The preview did not respond in time.'));
     }, deadlineMs);
+    const cancelled = () => {
+      if (done) return;
+      end();
+      stop.abort();
+      reject(new Error(STOPPED_ERROR));
+    };
+    cancel?.addEventListener('abort', cancelled, { once: true });
     measure(stop.signal, admitted)
       .then((r) => {
         if (done) return;
         if (refused) throw refused;
-        done = true;
-        clearTimeout(timer);
+        end();
         resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && served !== null ? { ...r, previewRevision: served } : r);
       })
       .catch((e: unknown) => {
-        clearTimeout(timer);
-        if (!done) reject(e instanceof Error ? e : new Error(String(e)));
-        done = true;
+        const was = done;
+        end();
+        if (!was) reject(e instanceof Error ? e : new Error(String(e)));
       });
   });
 }

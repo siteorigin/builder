@@ -242,6 +242,7 @@ import { DraftSession } from './project/isolated-draft';
 import { createComponentInspector } from './component-inspection-window';
 import { STEP_MS } from './component-inspection-batch';
 import { measureWhenPublished } from './layout-inspection';
+import { createResponsiveChecks } from './responsive-check';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
@@ -1007,9 +1008,15 @@ function controlPreview(settings: PreviewControlSettings, workspaceKey: string, 
 /**
  * Measure a page for the AI at `width` CSS px, in a hidden window of the main process's own (layoutInspector). A report
  * says which project revision the preview served when the page was loaded for it (`previewRevision`). `targets`: measure
- * only these elements; `focus`: only findings on these elements are listed.
+ * only these elements; `focus`: only findings on these elements are listed. `cancel` calls the check off.
  */
-function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}, live: () => boolean = () => true): Promise<unknown> {
+function inspectLayout(
+  pageId: string,
+  width: number,
+  opts: InspectLayoutOptions = {},
+  live: () => boolean = () => true,
+  cancel?: AbortSignal
+): Promise<unknown> {
   const requestId = Math.random().toString(36).slice(2);
   // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
@@ -1021,19 +1028,23 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
     if (!live()) throw new Error(RUN_PROJECT_GONE);
     return r;
   };
-  const answer = measureWhenPublished(published, (signal, admitted) =>
-    layoutInspector.inspect(
-      {
-        requestId,
-        pageId,
-        width,
-        ...(opts.targets ? { targets: opts.targets } : {}),
-        ...(opts.focus ? { focus: opts.focus } : {}),
-        ...(opts.scheme ? { scheme: opts.scheme } : {})
-      },
-      signal,
-      admitted
-    )
+  const answer = measureWhenPublished(
+    published,
+    (signal, admitted) =>
+      layoutInspector.inspect(
+        {
+          requestId,
+          pageId,
+          width,
+          ...(opts.targets ? { targets: opts.targets } : {}),
+          ...(opts.focus ? { focus: opts.focus } : {}),
+          ...(opts.scheme ? { scheme: opts.scheme } : {})
+        },
+        signal,
+        admitted
+      ),
+    undefined,
+    cancel
   );
   if (end)
     answer.then(
@@ -1525,6 +1536,16 @@ const webPageParser = threadParser(runThreadTask);
 const RUN_PROJECT_GONE = 'The project this request was working on is no longer open.';
 
 /**
+ * Project health's responsive layout check (#5307): a page of the project open, measured at phone, tablet and desktop
+ * widths in the layout inspection's windows, only when the author asks.
+ */
+const responsiveChecks = createResponsiveChecks({
+  opening: () => (controller.session && !controller.isClosing ? controller.openingKey : null),
+  hasPage: (pageId) => !!controller.session && Object.hasOwn(controller.session.state.pages, pageId),
+  inspect: (pageId, width, live, signal) => inspectLayout(pageId, width, {}, live, signal)
+});
+
+/**
  * The live canvas as the host a run admitted in `session` works on (#5167): that project, compiled and checked as it is
  * now, with the editor's own preview, which shows it only while it is the project open. A step that reaches the
  * preview after that finds nothing to measure, never another project's pages.
@@ -1834,6 +1855,8 @@ controller.onSessionClosing = () => {
   // A picture's description is the project's: none is waited for, or kept, once it closes.
   imageDescriber.stopAll();
   // A run's layout check or component inspection under way ends now, so the run can: the project it measures is going.
+  // Project health's check of its pages with them.
+  responsiveChecks.cancelAll();
   layoutInspector.dispose();
   componentInspector.dispose();
   return orchestrator.close();
@@ -3274,6 +3297,8 @@ function registerIpc() {
     controller.setPackageAdvisoryConsent(opening, allowed)
   );
   handle('project:cancelPackageChecks', (opening: unknown) => controller.cancelPackageChecks(opening));
+  handle('project:checkResponsiveLayout', (opening: unknown, pageId: unknown) => responsiveChecks.check(opening, pageId));
+  handle('project:cancelResponsiveLayout', (opening: unknown) => responsiveChecks.cancel(opening));
   handle('project:packageUsage', (opening: unknown, name: unknown) => controller.packageUsage(opening, name));
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
@@ -4553,6 +4578,8 @@ async function createWindow() {
     reviewShooter.dispose();
     pageChecker.dispose();
     websiteInspector.dispose();
+    // Project health's layout check is for the editor that asked: with no window, no one will read it.
+    responsiveChecks.cancelAll();
     // The AI's layout checks and component inspections belong to the project, which stays open without a window on
     // macOS; elsewhere the app is about to quit, and no window of theirs may keep it running.
     if (process.platform !== 'darwin') {

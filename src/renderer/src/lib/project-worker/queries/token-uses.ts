@@ -7,7 +7,7 @@ import {
   tokenUsePlaces,
   type TokenUsePlaces
 } from '@engine/tokens';
-import type { ProjectState } from '@shared/types';
+import type { ProjectState, TokenDef } from '@shared/types';
 import { projectQuery } from '../protocol';
 
 /** How the project uses each site style, as Site styles names and counts it. */
@@ -71,4 +71,14 @@ export function tokenUsage(state: ProjectState): TokenUsage {
     const step = steps.next();
     if (step.done) return step.value;
   }
+}
+
+/**
+ * The project's own styles nothing uses (#5307): no page, shared part, component, style or component property links to
+ * it (forEachTokenRef, as `counts` has it), and no CSS text names its variable (`written`). Removing one changes nothing
+ * the site shows; what an element only started with (an entrance's first frame) keeps the value it had, as Remove keeps
+ * it. In the order Site styles lists them.
+ */
+export function unusedStyles(state: ProjectState, usage: Pick<TokenUsage, 'counts' | 'written'>): TokenDef[] {
+  return state.tokens.custom.filter((t) => !usage.counts[t.id] && !usage.written[t.id]?.length);
 }

@@ -558,6 +558,8 @@ export const IPC = {
   'project:checkPackageAdvisories': ch('project.checkPackageAdvisories', str),
   'project:setPackageAdvisoryConsent': ch('project.setPackageAdvisoryConsent', str, bool),
   'project:cancelPackageChecks': ch('project.cancelPackageChecks', str),
+  'project:checkResponsiveLayout': ch('project.checkResponsiveLayout', str, str),
+  'project:cancelResponsiveLayout': ch('project.cancelResponsiveLayout', str),
   'project:packageUsage': ch('project.packageUsage', str, str),
   'project:codeIntel': ch('project.codeIntel', str, obj),
   'project:convertImage': ch(

@@ -41,7 +41,7 @@ const GROUPS: Array<{ group: TokenGroup; label: string; placeholder: string }> =
 ];
 const groupLabel = (g: TokenGroup) => GROUPS.find((x) => x.group === g)?.label ?? g;
 /** A kind of style as a phrase in a sentence: "another text style", "another corner style". */
-const STYLE_NOUNS: Record<TokenGroup, string> = {
+export const STYLE_NOUNS: Record<TokenGroup, string> = {
   color: 'color',
   space: 'spacing style',
   container: 'page width',
