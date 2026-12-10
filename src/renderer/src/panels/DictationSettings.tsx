@@ -270,7 +270,7 @@ export function TierRow({
       </div>
       <div className="settings-row-text">
         <div className="field-hint" id={`${id}-note`}>
-          {info.hint} Whisper {info.model}, {tierBytes(tier).toLocaleString('en-US')} bytes.
+          {info.hint} Uses {info.model}.
         </div>
         {(state === 'downloading' || state === 'paused') && status && 'received' in status && (
           <div

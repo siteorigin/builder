@@ -36,6 +36,17 @@ describe('a speech model’s row in Settings › Dictation', () => {
     expect(row('fast', { state: 'none' })).not.toMatch(/checked/);
   });
 
+  it('names its Whisper model once, with no raw byte count under the size (#5247)', () => {
+    expect(text(row('fast', { state: 'none' }))).toContain('Uses Whisper tiny.');
+    expect(text(row('balanced', { state: 'none' }))).toContain('Uses Whisper base.');
+    expect(text(row('best', { state: 'none' }))).toContain('Uses Whisper small.');
+    for (const tier of ['fast', 'balanced', 'best'] as const) {
+      const shown = text(row(tier, { state: 'none' }));
+      expect(shown).not.toContain('Whisper Whisper');
+      expect(shown).not.toMatch(/\d[\d,]{5,} bytes/);
+    }
+  });
+
   it('offers Download before anything is on this computer, naming the size to the screen reader', () => {
     const html = row('best', { state: 'none' });
     expect(buttons(html)).toEqual(['Download']);
