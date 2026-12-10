@@ -82,7 +82,7 @@ import {
 } from '../lib/design-variations';
 import { closeDesignVariations, combineVariations, handOffToParent } from '../lib/actions';
 import { appliedMessage } from '../lib/variation-adopt';
-import { promoteVariation } from '../lib/variation-promote';
+import { promoteVariation, promotionUnderWay } from '../lib/variation-promote';
 import { AdoptVariation, adoptHeld } from './AdoptVariation';
 import { handoffTarget } from '../lib/branch-handoff';
 import { runLabel } from '../lib/conversations';
@@ -675,19 +675,13 @@ export function DesignVariations() {
   /**
    * Promote a branch (#5435): its whole design applied to the conversation its family started from, opened in the chat,
    * with the other variations archived if the author ticks it; or, that one deleted, the branch carried on in its place.
-   * One at a time: a second asked for while one is under way waits for it to end.
+   * One at a time (promotionUnderWay).
    */
-  const promoting = useRef(false);
-  const promote = async (m: FamilyMember) => {
+  const promote = (m: FamilyMember) => {
     const target = archived && promoteTarget(m, listing);
-    if (!opening || !archived || !target || promoting.current) return;
+    if (!opening || !archived || !target) return;
     const others = promoteOthers(m, family, archived, (id) => !!runWords(id));
-    promoting.current = true;
-    try {
-      await promoteVariation({ branch: { id: m.id, title: m.title }, target, others, opening, key: promoteKey });
-    } finally {
-      promoting.current = false;
-    }
+    void promoteVariation({ branch: { id: m.id, title: m.title }, target, others, opening, key: promoteKey });
   };
   /** The card's Promote item, for a fork whose family's first conversation is known listed or deleted: none otherwise. */
   const promoteItem = (m: FamilyMember): MenuItem[] => {
@@ -696,7 +690,7 @@ export function DesignVariations() {
     // Held (the AI at work, read-only, Content mode), or this branch still being made: said on the item.
     const why = runWords(m.id)
       ? 'This branch is still being made'
-      : promoting.current
+      : promotionUnderWay()
         ? 'A promotion is under way'
         : target.kind === 'root'
           ? adoptHeld(getState())
@@ -708,14 +702,14 @@ export function DesignVariations() {
             label: `Promote to “${target.title}”…`,
             description: why ?? 'Apply its whole design to the original conversation, and finish comparing',
             disabled: !!why,
-            onSelect: () => void promote(m)
+            onSelect: () => promote(m)
           }
         : {
             id: 'promote',
             label: 'Carry on in this branch…',
-            description: why ?? 'The original conversation was deleted: continue here, and finish comparing',
+            description: why ?? 'The original conversation was deleted, so continue here and finish comparing',
             disabled: !!why,
-            onSelect: () => void promote(m)
+            onSelect: () => promote(m)
           },
       { separator: true }
     ];
@@ -1003,9 +997,10 @@ export function DesignVariations() {
                   : undefined;
               })()}
               moreTrigger={menu.triggerProps(`more:${b.key}`)}
-              promotable={(() => {
+              promotes={(() => {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
-                return !!m && !!archived && !!promoteTarget(m, listing);
+                const target = m && archived ? promoteTarget(m, listing) : null;
+                return target ? (target.kind === 'root' ? 'Promote' : 'Carry on') : undefined;
               })()}
               onZoomWheel={zoomByWheel}
               onLead={() => (leader.current = b.key)}
@@ -1133,7 +1128,7 @@ function Artboard({
   handOffNew,
   onMore,
   moreTrigger,
-  promotable,
+  promotes,
   onZoomWheel,
   onLead,
   onScrolled,
@@ -1169,8 +1164,9 @@ function Artboard({
    *  card folds in (`folded`, asked as the menu draws). None for the baseline. */
   onMore?: (el: HTMLElement, folded: () => Folded) => void;
   moreTrigger?: MenuTriggerProps;
-  /** Its More menu can promote it to its family's first conversation, or carry on in it once that is deleted (#5435). */
-  promotable?: boolean;
+  /** What its More menu offers to end the comparison with (#5435): Promote to its family's first conversation, or Carry on
+   *  in it once that is deleted. None for a branch never forked. */
+  promotes?: 'Promote' | 'Carry on';
   /** A pinch or Ctrl/Cmd+wheel over its page, as its bridge said it (#5408): the stage zooms. */
   onZoomWheel: (deltaY: number, deltaMode: number) => void;
   onLead: () => void;
@@ -1480,7 +1476,7 @@ function Artboard({
           {onMore && (
             <Tooltip
               label="More actions"
-              state={promotable ? 'Promote, hide from the stage, rename or delete' : 'Hide from the stage, rename or delete'}
+              state={promotes ? `${promotes}, hide from the stage, rename or delete` : 'Hide from the stage, rename or delete'}
             >
               <button
                 type="button"

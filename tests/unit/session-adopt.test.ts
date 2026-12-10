@@ -417,6 +417,7 @@ describe('promoting a variation to the conversation its family started from (#54
     await checkout(s, 'c_b');
     expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
     const { c_a: root, c_b: bold } = heads(dir);
+    const before = s.historyInfo().entries.length;
     // Promoting it opens c_a, where the family started, its own design put back on the site as a step of its own.
     expect(await s.checkoutBranch('c_a', { title: 'c_a', running: null })).toMatchObject({ status: 'applied' });
     expect(s.state.tokens.overrides['color.brand']).not.toBe('#0b3d2e');
@@ -424,10 +425,11 @@ describe('promoting a variation to the conversation its family started from (#54
     const r = await s.adoptVariation((await review(s, 'c_b')).stamp, { whole: true }, 'Bold');
     expect(r).toMatchObject({ ok: true, entryId: expect.any(String) });
     expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    // Two steps and no more: the switch, and the apply.
     expect(
       s
         .historyInfo()
-        .entries.slice(-2)
+        .entries.slice(before)
         .map((e) => e.label)
     ).toEqual(['Switch to “c_a”', 'Apply “Bold” design']);
     // c_a's branch has Bold's design now, and Bold's own is where it was.

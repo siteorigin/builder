@@ -9,7 +9,7 @@
  * Where a branch goes and what it offers to archive are lib/design-variations' (promoteTarget, promoteOthers); the action
  * itself (promoteVariation) is here, which the stage's card menu runs.
  */
-import type { ConversationCheckout, ConversationSummary } from '@shared/api';
+import type { ConversationSummary } from '@shared/api';
 import { withArchived } from '@shared/conversation-organization';
 import {
   api,
@@ -43,11 +43,19 @@ export function quotedNames(titles: readonly string[]): string {
 export const archiveLabel = (others: readonly { title: string }[]): string =>
   `Archive the other ${others.length === 1 ? 'variation' : `${others.length} variations`}: ${quotedNames(others.map((o) => o.title))}`;
 
-/** Whether conversation `id` has a request filed in it now: still being made, waiting its turn, or asking. */
+/** Where archived conversations are found again, as the question and the notice say it. */
+const FOUND_AGAIN = 'Show archived in AI conversations lists';
+
+/** Whether conversation `id` has a request filed in it now, as this window has heard: being made, waiting, or asking. */
 const busyNow = (id: string) => Object.values(getState().aiRuns ?? {}).some((r) => !!runLabel(id, r));
 
 /** A conversation that went before it could be opened: main says it is unknown or deleted, or its file is gone. */
 const goneConversation = (e: unknown) => /Unknown conversation|deleted|ENOENT/i.test(errorText(e));
+
+/** A promotion under way, in any opening of the stage: one at a time. */
+let underWay = false;
+/** Whether a promotion is under way: the stage's item says so rather than start another. */
+export const promotionUnderWay = () => underWay;
 
 /** What the stage hands the action: the branch picked, where it goes, the variations offered, and the question's key. */
 export interface PromoteRequest {
@@ -60,14 +68,14 @@ export interface PromoteRequest {
   key: string;
 }
 
-/** How archiving the other variations ended: how many were archived, or why none were. */
+/** How archiving the other variations ended: how many were archived, or why it couldn't be saved. */
 type Archived = { count: number } | { message: string };
 
 /**
  * Archive the variations `ids` the author agreed to, of those main still lists as they were asked about: none archived
- * already, none with a request filed in it since, and none at all once the family's first conversation (`root`, when it
- * has one) is gone, whose design they were compared for. Saved as one change to the project's organization, after any
- * save of it already under way.
+ * already, none with a request filed in it since (as main lists it, or as this window has heard), and none at all once
+ * the family's first conversation (`root`, when it has one) is gone, whose design they were compared for. Saved as one
+ * change to the project's organization, after any save of it already under way; counted as main saved it.
  */
 async function archiveOthers(ids: readonly string[], root: string | null, opening: string): Promise<Archived> {
   try {
@@ -77,24 +85,26 @@ async function archiveOthers(ids: readonly string[], root: string | null, openin
     if (getState().snapshot?.workspaceKey !== opening) return { count: 0 };
     const list: ConversationSummary[] = listed.list;
     if (root && !list.some((c) => c.id === root)) return { message: 'the original conversation was deleted meanwhile.' };
-    const archived = new Set(listed.organization.archived);
-    const take = ids.filter((id) => list.some((c) => c.id === id) && !archived.has(id) && !busyNow(id));
+    const was = new Set(listed.organization.archived);
+    const take = ids.filter((id) => list.some((c) => c.id === id && !c.run) && !was.has(id) && !busyNow(id));
     if (!take.length) return { count: 0 };
     const next = take.reduce((org, id) => withArchived(org, id, true), listed.organization);
-    await api.ai.organizeConversations(next, listed.revision, opening);
+    const saved = await api.ai.organizeConversations(next, listed.revision, opening);
     if (getState().snapshot?.workspaceKey === opening) setState({ conversationsEdited: getState().conversationsEdited + 1 });
-    return { count: take.length };
+    return { count: take.filter((id) => saved.organization.archived.includes(id)).length };
   } catch (e) {
-    return { message: errorText(e) || 'Try again from the conversation list.' };
+    return { message: errorText(e) || 'try again from AI conversations.' };
   }
 }
 
 /** What the notice adds of the archiving, after what was applied. */
 function archivedText(a: Archived | null): string {
   if (!a) return '';
-  if ('message' in a) return ` The other variations couldn’t be archived: ${a.message}`;
+  if ('message' in a) return ` The archive change couldn’t be saved: ${a.message}`;
   if (!a.count) return '';
-  return ` ${a.count === 1 ? 'The other variation is' : `The other ${a.count} variations are`} archived: Show archived in the conversation list brings them back.`;
+  return a.count === 1
+    ? ` The other variation is archived, and ${FOUND_AGAIN} it.`
+    : ` The other ${a.count} variations are archived, and ${FOUND_AGAIN} them.`;
 }
 
 /**
@@ -102,25 +112,43 @@ function archivedText(a: Archived | null): string {
  * opens in the chat, with its own design put on the canvas, and the branch's whole design is applied to it as one step,
  * which the notice's Undo takes back. With that conversation deleted, the branch itself opens in the chat instead, its
  * design on the canvas, and nothing is applied. The other variations are archived once that is done, if the author
- * ticked it, and Design Variations closes. True once done; each step is asked again once the one before has answered,
- * so a project closed, another conversation opened, or the AI started meanwhile stops it before the next.
+ * ticked it, and Design Variations closes. True once done. Each step is asked again once the one before has answered:
+ * the project closed, another conversation opened, the AI started, or the stage closed meanwhile stops it before the
+ * next. One at a time (promotionUnderWay).
  */
-export async function promoteVariation({ branch, target, others, opening, key }: PromoteRequest): Promise<boolean> {
+export async function promoteVariation(request: PromoteRequest): Promise<boolean> {
+  if (underWay) return false;
+  underWay = true;
+  try {
+    return await promote(request);
+  } finally {
+    underWay = false;
+  }
+}
+
+async function promote({ branch, target, others, opening, key }: PromoteRequest): Promise<boolean> {
   const here = () => getState().snapshot?.workspaceKey === opening;
+  /** The stage this was asked from, still open: closed (Escape, another view over the canvas), it was left. */
+  const stage = getState().designVariations;
+  const staged = () => here() && !!stage && getState().designVariations === stage;
   const root = target.kind === 'root' ? target : null;
   /** The conversation the site is to follow from now on. */
   const dest = root?.id ?? branch.id;
-  const heldNow = () => (root ? adoptHeld(getState()) : getState().snapshot ? null : 'That project is no longer open.');
+  const heldNow = () => {
+    if (!getState().snapshot) return 'That project is no longer open.';
+    if (busyNow(branch.id)) return `“${branch.title}” is still being made. Try again once the AI has finished with it.`;
+    return root ? adoptHeld(getState()) : null;
+  };
   const held = heldNow();
   if (held) return (toast(held, 'error'), false);
   const archive: ConfirmDetail[] = others.length
-    ? [{ kind: 'note', text: 'Archived conversations stay in the project: Show archived in the conversation list brings them back.' }]
+    ? [{ kind: 'note', text: `Archived conversations stay in the project, and ${FOUND_AGAIN} them.` }]
     : [];
   const ask = root
     ? {
         key,
         title: `Apply “${branch.title}” to “${root.title}”?`,
-        body: `This opens “${root.title}”, the original conversation, in the chat, and replaces its design with the whole design of “${branch.title}”: its styles, pages, collections, components and media library.`,
+        body: `This opens “${root.title}”, the original conversation, in the chat, and replaces its design with the whole design of “${branch.title}”, including its styles, pages, collections, components and media library.`,
         confirmLabel: 'Apply design',
         tone: 'caution' as const,
         icon: 'replace' as const,
@@ -141,7 +169,7 @@ export async function promoteVariation({ branch, target, others, opening, key }:
   const answer = others.length
     ? await confirmRemembering({ ...ask, remember: archiveLabel(others) })
     : { ok: await confirmDialog(ask), remember: false };
-  if (!answer.ok || !here()) return false;
+  if (!answer.ok || !staged()) return false;
   // Asked again now it is answered: the AI may have started, or the project been made read-only, meanwhile.
   const heldThen = heldNow();
   if (heldThen) return (toast(heldThen, 'error'), false);
@@ -149,19 +177,15 @@ export async function promoteVariation({ branch, target, others, opening, key }:
   const archiving = answer.remember ? others.map((o) => o.id) : [];
 
   // The conversation opened in the chat, its design put on the canvas, unless both are so already. What it did to the
-  // site is said as any open says it (designNotice); one that left the site another's design stops here.
+  // site is said as any open says it (designNotice).
   const s = getState();
-  const there = s.conversation?.id === dest && s.snapshot?.canvasBranch?.conversationId === dest && !!s.snapshot.canvasBranch.known;
-  if (!there) {
-    let checkout: ConversationCheckout | undefined;
+  if (s.conversation?.id === dest && s.snapshot?.canvasBranch?.conversationId === dest && s.snapshot.canvasBranch.known)
+    setState({ aiOpen: true });
+  else {
     let shown: boolean;
     try {
       shown = await openThread(
-        (current) =>
-          openConversationAfterEdits(dest, current).then((c) => {
-            checkout = c.checkout;
-            return c;
-          }),
+        (current) => openConversationAfterEdits(dest, current),
         opening,
         () => ({ aiOpen: true })
       );
@@ -175,25 +199,25 @@ export async function promoteVariation({ branch, target, others, opening, key }:
       return false;
     }
     if (!shown || !here()) return false;
-    // Opened to be read, the site still another's, or carrying on from a design that isn't its own: one it can't read,
-    // or one it held already without knowing it for its own. Applied, it holds its design whatever the snapshot says
-    // yet; otherwise it held the site before it was opened, as the snapshot says already.
-    const canvas = getState().snapshot?.canvasBranch;
-    if (
-      checkout?.status === 'blocked' ||
-      (checkout?.status === 'unchanged' && checkout.message) ||
-      (checkout?.status !== 'applied' && canvas?.conversationId === dest && !canvas.known)
-    ) {
-      toast(
-        root ? `“${branch.title}” wasn’t applied to “${root.title}”.` : `The canvas still shows another design than “${branch.title}”.`,
-        'info'
-      );
-      return false;
-    }
   }
   /** The chat still where this left it: a move made since is the author's, and nothing more is done here. */
   const mark = navigationMark();
-  const stayed = () => here() && navigationMark() === mark && getState().conversation?.id === dest;
+  const stayed = () => staged() && navigationMark() === mark && getState().conversation?.id === dest;
+  // Whose design the site holds, as main says it now rather than as its notices have reached this window yet: the
+  // conversation opened, with its own design known to be there. An open that left the site another's (a request at work
+  // elsewhere, Content mode), or that carries on from a design it can't read or doesn't know for its own, stops here.
+  const snap = await api.project.snapshot().catch(() => null);
+  if (!stayed()) {
+    if (here() && (root || archiving.length)) toast(`Nothing was ${root ? 'applied' : 'archived'}: ${movedOn(staged())}`, 'info');
+    return false;
+  }
+  if (snap?.workspaceKey !== opening || snap.canvasBranch?.conversationId !== dest || !snap.canvasBranch.known) {
+    toast(
+      root ? `“${branch.title}” wasn’t applied to “${root.title}”.` : `Couldn’t show the design of “${branch.title}” on the canvas.`,
+      'info'
+    );
+    return false;
+  }
 
   let text = `Carrying on in “${branch.title}”.`;
   let undo: ReturnType<typeof undoAction>;
@@ -202,7 +226,7 @@ export async function promoteVariation({ branch, target, others, opening, key }:
       const review = await api.project.reviewVariation(branch.id, root.id, opening);
       if (!here()) return false;
       if (!review.ok) return (toast(review.message, 'error'), false);
-      if (!stayed()) return (toast('Another conversation is open in the chat now, so nothing was applied.', 'error'), false);
+      if (!stayed()) return (toast(`Nothing was applied: ${movedOn(staged())}`, 'info'), false);
       const r = await api.project.adoptVariation(review.stamp, { whole: true }, branch.title, opening);
       if (!here()) return false;
       if (!r.ok) return (toast(r.message ?? 'That design could not be applied.', 'error'), false);
@@ -218,7 +242,11 @@ export async function promoteVariation({ branch, target, others, opening, key }:
   const archived = archiving.length ? await archiveOthers(archiving, root?.id ?? null, opening) : null;
   if (!here()) return true;
   toast(`${text}${archivedText(archived)}`, archived !== null && 'message' in archived ? 'error' : 'info', undo);
-  // The comparison is over: back to the single canvas, which shows the design kept.
-  closeDesignVariations();
+  // The comparison is over: back to the single canvas, which shows the design kept. Only the stage this was asked from.
+  if (staged()) closeDesignVariations();
   return true;
 }
+
+/** Why a promotion stopped once the author moved on: the stage closed, or another conversation opened in the chat. */
+const movedOn = (stageOpen: boolean) =>
+  stageOpen ? 'another conversation is open in the chat now.' : 'Design Variations was closed before it was done.';

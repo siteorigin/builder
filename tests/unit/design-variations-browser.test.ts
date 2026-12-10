@@ -122,6 +122,8 @@ const BRIDGE = `
           ? async (stamp, selection) => (window.__checks.push(selection), window.__checkStamps.push(stamp), typeof window.__checked === 'function' ? window.__checked(selection) : window.__checked)
         : key === 'adoptVariation'
           ? async (stamp, selection, title, opening) => (window.__adopts.push({ stamp, selection, title, opening }), window.__adopted)
+        : key === 'snapshot'
+          ? async () => window.store.getState().snapshot
           : key === 'prepareBranchPagePreview'
         ? (request, opening) => new Promise((resolve) => window.__asked.push({ request, opening, resolve }))
         : key === 'releaseBranchPagePreview'
@@ -133,10 +135,19 @@ const BRIDGE = `
       key === 'conversations'
         ? async () => ({ active: window.__open('c_bold'), list: window.__list, organization: window.__org ?? { sections: [], inbox: [], pinned: [], archived: [] }, revision: window.__orgRevision ?? 0 })
         : key === 'organizeConversations'
-          ? async (organization, revision, opening) => (window.__organized.push([organization, revision, opening]), { organization, revision: revision + 1 })
+          ? async (organization, revision, opening) => {
+              window.__organized.push([organization, revision, opening]);
+              // Answered once window.__organizing (when set) settles: a rejection is a save main refused.
+              await window.__organizing;
+              window.__org = organization;
+              window.__orgRevision = revision + 1;
+              return { organization, revision: revision + 1 };
+            }
         : key === 'openConversation'
           ? async (id) => {
               window.__opened.push(id);
+              // Answered once window.__opening (when set) settles.
+              await window.__opening;
               // A deleted one says so once window.__gate (when set) lets it.
               if ((window.__deleted ?? []).includes(id)) {
                 await window.__gate;
@@ -146,7 +157,8 @@ const BRIDGE = `
               // any other takes the site, as main's next snapshot says.
               if ((window.__blocked ?? []).includes(id))
                 return { ...window.__open(id), checkout: { status: 'blocked', message: 'The AI is working in another conversation.' } };
-              window.__holds(id);
+              // One whose own design can't be read carries on from the site, which isn't known to be its design.
+              window.__holds(id, !(window.__unknown ?? []).includes(id));
               return window.__open(id);
             }
           : key === 'providers'
@@ -843,13 +855,16 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
   /** What the toasts say, with the label of each one's action. */
   const toasts = () =>
     page.evaluate<Array<[string, string | undefined]>>('window.store.getState().toasts.map((t) => [t.text, t.action?.label])');
-  const ARCHIVED_NOTE = 'Show archived in the conversation list brings them back.';
+  const FOUND_AGAIN = 'Show archived in AI conversations lists';
+  const stageOpen = () => page.evaluate('window.store.getState().designVariations !== null');
+  const calls = () =>
+    page.evaluate<number[]>('[window.__opened.length, window.__reviews.length, window.__adopts.length, window.__organized.length]');
 
   it('promotes the branch on the canvas to the conversation its family started from, archiving the others once asked (#5435)', async () => {
     await shown();
     const stamp = { conversationId: 'c_bold', into: 'c_root', head: 'b'.repeat(64), revision: 2 };
     await page.evaluate(
-      `window.__review = { ok: true, stamp: ${JSON.stringify(stamp)}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__org = { sections: [], inbox: [], pinned: ['c_root'], archived: [] }; window.__orgRevision = 4; 0`
+      `window.__review = { ok: true, stamp: ${JSON.stringify(stamp)}, diff: {} }; window.__adopted = new Promise((r) => (window.__adopt = r)); window.__organizing = new Promise((r) => (window.__saved = r)); window.__org = { sections: [], inbox: [], pinned: ['c_root'], archived: [] }; window.__orgRevision = 4; 0`
     );
     // Bold is open in the chat and on the canvas: it has nothing to use there, so its More menu promotes it.
     expect(await page.getByRole('button', { name: 'Use “Bold” on the canvas' }).count()).toBe(0);
@@ -859,34 +874,41 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // The question names where the design goes, what stays and how to take it back.
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
     expect(await page.evaluate('window.getConfirm().body')).toBe(
-      'This opens “Brand refresh”, the original conversation, in the chat, and replaces its design with the whole design of “Bold”: its styles, pages, collections, components and media library.'
+      'This opens “Brand refresh”, the original conversation, in the chat, and replaces its design with the whole design of “Bold”, including its styles, pages, collections, components and media library.'
     );
     expect(await page.evaluate('window.getConfirm().details.map((d) => d.kind + ": " + d.text)')).toEqual([
       'keep: “Bold” stays as it is.',
       'undo: Undo puts back the design “Brand refresh” has now, in one step.',
-      `note: Archived conversations stay in the project: ${ARCHIVED_NOTE}`
+      `note: Archived conversations stay in the project, and ${FOUND_AGAIN} them.`
     ]);
     // Coastal is the only other variation: Brand refresh, where they started, and Something else, of no branch, are not.
     expect(await page.evaluate('window.getConfirm().remember')).toBe('Archive the other variation: “Coastal”');
     await page.evaluate('window.getConfirm().resolve(true, true)');
-    await expect.poll(() => page.evaluate('window.__organized.length')).toBe(1);
     // Brand refresh opened in the chat, its design on the canvas, then Bold's applied to it as one step.
+    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(1);
     expect(await page.evaluate('window.__opened')).toEqual(['c_root']);
     expect(await page.evaluate('window.store.getState().conversation.id')).toBe('c_root');
     expect(await page.evaluate('window.__reviews')).toEqual([['c_bold', 'c_root', 'w1']]);
     expect(await page.evaluate('window.__adopts')).toEqual([{ stamp, selection: { whole: true }, title: 'Bold', opening: 'w1' }]);
+    // Nothing is archived until the design is applied.
+    expect(await page.evaluate('window.__organized.length')).toBe(0);
+    await page.evaluate("window.__adopt({ ok: true, revision: 3, entryId: 'e1' })");
     // Coastal archived at the revision listed, the rest of the organization as it was.
+    await expect.poll(() => page.evaluate('window.__organized.length')).toBe(1);
     expect(await page.evaluate('window.__organized[0]')).toEqual([
       { sections: [], inbox: [], pinned: ['c_root'], archived: ['c_coastal'] },
       4,
       'w1'
     ]);
-    expect(await toasts()).toContainEqual([
-      `“Brand refresh” now has the design of “Bold”. The other variation is archived: ${ARCHIVED_NOTE}`,
-      'Undo'
-    ]);
+    // Said, and the stage closed, once that is saved.
+    expect(await stageOpen()).toBe(true);
+    expect((await toasts()).some(([t]) => t.includes('now has the design'))).toBe(false);
+    await page.evaluate('window.__saved()');
+    await expect
+      .poll(toasts)
+      .toContainEqual([`“Brand refresh” now has the design of “Bold”. The other variation is archived, and ${FOUND_AGAIN} it.`, 'Undo']);
     // The comparison is over: back to the single canvas.
-    await expect.poll(() => page.evaluate('window.store.getState().designVariations')).toBeNull();
+    await expect.poll(stageOpen).toBe(false);
     await page.getByTestId('design-variations').waitFor({ state: 'detached' });
   });
 
@@ -904,12 +926,54 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(1);
     expect(await page.evaluate('window.__opened')).toEqual(['c_root']);
     expect(await page.evaluate('window.__reviews')).toEqual([['c_coastal', 'c_root', 'w1']]);
+    expect(await page.evaluate('window.__adopts')).toEqual([{ stamp, selection: { whole: true }, title: 'Coastal', opening: 'w1' }]);
     await expect.poll(toasts).toContainEqual(['“Brand refresh” now has the design of “Coastal”.', 'Undo']);
     expect(await page.evaluate('window.__organized')).toEqual([]);
-    await expect.poll(() => page.evaluate('window.store.getState().designVariations')).toBeNull();
+    await expect.poll(stageOpen).toBe(false);
   });
 
-  it('applies nothing to the first conversation when its design can’t be put on the canvas, or it was deleted meanwhile (#5435)', async () => {
+  it('applies to the first conversation already on the canvas without opening it, asking nothing of others that aren’t there (#5435)', async () => {
+    // Brand refresh and one branch, Coastal: Brand refresh is open in the chat and on the canvas.
+    await show();
+    await page.evaluate(
+      "window.__list = window.__list.filter((c) => c.id !== 'c_bold'); window.setState({ conversation: window.__open('c_root'), aiOpen: false }); window.__holds('c_root'); window.setState({ conversationsEdited: 1 })"
+    );
+    await expect.poll(() => cards().count()).toBe(2);
+    const stamp = { conversationId: 'c_coastal', into: 'c_root', head: 'c'.repeat(64), revision: 1 };
+    await page.evaluate(
+      `window.__review = { ok: true, stamp: ${JSON.stringify(stamp)}, diff: {} }; window.__adopted = { ok: true, unchanged: true, revision: 1 }; 0`
+    );
+    await (await more('Coastal')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Coastal” to “Brand refresh”?');
+    // No other variation to archive: no box, and nothing said of archiving.
+    expect(await page.evaluate('[window.getConfirm().remember ?? null, window.getConfirm().details.length]')).toEqual([null, 2]);
+    await page.evaluate('window.getConfirm().resolve(true)');
+    // Nothing to change: said, with no Undo, and the stage closed all the same, the chat brought forward.
+    await expect.poll(toasts).toContainEqual(['“Brand refresh” already has the design of “Coastal”.', undefined]);
+    expect(await calls()).toEqual([0, 1, 1, 0]);
+    expect(await page.evaluate('window.store.getState().aiOpen')).toBe(true);
+    await expect.poll(stageOpen).toBe(false);
+  });
+
+  it('keeps the design applied, and its Undo, when the other variations can’t be archived (#5435)', async () => {
+    await shown();
+    await page.evaluate(
+      "window.__review = { ok: true, stamp: {}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__organizing = Promise.reject(new Error('The conversation list changed. Try again.')); window.__organizing.catch(() => {}); 0"
+    );
+    await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
+    await page.evaluate('window.getConfirm().resolve(true, true)');
+    await expect
+      .poll(toasts)
+      .toContainEqual([
+        '“Brand refresh” now has the design of “Bold”. The archive change couldn’t be saved: The conversation list changed. Try again.',
+        'Undo'
+      ]);
+    expect(await calls()).toEqual([1, 1, 1, 1]);
+    await expect.poll(stageOpen).toBe(false);
+  });
+
+  it('applies nothing to the first conversation once its design isn’t known to be on the canvas, or it was deleted meanwhile (#5435)', async () => {
     await shown();
     await page.evaluate(
       "window.__review = { ok: true, stamp: {}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__blocked = ['c_root']; 0"
@@ -920,16 +984,45 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Opened to be read, the canvas still Bold's: said, with nothing compared, applied or archived, and the stage open.
     await expect.poll(toasts).toContainEqual(['“Bold” wasn’t applied to “Brand refresh”.', undefined]);
     expect(await toasts()).toContainEqual(['The AI is working in another conversation.', 'Try again']);
-    expect(await page.evaluate('[window.__reviews.length, window.__adopts.length, window.__organized.length]')).toEqual([0, 0, 0]);
-    expect(await page.evaluate('window.store.getState().designVariations')).not.toBeNull();
+    expect(await calls()).toEqual([1, 0, 0, 0]);
+    expect(await stageOpen()).toBe(true);
 
-    // Deleted while the author was asked: said, nothing applied or archived, and the list read again.
-    await page.evaluate("window.__blocked = []; window.__deleted = ['c_root']; 0");
+    // Opened with the site its saves', but a design it can't read: not known to be Brand refresh's, so nothing either.
+    await page.evaluate("window.__blocked = []; window.__unknown = ['c_root']; window.store.setState({ toasts: [] }); 0");
     await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
     await page.evaluate('window.getConfirm().resolve(true, true)');
+    await expect.poll(toasts).toContainEqual(['“Bold” wasn’t applied to “Brand refresh”.', undefined]);
+    expect(await calls()).toEqual([2, 0, 0, 0]);
+
+    // Deleted while the author was asked: said, nothing applied or archived, and the list read again, which offers to
+    // carry on in the branch instead.
+    await page.evaluate("window.__unknown = []; window.__holds('c_bold'); 0");
+    await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
+    await page.evaluate("window.__deleted = ['c_root']; window.__list = window.__list.filter((c) => c.id !== 'c_root'); 0");
+    await page.evaluate('window.getConfirm().resolve(true, true)');
     await expect.poll(toasts).toContainEqual(['“Brand refresh” was deleted meanwhile, so nothing was applied.', undefined]);
-    expect(await page.evaluate('[window.__reviews.length, window.__adopts.length, window.__organized.length]')).toEqual([0, 0, 0]);
+    expect(await calls()).toEqual([3, 0, 0, 0]);
+    expect(await stageOpen()).toBe(true);
+    await expect.poll(async () => (await more('Bold')).getByRole('menuitem', { name: /Carry on in this branch/ }).count()).toBe(1);
+  });
+
+  it('applies nothing once Design Variations is closed before the first conversation has opened (#5435)', async () => {
+    await shown();
+    await page.evaluate(
+      "window.__review = { ok: true, stamp: {}, diff: {} }; window.__adopted = { ok: true, revision: 3, entryId: 'e1' }; window.__opening = new Promise((r) => (window.__opened_ = r)); 0"
+    );
+    await (await more('Bold')).getByRole('menuitem', { name: /Promote to “Brand refresh”/ }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply “Bold” to “Brand refresh”?');
+    await page.evaluate('window.getConfirm().resolve(true, true)');
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
+    // The author leaves the comparison while Brand refresh opens: it opens, and nothing more is done.
+    await page.evaluate('window.setState({ designVariations: null })');
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    await page.evaluate('window.__opened_()');
+    await expect.poll(toasts).toContainEqual(['Nothing was applied: Design Variations was closed before it was done.', undefined]);
+    expect(await calls()).toEqual([1, 0, 0, 0]);
   });
 
   it('carries on in a branch once the first conversation is deleted, naming it rather than a conversation that is gone (#5435)', async () => {
@@ -937,22 +1030,29 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Brand refresh deleted elsewhere: the stage reads the list again.
     await page.evaluate("window.__list = window.__list.filter((c) => c.id !== 'c_root'); window.setState({ conversationsEdited: 1 })");
     await expect.poll(() => cards().count()).toBe(2);
-    const item = (await more('Bold')).getByRole('menuitem', { name: /Carry on in this branch/ });
-    expect(await item.textContent()).toContain('The original conversation was deleted');
     expect(await page.getByRole('menuitem', { name: /Promote to/ }).count()).toBe(0);
+    const item = (await more('Coastal')).getByRole('menuitem', { name: /Carry on in this branch/ });
+    expect(await item.textContent()).toContain('The original conversation was deleted, so continue here and finish comparing');
     await item.click();
-    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Carry on in “Bold”?');
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Carry on in “Coastal”?');
     expect(await page.evaluate('window.getConfirm().body')).toBe(
-      'The original conversation was deleted, so there is none to apply “Bold” to. “Bold” opens in the chat instead, with its design on the canvas, to carry on from.'
+      'The original conversation was deleted, so there is none to apply “Coastal” to. “Coastal” opens in the chat instead, with its design on the canvas, to carry on from.'
     );
-    expect(await page.evaluate('window.getConfirm().remember')).toBe('Archive the other variation: “Coastal”');
+    expect(await page.evaluate('window.getConfirm().remember')).toBe('Archive the other variation: “Bold”');
     await page.evaluate('window.getConfirm().resolve(true, true)');
     await expect.poll(() => page.evaluate('window.__organized.length')).toBe(1);
-    expect(await page.evaluate('window.__organized[0][0].archived')).toEqual(['c_coastal']);
-    // Bold was open with its design on the canvas already: nothing opened, compared or applied.
-    expect(await page.evaluate('[window.__opened.length, window.__reviews.length, window.__adopts.length]')).toEqual([0, 0, 0]);
-    await expect.poll(toasts).toContainEqual([`Carrying on in “Bold”. The other variation is archived: ${ARCHIVED_NOTE}`, undefined]);
-    await expect.poll(() => page.evaluate('window.store.getState().designVariations')).toBeNull();
+    expect(await page.evaluate('window.__organized[0][0].archived')).toEqual(['c_bold']);
+    // Coastal opened in the chat with its design on the canvas; nothing compared or applied.
+    expect(await page.evaluate('window.__opened')).toEqual(['c_coastal']);
+    expect(await page.evaluate('[window.store.getState().conversation.id, window.store.getState().snapshot.canvasBranch]')).toEqual([
+      'c_coastal',
+      { conversationId: 'c_coastal', known: true }
+    ]);
+    expect(await calls()).toEqual([1, 0, 0, 1]);
+    await expect
+      .poll(toasts)
+      .toContainEqual([`Carrying on in “Coastal”. The other variation is archived, and ${FOUND_AGAIN} it.`, undefined]);
+    await expect.poll(stageOpen).toBe(false);
   });
 
   it('renames a branch from its card, keeping its page and the chat’s title in step (#5408)', async () => {

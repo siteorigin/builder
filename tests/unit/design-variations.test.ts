@@ -76,7 +76,9 @@ describe('promoting a branch (#5435)', () => {
   const idle = () => false;
 
   it('goes to the family’s first conversation, from a fork of a fork too, while the project lists it', () => {
-    expect(promoteTarget(coastal, list)).toEqual({ kind: 'root', id: 'root', title: 'root' });
+    // Named as the list names it now.
+    const renamed = list.map((c) => (c.id === 'root' ? { ...c, title: 'Brand refresh' } : c));
+    expect(promoteTarget(coastal, renamed)).toEqual({ kind: 'root', id: 'root', title: 'Brand refresh' });
     // Forked from Bold, it still goes back to where the family started, not to Bold.
     expect(promoteTarget(boldDark, list)).toEqual({ kind: 'root', id: 'root', title: 'root' });
     // So once Bold, its parent, is deleted.
@@ -92,6 +94,13 @@ describe('promoting a branch (#5435)', () => {
     const left = list.filter((c) => c.id !== 'root');
     expect(promoteTarget(coastal, left)).toEqual({ kind: 'gone' });
     expect(promoteTarget(boldDark, left)).toEqual({ kind: 'gone' });
+    // Its parent deleted as well.
+    expect(
+      promoteTarget(
+        boldDark,
+        left.filter((c) => c.id !== 'bold')
+      )
+    ).toEqual({ kind: 'gone' });
   });
 
   it('is never offered for a conversation that was never forked', () => {
@@ -102,13 +111,15 @@ describe('promoting a branch (#5435)', () => {
   it('offers to archive every other fork of the family, on the stage or not, but none of another family', () => {
     expect(promoteOthers(bold, family, none, idle).map((c) => c.id)).toEqual(['coastal', 'bold-dark']);
     expect(promoteOthers(boldDark, family, none, idle).map((c) => c.id)).toEqual(['coastal', 'bold']);
-    // Never the first conversation, nor one of another family listed with them.
-    expect(promoteOthers(coastal, [...family, other], none, idle).map((c) => c.id)).toEqual(['bold', 'bold-dark']);
+    // Never the first conversation, nor one of another family listed with them, forked or not.
+    const stranger = member('stranger', '2026-12-06', '2026-12-07', 'other', 'other');
+    expect(promoteOthers(coastal, [...family, other, stranger], none, idle).map((c) => c.id)).toEqual(['bold', 'bold-dark']);
   });
 
   it('leaves out a fork archived already, or one with a request filed in it', () => {
     expect(promoteOthers(bold, family, new Set(['coastal']), idle).map((c) => c.id)).toEqual(['bold-dark']);
     expect(promoteOthers(bold, family, none, (id) => id === 'bold-dark').map((c) => c.id)).toEqual(['coastal']);
+    expect(promoteOthers(bold, family, new Set(['coastal']), (id) => id === 'bold-dark')).toEqual([]);
   });
 });
 
