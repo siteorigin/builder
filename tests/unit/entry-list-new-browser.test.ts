@@ -35,7 +35,7 @@ const ENTRY = [
   // The editor's Import dialog, stood in for by a dialog of the same kind: what it reads is not this test's.
   'function Import() { const m = useStore((s) => s.modal); return m?.kind === "import" ? h(Modal, { title: "Import", opener: m.opener, onClose: () => useStore.setState({ modal: null }) }, h("button", null, "Choose a file…")) : null; }',
   'function Editor() {',
-  '  return h("div", { style: { display: "flex" } }, h("div", { id: "panel", style: { width: "280px" } }, h(PostsPanel)), h("div", { id: "writer", style: { flex: 1 } }, h(PostWriter, { hidden: false })), h(Import));',
+  '  return h("div", { style: { display: "flex" } }, h("div", { id: "panel", style: { width: "280px" } }, h(PostsPanel)), h("div", { id: "writer", style: { flex: 1 } }, h(PostWriter, { hidden: !!window.writerHidden })), h(Import));',
   '}',
   'window.mount = (state, collection, readOnly) => {',
   '  flushSync(() => useStore.setState({',
@@ -68,6 +68,8 @@ const ENTRY = [
   '  focused: () => { const a = document.activeElement; if (!a || a === document.body) return "body"; const where = a.closest("#panel") ? "sidebar" : a.closest("#writer") ? "main" : "elsewhere"; return `${where}: ${a.getAttribute("aria-label") ?? a.textContent?.trim() ?? a.className}`; },',
   '  waiting: () => typeof window.release === "function",',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  // The writer, and with it the main list, hidden (another workspace in the centre) or shown again.
+  '  writer: (shown) => { window.writerHidden = !shown; flushSync(() => window.reactRoot.render(h(Editor))); },',
   // The same project as a live session's collaborator sees it.
   "  guest: () => flushSync(() => useStore.setState({ remote: { phase: 'admitted', joinId: 'j', role: 'collaborator', projectName: 'Studio', participants: [] }, snapshot: { ...useStore.getState().snapshot, workspaceKey: remoteOpening('j') } })),",
   '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target } : null; },',
@@ -338,6 +340,42 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: Add the first event');
   });
 
+  // #5230: one empty state on screen, the main list's, with one primary action; Add fields leads where the collection
+  // has no fields yet, as its note asks.
+  it('keeps an empty collection’s explanation and actions to the main list, leading with Add fields where it has none', async () => {
+    const primaries = () => page.locator('.btn-primary').allInnerTexts();
+    const actions = (side: ReturnType<typeof main>, cls: string) => side.locator(`${cls} .btn`).allInnerTexts();
+    await mount('events');
+    expect((await sidebar().locator('.panel-body').innerText()).trim()).toBe('No events yet.');
+    expect(await sidebar().locator('.posts-empty').count()).toBe(0);
+    expect(await main().locator('.entry-list-empty').innerText()).toContain('Add the fields first');
+    expect((await actions(main(), '.entry-list-empty')).map((t) => t.trim())).toEqual(['Add fields', 'Add the first event', 'Import…']);
+    expect((await primaries()).map((t) => t.trim())).toEqual(['Add fields']);
+    // The first entry is still there to begin, with a title alone, and Escape gives focus back to it.
+    await main().getByRole('button', { name: 'Add the first event', exact: true }).click();
+    await expect.poll(focused).toBe('main: New event title');
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Add the first event');
+    // With no main list on screen, the sidebar's own empty state says it all, in the same order.
+    await so('writer', false);
+    expect((await actions(sidebar(), '.posts-empty')).map((t) => t.trim())).toEqual(['Add fields', 'Add the first event', 'Import…']);
+    expect((await primaries()).map((t) => t.trim())).toEqual(['Add fields']);
+    await so('writer', true);
+    // A collection with fields, or of articles, leads with its first entry, and offers no Add fields.
+    const empty = run(start, {
+      type: 'collection.create',
+      collectionId: 'notices',
+      name: 'Notices',
+      kind: 'editorial',
+      singularName: 'Notice',
+      route: '/notices/'
+    });
+    await mount('notices', null, empty);
+    expect((await sidebar().locator('.panel-body').innerText()).trim()).toBe('No notices yet.');
+    expect((await primaries()).map((t) => t.trim())).toEqual(['Add the first notice']);
+    expect(await page.getByRole('button', { name: 'Add fields' }).count()).toBe(0);
+  });
+
   it('says a new entry begun for another collection is still open, rather than making it one of this', async () => {
     await mount('posts');
     await main().getByRole('button', { name: 'New post', exact: true }).click();
@@ -405,7 +443,8 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     ).toBe(0);
   });
 
-  // #4205: the main list's empty state offers Import… wherever the sidebar's does, and nowhere else.
+  // #4205: the main list's empty state offers Import… wherever the sidebar's does, and nowhere else. While the main list
+  // shows, the sidebar's empty state is a quiet status (#5230): Import… is the list's alone.
   const imports = () => Promise.all([sidebar(), main()].map((side) => side.getByRole('button', { name: /^Import into .+…$/ }).count()));
 
   it('offers Import into an empty collection from the main list, opening Import for that collection', async () => {
@@ -421,7 +460,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
       ['events', 'Events']
     ]) {
       await mount(collection, null, empty);
-      expect(await imports()).toEqual([1, 1]);
+      expect(await imports()).toEqual([0, 1]);
       await main()
         .getByRole('button', { name: `Import into ${name}…`, exact: true })
         .click();
@@ -431,19 +470,26 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     // As the sidebar's: kept while the form is the main list's, gone while the sidebar's form is in its empty state's place.
     await main().getByRole('button', { name: 'Add the first event', exact: true }).click();
     await expect.poll(focused).toBe('main: New event title');
-    expect(await imports()).toEqual([1, 1]);
+    expect(await imports()).toEqual([0, 1]);
+    await page.keyboard.press('Escape');
+    // The sidebar's own empty state, while no main list shows: its form, begun there, stays the sidebar's once the
+    // list shows again, and takes its empty state's place, Import… with it, in both.
+    await so('writer', false);
+    expect(await imports()).toEqual([1, 0]);
     await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).click();
     await expect.poll(focused).toBe('sidebar: New event title');
+    await so('writer', true);
+    await main().locator('.entry-list-empty').waitFor();
     expect(await imports()).toEqual([0, 0]);
     // With the sidebar hidden, its form takes nothing's place: the main list, all there is, still offers it.
     await so('set', { leftTab: null });
     expect(await main().getByTestId('entry-list-import').count()).toBe(1);
     await so('set', { leftTab: 'posts' });
+    // Put away, the sidebar is quiet again, and focus goes on to the main list's first action.
+    await sidebar().getByLabel('New event title').focus();
     await page.keyboard.press('Escape');
-    await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).focus();
-    await page.keyboard.press('Escape');
-    await sidebar().getByTestId('posts-import-empty').waitFor();
-    expect(await imports()).toEqual([1, 1]);
+    await expect.poll(focused).toBe('main: Add fields');
+    expect(await imports()).toEqual([0, 1]);
   });
 
   it('gives focus back to Import when its dialog is closed, and on to the find once entries have come in', async () => {
@@ -485,7 +531,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     // Posts would still take an export's pages, but its entries are a source's, though the source is gone.
     const orphaned = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
     await mount('posts', null, orphaned);
-    expect(await imports()).toEqual([1, 1]);
+    expect(await imports()).toEqual([0, 1]);
     orphaned.collections.posts.settings.sourceId = 'src_gone';
     await mount('posts', null, orphaned);
     expect(await imports()).toEqual([0, 0]);
@@ -497,7 +543,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     expect(await imports()).toEqual([0, 0]);
     // A guest, in the same project.
     await mount('events');
-    expect(await imports()).toEqual([1, 1]);
+    expect(await imports()).toEqual([0, 1]);
     await so('guest');
     await expect.poll(imports).toEqual([0, 0]);
     await page.goto(`${SITE}/`);

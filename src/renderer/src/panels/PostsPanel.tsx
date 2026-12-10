@@ -75,7 +75,6 @@ import {
   type PostSummary,
   type PostStatus
 } from '../lib/posts';
-import { activeWorkspace } from '../lib/workspace';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
@@ -855,10 +854,10 @@ export function PostsPanel() {
   /** The sidebar's top level, the project's collections, rather than one collection's entries. */
   const atIndex = useStore((s) => s.contentIndex);
   /**
-   * The centre lists the shown collection's entries (EntryList, under the writer with no entry open): an empty one's
+   * The centre lists the shown collection's entries (EntryList, mounted in the writer's place): an empty one's
    * explanation and actions are its own there, and the sidebar keeps a quiet status, as with no collection (#5230).
    */
-  const centreLists = useStore((s) => activeWorkspace(s) === 'write' && !s.post && !s.contentIndex);
+  const centreLists = useStore((s) => !!s.snapshot && s.entryListShown === s.snapshot.workspaceKey);
   const [query, setQuery] = useState('');
   const [sort, setSortState] = useState<PostSort>(lastSort);
   const [fullTitles, setFullTitlesState] = useState(lastFullTitles);

@@ -3405,6 +3405,7 @@ export async function closeOpenEntry() {
     '.posts-panel [role="option"][tabindex="0"]',
     '.posts-panel .posts-none .btn',
     '.posts-panel .posts-empty .btn',
+    '.post-writer .entry-list-empty .btn:not(:disabled)',
     '.posts-panel .posts-back'
   ]);
 }

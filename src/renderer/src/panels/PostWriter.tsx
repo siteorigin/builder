@@ -492,8 +492,9 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   useEffect(() => {
     if (terms && terms !== termsFor) setTerms(null);
   }, [terms, termsFor]);
-  // After creating the first collection from the centre chooser, hand focus to the sidebar's first-entry action once
-  // the new collection renders, if focus dropped to body and we are still in the same opening and workspace.
+  // After creating the first collection from the centre chooser, hand focus to its first action once the new collection
+  // renders (the main list's, which owns an empty collection's actions, else the sidebar's), if focus dropped to body
+  // and we are still in the same opening and workspace.
   const [handoff, setHandoff] = useState<{ workspaceKey: string | undefined; seq: number } | null>(null);
   useEffect(() => {
     if (!handoff) return;
@@ -505,6 +506,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
     setHandoff(null);
     if (getState().leftTab !== 'posts' || document.activeElement !== document.body) return;
     const target =
+      document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn-primary:not(:disabled)') ??
       document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
       document.querySelector<HTMLElement>('.posts-panel .posts-head-add');
     target?.focus();

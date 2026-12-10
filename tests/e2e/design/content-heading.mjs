@@ -101,8 +101,9 @@ try {
   // The blog, renamed before its first entry: Journal, whose entries are essays. The only collection, so the head is a
   // heading rather than a menu.
   await apply([{ type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }], 'Start the journal');
-  await panel.locator('.posts-empty').waitFor({ timeout: 15000 });
-  await shot('renamed-empty', '.posts-panel .posts-empty');
+  // Its empty state is the main list's: the sidebar keeps a quiet status meanwhile (#5230).
+  await win.locator('.post-writer .entry-list-empty').waitFor({ timeout: 15000 });
+  await shot('renamed-empty', '.post-writer .entry-list-empty');
   // Its composer: with nothing to open yet, the chip points to the first essay.
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
