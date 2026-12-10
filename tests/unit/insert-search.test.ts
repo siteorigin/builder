@@ -207,7 +207,10 @@ describe('finding a category’s sections in Insert (#5303)', () => {
       const shop = results.filter((it) => it.categoryId === 'commerce');
       expect(shop.length, q).toBeGreaterThan(4);
       // Every Shop section first, so Enter adds one of them.
-      expect(results.slice(0, shop.length).map((it) => it.categoryId), q).toEqual(shop.map(() => 'commerce'));
+      expect(
+        results.slice(0, shop.length).map((it) => it.categoryId),
+        q
+      ).toEqual(shop.map(() => 'commerce'));
     }
     const names = found('shop').map((it) => it.name);
     expect(names).toEqual(expect.arrayContaining(['Product grid', 'Product card', 'Collection grid', 'Product search', 'Product details']));

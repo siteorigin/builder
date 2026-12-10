@@ -557,7 +557,9 @@ describe('what each Add button offers', () => {
   it('offers a Shop section first for "shop", ahead of the sections that only mention a shop (#5303)', () => {
     const found = searchItems(quickItems(page().state, 'section'), 'shop');
     expect(found[0].spec.componentId).toMatch(/^shop\./);
-    expect(found.map((it) => it.name).indexOf('Map')).toBeGreaterThan(found.findLastIndex((it) => it.spec.componentId?.startsWith('shop.')));
+    expect(found.map((it) => it.name).indexOf('Map')).toBeGreaterThan(
+      found.findLastIndex((it) => it.spec.componentId?.startsWith('shop.'))
+    );
   });
 
   it('inside a container: the basic elements, the theme’s blocks, then the project’s inner components', () => {

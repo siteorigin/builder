@@ -329,11 +329,7 @@ const weight = (it: Searched, word: string) =>
  * another word ("workshop"). Ties keep the panel's own order. Nothing for an empty query.
  * `shown` is the name an item shows (a section in Variants adds its option's name); its own name ranks it too.
  */
-export function searchItems<T extends Searched>(
-  items: T[],
-  q: string,
-  shown: (it: T) => string = (it) => it.name
-): T[] {
+export function searchItems<T extends Searched>(items: T[], q: string, shown: (it: T) => string = (it) => it.name): T[] {
   const query = q.toLowerCase().trim();
   if (!query) return [];
   const words = query.split(/\s+/).filter(Boolean);
