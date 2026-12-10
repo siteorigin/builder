@@ -8,8 +8,12 @@ import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
 
-/** Whether a transform scales, rotates or skews: one that only moves a box keeps its padding where it is drawn. */
+/**
+ * Whether a transform or zoom scales, rotates or skews: one that only moves a box keeps its padding where it is drawn. A
+ * zoom draws the box at another size than its CSS pixels, as a scale does.
+ */
 function distorts(s) {
+  if (s.zoom && s.zoom !== '1' && s.zoom !== 'normal') return true;
   if (s.scale && s.scale !== 'none' && s.scale.split(/\s+/).some((v) => Math.abs(Number.parseFloat(v) - 1) > 1e-3)) return true;
   if (s.rotate && s.rotate !== 'none' && Number.parseFloat(s.rotate.trim().split(/\s+/).pop()) !== 0) return true;
   if (!s.transform || s.transform === 'none') return false;
@@ -17,6 +21,15 @@ function distorts(s) {
   if (!m) return true;
   const [a, b, c, d] = m[1].split(',').map(Number);
   return Math.abs(a - 1) > 1e-3 || Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3 || Math.abs(d - 1) > 1e-3;
+}
+
+/**
+ * Whether a box is drawn at its CSS pixels: neither it nor anything holding it up to the document scales, rotates, skews
+ * or zooms it. Elsewhere its drawn box and the lengths its styles give (tracks, gaps, padding) are in different units.
+ */
+function drawnAsLaidOut(el, s = getComputedStyle(el)) {
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (distorts(e === el ? s : getComputedStyle(e))) return false;
+  return true;
 }
 
 /** The elements a page lays out inline that still take a width and height of their own: a picture, a video and the like. */
@@ -32,7 +45,7 @@ export function spacingOf(el, sized = false) {
   const s = getComputedStyle(el);
   const inline = s.display === 'inline' && !(sized && REPLACED.has(el.tagName));
   if (s.display === 'contents' || inline || s.display === 'none' || s.writingMode !== 'horizontal-tb') return null;
-  for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (distorts(e === el ? s : getComputedStyle(e))) return null;
+  if (!drawnAsLaidOut(el, s)) return null;
   const n = (v) => {
     const x = Number.parseFloat(v);
     return Number.isFinite(x) ? x : 0;
@@ -628,7 +641,9 @@ function gridCell(el, s, box, parent, ps) {
 /**
  * The parts of the selected placement a split handle names (bridge.handleParts), each where it first shows: its box,
  * which way its text runs, and, for a grid, its columns (in track order, as gridCell gives a grid item's). The editor
- * draws a divider between two of them from these, and snaps it to the grid's lines.
+ * draws a divider between two of them from these, and snaps it to the grid's lines. None at all where a part is scaled,
+ * rotated, skewed or zoomed, by itself or what holds it (a scroll motion's scale kept running in code): its box is drawn
+ * at another size than its tracks and gaps, so no divider could stand on its lines.
  */
 export function handlePartsReport(desc, ids) {
   const out = {};
@@ -638,6 +653,7 @@ export function handlePartsReport(desc, ids) {
     if (!el) continue;
     const box = rectOf(el);
     const s = getComputedStyle(el);
+    if (!drawnAsLaidOut(el, s)) return {};
     const part = { box, rtl: s.direction === 'rtl' };
     const grid = isGrid(s.display);
     if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
