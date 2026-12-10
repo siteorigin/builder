@@ -456,9 +456,10 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
   const name = node.name?.trim() || (typeof node.label === 'string' && node.label.trim() ? `“${node.label.trim()}”` : 'the button');
   // The change last sent, until it is answered: going back to the link waits for it, so an action given as the author
   // left its field (the text to copy, saved on blur) is cleared rather than kept.
-  const sending = useRef<Promise<unknown> | null>(null);
-  // Planned from the project as it is when the author acts, against that revision: refused if the button has gone.
-  const send = (next: ButtonClickAction | null, words: string) => {
+  const sending = useRef<{ done: Promise<unknown>; value: ButtonClickAction | null } | null>(null);
+  // Planned from the project as it is when the author acts, against that revision: refused if the button has gone. A
+  // clear sent after waiting clears only an action the author knew of (`known`), never one given meanwhile elsewhere.
+  const send = (next: ButtonClickAction | null, words: string, known?: readonly string[]) => {
     const snap = getState().snapshot;
     let live: GraphNode | undefined;
     try {
@@ -467,6 +468,7 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
       live = undefined;
     }
     if (!snap || live?.kind !== 'link' || (!next && !live.clickAction)) return;
+    if (!next && known && !known.includes(JSON.stringify(live.clickAction))) return;
     const ops: EditOperation[] = [];
     if (next) {
       // One click does one thing: it goes nowhere and changes no UI state while it copies or calls.
@@ -475,9 +477,12 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
       if (live.stateAction !== undefined) ops.push({ type: 'node.setStateAction', owner, nodeId: node.id, action: null });
     }
     ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'clickAction', value: next });
-    const sent = applyOps(ops, words, undefined, snap.revision).finally(() => {
-      if (sending.current === sent) sending.current = null;
-    });
+    const sent = {
+      value: next,
+      done: applyOps(ops, words, undefined, snap.revision).finally(() => {
+        if (sending.current === sent) sending.current = null;
+      })
+    };
     sending.current = sent;
   };
   return (
@@ -502,8 +507,10 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
             if (next === 'link') {
               setChosen(null);
               const waiting = sending.current;
-              if (waiting) void waiting.then(() => send(null, `Make ${name} go to its link`));
-              else if (action) send(null, `Make ${name} go to its link`);
+              if (waiting) {
+                const known = [action, waiting.value].filter((a) => !!a).map((a) => JSON.stringify(a));
+                void waiting.done.then(() => send(null, `Make ${name} go to its link`, known));
+              } else if (action) send(null, `Make ${name} go to its link`);
             } else setChosen(next === action?.kind ? null : next);
           }}
         >

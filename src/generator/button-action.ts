@@ -55,7 +55,8 @@ export function buttonActionSvelte(instrument = false): string {
 	import { visitorText, visitorTextLang } from './visitor-text.js';
 
 	let { action = null, appearance = '', children, ...rest } = $props();
-	// The words in the page's language, read as each status is said, and the language to mark them with.
+	// The words in the page's language, read as each status is said, and the language to mark them with (the editor's
+	// own words, said without a key, are English).
 	const text = visitorText();
 	const textLang = visitorTextLang();
 	let status = $state('');
@@ -97,7 +98,7 @@ export function buttonActionSvelte(instrument = false): string {
 			}
 			writing.then(
 				() => mine === turn && say('actionCopied'),
-				() => mine === turn && ${copyFailed}
+				() => mine === turn && (${copyFailed})
 			);
 		} else if (action?.kind === 'api' && typeof action.route === 'string') {
 			busy = true;
@@ -132,7 +133,7 @@ export function buttonActionSvelte(instrument = false): string {
 	});
 </script>
 
-<SoLink link={null} {appearance} so_control aria-busy={busy || undefined} onclick={run} {...rest}>{@render children?.()}</SoLink><span class="so-action-status" role="status" lang={said ? textLang(said) : undefined}>{status}</span>
+<SoLink link={null} {appearance} so_control aria-busy={busy || undefined} onclick={run} {...rest}>{@render children?.()}</SoLink><span class="so-action-status" role="status" lang={said ? textLang(said) : status ? 'en' : undefined}>{status}</span>
 
 <style>
 	/* Out of the page's flow, so it takes no room beside the button, and shown at the foot of the window while it speaks. */

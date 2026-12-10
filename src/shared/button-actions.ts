@@ -13,12 +13,13 @@ export const MAX_COPY_TEXT = 2000;
 
 /**
  * A route a button can call: a path of the site's own under /api/, of plain parts (letters, digits and `._~-`, never
- * `.` or `..`), with no parameter, query or fragment, as a form's project endpoint is (form-contract's
- * projectEndpointPath). A trailing slash is kept, as SvelteKit's trailingSlash setting may want it.
+ * `.` or `..`), with no parameter, query or fragment, and no slash at its end: the address an endpoint answers at
+ * (shared/endpoints.ts endpointRoute), where SvelteKit would send `/api/status/` on to `/api/status`, a redirect the
+ * button's call refuses.
  */
 export function apiActionRoute(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 400) return undefined;
-  return /^\/api(?:\/[A-Za-z0-9._~-]+)+\/?$/.test(value) && !value.split('/').some((part) => part === '.' || part === '..')
+  return /^\/api(?:\/[A-Za-z0-9._~-]+)+$/.test(value) && !value.split('/').some((part) => part === '.' || part === '..')
     ? value
     : undefined;
 }
@@ -37,7 +38,7 @@ export function clickActionProblem(action: unknown): string | null {
   if (a.kind === 'api') {
     if (keys.some((k) => k !== 'kind' && k !== 'route')) return 'has an API action with something other than its route.';
     if (!apiActionRoute(a.route))
-      return 'calls an address that is not one of the site’s own API endpoints: a path under /api/ with no parameters, such as /api/status.';
+      return 'calls an address that is not one of the site’s own API endpoints: a path under /api/ with no parameters and no slash at its end, such as /api/status.';
     return null;
   }
   return 'has a click action that is neither copying text nor calling an API endpoint.';

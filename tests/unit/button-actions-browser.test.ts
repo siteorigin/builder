@@ -60,8 +60,6 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
     calls: string[];
     /** How the next call to /api/stock is answered: `moved` sends it on to /sign-in, which answers 200. */
     answer: { status: number; hold?: Promise<void>; moved?: boolean };
-    /** The requests that reached /sign-in. */
-    signIns: number[];
   }
 
   /**
@@ -73,14 +71,17 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
     const problems: string[] = [];
     const calls: string[] = [];
     const answer: Opened['answer'] = { status: 200 };
-    const signIns: number[] = [];
     page.on('console', (m) => {
       if ((m.type() === 'warning' || m.type() === 'error') && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
     });
     page.on('pageerror', (e) => problems.push(e.message));
-    // The clipboard, as the browser gives it to a page: what is written is kept, or refused when the test says so.
+    // The clipboard, as the browser gives it to a page: what is written is kept, or refused when the test says so. And
+    // how each call asks to be redirected, which the routes below never see (a route sees only a chain's first request).
     await page.addInitScript(`
       window.copied = [];
+      window.redirects = [];
+      const fetched = window.fetch;
+      window.fetch = (input, init) => (window.redirects.push(init && init.redirect), fetched(input, init));
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => window.refuseClipboard ? Promise.reject(new DOMException('Denied', 'NotAllowedError')) : (window.copied.push(t), Promise.resolve()) } });
     `);
     const site = `<!doctype html><html lang="en" class="so-js"><head></head><body><div id="app">${variant === 'clean' ? ssr : ''}</div></body></html>`;
@@ -93,10 +94,7 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
         if (answer.moved) return route.fulfill({ status: 302, headers: { location: '/sign-in' }, body: '' });
         return route.fulfill({ status: answer.status, contentType: 'application/json', body: '{"inStock":true}' });
       }
-      if (url.pathname === '/sign-in') {
-        signIns.push(1);
-        return route.fulfill({ contentType: 'text/html', body: '<p>Sign in</p>' });
-      }
+      if (url.pathname === '/sign-in') return route.fulfill({ contentType: 'text/html', body: '<p>Sign in</p>' });
       if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
       if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
@@ -122,7 +120,7 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
       await frame.waitForFunction('window.__siteoriginBridge === true && document.documentElement.hasAttribute("data-so-editing")');
     }
-    return { page, site: frame, problems, calls, answer, signIns };
+    return { page, site: frame, problems, calls, answer };
   }
 
   /** The editor switching the preview between Edit and Preview: `canvas` for the canvas's own frame. */
@@ -179,13 +177,13 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       await stock.click();
       await expect.poll(async () => (await statuses(site))[1]).toBe('Something went wrong. Please try again.');
       expect(calls).toEqual(['GET', 'GET']);
-      // Sent on elsewhere (a sign-in page, say) is not an answer: it fails, and the other address is never asked.
+      // Sent on elsewhere (a sign-in page, say) is not an answer: every call refuses a redirect, so it fails.
       answer.status = 200;
       answer.moved = true;
       await stock.click();
       await expect.poll(() => calls.length).toBe(3);
       await expect.poll(async () => (await statuses(site))[1]).toBe('Something went wrong. Please try again.');
-      expect(opened.signIns).toEqual([]);
+      expect(await site.evaluate('window.redirects')).toEqual(['error', 'error', 'error']);
       // One message at a time: another button's takes its place.
       await site.getByRole('button', { name: 'Copy the code' }).click();
       await expect.poll(async () => (await statuses(site)).filter(Boolean)).toEqual(['Copied to the clipboard.']);
@@ -241,6 +239,10 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       await site.getByRole('button', { name: 'Copy the code' }).click();
       await expect.poll(() => site.evaluate('window.copied')).toEqual(['SAVE10\n']);
       await expect.poll(async () => (await statuses(site))[0]).toBe('Copied to the clipboard.');
+      // Refused, it says so as it would to a visitor, not as the editor's own frame does.
+      await site.evaluate('window.refuseClipboard = true');
+      await site.getByRole('button', { name: 'Copy the code' }).click();
+      await expect.poll(async () => (await statuses(site))[0]).toBe('Couldn’t copy to the clipboard.');
     } finally {
       await page.close();
     }

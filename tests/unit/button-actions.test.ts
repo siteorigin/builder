@@ -71,7 +71,9 @@ describe('click action shape', () => {
   it('takes text to copy and a route of the site’s own API, and nothing else', () => {
     expect(clickActionProblem({ kind: 'copy', text: '  SAVE10\n' })).toBeNull();
     expect(clickActionProblem({ kind: 'api', route: '/api/status' })).toBeNull();
-    expect(clickActionProblem({ kind: 'api', route: '/api/v1/ping/' })).toBeNull();
+    expect(clickActionProblem({ kind: 'api', route: '/api/v1/ping' })).toBeNull();
+    // Where an endpoint answers: SvelteKit sends a trailing slash on, a redirect the call refuses.
+    expect(clickActionProblem({ kind: 'api', route: '/api/v1/ping/' })).toMatch(/no slash at its end/);
     expect(clickActionProblem({ kind: 'copy', text: '   ' })).toMatch(/copies no text/);
     expect(clickActionProblem({ kind: 'copy', text: 'x'.repeat(2001) })).toMatch(/more than 2000/);
     expect(clickActionProblem({ kind: 'copy', text: 'a', extra: 1 })).not.toBeNull();
