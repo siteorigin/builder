@@ -526,7 +526,8 @@ describe('an address’s signature', () => {
     const many = `https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}&X-Amz-Signature=s&X-Amz-Credential=c`;
     expect(unsignedUrl(many)).toBe(`https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}`);
     // Two addresses written with different separators stay two.
-    expect(unsignedUrl(`${inner}&#x026;w=640`)).not.toBe(unsignedUrl(`${inner}&amp;w=640`));
+    expect(unsignedUrl(`${inner}&#x026;w=640`)).toBe(`${unsignedUrl(inner)}&#x026;w=640`);
+    expect(unsignedUrl(`${inner}&amp;w=640`)).toBe(`${unsignedUrl(inner)}&amp;w=640`);
     // Deep but unsigned, within what is read, stays as given.
     expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 8))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
