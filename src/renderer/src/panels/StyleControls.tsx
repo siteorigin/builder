@@ -1534,8 +1534,8 @@ export function StyleControls({
           ) : (
             <Control
               // A Position side's drag is called off, preview and all, by the box being set to another position
-              // meanwhile (Normal, under which a moving picture's box sets its offsets to auto).
-              scrubSource={cell ? JSON.stringify(own.position ?? shownUnder('position') ?? null) : undefined}
+              // meanwhile at any size the edit reaches (Normal, under which a moving picture's box sets its offsets to auto).
+              scrubSource={cell ? JSON.stringify([own.position ?? shownUnder('position') ?? null, reached('position')]) : undefined}
               def={p}
               label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
               value={value}

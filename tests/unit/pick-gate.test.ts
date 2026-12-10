@@ -362,19 +362,21 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     await answer(p);
   });
 
-  it('sends a kept step in the order it was taken, ahead of a step held on another lane after it', async () => {
+  it('sends a kept step in the order it was taken: after a step held on another lane before it, ahead of one held after it', async () => {
     vi.useFakeTimers();
     const p = project();
     void sendInLane('style:c:top', p.save('typed'));
-    void sendInLane('style:c:top', p.save('dragged'), LANE_PACE, true);
     void sendInLane('style:c:left', p.save('left 1'));
     void sendInLane('style:c:left', p.save('left 2'));
-    // The Reset sends only what was held before the drag and the drag: the step on the other lane was taken after it.
+    void sendInLane('style:c:top', p.save('dragged'), LANE_PACE, true);
+    void sendInLane('style:c:width', p.save('width 1'));
+    void sendInLane('style:c:width', p.save('width 2'));
+    // The Reset sends what was held before the drag, then the drag; the step held after it waits.
     void sendInLane('style:c:top', p.save('reset'));
-    expect(p.sent).toEqual(['typed', 'left 1', 'dragged']);
+    expect(p.sent).toEqual(['typed', 'left 1', 'width 1', 'left 2', 'dragged']);
     // An edit made now sends what is held, in the order it was taken.
     void p.save('edit', true)();
-    expect(p.sent).toEqual(['typed', 'left 1', 'dragged', 'left 2', 'reset', 'edit']);
+    expect(p.sent).toEqual(['typed', 'left 1', 'width 1', 'left 2', 'dragged', 'width 2', 'reset', 'edit']);
     while (p.waiting().length) await answer(p);
   });
 
