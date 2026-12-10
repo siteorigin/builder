@@ -22,8 +22,13 @@ export interface ScrubOptions {
   onMove: (text: string) => void;
   /** Let go at a value other than where it started (the text), or called off (null): put back what is saved. */
   onEnd: (text: string | null) => void;
-  /** What the field holds: a value arriving from elsewhere (an undo) mid-drag calls the drag off. */
+  /** What the field holds: a value arriving from elsewhere (an undo) calls a press or a drag off. */
   source: string;
+  /**
+   * The field shows the drag through `source` itself (a transform axis): once the drag is under way, its owner calls it
+   * off when a value arrives from elsewhere, and only a press not yet moved is called off by `source` changing.
+   */
+  showsDrag?: boolean;
 }
 
 interface Gesture {
@@ -74,9 +79,11 @@ export function useScrub(opts: ScrubOptions) {
   finishRef.current = finish;
 
   useEffect(() => () => finishRef.current(false), []);
-  // A value from elsewhere arriving mid-drag: the drag is not saved over it.
+  // A value from elsewhere arriving (another size or state chosen, an undo): a press or a drag started from the value
+  // before is never saved over it.
   useEffect(() => {
-    if (gesture.current?.started) finishRef.current(false);
+    const g = gesture.current;
+    if (g && (!g.started || !latest.current.showsDrag)) finishRef.current(false);
   }, [opts.source]);
 
   const begin = (e: ReactPointerEvent<HTMLElement>, input: HTMLInputElement, from: HTMLElement) => {
@@ -98,25 +105,13 @@ export function useScrub(opts: ScrubOptions) {
       frame: 0,
       stop: () => {}
     };
-    const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      if (!g.started) {
-        if (Math.abs(ev.clientX - g.x) < SCRUB_THRESHOLD) return;
-        g.started = true;
-        g.x = ev.clientX;
-        try {
-          from.setPointerCapture(pointerId);
-        } catch {
-          // A pointer already gone: its release still ends the drag.
-        }
-        document.body.classList.add(SCRUBBING_CLASS);
-        return;
-      }
-      ev.preventDefault();
+    // The pointer's movement since the last event, at the step the keys held give it. Back where it started, the value
+    // is the one it started at, however the steps round.
+    const follow = (ev: PointerEvent) => {
       const factor = scrubFactor(spec, ev);
       g.raw += ((ev.clientX - g.x) / SCRUB_PX) * spec.step * factor;
       g.x = ev.clientX;
-      const n = scrubValue(spec, g.raw, factor, g.last);
+      const n = Math.abs(g.raw - spec.seed) < 1e-9 ? spec.seed : scrubValue(spec, g.raw, factor, g.last);
       if (n === null || n === g.last) return;
       g.last = n;
       if (g.frame) return;
@@ -125,9 +120,33 @@ export function useScrub(opts: ScrubOptions) {
         if (gesture.current === g) latest.current.onMove(scrubText(spec, g.last));
       });
     };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!g.started) {
+        const by = ev.clientX - g.x;
+        if (Math.abs(by) < SCRUB_THRESHOLD) return;
+        g.started = true;
+        // Moved on from the threshold: a quick flick past it keeps the rest of its movement.
+        g.x += Math.sign(by) * SCRUB_THRESHOLD;
+        try {
+          from.setPointerCapture(pointerId);
+        } catch {
+          // A pointer already gone: its release still ends the drag.
+        }
+        document.body.classList.add(SCRUBBING_CLASS);
+        // The drag begins from the value it starts at, at once: its owner holds it from here (a transform axis takes the
+        // project as it is now), and a value arriving from elsewhere after this calls it off.
+        latest.current.onMove(scrubText(spec, spec.seed));
+        if (gesture.current !== g) return;
+      }
+      ev.preventDefault();
+      follow(ev);
+    };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const click = !g.started;
+      // Movement told only with the release counts.
+      if (!click) follow(ev);
       finishRef.current(true);
       if (click) {
         if (input.isConnected) {
@@ -145,7 +164,8 @@ export function useScrub(opts: ScrubOptions) {
       setTimeout(() => window.removeEventListener('click', swallow, true));
     };
     const cancel = (ev: PointerEvent) => ev.pointerId === pointerId && finishRef.current(false);
-    const lost = () => finishRef.current(false);
+    // Only this drag's pointer: another finger's capture ending is not this drag's.
+    const lost = (ev: PointerEvent) => ev.pointerId === pointerId && finishRef.current(false);
     const away = () => finishRef.current(false);
     const unescape = onEditorEscape(() => {
       const took = g.started;

@@ -431,6 +431,7 @@ describe('style preview: the box’s layout, spacing, size and resting transform
     const placed = setOwn(state, owner, 'box', 'position', 'relative');
     for (const [property, value] of [
       ['top', '12px'],
+      ['right', '2rem'],
       ['left', '-4%'],
       ['bottom', 'auto']
     ] as const) {
@@ -444,9 +445,13 @@ describe('style preview: the box’s layout, spacing, size and resting transform
         written.map(([k, v]) => [k, v]),
         property
       ).toEqual(show!.decls);
+      expect(
+        written.every(([, , important]) => important === show!.important),
+        property
+      ).toBe(true);
     }
-    // A box at Normal position set here may be positioned with its offsets set to auto (a moving picture): left to the save.
-    expect(own(setOwn(state, owner, 'box', 'position', 'static'), 'top', '12px')).toBeNull();
+    // At Normal, with no moving picture, an offset is written as it is, and shows as it is (CSS leaves it idle).
+    expect(own(setOwn(state, owner, 'box', 'position', 'static'), 'top', '12px')).not.toBeNull();
   });
 
   it('waits for the save where the stylesheet writes more, or another of the same styles could win', () => {

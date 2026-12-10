@@ -120,7 +120,10 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
   const previews = () => page.evaluate<[string, unknown][]>('window.previews');
   const ends = () => page.evaluate<string[]>('window.ends');
   const field = (prop: string) => page.locator(`[data-prop="${prop}"] input`).first();
-  const focused = (el: Locator) => el.evaluate('(e) => document.activeElement === e');
+  /** Whether focus is on `el`: the element focused carries its accessible name. */
+  const focused = async (el: Locator) =>
+    (await page.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('aria-label')")) ===
+    (await el.getAttribute('aria-label'));
   const scrubbing = () => page.evaluate<boolean>("document.body.classList.contains('is-scrubbing')");
   /** Pressed on `el`, moved past the threshold, then `by` pixels more in steps, with `keys` held. Not let go. */
   const press = async (el: Locator, by: number, keys: string[] = []) => {
@@ -251,6 +254,7 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
     const letGo = await press(opacity, 10);
     await page.evaluate("window.setFromElsewhere('opacity', 0.2)");
     await expect.poll(() => opacity.inputValue()).toBe('0.2');
+    expect(await scrubbing()).toBe(false);
     await letGo();
     expect(await sets()).toEqual([]);
     expect(await ends()).toEqual(['opacity']);

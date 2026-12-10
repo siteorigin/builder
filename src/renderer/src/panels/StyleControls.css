@@ -2710,8 +2710,10 @@
 
 /* A numeric field, or its row's name, dragged sideways (#5204): the pointer says so wherever it goes, and nothing on
    the way is selected. */
-body.is-scrubbing,
-body.is-scrubbing * {
-  cursor: ew-resize !important;
-  user-select: none !important;
+@layer components {
+  body.is-scrubbing,
+  body.is-scrubbing * {
+    cursor: ew-resize !important;
+    user-select: none !important;
+  }
 }

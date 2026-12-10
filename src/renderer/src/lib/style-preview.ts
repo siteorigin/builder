@@ -424,11 +424,11 @@ export function stylePreview(p: StylePick): StyleShow | null {
     const at = parseStyleScopeKey(key);
     if (!at || !props || typeof props !== 'object') continue;
     if (p.property === 'layout' && Object.hasOwn(props, 'hidden')) return null;
-    // An offset under Normal position set here waits: a box at Normal that carries a moving picture is positioned with
-    // its offsets set to auto (the generator's movingNormal), which a shown offset would cover.
-    if (isInsetSide(p.property) && props.position === 'static') return null;
     const active = at.scope === 'base' || at.scope === p.size || isContainerScope(at.scope);
     if (!active) continue;
+    // An offset of a box with a moving picture set to Normal here waits: where the picture moves, the stylesheet may
+    // position it with its offsets set to auto (the generator's movingNormal), which a shown offset would cover.
+    if (isInsetSide(p.property) && !at.state && props.position === 'static' && t.frame() === 'box') return null;
     for (const [k, v] of Object.entries(props)) {
       if (!at.state && at.scope === p.scope && k === p.property) continue;
       // All sizes' value of this style, or of the whole border or radius it is a side or corner of, is written before a

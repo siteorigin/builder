@@ -2006,8 +2006,8 @@ function Control({
   describedBy?: string;
   /** `ownStep`: a step of its own in History (a numeric field dragged and let go). */
   onSet: (v: StyleValue | null, expectedRevision?: number, opts?: { ownStep?: boolean }) => unknown;
-  /** A colour picked, before its save is sent (see StyleControls). */
-  onPreview?: (v: StyleValue) => void;
+  /** A colour picked, or a number dragged, before its save is sent (see StyleControls); null takes it off. */
+  onPreview?: (v: StyleValue | null) => void;
   /** An option of the list pointed at before it is chosen, null when none is (see StyleControls). */
   onPoint?: (v: StyleValue | null) => void;
   /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
@@ -2111,6 +2111,8 @@ function Control({
   useEffect(() => setScrubbed(null), [here]);
   const scrubs = def.kind === 'number' ? 'number' : isInsetSide(def.id) ? 'inset' : def.kind === 'length' ? 'length' : null;
   const scrubValueOf = (text: string): StyleValue => (scrubs === 'number' ? Number(text) : text);
+  // Where the drag's preview shows: taken off there, though the control has since moved to a state that shows none.
+  const scrubShownBy = useRef<((v: StyleValue | null) => void) | undefined>(undefined);
   const scrub = useScrub({
     source: here,
     read: (text) => {
@@ -2122,23 +2124,28 @@ function Control({
     },
     onMove: (text) => {
       setScrubbed(text);
-      onPreview?.(scrubValueOf(text));
+      scrubShownBy.current ??= onPreview;
+      scrubShownBy.current?.(scrubValueOf(text));
     },
     onEnd: (text) => {
+      const shownBy = scrubShownBy.current;
+      scrubShownBy.current = undefined;
       if (text === null) {
         setScrubbed(null);
-        onPreview?.(null);
+        shownBy?.(null);
         return;
       }
       setScrubbed(text);
       // One save, as a step of its own: Undo takes the whole drag back, and nothing typed before it.
       const result = onSet(scrubValueOf(text), undefined, { ownStep: true });
-      // Refused: the field and the page show what is saved. A save hands the preview over to itself.
+      // Once it is answered the field shows what is saved: the drag's value, or, refused, what was there. A save hands
+      // the preview over to itself; a refused one takes it off.
+      const done = () => requestAnimationFrame(() => setScrubbed((at) => (at === text ? null : at)));
       const off = () => {
-        setScrubbed((at) => (at === text ? null : at));
-        onPreview?.(null);
+        done();
+        shownBy?.(null);
       };
-      void Promise.resolve(result).then((r) => (r === null || r === false ? off() : undefined), off);
+      void Promise.resolve(result).then((r) => (r === null || r === false ? off() : done()), off);
     }
   });
   const scrubShown = scrubbed ?? (set ? String(value) : '');

@@ -442,9 +442,10 @@ function AxisField({
   const reading = sliderReading(read, grammar);
   const range = reading ? (SLIDER[grammar][reading.unit] ?? null) : null;
   // The text, or the axis's name, dragged sideways (#5204): the same drag as the slider's, reaching past its ends. A
-  // stack arriving from elsewhere ends it as it ends the slider's (TransformControl).
+  // stack arriving from elsewhere ends it as it ends the slider's (TransformControl), or a press not yet moved.
   const scrub = useScrub({
-    source: '',
+    source: value,
+    showsDrag: true,
     read: (text) => axisScrub(text === '' && blank !== undefined ? NEUTRAL[grammar] : text, grammar),
     onMove: onDrag,
     onEnd: (text) => {

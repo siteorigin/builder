@@ -5,7 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { STYLE_PROP_MAP } from '@shared/styles';
 import { axisScrub, lengthScrub, numberScrub, scrubFactor, scrubText, scrubValue, type ScrubSpec } from '../../src/renderer/src/lib/scrub';
-import { styleKey } from '../../src/renderer/src/panels/inspector/styling';
+
+// Read by path: the module pulls the renderer's store in, which is typed for the browser.
+const STYLING_PATH = '../../src/renderer/src/panels/inspector/styling';
 
 const def = (id: string) => STYLE_PROP_MAP[id];
 
@@ -107,7 +109,10 @@ describe('axisScrub', () => {
 });
 
 describe('styleKey', () => {
-  it('joins a change to the one before it, except a drag’s, which is a step of its own', () => {
+  it('joins a change to the one before it, except a drag’s, which is a step of its own', async () => {
+    const { styleKey } = (await import(STYLING_PATH)) as {
+      styleKey: (property: string, key: string, value?: unknown, opts?: { ownStep?: boolean }) => string | undefined;
+    };
     expect(styleKey('opacity', 'k', 0.5)).toBe('k');
     expect(styleKey('opacity', 'k', 0.5, { ownStep: true })).toBeUndefined();
   });
