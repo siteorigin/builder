@@ -36,6 +36,9 @@ const ENTRY = [
   '    flushSync(() => root.render(h(Host)));',
   '  },',
   '  modal: () => useStore.getState().modal,',
+  '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
+  // A record the import added, reaching this window as the next snapshot brings it.
+  '  addAsset: (a) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1, state: { ...s.snapshot.state, assets: { ...s.snapshot.state.assets, assets: { ...s.snapshot.state.assets.assets, [a.id]: a } } } } })),',
   '  paste: (types) => {',
   '    const data = new DataTransfer();',
   '    for (const [type, value] of Object.entries(types)) data.setData(type, value);',
@@ -45,10 +48,19 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** Every call to main answers nothing but an edit, recorded in `window.applied` and answered as applied. */
+/**
+ * Every call to main answers nothing but an edit, recorded in `window.applied` and answered as applied, and a picture's
+ * download and import (#5389): `window.serve` says how each address downloads ('ok', a problem's words, or 'hang' until
+ * released), and an imported file becomes a library record this window then has, as the next snapshot brings it.
+ */
 const BRIDGE = `
   window.applied = [];
   window.revisions = [];
+  window.serve = {};
+  window.downloads = [];
+  window.released = [];
+  window.imported = [];
+  const hanging = new Map();
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -56,6 +68,27 @@ const BRIDGE = `
         window.applied.push(args[0].operations);
         window.revisions.push(args[0].expectedRevision);
         return Promise.resolve({ ok: true, revision: 2, entryId: 'e1', results: args[0].operations.map((op) => ({ nodeId: op.newNodeId })) });
+      }
+      if (path === 'project.downloadImages') {
+        const [batch, urls] = args;
+        window.downloads.push(urls);
+        const answer = () => urls.map((url, i) => (window.serve[url] ?? 'ok') === 'ok' ? { url, path: '/tmp/' + batch + '/' + i + '.jpg' } : { url, problem: window.serve[url] });
+        if (urls.some((u) => window.serve[u] === 'hang')) return new Promise((done) => hanging.set(batch, () => done(answer())));
+        return Promise.resolve(answer());
+      }
+      if (path === 'project.releasePastedImages') {
+        window.released.push(args[0]);
+        hanging.get(args[0])?.();
+        return Promise.resolve();
+      }
+      if (path === 'project.reviewImport')
+        return Promise.resolve({ paths: args[0], rows: args[0].map((p) => ({ path: p, name: p, bytes: 1, action: 'import' })) });
+      if (path === 'project.importAssets') {
+        window.imported.push(args);
+        const files = args[0].map((p, i) => ({ path: p, assetId: 'a_' + window.imported.length + '_' + i }));
+        for (const f of files)
+          window.so.addAsset({ id: f.assetId, name: 'Garden', file: 'static/assets/' + f.assetId + '.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: f.assetId, kind: 'image', createdAt: 'now' });
+        return Promise.resolve({ ok: true, assetIds: files.map((f) => f.assetId), files });
       }
       return path === 'on' ? () => {} : Promise.resolve(undefined);
     }
@@ -148,7 +181,8 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     expect(ops[0]).toMatchObject({ type: 'node.insert', parentId: null, componentId: 'layout.section' });
     expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'Gardens that grow with you')).toHaveLength(1);
     expect(ops.some((op) => op.type === 'node.insert' && op.text === 'Some other words')).toBe(false);
-    expect(await page.evaluate<number[]>('window.revisions')).toEqual([1]);
+    // Planned on the project shown once the copy's picture is in Assets.
+    expect(await page.evaluate<number[]>('window.revisions')).toEqual([2]);
     await expect.poll(modal).toBe(null);
   });
 
@@ -186,5 +220,60 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     await paste({ 'application/json': FIXTURE });
     await expect.poll(async () => (await applied()).length).toBe(1);
     await expect.poll(modal).toBe(null);
+  });
+  const GARDEN = 'https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg';
+  const toasts = () => page.evaluate<string[]>('window.so.toasts()');
+
+  it('brings the copy’s picture into Assets first, then adds the section showing it, as one change on the project as it is then', async () => {
+    await mount(createStarterState('blank', 'Paste', false));
+    await field().waitFor();
+    await paste({ 'application/json': FIXTURE });
+    await expect.poll(async () => (await applied()).length).toBe(1);
+    expect(await page.evaluate<string[][]>('window.downloads')).toEqual([[GARDEN]]);
+    const [[paths, only, choices]] = await page.evaluate<[string[], string, { opening: string }][]>('window.imported');
+    expect([paths.length, only, choices.opening]).toEqual([1, 'image', 'w']);
+    const [ops] = await applied();
+    const image = ops.find((op) => op.type === 'node.insert' && op.primitive === 'image');
+    expect(image).toBeTruthy();
+    expect(ops).toContainEqual(
+      expect.objectContaining({ type: 'node.setContent', field: 'image', nodeId: (image as { newNodeId: string }).newNodeId, value: { assetId: 'a_1_0', alt: '' } })
+    );
+    // Planned on the project with its new picture: the revision the import brought.
+    expect(await page.evaluate<number[]>('window.revisions')).toEqual([2]);
+    // Its download's files are released once the import is done with them.
+    expect(await page.evaluate<string[]>('window.released')).toHaveLength(1);
+    await expect.poll(modal).toBe(null);
+    expect((await toasts()).join(' ')).not.toMatch(/couldn’t be added to Assets/);
+  });
+
+  it('adds the rest of the section when a picture can’t be downloaded, and says why after it', async () => {
+    await mount(createStarterState('blank', 'Paste', false));
+    await field().waitFor();
+    await page.evaluate((url) => ((globalThis as unknown as { serve: Record<string, string> }).serve[url] = 'cdn.prod.website-files.com could not be reached.'), GARDEN);
+    await paste({ 'application/json': FIXTURE });
+    await expect.poll(async () => (await applied()).length).toBe(1);
+    const [ops] = await applied();
+    expect(ops.some((op) => op.type === 'node.insert' && op.primitive === 'image')).toBe(false);
+    expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'Gardens that grow with you')).toHaveLength(1);
+    expect(await page.evaluate<unknown[]>('window.imported')).toEqual([]);
+    await expect
+      .poll(async () => (await toasts()).join(' '))
+      .toMatch(/An image couldn’t be added to Assets, so it was left out: cdn\.prod\.website-files\.com could not be reached\./);
+    await expect.poll(modal).toBe(null);
+  });
+
+  it('says it is downloading, and Cancel calls the download off and adds nothing', async () => {
+    await mount(createStarterState('blank', 'Paste', false));
+    await field().waitFor();
+    await page.evaluate((url) => ((globalThis as unknown as { serve: Record<string, string> }).serve[url] = 'hang'), GARDEN);
+    await paste({ 'application/json': FIXTURE });
+    await page.getByRole('status').filter({ hasText: 'Downloading 1 image' }).waitFor({ state: 'attached' });
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(modal).toBe(null);
+    // Released, which calls the download off; what it answers after is never imported or added.
+    await expect.poll(async () => (await page.evaluate<string[]>('window.released')).length).toBe(1);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await page.evaluate<unknown[]>('window.imported')).toEqual([]);
+    expect(await applied()).toEqual([]);
   });
 });

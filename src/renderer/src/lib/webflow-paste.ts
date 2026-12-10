@@ -63,8 +63,13 @@ async function bringImages(urls: string[], opening: string, signal: AbortSignal)
   const fail = (why: string | undefined) => void (out.problem ??= why?.trim() || undefined);
   for (let i = 0; i < urls.length && !signal.aborted && still(opening); i += MAX_URL_IMAGES) {
     const batch = newId('download');
-    // Releasing the batch calls its download off, and removes what it wrote once the import is done reading.
-    const release = () => void api.project.releasePastedImages(batch).catch(() => undefined);
+    // Releasing the batch calls its download off, and removes what it wrote once the import is done reading. Once.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      void api.project.releasePastedImages(batch).catch(() => undefined);
+    };
     signal.addEventListener('abort', release, { once: true });
     try {
       const got = await api.project.downloadImages(batch, urls.slice(i, i + MAX_URL_IMAGES)).catch((e: Error) => {
@@ -103,7 +108,8 @@ async function bringImages(urls: string[], opening: string, signal: AbortSignal)
           .catch((e: Error) => ({ ok: false, assetIds: [], message: `The images couldn’t be added: ${e.message}` }));
       } finally {
         setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
-        landed(!r.assetIds.length && r.message ? { ok: false, message: r.message } : { ok: true });
+        // A picture not added is said by the paste itself, beside what it added.
+        landed({ ok: true });
       }
       if (r.message) fail(r.message);
       for (const f of r.files ?? []) {
@@ -123,8 +129,14 @@ async function bringImages(urls: string[], opening: string, signal: AbortSignal)
 /** What was left out of the pictures, in one sentence, with why the first was, or "" when none was. */
 function missingText(missing: number, why?: string): string {
   if (!missing) return '';
-  const lead = missing === 1 ? 'An image couldn’t be added to Assets, so it was left out' : `${missing} images couldn’t be added to Assets, so they were left out`;
-  return why ? `${lead}: ${why.replace(/\.$/, '')}.` : `${lead}.`;
+  const lead =
+    missing === 1
+      ? 'An image couldn’t be added to Assets, so it was left out'
+      : `${missing} images couldn’t be added to Assets, so they were left out`;
+  if (!why) return `${lead}.`;
+  // Its reason reads on from the colon: "This image is…" as "this image is…", a host name as it is.
+  const reason = /^[A-Z][a-z]/.test(why) ? why[0].toLowerCase() + why.slice(1) : why;
+  return `${lead}: ${reason.replace(/[.!]$/, '')}.`;
 }
 
 /**
@@ -164,7 +176,7 @@ export async function pasteWebflow(
     const id = brought.assets.get(url);
     return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' ? id : undefined;
   });
-  const why = remote ? 'As a collaborator, you can’t add images to Assets' : brought.problem;
+  const why = remote ? 'a collaborator in a live session can’t add images to Assets' : brought.problem;
   if (!placed.blocks.length) return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
   const root = newId('n');
   const ops = webflowOps(snap.state, place.at, placed.blocks, root);

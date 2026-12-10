@@ -686,6 +686,13 @@ describe('importing a reviewed batch', () => {
         ['hero', 'image/jpeg', 2560],
         ['logo', 'image/svg+xml', 10]
       ]);
+      // Each file by the record it became, so a caller knows which address is which picture (#5389): the same picture
+      // twice is that one record twice.
+      expect(r.files).toEqual([
+        { path: paths[0], assetId: r.assetIds[0] },
+        { path: paths[1], assetId: r.assetIds[0] },
+        { path: paths[2], assetId: r.assetIds[1] }
+      ]);
       await c.session!.undo();
       expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);
     },
@@ -702,7 +709,7 @@ describe('importing a reviewed batch', () => {
         ok: false,
         message: 'The project was closed before the files could be added.'
       });
-      expect(await c.importAssets([], 'image', { opening: c.openingKey!, files: [] })).toEqual({ ok: true, assetIds: [] });
+      expect(await c.importAssets([], 'image', { opening: c.openingKey!, files: [] })).toEqual({ ok: true, assetIds: [], files: [] });
       expect(Object.keys(c.session!.state.assets.assets)).toHaveLength(before);
     },
     IMAGE_WORK_MS

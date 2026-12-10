@@ -839,8 +839,9 @@ describe('documents in an open project', () => {
     const { c } = await openProject();
     const [first] = (await c.importAssets([sourceFile('Catering.pdf', pdf())], 'document')).assetIds;
     // One match of a library file is counted by the notice as already here; there is nothing more to say.
-    const one = await c.importAssets([sourceFile('Spring menu.pdf', pdf())], 'document');
-    expect(one).toEqual({ ok: true, assetIds: [first] });
+    const spring = sourceFile('Spring menu.pdf', pdf());
+    const one = await c.importAssets([spring], 'document');
+    expect(one).toEqual({ ok: true, assetIds: [first], files: [{ path: spring, assetId: first }] });
     // A file refused ahead of them does not shift which names are told.
     const r = await c.importAssets(
       [

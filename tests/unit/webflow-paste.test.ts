@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElementNode, GraphNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
+import type { AssetRecord, ElementNode, GraphNode, ImageNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { makeInstance } from '@engine/install';
@@ -18,13 +18,16 @@ import { generateProject } from '@generator/index';
 import { insertAt, type InsertAt } from '@shared/insert-at';
 import {
   looksLikeWebflow,
+  placeWebflowImages,
   readWebflow,
   skippedText,
+  webflowImages,
   webflowOps,
   WEBFLOW_LIMITS,
   WEBFLOW_TYPE,
   type WebflowBlock
 } from '@engine/webflow-paste';
+import { parseStyleLess, stylesFor, webflowLook } from '@engine/webflow-styles';
 import { ProjectSession } from '../../src/main/project/session';
 
 const FIXTURE = readFileSync(join(__dirname, 'fixtures/webflow/designer-section.json'), 'utf8');
@@ -72,25 +75,40 @@ describe('reading a Webflow Designer payload', () => {
     expect(looksLikeWebflow('Gardens that grow with you')).toBe(false);
   });
 
-  it('makes the containers, headings and paragraphs of a Designer copy, and counts what it leaves out', () => {
+  it('makes the containers, headings, paragraphs and images of a Designer copy, with their base styles, and counts what it leaves out', () => {
     const r = readWebflow(FIXTURE);
     if (!r.ok) throw new Error(r.error);
     expect(r.blocks).toHaveLength(1);
     const section = r.blocks[0] as Extract<WebflowBlock, { kind: 'container' }>;
-    expect(section).toMatchObject({ kind: 'container', primitive: 'stack', name: 'Hero Section' });
+    // The class's base styles only: its tablet variant (64px) stays out.
+    expect(section).toMatchObject({
+      kind: 'container',
+      primitive: 'stack',
+      name: 'Hero Section',
+      styles: { paddingBlockStart: '96px', paddingBlockEnd: '96px', background: 'hsla(120, 30%, 95%, 1.00)' }
+    });
     const container = section.children[0] as Extract<WebflowBlock, { kind: 'container' }>;
+    expect(container.styles).toEqual({ maxWidth: '1100px' });
     expect(container.children).toEqual([
-      { kind: 'heading', level: 1, text: 'Gardens that grow with you', name: 'Hero Heading' },
+      { kind: 'heading', level: 1, text: 'Gardens that grow with you', name: 'Hero Heading', styles: { fontSize: '56px', lineHeight: '1.1' } },
       { kind: 'paragraph', text: 'We design, plant and care for city gardens all year round.' },
       {
         kind: 'container',
         primitive: 'stack',
         name: 'Services Grid',
+        styles: { layout: 'grid', gridTemplate: '1fr 1fr', columnGap: '24px' },
         children: [
           {
             kind: 'container',
             primitive: 'stack',
             name: 'Service Card',
+            styles: {
+              paddingBlockStart: '24px',
+              paddingInlineEnd: '24px',
+              paddingBlockEnd: '24px',
+              paddingInlineStart: '24px',
+              radius: '12px'
+            },
             children: [
               { kind: 'heading', level: 3, text: 'Design' },
               {
@@ -99,7 +117,8 @@ describe('reading a Webflow Designer payload', () => {
                 children: [{ kind: 'paragraph', text: 'Plans drawn around how you use the space.' }]
               }
             ]
-          }
+          },
+          { kind: 'image', url: 'https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg', alt: '' }
         ]
       },
       {
@@ -112,8 +131,9 @@ describe('reading a Webflow Designer payload', () => {
         ]
       }
     ]);
-    expect(r.skipped).toEqual({ embed: 2, symbol: 1, image: 1, link: 1, interaction: 1 });
-    expect(skippedText(r.skipped)).toBe('Left out 2 embeds, 1 symbol, 1 interaction, 1 image and 1 link block or button.');
+    expect(r.skipped).toEqual({ embed: 2, symbol: 1, link: 1, interaction: 1 });
+    expect(skippedText(r.skipped)).toBe('Left out 2 embeds, 1 symbol, 1 interaction and 1 link block or button.');
+    expect(webflowImages(r.blocks)).toEqual(['https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg']);
   });
 
   it('reads parsed JSON as well as text, and takes top-level nodes in their order', () => {
@@ -289,7 +309,8 @@ describe('reading a Webflow Designer payload', () => {
   it('adds no empty box for a container whose content was all left out, but keeps one empty in Webflow', () => {
     expect(readWebflow(payload([el('s', 'Section', ['e']), el('e', 'HtmlEmbed')]))).toEqual({
       ok: false,
-      error: 'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed.'
+      error:
+        'Nothing in the copied Webflow content can be added: only containers, headings, paragraphs and images come across. Left out 1 embed.'
     });
     const r = readWebflow(payload([el('s', 'Section', ['e', 'empty']), el('e', 'HtmlEmbed'), el('empty', 'Block')]));
     expect(r.ok && r.blocks).toEqual([
@@ -381,7 +402,7 @@ describe('reading a Webflow Designer payload', () => {
     expect(readWebflow(payload([el('e', 'HtmlEmbed'), el('i', 'Image')]))).toEqual({
       ok: false,
       error:
-        'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed and 1 image.'
+        'Nothing in the copied Webflow content can be added: only containers, headings, paragraphs and images come across. Left out 1 embed and 1 image.'
     });
   });
 });
@@ -582,5 +603,270 @@ describe('inserting a pasted Webflow section', () => {
     expect(all).toMatch(/<h1[^>]*>/);
     expect(all).not.toContain('<b>not bold</b>');
     expect(all).not.toContain('data-so-node');
+  });
+});
+
+const GARDEN = 'https://cdn.prod.website-files.com/64f0/64f0a1b2c3d4e5f6a7b8c9d0_garden.jpg';
+const none = () => undefined;
+
+describe('mapping a Webflow class’s base styles (#5389)', () => {
+  it('reads styleLess declaration by declaration, a semicolon in an address, quotes or raw text splitting nothing', () => {
+    expect(
+      parseStyleLess('padding-top: 96px; Background-Image: url("https://x.test/a;b.jpg"); content: "a;b"; will-change: @raw<|a; b|>;; bad; color:red')
+    ).toEqual([
+      ['padding-top', '96px'],
+      ['background-image', 'url("https://x.test/a;b.jpg")'],
+      ['content', '"a;b"'],
+      ['will-change', '@raw<|a; b|>'],
+      ['color', 'red']
+    ]);
+  });
+
+  it('maps layout, gap, padding, type and colour to the values the controls take, the later of two winning', () => {
+    const look = webflowLook(
+      'display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-end; gap: 8px 16px; padding: 10px 20px; padding-left: 4px; font-weight: bold; text-align: left; text-transform: uppercase; letter-spacing: 1px; color: #333; background-color: white; font-size: 18px; font-size: 20px',
+      none
+    );
+    expect(look.styles).toEqual({
+      layout: 'stack',
+      justify: 'start',
+      align: 'end',
+      rowGap: '8px',
+      columnGap: '16px',
+      paddingBlockStart: '10px',
+      paddingInlineEnd: '20px',
+      paddingBlockEnd: '10px',
+      paddingInlineStart: '4px',
+      fontWeight: '700',
+      textAlign: 'start',
+      textTransform: 'uppercase',
+      letterSpacing: '1px',
+      color: '#333',
+      background: 'white',
+      fontSize: '20px'
+    });
+    expect(webflowLook('display: flex; flex-wrap: wrap; grid-row-gap: 12px; grid-column-gap: 12px', none).styles).toEqual({
+      layout: 'row',
+      wrap: true,
+      gap: '12px'
+    });
+    // Alignment and columns are kept only in the layout that reads them.
+    expect(webflowLook('align-items: center; grid-template-columns: 1fr 1fr', none).styles).toEqual({});
+  });
+
+  it('makes per-side borders one border when the sides agree, and each side its own when they don’t; corners alike', () => {
+    const sides = (bottom: string) =>
+      ['top', 'right', 'bottom', 'left']
+        .map((s) => `border-${s}-style: solid; border-${s}-width: 1px; border-${s}-color: ${s === 'bottom' ? bottom : '#ddd'};`)
+        .join(' ');
+    expect(webflowLook(sides('#ddd'), none).styles).toEqual({ border: '1px solid #ddd' });
+    expect(webflowLook(sides('red'), none).styles).toEqual({
+      borderBlockStart: '1px solid #ddd',
+      borderInlineEnd: '1px solid #ddd',
+      borderBlockEnd: '1px solid red',
+      borderInlineStart: '1px solid #ddd'
+    });
+    expect(webflowLook('border: 2px dashed #000; border-left: none', none).styles).toEqual({
+      borderBlockStart: '2px dashed #000',
+      borderInlineEnd: '2px dashed #000',
+      borderBlockEnd: '2px dashed #000'
+    });
+    const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((c) => `border-${c}-radius: 8px;`).join(' ');
+    expect(webflowLook(corners, none).styles).toEqual({ radius: '8px' });
+    expect(webflowLook('border-radius: 8px 0', none).styles).toEqual({
+      radiusStartStart: '8px',
+      radiusStartEnd: '0',
+      radiusEndEnd: '8px',
+      radiusEndStart: '0'
+    });
+    // An elliptical corner has no control.
+    expect(webflowLook('border-radius: 8px / 4px', none).styles).toEqual({});
+  });
+
+  it('leaves out Webflow variables, raw text, important values and properties Builder has no control for', () => {
+    expect(
+      webflowLook(
+        'color: @var_variable-1a2b; background-color: var(--brand); padding-top: @raw<|1px|>; margin-top: 4px; font-family: Inter, sans-serif; position: absolute; font-size: 12px !important',
+        none
+      ).styles
+    ).toEqual({});
+  });
+
+  it('keeps a background picture by its address, from Designer’s asset reference or one url(), sized and placed as it was', () => {
+    const urls = new Map([['64f0a1b2c3d4e5f6a7b8c9d0', GARDEN]]);
+    expect(
+      webflowLook(
+        'background-image: @img_64f0a1b2c3d4e5f6a7b8c9d0; background-size: cover; background-repeat: no-repeat; background-position: 50% 50%',
+        (id) => urls.get(id)
+      ).background
+    ).toEqual({ url: GARDEN, size: 'cover', repeat: 'no-repeat', position: '50% 50%' });
+    // At its own size, as CSS draws a picture the class doesn't size.
+    expect(webflowLook("background-image: url('https://x.test/a.png')", none).background).toEqual({ url: 'https://x.test/a.png', size: 'tile' });
+    // Several layers, a picture with a gradient, one from no site, or an asset the payload doesn't list: none.
+    for (const v of ['@img_a, @img_b', 'linear-gradient(red, blue), url(https://x.test/a.png)', 'url(data:image/png;base64,AAAA)', 'url(/a.png)', '@img_gone'])
+      expect(webflowLook(`background-image: ${v}`, none).background).toBeUndefined();
+  });
+
+  it('gives each kind of element only the styles it takes, each a value its control takes', () => {
+    const styles = { fontSize: '20px', paddingBlockStart: '8px', layout: 'grid', radius: '4px', color: 'url(x)', maxWidth: '10px' };
+    expect(stylesFor('text', styles)).toEqual({ fontSize: '20px', paddingBlockStart: '8px', radius: '4px', maxWidth: '10px' });
+    expect(stylesFor('element', styles)).toEqual({ paddingBlockStart: '8px', layout: 'grid', radius: '4px', maxWidth: '10px' });
+    expect(stylesFor('image', styles)).toEqual({ radius: '4px', maxWidth: '10px' });
+  });
+
+  it('styles an element by its base class, never the combo class after it', () => {
+    const r = readWebflow(
+      payload([{ ...el('b', 'Block'), classes: ['base', 'combo'] }], {
+        styles: [
+          { _id: 'base', name: 'Card', comb: '', styleLess: 'padding-top: 8px;' },
+          { _id: 'combo', name: 'is-dark', comb: '&', styleLess: 'background-color: black;' }
+        ]
+      })
+    );
+    expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', name: 'Card', styles: { paddingBlockStart: '8px' }, children: [] }]);
+  });
+
+  it('reads an image’s alt text, a decorative mark, and its picture from its asset when it shows none', () => {
+    const r = readWebflow(
+      payload(
+        [
+          el('s', 'Section', ['a', 'b', 'c']),
+          el('a', 'Image', [], { attr: { src: 'https://x.test/a.jpg', alt: ' A  path ' } }),
+          el('b', 'Image', [], { img: { id: 'asset1' }, attr: { alt: '__wf_reserved_decorative' } }),
+          el('c', 'Image', [], { attr: { src: '/relative.jpg', alt: '__wf_reserved_inherit' } })
+        ],
+        { assets: [{ _id: 'asset1', cdnUrl: 'https://cdn.test/b.png' }] }
+      )
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        children: [
+          { kind: 'image', url: 'https://x.test/a.jpg', alt: 'A path' },
+          { kind: 'image', url: 'https://cdn.test/b.png', alt: '', decorative: true }
+        ]
+      }
+    ]);
+    // One that names no picture on the web is left out and counted.
+    expect(r.skipped).toEqual({ image: 1 });
+  });
+});
+
+/** A library image as the paste's import adds one. */
+const photo = (id: string): AssetRecord => ({
+  id,
+  name: 'Garden',
+  file: `static/assets/garden-${id}.jpg`,
+  mime: 'image/jpeg',
+  bytes: 10,
+  width: 1600,
+  height: 1067,
+  hash: `h-${id}`,
+  kind: 'image',
+  createdAt: 'now'
+});
+
+describe('inserting a pasted section’s styles and pictures (#5389)', () => {
+  /** The home page with the fixture's picture in the library, as the paste imports it before inserting. */
+  function withPicture() {
+    const { state, owner, at } = homePage();
+    return { state: applyOperations(state, [{ type: 'asset.add', asset: photo('a_garden') }]).state, owner, at };
+  }
+
+  it('starts each element with its class’s styles, as its own, which change like any other style', () => {
+    const { state, owner, at } = homePage();
+    const r = readWebflow(FIXTURE);
+    if (!r.ok) throw new Error(r.error);
+    const out = applyOperations(state, webflowOps(state, at, placeWebflowImages(r.blocks, none).blocks, 'n_webflowroot'));
+    expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+    const nodes = out.state.pages[owner.id].nodes;
+    // Beside the Stack's own (its layout and gap), as Insert makes one.
+    expect((nodes.n_webflowroot as ElementNode).styles?.base).toMatchObject({
+      layout: 'stack',
+      paddingBlockStart: '96px',
+      paddingBlockEnd: '96px',
+      background: 'hsla(120, 30%, 95%, 1.00)'
+    });
+    const grid = Object.values(nodes).find((n): n is ElementNode => n.kind === 'element' && n.name === 'Services Grid')!;
+    expect(grid.styles?.base).toMatchObject({ layout: 'grid', gridTemplate: '1fr 1fr', columnGap: '24px' });
+    const h1 = Object.values(nodes).find((n): n is TextNode => n.kind === 'text' && n.tag === 'h1')!;
+    expect(h1.styles?.base).toEqual({ textStyle: { token: 'text.h1' }, fontSize: '56px', lineHeight: '1.1' });
+    // The Inspector's change takes the pasted value's place; how it was pasted is kept as how it started.
+    const edited = applyOperations(out.state, [
+      { type: 'node.setStyle', owner, nodeId: grid.id, scope: 'base', property: 'columnGap', value: '40px' },
+      { type: 'node.setStyle', owner, nodeId: h1.id, scope: 'base', property: 'fontSize', value: null }
+    ]);
+    const after = edited.state.pages[owner.id].nodes;
+    expect((after[grid.id] as ElementNode).styles?.base?.columnGap).toBe('40px');
+    expect((after[grid.id] as ElementNode).startStyles?.base?.columnGap).toBe('24px');
+    expect((after[h1.id] as TextNode).styles?.base).toEqual({ textStyle: { token: 'text.h1' }, lineHeight: '1.1' });
+  });
+
+  it('leaves out a style the project would refuse rather than refusing the paste', () => {
+    const { state, owner, at } = homePage();
+    const blocks: WebflowBlock[] = [
+      { kind: 'container', primitive: 'stack', styles: { color: 'var(--so-color-nowhere)', paddingBlockStart: '8px' }, children: [] }
+    ];
+    const out = applyOperations(state, webflowOps(state, at, blocks, 'n_webflowroot'));
+    const base = (out.state.pages[owner.id].nodes.n_webflowroot as ElementNode).styles?.base;
+    expect(base).toMatchObject({ paddingBlockStart: '8px' });
+    expect(base?.color).toBeUndefined();
+  });
+
+  it('shows each picture by the library image it became, with its alt text, and a background picture as its layer', () => {
+    const { state, owner, at } = withPicture();
+    const blocks: WebflowBlock[] = [
+      {
+        kind: 'container',
+        primitive: 'stack',
+        background: { url: GARDEN, size: 'contain', repeat: 'no-repeat' },
+        styles: { background: '#eee' },
+        children: [
+          { kind: 'image', url: GARDEN, alt: 'A walled garden', name: 'Garden photo', styles: { radius: '8px' } },
+          { kind: 'image', url: GARDEN, alt: '', decorative: true },
+          { kind: 'image', url: 'https://x.test/gone.jpg', alt: '' },
+          { kind: 'container', primitive: 'row', children: [{ kind: 'image', url: 'https://x.test/gone.jpg', alt: '' }] },
+          { kind: 'container', primitive: 'row', background: { url: 'https://x.test/gone.jpg', size: 'cover' }, children: [] }
+        ]
+      }
+    ];
+    const placed = placeWebflowImages(blocks, (url) => (url === GARDEN ? 'a_garden' : undefined));
+    // The image left out twice, and the background once; the row that held only a missing image goes with it.
+    expect(placed.missing).toBe(3);
+    const out = applyOperations(state, webflowOps(state, at, placed.blocks, 'n_webflowroot'));
+    expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+    const nodes = out.state.pages[owner.id].nodes;
+    const root = nodes.n_webflowroot as ElementNode;
+    expect(root.styles?.base).toMatchObject({
+      background: '#eee',
+      backgroundImage: { layers: [{ type: 'image', assetId: 'a_garden', size: 'contain' }] }
+    });
+    const [first, second, row] = root.children.map((id) => nodes[id]);
+    expect(root.children).toHaveLength(3);
+    expect(first).toMatchObject({ kind: 'image', name: 'Garden photo', image: { assetId: 'a_garden', alt: 'A walled garden' } });
+    expect((first as ImageNode).styles?.base).toEqual({ radius: '8px' });
+    expect(second).toMatchObject({ kind: 'image', image: { assetId: 'a_garden', alt: '', decorative: true } });
+    // Its colour stays when its picture couldn't come.
+    expect(row).toMatchObject({ kind: 'element', children: [] });
+    expect((row as ElementNode).styles?.base?.backgroundImage).toBeUndefined();
+  });
+
+  it('exports pages that show the project’s own copy of each picture, and nothing from Webflow’s servers', () => {
+    const { state, at } = withPicture();
+    const r = readWebflow(FIXTURE);
+    if (!r.ok) throw new Error(r.error);
+    const placed = placeWebflowImages(r.blocks, (url) => (url === GARDEN ? 'a_garden' : undefined));
+    expect(placed.missing).toBe(0);
+    const out = applyOperations(state, webflowOps(state, at, placed.blocks));
+    const files = generateProject(out.state, { instrument: false });
+    const all = [...files.values()].map((f) => (typeof f === 'string' ? f : Buffer.from(f).toString('utf8'))).join('\n');
+    expect(all).toContain('garden-a_garden');
+    for (const left of ['webflow', 'website-files.com', 's3.amazonaws.com']) expect(all.toLowerCase()).not.toContain(left);
+    // The section's styles are ordinary CSS in the exported site.
+    expect(all).toMatch(/padding-block-start:\s*96px/);
+    expect(all).toMatch(/grid-template-columns:[^;]*1fr/);
+    expect(all).toMatch(/column-gap:\s*24px/);
   });
 });
