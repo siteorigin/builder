@@ -45,7 +45,7 @@ port.on(
           m.kind === 'web-page'
             ? await readWebPage(m.page!.html, m.page!.url, m.pages, progress, m.page!.styles)
             : m.kind === 'static-site'
-              ? await readStaticSite(m.path, m.pages, progress)
+              ? await readStaticSite(m.path, m.pages, progress, m.site)
               : m.kind !== 'wordpress'
                 ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
                 : m.backup

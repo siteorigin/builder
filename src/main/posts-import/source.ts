@@ -295,6 +295,17 @@ export interface SiteZip {
 }
 
 /**
+ * What a plain static website read from a folder extracted for its review is (#5391): the ZIP file it came in, not the
+ * folder. `key`: what its pages are known by on every import of that ZIP file (ParsedSource.siteKey); `label`: the site's
+ * name, as a folder's name is its own; `name`: the ZIP file's name, which the review and its messages say.
+ */
+export interface StaticSiteFrom {
+  key: string;
+  label: string;
+  name: string;
+}
+
+/**
  * A backup of a whole WordPress site Import recognised: its format, a Duplicator backup (#3704) or an All-in-One WP
  * Migration one (`.wpress`, #3703), and what its file was when Import looked at it (a Duplicator backup's fileStamp, a
  * `.wpress` one's archiveStamp), so that only that very file is read for its review, and read again as the review's

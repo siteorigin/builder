@@ -21,7 +21,8 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
     case 'file':
       return kind === 'web-page' ? 'Fetching the page' : `Opening the file${share(p)}`;
     case 'archive':
-      return `Looking through the backup${share(p)}`;
+      // A website's ZIP file is extracted for its review (#5391); a backup is looked through where it is.
+      return kind === 'static-site' ? `Extracting the ZIP file, ${done(p)}` : `Looking through the backup${share(p)}`;
     case 'parse':
       return `Reading the export${share(p)}`;
     case 'database':

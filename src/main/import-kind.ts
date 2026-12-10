@@ -13,7 +13,7 @@ import { basename, join } from 'node:path';
 import { createGunzip } from 'node:zlib';
 import { csvSeparator, parseCsv } from '@shared/csv';
 import type { RecordFormat } from '@shared/record-table';
-import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
+import { MANIFEST, ZipError, classifyZip, isLocalState, isSystemClutter } from './unzip';
 import type { ZipArchive, ZipMember } from './zip-members';
 import { openImportZip } from './posts-import/pictures';
 import type { SiteZip, WordPressBackup, ZipExport } from './posts-import/source';
@@ -259,7 +259,8 @@ function isFinishedPage(head: Buffer): boolean {
  * ending in `/`), or null when it holds no such site.
  */
 async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
-  const listed = archive.members.filter((m) => !m.special && !isSystemClutter(m.path));
+  // As the site's files are extracted: never links, the system's clutter or another project's state.
+  const listed = archive.members.filter((m) => !m.special && !isSystemClutter(m.path) && !isLocalState(m.path));
   const tops = new Set(listed.map((m) => m.path.split('/')[0]));
   const only = tops.size === 1 ? [...tops][0] : null;
   const roots = ['', ...(only !== null && !listed.some((m) => !m.directory && m.path === only) ? [`${only}/`] : [])];
@@ -406,10 +407,12 @@ async function zipKind(path: string): Promise<ImportKind> {
         instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.'
       };
     if (has('[Content_Types].xml') && has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
-    // A plain website's files (#5391), such as a Webflow code export: extracted for its review, as its folder would be read.
+    const held = await zipContents(name, archive, stamp);
+    // A WordPress export it holds is what it was made for, whatever pages are beside it. Otherwise a plain website's
+    // files (#5391), such as a Webflow code export, are extracted for its review, as its folder would be read.
+    if (held.kind === 'wordpress') return held;
     const root = await staticSiteRoot(archive);
-    if (root !== null) return { kind: 'static-site', zip: { root, stamp } };
-    return await zipContents(name, archive, stamp);
+    return root !== null ? { kind: 'static-site', zip: { root, stamp } } : held;
   } finally {
     await archive.close();
   }

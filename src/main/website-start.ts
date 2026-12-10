@@ -71,7 +71,8 @@ async function builderExport(path: string): Promise<boolean> {
  */
 export async function websiteStart(path: string, kind?: ImportKind): Promise<WebsiteStart | null> {
   const k = kind ?? (await identifyImport(path));
-  if (k.kind !== 'static-site' || (await builderExport(path))) return null;
+  // A website in a ZIP file (#5391) is imported into a project, never started from.
+  if (k.kind !== 'static-site' || k.zip || (await builderExport(path))) return null;
   const index = await staticSiteIndex(path);
   if (index === null) return null;
   const head = await readHead(join(path, index), NAME_BYTES).then(decodeHead, () => null);

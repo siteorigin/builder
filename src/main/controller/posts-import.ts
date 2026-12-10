@@ -80,8 +80,14 @@ import {
   type DumpNetwork,
   type WordPressBackup,
   type WordPressDump,
-  type ZipExport
+  type ZipExport,
+  importedFolderId,
+  type SiteZip,
+  type StaticSiteFrom
 } from '../posts-import/source';
+import { extractSiteZip, SiteZipTooLarge } from '../posts-import/site-zip';
+import { ArchiveChanged } from '../posts-import/pictures';
+import { ZipError } from '../unzip';
 import { collectionKind, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
@@ -122,6 +128,11 @@ interface PostReviewRead {
    * of its review after reads the very page, never fetching it again.
    */
   page?: WebPageRead;
+  /**
+   * `file` is a ZIP file holding a plain static website (#5391), as Import recognised it: its first read extracts that
+   * very file into a folder of the review's own (PendingPostImport.extracted), which each read after reads again.
+   */
+  siteZip?: SiteZip;
   collectionId: string | null;
   /**
    * Whether a WordPress export's pages come too, as the site's (#1847): settled with the collection as Import was given
@@ -163,10 +174,25 @@ interface PendingPostImport {
   menus: Record<PostImportExisting, MenuOffer[]>;
   downloading?: { abort: AbortController; done: Promise<void> };
   /**
+   * A website's ZIP file extracted for the review (#5391): kept by the review read again from it, and removed with the
+   * review once any read of it has ended, or once its import has read what it brings.
+   */
+  extracted: ExtractedZip | null;
+  /**
    * The password of the backup it was read from, when it has one (#3709): held here alone, in memory, for its reads
    * again and its pictures, never in what it reads or keeps, and let go of with the review.
    */
   password?: string;
+}
+
+/**
+ * A website's ZIP file extracted for a review (#5391): the private folder it went into, what the site is (the ZIP file's,
+ * known by it on every import of it), and what was passed over as it was extracted, which each read's review says.
+ */
+interface ExtractedZip {
+  dir: string;
+  from: StaticSiteFrom;
+  skipped: string[];
 }
 
 /**
@@ -284,7 +310,7 @@ export class PostsImport {
   }
 
   /** Remove a review's plan on disk, as part of the work a close waits for. */
-  private dropReview(stored: StoredPlan | null | undefined): void {
+  private dropReview(stored: Pick<StoredPlan, 'dir'> | null | undefined): void {
     if (stored) void this.trackReview(dropPlan(stored));
   }
 
@@ -342,6 +368,9 @@ export class PostsImport {
     if (store && next?.downloads !== store) void this.trackReview(ended.then(() => dropDownloads(store)));
     const site = old.site;
     if (site && next?.site !== site) void this.trackReview(ended.then(() => dropPlan(site)));
+    // A website's ZIP file extracted for it (#5391): read again, or its pictures being read by its import, it stays.
+    const extracted = old.extracted;
+    if (extracted && next?.extracted !== extracted) void this.trackReview(ended.then(() => dropPlan(extracted)));
   }
 
   /**
@@ -510,13 +539,13 @@ export class PostsImport {
     if (kind.kind === 'other')
       return {
         ok: false,
-        message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
+        message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder or ZIP file, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
       };
     // A plain website's pages (#4562) are the site's: they come in from Pages, never into a collection.
     if (kind.kind === 'static-site' && !target.pages)
       return {
         ok: false,
-        message: `“${basename(path)}” looks like a website’s folder. Its pages are imported as pages of the site: choose Import… in Pages’ options.`
+        message: `“${basename(path)}” looks like a website’s ${kind.zip ? 'ZIP file' : 'folder'}. Its pages are imported as pages of the site: choose Import… in Pages’ options.`
       };
     if (kind.kind === 'records') {
       const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
@@ -539,9 +568,21 @@ export class PostsImport {
       path,
       ...(kind.kind === 'wordpress' && kind.zip ? { zip: kind.zip } : {}),
       dump: kind.kind === 'wordpress' && !!kind.dump,
-      backup: kind.kind === 'wordpress' ? kind.backup : undefined
+      backup: kind.kind === 'wordpress' ? kind.backup : undefined,
+      siteZip: kind.kind === 'static-site' ? kind.zip : undefined
     };
-    const r = await this.readForReview(read.kind, opening, to, path, requestId, read.zip, read.dump, read.backup);
+    const r = await this.readForReview(
+      read.kind,
+      opening,
+      to,
+      path,
+      requestId,
+      read.zip,
+      read.dump,
+      read.backup,
+      undefined,
+      read.siteZip
+    );
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
@@ -743,7 +784,8 @@ export class PostsImport {
     zip?: ZipExport,
     dump = false,
     backup?: WordPressBackup,
-    password?: string
+    password?: string,
+    siteZip?: SiteZip
   ): Promise<PostImportReviewResult | SitesToChoose | Locked> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
@@ -773,7 +815,8 @@ export class PostsImport {
         pages,
         ...(zip ? { zip } : {}),
         ...(kind === 'wordpress' && dump ? { dump: true as const } : {}),
-        ...(backup ? { backup } : {})
+        ...(backup ? { backup } : {}),
+        ...(kind === 'static-site' && siteZip ? { siteZip } : {})
       },
       undefined,
       () => generation === this.postReviews,
@@ -888,8 +931,9 @@ export class PostsImport {
       zip,
       dump,
       backup,
-      page
-    }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup' | 'page'>,
+      page,
+      siteZip
+    }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup' | 'page' | 'siteZip'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -930,7 +974,11 @@ export class PostsImport {
     let ownDownloads: DownloadStore | null = null;
     // The published page it reads: its review's, or the one this first read fetches.
     let webPage = page;
-    // Settles once this call has let go of a site it kept (settleReviews waits for it).
+    // A website's ZIP file extracted for the review (#5391): its review's, or one this first read extracts, which is this
+    // call's to remove until the review it makes is put in place.
+    let extracted = again?.from.extracted ?? null;
+    let ownExtracted: ExtractedZip | null = null;
+    // Settles once this call has let go of a site it kept, or a ZIP file it extracted (settleReviews waits for it).
     let settled: (() => void) | undefined;
     try {
       let keeping: SiteKeeping | undefined;
@@ -956,6 +1004,53 @@ export class PostsImport {
         }
         if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
         if (!current()) return { ok: false };
+      } else if (kind === 'static-site' && siteZip && !extracted) {
+        // A website's ZIP file (#5391) is extracted, once, into a private folder of the review's own, which the reader
+        // then reads as the website's folder. From here a close waits for this call to let go of it.
+        void this.trackReview(new Promise<void>((done) => (settled = done)));
+        // Said before anything is waited for, so the author can cancel an extraction that has not reported yet.
+        report({ phase: 'archive', done: 0 });
+        const stopped = () =>
+          this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing
+            ? closed
+            : !current()
+              ? { ok: false as const }
+              : null;
+        try {
+          const root = this.postReviewRoot();
+          await (this.reviewsSwept ??= sweepPlans(root));
+          const before = stopped();
+          if (before) return before;
+          // Known by the ZIP file wherever it is extracted to: an import of it again finds the pages it brought.
+          const zipName = basename(file);
+          const from: StaticSiteFrom = {
+            key: `zip:${importedFolderId(await fs.realpath(file))}`,
+            label: zipName.replace(/\.zip$/i, '') || zipName,
+            name: zipName
+          };
+          const got = await this.trackReview(
+            extractSiteZip(file, siteZip, root, { signal, onProgress: (done, total) => report({ phase: 'archive', done, total }) })
+          );
+          ownExtracted = { dir: got.dir, from, skipped: got.skipped };
+          extracted = ownExtracted;
+        } catch (e) {
+          const after = stopped();
+          if (after) return after;
+          const code = (e as NodeJS.ErrnoException).code;
+          return {
+            ok: false,
+            message:
+              e instanceof ArchiveChanged
+                ? `${basename(file)} changed after Import looked at it. Choose Import… again.`
+                : e instanceof SiteZipTooLarge || e instanceof ZipError
+                  ? e.message
+                  : code === 'ENOSPC' || code === 'EDQUOT'
+                    ? `${basename(file)} could not be extracted: there is no room for it on this computer. Check that there is space on the disk, then choose Import… again.`
+                    : `${basename(file)} could not be extracted: ${(e as Error).message.replace(/\.$/, '')}.`
+          };
+        }
+        const after = stopped();
+        if (after) return after;
       }
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
@@ -976,7 +1071,7 @@ export class PostsImport {
         // WordPress export's pages too (#1847, #4200); one into another collection brings its posts alone.
         const got = await postReader.read(
           kind,
-          file,
+          extracted?.dir ?? file,
           pages,
           knownPosts(s.state, collectionId),
           kind === 'wordpress' && withPages,
@@ -984,6 +1079,7 @@ export class PostsImport {
           {
             signal,
             onProgress: report,
+            ...(extracted ? { site: extracted.from } : {}),
             ...(keeping ? { keeping } : {}),
             ...(zip ? { zip } : {}),
             ...(dump ? { dump } : {}),
@@ -1034,6 +1130,8 @@ export class PostsImport {
         }
         delete got.kept;
         source = got;
+        // What was passed over as the ZIP file was extracted, said first, as what the folder's own read left out is.
+        if (extracted?.skipped.length) source.skipped = [...extracted.skipped, ...source.skipped];
       } catch (e) {
         // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
         if (e instanceof ReadStopped)
@@ -1193,11 +1291,13 @@ export class PostsImport {
           ...(dump ? { dump } : {}),
           ...(backup ? { backup } : {}),
           ...(webPage ? { page: webPage } : {}),
+          ...(siteZip ? { siteZip } : {}),
           postTypes: (source.postTypes ?? []).map((t) => t.type),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields
         },
         site,
+        extracted,
         downloads,
         offer,
         menus,
@@ -1207,12 +1307,14 @@ export class PostsImport {
       });
       ownSite = null;
       ownDownloads = null;
+      ownExtracted = null;
       return { ok: true, preview };
     } finally {
       if (this.postRead === reading) this.postRead = null;
-      // A first read whose review never came: the site it kept goes, its read having ended, and the pictures it downloaded.
+      // A first read whose review never came: the site it kept, the ZIP file it extracted and the pictures it downloaded go, its read having ended.
       if (ownSite) this.dropReview(ownSite);
       if (ownDownloads) void this.trackReview(dropDownloads(ownDownloads));
+      if (ownExtracted) this.dropReview(ownExtracted);
       settled?.();
       review();
     }
@@ -1303,12 +1405,16 @@ export class PostsImport {
     // Its password (#3709), for its pictures alone, and gone once they are read.
     const password = pending.password;
     pending.password = undefined;
-    try {
-      return await this.commitPending(pending, opening, addToNavigation, existing, menus, password);
-    } finally {
-      this.dropReview(pending.stored);
-      this.letGoOf(pending, null);
-    }
+    const committing = (async () => {
+      try {
+        return await this.commitPending(pending, opening, addToNavigation, existing, menus, password);
+      } finally {
+        this.dropReview(pending.stored);
+        this.letGoOf(pending, null);
+      }
+    })();
+    // A website's ZIP file extracted for it (#5391) goes once its import has read what it brings: a close waits for that.
+    return pending.extracted ? this.trackReview(committing) : committing;
   }
 
   private async commitPending(

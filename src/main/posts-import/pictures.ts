@@ -50,6 +50,15 @@ export const ZIP_WORDING: PictureWording = {
 };
 
 /**
+ * A website ZIP file's wording (#5391): its files were extracted from it for the review, and one missing from it can be
+ * added to it.
+ */
+export const SITE_ZIP_WORDING: PictureWording = {
+  place: 'the ZIP file',
+  restore: 'add it to the ZIP file at the path its address names and import the ZIP file again, or add it in Assets'
+};
+
+/**
  * A backup's wording (#3704): the site's uploads are in it as the site kept them, and a picture missing from it is
  * downloaded from the old site, when it can be, or added in Assets.
  */
@@ -74,10 +83,10 @@ export interface PictureLookup extends PictureWording {
 }
 
 /** Pictures looked for under folder `root` (whose real path is `realRoot`), never outside it or through a link. */
-export function folderLookup(root: string, realRoot: string): PictureLookup {
+export function folderLookup(root: string, realRoot: string, wording: PictureWording = FOLDER_WORDING): PictureLookup {
   return {
-    ...FOLDER_WORDING,
-    origin: { kind: 'folder', place: FOLDER_WORDING.place, root, realRoot },
+    ...wording,
+    origin: { kind: 'folder', place: wording.place, root, realRoot },
     find: (segments, maxBytes) => containedFile(realRoot, root, segments, maxBytes),
     oversize: (segments, maxBytes) => oversizeFile(realRoot, root, segments, maxBytes)
   };
