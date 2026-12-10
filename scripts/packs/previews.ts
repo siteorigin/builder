@@ -4,9 +4,9 @@
  * server with Svelte as an exported site prerenders it, and photographed in a headless browser with the pack's
  * own fonts and styles. And the covers of its site kits (#5058): every page of each kit, made as New project makes it,
  * rendered whole inside the site's layout and photographed as a visitor first sees it, at desktop width and on a
- * phone. When asked, each of those pages is also captured whole, from top to bottom (#5140), for the catalogue to show
- * beside the release. A thumbnail, a cover or a capture is only drawn again when the HTML, fonts and pictures it is
- * drawn from change.
+ * phone, in each of its styles. When asked, each of those pages is also captured whole, from top to bottom (#5140), in
+ * each style (#5283), for the catalogue to show beside the release. A thumbnail, a cover or a capture is only drawn
+ * again when the HTML, fonts and pictures it is drawn from change.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -494,15 +494,14 @@ export function coverStyles(pack: Pick<ThemePack, 'styleVariations'>, kit: Pick<
 
 /**
  * Every page of each of the pack's site kits as a visitor first sees it, in each of the kit's cover styles
- * (coverStyles), or with `styles` false in its own alone: each kit made as New project makes it (its pages, header and
- * footer, collections, style variation and sample pictures, or the variation chosen in place of its own), generated,
- * and every page rendered whole (renderSitePages). The pack is the registered theme of its ID (registerPacks), as when
- * the build draws.
+ * (coverStyles): each kit made as New project makes it (its pages, header and footer, collections, style variation and
+ * sample pictures, or the variation chosen in place of its own), generated, and every page rendered whole
+ * (renderSitePages). The pack is the registered theme of its ID (registerPacks), as when the build draws.
  */
-export async function kitPagesHtml(pack: ThemePack, { styles = true }: { styles?: boolean } = {}): Promise<KitPageHtml[]> {
+export async function kitPagesHtml(pack: ThemePack): Promise<KitPageHtml[]> {
   const out: KitPageHtml[] = [];
   for (const kit of pack.siteKits ?? [])
-    for (const variation of styles ? coverStyles(pack, kit) : [undefined]) {
+    for (const variation of coverStyles(pack, kit)) {
       // The same kit makes the same IDs, so the same pages render the same html and their covers are found in the cache.
       const { state, generated } = withFixedIds(() => {
         const state = createStarterState(kit.id, COVER_SITE_NAME, true, pack.id, variation);
@@ -537,7 +536,7 @@ export function coverAlt(
 
 /**
  * A kit page on one screen, in the kit's own style or another `variation` (#5133), and the pictures of it to draw or
- * found already drawn: its cover, its capture (in the kit's own style only), or both.
+ * found already drawn: its cover, its capture (#5283), or both.
  */
 interface KitPageDoc {
   pack: ThemePack;
@@ -880,7 +879,7 @@ export interface RenderedCovers {
 
 /**
  * The full-length captures of a pack's site kits' pages, which travel beside its release rather than in it
- * (CAPTURE_VIEWPORTS): what each shows, in kit, page and screen order, and their files by name (captureFile).
+ * (CAPTURE_VIEWPORTS): what each shows, in kit, style, page and screen order, and their files by name (captureFile).
  */
 export interface RenderedCaptures {
   list: KitCapture[];
@@ -896,18 +895,20 @@ function withoutCovers({ covers: _covers, ...kit }: SiteKit): SiteKit {
   return kit;
 }
 
-/** What a capture says it shows, for a reader who cannot see it. */
+/** What a capture says it shows, for a reader who cannot see it: in another style than the kit's own, which (coverAlt). */
 export function captureAlt(
-  pack: Pick<ThemePack, 'name'>,
+  pack: Pick<ThemePack, 'name' | 'styleVariations'>,
   kit: Pick<SiteKit, 'name'>,
   page: Pick<KitPage, 'title'>,
   viewport: CoverViewport,
-  cut: boolean
+  cut: boolean,
+  variation?: string
 ): string {
   const screen = viewport === 'phone' ? 'on a phone' : 'at desktop width';
+  const style = variation === undefined ? '' : ` in its ${variationName(pack, variation)} style`;
   return cut
-    ? `${pack.name}: the top part of the ${page.title} page of its ${kit.name} site kit, ${screen}.`
-    : `${pack.name}: the whole ${page.title} page of its ${kit.name} site kit, ${screen}.`;
+    ? `${pack.name}: the top part of the ${page.title} page of its ${kit.name} site kit${style}, ${screen}.`
+    : `${pack.name}: the whole ${page.title} page of its ${kit.name} site kit${style}, ${screen}.`;
 }
 
 /**
@@ -924,8 +925,8 @@ export function coverCacheSettings(viewport: CoverViewport, scale: number = COVE
 /**
  * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
  * page loaded once for its pictures: with `opts.covers`, its cover in each of the kit's cover styles (#5133), and with
- * `opts.captures`, its full-length capture in the kit's own style, at its screen's density (#5211). Each picture is found in `cacheDir` when the same page
- * was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
+ * `opts.captures`, its full-length capture in each of the same styles (#5283), at its screen's density (#5211). Each
+ * picture is found in `cacheDir` when the same page was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
  * gets all its covers, in every style, or none, and all its captures or none: with `opts.require`, a picture that cannot
  * be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without that kind of
  * picture.
@@ -947,13 +948,13 @@ export async function renderKitPictures(
       )
       .digest('hex');
   // The html is the page in its style, its tokens and fonts included, so a style that draws it differently has a key of
-  // its own; two that draw it the same share the picture, each under its own release file.
-  // Captures alone need the kit's own style alone.
-  const pages = await kitPagesHtml(pack, { styles: opts.covers !== false });
+  // its own; two covers that draw it the same share the picture, each under its own release file. A capture's key also
+  // names its style, so one drawn in one style is never found for another (#5283).
+  const pages = await kitPagesHtml(pack);
   const docs: KitPageDoc[] = pages.flatMap(({ kit, page, variation, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
       const key = (settings: string) => createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
-      const capture = key(captureSettings(viewport));
+      const capture = key(`${captureSettings(viewport)}\n${JSON.stringify(variation ?? null)}`);
       return {
         pack,
         kit,
@@ -969,11 +970,10 @@ export async function renderKitPictures(
               }
             }
           : {}),
-        // A capture shows the kit in its own style only.
-        ...(opts.captures && variation === undefined
+        ...(opts.captures
           ? {
               capture: {
-                file: captureFile(kit.id, page.key, viewport),
+                file: captureFile(kit.id, page.key, viewport, variation),
                 cached: join(cacheDir, `${capture}.capture`)
               }
             }
@@ -1102,12 +1102,13 @@ export async function renderKitPictures(
           kit: kit.id,
           page: d.page.key,
           viewport: d.viewport,
+          ...(d.variation ? { variation: d.variation } : {}),
           file: shot.file,
           // The picture's own size, in pixels: its screen's density times the CSS pixels it shows (#5211).
           width: width * deviceScaleFactor,
           height: measured.height * deviceScaleFactor,
           cut,
-          alt: captureAlt(pack, kit, d.page, d.viewport, cut)
+          alt: captureAlt(pack, kit, d.page, d.viewport, cut, d.variation)
         });
         own.set(shot.file, webp);
       }
@@ -1145,8 +1146,8 @@ export const CAPTURES_INDEX = 'captures.json';
  * Write a release's full-length captures into `dir`, a folder of the theme's build output outside the release itself:
  * each capture at its file (`captures/…`, replacing whatever an earlier build left there), and CAPTURES_INDEX, which
  * names the release they show (its theme, version and manifest digest, so a catalogue never pairs them with another)
- * and lists every capture, in kit, page and screen order, with its size and SHA-256. The same captures make the same
- * files.
+ * and lists every capture, in kit, style, page and screen order, with its style (KitCapture `variation`), size and
+ * SHA-256. The same captures make the same files.
  */
 export function writeCaptures(dir: string, captures: RenderedCaptures, release: { id: string; version: string; digest: string }): void {
   // The list goes first and comes back last, so a write that fails never leaves one naming pictures that are not there.

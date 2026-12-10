@@ -287,13 +287,18 @@ export const CAPTURE_VIEWPORTS = {
   }
 } as const;
 
-/** One of a site kit's full-length captures: a page of the kit on one of CAPTURE_VIEWPORTS, as a WebP file. */
+/**
+ * One of a site kit's full-length captures: a page of the kit on one of CAPTURE_VIEWPORTS, in the style the kit is made
+ * in or in another of the theme's style variations (#5283), as a WebP file.
+ */
 export interface KitCapture {
   /** The kit's ID. */
   kit: string;
   /** The page's key in the kit. */
   page: string;
   viewport: CoverViewport;
+  /** The style variation it is drawn in, as KitCover's: absent for the kit's own style. */
+  variation?: string;
   /** Its file (captureFile), in the folder the captures are written to beside the release (writeCaptures). */
   file: string;
   /** The picture's size in pixels: its screen's `deviceScaleFactor` times the CSS pixels it shows (CAPTURE_VIEWPORTS). */
@@ -350,20 +355,26 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
  * and told apart by a hash of the whole of them.
  */
 export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
-  if (variation === undefined) return `covers/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
+  return `covers/${kitPictureName(kitId, pageKey, viewport, variation)}`;
+}
+
+/**
+ * The file of a kit page's full-length capture, in the kit's own style or another of the theme's style variations
+ * (#5283): `captures/…`, named as coverFile names its cover.
+ */
+export function captureFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
+  return `captures/${kitPictureName(kitId, pageKey, viewport, variation)}`;
+}
+
+/** A kit page's picture's name in its folder (coverFile). */
+function kitPictureName(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
+  if (variation === undefined) {
+    const stem = `${kitId}.${pageKey}`;
+    return `${viewport}.${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`}.webp`;
+  }
   const stem = `${kitId}.${pageKey}.${variation}`;
   const short = `${kitId.slice(0, 28)}.${pageKey.slice(0, 28)}.${variation.slice(0, 16)}.${sha256Hex(stem).slice(0, 24)}`;
-  return `covers/${viewport}-style.${stem.length <= 96 ? stem : short}.webp`;
-}
-
-/** The file of a kit page's full-length capture: `captures/<viewport>.<kit>.<page>.webp`, named as coverFile names a cover. */
-export function captureFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
-  return `captures/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
-}
-
-function kitPageStem(kitId: string, pageKey: string): string {
-  const stem = `${kitId}.${pageKey}`;
-  return stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`;
+  return `${viewport}-style.${stem.length <= 96 ? stem : short}.webp`;
 }
 
 /** The release file of a sample picture. */
