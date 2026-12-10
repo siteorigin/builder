@@ -9,7 +9,7 @@
  * is laid out at one width (Desktop, Tablet or Phone) and drawn at one scale (Fit, or a step of the zoom bar), shows one
  * page (badged where a branch's design lacks it), and, with Sync scroll, follows the one the author scrolls. The branch
  * the chat has open is the one on the canvas, ringed and badged. An optional Baseline shows the design the first forked
- * branch on the stage started from.
+ * branch on the stage started from, named after every branch shown that was forked there with it (#5408).
  *
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
@@ -30,7 +30,9 @@ import {
   MIN_ARTBOARDS,
   VARIATION_WIDTHS,
   askedSelection,
+  baselineNote,
   baselineOf,
+  baselineTip,
   familyMembers,
   firstSelection,
   fitLayout,
@@ -260,7 +262,7 @@ export function DesignVariations() {
               key: `base:${base.from.id}`,
               source: base.source,
               title: 'Baseline',
-              note: `Where “${base.from.title}” was forked`,
+              note: baselineNote(base),
               conversationId: null
             }
           ]
@@ -271,7 +273,7 @@ export function DesignVariations() {
       })
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [baseline, base?.from.id, base?.from.title, selected, members]
+    [baseline, base?.from.id, base && baselineNote(base), selected, members]
   );
 
   const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
@@ -530,9 +532,7 @@ export function DesignVariations() {
           </button>
           <Tooltip
             label="Baseline"
-            state={
-              base ? `Show “${base.from.title}” as it was before it was forked, first on the stage` : 'No branch on the stage was forked'
-            }
+            state={base ? baselineTip(base) : 'No branch on the stage was forked'}
           >
             <label className="variations-toggle">
               <input
