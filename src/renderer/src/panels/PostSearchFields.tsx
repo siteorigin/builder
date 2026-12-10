@@ -147,7 +147,10 @@ export function PostSearchFields({
               hint={<LengthMeter kind="title" doc={doc} />}
               info={`The title search results and the browser tab show. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.${guestNote}`}
             >
+              {/* One line that wraps, as the title above does: a 50 to 70 character title reads whole in the narrow column. */}
               <DraftInput
+                wrap
+                className="input input-wrap"
                 id={ids && `${ids}-title`}
                 keep={`${home}:seoTitle`}
                 keepWhile={alive}

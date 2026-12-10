@@ -103,8 +103,11 @@ export function PageSearchFields({
                 : 'The title search results and the browser tab show.'
             }
           >
+            {/* One line that wraps, as a post's title does: a 50 to 70 character title reads whole in the narrow column. */}
             <DraftInput
               prose
+              wrap
+              className="input input-wrap"
               id={`${ids}-title`}
               limit={TEXT_LIMITS.seoTitle}
               keep={`page:${page.id}:seoTitle`}

@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   type RefObject
@@ -96,10 +97,8 @@ import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
 import { useSeoReport } from '../lib/seo-report-cache';
+import { addressCh } from '../lib/address-width';
 import { WindowedRows, type RowBlock, type RowShape, type WindowedRowsApi } from '../components/WindowedRows';
-
-/** True while the Close button shows its words (a narrow bar drops them to an icon), so a tooltip would repeat them. */
-const wordsShow = (el: HTMLElement) => (el.querySelector('.seo-leave-words')?.getBoundingClientRect().width ?? 0) > 1;
 
 /**
  * The SEO view's list (#700), in the sidebar: every page of the site in its page order, then each collection's entries
@@ -1926,7 +1925,7 @@ export function SeoView({ shown }: { shown: boolean }) {
             <Tooltip label="Back to overview">
               <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" onClick={back}>
                 <ArrowLeft aria-hidden="true" />
-                Overview
+                <span className="seo-back-words">Overview</span>
               </button>
             </Tooltip>
             <span className="seo-bar-sep" aria-hidden="true" />
@@ -1939,7 +1938,10 @@ export function SeoView({ shown }: { shown: boolean }) {
             )}
             <h2 className="seo-title ellipsis">{doc.title}</h2>
             <Tooltip label={doc.address} skip={untruncated}>
-              <span className="seo-address ellipsis">{doc.address}</span>
+              {/* Its floor is never wider than the address itself (SeoView.css). */}
+              <span className="seo-address ellipsis" style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}>
+                {doc.address}
+              </span>
             </Tooltip>
             <span className="seo-kind">{kindOf(doc, collection)}</span>
           </>
@@ -1963,7 +1965,11 @@ export function SeoView({ shown }: { shown: boolean }) {
         )}
         {/* What crawlers and search engines may see is set in Site settings, not per page (#2896). */}
         {siteSettings && (
-          <Tooltip state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings">
+          <Tooltip
+            label="Visibility settings"
+            clipped
+            state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings"
+          >
             <button
               type="button"
               className="btn btn-sm seo-visibility"
@@ -1975,9 +1981,11 @@ export function SeoView({ shown }: { shown: boolean }) {
           </Tooltip>
         )}
         {/* Escape steps back to the overview from a document first, so only the overview's Close says it. */}
-        <Tooltip label="Close SEO view" skip={wordsShow}>
+        {/* Close, as Content's and Site settings' bars say it; its name and tooltip say which view it closes. */}
+        <Tooltip label="Close SEO view">
           <button
             className="btn btn-sm seo-leave"
+            aria-label="Close SEO view"
             onClick={() => {
               leaveSeoView();
               // Focus lands on the rail's SEO button, where the view opens from, not on the page.
@@ -1985,7 +1993,7 @@ export function SeoView({ shown }: { shown: boolean }) {
             }}
           >
             <X aria-hidden="true" />
-            <span className="seo-leave-words">Close SEO view</span>
+            <span className="seo-leave-words">Close</span>
           </button>
         </Tooltip>
       </div>

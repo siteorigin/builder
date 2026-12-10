@@ -214,6 +214,9 @@ await shot('post-draft', `${view} .seo-doc`, { themes: ['light'] });
 await win.locator(`${view} .seo-leave`).hover();
 await pause(1200);
 await shot('close-tooltip', `${view} .seo-leave`, { themes: ['light'], hover: `${view} .seo-leave`, clip: '.seo-bar' });
+// Off Close, so its tooltip is shut and Escape goes to the view.
+await win.mouse.move(2, 2);
+await pause(300);
 
 // ---- Read-only: the project held by another window ----
 // Back to the overview, then out of the view, so the project reopens on the canvas and the rail opens the view again.
