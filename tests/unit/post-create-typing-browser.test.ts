@@ -70,6 +70,7 @@ const ENTRY = [
   '  values: (c) => Object.fromEntries(Object.values(useStore.getState().snapshot.state.collections[c].entries).map((e) => [e.title, e.values])),',
   '  open: () => { const p = useStore.getState().post; return p && useStore.getState().snapshot.state.collections[p.collectionId].entries[p.entryId]?.title; },',
   '  contentCollection: () => useStore.getState().contentCollection,',
+  '  contentIndex: () => useStore.getState().contentIndex,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The control with focus, by its name: its own label, or the label it is under.
   '  focused: () => { const a = document.activeElement; return a === document.body ? "body" : a?.getAttribute("aria-label") ?? a?.labels?.[0]?.textContent ?? a?.className ?? null; },',
@@ -636,6 +637,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.locator('#writer [data-starter="team"]').click();
     await expect.poll(() => so<string | null>('contentCollection')).toBe('team');
     await chooser.waitFor({ state: 'detached' });
+    // Its entries, not the collections above them.
+    expect(await so<boolean>('contentIndex')).toBe(false);
+    await expect.poll(() => so<string | null>('focusedButton')).toMatch(/first/);
   });
 
   it('lets go of an entry left open at Content, once saved, to show Add a collection in its place (#5231)', async () => {
@@ -656,6 +660,26 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.keyboard.press('Escape');
     await chooser.waitFor({ state: 'detached' });
     await page.locator('#writer').getByText('Choose a collection to see its entries.').waitFor();
+  });
+
+  it('keeps the entry open when the author goes elsewhere while it saves for Add a collection (#5231)', async () => {
+    await mountBlog();
+    const text = page.locator('#writer .post-body p').first();
+    await text.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Held words.');
+    await so('set', { contentIndex: true });
+    await set('hold', 'entry.update');
+    await page.locator('#panel .posts-head-add').click();
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    await so('set', { leftTab: 'pages' });
+    await so('release');
+    await expect.poll(bodies).toMatchObject({ 'Post 1': 'The first post. Held words.' });
+    // Pages stays, and the entry is still the one open, with no chooser waiting for Content.
+    expect(await so<string | null>('open')).toBe('Post 1');
+    await so('set', { leftTab: 'posts' });
+    await text.waitFor();
+    expect(await page.locator('#writer [role="group"][aria-label="Add a collection"]').count()).toBe(0);
   });
 
   it('keeps an entry open at Content, and Add a collection closed, while its text cannot be saved (#5231)', async () => {
@@ -682,6 +706,18 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await set('holdCollection', true);
     const add = page.locator('#panel .posts-head-add');
     const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
+    // Closed while its collection is made: the collection is listed, and nothing is opened for it.
+    await add.click();
+    await page.locator('#writer [data-starter="projects"]').click();
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    await page.locator('#writer').getByRole('button', { name: 'Cancel' }).click();
+    await chooser.waitFor({ state: 'detached' });
+    await release();
+    await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toContain('projects');
+    await page.locator('#panel [data-collection="projects"]').waitFor();
+    expect(await so<string | null>('contentCollection')).toBe('posts');
+    expect(await so<boolean>('contentIndex')).toBe(true);
+    // Closed and opened again: the newer one stays.
     await add.click();
     await page.locator('#writer [data-starter="team"]').click();
     await expect.poll(() => so<boolean>('waiting')).toBe(true);

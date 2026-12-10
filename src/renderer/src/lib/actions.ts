@@ -52,6 +52,7 @@ import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
+import { OPENING_NOW } from './new-entry';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
@@ -3305,14 +3306,33 @@ let addOpenings = 0;
  * chooser closed, when it could not be saved.
  */
 export async function toggleAddCollection(): Promise<void> {
-  if (getState().contentAdding) return void setState({ contentAdding: 0 });
+  const start = getState();
+  if (start.contentAdding) return void setState({ contentAdding: 0 });
+  // An entry still opening (a new one, a copy) takes the writer when it lands: the chooser waits for it.
+  if (start.postOpening) return void toast(OPENING_NOW, 'info');
   noteContentChoice();
   const choice = contentChoiceCount();
-  const workspaceKey = getState().snapshot?.workspaceKey;
-  if (getState().post && !(await saveOpenPost()))
-    return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
-  const s = getState();
-  if (choice !== contentChoiceCount() || s.snapshot?.workspaceKey !== workspaceKey || !s.contentIndex) return;
+  const open = start.post;
+  if (open) {
+    const saved = (await saveOpenPost()) && (await flushOpenPost());
+    // Something else chosen or shown meanwhile (another entry, the preview, another workspace or project), or the
+    // author back at the entry's text: that stands, and the entry stays open.
+    const s = getState();
+    const writing = document.activeElement?.closest?.('.post-writer');
+    if (
+      choice !== contentChoiceCount() ||
+      s.snapshot?.workspaceKey !== start.snapshot?.workspaceKey ||
+      s.post !== open ||
+      s.leftTab !== 'posts' ||
+      s.postView !== start.postView ||
+      !s.contentIndex ||
+      s.postOpening ||
+      writing
+    )
+      return;
+    if (!saved)
+      return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  }
   setState({ contentAdding: ++addOpenings, post: null, postView: 'write', postReveal: null });
 }
 

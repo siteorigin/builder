@@ -493,9 +493,12 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
     if (addOpening && !adding && getState().contentAdding === addOpening) setState({ contentAdding: 0 });
   }, [addOpening, adding]);
   const addRef = useRef<HTMLDivElement>(null);
-  // Opened: focus goes to its first starter.
+  // Opened: focus goes to its first starter, from the button that opened it (or from nowhere, the entry it closed).
   useEffect(() => {
-    if (adding) addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
+    if (!adding) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.closest('.posts-head-add')) return;
+    addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
   }, [adding, addOpening]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
