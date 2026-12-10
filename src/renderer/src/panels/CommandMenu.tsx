@@ -1671,7 +1671,8 @@ export function CommandMenu() {
     : [];
   nearIds = new Set(nearNames.map((c) => c.id));
   const byName = [...exactDetailFirst(exactNames, q), ...nearNames];
-  const unlock = cmds.find((c) => c.id === 'content-mode');
+  // In a View as preview (#5206), the way out of a locked command is the author's own editor, not the project's lock.
+  const unlock = cmds.find((c) => c.id === (viewing ? 'view-as:author' : 'content-mode'));
   const searched = [...byName, ...contentRows];
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
   // up the rest in place, so the commands are in view too. The opened rows take the "Show more" row's place, so the

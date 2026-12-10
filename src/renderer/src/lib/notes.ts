@@ -7,7 +7,7 @@ import { selectPage, setMode } from './actions';
 import { copyText, hostPresenceOf } from './live-host';
 import { postAt, postShown } from './posts';
 import { activeWorkspace } from './workspace';
-import { admittedRemote, isRemoteShell } from './remote-session';
+import { admittedRemote, isRemoteShell, viewRole } from './remote-session';
 import { sharedSelection } from './live-session';
 import { previewAddress } from './preview-place';
 import { noteTargetShown as targetShown, notePlaceLabel as placeLabel, placeAtPath } from '@shared/noteHandoff';
@@ -27,7 +27,9 @@ export interface NoteRights {
 }
 
 export function noteRights(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): NoteRights {
-  if (!isRemoteShell(s)) return { add: true, manage: true };
+  // A copy editor the author views the editor as (#5206) leaves the project's notes as they are, as one whose host has
+  // not let guests leave notes does.
+  if (!isRemoteShell(s)) return viewRole(s) === 'copy-editor' ? { add: false, manage: false } : { add: true, manage: true };
   const remote = admittedRemote(s);
   if (!remote) return { add: false, manage: false };
   return { add: !!s.notes?.guestNotes, manage: remote.role === 'collaborator' };

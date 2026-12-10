@@ -1830,7 +1830,7 @@ export function Editor() {
       <span className="sr-only" role="status">
         {modeAnnouncement}
       </span>
-      {!remoteShell && <GetStartedStatus />}
+      {!guestRules && <GetStartedStatus />}
       <div className={`workspace${focusing ? ' focus-writing' : ''}`}>
         <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
@@ -1870,7 +1870,7 @@ export function Editor() {
                     </Hideable>
                   </ShownOnce>
                 )}
-                {t === 'pages' && !remoteShell && <FirstSteps />}
+                {t === 'pages' && !guestRules && <FirstSteps />}
               </PanelFailure>
             </div>
           ))}

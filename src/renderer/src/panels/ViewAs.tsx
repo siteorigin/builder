@@ -1,4 +1,5 @@
 import './ViewAs.css';
+import { useRef } from 'react';
 import { Eye, Undo2 } from 'lucide-react';
 import type { ViewAsRole } from '@shared/view-as';
 import { useStore } from '../store';
@@ -25,10 +26,6 @@ export function ViewAsPill({ compact = false }: { compact?: boolean }) {
         <Eye aria-hidden="true" className="view-as-glyph" />
         <span className="ellipsis">{compact ? label : `Viewing as ${label}`}</span>
       </span>
-      {/* Said once as the preview starts or changes role. */}
-      <span className="sr-only" role="status">
-        Viewing the editor as {label}. {VIEW_AS_DETAIL[role]}
-      </span>
       <Tooltip label={compact ? 'Back to Author' : undefined} shortcut="backToAuthor" state="Your own editor, with everything">
         <button
           type="button"
@@ -41,5 +38,21 @@ export function ViewAsPill({ compact = false }: { compact?: boolean }) {
         </button>
       </Tooltip>
     </div>
+  );
+}
+
+/**
+ * What the preview is now, said as it starts, changes role or ends (#5206): always on the page, so the first change is
+ * heard too, as a region added with its words may not be.
+ */
+export function ViewAsStatus() {
+  const role = useStore(viewAsRole);
+  const was = useRef(false);
+  const text = role ? `Viewing the editor as ${viewAsLabel(role)}. ${VIEW_AS_DETAIL[role]}` : was.current ? 'Back to Author view.' : '';
+  if (role) was.current = true;
+  return (
+    <span className="sr-only" role="status">
+      {text}
+    </span>
   );
 }

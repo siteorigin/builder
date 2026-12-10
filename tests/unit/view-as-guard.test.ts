@@ -53,6 +53,15 @@ describe('an edit made while viewing as another role', () => {
     expect(held(state, 'copy-editor', [design])).toMatchObject({ code: 'SCOPE_MISMATCH' });
   });
 
+  it('checks Content mode’s rules at the edit’s turn, and a copy editor’s against the project the edit would leave', () => {
+    const content = viewAsGuard({ state }, [design], 'content')!;
+    expect(content(null)).toMatchObject({ code: 'SCOPE_MISMATCH' });
+    expect(content(applyOperations(state, [design]).state)).toBeNull();
+    const copy = viewAsGuard({ state }, [button], 'copy-editor')!;
+    expect(copy(null)).toBeNull();
+    expect(copy(applyOperations(state, [button]).state)).toMatchObject({ code: 'SCOPE_MISMATCH' });
+  });
+
   it('names the operation refused in a batch of several', () => {
     expect(held(state, 'copy-editor', [words, button])).toMatchObject({ code: 'SCOPE_MISMATCH', details: { operationIndex: 1 } });
     expect(held(state, 'content', [words, design])).toMatchObject({ code: 'SCOPE_MISMATCH', details: { operationIndex: 1 } });

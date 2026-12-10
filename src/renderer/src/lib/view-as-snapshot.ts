@@ -19,13 +19,13 @@ import { packsGeneration } from '@catalogue/index';
 export interface ViewAs {
   opening: string;
   role: ViewAsRole;
-  /**
-   * The History steps there were when the preview began: none of them is the previewed role's to undo or redo. Every
-   * step made since was made under its rules (lib/view-as.ts holds every way into the project to them).
-   */
-  before: ReadonlySet<string>;
   /** Names this preview, so none of its edits ever joins a History step made outside it (lib/view-as.ts). */
-  seq: number;
+  id: string;
+  /**
+   * The History steps this preview's own edits made (ApplyResult.entryId): the only ones it undoes or redoes. Any other,
+   * made before it began or since in another way (a change on disk, an import), waits for the author's own editor.
+   */
+  owned: ReadonlySet<string>;
 }
 
 const authors = new WeakMap<ProjectSnapshot, ProjectSnapshot>();
@@ -48,6 +48,22 @@ export function contentState(state: ProjectState): ProjectState {
   return shown;
 }
 
+const guestStates = new WeakMap<ProjectState, ProjectState>();
+/**
+ * The project as a copy editor's editor holds it: without the host's own Content mode, which a live session never sends
+ * its guests (shared/live/snapshot.ts), so the editor shows a copy editor's rules alone. One for each state.
+ */
+export function guestState(state: ProjectState): ProjectState {
+  if (state.manifest.editingMode === undefined) return state;
+  let shown = guestStates.get(state);
+  if (!shown) {
+    const { editingMode: _mode, ...manifest } = state.manifest;
+    shown = { ...state, manifest };
+    guestStates.set(state, shown);
+  }
+  return shown;
+}
+
 const grants = new WeakMap<ProjectState, { generation: number; props: Record<string, string[]> }>();
 /**
  * What a copy editor may change of each design (CopyOnlyGrant.props), as the host sends it its guests: worked out from
@@ -62,12 +78,12 @@ export function copyGrantProps(state: ProjectState): Record<string, string[]> {
   return props;
 }
 
-/** Why a History step from before the preview is not the previewed role's to take: said on Undo or Redo. */
-export const beforePreview = (role: ViewAsRole, action: 'undo' | 'redo') =>
-  `That change was made before you started viewing as ${VIEW_AS_LABELS[role]}. Go back to Author view to ${action} it.`;
+/** Why a History step the preview did not make is not the previewed role's to take: said on Undo or Redo. */
+export const notInPreview = (role: ViewAsRole, action: 'undo' | 'redo') =>
+  `That change wasn’t made while viewing as ${VIEW_AS_LABELS[role]}. Go back to Author view to ${action} it.`;
 
 /**
- * Undo and Redo as the previewed role has them: only the steps made since the preview began, as Content mode moves
+ * Undo and Redo as the previewed role has them: only the steps the preview made (ViewAs.owned), as Content mode moves
  * only through steps made in it and a copy editor undoes only its own edits. A copy editor is shown none of History's
  * steps, as a guest is not (remoteHistory).
  */
@@ -75,14 +91,18 @@ function viewHistory(history: HistoryInfo, view: ViewAs): HistoryInfo {
   const cursor = history.entries.filter((e) => e.applied).length;
   const undo = history.canUndo ? history.entries[cursor - 1] : undefined;
   const redo = history.canRedo ? history.entries[cursor] : undefined;
-  const undoOwn = !!undo && !view.before.has(undo.id);
-  const redoOwn = !!redo && !view.before.has(redo.id);
+  const undoOwn = !!undo && view.owned.has(undo.id);
+  const redoOwn = !!redo && view.owned.has(redo.id);
   return {
     ...history,
     canUndo: undoOwn,
     canRedo: redoOwn,
-    ...(undo && !undoOwn ? { undoBlocked: beforePreview(view.role, 'undo') } : {}),
-    ...(redo && !redoOwn ? { redoBlocked: beforePreview(view.role, 'redo') } : {}),
+    ...(undo && !undoOwn ? { undoBlocked: notInPreview(view.role, 'undo') } : {}),
+    ...(redo && !redoOwn ? { redoBlocked: notInPreview(view.role, 'redo') } : {}),
+    // A copy editor's are named only for its own edits, as a guest's are (remoteHistory).
+    ...(view.role === 'copy-editor'
+      ? { undoLabel: undoOwn ? history.undoLabel : undefined, redoLabel: redoOwn ? history.redoLabel : undefined }
+      : {}),
     entries: view.role === 'copy-editor' ? [] : history.entries
   };
 }
@@ -91,6 +111,7 @@ function viewHistory(history: HistoryInfo, view: ViewAs): HistoryInfo {
 function copyEditorSnapshot(raw: ProjectSnapshot, view: ViewAs): ProjectSnapshot {
   return {
     ...raw,
+    state: guestState(raw.state),
     history: viewHistory(raw.history, view),
     // A project open read-only is so for every role.
     readOnly: raw.readOnly ?? {
@@ -98,7 +119,13 @@ function copyEditorSnapshot(raw: ProjectSnapshot, view: ViewAs): ProjectSnapshot
       canUnlock: false,
       copyOnly: { props: copyGrantProps(raw.state), paused: !!raw.aiBusy }
     },
-    // The host's alone: what it published and exported, and the versions it saved.
+    // The host's alone, as a guest's snapshot leaves them out (remoteSnapshot): its files' conflicts and recovery, where
+    // its pictures are used, and what it published and exported, and the versions it saved.
+    recoveryNotes: [],
+    conflicts: [],
+    assetUsage: {},
+    missingAssets: [],
+    aiRunId: null,
     recentExports: [],
     unexported: undefined,
     publishStatus: undefined,

@@ -198,6 +198,8 @@ export class EditingCoordinator {
           ...(opts.steps ? { steps: opts.steps } : {}),
           source: 'user',
           codeAllowed,
+          // A copy editor's edit credits no author it was not given, as a live session guest's does (#4327).
+          ...(opts.viewAs === 'copy-editor' ? { guest: true } : {}),
           ...(held ? { guard: held } : {})
         })
       );

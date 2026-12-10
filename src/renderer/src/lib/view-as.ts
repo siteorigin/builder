@@ -7,7 +7,9 @@ import { getState, setState, transport, type State } from '../store';
 import { copyBatchProblem, copyEditing } from './copy-only';
 import { settleEdits } from './leave';
 import { liveFor } from './live-session';
-import { authorSnapshot, beforePreview, viewedSnapshot, type ViewAs } from './view-as-snapshot';
+import { newId } from '@shared/ids';
+import { authorSnapshot, notInPreview, viewedSnapshot, type ViewAs } from './view-as-snapshot';
+import { remoteLeftTabs, remoteRightTabs } from './guest-reach';
 
 /**
  * View as (#5206): the author previews the editor as someone the site is handed to sees it, Content mode's client or a
@@ -28,15 +30,21 @@ export const viewAsRole = (s: Pick<State, 'snapshot'> & Partial<Pick<State, 'vie
 
 /**
  * Why the author can't view the editor as another role now, or null when they can: only this computer's own project,
- * open to edit, with no live session hosted or joined and no AI request making changes.
+ * open to edit, with no live session hosted or joined and no AI request making changes. Not from a design being edited
+ * (a component, a collection's layout) or Design Variations either, which neither role opens: the preview would close
+ * them, and the author's way back would not find them again.
  */
-export function viewAsUnavailable(s: Pick<State, 'snapshot' | 'remote' | 'live' | 'leaving'>): string | null {
+export function viewAsUnavailable(
+  s: Pick<State, 'snapshot' | 'remote' | 'live' | 'leaving' | 'definitionMode' | 'templateMode' | 'mode' | 'designVariations'>
+): string | null {
   const snap = authorSnapshot(s.snapshot);
   if (!snap?.workspaceKey || isRemoteOpening(snap.workspaceKey) || s.remote.phase !== 'idle' || s.leaving)
     return 'Only a project of your own, open on this computer, can be viewed as another role.';
   if (snap.readOnly) return 'The project is open read-only.';
   if (liveFor(s.live, snap.workspaceKey).phase !== 'idle') return 'Not while a live session is running.';
   if (snap.aiBusy) return 'Not while the AI is making changes.';
+  if (s.definitionMode || (s.templateMode && s.mode === 'edit')) return 'Leave the component or layout you’re editing first.';
+  if (s.designVariations) return 'Close Design Variations first.';
   return null;
 }
 
@@ -57,8 +65,7 @@ export class ViewAsRefused extends Error {
 
 /** The panels the author had open when the preview began, given back when it ends. */
 let authorLayout: { opening: string; layout: Pick<State, 'leftTab' | 'rightTab' | 'workspace' | 'aiOpen' | 'dockOpen'> } | null = null;
-/** Counts previews, so each names its edits apart (ViewAs.seq), and switches, so only the last one asked lands. */
-let previews = 0;
+/** Counts switches, so only the last one asked lands. */
 let switches = 0;
 
 /**
@@ -67,14 +74,17 @@ let switches = 0;
  * dropped.
  */
 export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
+  // Every choice overtakes one still settling, the role already shown too.
+  const switching = ++switches;
   const first = getState();
   const opening = authorSnapshot(first.snapshot)?.workspaceKey;
   if (!opening) return false;
   if (viewAsRole(first) === role) return true;
   if (role && viewAsUnavailable(first)) return false;
-  const switching = ++switches;
-  const { finish } = await settleEdits();
+  const { problems, finish } = await settleEdits();
   finish();
+  // An edit that did not land (already said) is left with the role it was typed under: the editor stays as it is.
+  if (problems.length) return false;
   const s = getState();
   const author = authorSnapshot(s.snapshot);
   if (switching !== switches || author?.workspaceKey !== opening) return false;
@@ -87,11 +97,16 @@ export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
       opening,
       layout: { leftTab: s.leftTab, rightTab: s.rightTab, workspace: s.workspace, aiOpen: s.aiOpen, dockOpen: s.dockOpen }
     };
-  // Each role's preview begins afresh: the steps there are now are none of its own.
-  const view: ViewAs | null = role ? { opening, role, before: new Set(author.history.entries.map((e) => e.id)), seq: ++previews } : null;
+  // Each role's preview begins afresh: no History step is its own until one of its edits makes it.
+  const view: ViewAs | null = role ? { opening, role, id: newId(), owned: new Set() } : null;
   if (!role && authorLayout?.opening === opening) {
     Object.assign(update, authorLayout.layout);
     authorLayout = null;
+  }
+  // A copy editor's panels from the first frame, as a live session's guest has them (the editor's own rules keep them).
+  if (role === 'copy-editor') {
+    if (s.leftTab && !remoteLeftTabs(role).has(s.leftTab)) update.leftTab = 'pages';
+    if (!remoteRightTabs(role).has(s.rightTab)) update.rightTab = 'inspect';
   }
   setState({ ...update, viewAs: view, snapshot: viewedSnapshot(author, view) });
   return true;
@@ -111,12 +126,9 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'snapshot',
   'feed',
   'resync',
-  'reloadFromDisk',
-  'retrySave',
   'flush',
   'previewRouteReady',
   'warmPreviewRoute',
-  'retryPreview',
   'starterPicture',
   'checkThemeSwitch',
   'copy',
@@ -140,8 +152,6 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'sourceSecretLinks',
   'webCopyPlan',
   'photoMetadata',
-  'locateEditSource',
-  'locateAsset',
   'listEndpoints',
   'readEndpoint',
   'staticExportEndpoints',
@@ -209,19 +219,57 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'codeFiles',
   'readCodeFile',
   'checks',
-  'runCheck',
   'stopCheck',
   'previewLog',
   'codeIntel',
   'cancelPostImport',
-  'stopPostRead'
+  'stopPostRead',
+  'reviewContentImport',
+  'hostingProductionUrl',
+  'hostingDetectLinks',
+  'hostingVisitorAccess',
+  'hostingPublishScripts',
+  'hostingEnv',
+  'hostingDomainDns',
+  'gitRemoteCheck',
+  'checkPackageUpdates',
+  'checkPackageAdvisories'
 ]);
 /** Where the author left the editor: the preview never moves it, so what the project keeps of it stays the author's. */
 const PROJECT_KEPT: ReadonlySet<string> = new Set(['saveLocalState', 'keepPage', 'keepPlace']);
-/** The AI requests that change the project: an AI request's changes are held to the project's own rules alone. */
-const AI_CHANGES: ReadonlySet<string> = new Set(['send', 'steer', 'answer', 'undoTurn', 'fixCode', 'personalize']);
+/**
+ * The AI's methods a preview leaves as they are: this computer's providers and keys, reading conversations, captures
+ * and describing a picture (which change nothing), and stopping work under way. Anything else would send a request,
+ * whose changes are held to the project's own rules alone, or change the project's conversations (opening one can
+ * check out the design it holds).
+ */
+const AI_OPEN: ReadonlySet<string> = new Set([
+  'providers',
+  'setKey',
+  'connect',
+  'testProvider',
+  'localModels',
+  'localContext',
+  'conversations',
+  'readConversation',
+  'chooseTextFiles',
+  'captureScreenshot',
+  'captureFrame',
+  'screenshot',
+  'stop',
+  'cancelFix',
+  'describeImage',
+  'cancelDescribeImage',
+  'describerChoice',
+  'bundledModel',
+  'cancelPersonalize'
+]);
+/** The projects' methods that would change the open project itself: repairing it, or deleting a WordPress start. */
+const PROJECTS_CHANGES: ReadonlySet<string> = new Set(['repair', 'discardWordPressStart']);
 /** A live session hosted from the preview would hand the project over as the author's. */
 const LIVE_CHANGES: ReadonlySet<string> = new Set(['start']);
+/** The project's notes a copy editor leaves as they are (lib/notes.ts noteRights): a client in Content mode has them. */
+const NOTE_CHANGES: ReadonlySet<string> = new Set(['add', 'resolve', 'edit', 'delete']);
 
 /** A desktop font file, or one of a collection: the files an import makes fonts of. */
 const FONT_FILE = /\.(woff2?|ttf|otf|ttc|otc)$/i;
@@ -252,7 +300,7 @@ const refused = (revision: number, message: string, operationIndex?: number): Ap
  * made outside the preview.
  */
 function previewApply(view: ViewAs, target: Call): Call {
-  return (batch: unknown, opts?: unknown) => {
+  return (batch: unknown, opts?: unknown): Promise<unknown> => {
     const s = getState();
     const snap = s.snapshot;
     const o = (opts && typeof opts === 'object' ? opts : {}) as { coalesceKey?: unknown; steps?: unknown };
@@ -266,42 +314,60 @@ function previewApply(view: ViewAs, target: Call): Call {
       const published = publishedEntryEdit(snap.state, operations);
       if (published >= 0) return Promise.resolve(refused(snap.revision, HOST_PUBLISHED_ENTRY, many ? published : undefined));
     }
-    const key = (k: unknown) => (typeof k === 'string' ? `view-as:${view.seq}:${k}` : k);
-    return target(batch, {
-      ...o,
-      ...(o.coalesceKey !== undefined ? { coalesceKey: key(o.coalesceKey) } : {}),
-      ...(Array.isArray(o.steps) ? { steps: o.steps.map(key) } : {}),
-      viewAs: view.role
-    });
+    const key = (k: unknown) => (typeof k === 'string' ? `view-as:${view.id}:${k}` : k);
+    // A copy editor's batch is one History step, as a guest's is: each step is checked as the batch leaves the project.
+    const { steps, ...rest } = o;
+    return owning(
+      view,
+      target(batch, {
+        ...rest,
+        ...(o.coalesceKey !== undefined ? { coalesceKey: key(o.coalesceKey) } : {}),
+        ...(Array.isArray(steps) && view.role !== 'copy-editor' ? { steps: steps.map(key) } : {}),
+        viewAs: view.role
+      })
+    );
   };
 }
 
 /**
- * Undo and Redo in the preview: the step they would take, as the editor last had History, only while it was made in
- * the preview, and pinned to that step, so the project's moving on meanwhile refuses it rather than taking another.
+ * The History step a preview's own call made or took, as its own from now on (ViewAs.owned): the preview the call was
+ * made in still shown, the editor's projection is made again with it.
+ */
+function owning(view: ViewAs, sent: unknown): Promise<unknown> {
+  return Promise.resolve(sent).then((result) => {
+    const entryId = (result as Partial<ApplyResult> | undefined)?.entryId;
+    const s = getState();
+    const now = s.viewAs;
+    if (typeof entryId !== 'string' || !now || now.id !== view.id || now.owned.has(entryId)) return result;
+    const next: ViewAs = { ...now, owned: new Set([...now.owned, entryId]) };
+    const author = authorSnapshot(s.snapshot);
+    setState({ viewAs: next, ...(author?.workspaceKey === next.opening ? { snapshot: viewedSnapshot(author, next) } : {}) });
+    return result;
+  });
+}
+
+/**
+ * Undo and Redo in the preview: only a step the preview's own edits made (ViewAs.owned), the one the editor last showed
+ * or the one the caller pinned, and pinned to it, so the project's moving on meanwhile refuses it rather than taking
+ * another. With no step shown, nothing is taken.
  */
 function previewHistory(view: ViewAs, name: 'undo' | 'redo' | 'undoEntry', target: Call): Call {
   return (...args: unknown[]) => {
     const author = authorSnapshot(getState().snapshot);
-    if (!author || author.workspaceKey !== view.opening) return target(...args);
-    if (name === 'undoEntry') {
-      const [entryId] = args;
-      return typeof entryId === 'string' && !view.before.has(entryId)
-        ? target(...args)
-        : Promise.resolve(refused(author.revision, beforePreview(view.role, 'undo')));
-    }
+    if (!author || author.workspaceKey !== view.opening) return Promise.resolve(undefined);
+    const refuse = (action: 'undo' | 'redo') => Promise.resolve(refused(author.revision, notInPreview(view.role, action)));
+    const owned = (id: unknown) => typeof id === 'string' && view.owned.has(id);
+    if (name === 'undoEntry') return owned(args[0]) ? owning(view, target(...args)) : refuse('undo');
     const entries = author.history.entries;
     const cursor = entries.filter((e) => e.applied).length;
     const step = name === 'undo' ? entries[cursor - 1] : entries[cursor];
-    if (!step) return target(...args);
-    if (view.before.has(step.id)) return Promise.resolve(refused(author.revision, beforePreview(view.role, name)));
-    const pinned: HistoryExpectation = { workspaceKey: view.opening, revision: author.revision, entryId: step.id };
     // A step pinned already (a press that waited behind another) stays as it was asked.
-    if (name === 'undo') {
-      const [confirmed, expected] = args;
-      return target(confirmed, expected ?? pinned);
-    }
-    return target(args[0] ?? pinned);
+    const given = (name === 'undo' ? args[1] : args[0]) as HistoryExpectation | undefined;
+    const id = given?.entryId ?? step?.id;
+    if (id === undefined) return Promise.resolve(undefined);
+    if (!owned(id)) return refuse(name);
+    const pinned: HistoryExpectation = given ?? { workspaceKey: view.opening, revision: author.revision, entryId: id };
+    return owning(view, name === 'undo' ? target(args[0], pinned) : target(pinned));
   };
 }
 
@@ -324,9 +390,13 @@ export function viewAsCall(ns: string, name: string, target: Call): Call | null 
         return (...args: unknown[]) => (role === 'content' && contentImport(args[0], args[1]) ? target(...args) : refuse());
       return PROJECT_OPEN.has(name) ? null : refuse;
     case 'ai':
-      return AI_CHANGES.has(name) ? refuse : null;
+      return AI_OPEN.has(name) ? null : refuse;
+    case 'projects':
+      return PROJECTS_CHANGES.has(name) ? refuse : null;
     case 'live':
       return LIVE_CHANGES.has(name) ? refuse : null;
+    case 'notes':
+      return role === 'copy-editor' && NOTE_CHANGES.has(name) ? refuse : null;
     default:
       return null;
   }

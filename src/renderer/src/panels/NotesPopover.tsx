@@ -30,7 +30,7 @@ import { quietFocus, Tooltip } from '../components/Tooltip';
 import { Facts, openDialogs, openMenus, Segmented, TOOLBAR_MOVED, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { shownLive } from '../lib/live-host';
 import { focusedSurface } from '../lib/history';
-import { aiHandoffOffered, guestAiWaits, isRemoteShell } from '../lib/remote-session';
+import { aiHandoffOffered, guestAiWaits, isRemoteShell, guestEditorShown } from '../lib/remote-session';
 import { openSeoChat } from '../lib/actions';
 import { refLabel } from '@shared/model';
 import { refreshNotes } from '../lib/notes-feed';
@@ -107,14 +107,15 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const notes = useStore((s) => s.notes);
   const open = useStore((s) => s.notesOpen);
-  const remote = useStore(isRemoteShell);
+  // A guest's Notes, which have no tasks: also while the author views the editor as a copy editor (#5206).
+  const remote = useStore(guestEditorShown);
   const focusRequest = useStore((s) => s.notesFocusRequest);
   const openTaskCount = useStore((s) =>
-    isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
+    guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
   );
   // The notes an open task was made from (#4040), one ID a line: the note and its task are one piece of work, counted once.
   const tasked = useStore((s) =>
-    isRemoteShell(s) || !s.snapshot
+    guestEditorShown(s) || !s.snapshot
       ? ''
       : projectTasks(s.snapshot.state)
           .flatMap((t) => (!t.done && t.sourceNoteId !== undefined ? [t.sourceNoteId] : []))
@@ -332,12 +333,17 @@ function NotesPopover({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
-  const openTasks = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length));
-  const allTasks = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).length));
+  const openTasks = useStore((s) =>
+    guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
+  );
+  const allTasks = useStore((s) => (guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).length));
   const projectName = useStore((s) => (s.snapshot ? projectDisplayName(s.snapshot.state) : ''));
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const leaving = useStore((s) => s.leaving);
-  const remote = useStore(isRemoteShell);
+  // A guest's Notes, which have no tasks: also while the author views the editor as a copy editor (#5206). Who sees
+  // them is still the session's to say.
+  const remote = useStore(guestEditorShown);
+  const inSession = useStore(isRemoteShell);
   const notes = useStore((s) => s.notes);
   const focusRequest = useStore((s) => s.notesFocusRequest);
   // Each read as a value of its own: a selector that made a new object every time would never settle.
@@ -600,8 +606,8 @@ function NotesPopover({
       </div>
       <div className="notes-foot">
         <span className="notes-foot-note">
-          {hosting || remote ? <Users aria-hidden="true" /> : <Lock aria-hidden="true" />}
-          {remote
+          {hosting || inSession ? <Users aria-hidden="true" /> : <Lock aria-hidden="true" />}
+          {inSession
             ? 'Everyone in this session sees these'
             : hosting
               ? 'Guests in this session see notes'
@@ -1067,7 +1073,7 @@ function NoteRow({
 }) {
   const menu = useMenu();
   // The host's to-do list takes a note as a task (#1927): never a guest's, whose session has no list.
-  const tasksOpen = useStore((s) => !isRemoteShell(s) && !!s.snapshot && !s.snapshot.readOnly);
+  const tasksOpen = useStore((s) => !guestEditorShown(s) && !!s.snapshot && !s.snapshot.readOnly);
   // Made a task once (#4040): its task, done or not, is where the work on it goes on.
   const tasked = useStore((s) => !!s.snapshot && !!taskFromNote(s.snapshot.state, note.id));
   const taskable = tasksOpen && !note.resolved && !tasked;
