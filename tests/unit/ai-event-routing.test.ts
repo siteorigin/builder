@@ -1312,3 +1312,78 @@ describe('the editor tracks each request by its own ID (#5167)', () => {
     store.setState({ heldEdits: [] } as unknown as Partial<ChatState>);
   });
 });
+
+describe('how each conversation’s last request ended is kept, for its branch’s artboard (#5402)', () => {
+  const at = '2026-12-10T09:00:00.000Z';
+  const thread = (id: string): Conversation => ({ id, title: id, createdAt: at, messages: [] });
+  type End = { runId: string; status: RunStatus; summary?: string };
+  const ends = () => (store.getState() as ChatState & { aiRunEnds: Record<string, End> }).aiRunEnds;
+  const status = (runId: string, conversationId: string, s: RunStatus, target?: 'draft') =>
+    store.applyAiEvent({ runId, conversationId, kind: 'status', status: s, mode: 'edit', ...(target ? { target } : {}) });
+  const result = (runId: string, conversationId: string, s: RunStatus, summary: string) =>
+    store.applyAiEvent({
+      runId,
+      conversationId,
+      kind: 'message',
+      message: {
+        id: `m_${runId}`,
+        role: 'assistant',
+        text: '',
+        time: at,
+        runId,
+        result: { status: s, summary, changes: [], validation: [], canUndo: false }
+      }
+    });
+  const reset = () =>
+    store.setState({
+      conversation: thread('c_here'),
+      aiRuns: {},
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      runConversationId: null,
+      aiRunEnds: {},
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
+
+  it('keeps each request’s end and its reason by conversation, until another is filed there or the opening changes', () => {
+    reset();
+    status('r_end1', 'c_a', 'running', 'draft');
+    status('r_end2', 'c_b', 'queued', 'draft');
+    expect(ends()).toEqual({});
+    status('r_end1', 'c_a', 'failed', 'draft');
+    // Stopped before it started.
+    status('r_end2', 'c_b', 'cancelled', 'draft');
+    expect(ends()).toEqual({ c_a: { runId: 'r_end1', status: 'failed' }, c_b: { runId: 'r_end2', status: 'cancelled' } });
+    // Its turn's result says why, for that request alone, whichever conversation shows.
+    result('r_end1', 'c_a', 'failed', '  The design could not be kept.  ');
+    result('r_other', 'c_b', 'completed', 'Done.');
+    expect(ends()).toEqual({
+      c_a: { runId: 'r_end1', status: 'failed', summary: 'The design could not be kept.' },
+      c_b: { runId: 'r_end2', status: 'cancelled' }
+    });
+    // Another request filed there speaks for it from then: the late result of the one before changes nothing.
+    status('r_end3', 'c_a', 'queued', 'draft');
+    result('r_end1', 'c_a', 'failed', 'Late.');
+    expect(ends()).toEqual({ c_b: { runId: 'r_end2', status: 'cancelled' } });
+    status('r_end3', 'c_a', 'running', 'draft');
+    status('r_end3', 'c_a', 'completed', 'draft');
+    expect(ends()).toEqual({ c_b: { runId: 'r_end2', status: 'cancelled' }, c_a: { runId: 'r_end3', status: 'completed' } });
+    // A request whose project closed ends in no conversation of this opening.
+    status('r_end4', '', 'failed');
+    expect(ends()).toEqual({ c_b: { runId: 'r_end2', status: 'cancelled' }, c_a: { runId: 'r_end3', status: 'completed' } });
+    // Nor is any of it the next opening's.
+    store.setState({ snapshot: { workspaceKey: 'w2' } } as Partial<ChatState>);
+    expect(ends()).toEqual({});
+  });
+
+  it('keeps the end of a request this window never tracked, leaving the ones it does going', () => {
+    reset();
+    status('r_end5', 'c_a', 'running');
+    status('r_end6', 'c_b', 'failed', 'draft');
+    expect(ends()).toEqual({ c_b: { runId: 'r_end6', status: 'failed' } });
+    expect(Object.keys(store.getState().aiRuns!)).toEqual(['r_end5']);
+    status('r_end5', 'c_a', 'completed');
+    expect(ends()).toEqual({ c_b: { runId: 'r_end6', status: 'failed' }, c_a: { runId: 'r_end5', status: 'completed' } });
+  });
+});

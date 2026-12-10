@@ -816,7 +816,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await coastal.locator('.variations-card-badges .badge').allTextContents()).toContain('Failed');
     // The other branches say nothing of it.
     expect(await page.locator('.variations-ended').count()).toBe(1);
-    expect(await card('c_root').getByRole('status').first().textContent()).toBe('');
+    expect(await card('c_root').locator('.variations-status').textContent()).toBe('');
     // Its chat says what happened and can send it again.
     expect(await coastal.getByRole('button', { name: 'Open “Coastal” in chat' }).isVisible()).toBe(true);
     expect(await coastal.getAttribute('data-state')).toBe('ready');
