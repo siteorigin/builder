@@ -7,7 +7,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { dtcgThemeTokens, readDtcgTokens } from '@shared/dtcg';
+import { dtcgThemeTokens, readDtcgTokens, type DtcgDark } from '@shared/dtcg';
+import { colorSchemeMode } from '@shared/color-scheme';
 import { getTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
@@ -21,6 +22,8 @@ interface Chosen {
   text: string;
   /** Counts the files chosen, so choosing the same file again reviews it afresh. */
   n: number;
+  /** A companion file of the dark mode's colors, by the same token paths (#5372). */
+  dark?: { name: string; text: string };
 }
 
 function TokenImportDialog({
@@ -28,6 +31,8 @@ function TokenImportDialog({
   state,
   choosing,
   onChoose,
+  onChooseDark,
+  onRemoveDark,
   onClose,
   say
 }: {
@@ -35,6 +40,8 @@ function TokenImportDialog({
   state: ProjectState;
   choosing: boolean;
   onChoose: () => void;
+  onChooseDark: () => void;
+  onRemoveDark: () => void;
   onClose: () => void;
   say: (text: string) => void;
 }) {
@@ -47,9 +54,17 @@ function TokenImportDialog({
   // Read against the theme the site has now, as the catalogue has it: a path matches its styles, so another theme, or
   // the same one loaded again, reads it again.
   const overrides = (shown?.state ?? state).tokens.overrides;
+  // A site that already has a dark palette keeps the way visitors get it; otherwise they follow their device.
+  const siteMode = colorSchemeMode((shown?.state ?? state).tokens);
+  const darkMode = siteMode === 'toggle' ? 'toggle' : 'system';
   const read = useMemo(
-    () => readDtcgTokens(file.text, dtcgThemeTokens(getTheme(themeId).tokens, overrides)),
-    [file, themeId, packs, overrides]
+    () =>
+      readDtcgTokens(
+        file.text,
+        dtcgThemeTokens(getTheme(themeId).tokens, overrides),
+        file.dark ? { text: file.dark.text, mode: darkMode } : undefined
+      ),
+    [file, themeId, packs, overrides, darkMode]
   );
   const parsed = 'error' in read ? null : read;
   const asked = `${file.n}@${themeId}@${packs}`;
@@ -86,6 +101,15 @@ function TokenImportDialog({
       <button type="button" className="btn" disabled={busy || choosing || readOnly} onClick={onChoose} data-token-import-choose>
         Choose another file…
       </button>
+      {file.dark ? (
+        <button type="button" className="btn" disabled={busy || choosing} onClick={onRemoveDark} data-token-import-dark-remove>
+          Remove dark file
+        </button>
+      ) : (
+        <button type="button" className="btn" disabled={busy || choosing || readOnly} onClick={onChooseDark} data-token-import-dark>
+          Add dark file…
+        </button>
+      )}
       <button
         type="button"
         className="btn btn-primary"
@@ -110,6 +134,7 @@ function TokenImportDialog({
             {read.error}
           </p>
         )}
+        {parsed?.dark && <DarkReport dark={parsed.dark} name={file.dark?.name ?? ''} />}
         {parsed && !coming && <p className="ps-note">None of its tokens is one Site styles can take.</p>}
         {parsed && coming > 0 && plan && (
           <PlanReview plan={plan} testId="token-import-review" pathOf={(id) => paths.get(id)}>
@@ -149,6 +174,30 @@ function TokenImportDialog({
   );
 }
 
+/** What the companion dark file set, and the dark colors that matched no light color. */
+function DarkReport({ dark, name }: { dark: DtcgDark; name: string }) {
+  return (
+    <section data-token-import-dark-report>
+      <p className="ps-note" role={dark.error ? 'alert' : undefined}>
+        <span className="mono">{name}</span>
+        {dark.error
+          ? `: ${dark.error}`
+          : `: ${dark.matched.length} dark color${dark.matched.length === 1 ? '' : 's'} matched a light color${dark.skipped.length ? `, ${dark.skipped.length} left out` : ''}.`}
+      </p>
+      {dark.skipped.length > 0 && (
+        <ul className="ps-list">
+          {dark.skipped.map((s, i) => (
+            <li key={`${s.path}:${i}`} className="ps-row ps-skipped" data-token-import-dark-skipped={s.path}>
+              <span className="ps-name mono">{s.path}</span>
+              <span className="ps-why">{s.reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** The Basics button that chooses a tokens file and opens its review. */
 export function TokenImport({ state, say, disabled }: { state: ProjectState; say: (text: string) => void; disabled: boolean }) {
   const [file, setFile] = useState<Chosen | null>(null);
@@ -166,7 +215,19 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
       if (r.message) toast(r.message, 'error');
       return;
     }
-    setFile((f) => ({ name: r.name, text: r.text, n: (f?.n ?? 0) + 1 }));
+    setFile((f) => ({ name: r.name, text: r.text, n: (f?.n ?? 0) + 1, dark: f?.dark }));
+  };
+  const chooseDark = async () => {
+    const mine = ++turn.current;
+    setChoosing(true);
+    const r = await api.dialogs.chooseTokenFile().catch((e: Error) => ({ ok: false as const, message: e.message }));
+    if (mine !== turn.current) return;
+    setChoosing(false);
+    if (!r.ok) {
+      if (r.message) toast(r.message, 'error');
+      return;
+    }
+    setFile((f) => (f ? { ...f, n: f.n + 1, dark: { name: r.name, text: r.text } } : f));
   };
   const close = () => {
     turn.current++;
@@ -179,7 +240,18 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
         <FileJson aria-hidden="true" />
         Import tokens…
       </button>
-      {file && <TokenImportDialog file={file} state={state} say={say} choosing={choosing} onChoose={() => void choose()} onClose={close} />}
+      {file && (
+        <TokenImportDialog
+          file={file}
+          state={state}
+          say={say}
+          choosing={choosing}
+          onChoose={() => void choose()}
+          onChooseDark={() => void chooseDark()}
+          onRemoveDark={() => setFile((f) => (f ? { name: f.name, text: f.text, n: f.n + 1 } : f))}
+          onClose={close}
+        />
+      )}
     </>
   );
 }

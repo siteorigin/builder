@@ -510,3 +510,64 @@ describe('applying imported tokens', () => {
     expect(value(after, 'space.custom-hairline')).toBe('2px');
   });
 });
+
+describe('a paired dark file (#5372)', () => {
+  const DARK = {
+    color: {
+      $type: 'color',
+      palette: { blue: { $value: srgb(0.4, 0.7, 1) }, ink: { $value: '#eeeeee' } },
+      brand: { $value: '{color.palette.blue}' },
+      missing: { $value: '#123456' }
+    },
+    spacing: { $type: 'dimension', md: { $value: { value: 8, unit: 'px' } } }
+  };
+  const readPair = (dark: unknown, s: ProjectState = fresh(), mode: 'system' | 'toggle' = 'system') => {
+    const r = readDtcgTokens(JSON.stringify(FILE), themeOf(s), { text: JSON.stringify(dark), mode });
+    if ('error' in r) throw new Error(r.error);
+    return r;
+  };
+
+  it('sets dark colors on the IDs the light file got, and reports a path the light file lacks without dropping the rest', () => {
+    const r = readPair(DARK);
+    expect(r.styles.colorSchemeMode).toBe('system');
+    expect(r.styles.darkOverrides).toEqual({
+      'color.custom-palette-blue': '#66b3ff',
+      'color.custom-palette-ink': '#eeeeee',
+      'color.brand': '#66b3ff'
+    });
+    expect(r.dark?.matched.map((m) => m.path)).toEqual(['color.palette.blue', 'color.palette.ink', 'color.brand']);
+    expect(r.dark?.skipped.map((x) => x.path).sort()).toEqual(['color.missing', 'spacing.md']);
+    expect(r.dark?.skipped.find((x) => x.path === 'color.missing')?.reason).toMatch(/no color at this path/);
+  });
+
+  it('writes the dark palette through the preset, into the generated CSS', () => {
+    const s = fresh();
+    const r = readPair(DARK, s, 'toggle');
+    const out = applyOperations(s, [{ type: 'token.applyPreset', styles: r.styles }]);
+    expect(out.state.tokens.colorSchemeMode).toBe('toggle');
+    expect(out.state.tokens.darkOverrides?.['color.brand']).toBe('#66b3ff');
+    const css = generateTokensCss(out.state);
+    expect(css).toContain('--so-color-brand: #66b3ff;');
+    expect(css).toContain('--so-color-custom-palette-ink: #eeeeee;');
+    // The light palette is the light file's.
+    expect(css).toContain('--so-color-brand: #0066cc;');
+  });
+
+  it('leaves the light import alone when no dark color matches or the dark file is unreadable', () => {
+    const none = readPair({ color: { $type: 'color', nowhere: { $value: '#000000' } } });
+    expect(none.styles.colorSchemeMode).toBeUndefined();
+    expect(none.styles.darkOverrides).toBeUndefined();
+    expect(none.dark?.matched).toEqual([]);
+    expect(none.dark?.skipped.map((x) => x.path)).toEqual(['color.nowhere']);
+    const bad = readDtcgTokens(JSON.stringify(FILE), themeOf(fresh()), { text: 'nope', mode: 'system' });
+    expect('error' in bad ? '' : bad.dark?.error).toMatch(/not JSON/);
+    expect('error' in bad ? 0 : bad.mapped.length).toBe(read(FILE).mapped.length);
+  });
+
+  it('reports a dark alias that follows a token the dark file lacks', () => {
+    const r = readPair({ color: { $type: 'color', brand: { $value: '{color.palette.blue}' } } });
+    expect(r.dark?.matched).toEqual([]);
+    expect(r.dark?.skipped[0]).toMatchObject({ path: 'color.brand' });
+    expect(r.dark?.skipped[0].reason).toMatch(/doesn’t have/);
+  });
+});
