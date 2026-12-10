@@ -21,7 +21,7 @@ import { PACK_FORMAT } from '@catalogue/pack';
 import { SCHEMA_VERSION } from '@shared/types';
 import { signCatalogueIndex, verifyCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { newPackKeyPair } from '../../src/main/packs/signing';
-import { variationFonts } from '../../src/renderer/src/lib/site-look';
+import { variationFonts } from '@catalogue/site-look';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-gallery.test';

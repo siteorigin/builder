@@ -1,6 +1,6 @@
 /**
  * New project's gallery of designs (#4988): every site kit of every theme a project can be made from, the installed
- * themes' and those the theme catalogue offers (projectThemeChoices, catalogue-project.ts), as one list to filter by the
+ * themes' and those the theme catalogue offers (projectThemeChoices, catalogue/theme-choices.ts), as one list to filter by the
  * kinds of site the kits are for (#5057) and to search by name and tags. Each design carries what its preview shows:
  * its covers (#4990), its pages, the other kits of its theme and the theme's style variations, from the installed
  * release or from the catalogue's listing before the theme is downloaded.
@@ -11,11 +11,11 @@
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@catalogue/kit-covers';
 import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
+import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
 import type { ThemePack } from '@catalogue/pack';
+import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
 import { fold, searchThemeCatalogue } from '@catalogue/theme-catalogue';
-import type { ProjectThemeChoice } from './catalogue-project';
-import { variationFonts, variationSwatches, type StyleFont } from './site-look';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -88,15 +88,6 @@ export const designKey = (themeId: string, kitId: string) => `${themeId}\n${kitI
 
 /** The starting points that aren't kits: a kit of the same ID could only be made as them (src/catalogue/starters.ts). */
 const NOT_KITS: ReadonlySet<string> = new Set(['blank', 'showcase']);
-
-/** What an installed release brings, counted as the catalogue counts a release (#5139): its shell parts aren't components. */
-export function installedCounts(theme: Pick<ThemePack, 'components' | 'pageLayouts' | 'patterns'>): CatalogueCounts {
-  return {
-    components: theme.components.filter((c) => c.category !== 'shell').length,
-    pageLayouts: theme.pageLayouts?.length ?? 0,
-    patterns: theme.patterns?.length ?? 0
-  };
-}
 
 /** An installed theme's kits, as New project makes them (startersFor), less any `refused` (a kit the engine can't make). */
 function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refused: ReadonlySet<string>): DesignTheme {

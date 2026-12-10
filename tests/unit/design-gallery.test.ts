@@ -10,7 +10,7 @@ import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index
 import { PACK_FORMAT } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
-import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
+import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
 import {
   blankTheme,
   chosenDesignTheme,
@@ -23,7 +23,6 @@ import {
   galleryFilterTypes,
   gallerySiteTypes,
   galleryThemes,
-  installedCounts,
   rankGallery,
   searchDesignThemes,
   themeContentFacts,

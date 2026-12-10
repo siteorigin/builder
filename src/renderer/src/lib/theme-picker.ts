@@ -14,7 +14,7 @@
  * No React and no store: the picker's component works these out from what it reads.
  */
 import type { ThemePack } from '@catalogue/pack';
-import type { ProjectThemeChoice } from './catalogue-project';
+import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 
 export type ThemePickerAction = 'current' | 'switch' | 'redesign' | 'download';
 
