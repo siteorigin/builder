@@ -153,7 +153,9 @@ describe('the Figma service', () => {
     const calls: string[] = [];
     // Refused: the working token stays.
     const refusing = createFigmaService({ store, fetch: answering(calls, undefined, 403) });
-    expect(await refusing.fetchFrame(LINK, `  ${OTHER} `)).toMatchObject({ ok: false, problem: 'token' });
+    const refused = await refusing.fetchFrame(LINK, `  ${OTHER} `);
+    expect(refused).toMatchObject({ ok: false, problem: 'token' });
+    expect(refused).not.toHaveProperty('kept');
     expect(calls).toEqual([expect.stringMatching(new RegExp(` ${OTHER}$`))]);
     expect(await store.token()).toBe(TOKEN);
     // Never reached Figma: not kept either.

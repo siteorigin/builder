@@ -230,7 +230,15 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     expect((await calls()).some(([p]) => p === 'figma.setToken')).toBe(false);
     await dialog.getByRole('button', { name: 'Keep the saved token' }).click();
     const replace = dialog.getByRole('button', { name: 'Replace' });
-    await expect.poll(focusedId).toBe(await replace.evaluate((b) => ((b as HTMLElement).id ||= 'replace-button')));
+    // Focus is back on Replace (the test's tsconfig has no DOM types, so the element is read untyped).
+    await expect
+      .poll(() =>
+        replace.evaluate((b) => {
+          const el = b as unknown as { ownerDocument: { activeElement: unknown } };
+          return el.ownerDocument.activeElement === el;
+        })
+      )
+      .toBe(true);
     await dialog.getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => dialog.getByLabel('Figma access token').count()).toBe(1);
     expect((await calls()).at(-1)).toEqual(['figma.setToken', null]);

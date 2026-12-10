@@ -78,9 +78,10 @@ function readLink(text: string, outer: boolean): { ok: true; link: FigmaLink } |
   // A branch's frames are read with the branch's own key.
   const fileKey = parts[2] === 'branch' && parts[3] ? parts[3] : parts[1];
   if (!KEY.test(fileKey)) return notALink;
-  const ids = url.searchParams.getAll('node-id');
+  // A blank one names no frame.
+  const ids = url.searchParams.getAll('node-id').filter((x) => x.trim());
   const raw = ids[0];
-  if (raw === undefined || !raw.trim()) return { ok: false, message: `That link is to the whole file, not a frame. ${FIGMA_COPY_LINK}` };
+  if (raw === undefined) return { ok: false, message: `That link is to the whole file, not a frame. ${FIGMA_COPY_LINK}` };
   if (ids.length > 1) return { ok: false, message: `That link names more than one frame. ${FIGMA_COPY_LINK}` };
   // Links spell `1:2` as `1-2` now, and as `1%3A2` before (read as `1:2` already).
   const nodeId = raw.trim().replace(/-/g, ':');

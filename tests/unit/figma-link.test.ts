@@ -52,6 +52,10 @@ describe('parseFigmaLink', () => {
     expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(named)}&node-id=0-3`)).toEqual({ fileKey: KEY, nodeId: '0:3' });
     expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(named)}&node_id=5-6`)).toMatch(/more than one frame/);
     // A blank one, on either, names none.
+    expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(`${file}?node-id=&node-id=0-3`)}`)).toEqual({
+      fileKey: KEY,
+      nodeId: '0:3'
+    });
     expect(read(`https://www.figma.com/embed?url=${encodeURIComponent(`${file}?node-id=`)}&node_id=0-3`)).toEqual({
       fileKey: KEY,
       nodeId: '0:3'
