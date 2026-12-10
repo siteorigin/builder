@@ -8,7 +8,7 @@ import type { ThemePack } from '@catalogue/pack';
 import type { ThemeCatalogueEntry, ThemeCatalogueRelease, ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { getTheme } from '@catalogue/index';
 import { switchVerdict, themePickerOptions } from '../../src/renderer/src/lib/theme-picker';
-import { projectThemeChoices, type ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
+import { projectThemeChoices, type ProjectThemeChoice } from '@catalogue/theme-choices';
 
 const foundation = getTheme('foundation');
 const alt = getTheme('foundation-alt');

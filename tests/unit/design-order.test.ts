@@ -9,7 +9,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
-import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
+import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { designKey, designThemes, galleryDesigns, type Design } from '../../src/renderer/src/lib/design-gallery';
 import {
   designDebut,

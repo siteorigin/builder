@@ -28,17 +28,12 @@ import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogu
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
-import { variationSwatches } from '../lib/site-look';
+import { variationSwatches } from '@catalogue/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { requestRedesign } from '../lib/redesign';
 import { useProjectThemes } from '../lib/project-themes';
-import {
-  downloadBlockedText,
-  installCatalogueChoice,
-  type CatalogueInstallRun,
-  type CatalogueProjectApi,
-  type ProjectThemeChoice
-} from '../lib/catalogue-project';
+import type { ProjectThemeChoice } from '@catalogue/theme-choices';
+import { downloadBlockedText, installCatalogueChoice, type CatalogueInstallRun, type CatalogueProjectApi } from '../lib/catalogue-project';
 import { switchVerdict, themePickerOptions, type SwitchVerdict, type ThemePickerOption } from '../lib/theme-picker';
 import { catalogueKitCovers, withFirstScreens } from '@catalogue/kit-covers';
 import { installedReleaseOffers, type ThemeInstallProgress } from '@catalogue/theme-catalogue';

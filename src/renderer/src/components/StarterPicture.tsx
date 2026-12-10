@@ -10,7 +10,7 @@ import type { StarterId } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
 import type { KitCoverPage } from '@catalogue/kit-covers';
-import { siteLookVars } from '../lib/site-look';
+import { siteLookVars } from '@catalogue/site-look';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
 import './StarterPicture.css';

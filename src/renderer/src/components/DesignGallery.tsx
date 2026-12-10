@@ -41,10 +41,11 @@ import {
 import type { SiteType } from '@catalogue/content';
 import { stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
-import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
+import type { ProjectThemeNotice } from '@catalogue/theme-choices';
+import { downloadBlockedText } from '../lib/catalogue-project';
 import { themeContentFacts, type Design, type DesignKit, type DesignTheme, type GalleryControls } from '../lib/design-gallery';
 import type { DesignSort } from '../lib/design-order';
-import type { StyleFont } from '../lib/site-look';
+import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
 import { useI18n } from '../lib/i18n';
 import { DisclosureMark } from './Disclosure';

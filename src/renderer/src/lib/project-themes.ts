@@ -1,8 +1,8 @@
 /**
  * The themes a picker offers for a new project (#4991): those installed, and those of the last catalogue index the app
  * verified, with whether one can be downloaded now and what to say when it can't (projectThemeChoices,
- * catalogue-project.ts). New project's gallery (#4988) and Site styles' theme picker (#4992) show them, and make the
- * project with createFromCatalogue.
+ * catalogue/theme-choices.ts). New project's gallery (#4988) and Site styles' theme picker (#4992) show them, and make
+ * the project with createFromCatalogue (catalogue-project.ts).
  *
  * Opened, it shows the catalogue as last verified at once, and checks it in the background (useThemeCatalogue,
  * theme-catalogue-view.ts): an answer that finds changes updates the list in place (#5137). `retry` is the picker's
@@ -13,7 +13,7 @@ import type { RevokedRelease } from '@catalogue/catalogue-index';
 import { listThemes } from '@catalogue/index';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { useStore } from '../store';
-import { projectThemeChoices, type ProjectThemeChoices } from './catalogue-project';
+import { projectThemeChoices, type ProjectThemeChoices } from '@catalogue/theme-choices';
 import { useThemeCatalogue } from './theme-catalogue-view';
 
 const NONE: readonly RevokedRelease[] = [];

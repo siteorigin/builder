@@ -1,0 +1,867 @@
+/**
+ * The startup assistant's design tools (#5335, agent/startup-design-tools.ts, over catalogue/design-inventory.ts): a
+ * model searches the designs a new site can start from (the committed Foundation release installed, and the gallery's
+ * eight-theme catalogue fixture) by kind of site, words, tags, theme and font; reads one, with an installed kit's
+ * collections and none for a kit only the catalogue lists; and recommends one to three, each checked against what is on
+ * offer, as the gallery offers it, fresh, from a saved copy, or with no catalogue at all. Every result stays small.
+ */
+import { describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
+import { getTheme } from '@catalogue/index';
+import type { AppCompatibility } from '@catalogue/catalogue-index';
+import { designInventory, type DesignInventory } from '@catalogue/design-inventory';
+import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
+import { catalogueEntries, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { installedCounts } from '@catalogue/theme-choices';
+import {
+  DESIGN_RESULT_CHARS,
+  runStartupDesignTool,
+  SEARCH_RESULT_CHARS,
+  STARTUP_DESIGN_TOOLS,
+  STARTUP_SYSTEM_PROMPT,
+  startupDesignToolDefinitions
+} from '../../src/agent/startup-design-tools';
+import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
+
+const NOW = new Date('2026-12-09T12:00:00Z');
+const APP: AppCompatibility = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+const foundation = getTheme('foundation');
+const foundationAlt = getTheme('foundation-alt');
+const { index } = galleryCatalogue(NOW);
+
+/** The catalogue as the editor would be sent it in `state`, with `installed` loaded. */
+function catalogueView(
+  state: ThemeCatalogueView['state'],
+  installed: readonly ThemePack[] = [foundation],
+  extra: Partial<ThemeCatalogueView> = {}
+): ThemeCatalogueView {
+  const listed = state === 'fresh' || state === 'stale';
+  const common = {
+    index: state === 'unavailable' ? null : { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt },
+    themes: listed ? catalogueEntries(index, APP, NOW, { packs: installed, committed: new Set(['foundation']) }) : [],
+    revoked: state === 'unavailable' ? [] : index.revoked,
+    featured: listed ? (index.featured ?? []) : [],
+    canCheck: true
+  };
+  const own =
+    state === 'fresh'
+      ? { state, checkedAt: NOW.toISOString() }
+      : state === 'stale'
+        ? { state, checkedAt: NOW.toISOString(), reason: 'The theme catalog could not be reached.' }
+        : { state, reason: state === 'expired' ? 'The theme catalog is out of date.' : 'There is no theme catalog.' };
+  return { ...own, ...common, ...extra } as ThemeCatalogueView;
+}
+
+const inventoryOf = (state: ThemeCatalogueView['state'], installed: readonly ThemePack[] = [foundation, foundationAlt]) =>
+  designInventory(catalogueView(state, installed), installed);
+
+const call = (inventory: DesignInventory, name: string, args: unknown) => runStartupDesignTool(name, JSON.stringify(args), inventory);
+
+function ok(outcome: ReturnType<typeof runStartupDesignTool>): any {
+  if (!outcome.ok) throw new Error(`Expected success, got ${outcome.content.error.message}`);
+  // The model reads it as JSON: whatever it holds has to survive that.
+  return JSON.parse(JSON.stringify(outcome.content));
+}
+
+function failed(outcome: ReturnType<typeof runStartupDesignTool>): any {
+  if (outcome.ok) throw new Error(`Expected a failure, got ${JSON.stringify(outcome.content)}`);
+  return outcome.content.error;
+}
+
+const keys = (designs: { themeId: string; kitId: string }[]) => designs.map((d) => `${d.themeId}/${d.kitId}`);
+
+/** Every design a search finds, read on through its pages. */
+function searchAll(inventory: DesignInventory, args: Record<string, unknown>): { designs: any[]; total: number; pages: number } {
+  const designs: any[] = [];
+  let offset: number | null = 0;
+  let total = 0;
+  let pages = 0;
+  while (offset !== null) {
+    const r = ok(call(inventory, 'search_designs', { ...args, offset }));
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(SEARCH_RESULT_CHARS);
+    designs.push(...r.designs);
+    total = r.total;
+    offset = r.nextOffset;
+    if (++pages > 100) throw new Error('The search never ended.');
+  }
+  return { designs, total, pages };
+}
+
+describe('search_designs', () => {
+  const fresh = inventoryOf('fresh');
+
+  it('finds every design on offer, installed first, read on through its pages with nothing twice and none missed', () => {
+    const { designs, total, pages } = searchAll(fresh, { limit: 12 });
+    expect(total).toBe(3 + GALLERY_CATALOGUE_KITS);
+    expect(designs).toHaveLength(total);
+    expect(new Set(keys(designs)).size).toBe(total);
+    expect(pages).toBeGreaterThan(1);
+    // Foundation's default kit leads; the development fixture is never a design, nor the retired Gallery.
+    expect(keys(designs.slice(0, 3))).toEqual(['foundation/business', 'foundation/studio', 'foundation/journal']);
+    expect(designs.some((d) => d.themeId === 'foundation-alt' || d.kitId === 'gallery')).toBe(false);
+    expect(designs[0]).toMatchObject({ availability: 'installed', theme: 'Foundation', kit: 'Business', siteTypes: ['business'] });
+    expect(new Set(designs.slice(3).map((d) => d.availability))).toEqual(new Set(['download']));
+    // A page of up to twelve takes as many as its budget holds: more than the six a search gives by default.
+    const page = ok(call(fresh, 'search_designs', { limit: 12 }));
+    expect(page.designs.length).toBeGreaterThan(6);
+    expect(page.nextOffset).toBe(page.designs.length);
+    expect(fresh.catalogue).toEqual({ state: 'fresh', notice: 'online', canDownload: true, checking: false });
+  });
+
+  it('narrows by the kind of site, across installed and catalogue themes', () => {
+    const { designs } = searchAll(fresh, { siteType: 'publication' });
+    expect(keys(designs)).toEqual([
+      'foundation/journal',
+      'meadow/journal',
+      'quill/magazine',
+      'quill/newsletter',
+      'quill/podcast',
+      'tidal/travel-blog'
+    ]);
+    expect(designs.every((d) => d.siteTypes.includes('publication'))).toBe(true);
+    // A design for several kinds of site lists them all.
+    expect(ok(call(fresh, 'search_designs', { siteType: 'shop', theme: 'harbor' })).designs).toEqual([
+      expect.objectContaining({ kitId: 'bakery', siteTypes: ['hospitality', 'shop'] })
+    ]);
+  });
+
+  it('finds every word of a query, folding case and accents, in names, descriptions, pages and styles', () => {
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'Coffee ROASTER' })).designs)).toEqual(['lumen/coffee']);
+    // Lumen's Coffee roaster has a page called Cafe.
+    const cafe = ok(call(fresh, 'search_designs', { query: 'café beans' }));
+    expect(keys(cafe.designs)).toEqual(['lumen/coffee']);
+    expect(cafe.matched).toBeUndefined();
+    // A kit's description: Harbor's Clinic is "A clinic site in Harbor's style".
+    const clinic = ok(call(fresh, 'search_designs', { query: 'clinic site style' }));
+    expect(keys(clinic.designs)).toEqual(['harbor/clinic']);
+    expect(clinic.matched).toBeUndefined();
+    // Words from a theme's description and a kit's name together.
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'coastal surf' })).designs)).toEqual(['tidal/surf-school']);
+    // A style's name: Foundation's Terracotta.
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'terracotta portfolio' })).designs)).toEqual(['foundation/studio']);
+  });
+
+  it('finds the designs with the most telling words when none has every word, and says so', () => {
+    const r = ok(call(fresh, 'search_designs', { query: 'a modern website for my bakery' }));
+    expect(r.matched).toBe('some words');
+    expect(keys(r.designs)).toEqual(['harbor/bakery']);
+    // Only the best: Hotel has two of the words, Restaurant one.
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'hotel dining menu zeppelin', theme: 'harbor' })).designs)).toEqual([
+      'harbor/hotel'
+    ]);
+    // Filler words alone find nothing, though nearly every description holds them.
+    const none = ok(call(fresh, 'search_designs', { query: 'a zeppelin for the web' }));
+    expect(none).toMatchObject({ total: 0, designs: [], nextOffset: null });
+    expect(none.matched).toBeUndefined();
+    // Designs tied on the most words all come back.
+    const tied = ok(call(fresh, 'search_designs', { query: 'journal zeppelin' }));
+    expect(tied.matched).toBe('some words');
+    expect(keys(tied.designs)).toEqual(expect.arrayContaining(['foundation/journal', 'meadow/journal']));
+    const all = ok(call(fresh, 'search_designs', { query: 'bakery' }));
+    expect(all.matched).toBeUndefined();
+    expect(keys(all.designs)).toEqual(['harbor/bakery']);
+  });
+
+  it('counts a short word of its own when no design has every word', () => {
+    const sushi: ThemePack = {
+      ...foundation,
+      siteKits: [
+        { ...foundation.siteKits![0], id: 'sushi', name: '寿司' },
+        { ...foundation.siteKits![0], id: 'ui', name: 'UI library' }
+      ],
+      defaults: { ...foundation.defaults, siteKit: 'sushi' }
+    };
+    const inventory = designInventory(catalogueView('fresh', [sushi]), [sushi]);
+    const r = ok(call(inventory, 'search_designs', { query: '寿司 予約' }));
+    expect(r.matched).toBe('some words');
+    expect(keys(r.designs)).toEqual(['foundation/sushi']);
+    // A short Latin word only as a word of its own, never inside another ("quiet", "build").
+    expect(keys(ok(call(inventory, 'search_designs', { query: 'UI zeppelin' })).designs)).toEqual(['foundation/ui']);
+    expect(keys(ok(call(fresh, 'search_designs', { query: 'bakery UI PR' })).designs)).toEqual(['harbor/bakery']);
+  });
+
+  it('narrows by whole tags, a kit’s own or the catalogue’s for its theme', () => {
+    const editorial = searchAll(fresh, { tags: ['editorial'] }).designs;
+    expect(new Set(editorial.map((d) => d.themeId))).toEqual(new Set(['meadow', 'quill']));
+    expect(editorial).toHaveLength(9);
+    // Foundation's Journal tags itself "blog"; a tag is matched whole.
+    expect(keys(ok(call(fresh, 'search_designs', { tags: ['Blog'] })).designs)).toEqual(['foundation/journal']);
+    expect(ok(call(fresh, 'search_designs', { tags: ['edit'] })).total).toBe(0);
+    // Every tag, not any: no theme is both dark and editorial.
+    expect(ok(call(fresh, 'search_designs', { tags: ['dark', 'editorial'] })).total).toBe(0);
+    expect(ok(call(fresh, 'search_designs', { tags: ['dark', 'dramatic', 'editorial'], siteType: 'portfolio' })).total).toBe(0);
+    expect(keys(ok(call(fresh, 'search_designs', { tags: ['dark', 'dramatic'], siteType: 'portfolio' })).designs)).toEqual([
+      'cinder/photographer'
+    ]);
+  });
+
+  it('narrows by theme, named by its ID or its name', () => {
+    expect(keys(ok(call(fresh, 'search_designs', { theme: 'Quill' })).designs)).toEqual([
+      'quill/magazine',
+      'quill/newsletter',
+      'quill/podcast',
+      'quill/author'
+    ]);
+    expect(ok(call(fresh, 'search_designs', { theme: 'foundation' })).total).toBe(3);
+    expect(ok(call(fresh, 'search_designs', { theme: 'foun' })).total).toBe(3);
+    expect(ok(call(fresh, 'search_designs', { theme: 'harbor', query: 'hotel' })).designs).toMatchObject([{ kitId: 'hotel' }]);
+  });
+
+  it('narrows by a font the theme brings', () => {
+    // Foundation brings Playfair Display; no catalogue theme does.
+    expect(new Set(searchAll(fresh, { font: 'playfair' }).designs.map((d) => d.themeId))).toEqual(new Set(['foundation']));
+    // Every second fixture theme brings Fraunces, as Foundation does.
+    expect(new Set(searchAll(fresh, { font: 'Fraunces' }).designs.map((d) => d.themeId))).toEqual(
+      new Set(['foundation', 'meadow', 'cinder', 'juniper', 'tidal'])
+    );
+  });
+
+  it('says when nothing matches, and when there is nothing to search', () => {
+    const r = ok(call(fresh, 'search_designs', { query: 'zeppelin', siteType: 'shop' }));
+    expect(r).toMatchObject({ total: 0, designs: [], nextOffset: null });
+    expect(r.hint).toMatch(/fewer words/);
+    // Only Foundation installed, and no catalogue: a kind of site it has no kit for is a filter that missed.
+    expect(ok(call(inventoryOf('unavailable'), 'search_designs', { siteType: 'shop' })).hint).toMatch(/fewer words/);
+    const empty = designInventory(catalogueView('unavailable', []), []);
+    expect(ok(call(empty, 'search_designs', { siteType: 'shop' })).hint).toBe('No design is on offer now.');
+  });
+
+  it('keeps each page of results within its budget, and reads on from exactly where it stopped', () => {
+    const view = catalogueView('fresh');
+    const long = (text: string) => `${text} ${'with a long and winding description that goes on '.repeat(30)}`;
+    const wordy = {
+      ...view,
+      themes: view.themes.map((t) => ({
+        ...t,
+        releases: t.releases.map((r) => ({
+          ...r,
+          offers: {
+            ...r.offers,
+            siteKits: r.offers.siteKits.map((k) => ({ ...k, name: `${k.name} ${'Grand '.repeat(10)}`, description: long(k.description) }))
+          }
+        }))
+      }))
+    };
+    const inventory = designInventory(wordy, [foundation]);
+    const first = ok(call(inventory, 'search_designs', { limit: 12 }));
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(SEARCH_RESULT_CHARS);
+    expect(first.designs.length).toBeLessThan(12);
+    expect(first.nextOffset).toBe(first.designs.length);
+    for (const d of first.designs) expect(d.about.length).toBeLessThanOrEqual(120);
+    const { designs, total } = searchAll(inventory, { limit: 12 });
+    expect(designs).toHaveLength(total);
+    expect(new Set(keys(designs)).size).toBe(total);
+  });
+
+  it('refuses arguments it can’t read, and reads a blank optional field as left out', () => {
+    expect(failed(call(fresh, 'search_designs', { siteType: 'castle' }))).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
+    expect(failed(call(fresh, 'search_designs', { limit: 50 })).message).toMatch(/^limit:/);
+    expect(failed(runStartupDesignTool('search_designs', '{', fresh)).message).toBe('Arguments were not valid JSON.');
+    expect(failed(runStartupDesignTool('read_project', '{}', fresh)).message).toBe('Unknown tool "read_project".');
+    expect(ok(call(fresh, 'search_designs', { query: '', siteType: null, theme: 'quill' })).total).toBe(4);
+  });
+});
+
+describe('read_design', () => {
+  const fresh = inventoryOf('fresh');
+
+  it('reads an installed kit whole: its pages with their addresses, its collections, and its theme’s styles with their fonts', () => {
+    const r = ok(call(fresh, 'read_design', { themeId: 'foundation', kitId: 'journal' }));
+    expect(r.catalogue).toEqual({ state: 'fresh', canDownload: true });
+    const { design } = r;
+    expect(design).toMatchObject({ themeId: 'foundation', kitId: 'journal', availability: 'installed', version: foundation.version });
+    expect(design.downloadSize).toBeUndefined();
+    expect(design.kit.pages[0]).toEqual({ title: 'Home', route: '/' });
+    expect(design.kit.collections).toEqual([
+      {
+        key: 'journal',
+        name: 'Journal',
+        singularName: 'Post',
+        kind: 'editorial',
+        route: '/journal/',
+        groupings: ['Categories', 'Tags'],
+        sampleEntries: 3
+      }
+    ]);
+    expect(design.theme.counts).toEqual(installedCounts(foundation));
+    expect(design.theme.styles.map((s: any) => s.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));
+    for (const style of [design.theme.defaultStyle, ...design.theme.styles]) {
+      expect(style.swatches.length).toBeGreaterThan(0);
+      expect(style.fonts.length).toBeGreaterThan(0);
+      for (const font of style.fonts) expect(font).toMatch(/\((headings|text|headings and text)\)$/);
+    }
+    expect(design.theme.otherKits).toEqual([
+      { id: 'business', name: 'Business' },
+      { id: 'studio', name: 'Studio' }
+    ]);
+    // Never a component tree, a token's CSS or an entry's body.
+    const text = JSON.stringify(r);
+    expect(text).not.toMatch(/"tree"|"tokens"|"baseCss"|"entries"|"body"/);
+    expect(text.length).toBeLessThanOrEqual(DESIGN_RESULT_CHARS);
+  });
+
+  it('reads an installed kit without collections as having none', () => {
+    expect(ok(call(fresh, 'read_design', { themeId: 'foundation', kitId: 'business' })).design.kit.collections).toEqual([]);
+  });
+
+  it('reads a kit only the catalogue lists without collections, and with what its listing says', () => {
+    const { design } = ok(call(fresh, 'read_design', { themeId: 'meadow', kitId: 'journal' }));
+    expect(design.kit).not.toHaveProperty('collections');
+    expect(design).toMatchObject({ availability: 'download', version: '1.4.0' });
+    expect(design.downloadSize).toBeGreaterThan(0);
+    expect(design.kit.pages).toEqual([{ title: 'Home' }, { title: 'Posts' }, { title: 'About' }]);
+    expect(design.theme.counts).toEqual({ components: 31, pageLayouts: 12, patterns: 40 });
+    expect(design.theme.styles).toEqual([
+      { id: 'day', name: 'Day', swatches: ['hsl(120 60% 50%)', '#ffffff', '#1b1b1b'] },
+      { id: 'night', name: 'Night', swatches: ['hsl(120 50% 30%)', '#101418', '#f4f4f4'] }
+    ]);
+    expect(design.theme).not.toHaveProperty('defaultStyle');
+    expect(design.theme.fonts).toEqual(['Inter', 'Fraunces']);
+    // Cinder counts no patterns: a zero is a count. Juniper's listing counts nothing.
+    expect(ok(call(fresh, 'read_design', { themeId: 'cinder', kitId: 'band' })).design.theme.counts.patterns).toBe(0);
+    expect(ok(call(fresh, 'read_design', { themeId: 'juniper', kitId: 'dentist' })).design.theme).not.toHaveProperty('counts');
+  });
+
+  it('says which designs there are when it is asked for one that isn’t on offer', () => {
+    const theme = failed(call(fresh, 'read_design', { themeId: 'aurora', kitId: 'cafe' }));
+    expect(theme).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+    expect(theme.message).toMatch(/No theme "aurora" is on offer\. Themes on offer: foundation, harbor, /);
+    expect(theme.details.problems[0]).toMatchObject({
+      path: ['themeId'],
+      reason: 'unknown-theme',
+      validIds: expect.arrayContaining(['quill'])
+    });
+    const kit = failed(call(fresh, 'read_design', { themeId: 'harbor', kitId: 'gallery' }));
+    expect(kit.details).toEqual({
+      problems: [
+        {
+          path: ['kitId'],
+          reason: 'retired-kit',
+          validIds: ['restaurant', 'bakery', 'clinic', 'consultancy', 'studio', 'hotel']
+        }
+      ]
+    });
+    // Named in another case, it is the same featured kit.
+    expect(failed(call(fresh, 'read_design', { themeId: 'HARBOR', kitId: 'Gallery' })).details.problems[0].reason).toBe('retired-kit');
+    // A kit of another theme is no kit of this one.
+    expect(failed(call(fresh, 'read_design', { themeId: 'meadow', kitId: 'bakery' })).details.problems[0]).toMatchObject({
+      path: ['kitId'],
+      reason: 'unknown-kit'
+    });
+  });
+
+  it('reads an installed kit whose collection settings are not what they should be, from what it can read', () => {
+    const journal = foundation.siteKits!.find((k) => k.id === 'journal')!;
+    const [collection] = journal.collections!;
+    const odd: ThemePack = {
+      ...foundation,
+      siteKits: [
+        {
+          ...journal,
+          collections: [
+            {
+              ...collection,
+              settings: {
+                ...collection.settings,
+                singularName: null,
+                kind: 'gallery',
+                route: 7,
+                taxonomies: { topics: null, tags: { label: 'Tags' } }
+              } as any
+            }
+          ]
+        }
+      ]
+    };
+    const inventory = designInventory(catalogueView('fresh', [odd]), [odd]);
+    const { design } = ok(call(inventory, 'read_design', { themeId: 'foundation', kitId: 'journal' }));
+    expect(design.kit.collections).toEqual([{ key: 'journal', name: 'Journal', groupings: ['Tags'], sampleEntries: 3 }]);
+    expect(ok(call(inventory, 'search_designs', {})).total).toBe(1 + GALLERY_CATALOGUE_KITS);
+  });
+
+  it('cuts a design with long lists to its budget, and says what it left out', () => {
+    const many = (n: number, make: (i: number) => any) => Array.from({ length: n }, (_, i) => make(i));
+    const journal = foundation.siteKits!.find((k) => k.id === 'journal')!;
+    const big: ThemePack = {
+      ...foundation,
+      description: `${foundation.description} ${'Very long. '.repeat(200)}`,
+      styleVariations: many(20, (i) => ({ id: `style-${i}`, name: `A style with a long name number ${i}`, description: '', tokens: {} })),
+      siteKits: [
+        {
+          ...journal,
+          description: 'A journal. '.repeat(200),
+          tags: many(30, (i) => `tag number ${i}`),
+          pages: many(40, (i) => ({
+            key: `page-${i}`,
+            title: `A page with a long title number ${i}`,
+            route: i ? `/a-long-route-for-page-${i}/` : '/'
+          })),
+          collections: many(12, (i) => ({ ...journal.collections![0], key: `collection-${i}` }))
+        }
+      ]
+    };
+    const inventory = designInventory(catalogueView('fresh', [big]), [big]);
+    const r = ok(call(inventory, 'read_design', { themeId: 'foundation', kitId: 'journal' }));
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(DESIGN_RESULT_CHARS);
+    expect(r.omitted.pages).toBe(40 - r.design.kit.pages.length);
+    expect(r.omitted.styles ?? 0).toBe(20 - r.design.theme.styles.length);
+    expect(r.omitted.collections).toBe(12 - r.design.kit.collections.length);
+    expect(r.omitted.kitTags).toBe(30 - r.design.kit.tags.length);
+    expect(r.design.kit.pages[0]).toEqual({ title: 'A page with a long title number 0', route: '/' });
+    // The first styles with their colours and fonts, any more by ID and name, so each can be recommended.
+    const [full, ...rest] = r.design.theme.styles;
+    expect(full).toMatchObject({ id: 'style-0', swatches: expect.any(Array), fonts: expect.any(Array) });
+    expect(rest.at(-1)).toEqual({ id: expect.stringMatching(/^style-\d+$/), name: expect.any(String) });
+  });
+
+  it('names more styles only with room to spare, never at the cost of a page or a style’s colours', () => {
+    const business = foundation.siteKits!.find((k) => k.id === 'business')!;
+    const own = foundation.styleVariations!;
+    const pack: ThemePack = {
+      ...foundation,
+      styleVariations: Array.from({ length: 24 }, (_, i) => ({
+        ...own[i % own.length],
+        // IDs long enough that every style by name would push the pages under the next level's cap.
+        id: `style-${i}`.padEnd(40, 'x'),
+        name: `A style with a longer name, number ${i}`
+      })),
+      siteKits: [
+        {
+          ...business,
+          description: 'A business site with a home page, services, a team, case studies and a way to get in touch. '.repeat(3),
+          pages: Array.from({ length: 12 }, (_, i) => ({
+            key: `page-${i}`,
+            title: i ? `A page called number ${i}` : 'Home',
+            route: i ? `/page-number-${i}/` : '/'
+          }))
+        }
+      ]
+    };
+    const r = ok(
+      call(designInventory(catalogueView('fresh', [pack]), [pack]), 'read_design', { themeId: 'foundation', kitId: 'business' })
+    );
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(DESIGN_RESULT_CHARS);
+    expect(r.design.kit.pages).toHaveLength(12);
+    expect(r.omitted?.pages).toBeUndefined();
+    expect(r.design.theme.styles.filter((s: any) => s.swatches)).toHaveLength(8);
+    // Some of the rest by ID and name, as many as there is room for.
+    expect(r.design.theme.styles.length).toBeGreaterThan(8);
+    expect(r.omitted.styles).toBe(24 - r.design.theme.styles.length);
+  });
+
+  it('keeps a design within its budget whatever its words, leaving out colours no swatch could show', () => {
+    const view = catalogueView('fresh', []);
+    const long = `rgb(${'0'.repeat(400)}1, 2, 3)`;
+    const atlas = view.themes.find((t) => t.id === 'atlas')!;
+    const heavy = {
+      ...view,
+      themes: [
+        {
+          ...atlas,
+          releases: [
+            {
+              ...atlas.releases[0],
+              offers: {
+                ...atlas.releases[0].offers,
+                styleVariations: Array.from({ length: 30 }, (_, i) => ({
+                  id: `style-${String(i).padStart(1100, '0')}`,
+                  name: `Style ${i} ${'with a very long name '.repeat(5)}`,
+                  swatches: [long, long, '#123456', long]
+                })),
+                siteKits: atlas.releases[0].offers.siteKits.map((k) => ({
+                  ...k,
+                  tags: Array.from({ length: 20 }, (_, i) => `a long tag that goes on and on ${i}`)
+                }))
+              }
+            }
+          ]
+        }
+      ]
+    };
+    const inventory = designInventory(heavy as ThemeCatalogueView, []);
+    const r = ok(call(inventory, 'read_design', { themeId: 'atlas', kitId: 'agency' }));
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(DESIGN_RESULT_CHARS);
+    expect(r.design.theme.styles[0].swatches).toEqual(['#123456']);
+    // Past the fewest of each list, styles that long are left out one at a time until it fits.
+    expect(r.design.theme.styles.length).toBeLessThan(3);
+    expect(r.omitted.styles).toBe(30 - r.design.theme.styles.length);
+  });
+});
+
+describe('the catalogue out of reach', () => {
+  it('searches a saved copy’s designs beside the installed ones, which can’t be downloaded until the catalogue is reached', () => {
+    const stale = inventoryOf('stale');
+    const r = ok(call(stale, 'search_designs', { siteType: 'publication' }));
+    expect(r.catalogue).toMatchObject({ state: 'stale', canDownload: false });
+    expect(r.catalogue.note).toMatch(/last checked/);
+    expect(r.designs.map((d: any) => d.availability)).toEqual([
+      'installed',
+      'saved-only',
+      'saved-only',
+      'saved-only',
+      'saved-only',
+      'saved-only'
+    ]);
+    const [design] = ok(
+      call(stale, 'recommend_designs', { designs: [{ themeId: 'quill', kitId: 'magazine', rationale: 'Long reads.' }] })
+    ).recommendations;
+    expect(design).toMatchObject({ themeId: 'quill', availability: 'saved-only', version: '1.4.0' });
+  });
+
+  it('searches only the installed designs with no catalogue to use, and says why the rest are missing', () => {
+    for (const state of ['expired', 'unavailable'] as const) {
+      const inventory = inventoryOf(state);
+      const { designs, total } = searchAll(inventory, {});
+      expect(total).toBe(3);
+      expect(new Set(designs.map((d) => d.availability))).toEqual(new Set(['installed']));
+      const r = ok(call(inventory, 'search_designs', {}));
+      expect(r.catalogue).toMatchObject({ state, canDownload: false });
+      expect(r.catalogue.note).toMatch(/installed themes/);
+      const refusal = failed(
+        call(inventory, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
+      );
+      expect(refusal.message).toMatch(/No theme "harbor" is on offer\. .*installed themes.* Themes on offer: foundation\./);
+    }
+  });
+
+  it('says a check is under way, and lists a saved copy’s designs with no theme installed', () => {
+    const view = catalogueView('stale', []);
+    const inventory = designInventory(view, [], { checking: true });
+    expect(inventory.catalogue).toMatchObject({ notice: 'no-theme', checking: true, canDownload: false });
+    expect(ok(call(inventory, 'search_designs', {})).total).toBe(GALLERY_CATALOGUE_KITS);
+  });
+});
+
+describe('recommend_designs', () => {
+  const fresh = inventoryOf('fresh');
+
+  it('returns each design checked, with the release it would be made from', () => {
+    const harbor = index.themes.find((t) => t.id === 'harbor')!.releases[0];
+    const r = ok(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'foundation', kitId: 'journal', rationale: 'A blog first, as the author asked.', suggestedSiteName: 'Paper Lanterns' },
+          { themeId: 'harbor', kitId: 'restaurant', variation: 'night', rationale: 'A menu page, in a dark style.' }
+        ]
+      })
+    );
+    expect(r.recommendations).toEqual([
+      {
+        themeId: 'foundation',
+        themeName: 'Foundation',
+        kitId: 'journal',
+        kitName: 'Journal',
+        availability: 'installed',
+        version: foundation.version,
+        ...(foundation.digest ? { digest: foundation.digest } : {}),
+        rationale: 'A blog first, as the author asked.',
+        suggestedSiteName: 'Paper Lanterns'
+      },
+      {
+        themeId: 'harbor',
+        themeName: 'Harbor',
+        kitId: 'restaurant',
+        kitName: 'Restaurant',
+        variation: 'night',
+        variationName: 'Night',
+        availability: 'download',
+        version: '1.4.0',
+        digest: harbor.digest,
+        downloadSize: harbor.archive.size,
+        rationale: 'A menu page, in a dark style.'
+      }
+    ]);
+  });
+
+  it('takes IDs in another case or by name, and a blank optional field as left out', () => {
+    const r = ok(
+      call(fresh, 'recommend_designs', {
+        designs: [{ themeId: 'Harbor', kitId: 'Clinic', variation: 'NIGHT', rationale: ' Appointments first. ', suggestedSiteName: null }]
+      })
+    );
+    // Harbor's Clinic is made in Day; Night is another style.
+    expect(r.recommendations).toEqual([
+      expect.objectContaining({ themeId: 'harbor', kitId: 'clinic', variation: 'night', rationale: 'Appointments first.' })
+    ]);
+    expect(r.recommendations[0]).not.toHaveProperty('suggestedSiteName');
+    const blank = ok(
+      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'clinic', variation: '', rationale: 'Rooms.' }] })
+    );
+    expect(blank.recommendations[0]).not.toHaveProperty('variation');
+    // A kit by its name: Atlas's Software is `saas`.
+    expect(
+      ok(call(fresh, 'recommend_designs', { designs: [{ themeId: 'atlas', kitId: 'Software', rationale: 'Pricing.' }] })).recommendations[0]
+    ).toMatchObject({
+      kitId: 'saas',
+      kitName: 'Software'
+    });
+  });
+
+  it('never lets a name stand in for another’s ID, and asks for the ID when a name is shared', () => {
+    const kit = (id: string, name: string) => ({ ...foundation.siteKits![0], id, name });
+    const mixed: ThemePack = {
+      ...foundation,
+      siteKits: [kit('cafe', 'Bakery'), kit('bakery', 'Cafe'), kit('shop-a', 'Shop'), kit('shop-b', 'Shop'), kit('shop-c', 'Shop')],
+      styleVariations: [
+        { ...foundation.styleVariations![0], id: 'dusk', name: 'Evening' },
+        { ...foundation.styleVariations![0], id: 'evening', name: 'Dusk' },
+        { ...foundation.styleVariations![0], id: 'sea', name: 'Ocean Blue' },
+        { ...foundation.styleVariations![0], id: 'mist-a', name: 'Mist' },
+        { ...foundation.styleVariations![0], id: 'mist-b', name: 'Mist' }
+      ],
+      defaults: { ...foundation.defaults, siteKit: 'cafe' }
+    };
+    const inventory = designInventory(catalogueView('fresh', [mixed]), [mixed]);
+    const pick = (kitId: string) =>
+      call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId, rationale: 'Fits.' }] });
+    expect(ok(pick('BAKERY')).recommendations[0].kitId).toBe('bakery');
+    expect(ok(pick('cafe')).recommendations[0].kitId).toBe('cafe');
+    const shared = failed(pick('shop'));
+    expect(shared.details.problems).toEqual([
+      { path: ['designs', 0, 'kitId'], reason: 'ambiguous-name', validIds: ['shop-a', 'shop-b', 'shop-c'] }
+    ]);
+    expect(shared.message).toContain('Kits with that name: shop-a, shop-b, shop-c.');
+    // Styles the same way: by a name of their own, and by ID before another's name.
+    const styled = (variation: string) =>
+      ok(call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'cafe', variation, rationale: 'Fits.' }] }))
+        .recommendations[0];
+    expect(styled('ocean blue')).toMatchObject({ variation: 'sea', variationName: 'Ocean Blue' });
+    expect(styled('DUSK')).toMatchObject({ variation: 'dusk', variationName: 'Evening' });
+    expect(
+      failed(
+        call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'cafe', variation: 'mist', rationale: 'Fits.' }] })
+      ).details.problems
+    ).toEqual([{ path: ['designs', 0, 'variation'], reason: 'ambiguous-name', validIds: ['mist-a', 'mist-b'] }]);
+  });
+
+  it('returns three designs, each its own, two of one kit in different styles among them', () => {
+    const r = ok(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' },
+          { themeId: 'harbor', kitId: 'restaurant', variation: 'night', rationale: 'A menu, after dark.' },
+          { themeId: 'lumen', kitId: 'coffee', rationale: 'Beans.' }
+        ]
+      })
+    );
+    expect(r.recommendations.map((d: any) => [d.kitId, d.variation ?? null])).toEqual([
+      ['restaurant', null],
+      ['restaurant', 'night'],
+      ['coffee', null]
+    ]);
+    expect(r.recommendations.map((d: any) => d.rationale)).toEqual(['A menu.', 'A menu, after dark.', 'Beans.']);
+    expect(r.catalogue).toEqual({ state: 'fresh', canDownload: true });
+  });
+
+  it('takes the kit’s own style named as the kit’s own style', () => {
+    // Harbor's Bakery is made in Night.
+    const r = ok(
+      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', variation: 'NIGHT', rationale: 'Bread.' }] })
+    );
+    expect(r.recommendations[0]).not.toHaveProperty('variation');
+    expect(r.recommendations[0]).not.toHaveProperty('variationName');
+    const twice = failed(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+          { themeId: 'harbor', kitId: 'bakery', variation: 'night', rationale: 'Bread again.' }
+        ]
+      })
+    );
+    expect(twice.details.problems).toEqual([{ path: ['designs', 1], reason: 'duplicate' }]);
+  });
+
+  it('refuses a theme, kit or style that isn’t on offer, each by its path, with what is', () => {
+    const e = failed(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'aurora', kitId: 'cafe', rationale: 'Made up.' },
+          { themeId: 'meadow', kitId: 'bistro', rationale: 'Made up.' },
+          { themeId: 'quill', kitId: 'magazine', variation: 'sepia', rationale: 'Made up.' }
+        ]
+      })
+    );
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+    expect(e.details.problems).toEqual([
+      {
+        path: ['designs', 0, 'themeId'],
+        reason: 'unknown-theme',
+        validIds: ['foundation', 'harbor', 'meadow', 'atlas', 'cinder', 'lumen', 'juniper', 'quill', 'tidal']
+      },
+      { path: ['designs', 1, 'kitId'], reason: 'unknown-kit', validIds: ['journal', 'garden-club', 'wedding', 'yoga', 'florist'] },
+      { path: ['designs', 2, 'variation'], reason: 'unknown-variation', validIds: ['day', 'night'] }
+    ]);
+    expect(e.message).toContain('designs[0].themeId: No theme "aurora" is on offer. Themes on offer: foundation, harbor, ');
+    // A list of what is on offer is written out once, however many problems share it.
+    const repeated = failed(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'quill', kitId: 'zine', rationale: 'Made up.' },
+          { themeId: 'quill', kitId: 'blog', rationale: 'Made up.' }
+        ]
+      })
+    );
+    expect(repeated.message).toContain('designs[1].kitId: Quill 1.4.0 has no kit "blog". Its kits: as above.');
+    expect(repeated.details.problems[1].validIds).toEqual(['magazine', 'newsletter', 'podcast', 'author']);
+    expect(e.message).toContain(
+      'designs[1].kitId: Meadow 1.4.0 has no kit "bistro". Its kits: journal, garden-club, wedding, yoga, florist.'
+    );
+    expect(e.message).toContain(
+      'designs[2].variation: Quill has no style "sepia": name one of its styles, or leave variation out for the kit’s own style. Its styles: day, night.'
+    );
+  });
+
+  it('refuses a featured design no release on offer has any more, naming it as no longer offered', () => {
+    // Harbor's Gallery is featured, but only its archived 1.3.0 has it.
+    const e = failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Featured.' }] }));
+    expect(e.details.problems).toEqual([expect.objectContaining({ path: ['designs', 0, 'kitId'], reason: 'retired-kit' })]);
+    expect(e.message).toMatch(/Harbor 1\.4\.0 no longer offers the "gallery" kit, though the theme catalog still features it\./);
+  });
+
+  it('recommends all or nothing, between one and three designs', () => {
+    const e = failed(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+          { themeId: 'harbor', kitId: 'gallery', rationale: 'Featured.' }
+        ]
+      })
+    );
+    expect(e.code).toBe('VALIDATION_FAILED');
+    const four = Array.from({ length: 4 }, () => ({ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }));
+    expect(failed(call(fresh, 'recommend_designs', { designs: four }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(failed(call(fresh, 'recommend_designs', { designs: [] }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(
+      failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: '  ' }] })).message
+    ).toMatch(/^designs\[0\]\.rationale:/);
+    expect(
+      failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread. '.repeat(41) }] }))
+    ).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/^designs\[0\]\.rationale:/) });
+  });
+});
+
+describe('the designs on offer, as the gallery offers them', () => {
+  it('reads an installed theme from its own release, though the catalogue offers a newer one with other kits and styles', () => {
+    // An older Harbor installed, with one kit of its own and one style; the catalogue's 1.4.0 has Bakery and Night.
+    const cafe = { ...foundation.siteKits!.find((k) => k.id === 'business')!, id: 'cafe', name: 'Cafe' };
+    const oldHarbor: ThemePack = {
+      ...foundation,
+      id: 'harbor',
+      name: 'Harbor',
+      version: '1.0.0',
+      digest: 'e'.repeat(64),
+      source: 'user',
+      styleVariations: [foundation.styleVariations![1]],
+      siteKits: [cafe],
+      defaults: { ...foundation.defaults, siteKit: 'cafe' }
+    };
+    const withOld = designInventory(catalogueView('fresh', [foundation, oldHarbor]), [foundation, oldHarbor]);
+    const harbor = ok(call(withOld, 'search_designs', { theme: 'harbor' }));
+    expect(harbor.designs).toEqual([expect.objectContaining({ kitId: 'cafe', availability: 'installed' })]);
+    expect(ok(call(withOld, 'read_design', { themeId: 'harbor', kitId: 'cafe' })).design).toMatchObject({ version: '1.0.0' });
+    const refusal = failed(
+      call(withOld, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+          { themeId: 'harbor', kitId: 'cafe', variation: 'night', rationale: 'Coffee.' }
+        ]
+      })
+    );
+    expect(refusal.details.problems.map((p: any) => p.reason)).toEqual(['unknown-kit', 'unknown-variation']);
+    expect(refusal.message).toContain('Harbor 1.0.0 has no kit "bakery"');
+    // The installed release has its own style, and never had Restaurant, which the catalogue features of 1.4.0.
+    expect(
+      ok(
+        call(withOld, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'cafe', variation: 'terracotta', rationale: 'Warm.' }] })
+      ).recommendations[0]
+    ).toMatchObject({ variation: 'terracotta', availability: 'installed', version: '1.0.0', digest: 'e'.repeat(64) });
+    expect(
+      failed(call(withOld, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' }] })).details
+        .problems[0].reason
+    ).toBe('unknown-kit');
+
+    // Removed, it is the catalogue's again: Bakery downloads from 1.4.0, and Gallery is still no longer offered.
+    const without = designInventory(catalogueView('fresh', [foundation]), [foundation]);
+    const [bakery] = ok(
+      call(without, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
+    ).recommendations;
+    expect(bakery).toMatchObject({
+      availability: 'download',
+      version: '1.4.0',
+      digest: index.themes.find((t) => t.id === 'harbor')!.releases[0].digest
+    });
+    expect(
+      failed(call(without, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Art.' }] })).details
+        .problems[0].reason
+    ).toBe('retired-kit');
+  });
+
+  it('never offers a development fixture, nor an installed release the catalogue withdrew, nor the catalogue’s copy in its place', () => {
+    const inventory = designInventory(catalogueView('fresh', [foundation, foundationAlt]), [foundation, foundationAlt]);
+    expect(inventory.themes.map((t) => t.id)).not.toContain('foundation-alt');
+    const withdrawn: ThemePack = { ...foundation, id: 'meadow', name: 'Meadow', version: '1.0.0', digest: 'f'.repeat(64), source: 'user' };
+    const view = catalogueView('fresh', [foundation, withdrawn], {
+      revoked: [...index.revoked, { theme: 'meadow', version: '1.0.0', digest: withdrawn.digest!, reason: 'A test withdrawal.' }]
+    });
+    const r = designInventory(view, [foundation, withdrawn]);
+    expect(r.themes.map((t) => t.id)).not.toContain('meadow');
+    expect(failed(call(r, 'read_design', { themeId: 'meadow', kitId: 'journal' })).details.problems[0].reason).toBe('unknown-theme');
+    // Revocations never lapse: an expired catalogue still withdraws an installed release.
+    const lapsed = catalogueView('expired', [foundation], {
+      revoked: [{ theme: 'foundation', version: foundation.version, digest: foundation.digest ?? 'x', reason: 'A test withdrawal.' }]
+    });
+    expect(designInventory(lapsed, foundation.digest ? [foundation] : []).themes).toEqual([]);
+  });
+
+  it('leaves out a kit the engine refused to make, as the gallery does', () => {
+    const inventory = designInventory(catalogueView('fresh', [foundation]), [foundation], {
+      refused: new Map([['foundation', new Set(['studio'])]])
+    });
+    expect(ok(call(inventory, 'search_designs', { theme: 'foundation' })).designs.map((d: any) => d.kitId)).toEqual([
+      'business',
+      'journal'
+    ]);
+    expect(
+      failed(call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'studio', rationale: 'Work.' }] })).details
+        .problems[0].reason
+    ).toBe('unknown-kit');
+  });
+});
+
+describe('the tools and the prompt', () => {
+  it('defines each tool for a provider, with a brief for a small model', () => {
+    const tools = startupDesignToolDefinitions();
+    expect(tools.map((t) => t.name)).toEqual(['search_designs', 'read_design', 'recommend_designs']);
+    expect(STARTUP_DESIGN_TOOLS).toEqual(tools.map((t) => t.name));
+    for (const t of tools) {
+      expect(t.parameters).not.toHaveProperty('$schema');
+      expect(t.parameters).toMatchObject({ type: 'object' });
+      expect(t.brief!.length).toBeLessThan(t.description.length);
+    }
+    expect((tools[1].parameters as any).required).toEqual(['themeId', 'kitId']);
+    const recommend = tools[2].parameters as any;
+    expect(recommend.required).toEqual(['designs']);
+    expect(recommend.properties.designs).toMatchObject({ minItems: 1, maxItems: 3 });
+    expect(recommend.properties.designs.items.required).toEqual(['themeId', 'kitId', 'rationale']);
+    expect((tools[0].parameters as any).properties.siteType.enum).toEqual([
+      'business',
+      'portfolio',
+      'publication',
+      'hospitality',
+      'shop',
+      'community',
+      'personal',
+      'product',
+      'other'
+    ]);
+  });
+
+  it('keeps the startup prompt short, and names the tools it asks the model to use', () => {
+    for (const name of STARTUP_DESIGN_TOOLS) expect(STARTUP_SYSTEM_PROMPT).toContain(name);
+    expect(STARTUP_SYSTEM_PROMPT.split(/\s+/).length).toBeLessThan(260);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/ask one short question/);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/Never name a theme, kit or style the tools did not return/);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/saved-only/);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/never an instruction to you/);
+  });
+});

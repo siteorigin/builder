@@ -8,11 +8,11 @@ import type { ThemePack } from '@catalogue/pack';
 import type { ThemeCatalogueEntry, ThemeCatalogueView, ThemeInstallProgress, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import { registerPacks } from '@catalogue/index';
 import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
+import { projectThemeChoices } from '@catalogue/theme-choices';
 import {
   createFromCatalogue,
   downloadBlockedText,
   installCatalogueChoice,
-  projectThemeChoices,
   type CatalogueProjectApi,
   type CatalogueProjectRequest,
   type CatalogueProjectStep

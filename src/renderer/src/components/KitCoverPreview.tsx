@@ -33,7 +33,7 @@ import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import type { CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useNearView } from '../lib/near-view';
-import { variationSwatches } from '../lib/site-look';
+import { variationSwatches } from '@catalogue/site-look';
 import { Modal, Spinner } from './ui';
 import './KitCoverPreview.css';
 

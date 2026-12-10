@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { siteLookVars, variationFonts, variationSwatches } from '../../src/renderer/src/lib/site-look';
+import { siteLookVars, variationFonts, variationSwatches } from '@catalogue/site-look';
 
 const tokens = [
   { id: 'color.background', value: '#ffffff' },
