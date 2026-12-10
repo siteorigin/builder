@@ -308,7 +308,8 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     // Two files with one ID at two addresses are two pictures, and so are two IDs at one address.
     expect(key(at(1, 'https://cdn.example.test/other.png'))).not.toBe(key(at(1)));
     expect(key({ ...at(1), img: { ...at(1).img, id: 'asset-8' } })).not.toBe(key(at(1)));
-    expect(key({ ...at(1), img: { ...at(1).img, etag: 'e2' } })).not.toBe(key(at(1)));
+    const tagged = (etag: string) => key({ ...at(1), img: { ...at(1).img, etag } });
+    expect(tagged('e2')).not.toBe(tagged('e1'));
   });
 
   it('knows a converter’s signed picture by its file, given no ID', () => {
@@ -327,8 +328,11 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
       ) as NormalizedRecord;
     expect(recordHash(ref(2))).toBe(recordHash(ref(1)));
     const r = ref(1);
-    for (const pic of [r.featuredImage, r.values!.photo, (r.values!.shots as unknown as Array<{ pic: unknown }>)[0].pic])
-      expect((pic as { $image: { id?: string } }).$image.id).toMatch(/^url:/);
+    const ids = [r.featuredImage, r.values!.photo, (r.values!.shots as unknown as Array<{ pic: unknown }>)[0].pic].map(
+      (pic) => (pic as { $image: { id?: string } }).$image.id
+    );
+    for (const id of ids) expect(id).toMatch(/^url:/);
+    expect(new Set(ids).size).toBe(3);
   });
 
   it('keeps a picture in text the same picture at a rotated address', () => {
@@ -377,6 +381,38 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     const two = await read(2, known(one.records));
     expect(two.fetched).toEqual([]);
     expect(land(next, two.records).plan.updates).toEqual([]);
+  });
+
+  it('keeps a list row’s ID, a record’s ID and a picture’s words free of a signature that rotates', async () => {
+    // A row with no key of its own, known by what it holds: a signed address in a cell beside its picture.
+    const unkeyed = { ...MAPPING, values: { shots: { path: 'shots', fields: { pic: 'pic[0]', caption: 'caption' } } } };
+    const rowItem = (read: number) => ({
+      ...item(read),
+      id: `https://api.example.test/rec1?X-Amz-Signature=sig${read}&X-Amz-Credential=c${read}`,
+      cover: [{ ...attachment('attCover', read), alt: notionFile('file-alt', read).file.url }],
+      shots: [{ caption: `From ${notionFile('file-cap', read).file.url}`, pic: [attachment('attShot', read)] }]
+    });
+    const read = async (n: number, known: Record<string, string> = {}) => {
+      const fetched: string[] = [];
+      const reply = await runSync(
+        { id: 1, adapter: 'fixture', config: {}, mapping: unkeyed, fields: FIELDS, secrets: {}, known },
+        {
+          adapters: { fixture: adapterOf(() => [rowItem(n)]) },
+          fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' })
+        }
+      );
+      return { records: recordsOf(reply), fetched };
+    };
+    const one = await read(1);
+    const [r] = one.records;
+    // Its ID is who it is, as the source gives it.
+    expect(r.externalId).toBe(rowItem(1).id);
+    expect((r.featuredImage as { $image: { alt?: string } }).$image.alt).not.toMatch(/X-Amz/);
+    const two = await read(2, { [rowItem(2).id]: recordHash({ ...r, externalId: rowItem(2).id }) });
+    expect(two.fetched).toEqual([]);
+    expect((two.records[0].values!.shots as unknown as Array<{ id: string }>)[0].id).toBe(
+      (r.values!.shots as unknown as Array<{ id: string }>)[0].id
+    );
   });
 
   it('keeps a picture with a plain address named by its address, as before', () => {

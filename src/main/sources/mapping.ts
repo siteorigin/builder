@@ -35,6 +35,7 @@ import {
   type NormalizedRecord,
   type RecordSeo,
   signedImageId,
+  textWithoutSignatures,
   unsignedUrl,
   type SourceImageRef,
   type TermNames
@@ -546,7 +547,8 @@ export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
   );
   return rows.map((r) => {
     if (!r || typeof r !== 'object' || Array.isArray(r) || (r as { id?: unknown }).id !== undefined) return r;
-    const what = canonical(r);
+    // What it says without any signature (#5364): a signed address that changes on every read never changes its ID.
+    const what = canonical(textWithoutSignatures(r));
     let n = held.get(what) ?? 0;
     let id = rowIdOf(field, ['held', what, n]);
     while (given.has(id)) id = rowIdOf(field, ['held', what, ++n]);

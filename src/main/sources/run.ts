@@ -459,11 +459,11 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (ids.has(r.externalId)) return failed('invalid', 'two records have the same ID');
     ids.add(r.externalId);
   }
-  // No signed address in what an entry says (#5364): only its pictures are fetched from one, and keep it.
-  records = records.map(withoutTextSignatures);
   let size: number;
   try {
     size = Buffer.byteLength(JSON.stringify(records));
+    // No signed address in what an entry says (#5364): only its pictures are fetched from one, and keep it.
+    records = records.map(withoutTextSignatures);
   } catch {
     return failed('invalid', 'a record cannot be read');
   }

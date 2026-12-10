@@ -536,15 +536,25 @@ export function withoutSignedUrls<T>(v: T): T {
  * sync. Only the addresses its pictures are fetched from keep theirs: a picture reference's, and a picture in text's.
  */
 export function withoutTextSignatures(r: NormalizedRecord): NormalizedRecord {
+  // Its ID is who it is, never text: two records whose IDs differed only in a signature stay two.
+  return { ...(textWithoutSignatures(r) as NormalizedRecord), externalId: r.externalId };
+}
+
+/** `v`, part of a record, as withoutTextSignatures leaves it: a picture's address kept, and the words said of it not. */
+export function textWithoutSignatures(v: unknown): unknown {
   const walk = (x: unknown): unknown => {
     if (typeof x === 'string') return unsignedText(x);
-    if (isImageRef(x) || !x || typeof x !== 'object') return x;
+    if (!x || typeof x !== 'object') return x;
     if (Array.isArray(x)) return x.map(walk);
+    if (isImageRef(x)) {
+      const { url, id, ...said } = x.$image;
+      return { $image: { url, ...(id !== undefined ? { id } : {}), ...(walk(said) as object) } };
+    }
     const o = x as Record<string, unknown>;
     const inText = o.type === 'image' && typeof o.assetId === 'string' && o.assetId.startsWith(TEXT_IMAGE);
     return Object.fromEntries(Object.entries(o).map(([k, y]) => [k, inText && k === 'assetId' ? y : walk(y)]));
   };
-  return walk(r) as NormalizedRecord;
+  return walk(v);
 }
 
 /** Whether a value is a picture reference. */
