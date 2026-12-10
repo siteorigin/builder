@@ -321,8 +321,10 @@
     scrollbar-color: var(--border-control) transparent;
     margin: 14px calc(-1 * var(--pane-x)) 0;
     border-top: 1px solid transparent;
-    padding: 7px var(--pane-x) 16px;
-    scroll-padding: 8px 0 16px;
+    /* The foot keeps clear of the notices' band (--toast-band, measured by Toasts in ui.tsx) while one shows, so a
+       notice never covers the last project or the Designs to explore under them once the list is scrolled to its end. */
+    padding: 7px var(--pane-x) max(16px, var(--toast-band, 0px));
+    scroll-padding: 8px 0 max(16px, var(--toast-band, 0px));
   }
   .recent-scroll .recent-column > :first-child {
     margin-top: 0;
