@@ -4,7 +4,7 @@
  * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -451,6 +451,11 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.story-ab12c/component.json'])).toMatch(
       /has “siteorigin\/components\/proj\.ſtory-ab12c”/
     );
+    // A link on the way takes it to another folder.
+    symlinkSync(join(dir, 'siteorigin/pages'), join(dir, 'siteorigin/components/proj.link-ab12c'), 'junction');
+    expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.link-ab12c/component.json'])).toBe(
+      'the site would save “siteorigin/components/proj.link-ab12c/component.json”, and “siteorigin/components/proj.link-ab12c” in the project folder is a link to somewhere else, where it would land instead. Remove the link first.'
+    );
     // Folders and files spelled as they are, or not there yet, are fine.
     expect(
       caseOnlyOnDisk(dir, [
@@ -461,19 +466,16 @@ describe('what a variation applied must not leave broken (#5177)', () => {
     ).toBeNull();
   });
 
-  // Whoever runs as root reads every folder.
-  it.skipIf(process.getuid?.() === 0)('takes a folder it can’t read as one that may hold any name', () => {
+  // Windows makes a link that goes round in a circle only for an administrator.
+  it.skipIf(process.platform === 'win32')('takes a folder it can’t read as one that may hold any name', () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
     dirs.push(dir);
-    mkdirSync(join(dir, 'siteorigin/components'), { recursive: true });
-    chmodSync(join(dir, 'siteorigin/components'), 0o311);
-    try {
-      expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.card-ab12c/component.json'])).toBe(
-        'the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder’s “siteorigin/components” can’t be read to make sure no file or folder there has its name in other capitals.'
-      );
-    } finally {
-      chmodSync(join(dir, 'siteorigin/components'), 0o755);
-    }
+    // A folder that can't be listed (a link to itself, which no one can read, whoever they are).
+    const loop = join(dir, 'loop');
+    symlinkSync(loop, loop);
+    expect(caseOnlyOnDisk(loop, ['siteorigin/pages/pg_new.json'])).toBe(
+      'the site would save “siteorigin/pages/pg_new.json”, and the project folder’s “.” can’t be read to make sure no file or folder there has its name in other capitals.'
+    );
   });
 
   it('finds a file a save would write or remove that differs from another only in capital letters', () => {
