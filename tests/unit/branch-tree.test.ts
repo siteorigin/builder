@@ -5,6 +5,8 @@ import {
   lineageNote,
   familyBranches,
   findNode,
+  indentLevel,
+  MAX_INDENT_DEPTH,
   lineageOf,
   pathTo,
   visibleRows,
@@ -122,5 +124,12 @@ describe('branch tree (#5173)', () => {
       from: 'Forked from “A at the time” at reply 4, since deleted',
       branches: 0
     });
+  });
+});
+
+describe('indentLevel (#5405)', () => {
+  it('indents each level up to the cap, and no further for deeper branches', () => {
+    expect([0, 1, 2, 3, 4].map(indentLevel)).toEqual([0, 1, 2, 3, 4]);
+    expect([5, 6, 12].map(indentLevel)).toEqual([MAX_INDENT_DEPTH, MAX_INDENT_DEPTH, MAX_INDENT_DEPTH]);
   });
 });

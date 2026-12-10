@@ -130,6 +130,12 @@ export function lineageOf(
   return { parentId: l.parentId, title: parent?.title ?? l.parentTitle, turnNumber: l.turnNumber, deleted: !!list && !parent };
 }
 
+/** The deepest level a row is indented to, as in the Conversations manager: deeper rows share it, so a narrow popover keeps room for the title. */
+export const MAX_INDENT_DEPTH = 4;
+
+/** How many levels a row at `depth` is indented. */
+export const indentLevel = (depth: number): number => Math.min(depth, MAX_INDENT_DEPTH);
+
 /** “reply 3”: which of its parent's settled replies a fork was taken from. */
 export const replyPhrase = (turnNumber: number): string => (turnNumber > 0 ? `reply ${turnNumber}` : 'its latest reply');
 

@@ -17,7 +17,16 @@ import { openMenus, Spinner } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
 import { runLabel } from '../../lib/conversations';
 import { RunBadge } from './RunBadge';
-import { branchForest, familyBranches, lineageOf, pathTo, replyPhrase, visibleRows, type BranchRow } from '../../lib/branch-tree';
+import {
+  branchForest,
+  familyBranches,
+  indentLevel,
+  lineageOf,
+  pathTo,
+  replyPhrase,
+  visibleRows,
+  type BranchRow
+} from '../../lib/branch-tree';
 import { plural } from '../../lib/storage';
 
 /** No request going: one object, so the store's selector returns the same value each time it is asked. */
@@ -329,7 +338,7 @@ function SwitcherPopover({
         tabIndex={c.id === focused ? 0 : -1}
         className={`branch-row${current ? ' current' : ''}`}
         data-branch-row={c.id}
-        style={{ paddingInlineStart: 2 + r.depth * INDENT }}
+        style={{ paddingInlineStart: 2 + indentLevel(r.depth) * INDENT }}
         onClick={() => pick(c.id)}
         onFocus={() => setFocus(c.id)}
       >
