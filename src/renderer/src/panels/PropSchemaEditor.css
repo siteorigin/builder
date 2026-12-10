@@ -9,11 +9,11 @@
     flex-direction: column;
     padding: 0 4px 8px;
   }
-  /* The head sticks flush with the top of the pane, over the pane's own 4px of padding (.code-props), so nothing
-     scrolls past above it. */
+  /* The head sticks flush with the top of the pane, which has no top padding (.code-props), so nothing scrolls past
+     above it. */
   .schema-head {
     position: sticky;
-    top: -4px;
+    top: 0;
     z-index: 5;
     display: flex;
     flex-direction: column;
@@ -239,7 +239,7 @@
      fields. */
   .schema-rows > .schema-row.open > .schema-row-head {
     position: sticky;
-    top: calc(var(--schema-head-h, 0px) - 4px);
+    top: var(--schema-head-h, 0px);
     z-index: 3;
     border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
     background: var(--raised);
@@ -260,7 +260,7 @@
      stuck, it draws the same straight divider under itself. */
   .schema-rows > .schema-row.open .schema-field.open > .schema-row-head {
     position: sticky;
-    top: calc(var(--schema-head-h, 0px) - 4px + var(--schema-line-h, 0px));
+    top: calc(var(--schema-head-h, 0px) + var(--schema-line-h, 0px));
     z-index: 2;
     background: var(--raised);
     container-type: scroll-state;
@@ -382,14 +382,12 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* Told apart by a gap alone (docs/ui-copy.md), none beside the badge. */
+  /* Told apart by a gap alone (docs/ui-copy.md). Beside the badge the badge's -6px leaves 8px of it; a fact wrapped to
+     a line of its own keeps all 14px, which the row's -14px margin takes back. */
   .schema-sum-part::before {
     content: '';
     flex: none;
     width: 14px;
-  }
-  .schema-sum-lead + .schema-sum-part::before {
-    width: 0;
   }
   .schema-sum-part.long {
     flex: 0 1 auto;

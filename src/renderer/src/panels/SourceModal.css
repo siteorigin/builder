@@ -67,7 +67,9 @@
     min-height: 0;
     overflow: auto;
     margin: 0 -4px;
-    padding: 4px;
+    /* No top padding: the schema editor's sticky head sits flush with the top edge, so no scrolled row shows above
+       it (#5240). */
+    padding: 0 4px 4px;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
   }
