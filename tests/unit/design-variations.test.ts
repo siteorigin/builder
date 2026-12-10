@@ -7,17 +7,21 @@ import {
   FIRST_ARTBOARDS,
   MAX_ARTBOARDS,
   MIN_FIT_SCALE,
+  MIN_ROW_HEIGHT,
+  MIN_ROW_SCALE,
   baselineOf,
   designVariationsShown,
   familyMembers,
   familyOf,
   firstSelection,
+  fitLayout,
   fitScale,
   hasBranches,
   keptSelection,
   pageUnion,
   toggledSelection,
   variationWidth,
+  zoomLayout,
   type FamilyMember
 } from '../../src/renderer/src/lib/design-variations';
 
@@ -127,6 +131,43 @@ describe('the stage’s layout', () => {
     expect(fitScale(1000, 2, 1280)).toBeCloseTo((1000 - 48) / 2 / 1280);
     expect(fitScale(400, 4, 1280)).toBe(MIN_FIT_SCALE);
     expect(fitScale(2000, 3, 390)).toBe(1);
+  });
+
+  // A stage 700 high, each row spending 34 on its names and the stage 52 on its zoom bar (#5180).
+  const chrome = { label: 34, bar: 52 };
+
+  it('keeps one artboard at full size, as tall as the stage', () => {
+    expect(fitLayout({ w: 1328, h: 700 }, 1, 1280, chrome)).toEqual({ scale: 1, perRow: 1, height: 700 - 32 - 34 - 52 });
+  });
+
+  it('wraps desktop pages beside the chat into even rows rather than drawing them too small to read', () => {
+    // Four in one row would be 11%: two rows of two at 22% share the height.
+    const four = fitLayout({ w: 628, h: 700 }, 4, 1280, chrome);
+    expect(four).toEqual({ scale: 290 / 1280, perRow: 2, height: 266 });
+    expect(four.scale).toBeGreaterThanOrEqual(MIN_ROW_SCALE);
+  });
+
+  it('scrolls to a third row rather than squash five pages, with the next row peeking above the zoom bar', () => {
+    const five = fitLayout({ w: 836, h: 700 }, 5, 1280, chrome);
+    expect(five.perRow).toBe(2);
+    expect(five.scale).toBeCloseTo(394 / 1280);
+    expect(five.height).toBe(217);
+    expect(five.height).toBeGreaterThanOrEqual(MIN_ROW_HEIGHT);
+  });
+
+  it('keeps phone pages side by side in one row', () => {
+    expect(fitLayout({ w: 628, h: 700 }, 4, 390, chrome)).toEqual({ scale: 137 / 390, perRow: 4, height: 582 });
+  });
+
+  it('falls back to one row at the least scale when no number of rows can be read', () => {
+    expect(fitLayout({ w: 300, h: 700 }, 4, 1280, chrome)).toEqual({ scale: MIN_FIT_SCALE, perRow: 4, height: 582 });
+  });
+
+  it('puts as many artboards in a row as the stage holds at a set zoom', () => {
+    expect(zoomLayout({ w: 1200, h: 700 }, 4, 1280, 0.25, chrome)).toEqual({ scale: 0.25, perRow: 3, height: 266 });
+    expect(zoomLayout({ w: 1200, h: 700 }, 1, 1280, 0.5, chrome)).toEqual({ scale: 0.5, perRow: 1, height: 582 });
+    // At 100% one page fills a row, and the rows are as tall as two of them can be with the next one peeking.
+    expect(zoomLayout({ w: 1200, h: 700 }, 4, 1280, 1, chrome)).toEqual({ scale: 1, perRow: 1, height: 217 });
   });
 });
 
