@@ -799,6 +799,43 @@ describe('Design direction branches (#5179)', () => {
     expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
   });
 
+  it('never sends a direction into a branch the author has opened and asked in meanwhile', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    const unsent = await env.orch.forkConversation(
+      parent,
+      { throughMessageId: reply, title: DIRECTIONS[0].title },
+      undefined,
+      undefined,
+      ids[0]
+    );
+    // Compare all directions waits for its design while the author opens that branch, asks in it, and comes back.
+    const held = new Gate();
+    const seeding = env.session.directionSeed.bind(env.session);
+    env.session.directionSeed = async (...args) => {
+      held.reached = true;
+      await held.passed;
+      return seeding(...args);
+    };
+    env.adapters.push(new ScriptAdapter([done('Here it is.')]), keeps(), keeps());
+    const comparing = env.orch.branchDirections(parent, reply, ids);
+    await until(() => held.reached, 'Compare to wait for its design');
+    await env.orch.openConversation(unsent.id);
+    const { scope: _scope, ...asked } = env.ctx();
+    expect((await env.orch.send('What would the footer be?', { ...asked, mode: 'ask' }, unsent.id)).ok).toBe(true);
+    await until(() => !env.orch.busy, 'the question in the branch to end');
+    await env.orch.openConversation(parent);
+    held.release();
+    const all = await comparing;
+    await until(() => !env.orch.busy, 'the variations to end');
+    // That branch is the author's now: given back as it is, its brief never sent over what they asked.
+    expect(all.branches![0]).toEqual({ directionId: ids[0], conversationId: unsent.id, existing: true });
+    expect(all.branches!.slice(1).every((b) => !!b.runId)).toBe(true);
+    const branch = (await env.orch.readConversation(unsent.id)).conversation;
+    expect(branch.messages.map((m) => m.text)).not.toContainEqual(expect.stringMatching(/^Design direction/));
+    expect(branch.messages.at(-2)?.text).toBe('What would the footer be?');
+  });
+
   it('refuses a card it can’t read, a conversation not open, and new branches while a request runs in it', async () => {
     const env = await setup();
     const { parent, reply, ids } = await proposed(env);

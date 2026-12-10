@@ -1728,13 +1728,15 @@ export class Orchestrator extends ConversationStore {
         missing.push(d);
         continue;
       }
-      const idle = !this.runIn(mine.id) && !this.variationsSending.has(mine.id);
-      const held = idle ? await this.readConversation(mine.id).catch(() => null) : null;
-      if (held && held.conversation.id === mine.id && held.conversation.messages.at(-1)?.id === reply.id) {
-        const { designState: _designState, ...conv } = held.conversation;
-        unsent.push({ conv, directionId: d.id, brief: directionAsk(d) });
-      } else branches.push({ directionId: d.id, conversationId: mine.id, existing: true });
+      const held = await this.unsentBranch(mine.id, reply.id);
+      // Deleted while it was read: its card is branched again.
+      if (this.goneNow(mine.id)) missing.push(d);
+      else if (held) unsent.push({ conv: held, directionId: d.id, brief: directionAsk(d) });
+      else branches.push({ directionId: d.id, conversationId: mine.id, existing: true });
     }
+    // A history cleared, or the project closed, while they were read: none of them is this opening's to give back.
+    const reread = changed();
+    if (reread) return { ok: false, message: reread };
     /** In the order the cards were asked for. */
     const sorted = (list: typeof branches) =>
       list.sort((a, b) => wanted.findIndex((d) => d.id === a.directionId) - wanted.findIndex((d) => d.id === b.directionId));
@@ -1775,16 +1777,21 @@ export class Orchestrator extends ConversationStore {
       }
     /** Whether the fan-out still goes on: never into a history cleared, a project closed or a Stop asked for since. */
     const going = () => !changed() && this.generation === generation;
-    // Each is tried from now, so it opens to be read until its request is admitted, or turned away (as Try variations' are).
-    const children: Array<{ conv: Conversation; directionId: string; brief: string }> = [...unsent];
-    for (const { conv } of unsent) this.variationsSending.set(conv.id, conv);
+    // Each made now is tried from now, so it opens to be read until its request is admitted, or turned away (as Try
+    // variations' are). One made before is checked again as its brief goes (below).
+    const children: Array<{ conv: Conversation; directionId: string; brief: string; again?: true }> = unsent.map((u) => ({
+      ...u,
+      again: true as const
+    }));
+    /** The conversations this call marked as having a request on the way: let go of however it ends. */
+    const claimed = new Set<string>();
     let failed: string | null = null;
     let forked = 0;
     if (seed)
       try {
         for (const d of missing) {
           if (!going()) throw new Error(changed() ?? 'The AI was stopped.');
-          const made = await this.forkConversation(
+          const fork = await this.forkConversation(
             parent.id,
             { throughMessageId: reply.id, title: d.title },
             () => this.opening === opening && current(),
@@ -1792,8 +1799,9 @@ export class Orchestrator extends ConversationStore {
             d.id
           );
           // Its design is its branch's, kept in the project's History: the conversation's file names none.
-          const { designState: _designState, ...conv } = made;
+          const { designState: _designState, ...conv } = fork;
           this.variationsSending.set(conv.id, conv);
+          claimed.add(conv.id);
           children.push({ conv, directionId: d.id, brief: directionAsk(d) });
           forked++;
         }
@@ -1805,7 +1813,21 @@ export class Orchestrator extends ConversationStore {
       }
     const notStarted: string[] = [];
     try {
-      for (const { conv, directionId, brief } of children) {
+      for (const child of children) {
+        const { directionId, brief } = child;
+        // One made before goes only if it is still as it was left: never into a thread the author has opened or sent to
+        // meanwhile. Checked and claimed at once, so no other request can start in it between.
+        if (child.again) {
+          const now = await this.unsentBranch(child.conv.id, reply.id);
+          if (!now || this.runIn(now.id) || this.variationsSending.has(now.id) || this.conversation?.id === now.id) {
+            branches.push({ directionId, conversationId: child.conv.id, existing: true });
+            continue;
+          }
+          child.conv = now;
+          this.variationsSending.set(now.id, now);
+          claimed.add(now.id);
+        }
+        const { conv } = child;
         // A Stop asked for during the fan-out stops the directions not sent yet too.
         const r = !going()
           ? { ok: false, message: 'The AI was stopped, so it was not sent.', runId: undefined }
@@ -1819,7 +1841,7 @@ export class Orchestrator extends ConversationStore {
         if (!r.ok) notStarted.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
       }
     } finally {
-      for (const { conv } of children) this.variationsSending.delete(conv.id);
+      for (const id of claimed) this.variationsSending.delete(id);
     }
     const message = [
       failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
@@ -1828,6 +1850,20 @@ export class Orchestrator extends ConversationStore {
       .filter(Boolean)
       .join(' ');
     return { ok: branches.length > 0, ...(message ? { message } : {}), branches: sorted(branches) };
+  }
+
+  /**
+   * Conversation `id`, a design direction's branch, as it is now, when it was made but never sent its direction (#5179):
+   * nothing is going in it, it isn't open, and the reply `throughId` it was forked through is still its last message.
+   * Null otherwise, or when it can't be read.
+   */
+  private async unsentBranch(id: string, throughId: string): Promise<Conversation | null> {
+    const idle = () => !this.runIn(id) && !this.variationsSending.has(id) && this.conversation?.id !== id;
+    if (!idle()) return null;
+    const held = await this.readConversation(id).catch(() => null);
+    if (!held || held.conversation.id !== id || held.conversation.messages.at(-1)?.id !== throughId || !idle()) return null;
+    const { designState: _designState, ...conv } = held.conversation;
+    return conv;
   }
 
   /**

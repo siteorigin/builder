@@ -3636,6 +3636,8 @@ export function Chat() {
     const asked = getState();
     const shown = asked.conversation;
     if (!shown || !ids.length) return;
+    /** Moves between conversations asked for by the click: one begun since, even if not shown yet, is the author's. */
+    const nav = navigationMark();
     const known = directionBranches(shown, conversationList);
     const made = ids.map((id) => known.get(directionKey(messageId, id)) ?? null);
     const side = (branches: string[]) => openDesignVariations({ select: [shown.id, ...branches], asked });
@@ -3662,7 +3664,7 @@ export function Chat() {
     if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
     const branches = r.branches ?? [];
     /** Whether the author is where they asked from: only then does the answer take them anywhere. */
-    const stayed = () => stillOpen() && getState().conversation?.id === shown.id;
+    const stayed = () => stillOpen() && getState().conversation?.id === shown.id && navigationMark() === nav;
     if (compare) {
       if (r.message) toast(r.message, 'info');
       return void (stayed() && side(branches.map((b) => b.conversationId)));
