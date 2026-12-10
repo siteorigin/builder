@@ -317,7 +317,7 @@ try {
 
   // Coastal's colors, every one of them.
   await use(coastalId, /Choose changes/);
-  const dialog = page().getByTestId('adopt-variation');
+  const dialog = page().getByRole('dialog', { name: /^Choose changes from/ });
   await dialog.getByRole('checkbox', { name: 'All colors' }).check();
   await dialog.locator('[data-adopt-apply]').click();
   await dialog.waitFor({ state: 'detached' });
