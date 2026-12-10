@@ -656,6 +656,8 @@ export function EntryTable({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        // Already on its way, it is not put back here (Undo takes it back once it lands).
+        if (editingRef.current?.busy) return;
         return cancel();
       }
       if (e.key === 'Enter' && !(c.editor === 'multiline' && e.shiftKey) && !e.metaKey && !e.ctrlKey && !e.altKey) {
